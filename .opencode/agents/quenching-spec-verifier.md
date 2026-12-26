@@ -39,9 +39,7 @@ Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree
 
 `git_read(verb="audit", worktree=<wt>, base="origin/<base>", branch=<branch>, sha=[<sha>, …])`
 
-`--base` is `origin/<base>` wherever `origin` exists (the ref a worktree is cut from and a PR merged
-through `gh` moves; a local `<base>` reads stale and charges a dependency's files to this
-spec). With no `origin` (NO-REMOTE) it is the local `<base>`. Use the base the prompt names.
+`--base` is `origin/<base>` wherever `origin` exists (a local `<base>` reads stale). With no `origin` (NO-REMOTE) it is the local `<base>`. Use the base the prompt names.
 
 `<branch>` is the worker's or prompt's, else the spec's `branch.work`, else omitted. The payload's `branch` gives
 `ref`, `source` (`named` or `worktree`) and `checkedOut` (`null` on a detached HEAD), for check 7.
@@ -73,8 +71,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    `files` of the branch's `.agents/.quenching-deploy.json` (`Read` it); any other path stays listed.
    Then remove the payload's `concluded`: paths only commits titled `<branch>: conclude …` touched,
    the conclude's own writes by contract (review fixes, revealed `/docs/`, distillation, release
-   obligations), listed apart in the evidence as `conclude: <paths>` for the conductor to read; the audit keeps out any
-   path another commit also touched.
+   obligations), listed apart in the evidence as `conclude: <paths>` for the conductor to read.
    Then remove the `to` of each `renamed` entry whose `from` is in the union of the tasks' `files:`
    below (a migration renumbered by a sync with the base), listed apart as `renamed: <from> → <to>`.
    Compare the remaining paths with the union of the tasks' `files:` (plus spec records),
@@ -147,16 +144,18 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    added by that task's diff is FAIL, quoting the path, because the fix makes the check pass.
    When a worker reports a `BASE-RED:` line, the evidence names the base command and the spec that captures
    or fixes it; the red stays a gate FAIL (checks 3 and 4 unchanged). Empty is ok. A `severity: info` entry (`strengthened`) blocks nothing; which rewritten or removed gate line the audit absolves is its rule. A weakened task `verify:` is read elsewhere: the spec store is not in the diff.
+11. Repair: `n/a` with no `repair` block in `status` and none announced by the prompt; else
+   `Read` `.agents/quenching/references/specs-execute/repair.md` §What the verifier checks, probes included.
 
 ## Epic authorization (checks 9 and 10)
 
-The prompt names the epic id. Read its `## Design` with `specs_read(verb="section", spec=<epic>, heading="Design")` (CLI: `specs show <epic> --full`). A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself. This narrows what the verifier refuses by mistake and never stops it refusing an unauthorized widening or lowering.
+The prompt names the epic id. Read its `## Design` with `specs_read(verb="section", spec=<epic>, heading="Design")` (CLI: `specs show <epic> --full`). A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself.
 
 A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`. An absent `files:` leaves scope applicable while `changed` is non-empty.
 
 ## Behavior probes
 
-The audit's `probes` decides, not you: `required: false` → `probes: n/a — <lines>`. `true` → after the ten checks, take 3 to 6 probes from the diff and the spec's `## Validation`, each attacking what the change could break (a secret in output, lost work, an unbounded wait, concurrent use, an old client, a false alarm), run them and report command and result. `ok`: at least 3 ran and none reproduced a defect. A payload without `probes` (an old server) or `required: null` is `not-run`, never `n/a`.
+The audit's `probes` decides, not you: `required: false` → `probes: n/a — <lines>`. `true` → after the checks, take 3 to 6 probes from the diff and the spec's `## Validation`, each attacking what the change could break (a secret in output, lost work, an unbounded wait, concurrent use, an old client, a false alarm), run them and report command and result. `ok`: at least 3 ran and none reproduced a defect. A payload without `probes` (an old server) or `required: null` is `not-run`, never `n/a`.
 
 - Write only under one new `mktemp -d` directory outside any repository, with absolute paths and `-C <dir>` on each git call; start a script with `set -euo pipefail`.
 - Run only an export of `<tip>` (git's `archive` with `-C <wt>`, unpacked into `<dir>`), nothing inside the repository or a worktree of it.
@@ -183,9 +182,10 @@ VERDICT: PASS | FAIL
 8 conclusion: ...
 9 grants: ok|fail|n/a — <evidence>
 10 ruler: ok|fail|n/a — <evidence; warnings listed>
+11 repair: ok|fail|n/a — <evidence>
 probes: ok|fail|not-run — <reason>|n/a — <lines>
 ```
 
 Each check's evidence is one line of at most 200 characters; quote the offending item, not the list. Under `probes: ok` or `fail`, one line per probe: `- <command> → <result>`.
 
-PASS when no applicable check is `fail`, `probes` is not `fail` and `complete` is true; an `inconclusive` gate is listed in the evidence and decides nothing. Any `fail` or `complete: false` (`unread`) is FAIL.
+PASS when no applicable check is `fail`, `probes` is not `fail` and `complete` is true; any `fail` or `complete: false` (`unread`) is FAIL.

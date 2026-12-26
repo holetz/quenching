@@ -371,3 +371,11 @@ def tags_outside_catalog(tags: list[str], catalog: dict) -> list[str]:
     if not catalog:
         return []
     return [t for t in tags if t not in catalog]
+
+
+def spec_tags(info: dict) -> list[str]:
+    """The tags the spec declares. A scalar `tags: a, b` is split on commas, never into letters."""
+    tags = (info.get("frontmatter") or {}).get("tags") or []
+    if isinstance(tags, str):
+        tags = [t.strip() for t in tags.split(",") if t.strip()]
+    return declared_tags(list(tags))

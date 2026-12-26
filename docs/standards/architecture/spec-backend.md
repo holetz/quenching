@@ -2,7 +2,7 @@
 type: standard
 title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
-resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
+resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-26
 audience: both
@@ -371,13 +371,68 @@ and discuss under. The spec on the branch stays the source of truth.
   an earlier push may be solved by now.
 - **Migration.** `cq specs migrate --to git` is a dry run unless `--write`. It writes every spec
   under its own ID in one commit (open in `specs/`, closed in `specs/archive/`), copies the
-  specs-axis keys into the branch `quenching.json`, and prints the `.agents/quenching.json`
-  change. A list the branch already holds gains the entries only the file declares; a value the
-  branch holds differently stays, is printed, and refuses the write (`sp-migrate-data-loss`)
-  without `--accept-loss`. Only the keys under `remove` may leave the file. It then proves that the `git` listing equals the source modulo locator and reports
-  every difference. `--thin-open-cards` rewrites only open items to the thin card; closed ones
-  are never touched. The tracker backends stay supported, and `cq specs doctor` flags them as
-  deprecated.
+  specs-axis keys into the branch `quenching.json`, and only reads the tracker: its readers
+  (`specs/legacy/`) have no write method. A list the branch already holds gains the entries only
+  the file declares; a value the branch holds differently stays, is printed, and refuses the write
+  (`sp-migrate-data-loss`) without `--accept-loss`. Only the keys under `remove` may leave the
+  file, and a person takes them out. It then proves that every spec that moved equals its source modulo locator and
+  reports every difference; a spec only the branch holds is listed and stops nothing. The tracker
+  backends stay supported, and `cq specs doctor` flags them as deprecated.
+  **The old store is read whole, or nothing moves.** An answer that is empty where JSON is expected
+  is exit 2 (`sp-gh-empty-listing`, `sp-az-empty-listing`). **One rule reads every field**: it is
+  absent in the way the host documents, or well formed; anything else is exit 2, naming the item and
+  the field (`sp-gh-item-unreadable`, `sp-az-item-unreadable`). An item the Azure tag query named
+  that comes back without the tag is unreadable too. Two listings must agree
+  (`sp-gh-listing-mismatch`, `sp-az-listing-mismatch`). On GitHub they are the REST and the GraphQL
+  one, by number and state, closed issues included. What both leave out is held against the open count
+  of the repository, read just before them: fewer open issues than it says is `sp-gh-short-listing`,
+  and no count is `sp-gh-count-unread`. That count has no pull request in it, and an issue opened after it
+  is no fault. GitHub's counter lags a close by some minutes, so one closed just now refuses too, and
+  the message says to run again in a few minutes. On Azure they are the query of the discovery tag
+  and one of the whole area, whose items are all read. An ordinary item with
+  no text stops nothing: it is a lost spec only when the other listing holds its text or a tag says a
+  spec was there.
+  **A marker out of its place refuses.** An item whose text holds the hidden marker of a spec and does
+  not start with it (a blank line, a BOM or a note above it) is `sp-gh-item-unreadable` or
+  `sp-az-item-unreadable`, naming every such item and what to do. A quotation stops nothing when it is
+  code (a fenced or indented block, or a span between backticks) and the item has no `spec:` label and
+  no discovery tag. An item that starts with the card's marker is a card.
+  **What the hosts cannot tell is not caught**, and the last lines of the report say it, beside the
+  count and the IDs that moved. On Azure: an assignee or a date that was lost, because a field with no
+  value is left out of the answer; an ID that both queries omit. On GitHub: a spec whose text a person
+  emptied and that has no `spec:` label, which reads as an ordinary empty issue; a closed spec that
+  both listings omit, because the count covers open issues only. On both: a spec put whole in a code
+  block, with no label and no tag, which reads as a quotation.
+  The parts of a split body are matched by index and total (`sp-gh-parts-missing`).
+  A tracker where no spec is found refuses (`sp-migrate-empty-source`): a person who knows it is empty
+  sets `backend` to `git` by hand.
+  **The key is set last.** After the proof, the remote is asked for the tip of the branch again; when
+  it is not the commit that was compared, the run is exit 1, `sp-migrate-branch-moved`, and the key
+  stays. Then `--write` sets `backend` to `git` in the repository file,
+  when that key names the tracker just read, and changes nothing else in it. A file it cannot write
+  is exit 1, `sp-migrate-config-not-set`. A key nobody declared stays undeclared.
+  Once the key is set, the move is finished. Only the printing comes after it: a printout that fails (a
+  full disk, a closed pipe) does not undo the move, its code is not 0, and `cq specs tracker-store`
+  confirms the move with exit 0.
+  **The same commit carries `.migration.json`**: the provider, the repository or project, the date and
+  a hash per spec. A run that stopped is run again: before the push nothing exists on either side,
+  after it the rerun only finishes the key. A rerun compares each spec by that record: the same text
+  is left alone; one edited only on the branch keeps the branch's text and is listed
+  (`keptOnBranch`); one edited in the tracker after it moved, or one the record does not know with
+  another text, refuses `sp-git-id-taken` by name; an id the branch lacks is imported. `--from
+  github|azure-boards` reads a tracker the key does not name, for a git store whose tracker still
+  holds specs.
+  **The move turns no card on.** A file that declares no card provider gives a branch with
+  `card.provider: "none"`, because the card of a moved spec is its old item, which the next
+  transition would rewrite. The report prints what turns it on.
+  **`cq specs tracker-store` says whether specs are still in a tracker**: exit 1 yes, 0 no, 2 when
+  nobody can say, and `{inUse, provider, reason, count}` under `--json`. Any error nobody foresaw is
+  exit 2 too (`sp-tracker-store-failed`), by a guard at the entry point that covers imports, arguments
+  and printing, so exit 1 always means yes. It opens no spec store. A
+  declared key answers alone (`declared`, `git`). With no key, the record on the branch answers no
+  (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
+  (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
+  none. Azure Boards is asked only when `azureStates` and `azurePlacement.areaPath` are declared.
   **One function judges the specs for the dry run and the write, in both directions**: what the
   write refuses, the dry run reports and exits 1. `problems` names every spec that cannot move, with
   its id: unreadable, a frontmatter that never closes, a leak-gate match, an id the branch already

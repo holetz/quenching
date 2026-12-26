@@ -30,13 +30,15 @@ from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.github import (GH_MISSING, GH_NOT_AUTHENTICATED, GitHubBackend,
-                                             empty_listing_refusal, gh_refusal,
-                                             listing_is_suspect)
+                                             gh_refusal)
 from quenching.specs.backends.hybrid import (GH_BODY_MAX, GH_PART_MAX, HYBRID_TITLE_MAX,
-                                             hybrid_join, hybrid_project, hybrid_short_title,
-                                             hybrid_split, hybrid_title_join, hybrid_title_split,
-                                             hybrid_unwrap, hybrid_unwrap_part, hybrid_wrap,
-                                             hybrid_wrap_part)
+                                             hybrid_project, hybrid_short_title, hybrid_split,
+                                             hybrid_title_split, hybrid_wrap, hybrid_wrap_part)
+from quenching.specs.legacy import github as gh_read
+from quenching.specs.legacy.azure import azure_query_wiql
+from quenching.specs.legacy.github import empty_listing_refusal, listing_is_suspect
+from quenching.specs.legacy.hybrid import (hybrid_join, hybrid_title_join, hybrid_unwrap,
+                                           hybrid_unwrap_part)
 from quenching.specs import backends as backends_mod
 from quenching.specs import config as config_mod
 from quenching.specs.parse import derive_info
@@ -368,7 +370,7 @@ class AzureRemoteFixture:
             if argv[argv.index("--org") + 1] != "org":
                 raise AssertionError(f"Azure query used the wrong organization: {argv!r}")
             wiql = argv[argv.index("--wiql") + 1]
-            expected = az_mod.azure_query_wiql("proj", None, "quenching-spec")
+            expected = azure_query_wiql("proj", None, "quenching-spec")
             if wiql != expected:
                 raise AssertionError(f"unexpected Azure WIQL: {wiql!r}")
             self.calls.append({"kind": "query", "argv": argv, "wiql": wiql})
@@ -974,7 +976,7 @@ class GhEmptyListing(unittest.TestCase):
         stamp = datetime.datetime.fromtimestamp(now - 60, datetime.timezone.utc).isoformat()
         pages = [[{"number": 1, "state": "open"},
                   {"number": 2, "state": "closed", "closed_at": stamp}]]
-        self.assertIsNone(gh_mod.short_listing_refusal("listing", pages, 2, now=now))
+        self.assertIsNone(gh_read.short_listing_refusal("listing", pages, 2, now=now))
 
     def test_a_shortfall_not_covered_by_recent_closes_still_refuses(self):
         now = 1_800_000_000.0
@@ -984,7 +986,7 @@ class GhEmptyListing(unittest.TestCase):
                   {"number": 2, "state": "closed", "closed_at": old},
                   {"number": 3, "state": "closed", "closed_at": "garbage"},
                   {"number": 4, "state": "closed", "closed_at": recent}]]
-        self.assertEqual(gh_mod.short_listing_refusal("listing", pages, 3, now=now)["code"],
+        self.assertEqual(gh_read.short_listing_refusal("listing", pages, 3, now=now)["code"],
                          "sp-gh-short-listing")
 
     def test_a_listing_holding_every_open_issue_does_not_refuse(self):
@@ -1008,13 +1010,13 @@ class GhListingSuspect(unittest.TestCase):
     later command prints."""
 
     def setUp(self):
-        self._held = set(gh_mod._LISTING_SUSPECT_ANNOUNCED)
-        gh_mod._LISTING_SUSPECT_ANNOUNCED.clear()
+        self._held = set(gh_read._LISTING_SUSPECT_ANNOUNCED)
+        gh_read._LISTING_SUSPECT_ANNOUNCED.clear()
         self.addCleanup(self._restore)
 
     def _restore(self):
-        gh_mod._LISTING_SUSPECT_ANNOUNCED.clear()
-        gh_mod._LISTING_SUSPECT_ANNOUNCED.update(self._held)
+        gh_read._LISTING_SUSPECT_ANNOUNCED.clear()
+        gh_read._LISTING_SUSPECT_ANNOUNCED.update(self._held)
 
     def _load_empty(self, open_issues):
         backend = GitHubBackend("owner/repo", os.getcwd(), open_issues=open_issues)
@@ -1043,8 +1045,8 @@ class GhListingSuspect(unittest.TestCase):
     def test_the_warning_is_one_line_per_process_and_not_one_per_call(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            gh_mod.announce_listing_suspect("owner/repo", 38)
-            gh_mod.announce_listing_suspect("owner/repo", 38)
+            gh_read.announce_listing_suspect("owner/repo", 38)
+            gh_read.announce_listing_suspect("owner/repo", 38)
         self.assertEqual(err.getvalue().count("warning:"), 1)
 
     def test_a_front_that_read_rows_is_never_suspect_however_many_issues_are_open(self):
@@ -1072,13 +1074,13 @@ class GhLeanListing(unittest.TestCase):
 
     def test_lean_listing_at_the_gh_limit_refuses_as_potentially_truncated(self):
         with self.assertRaises(BackendRefusal) as ctx:
-            self._lean([{}] * gh_mod.GH_LEAN_LIMIT, 0)
+            self._lean([{}] * gh_read.GH_LEAN_LIMIT, 0)
         self.assertEqual(ctx.exception.err["code"], "sp-gh-lean-truncated")
-        self.assertEqual(ctx.exception.err["limit"], gh_mod.GH_LEAN_LIMIT)
+        self.assertEqual(ctx.exception.err["limit"], gh_read.GH_LEAN_LIMIT)
 
     def test_lean_limit_refusal_names_the_observed_ceiling(self):
-        refusal = gh_mod.lean_limit_refusal("listing specs", gh_mod.GH_LEAN_LIMIT, attempts=2)
-        self.assertEqual(refusal["observed"], gh_mod.GH_LEAN_LIMIT)
+        refusal = gh_read.lean_limit_refusal("listing specs", gh_read.GH_LEAN_LIMIT, attempts=2)
+        self.assertEqual(refusal["observed"], gh_read.GH_LEAN_LIMIT)
         self.assertEqual(refusal["attempts"], 2)
         self.assertIn("paginate below the limit", refusal["message"])
 
@@ -1112,7 +1114,7 @@ class GhLeanListing(unittest.TestCase):
             self.assertEqual(backend.list_specs(lean=True)[0]["id"], 17)
         self.assertEqual([call["kind"] for call in transport.calls], ["lean"])
         self.assertIn("--limit", transport.calls[0]["argv"])
-        self.assertIn(str(gh_mod.GH_LEAN_LIMIT), transport.calls[0]["argv"])
+        self.assertIn(str(gh_read.GH_LEAN_LIMIT), transport.calls[0]["argv"])
 
 
 class GithubConditionalWrite(unittest.TestCase):
@@ -1432,7 +1434,8 @@ class ProviderSelection(unittest.TestCase):
     def test_factory_opens_the_provider_selected_by_the_repository(self):
         sentinel = object()
         with mock.patch.object(backends_mod, "load_config",
-                               return_value={"backend": "github"}),                 mock.patch.object(backends_mod, "open_github_backend",
+                               return_value={"backend": "github"}), \
+                mock.patch.object(gh_mod, "open_github_backend",
                                   return_value=(sentinel, {})) as opener:
             backend, error = backends_mod.open_backend("/repo")
         self.assertIs(backend, sentinel)

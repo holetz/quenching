@@ -27,13 +27,12 @@ UNCLOSED = "---\ntitle: Open\n\n## Problem\n\np\n"
 
 def run(source, target, to, *, write, as_json=True):
     """`(exit code, answer)` of `cmd_migrate` over two stores already open."""
-    args = argparse.Namespace(json=as_json, to=to, write=write, thin_open_cards=False,
-                              accept_loss=False)
+    args = argparse.Namespace(json=as_json, to=to, write=write, accept_loss=False)
     git = target if to == "git" else source
     out = io.StringIO()
     with mock.patch.multiple(
             migrate_mod, load_config=lambda _r: {"backend": "github" if to == "git" else "git"},
-            open_git_backend=lambda _r: (git, {}), open_backend=lambda _r: (source, {}),
+            open_git_backend=lambda _r: (git, {}), open_source=lambda _r, _n: (source, {}),
             open_github_backend=lambda _r: (target, {}),
             open_azure_backend=lambda _r: (target, {})), \
             contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
@@ -192,12 +191,12 @@ class TowardsGit(GitStoreFixture):
             self.assertEqual((0, [{"id": 4, "kinds": ["local-path"]}]),
                              (code, report["rewritten"]), report)
 
-    def test_a_spec_only_the_branch_holds_is_said_by_the_dry_run(self):
+    def test_a_spec_only_the_branch_holds_is_listed_and_stops_nothing(self):
         target = self.store()
         target.import_specs([(9, "plans", canonical._case_doc("Nine"))])
         for write in (False, True):
             code, report = run(self.tracker({1: doc("One")}), target, "git", write=write)
-            self.assertEqual((1, [{"id": 9, "kind": "extra-in-target"}]), (code, report["diffs"]))
+            self.assertEqual((0, [], [9]), (code, report["diffs"], report["onlyOnBranch"]), report)
 
 
 class ElementsOfBothSides(fresh.Fixture):

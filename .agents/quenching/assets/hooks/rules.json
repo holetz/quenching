@@ -10,6 +10,12 @@
     "releaseExempt": "QUENCHING_RELEASE",
     "storeBranch": "quenching",
     "subjectLimit": 72,
+    "testDocs": [
+      ".md",
+      ".mdx",
+      ".txt",
+      ".rst"
+    ],
     "workBranch": "(?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/(?!\\d{4}-\\d{2}-\\d{2})\\d+-.+"
   },
   "edits": {
@@ -170,6 +176,13 @@
       "^(?!plan/)(?![A-Za-z]+(\\([^)]*\\))?!?: )[A-Z\u00c0-\u00de].*[^.\\s]$"
     ],
     "worktreeGuard": true
+  },
+  "tests": {
+    "scopes": {
+      "ci": "bash scripts/verify_repo.sh",
+      "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+      "task": "python3 -m scripts.toolchain.test <path>"
+    }
   },
   "version": 1
 }

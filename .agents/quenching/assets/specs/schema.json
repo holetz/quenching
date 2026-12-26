@@ -11,7 +11,7 @@
 
   "frontmatter": {
     "required": ["title", "date"],
-    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
+    "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed", "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
     "verification": ["per-task", "per-section", "end-of-plan"],
     "outcome": ["done", "abandoned"],
 
@@ -155,6 +155,27 @@
         "writeOnce": false,
         "verb": "okr-link",
         "why": "what the spec gave the store's key results, by count (spec 2797): contributions, those with a measured value, with an estimated one, and those still to measure or only planned. The contributions themselves are the `okr.json` artifact beside the spec; `cq specs okr-link` writes both in one commit."
+      },
+      "repair": {
+        "fields": [
+          "review",
+          "findings",
+          "round",
+          "state",
+          "date"
+        ],
+        "state": {
+          "levels": [
+            "open",
+            "defect",
+            "clean",
+            "stopped"
+          ]
+        },
+        "writtenBy": "repair-set",
+        "writeOnce": false,
+        "verb": "repair-set",
+        "why": "the spec is a repair (spec 3125): the review its findings are of (`<spec>@<sha7>`, or `picked`), their ids, how many reviews of the fix had a defect and what the last one left. It is computed from the `repair.json` artifact beside the spec; `cq specs repair-set` writes both in one commit."
       },
       "outcome": {
         "valuesFrom": "frontmatter.outcome",
