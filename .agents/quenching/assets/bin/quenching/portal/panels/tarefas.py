@@ -29,6 +29,7 @@ from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, partial as unfinished)
+from quenching.portal.words import day as written_day, noted, tr, trn
 
 STORE = "portal.store"
 #: The derived stages of an open spec, in board order; any other stage gets a column after these.
@@ -46,11 +47,13 @@ CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
 #: A checklist or bullet line of an acceptance section.
 _CHECK = re.compile(r"^\s*[-*]\s+(?:\[([ xX])\]\s+)?(\S.*)$")
 #: The words a refused approval names a change with.
-CHANGED = {"spec": "outra spec", "title": "Título", "Problem": "Problema", "Proposal": "Proposta",
-           "Out of Scope": "Fora do escopo", "Impact": "Impacto", "Validation": "Critérios de aceite",
-           "Design": "Desenho", "Alternatives Considered": "Alternativas consideradas",
-           "Open Decisions": "Decisões em aberto", "Risks": "Riscos", "Tasks": "Tasks", "Handoff": "Passagem",
-           "Outcome": "Resultado"}
+CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "Problem": noted("Problema"),
+           "Proposal": noted("Proposta"),
+           "Out of Scope": noted("Fora do escopo"), "Impact": noted("Impacto"),
+           "Validation": noted("Critérios de aceite"),
+           "Design": noted("Desenho"), "Alternatives Considered": noted("Alternativas consideradas"),
+           "Open Decisions": noted("Decisões em aberto"), "Risks": noted("Riscos"), "Tasks": noted("Tasks"),
+           "Handoff": noted("Passagem"), "Outcome": noted("Resultado")}
 #: How many times a write is sent again when another process wrote the document in between.
 ATTEMPTS = 3
 #: Epics one person holds in a week before the epic screen says so.
@@ -62,9 +65,10 @@ MAX_TODAY = 7
 #: More archivings than a week holds: the count needs every one of them.
 MAX_EVENTS = 100_000
 #: The events of the store the home screen names; any other kind of write stays in `cq specs activity`.
-_EVENTS = {"create": ("Spec capturada", "unknown"), "archive": ("Spec concluída", "ok"),
-           "approved": ("Spec aprovada", "ok"), "branch": ("Construção iniciada", "running"),
-           "pr": ("PR aberto", "running"), "merge": ("Mesclada", "ok"), "reviewed": ("Revisada", "running")}
+_EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Spec concluída"), "ok"),
+           "approved": (noted("Spec aprovada"), "ok"), "branch": (noted("Construção iniciada"), "running"),
+           "pr": (noted("PR aberto"), "running"), "merge": (noted("Mesclada"), "ok"),
+           "reviewed": (noted("Revisada"), "running")}
 
 
 
@@ -85,31 +89,36 @@ def _places(rows: list[dict]) -> dict[str, int]:
 def _wait(item: Mapping[str, Any]) -> dict:
     """One entry of `waiting` in the words of the portal."""
     if item["kind"] == "step":
-        due = f", prevista para {item['due']}" if item.get("due") else ", sem data"
-        asked = "proposta por um agente, falta uma pessoa confirmar" if item["state"] == "proposed" \
-            else "etapa humana em aberto"
+        proposed, due = item["state"] == "proposed", item.get("due")
+        if due:
+            reason = tr("proposta por um agente, falta uma pessoa confirmar, prevista para {due}",
+                        due=due) if proposed \
+                else tr("etapa humana em aberto, prevista para {due}", due=due)
+        else:
+            reason = tr("proposta por um agente, falta uma pessoa confirmar, sem data") if proposed \
+                else tr("etapa humana em aberto, sem data")
         held = {k: [str(i) for i in item[k]] for k in ("specs", "milestones", "projects") if item.get(k)}
         if item.get("holdsNothing"):
-            asked, due = "não segura nada", ": as specs dela já não estão abertas"
+            reason = tr("não segura nada: as specs dela já não estão abertas")
             held["holdsNothing"] = True
         return {"step": str(item["step"]), **held, "id": f"step-{item['step']}", "title": item["title"],
-                "kind": "step", "since": str(item.get("since") or ""), "reason": asked + due, "minutes": None}
+                "kind": "step", "since": str(item.get("since") or ""), "reason": reason, "minutes": None}
     kind = "approval" if item["kind"] == "approval" else "decision"
     target = {k: str(item[k]) for k in ("spec", "milestone", "project") if item.get(k) is not None}
     if item.get("note"):
-        asked = "pergunta sem resposta" if item["kind"] == "question" else "decisão aberta"
-        reason = f"{asked}: {item['reason']}"
+        reason = tr("pergunta sem resposta: {reason}", reason=item["reason"]) if item["kind"] == "question" \
+            else tr("decisão aberta: {reason}", reason=item["reason"])
         target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
-        reason = "pronta e sem aprovação"
+        reason = tr("pronta e sem aprovação")
         target.update(version=item.get("version"))
     elif item.get("openBlock"):
-        reason = f"bloqueada: {item['openBlock']}"
+        reason = tr("bloqueada: {reason}", reason=item['openBlock'])
     elif item.get("malformed"):
         line = item["malformed"]
-        reason = f"linha {line['line']} não é lida como tarefa: {line['text']}"
+        reason = tr("linha {line} não é lida como tarefa: {text}", line=line['line'], text=line['text'])
     else:
-        reason = "bloqueada, espera uma decisão"
+        reason = tr("bloqueada, espera uma decisão")
     ident = target.get("note") or target.get("spec") or target.get("milestone") or target.get("project")
     return {**target, "id": f"{kind}-{ident}", "title": item["title"], "kind": kind,
             "since": str(item.get("since") or ""), "reason": reason, "minutes": item.get("minutes")}
@@ -128,11 +137,12 @@ def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
         # An approval or a block says more than a question; a question alone is not a block.
         first = min(mine, key=lambda w: bool(w.get("note")))
         kind = "question" if first.get("note") else first["kind"]
-        asked = f"{len(notes)} pergunta{'s' if len(notes) > 1 else ''}" if notes else ""
-        state = {"approval": "para aprovar", "decision": "bloqueada"}.get(kind, "")
+        asked = trn("{n} pergunta", "{n} perguntas", len(notes)) if notes else ""
+        state = {"approval": tr("para aprovar"), "decision": tr("bloqueada")}.get(kind, "")
         reason = first["reason"]
         if len(notes) > 1:
-            reason = f"{asked} sem resposta" if kind == "question" else f"{reason} · {asked} sem resposta"
+            unanswered = tr("{n} perguntas sem resposta", n=len(notes))
+            reason = unanswered if kind == "question" else f"{reason} · {unanswered}"
         out.append({"spec": spec, "id": f"spec-{spec}", "title": first["title"], "kind": kind,
                     "since": mine[0]["since"], "reason": reason, "questions": len(notes),
                     "label": " · ".join(x for x in (state, asked) if x), "notes": notes})
@@ -145,14 +155,14 @@ def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
         held = next(({name: wait[key][0]} for key, name in
                      (("specs", "spec"), ("milestones", "milestone"), ("projects", "project")) if wait.get(key)), None)
         if held is None:     # a file edited by hand: listed, with nowhere to send the reader
-            return "sem vínculo", "#/tarefas"
+            return tr("sem vínculo"), "#/tarefas"
         label, href = _where(held)
-        return label if wait.get("holdsNothing") else f"{label} espera", href
+        return label if wait.get("holdsNothing") else tr("{name} espera", name=label), href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
     if wait.get("milestone"):
-        return f"marco {wait['milestone']}", f"#/portfolio/marcos/{quote(wait['milestone'])}"
-    return f"projeto {wait['project']}", f"#/portfolio/projeto/{quote(wait['project'])}"
+        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
+    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
 
 
 def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:
@@ -160,25 +170,28 @@ def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:
     service = placed.get("service") or {}
     tier, held = placed.get("tier"), service.get("direction") or {}
     due = str(service.get("due") or "")
-    day = f"{due[8:10]}.{due[5:7]}.{due[:4]}" if due else ""
-    worth = f"WSJF {service['wsjf']}" if service.get("wsjf") is not None else "sem custo de atraso"
+    day = written_day(due) if due else ""
+    worth = f"WSJF {service['wsjf']}" if service.get("wsjf") is not None else tr("sem custo de atraso")
     if tier == 0:
-        return "Urgente" + (f", prazo {day}" if day else "")
+        return tr("Urgente, prazo {day}", day=day) if day else tr("Urgente")
     if tier == 1:
-        return f"Prazo fixo {day}"
+        return tr("Prazo fixo {day}", day=day)
     if tier == 4:
-        return f"Intangível · {worth}"
+        return tr("Intangível · {worth}", worth=worth)
     if tier == 2 and held:
         ident = str(held.get("milestone"))
-        said = f"Marco {names.get(ident, ident)} ({held.get('position')}º na fila)"
+        said = tr("Marco {name} ({n}º na fila)", name=names.get(ident, ident), n=held.get("position"))
         motive = " ".join(str(held.get("motive") or "").split())
         if motive:
             said += f": {motive}"
         if held.get("via") not in (None, "direct"):
-            via = {"dependency": "é preciso para a", "feature": "pela feature", "epic": "pelo épico"}
-            said += f" · {via.get(held['via'], held['via'])} #{held.get('because')}"
+            via, id_ = held["via"], held.get("because")
+            said += " · " + (tr("é preciso para a #{id}", id=id_) if via == "dependency"
+                             else tr("pela feature #{id}", id=id_)
+                             if via == "feature" else tr("pelo épico #{id}", id=id_) if via == "epic"
+                             else f"{via} #{id_}")
         return f"{said} · {worth}"
-    return f"Sem marco · {worth}"
+    return tr("Sem marco · {worth}", worth=worth)
 
 
 def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
@@ -195,7 +208,7 @@ def text_fields(body: Mapping[str, Any], *names: str) -> None:
     """Refuse a field that came with another type than text; an absent or null one passes."""
     for name in names:
         if body.get(name) is not None and not isinstance(body[name], str):
-            raise Refused(400, "sp-portal-bad-type", f"`{name}` é texto")
+            raise Refused(400, "sp-portal-bad-type", tr("`{name}` é texto", name=name))
 
 
 def _slug(title: str) -> str:
@@ -266,12 +279,12 @@ def _ahead(moved: list, anchor: list) -> str:
     differs (tier, due, milestone order, WSJF). Tier 2 is the scope of a milestone, 3 the specs with none."""
     tier, due, milestone = (moved[n:n + 1] != anchor[n:n + 1] for n in range(3))
     if tier:
-        return "a ordem dos marcos" if {moved[0], anchor[0]} == {2, 3} else "a classe de serviço"
+        return tr("a ordem dos marcos") if {moved[0], anchor[0]} == {2, 3} else tr("a classe de serviço")
     if due:
-        return "o prazo"
+        return tr("o prazo")
     if milestone:
-        return "a ordem dos marcos"
-    return "o tempo de agente" if moved[:5] == anchor[:5] and moved[5:] != anchor[5:] else "o WSJF"
+        return tr("a ordem dos marcos")
+    return tr("o tempo de agente") if moved[:5] == anchor[:5] and moved[5:] != anchor[5:] else tr("o WSJF")
 
 
 def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
@@ -321,7 +334,7 @@ def _place(spec_id: str, level: object, composites: Mapping[str, list[dict]] | N
     epics = [str(c["epic"]) for c in listed if c["level"] == "epic"]
     loose = None
     if composites is not None and level == "story" and not features:
-        loose = "Sem feature" if epics else "Avulsa"
+        loose = tr("Sem feature") if epics else tr("Avulsa")
     return {"level": level, "features": features, "epics": epics, "loose": loose}
 
 def blocked(row: Mapping[str, Any]) -> bool:
@@ -335,13 +348,13 @@ class Tarefas(Panel):
     """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
 
     id = "tarefas"
-    title = "Tarefas"
+    title = noted("Tarefas")
     section = "work"
     order = 20
     icon = "board"
-    links = (Link("board", "Board", "board"),)
+    links = (Link("board", noted("Board"), "board"),)
     screen = True
-    source = "o store de specs deste projeto"
+    source = noted("o store de specs deste projeto")
     cli = f"{CQ} rank --json"
 
     def __init__(self, loan=None) -> None:
@@ -356,7 +369,7 @@ class Tarefas(Panel):
 
     def available(self, ctx: PortalContext) -> str | None:  # noqa: ARG002
         if self.loan() is None or not hasattr(self.loan(), "verb"):
-            return "o módulo quenching-specs não está ligado aqui: não há store para ler"
+            return tr("o módulo quenching-specs não está ligado aqui: não há store para ler")
         return None
 
     def _verb(self, ctx: PortalContext, *argv: str, stdin: str | None = None) -> dict:
@@ -370,7 +383,8 @@ class Tarefas(Panel):
         code = str(payload.get("code") or "sp-portal-verb")
         message = str(payload.get("message") or payload.get("error") or code)
         if any(m in code for m in CONFLICT_MARKERS):
-            raise Refused(409, code, f"o store mudou depois da leitura ({message}); recarregue e tente de novo")
+            raise Refused(409, code, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
+                                        message=message))
         if "unknown" in code or "not-found" in code or code.endswith("-no-spec"):
             raise Refused(404, code, message)
         if "read-only" in code or "role" in code:
@@ -383,14 +397,15 @@ class Tarefas(Panel):
     @staticmethod
     def _approve_how(spec_id: str = "<id>") -> str:
         """Why a portal an agent runs takes no approval, and how a person gives it."""
-        return ("Este portal roda dentro de um agente, que não aprova por uma pessoa. Para aprovar, abra você o portal "
-                f"(`cq portal serve`, num terminal seu) ou rode `{CQ} record {spec_id} approved --set=by=human`.")
+        return tr("Este portal roda dentro de um agente, que não aprova por uma pessoa. Para aprovar, abra você o portal "
+                  "(`cq portal serve`, num terminal seu) ou rode `{command}`.",
+                  command=f"{CQ} record {spec_id} approved --set=by=human")
 
     def _rights(self, ctx: PortalContext, spec_id: str = "<id>") -> dict[str, Any]:
         writable, agent = not ctx.read_only, self._agent_run()
         return {"writable": writable, "can_approve": writable and not agent,
                 **({"approve_how": self._approve_how(spec_id)} if writable and agent else {}),
-                "store": "store só leitura" if ctx.read_only else "store de specs"}
+                "store": tr("store só leitura") if ctx.read_only else tr("store de specs")}
 
     def _ranked(self, ctx: PortalContext) -> list[dict]:
         return list(self._verb(ctx, "rank")["specs"])
@@ -448,7 +463,7 @@ class Tarefas(Panel):
         waiting = self._waiting(ctx)
         specs = [s for s in rows if not s["is_epic"]]
         return Summary("attention" if waiting else "ok", len(waiting),
-                       f"{len(specs)} abertas · {len(waiting)} esperando decisão", self.source,
+                       tr("{n} abertas · {waiting} esperando decisão", n=len(specs), waiting=len(waiting)), self.source,
                        metrics=self._metrics(ctx, specs, waiting))
 
     def _metrics(self, ctx: PortalContext, specs: list[dict], waiting: list[dict]) -> tuple[Metric, ...]:
@@ -456,17 +471,20 @@ class Tarefas(Panel):
         lanes = {name: sum(1 for s in specs if s["lane"] == name) for name, _ in LANES}
         blocked = sum(1 for s in specs if s["stage"] == "blocked")
         found = [
-            Metric("Specs", str(len(waiting)), "decisão sua" if len(waiting) == 1 else "decisões suas",
-                   f"{lanes['build']} em execução · {blocked} {'bloqueada' if blocked == 1 else 'bloqueadas'}", f"{CQ} rank", "#/tarefas/board",
+            Metric(tr("Specs"), str(len(waiting)), tr("decisão sua") if len(waiting) == 1 else tr("decisões suas"),
+                   trn("{build} em execução · {n} bloqueada", "{build} em execução · {n} bloqueadas", blocked,
+                       build=lanes["build"]),
+                   f"{CQ} rank", "#/tarefas/board",
                    waits=bool(waiting)),
-            Metric("Specs abertas", str(len(specs)), "",
-                   f"{lanes['triage']} em triagem · {lanes['design']} em desenho · {lanes['review']} em revisão",
+            Metric(tr("Specs abertas"), str(len(specs)), "",
+                   tr("{triage} em triagem · {design} em desenho · {review} em revisão", triage=lanes['triage'],
+                      design=lanes['design'], review=lanes['review']),
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
         ]
         closed = self._delivered_since(ctx, DONE_DAYS)
         if closed is not None:
-            found.append(Metric("Concluídas", str(len(closed)), "", f"nos últimos {DONE_DAYS} dias",
+            found.append(Metric(tr("Concluídas"), str(len(closed)), "", tr("nos últimos {n} dias", n=DONE_DAYS),
                                 f"{CQ} activity"))
         return tuple(found)
 
@@ -509,9 +527,9 @@ class Tarefas(Panel):
             if kind is None or not spec_id or (kind, spec_id) in seen:
                 continue
             seen.add((kind, spec_id))
-            title, state = _EVENTS[kind]
+            title, state = tr(_EVENTS[kind][0]), _EVENTS[kind][1]
             if kind == "archive" and not delivered(row):
-                title, state = "Spec abandonada", "unknown"
+                title, state = tr("Spec abandonada"), "unknown"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
                                f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
@@ -525,7 +543,8 @@ class Tarefas(Panel):
         return [
             InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
                       href=_where(w)[1], since=w["since"], kind=w["kind"],
-                      action={"label": "Aprovar", "write": "approve", "body": {"spec": w["spec"], "version": w["version"]}}
+                      action={"label": tr("Aprovar"), "write": "approve",
+                              "body": {"spec": w["spec"], "version": w["version"]}}
                       if w["kind"] == "approval" and not agent else {})
             for w in self._waiting(ctx)
         ]
@@ -604,7 +623,7 @@ class Tarefas(Panel):
         for card in done:
             self._name(card, titles, team_of, people, milestones)
         if closed is not None:
-            lanes.append({"lane": "done", "title": dict(LANES)["done"], "cards": [], "count": len(closed),
+            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "count": len(closed),
                           "days": DONE_DAYS})
         subjects, default_subject = self._subjects(ctx, config)
         # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
@@ -748,8 +767,8 @@ class Tarefas(Panel):
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         rights = self._rights(ctx, str(status["id"]))
         if missed and rights["can_approve"]:
-            rights.update(can_approve=False, approve_how="Uma seção desta spec não foi lida, e só se aprova o texto "
-                                                         "inteiro: leia de novo antes de aprovar.")
+            rights.update(can_approve=False, approve_how=tr("Uma seção desta spec não foi lida, e só se aprova o texto "
+                                                         "inteiro: leia de novo antes de aprovar."))
         return {
             "lane": "dropped" if gone else "blocked" if status.get("phase", "plans") == "plans" and blocked(status)
                     else lane(status.get("stage"), marked(records)),
@@ -806,13 +825,15 @@ class Tarefas(Panel):
             return next((str(d) for n in names if (d := _record(records, n).get("date"))), "")
 
         notes = {"triage": day("priority"), "design": day("approved", "refined"),
-                 "build": f"{tasks['done']} de {tasks['total']} tasks" if tasks["total"] else "",
+                 "build": tr("{done} de {total} tasks", done=tasks['done'], total=tasks['total']) if tasks["total"]
+                 else "",
                  "review": day("reviewed", "pr"), "done": day("run", "swept") if at == "done" else ""}
         found = [{"step": "capture", "title": "Captura", "state": "done", "note": str(status.get("date") or "")}]
         for name, title in LANES:
             here = order.index(name) - order.index(at)
             state = "done" if here < 0 or at == "done" else "current" if here == 0 else "todo"
-            found.append({"step": name, "title": "Abandonada" if gone and name == "done" else title, "state": state,
+            found.append({"step": name, "title": tr("Abandonada") if gone and name == "done" else tr(title),
+                          "state": state,
                           "note": notes[name] if here <= 0 else ""})
         return found
 
@@ -847,8 +868,10 @@ class Tarefas(Panel):
         comp = status.get("composition")
         if not comp:
             lines = _malformed((status.get("promote") or {}).get("malformedTasks"))
-            raise Refused(422, "sp-portal-not-epic", f"a spec {epic_id} não lista membros"
-                          + (f"; linha {lines[0]['line']} não é lida como tarefa: {lines[0]['text']}" if lines else ""),
+            raise Refused(422, "sp-portal-not-epic",
+                          tr("a spec {id} não lista membros; linha {line} não é lida como tarefa: {text}", id=epic_id,
+                             line=lines[0]["line"], text=lines[0]["text"]) if lines
+                          else tr("a spec {id} não lista membros", id=epic_id),
                           {"malformedTasks": lines} if lines else None)
         return {**comp, "status": status}
 
@@ -892,7 +915,7 @@ class Tarefas(Panel):
         lines = _malformed(comp.get("malformedTasks"))
         judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
-        missed = [f"stories da feature #{f['spec']} não lidas" for f in features if f.get("unread")]
+        missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
         return {
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else []), *missed]),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
@@ -995,9 +1018,11 @@ class Tarefas(Panel):
     def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
         """The schedule's nodes by id and, in words, why there are none (a dependency cycle leaves it without any)."""
         code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
-        why = f"dependências em ciclo, {' → '.join('#' + str(i) for i in payload['cycle'])}" if payload.get("cycle") else \
-            str(payload.get("message") or payload.get("error") or "o cronograma não respondeu")
-        return {str(n["id"]): n for n in payload.get("nodes") or ()}, [f"datas não lidas: {why}"] if code else []
+        why = tr("dependências em ciclo, {list}",
+                 list=" → ".join("#" + str(i) for i in payload["cycle"])) if payload.get("cycle") else \
+            str(payload.get("message") or payload.get("error") or tr("o cronograma não respondeu"))
+        return {str(n["id"]): n for n in payload.get("nodes") or ()}, [tr("datas não lidas: {why}",
+                                                                          why=why)] if code else []
 
     def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
         return self._dates(ctx)[0]
@@ -1155,26 +1180,27 @@ class Tarefas(Panel):
         for name in ("agent", "decide", "review", "act"):
             value = "" if body.get(name) is None else str(body[name]).strip()
             if value and not re.fullmatch(r"[0-9]{1,9}", value):
-                raise Refused(422, "sp-portal-bad-input", f"`{name}` são minutos inteiros")
+                raise Refused(422, "sp-portal-bad-input", tr("`{name}` são minutos inteiros", name=name))
             if value:
                 flags.append(f"--{name}={value}")
         if not flags:
-            raise Refused(422, "sp-portal-bad-input", "informe ao menos um valor para fixar")
+            raise Refused(422, "sp-portal-bad-input", tr("informe ao menos um valor para fixar"))
         version = body.get("version")
         if version is None:
-            raise Refused(409, "sp-effort-version-missing", "esta tela não informa o esforço que mostrou, e nada "
-                          "foi gravado: recarregue a página, confira o valor e fixe de novo")
+            raise Refused(409, "sp-effort-version-missing", tr("esta tela não informa o esforço que mostrou, e nada "
+                          "foi gravado: recarregue a página, confira o valor e fixe de novo"))
         if not isinstance(version, str):
-            raise Refused(422, "sp-portal-bad-input", "`version` é o texto que a leitura do esforço respondeu")
+            raise Refused(422, "sp-portal-bad-input", tr("`version` é o texto que a leitura do esforço respondeu"))
         code, payload = self._write_over_read(ctx, ["effort", spec_id, *flags, f"--why={why}",
                                                     f"--expect={version}"])
         if payload.get("code") == "sp-effort-changed":
-            raise Refused(409, "sp-effort-changed", f"o esforço da #{spec_id} mudou depois que esta tela o leu, e "
-                          "nada foi gravado: feche, confira o valor atual e fixe de novo")
+            raise Refused(409, "sp-effort-changed", tr("o esforço da #{id} mudou depois que esta tela o leu, e "
+                          "nada foi gravado: feche, confira o valor atual e fixe de novo", id=spec_id))
         if payload.get("code") == "sp-effort-pinned":
             raise Refused(422, "sp-effort-pinned",
-                          f"fixado por uma pessoa ({payload.get('by')}, {payload.get('date')}): {payload.get('why')}. "
-                          "Este portal roda dentro de um agente, que não substitui esse valor.")
+                          tr("fixado por uma pessoa ({by}, {date}): {why}. "
+                          "Este portal roda dentro de um agente, que não substitui esse valor.", by=payload.get('by'),
+                             date=payload.get('date'), why=payload.get('why')))
         if code != 0 or payload.get("ok") is False:
             self._refuse(payload)
         return {"spec": spec_id}
@@ -1191,8 +1217,8 @@ class Tarefas(Panel):
         except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
             if not (payload := getattr(refused, "err", None)):
                 raise
-            raise Refused(409, str(payload.get("code")), "o remoto do store não respondeu, e sem ele não dá para "
-                          "conferir o que mudou: nada foi gravado") from None
+            raise Refused(409, str(payload.get("code")), tr("o remoto do store não respondeu, e sem ele não dá para "
+                          "conferir o que mudou: nada foi gravado")) from None
 
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
@@ -1204,7 +1230,7 @@ class Tarefas(Panel):
     @staticmethod
     def _writable(ctx: PortalContext) -> None:
         if ctx.read_only:
-            raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
+            raise Refused(403, "sp-read-only", tr("as escritas estão desligadas neste portal"))
 
     def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Move `spec` before or after another, refusing with 409 when the board moved since `version`."""
@@ -1212,25 +1238,25 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         before, after = body.get("before"), body.get("after")
         if (before is None) == (after is None):
-            raise Refused(422, "sp-portal-bad-input", "dê exatamente um de `before` ou `after`")
+            raise Refused(422, "sp-portal-bad-input", tr("dê exatamente um de `before` ou `after`"))
         anchor = spec_ref(before if before is not None else after, "before" if before is not None else "after")
         if _version(self._open(ctx)) != body.get("version"):
             raise Refused(409, "sp-portal-board-changed",
-                          "o board mudou desde que você o carregou; ele foi recarregado, tente o movimento de novo")
+                          tr("o board mudou desde que você o carregou; ele foi recarregado, tente o movimento de novo"))
         ranked = sorted(self._ranked(ctx), key=lambda r: r["rank"])
         order = [str(r["id"]) for r in ranked]
         if spec_id not in order or anchor not in order:
-            raise Refused(404, "sp-unknown-id", f"{spec_id} ou {anchor} não está no ranking")
+            raise Refused(404, "sp-unknown-id", tr("{id} ou {anchor} não está no ranking", id=spec_id, anchor=anchor))
         if spec_id == anchor:
-            raise Refused(422, "sp-portal-bad-input", "uma spec não se ordena contra ela mesma")
+            raise Refused(422, "sp-portal-bad-input", tr("uma spec não se ordena contra ela mesma"))
         order.remove(spec_id)
         order.insert(order.index(anchor) + (0 if before is not None else 1), spec_id)
         rows = {str(r["id"]): r for r in ranked}
         groups = [_group(rows[i]) for i in order]
         if any(a > b for a, b in zip(groups, groups[1:])):
             raise Refused(422, "sp-portal-rank-group",
-                          f"a #{spec_id} não pode ir para lá: {_ahead(_group(rows[spec_id]), _group(rows[anchor]))} "
-                          "ordena antes do rank")
+                          tr("a #{id} não pode ir para lá: {why} ordena antes do rank", id=spec_id,
+                             why=_ahead(_group(rows[spec_id]), _group(rows[anchor]))))
         dates = {s["id"]: str(s.get("date") or "") for s in self._open(ctx)}
         mates = [i for i, group in zip(order, groups) if group == _group(rows[spec_id])]
         keys = [(_level(rows[i].get("priority")), dates.get(i, ""), i) for i in mates]
@@ -1244,7 +1270,7 @@ class Tarefas(Panel):
         """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
         argv, stdin = self._new_spec(ctx, body)
-        with self._naming_leak(ctx, body, (("title", "Título"), ("problem", "Problema"))):
+        with self._naming_leak(ctx, body, (("title", tr("Título")), ("problem", tr("Problema")))):
             return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
 
     @staticmethod
@@ -1261,9 +1287,11 @@ class Tarefas(Panel):
                 _, found = guard_text(str(body.get(name) or ""), ctx.root)
                 if found:
                     label = found[0].label
-                    kind = "um termo da lista privada" if label.startswith("denylist:") else f"conteúdo do tipo `{label}`"
-                    raise Refused(422, "sp-leak", f"o campo {word} traz {kind}, que o store não grava: remova e "
-                                  "envie de novo; nada foi gravado") from None
+                    raise Refused(422, "sp-leak", tr(
+                        "o campo {field} traz um termo da lista privada, que o store não grava: remova e envie de novo; "
+                        "nada foi gravado", field=word) if label.startswith("denylist:") else tr(
+                        "o campo {field} traz conteúdo do tipo `{kind}`, que o store não grava: remova e envie de novo; "
+                        "nada foi gravado", field=word, kind=label)) from None
             raise
 
     def _new_spec(self, ctx: PortalContext, body: Mapping[str, Any]) -> tuple[list[str], str]:
@@ -1277,21 +1305,25 @@ class Tarefas(Panel):
         check = getattr(self.loan(), "nested_heading", None)
         if check is not None and (line := check(problem)):
             raise Refused(422, "sp-write-nested-heading",
-                          f"o problema tem a linha `{line.strip()}`, que abriria outra seção: use `###` ou tire os `#`")
+                          tr("o problema tem a linha `{line}`, que abriria outra seção: use `###` ou tire os `#`",
+                             line=line.strip()))
         notice = getattr(self.loan(), "omitted_line", None)
         if notice is not None and (line := notice(problem)):
             raise Refused(422, "sp-write-omitted-notice",
-                          f"o problema tem a linha `{line}`, o aviso de uma leitura cortada: cole o texto inteiro")
+                          tr("o problema tem a linha `{line}`, o aviso de uma leitura cortada: cole o texto inteiro",
+                             line=line))
         flags = [f"--title={title}"]
         subject = str(body.get("subject") or "").strip()
         if subject:
             if subject not in {s["id"] for s in self._subjects(ctx)[0]}:
-                raise Refused(422, "sp-portal-bad-input", f"o assunto `{subject}` não está declarado no store")
+                raise Refused(422, "sp-portal-bad-input",
+                              tr("o assunto `{subject}` não está declarado no store", subject=subject))
             flags.append(f"--subject={subject}")
         else:
             subjects, default = self._subjects(ctx)
             if subjects and not default:
-                raise Refused(422, "sp-no-subject", "escolha um assunto: o store declara assuntos e nenhum é o padrão")
+                raise Refused(422, "sp-no-subject",
+                              tr("escolha um assunto: o store declara assuntos e nenhum é o padrão"))
         if body.get("level") == "epic":
             flags.append("--level=epic")
         return ["new", _slug(title), *flags], f"## Problem\n\n{problem}\n"
@@ -1313,10 +1345,10 @@ class Tarefas(Panel):
         self._verb(ctx, "status", parent)
         fields = {k: body.get(k) for k in ("title", "problem", "subject")}
         calls = [self._new_spec(ctx, fields)]
-        words = [("title", "Título"), ("problem", "Problema")]
+        words = [("title", tr("Título")), ("problem", tr("Problema"))]
         if feature:
             calls.append(self._new_spec(ctx, {**fields, "title": first}))
-            words.insert(1, ("story", "Primeira story"))
+            words.insert(1, ("story", tr("Primeira story")))
             with self._naming_leak(ctx, body, words):
                 for argv, stdin in calls:
                     self._verb(ctx, *argv, "--check", stdin=stdin)
@@ -1325,18 +1357,19 @@ class Tarefas(Panel):
             for argv, stdin in calls:
                 with self._naming_leak(ctx, body, () if made else words):
                     made.append(str(self._verb(ctx, *argv, stdin=stdin)["id"]))
-                written.append(f"a #{made[-1]}")
+                written.append(tr("a #{id}", id=made[-1]))
             if feature:
                 self._verb(ctx, "link", "add", made[0], made[1])
                 listed = True
-                written.append(f"a #{made[1]} listada na #{made[0]}")
+                written.append(tr("a #{child} listada na #{feature}", child=made[1], feature=made[0]))
             self._verb(ctx, "link", "add", parent, made[0])
         except Refused as error:
             if not made:
                 raise
-            left = f"a #{made[0]} não foi ligada à #{parent}"
+            left = tr("a #{id} não foi ligada à #{parent}", id=made[0], parent=parent)
             if feature and len(made) == 2 and not listed:
-                left = f"a #{made[1]} não foi listada na #{made[0]}, e {left}"
+                left = tr("a #{child} não foi listada na #{feature}, e a #{feature} não foi ligada à #{parent}",
+                          child=made[1], feature=made[0], parent=parent)
             failed = unfinished(error, f"{', '.join(written)}; {left}")
             failed.extra = {**failed.extra, "created": made}
             raise failed from None
@@ -1360,25 +1393,30 @@ class Tarefas(Panel):
             raise Refused(403, "sp-portal-agent-approve", self._approve_how(spec_id))
         version = body.get("version")
         if version is None:
-            raise Refused(409, "sp-approve-version-missing", "esta tela não informa o texto que mostrou, e nada foi "
-                          "aprovado: recarregue a página, leia a spec e aprove de novo")
+            raise Refused(409, "sp-approve-version-missing", tr("esta tela não informa o texto que mostrou, e nada foi "
+                          "aprovado: recarregue a página, leia a spec e aprove de novo"))
         if not is_approval_version(version):
-            raise Refused(422, "sp-portal-bad-input", "`version` é o objeto que a leitura da spec respondeu")
+            raise Refused(422, "sp-portal-bad-input", tr("`version` é o objeto que a leitura da spec respondeu"))
         code, payload = self._write_over_read(ctx, ["record", spec_id, "approved", f"--set=date={today()}",
                                                     "--set=by=human", f"--expect={json.dumps(version)}"])
         if payload.get("code") == "sp-approve-changed":
-            changed = [CHANGED.get(c, c) for c in payload["changed"]]
-            raise Refused(409, "sp-approve-changed", f"a #{spec_id} mudou depois que a tela a leu "
-                          f"({', '.join(changed)}), e nada foi aprovado. Leia o texto atual e aprove de novo.",
+            changed = [tr(CHANGED[c]) if c in CHANGED else c for c in payload["changed"]]
+            raise Refused(409, "sp-approve-changed", tr("a #{id} mudou depois que a tela a leu "
+                          "({list}), e nada foi aprovado. Leia o texto atual e aprove de novo.", id=spec_id,
+                                                        list=', '.join(changed)),
                           {"changed": payload["changed"]})
         if payload.get("code") == "sp-record-write-once":
             held = payload.get("current") if isinstance(payload.get("current"), dict) else {}
-            who = {"human": "uma pessoa", "orchestrator-forced": "o orquestrador"}.get(held.get("by"), held.get("by"))
-            said = (f" por {who}" if who else "") + (f" em {held['date']}" if held.get("date") else "")
-            raise Refused(409, "sp-record-write-once", f"a #{spec_id} já está aprovada{said}; nada foi gravado")
+            who = {"human": tr("uma pessoa"), "orchestrator-forced": tr("o orquestrador")}.get(held.get("by"),
+                                                                                               held.get("by"))
+            said = (tr(" por {who}", who=who) if who else "") + (tr(" em {date}", date=held["date"]) if held.get("date")
+                                                                 else "")
+            raise Refused(409, "sp-record-write-once",
+                          tr("a #{id} já está aprovada{said}; nada foi gravado", id=spec_id, said=said))
         if payload.get("code") == "sp-approve-not-ready":
             raise Refused(422, "sp-portal-not-ready",
-                          "a spec não está pronta; faltam: " + (", ".join(payload.get("missing") or ()) or "?"))
+                          tr("a spec não está pronta; faltam: {list}",
+                             list=", ".join(payload.get("missing") or ()) or "?"))
         if code != 0 or payload.get("ok") is False:
             self._refuse(payload)
         return {"spec": spec_id}
