@@ -23,7 +23,7 @@ from quenching.specs import contract, elements, okrs, roles, store_loan
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.commands.migrate import migrate, migrate_to_github
+from quenching.specs.commands.migrate import migrate
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli as cli_mod
 from quenching.specs.commands.cli import build_parser, main
@@ -254,19 +254,12 @@ class Store(store.GitStoreFixture):
         self.assertEqual((90, 5), (_result(element, "tempo")["target"],
                                    _result(element, "adesao")["target"]))
 
-    def test_the_move_to_a_tracker_carries_the_objectives_with_the_milestones(self):
-        backend = GitBackend(self.clone("a"))
-        _write(backend, name="Atender mais rápido")
-
-        class Empty(MemoryBackend):
-            pass
-        report = migrate_to_github(backend, Empty(), write=False)
-        self.assertEqual(["o1"], [o["id"] for o in report["configChange"]["specs"]["okrs"]])
-
     def test_the_move_to_git_does_not_copy_back_an_objective_held_as_an_element(self):
         target = GitBackend(self.clone("a"))
         _write(target, name="Atender mais rápido")
-        report = migrate(MemoryBackend(), target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
+        source = MemoryBackend()
+        source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
+        report = migrate(source, target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
                          write=False)
         self.assertEqual([{"id": "o2"}], report["branchConfig"]["okrs"])
 

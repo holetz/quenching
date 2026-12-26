@@ -1,4 +1,5 @@
-"""The `azure-boards` backend — specs as Azure Boards work items, over the `az` CLI.
+"""The `azure-boards` backend — specs as Azure Boards work items, over the `az` CLI: the transport,
+and the writes over the reader of `specs/legacy/azure.py`.
 
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
@@ -20,11 +21,12 @@ from quenching.common.remote import azure_org, azure_target, host_provider, remo
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
                                            refuse_write)
-from quenching.specs.backends.hybrid import (hybrid_project, hybrid_split, hybrid_title_join,
-                                             hybrid_unwrap, hybrid_wrap)
+from quenching.specs.backends.hybrid import hybrid_project, hybrid_split, hybrid_wrap
 from quenching.specs import store
 from quenching.specs.config import (AZ_DEFAULT_DISCOVERY_TAG, announce_unproved, load_config,
                                     resolve_work_item_type)
+from quenching.specs.legacy.azure import AzureReader, azure_query_wiql, azure_store_refusal
+from quenching.specs.legacy.hybrid import hybrid_unwrap
 from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.records import record_of
 from quenching.specs.parse import (FIELD_KEYS, PHASES, board_state_of,
@@ -40,8 +42,6 @@ AZ_MISSING = 127
 AZ_TIMEOUT = 124
 AZ_MAX_ATTEMPTS = 3
 AZ_RETRY_BACKOFF = (0.25, 0.5)
-# WIQL answers at most this many ids; at the ceiling the listing may be truncated.
-AZ_WIQL_LIMIT = 20_000
 # Azure DevOps' own application id. `az rest` issues a token for whatever `--resource` names,
 # and the default (ARM) is rejected by dev.azure.com — this is the audience the API accepts,
 # and it is a constant of the service rather than of any organisation.
@@ -480,27 +480,6 @@ def azure_boards_preflight(cwd: str) -> dict:
     return found
 
 
-def azure_query_wiql(project: str, area_path: str | None, discovery_tag: str | None) -> str:
-    """The WIQL this backend's listing runs.
-
-    THE PROJECT IS NAMED LITERALLY, NEVER `@project`. Measured on this org (az 2.89.0 +
-    azure-devops 1.0.6): the macro resolves to nothing and the query exits 0 with byte-empty
-    stdout AND stderr — identical to a query that legitimately matches zero work items. There
-    is no signal at the transport layer to tell the two apart, so the literal name is the
-    only fix; a refusal keyed on empty output would refuse the ordinary "no specs yet" case
-    just as often as the macro bug it was meant to catch.
-
-    `area_path` and `discovery_tag` are optional here — they come from `azurePlacement` in
-    `.agents/quenching.json`, which `open_azure_backend` reads and hands the backend. Unset,
-    the query is scoped by project alone, which is the same breadth it always had."""
-    clauses = [f"[System.TeamProject] = '{project}'"]
-    if area_path:
-        clauses.append(f"[System.AreaPath] = '{area_path}'")
-    if discovery_tag:
-        clauses.append(f"[System.Tags] CONTAINS '{discovery_tag}'")
-    return f"SELECT [System.Id] FROM WorkItems WHERE {' AND '.join(clauses)}"
-
-
 def azure_native_fields(fm: dict, discovery_tag: str | None,
                         rendered: list[str] | None = None) -> tuple[dict, str | None]:
     """`(the stored fields keyed by reference name, the assignee)` — the pure half of the
@@ -576,32 +555,6 @@ def azure_comparable_fields(fields: dict) -> dict:
 # prints: writing past it answers `TF401262: … exceeds the maximum allowed length of
 # 1048576`. Checked in `_az_patch`, before the call is made.
 AZ_DESCRIPTION_MAX = 1_048_576
-
-# `workitemsbatch`'s own ceiling — measured against Microsoft's documented limit for the
-# resource, not guessed. `_show_many` pays 1 + ⌈N/200⌉ calls for a listing instead of 1 + N.
-AZ_BATCH_SIZE = 200
-# The fields `_show_many` actually reads back, via `_field`: identity, title, state, the
-# hybrid-wrapped document, tags (pulled forward at §2.6 for the untagged-marker sweep), and
-# — §3.3 — the assignee and the two scheduling dates that round out the four stored fields.
-AZ_BATCH_FIELDS = ("System.Id", "System.Title", "System.State", "System.Description",
-                   "System.Tags", "System.AssignedTo",
-                   "Microsoft.VSTS.Scheduling.StartDate",
-                   "Microsoft.VSTS.Scheduling.TargetDate",
-                   # Task 1.1, measured: asking for it costs +198 bytes on a 6-item batch
-                   # (+0,8%) and removes `_apply_parent`'s whole `work-item show`. `$expand`
-                   # would have brought it for free along with the board's column field, but
-                   # it was rejected — the items come back carrying TWO
-                   # `WEF_<guid>_Kanban.Column`, one per board, and picking between them by
-                   # value is the guess §Placement forbids.
-                   "System.Parent",
-                   # Reaffirmed on every write, so read on every write too — measured live
-                   # 2026-08-06: absent from this list, `current` answers None for both and
-                   # the diff emits them on EVERY write, which is the no-op op it exists to
-                   # remove.
-                   "System.AreaPath", "System.IterationPath")
-
-AZ_LEAN_BATCH_FIELDS = ("System.Id", "System.Title", "System.State", "System.Tags")
-
 
 def azure_patch_body(current: dict, desired: dict, *, markdown: bool = False,
                      parent: tuple[int, str] | None = None) -> list[dict]:
@@ -765,7 +718,7 @@ def azure_create_outcome_unknown(err: dict) -> bool:
                  or _AZ_TRANSPORT_RE.search(str(err.get("az") or ""))))
 
 
-class AzureBoardsBackend(SpecBackend):
+class AzureBoardsBackend(AzureReader, SpecBackend):
     """Specs as Azure Boards work items, reached through `az boards` in a subprocess.
 
     ONE WORK ITEM IS ONE SPEC, the whole document in `System.Description` — the same hybrid
@@ -809,7 +762,7 @@ class AzureBoardsBackend(SpecBackend):
     The listing is fetched once per process and cached — a local cache and NOT a store:
     not authoritative, read by nothing outside this object, dropped on every write."""
 
-    name = "azure-boards"
+    _whole = False
 
     def __init__(self, org: str, project: str, states: dict, cwd: str,
                 area_path: str | None = None, discovery_tag: str | None = None,
@@ -820,10 +773,7 @@ class AzureBoardsBackend(SpecBackend):
                 column_map: dict[str, str] | None = None,
                 tag_catalog: dict[str, str] | None = None,
                 types: dict[str, dict] | None = None) -> None:
-        self.org = org
-        self.project = project
-        self.states = states
-        self.cwd = cwd
+        super().__init__(org, project, states, cwd, area_path, discovery_tag)
         # `workItemTypes`, raw — `resolve_work_item_type` reads the whole entry shape
         # (`{description, azure, github, default}`), never a pre-filtered name-only map the
         # way `GitHubBackend.types` is, because the chain itself decides which entry wins.
@@ -832,8 +782,6 @@ class AzureBoardsBackend(SpecBackend):
         # one sub-key with no default (`areaPath`), and applies `AZ_DEFAULT_DISCOVERY_TAG` /
         # `AZ_SPEC_TYPE` for the two that have one. Optional here only so the fake and the
         # selftest fixtures can construct this backend without a config to read.
-        self.area_path = area_path
-        self.discovery_tag = discovery_tag
         self.work_item_type = work_item_type or AZ_SPEC_TYPE
         self.iteration_path = iteration_path
         # `subjects.<key>.parent` is what resolves this in practice: `open_azure_backend`
@@ -854,10 +802,6 @@ class AzureBoardsBackend(SpecBackend):
         # WEF_<guid>_Kanban.Column, per work-item-type — a process resolving specs of more
         # than one type (§4.1) must not let one type's field answer for another's.
         self._board_field: dict[str, str] = {}
-        # descriptor, id, shell doc, native title, the four stored fields, and the RAW
-        # System.Tags the tag reconciliation in `write_spec` diffs against — the last costs
-        # no call of its own, and is the one place tags are seen before `declared_tags`.
-        self._rows: list[tuple[dict, int, str, str, dict, list[str]]] | None = None
         # item id -> its fields, already in the shapes THIS backend writes. Filled by
         # `_load`, read by `write_spec`'s diff, cleared by `_invalidate` with the rows
         # it belongs to — a stale entry would diff a write against the item as it was
@@ -867,181 +811,31 @@ class AzureBoardsBackend(SpecBackend):
         # JSON-Patch `test` op, so a write over a newer revision is refused by the server.
         self._revs: dict[int, int] = {}
 
-    # -- transport ---------------------------------------------------------- #
-    def _az_raw(self, action: str, *argv: str, expect: str = "object"):
-        """One `az` call outside the `boards` command group, parsed. Raises `BackendRefusal`
-        for every way it can fail — the shared half `_az` wraps with the `boards` prefix
-        every other call in this backend uses. `workitemsbatch` (`_show_many`) is the one
-        caller that needs `az devops invoke` instead.
-
-        `--org` on every call rather than relying on the configured default, for the same
-        reason `_az` does: resolution already read it once, and a human changing their `az`
-        defaults mid-session must not silently redirect a write to another project.
-
-        `expect='object'` (the default) refuses on exit 0 with empty stdout; `expect='array'`
-        never does — see `az_refusal`."""
-        code, out, err = _az_run(self.cwd, *argv, "--org", self.org, "--output", "json")
-        if code != 0:
-            raise BackendRefusal(az_refusal(action, code, out, err))
-        if expect == "object" and not (out or "").strip():
-            raise BackendRefusal(az_refusal(action, 0, out, err))
-        try:
-            return json.loads(out or "null")
-        except json.JSONDecodeError as e:
-            raise BackendRefusal({
-                "code": "sp-az-bad-response", "exit": 2, "action": action,
-                "message": f"`az` exited 0 while {action} but its output is not JSON: {e}",
-            }) from e
-
-    def _az(self, action: str, *argv: str, expect: str = "object"):
-        """One `az boards` call — see `_az_raw`, which this delegates to with the `boards`
-        prefix every call but the batch read shares."""
-        return self._az_raw(action, "boards", *argv, expect=expect)
-
-    def _field(self, item: dict, name: str) -> str:
-        return str((item.get("fields") or {}).get(name, "") or "")
-
-    def _phase_of(self, item: dict) -> str:
-        return "archive" if self._field(item, "System.State") == self.states["archive"] \
-            else "plans"
-
-    def _raw_tags(self, item: dict) -> list[str]:
-        """`System.Tags` split, RAW — the discovery tag and the `spec:` rendering included.
-        Only the write path's reconciliation wants them this way; every reader goes through
-        `declared_tags` over the result."""
-        return [t.strip() for t in self._field(item, "System.Tags").split(";") if t.strip()]
-
-    def _native_fields(self, item: dict) -> dict:
-        """`tags`/`assignee`/`start`/`target`, reassembled from their native counterparts —
-        the READ half of `## Design` §Stored is not projected. `System.AssignedTo` comes
-        back as an identity object (`displayName`/`uniqueName`), never a plain string;
-        `System.Tags` is `; `-joined. The two scheduling fields come back as a full datetime
-        (`2026-01-01T03:00:00Z`); only the date is stored.
-
-        `declared_tags` IS THE FILTER, and it removes two things rather than one: the
-        discovery tag (this backend's index) and every `spec:` name (the rendering of derived
-        state). Neither is part of what a spec declared, and reassembling either would make
-        the next write reaffirm it as the document's own content.
-
-        `uniqueName` (the UPN/e-mail), NEVER `displayName` — measured on this org (task 6.1):
-        `--assigned-to` refuses a display name outright (`is an unknown identity`) and only
-        resolves a UPN. Reading `displayName` back would read a value this same backend could
-        never write again, failing the same-fact-read-back test `spec-backend.md` sets."""
-        out: dict = {}
-        tags = declared_tags(self._raw_tags(item), self.discovery_tag)
-        if tags:
-            out["tags"] = tags
-        assigned = (item.get("fields") or {}).get("System.AssignedTo")
-        if isinstance(assigned, dict):
-            name = assigned.get("uniqueName") or assigned.get("displayName")
-            if name:
-                out["assignee"] = name
-        elif isinstance(assigned, str) and assigned.strip():
-            out["assignee"] = assigned.strip()
-        for key, ref in (("start", "Microsoft.VSTS.Scheduling.StartDate"),
-                         ("target", "Microsoft.VSTS.Scheduling.TargetDate")):
-            value = self._field(item, ref)
-            if value:
-                out[key] = value[:10]
-        return out
-
-    def _guard_wiql(self, action: str, found: list) -> list:
-        """Refuse a WIQL result that reached the API's id ceiling: it may be truncated, and a
-        listing derived from a cut-short result would read the missing specs as absent."""
-        if isinstance(found, list) and len(found) >= AZ_WIQL_LIMIT:
-            raise BackendRefusal({
-                "code": "sp-az-wiql-truncated", "exit": 2, "action": action,
-                "limit": AZ_WIQL_LIMIT, "observed": len(found),
-                "message": f"the WIQL query returned {len(found)} work items while {action}, "
-                           f"the API's ceiling of {AZ_WIQL_LIMIT}; the listing may be "
-                           f"truncated, so nothing was derived from it — narrow the area "
-                           f"path or archive old work items",
-            })
-        return found
-
-    # -- the listing, fetched once ------------------------------------------- #
-    def _load(self) -> list[tuple[dict, int, str, str, dict, list[str]]]:
-        if self._rows is not None:
-            return self._rows
-        # WIQL rather than a saved query: the filter is this tool's, not the project's, and
-        # a saved query is one more thing a human has to create before the backend works.
-        found = self._az("querying the project's work items", "query", "--project",
-                         self.project, "--wiql",
-                         azure_query_wiql(self.project, self.area_path, self.discovery_tag),
-                         expect="array") or []
-        self._guard_wiql("querying the project's work items", found)
-        ids = [int(r.get("id") or (r.get("fields") or {}).get("System.Id") or 0)
-               for r in found]
-        wanted = [i for i in ids if i]
-        items = self._show_many(wanted)
-        missing = sorted(set(wanted) - {int(item.get("id") or 0) for item in items})
-        if missing:
-            raise BackendRefusal({
-                "code": "sp-az-batch-short", "exit": 2, "missing": missing,
-                "action": "reading the queried work items in batch",
-                "message": f"the WIQL query named {len(wanted)} work item(s) but the batch "
-                           f"read returned {len(items)}; missing ids {missing} — the listing "
-                           f"was cut short, so nothing was derived from it",
-                "remedy": "re-run the command — this is a transport fault, not a state",
-            })
-        rows = [row for row in (self._row_of(item) for item in items) if row]
-        self._rows = rows
-        return rows
+    def _batch_fields(self) -> tuple[str, ...]:
+        """The reader's fields and the board's column, which a write diffs against."""
+        known = self._board_field_for_read()
+        return (*super()._batch_fields(), *([known] if known else []))
 
     def _row_of(self, item: dict) -> tuple[dict, int, str, str, dict, list[str]] | None:
-        """One work item as a listing row, or None where the marker says it is not a spec.
+        """The reader's row, keeping by id what a write diffs against and the revision it read."""
+        row = super()._row_of(item)
+        if row:
+            self._raw[row[1]] = azure_comparable_fields(item.get("fields") or {})
+            if item.get("rev") is not None:
+                self._revs[row[1]] = item["rev"]
+        return row
 
-        The marker is what tells a spec apart from the project's real backlog, which this
-        backend must never list and must never write over — so an ordinary work item a human
-        created answers None here rather than being carried any further."""
-        doc, parts = hybrid_unwrap(self._field(item, "System.Description"))
-        if not parts:
-            return None
-        item_id = int(item.get("id") or 0)
-        # KEYED BY ID, never a seventh slot on the row. The tuple is already six wide and its
-        # last widening shipped a `list_specs` that unpacked five — every operation under this
-        # backend died on it. One writer here, readers ask by id, and the unpack sites stay
-        # exactly as they are.
-        self._raw[item_id] = azure_comparable_fields(item.get("fields") or {})
-        if item.get("rev") is not None:
-            self._revs[item_id] = item["rev"]
-        phase = self._phase_of(item)
-        return ({
-            "id": item_id, "phase": phase, "folder": phase, "legacy": False,
-            "path": f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}",
-        }, item_id, azure_restore_trailing_newline(doc),
-            self._field(item, "System.Title"), self._native_fields(item),
-            self._raw_tags(item))
+    def _invalidate(self) -> None:
+        super()._invalidate()
+        self._raw = {}
+        self._revs = {}
 
-    def _show_many(self, ids: list[int], lean: bool = False) -> list[dict]:
-        """Every work item's requested fields, `AZ_BATCH_SIZE` ids per call via
-        `az devops invoke --resource workitemsbatch` — 1 + ⌈N/200⌉ calls for a listing rather
-        than 1 + N. `az boards work-item show` takes a single id and has no batch form; the
-        REST resource does. The complete path asks for `System.Description`; `lean=True` asks
-        only for the native index fields, so the WIQL query and the batch both avoid document
-        bodies. The cost is still declared, not hidden: it is why the full listing stays cached
-        for the whole process."""
-        items: list[dict] = []
-        for start in range(0, len(ids), AZ_BATCH_SIZE):
-            chunk = ids[start:start + AZ_BATCH_SIZE]
-            fd, path = tempfile.mkstemp(suffix=".json", prefix="quenching-az-")
-            try:
-                with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fields = list(AZ_LEAN_BATCH_FIELDS if lean else AZ_BATCH_FIELDS)
-                    if not lean:
-                        known = self._board_field_for_read()
-                        if known:
-                            fields.append(known)
-                    json.dump({"ids": chunk, "fields": fields}, fh)
-                result = self._az_raw(
-                    f"reading {len(chunk)} work item(s) in batch", "devops", "invoke",
-                    "--area", "wit", "--resource", "workitemsbatch",
-                    "--route-parameters", f"project={self.project}",
-                    "--http-method", "POST", "--in-file", path, "--api-version", "7.1")
-            finally:
-                os.unlink(path)
-            items.extend((result or {}).get("value") or [])
-        return items
+    def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
+        """The reader's answer, with the revision a write sends back."""
+        info, err = super().read_spec(spec_id)
+        if info and info["id"] in self._revs:
+            info["_azure_rev"] = self._revs[info["id"]]
+        return info, err
 
     def _board_field_for_read(self) -> str | None:
         """The board's column field to ASK FOR in the batch — resolving it if that is what it
@@ -1083,11 +877,6 @@ class AzureBoardsBackend(SpecBackend):
             return self._resolve_board_field(self.work_item_type)
         except BackendRefusal:
             return None
-
-    def _invalidate(self) -> None:
-        self._rows = None
-        self._raw = {}
-        self._revs = {}
 
     def _item_id(self, spec_id: str | int) -> int:
         return int(spec_id)
@@ -1154,43 +943,11 @@ class AzureBoardsBackend(SpecBackend):
                 out.append({"kind": "dates", "id": item_id})
         return out
 
-    # -- the five primitives -------------------------------------------------- #
-    def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
-        if lean:
-            found = self._az("querying the project's work items (lean index)", "query",
-                             "--project", self.project, "--wiql",
-                             azure_query_wiql(self.project, self.area_path, self.discovery_tag),
-                             expect="array") or []
-            self._guard_wiql("querying the project's work items (lean index)", found)
-            ids = [int(r.get("id") or (r.get("fields") or {}).get("System.Id") or 0)
-                   for r in found]
-            rows = []
-            for item in self._show_many([i for i in ids if i], lean=True):
-                item_id = int(item.get("id") or 0)
-                if not item_id:
-                    continue
-                state = self._field(item, "System.State")
-                item_phase = self._phase_of(item)
-                rows.append({
-                    "id": item_id, "title": self._field(item, "System.Title"),
-                    "state": state, "records": [tag for tag in self._raw_tags(item)
-                                                   if tag.startswith("spec:")],
-                    "phase": item_phase, "folder": item_phase, "legacy": False,
-                    "path": f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}",
-                })
-            return sorted([row for row in rows
-                           if phase is None or row["phase"] == phase],
-                          key=lambda r: (PHASES.index(r["phase"]), r["id"]))
-        rows = [dict(d) for d, _, _, _, _, _ in self._load()
-                if phase is None or d["phase"] == phase]
-        return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
-
     def revisions(self) -> dict[int, int]:
         """`id -> rev` of every work item the listing names, with no document body fetched.
 
         The `rev` is a top-level field of a work item, so the lean batch already carries it.
-        The sync cache diffs this against what it holds; an item that is not a spec is
-        included, because the lean batch cannot tell, and the cache drops it on its refetch."""
+        An item that is not a spec is included, because the lean batch cannot tell."""
         found = self._az("querying the project's work items (revisions)", "query",
                          "--project", self.project, "--wiql",
                          azure_query_wiql(self.project, self.area_path, self.discovery_tag),
@@ -1201,38 +958,6 @@ class AzureBoardsBackend(SpecBackend):
         return {int(item["id"]): int(item.get("rev") or 0)
                 for item in self._show_many([i for i in ids if i], lean=True)
                 if item.get("id")}
-
-    def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
-        """One spec, by the work-item ID the board allocated.
-
-        The same two paths `github`'s own `read_spec` documents, for the same reason: a
-        direct `workitemsbatch` for one item when nothing has been loaded — which is what
-        the native ID buys — and the row `_load` already holds when a listing in this same
-        process paid for it. `doctor`'s `board_findings` reads every spec straight after
-        `list_specs`, and would otherwise pay a request per spec for documents it had."""
-        try:
-            item_id = int(spec_id)
-        except (TypeError, ValueError):
-            return None, {"code": "sp-unknown-id", "exit": 1, "id": spec_id,
-                          "message": f"no spec with id '{spec_id}'"}
-        row = None
-        if self._rows is not None:
-            row = next((r for r in self._rows if r[1] == item_id), None)
-        if row is None:
-            items = self._show_many([item_id])
-            row = self._row_of(items[0]) if items else None
-        if not row:
-            return None, {"code": "sp-unknown-id", "exit": 1, "id": spec_id,
-                          "message": f"no spec with id '{spec_id}'"}
-        spec, full_text, native_title, native_fields = (dict(row[0]), row[2], row[3], row[4])
-        info = derive_info(spec, hybrid_title_join(full_text, native_title))
-        # REASSEMBLED, not re-parsed: the stored document never carries these four keys
-        # (`write_spec` strips them — §Stored is not projected), so the native fields ARE
-        # the only copy, and they win outright over whatever the raw text happened to say.
-        info["frontmatter"].update(native_fields)
-        if item_id in self._revs:
-            info["_azure_rev"] = self._revs[item_id]
-        return info, {}
 
     def _title_wiql(self, title: str) -> str:
         project, wanted = (value.replace("'", "''") for value in (self.project, title))
@@ -1321,7 +1046,7 @@ class AzureBoardsBackend(SpecBackend):
         ops = azure_patch_body(self._raw.get(item_id, {}), desired, markdown=True,
                                parent=parent)
         # A field leaves the item by `remove`, which the API refuses on one that is not there.
-        # Asked of `info` too: a read served by the sync cache never fills `_raw`.
+        # Asked of `info` too: a read this adapter did not make never fills `_raw`.
         held = self._raw.get(item_id, {}).get("System.AssignedTo") \
             or info["frontmatter"].get("assignee")
         if assignee == "" and held:
@@ -1720,29 +1445,6 @@ def azure_stale_write_refusal(item_id: int, expected_rev: int, action: str) -> d
     }
 
 
-def azure_restore_trailing_newline(doc: str) -> str:
-    """Undo the one transport artefact `az`'s `@file` field mechanism leaves on every read:
-    measured (task 6.2), it strips EVERY trailing newline unconditionally — `"x\\n"`,
-    `"x\\n\\n\\n"` and `"x"` all read back as `"x"`, so whether the document ended in a
-    newline cannot survive the round trip in either direction. Every document this tool ever
-    writes ends in exactly one (`TEMPLATE_SPEC`, `capture_form`, every section writer) —
-    restoring it here is not a guess, it is undoing a transport artefact, on the one backend
-    whose transport has it.
-
-    THAT ARTEFACT IS HISTORY, AND THIS IS NOW COMPATIBILITY RATHER THAN A LIVE CORRECTION.
-    `@file` was the WRITE mechanism, deleted with `_az_patch`'s arrival; a document now
-    leaves as JSON in an `az rest` body and comes back as JSON from `workitemsbatch`, and
-    neither touches the trailing newline. Measured 2026-08-07 against the real org: the same
-    section written back verbatim twice sent a patch the FIRST time — `System.Description`
-    still stored in the stripped form the old transport left — and, the second time, no
-    patch at all. So the stored value converges after one write, and this function's job is
-    documents written before that change. It stays because it is a no-op on an
-    already-terminated document, and because nothing migrates the ones already stored."""
-    if doc and not doc.endswith("\n"):
-        return doc + "\n"
-    return doc
-
-
 # `workItemType`'s default. Measured against this org's own process guide: `User Story` is
 # the standard card for Story work, and `Issue` — the type this constant named before — is
 # documented there as OPTIONAL, for bugs of lesser severity. A default is what a repo that
@@ -1752,8 +1454,8 @@ def azure_restore_trailing_newline(doc: str) -> str:
 # `azureStates` already carries.
 #
 # There is no second type any more: a spec was one work item plus one CHILD PER TASK until the
-# `## Tasks`-as-children mapping was retired for the reasons at HYBRID SERIALISATION, and one
-# work item now carries the whole document.
+# `## Tasks`-as-children mapping was retired for the reasons at HYBRID SERIALISATION
+# (`specs/legacy/hybrid.py`), and one work item now carries the whole document.
 AZ_SPEC_TYPE = "User Story"
 
 # `System.Tags` is one string, not an array like a GitHub issue's `labels` — Azure Boards'
@@ -1771,36 +1473,17 @@ def open_azure_backend(root: str) -> tuple[SpecBackend | None, dict]:
     a write."""
     cwd = find_repo_root(root)
     cfg = load_config(root)
-    states = cfg["azureStates"]
-    if not states:
-        return None, {
-            "code": "sp-az-no-states", "exit": 2, "config": cfg["path"],
-            "message": "backend 'azure-boards' needs the phase-to-state mapping declared in "
-                       f"{config_name(cfg['path'])} — add "
-                       '`"azureStates": {"plans": "<your active state>", "archive": '
-                       '"<your closed state>"}`; an Azure Boards state is defined by the '
-                       "project's process, so this tool never guesses it. No spec was read "
-                       "or written",
-        }
-    area_path = cfg["azurePlacement"].get("areaPath")
-    if not area_path:
-        return None, {
-            "code": "sp-az-no-area", "exit": 2, "config": cfg["path"],
-            "message": "backend 'azure-boards' needs `areaPath` declared in "
-                       f"{config_name(cfg['path'])}'s `azurePlacement` — add "
-                       '`"azurePlacement": {"areaPath": "<Project>\\\\<Area>\\\\<Sub-area>"}`; '
-                       "an Azure Boards area is defined by the project, and a guessed default "
-                       "does not fail loudly — it writes to the wrong part of somebody else's "
-                       "board. No spec was read or written",
-        }
+    refusal = azure_store_refusal(cfg)
+    if refusal:
+        return None, refusal
     (org, project), err = resolve_azure_project(cwd)
     if err:
         return None, err
     placement = cfg["azurePlacement"]
     discovery_tag = placement.get("discoveryTag") or AZ_DEFAULT_DISCOVERY_TAG
     work_item_type = placement.get("workItemType") or AZ_SPEC_TYPE
-    return AzureBoardsBackend(org, project, states, cwd,
-                              area_path=area_path, discovery_tag=discovery_tag,
+    return AzureBoardsBackend(org, project, cfg["azureStates"], cwd,
+                              area_path=placement["areaPath"], discovery_tag=discovery_tag,
                               work_item_type=work_item_type,
                               iteration_path=placement.get("iterationPath"),
                               team=placement.get("team"),

@@ -11,6 +11,11 @@ field the item does not hold, and a `test /rev` that does not match refuses.
 - `"timeout-before"`: nothing applied, and the answer is lost;
 - `"ok"`: no fault.
 
+`spoil` in the state file maps an operation, or its nth call as `query:1`, to what its answer loses
+(`spoiled`), with exit 0: the faults a command does not report.
+
+The operations `WRITES` names are the ones that change the project; `log` holds every call's.
+
 Not named `test*.py`, therefore never collected as a test.
 """
 import json
@@ -19,6 +24,7 @@ import re
 ORG = "https://dev.azure.com/example"
 PROJECT = "Proj"
 TIMED_OUT = 124
+WRITES = {"create", "patch"}
 DATES = ("Microsoft.VSTS.Scheduling.StartDate", "Microsoft.VSTS.Scheduling.TargetDate")
 LOST = {"empty": "", "garbage": "{cut", "no-id": "{}"}
 ERRORS = {
@@ -38,8 +44,40 @@ def dump(path, state):
         json.dump(state, fh)
 
 
+def spoiled(rows, how, key="id"):
+    """`rows` after a fault: `omit` ids, `twice` ids, `null` ids become null, `set` and `drop` change
+    or remove fields by id (`fields/<name>` goes one level down)."""
+    out = []
+    for row in rows:
+        ident = row.get(key)
+        if ident in how.get("omit", ()):
+            continue
+        row = json.loads(json.dumps(row))
+        for name, value in how.get("set", {}).get(str(ident), {}).items():
+            head, _, rest = name.partition("/")
+            (row[head] if rest else row)[rest or head] = value
+        for name in how.get("drop", {}).get(str(ident), ()):
+            head, _, rest = name.partition("/")
+            (row[head] if rest else row).pop(rest or head)
+        out += [None if ident in how.get("null", ()) else row] * (2 if ident in how.get("twice", ()) else 1)
+    return out
+
+
+def spoil_of(state, kind):
+    """What the call just logged as `kind` loses, or {}."""
+    spoil = state.get("spoil") or {}
+    return spoil.get(kind) or spoil.get(f"{kind}:{state['log'].count(kind)}") or {}
+
+
 def new_state(**faults):
     return {"items": {}, "next": 101, "faults": faults, "creates": 0, "log": []}
+
+
+def add_item(state, number, title, description, **fields):
+    """Put one work item in the state, as a create and its patches would have left it."""
+    state["items"][str(number)] = {"id": number, "rev": 3, "relations": [], "fields": {
+        "System.Id": number, "System.Title": title, "System.Description": description,
+        "System.State": "New", "System.AreaPath": PROJECT, "System.IterationPath": PROJECT, **fields}}
 
 
 def _opt(argv, name):
@@ -98,8 +136,10 @@ def _patch(state, argv):
 
 def _query(state, wiql):
     tag = re.search(r"\[System.Tags\] CONTAINS '([^']*)'", wiql)
+    area = re.search(r"\[System.AreaPath\] = '([^']*)'", wiql)
     rows = [i for i in state["items"].values()
-            if not tag or tag.group(1) in i["fields"].get("System.Tags", "").split("; ")]
+            if (not area or i["fields"]["System.AreaPath"] == area.group(1))
+            and (not tag or tag.group(1) in i["fields"].get("System.Tags", "").split("; "))]
     # `az` prints nothing at all for a query that matches nothing.
     return json.dumps([{"id": i["id"]} for i in rows]) if rows else ""
 
@@ -144,6 +184,14 @@ def run(path, argv):
         dump(path, state)
         return (1, "", ERRORS[fault]) if fault in ERRORS else (TIMED_OUT, "", "timed out")
     result, error = act()
+    how = spoil_of(state, kind)
+    if how and not error:
+        if "raw" in how:
+            result = how["raw"]
+        elif kind == "query":
+            result = json.dumps(spoiled(json.loads(result or "[]"), how))
+        else:
+            result = {**result, "value": spoiled(result["value"], how)}
     dump(path, state)
     if error:
         return 1, "", error

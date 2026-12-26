@@ -17,7 +17,8 @@ from quenching.components.commands.migrate import _flow_frontmatter, with_name
 from quenching.components.hooks import parse_frontmatter_hooks
 from quenching.deploy.translate import claude_rule_document, split_frontmatter
 from quenching.knowledge.checks import _read_mapping_list
-from quenching.specs.backends.hybrid import hybrid_title_join, hybrid_title_split
+from quenching.specs.backends.hybrid import hybrid_title_split
+from quenching.specs.legacy.hybrid import hybrid_title_join
 from quenching.specs.parse.fields import (drop_frontmatter_record, set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title,
                                           strip_frontmatter_keys)
