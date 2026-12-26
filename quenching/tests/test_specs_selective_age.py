@@ -19,7 +19,6 @@ from quenching.specs import backends as backends_mod
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.activity import RECORD_KEYS
-from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import context as context_cmd
 from quenching.specs.commands import doctor as doctor_cmd
@@ -344,16 +343,16 @@ class OverAGitStore(GitStoreFixture):
     def test_the_alert_reaches_flow_context_and_doctor(self):
         """The three places of D2, off one real store: a bare remote and a clone."""
         root = self.clone("a")
-        store = GitBackend(root)
-        for title, waited, extra in TheAlert.DOCS:
-            store.create_spec("archive", shipped(title, waited, **extra))
-        # A write opens the shared backend of the repository, whose tip is memoized for a second.
-        backends_mod._BACKEND_CACHE.clear()
         pathlib.Path(root, ".agents").mkdir()
         pathlib.Path(root, ".agents", "quenching.json").write_text(json.dumps(
             {"backend": "git", "specs": {"release": {
                 "maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}}}}),
             encoding="utf-8")
+        # The store the verbs below read: a second one would not show them its writes for a second.
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        store, _ = backends_mod.open_backend(root)
+        for title, waited, extra in TheAlert.DOCS:
+            store.create_spec("archive", shipped(title, waited, **extra))
 
         def run(func, **flags) -> dict:
             buf = io.StringIO()
