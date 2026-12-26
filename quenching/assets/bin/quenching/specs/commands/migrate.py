@@ -35,7 +35,7 @@ from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
                                              open_azure_backend)
-from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.base import BackendRefusal, writes_admitted
 from quenching.specs.backends.git import (conflict_refusal, open_git_backend,
                                            said_element_conflict, store_delta)
 from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_backend
@@ -365,7 +365,11 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
         by_id = {i["id"]: i for i in after}
         for spec_id in open_ids:
             try:
-                client.update(cards.card_number(by_id[spec_id]), cards.card_state(by_id[spec_id]))
+                # The batch just gave the repository its store branch, beside which nobody writes to
+                # a tracker no file names; these items are the ones this command read.
+                with writes_admitted(getattr(source, "cwd", None)):
+                    client.update(cards.card_number(by_id[spec_id]),
+                                  cards.card_state(by_id[spec_id]))
             except BackendRefusal as exc:
                 report["cardErrors"].append({"id": spec_id, "message": exc.err.get("message")})
         report["ok"] = report["ok"] and not report["cardErrors"]

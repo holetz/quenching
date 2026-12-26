@@ -32,6 +32,7 @@ from quenching.specs import roles, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import WRITE_JUDGES, BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.hybrid import hybrid_wrap
 from quenching.specs.commands import cli
 
 GITHUB = "git@github.com:org/repo.git"
@@ -418,6 +419,31 @@ class WhatOutlivesTheFile(Tracker):
                                  ({"actions": {"approve": ["dev"]}}, True)):
             with self.subTest(policy):
                 self.assertEqual(expected, roles.restricts(policy))
+
+
+class TheMigrationOfATrackerNobodyDeclared(Tracker):
+    """`migrate --to git --thin-open-cards` creates the store branch, then thins the cards it read."""
+
+    def run_tool(self, argv, *args, **kw):
+        done = super().run_tool(argv, *args, **kw)
+        if done.stdout == "[[]]" and self.asked[-1][:2] == ("gh", "api") \
+                and any("/issues?" in word for word in self.asked[-1]):
+            issue = {"number": 5, "title": "t", "body": hybrid_wrap(DOC), "state": "open", "labels": [],
+                     "html_url": "https://x.test/5", "updated_at": "2026-12-01T00:00:00Z"}
+            done.stdout = json.dumps([[issue]])
+        return done
+
+    def test_the_cards_are_thinned_and_the_rerun_works(self):
+        for name, document in (("the first run", None), ("the rerun", None), ("no `backend`", {"specs": {}})):
+            with self.subTest(name):
+                self.file(document)
+                self.new_process()
+                self.asked.clear()
+                code, report = self.cli("migrate", "--to", "git", "--write", "--thin-open-cards")
+                self.assertEqual((0, []), (code, report.get("cardErrors")), report)
+                self.assertEqual(1, len(self.writes()))
+        with self.subTest("the next command is judged again"):
+            self.assertEqual("sp-role-policy-unread", self.cli("new", "x")[1]["code"])
 
 
 class WhoeverHasOnlyAMailAddress(Tracker):
