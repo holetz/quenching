@@ -443,8 +443,8 @@ keeps the typed text but does not send it again.
 write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
 `409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
 forms are held, and the text of their answers up to 16 MB in all: a form whose text went is still not written again
-(§A host that answers for other people). A restarted portal knows none. Text is never compared across keys, so two forms with the same text
-are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
+(§A host that answers for other people). A restarted portal knows none. Text is never compared across keys, so two forms
+with the same text are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
 a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
 screen's words.
 
@@ -642,8 +642,8 @@ nothing. With no `specs.people` the reading of the notes is shared, as it is on 
 the portal or of the loan that depends on who asks is keyed the same way.
 
 **A form that was written is not written again to save memory.** The core keeps two things of it, apart. The record (the
-caller, the key, a digest of the body, the status and the specs it created) has a ceiling by count: each person's last 32
-and 1024 of them all, 256 on loopback. The text of the answer, counted in the bytes that are sent, has a ceiling by size:
+caller, the key, a digest of the body, the status and, in up to 200 bytes, the specs it created) has a ceiling by count:
+each person's last 32 and 1024 of them all, 256 on loopback. The text of the answer, counted in the bytes that are sent, has a ceiling by size:
 2 MB for each person and 16 MB in all. The oldest goes first in both, and only a record that goes lets its form run again.
 An answer over the ceiling by itself is given once, is not kept and drops nobody else's. The same form sent again after its
 text went gets the first status, the specs it created and a sentence, under the code `sp-portal-answer-dropped`: a 200 with
