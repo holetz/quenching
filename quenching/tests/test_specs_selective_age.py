@@ -27,8 +27,9 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.mcp import FREE_RECORDS
 from quenching.specs.schema import DEFAULT_SCHEMA
 from quenching.specs.selective import (CODE_INVALID, load_release_calendar,
-                                       load_release_test_config, resolve_cadence,
-                                       resolve_max_age)
+                                       load_release_stages, load_release_test_config,
+                                       load_release_window, load_vulnerability_policy,
+                                       resolve_cadence, resolve_max_age)
 
 SHIPPED = pathlib.Path(__file__).resolve().parents[1] / "assets" / "specs" / "schema.json"
 
@@ -110,6 +111,22 @@ class TheCalendarKeys(unittest.TestCase):
                 value, error = resolve(raw)
                 self.assertEqual((None, CODE_INVALID, 2), (value, error["code"], error["exit"]))
         self.assertEqual(CODE_INVALID, load_release_calendar(write_repo(self, []))[1]["code"])
+
+    def test_no_reader_takes_an_unreadable_configuration_for_an_undeclared_one(self):
+        """Defect 3 of spec 3093: a trailing comma, or `"specs": []`, turned the block off."""
+        root = write_repo(self, None)
+        path = pathlib.Path(root, ".agents", "quenching.json")
+        for text in ('{"specs": {"release": {"blockVulnerabilityFrom": "low"},}}', "[]", "",
+                     '{"specs": []}', '{"specs": null}'):
+            path.write_text(text, encoding="utf-8")
+            for read in (load_vulnerability_policy, load_release_calendar, load_release_window,
+                         load_release_test_config, load_release_stages):
+                with self.subTest(text=text, read=read.__name__):
+                    value, error = read(root)
+                    self.assertEqual((None, CODE_INVALID, 2),
+                                     (value, error.get("code"), error.get("exit")))
+        path.unlink()
+        self.assertEqual((None, {}), load_vulnerability_policy(root))
 
     def test_each_reader_judges_its_own_keys(self):
         root = write_repo(self, {"maxAgeDays": 0, "testIndex": "t/{id}.txt"})
