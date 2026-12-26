@@ -22,7 +22,7 @@ from quenching.specs.iterations import iterations_leftover, read_milestones, wit
 from quenching.specs.forecast import read_flow
 from quenching.specs.roles import read_role_policy
 from quenching.specs.service import read_policy
-from quenching.specs.directory import read_directory
+from quenching.specs.directory import read_directory, unmatched_person
 from quenching.specs.parse.spec import PHASE_DIRS, PHASES
 
 
@@ -595,14 +595,18 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     if language:
         out["artifactLanguage"] = language
     specs = obj.get("specs")
+    declared = {**own, **branch}
     mistyped = "specs" if specs is not None and not isinstance(specs, dict) \
-        else _mistyped_role_key({**own, **branch})
+        else _mistyped_role_key(declared)
     if mistyped:
         top = mistyped.split(".")[0].split("[")[0]
         source = "quenching:quenching.json" if top in branch else name
         out["policyUnread"] = _unread_policy(source, f"`{mistyped}` has the wrong type")
     elif twice := _repeated_role(envelope, own, branch, root, out["backend"] == "git"):
         out["policyUnread"] = _unread_policy(twice[0], f"`{twice[1]}` is declared more than once")
+    elif nobody := unmatched_person(declared.get("people")):
+        source = "quenching:quenching.json" if "people" in branch else name
+        out["policyUnread"] = _unread_policy(source, f"{nobody}, so nobody can be matched to it")
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")
