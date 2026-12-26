@@ -535,6 +535,16 @@ in the same call; a `"$( )"` or a backtick is read where the call starts, not af
 branch named by a substitution (`git checkout $(…)`); `eval`, `xargs`, `coproc`, `find -exec`,
 `env -i`/`-u`/`-S`, a process substitution. A guard against accidents, not against a way around.
 
+**Text bodies and `cd` with options.** The search for substitutions inside double quotes skips the
+body of a closed here-document with a quoted delimiter when every command of the call, substitutions
+included, is one of a closed list that runs no shell input (`TEXT_PROGRAMS`); any other program, a
+process substitution, `$'` or a CR keeps the body judged. A `cd` with `--`, `-P`, `-L` or `-e` is
+followed in a walk of its own that only adds denials. One shape lifts a refusal: a command starting
+`cd [options] <target> && git …`, the target an existing directory, its `cd` with one of those
+options or its target under `$HOME`/`${HOME}`, has that switch judged in the folder the `cd` lands
+in, links resolved. `&&` keeps a failed `cd` from moving anything; every other shape, a `;`
+included, keeps its refusal.
+
 <a id="the-declarative-rules"></a>
 **The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
 a body: `cq deploy` writes `rules.json` beside the dispatcher, in the payload's `assets/hooks/`

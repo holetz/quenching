@@ -20058,6 +20058,306 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "shell: branch switch, a quoted body no shell reads is text",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat > f <<'EOF'\nx \"$(\n`git worktree add /tmp/x` and git switch feature\nEOF"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, a quoted body a shell reads is judged",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "bash <<'EOF'\nx \"$(\n`git worktree add /tmp/x` and git switch feature\nEOF"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny"
+   }
+  },
+  {
+   "name": "shell: branch switch, a quoted body piped through a process substitution is judged",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cat <<'EOF' > >(bash)\nx \"$(\n`git worktree add /tmp/x` and git switch feature\nEOF"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd -- into the primary from a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd -- $ROOT && git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd -P of a variable from a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "X=$ROOT; cd -P \"$X\" && git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd -- into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd -- .worktrees/w && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd -L into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd -L .worktrees/w && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd -e -P into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd -e -P .worktrees/w && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd with another option",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd -x .worktrees/w && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny"
+   }
+  },
+  {
+   "name": "shell: branch switch, cd -- joined by ;",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd -- .worktrees/w; git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny"
+   }
   }
  ]
 }
