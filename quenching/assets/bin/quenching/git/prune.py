@@ -1,5 +1,9 @@
 """`cq git prune` — delete ONE item `cq git stale` reports, and nothing it does not.
 
+A branch of `base.never_deleted` is refused by name. `--remote-branch` asks that remote for its
+default before it deletes, because the recorded one may be missing or old, and refuses when the
+remote does not answer.
+
 The report is re-read here, at delete time, so a name the caller passes is acted on only when
 the fresh report still lists it under the matching class. The deletes are the safe forms only —
 `branch -d`, `worktree remove`, `push --delete` of a reported remote branch leased on the sha
@@ -21,7 +25,9 @@ import os
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import without_credentials
+from quenching.common.worktree_list import worktree_list
 from quenching.git.audit import SAFE
+from quenching.git.base import RemoteSilent, never_deleted
 from quenching.git.push import remote_ok
 from quenching.git.stale import entry_id, stale_report
 
@@ -90,6 +96,19 @@ def cmd_prune(args) -> int:
         argv = ("push", "--delete", "--porcelain",
                 f"--force-with-lease=refs/heads/{target}:{seen}",
                 "--", args.remote, f"refs/heads/{target}")
+    if kind != "worktree":   # a protected name is refused as such, listed by the report or not
+        primary = next((tree["path"] for tree in worktree_list(cwd)), cwd)
+        try:
+            why = never_deleted(cwd, primary, args.remote, must_answer=True,
+                                ask=kind == "remote-branch" and listed).get(target)
+        except RemoteSilent:
+            return refuse({"code": "git-prune-remote-silent",
+                           "message": f"{args.remote} did not answer what its default branch is; "
+                                      "nothing was removed, try again"}, args.json)
+        if why:
+            return refuse({"code": "git-prune-protected",
+                           "message": f"{target} is {why} and is never pruned; nothing was removed"},
+                          args.json)
     if not listed:
         return refuse({"code": "git-prune-not-reported",
                        "message": f"`cq git stale` does not report the {kind} {target}"},
