@@ -1,10 +1,20 @@
 """The extraction of old findings: the rules with no model, the three `findings-*` verbs and the
 upgrade action. Every line, spec and finding here is invented."""
 
+import contextlib
+import io
+import os
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401
+import test_specs_projects as projects_test
+import test_specs_steps as steps_test
 from quenching.specs import findings_import as model
+from quenching.specs import backends as backends_mod
+from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.backends.memory import MemoryBackend
 
 SECTION = """- a defect in `src/a.py`: it breaks
   on the second run
@@ -95,6 +105,114 @@ class KeyOrderAndWindow(unittest.TestCase):
             model.inside("plans", "2020-01-01", start), model.inside("archive", None, start)])
         self.assertEqual("2020-01-01", model.window_start(["2026-06-30"], "2020-01-01"))
         self.assertIsNone(model.window_start([]))
+
+OLD = ("a defect in `src/a.py`: the retry never stops", "the label is cut off in the list",
+       "decision: kept as it is")
+
+
+def document(*lines, date="2026-03-01", extra=""):
+    held = "".join(f"- {line}\n" for line in lines)
+    return (f"---\ntitle: t\ndate: {date}\n---\n\n## Problem\n\np\n\n{extra}"
+            f"## Discoveries\n\n{held}")
+
+
+class Store(projects_test.VerbFixture):
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(git_mod, "FETCH_TTL_S", -1),
+                      mock.patch.dict(os.environ, steps_test.AGENT)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def add(self, *lines, phase="plans", **kw) -> int:
+        locator = GitBackend(self.path).create_spec(phase, document(*lines, **kw))
+        return int(locator.rsplit("/", 1)[1].split(".")[0])
+
+    def ok(self, *argv, root=None, exit_code=0):
+        code, said = self.fresh(*argv, root=root)
+        self.assertEqual(exit_code, code, said)
+        return said
+
+    def refused(self, expected, *argv, root=None):
+        code, said = self.fresh(*argv, root=root)
+        self.assertEqual((2, expected), (code, said.get("code")), said)
+
+    def backlog(self, *argv, exit_code=1):
+        return self.ok("findings-backlog", *argv, exit_code=exit_code)
+
+    def register(self, line: dict, severity="low", theme=None) -> str:
+        return self.ok("finding-new", "--title", line["text"][:100], "--severity", severity,
+                       "--effect", "it breaks for the person", "--recommendation", "repair it",
+                       "--stage", "import", "--spec", str(line["spec"]), "--key", line["key"],
+                       *(("--theme", theme) if theme else ()), "--where",
+                       f"src/{line['hash']}.py:1")["id"]
+
+
+class Backlog(Store):
+    def test_a_store_with_nothing_old_has_nothing_to_do(self):
+        self.assertEqual(0, self.backlog(exit_code=0)["remaining"])
+        self.add()
+        self.assertEqual(0, self.backlog(exit_code=0)["remaining"])
+
+    def test_the_lines_pending_in_order_and_what_is_counted(self):
+        newest = self.add("newest one", phase="archive", date="2026-06-30")
+        older = self.add("too old one", phase="archive", date="2026-01-01")
+        opened = self.add(*OLD, "blocked: waiting")
+        kept = self.add("decision: a", "files-added: b.py")
+        self.add("unblocked: go")
+        said = self.backlog("--batch", "10")
+        self.assertEqual([opened, opened, newest], [line["spec"] for line in said["lines"]])
+        self.assertEqual((3, 1, "2026-01-01", "2026-04-01"),
+                         (said["remaining"], said["older"], said["oldest"], said["since"]))
+        self.assertEqual({"count": 1, "ids": [kept]}, said["left"])
+        self.assertEqual((2, 1), (said["dropped"]["decision"], said["dropped"]["record"]))
+        self.assertEqual(said["lines"][0]["key"], model.line_key(opened, OLD[1]))
+        self.assertEqual(4, self.backlog("--since", "2025-01-01")["remaining"])
+        self.assertEqual(1, len(self.backlog("--batch", "1")["lines"]))
+        self.assertNotIn("lines", self.backlog())
+        self.refused("sp-import-invalid", "findings-backlog", "--since", "yesterday")
+        self.assertEqual(4, self.ok("findings-backlog", "--since", "2025-01-01",
+                                    exit_code=1)["remaining"], older)
+
+    def test_a_registered_line_is_not_pending_and_the_theme_is_read_back(self):
+        self.add(*OLD)
+        first, second = self.backlog("--batch", "2")["lines"]
+        ident = self.register(first, theme="retry")
+        said = self.backlog()
+        self.assertEqual((1, 1, 1), (said["remaining"], said["registered"], said["openImported"]))
+        self.assertEqual([{"theme": "retry", "open": 1}], said["themes"])
+        self.assertEqual([ident], [f["id"] for f in
+                                   self.ok("findings", "--theme", "retry")["findings"]])
+        capped = self.backlog("--cap", "1", "--batch", "5", exit_code=0)
+        self.assertEqual((True, 1, []), (capped["capped"], capped["remaining"], capped["lines"]))
+
+    def test_a_spec_being_built_is_deferred(self):
+        ident = self.add(*OLD)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.ok("claim", "acquire", str(ident))
+        said = self.backlog(exit_code=0)
+        self.assertEqual((0, 2, 0), (said["remaining"], said["deferred"], said["left"]["count"]))
+
+    def test_a_store_that_is_not_git_cannot_know(self):
+        with mock.patch("quenching.specs.commands.findings.open_backend",
+                        return_value=(MemoryBackend(), None)):
+            self.refused("sp-element-unsupported", "findings-backlog")
+        self.refused("sp-import-invalid", "findings-backlog", "--cap", "0")
+
+    def test_a_fetch_that_fails_cannot_know(self):
+        self.add(*OLD)
+        self.ok("push")
+        os.rename(self.remote, self.remote + ".gone")
+        code, said = self.fresh("findings-backlog")
+        self.assertEqual(2, code, said)
+
+    def test_the_mcp_answers_the_same(self):
+        self.add(*OLD)
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        failed, said = self.mcp("specs_read", "findings_backlog", batch=1)
+        self.assertFalse(failed, said)
+        self.assertEqual((2, 1), (said["remaining"], len(said["lines"])))
 
 
 if __name__ == "__main__":
