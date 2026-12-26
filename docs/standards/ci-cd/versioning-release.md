@@ -44,6 +44,7 @@ run wrote.
 **A release refuses an unanswered breaking change** (`sp-release-breaking`, exit 2, nothing
 released). A changelog fragment added since the previous tag with a line starting `Breaking:` needs
 an upgrade action of the same spec number in this release, or a line `No upgrade action: <reason>`.
+Each of the two lines is read bare or as a list item (`- Breaking: …`); the reason is not empty.
 A major bump with neither a `Breaking:` fragment nor an action is refused too, which catches a change
 nobody marked; in a minor bump an unmarked one passes.
 
