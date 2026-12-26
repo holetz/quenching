@@ -12,6 +12,7 @@ import os
 import shlex
 import sys
 
+from quenching.common import machine
 from quenching.common.front import resolve_root
 from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
                                       DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV, UNREADABLE,
@@ -49,6 +50,9 @@ def _render(payload: dict) -> str:
         lines.extend(["", "warnings:",
                       *(f"  {printable(warning)}" for warning in payload["warnings"])])
     return "\n".join(lines)
+
+
+HELD = 75     # EX_TEMPFAIL: `--wait` ended and the machine still holds
 
 
 def cmd_show(args) -> int:
@@ -91,6 +95,31 @@ def _file_only(verb: str, args) -> int | None:
                    f"{PROVIDER_ENV}={provider.name} is active",
         "remedy": f"unset {PROVIDER_ENV} to use the file, or change the configuration through {provider.name}",
     }, args.json)
+
+
+def cmd_machine(args) -> int:
+    root = resolve_root(args.root)
+    if args.wait is None:
+        reading = machine.read(root, gpu=args.gpu)
+        code = FINDINGS if reading.state == "hold" else OK
+    else:
+        reading = machine.wait(root, gpu=args.gpu, timeout=None if args.wait < 0 else args.wait)
+        code = HELD if reading.state == "hold" and not machine.in_ci() else OK
+    _, warnings = machine.settings(root)
+    for warning in warnings:
+        print(f"cq config machine: {printable(warning)}", file=sys.stderr)
+    if args.json:
+        emit(True, {"ok": True, "state": reading.state, "reasons": list(reading.reasons),
+                    "free": list(reading.free), "signals": reading.signals}, "")
+    elif args.wait is None:
+        lines = [f"machine: {reading.state}", *(f"  {reason}" for reason in reading.reasons)]
+        lines += [f"  {name:<15} {s['state']:<8}"
+                  + ("" if s["value"] is None else f"{s['value']:g} {s['unit']}")
+                  + ("  (shown only)" if s["limit"] is None and s["value"] is not None else
+                     "" if s["limit"] is None else f"  (limit {s['limit']:g})")
+                  for name, s in reading.signals.items()]
+        emit(False, {}, "\n".join(lines))
+    return code
 
 
 def cmd_export(args) -> int:
@@ -438,6 +467,11 @@ def build_parser() -> argparse.ArgumentParser:
                     help="print the dispatch steps for the command after `--`; runs nothing")
     hp.add_argument("--json", action="store_true", help="machine-readable output")
     hp.add_argument("command", nargs="*", help="the command to dispatch, after `--`")
+    mp = sub.add_parser("machine", help="may heavy work start now: ok, hold or unknown, with the reason")
+    mp.add_argument("--wait", nargs="?", type=int, const=-1, metavar="SECONDS",
+                    help="wait for a hold to clear; silent unless held, exit 75 when still held")
+    mp.add_argument("--gpu", action="store_true", help="read the GPU too, and count it")
+    mp.add_argument("--json", action="store_true", help="machine-readable output")
     xp = sub.add_parser("export", help="print the repository layer as the envelope a service would hold")
     xp.add_argument("--json", action="store_true", help="machine-readable output")
     ip = sub.add_parser("init", help="seed .agents/quenching.json with every adjustable default")
@@ -474,5 +508,6 @@ def main(argv: list[str]) -> int:
     if not args.cmd:
         parser.print_usage(sys.stderr)
         return REFUSAL
-    return {"host": cmd_host, "export": cmd_export, "init": cmd_init, "check": cmd_check,
+    return {"host": cmd_host, "machine": cmd_machine, "export": cmd_export, "init": cmd_init,
+            "check": cmd_check,
             "schema": cmd_schema, "set": cmd_set, "unset": cmd_set}.get(args.cmd, cmd_show)(args)
