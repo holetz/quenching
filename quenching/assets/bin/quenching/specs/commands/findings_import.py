@@ -94,13 +94,18 @@ def _backlog(backend, root: str, since: str | None, cap: int) -> tuple[dict, lis
     snap = claims.snapshot(root) if any(s["phase"] == "plans" for s in specs) else None
     dropped = dict.fromkeys(("decision", "record", "destination", "none", "mark"), 0)
     judged = registered = deferred = 0
-    older, left, pending = [], [], []
+    older, left, pending, movable = [], [], [], []
     for spec in specs:
         opened = spec["phase"] == "plans"
         building = opened and _building(snap, spec["spec"])
         rules = [model.rule(text) for text in spec["texts"]]
         if opened and not building and all(rules):
             left.append(spec["spec"])
+        elif opened and not building and all(
+                rule or model.line_key(spec["spec"], text) in keys
+                or model.line_hash(text) in marks.get(spec["spec"], {})
+                for text, rule in zip(spec["texts"], rules)):
+            movable.append(spec["spec"])
         for at, (text, rule) in enumerate(zip(spec["texts"], rules)):
             if rule:
                 dropped[rule] += 1
@@ -128,7 +133,7 @@ def _backlog(backend, root: str, since: str | None, cap: int) -> tuple[dict, lis
         "remaining": len(pending), "capped": len(imported) >= cap, "cap": cap, "since": start,
         "dropped": dropped, "judged": judged, "registered": registered, "deferred": deferred,
         "older": len(older), "oldest": min(filter(None, older), default=None),
-        "left": {"count": len(left), "ids": sorted(left)},
+        "left": {"count": len(left), "ids": sorted(left)}, "movable": sorted(movable),
         "openImported": len(imported),
         "themes": [{"theme": theme, "open": count} for theme, count in sorted(themes.items())],
         "unreadable": [*held["unreadable"], *unreadable],

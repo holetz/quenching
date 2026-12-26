@@ -279,9 +279,11 @@ class Moving(Store):
                         extra=design)
         lines = {one["text"]: one for one in self.backlog("--batch", "9")["lines"]}
         ident = self.register(lines[OLD[0]])
+        self.assertEqual([], self.backlog()["movable"])
         self.refused("sp-import-unjudged", "findings-move", str(spec))
         self.ok("findings-mark", "--mark", f"{spec}:{lines[OLD[1]]['hash']}=noise",
                 "--mark", f"{spec}:{lines['a twin of one']['hash']}=duplicate:{ident}")
+        self.assertEqual([spec], self.backlog(exit_code=0)["movable"])
         said = self.ok("findings-move", str(spec))
         self.assertEqual({"decisions": 1, "removed": 2, "blocks": 1, "execution": 2},
                          said["moved"])

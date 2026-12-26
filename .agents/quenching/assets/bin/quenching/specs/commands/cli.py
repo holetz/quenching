@@ -662,6 +662,33 @@ def _add_findings(sub) -> None:
                     help="an agent writes the person's literal word from this conversation")
 
 
+def _add_findings_import(sub) -> None:
+    sp = add_json(sub.add_parser("findings-backlog", help="the old lines of `## Discoveries` not "
+                                                          "yet extracted into the registry"))
+    sp.add_argument("--batch", type=int, metavar="N",
+                    help="also the next N lines to judge")
+    sp.add_argument("--since", metavar="YYYY-MM-DD",
+                    help="archived specs captured since this date, instead of the 90-day window")
+    sp.add_argument("--cap", type=int, metavar="N",
+                    help="the open imported findings at which the run stops (50)")
+
+
+def _add_findings_mark(sub) -> None:
+    sp = add_json(sub.add_parser("findings-mark", help="remember the old lines judged to be no "
+                                                       "finding, and record the run"))
+    sp.add_argument("--mark", action="append", metavar="SPEC:HASH=VERDICT",
+                    help="stale, noise, unsure or duplicate:<finding id>; repeat it")
+    sp.add_argument("--held", type=int, metavar="N", help="how many lines of the run held")
+    sp.add_argument("--tokens", type=int, metavar="N",
+                    help="the total the client reported for the dispatch")
+
+
+def _add_findings_move(sub) -> None:
+    sp = add_json(sub.add_parser("findings-move", help="move the old lines of one open spec to "
+                                                       "the new form"))
+    add_spec(sp, True, "id of the open spec")
+
+
 def _add_repair_set(sub) -> None:
     sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
                                                     "its cases or one review of the head"))
@@ -964,6 +991,9 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_findings_import(sub)
+    _add_findings_mark(sub)
+    _add_findings_move(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1255,6 +1285,9 @@ DISPATCH: dict = _LazyDispatch({
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
+    "findings-backlog": "quenching.specs.commands.findings_import:cmd_findings_backlog",
+    "findings-mark": "quenching.specs.commands.findings_import:cmd_findings_mark",
+    "findings-move": "quenching.specs.commands.findings_import:cmd_findings_move",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",
