@@ -692,6 +692,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         "providerHost": provider_host,
         "unknownProvider": provider_host if provider is None else None,
         "data": {},
+        "document": None,      # the repository's own declaration, before any merge
         "namespaces": {name: {} for name in NAMESPACES},
         "shared": {},
         "specs": {},
@@ -734,7 +735,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
             _apply_local_layer(out, local["namespaces"], {})
         return out
 
-    out["data"] = obj
+    out["data"] = out["document"] = obj
     if out["unknownProvider"]:
         out["provider"] = declared_provider(origin_remote(root), obj.get("backend"))
         if out["provider"]:

@@ -14,7 +14,7 @@ from quenching.common.config import (CONFIG_FILE, alias_remedy, enclosing_reposi
 from quenching.common.output import shell_line
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import SpecBackend
-from quenching.specs.backends.git import open_git_backend
+from quenching.specs.backends.git import GitBackend, open_git_backend
 from quenching.specs.backends.github import open_github_backend
 
 
@@ -41,6 +41,12 @@ def reset_listing_cache() -> None:
         invalidate = getattr(backend, "_invalidate", None)
         if callable(invalidate):
             invalidate()
+
+
+def holds_git_store(root: str) -> bool:
+    """Whether this process keeps the `git` store open for `root`: its verbs go on writing there
+    whatever the configuration file says now."""
+    return isinstance(_BACKEND_CACHE.get(root), GitBackend)
 
 
 def open_backend(root: str) -> tuple[SpecBackend | None, dict]:
