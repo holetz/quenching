@@ -2,9 +2,9 @@
 type: standard
 title: Spec backend interface
 description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
-resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
+resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613
