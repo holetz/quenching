@@ -134,6 +134,37 @@ class ListingSurfaceTests(unittest.TestCase):
             block,
         )
 
+    def test_the_full_gate_runs_nightly_in_a_group_that_is_not_cancelled(self):
+        declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertRegex(declared, r"(?m)^  schedule:\n    - cron: '\d+ \d+ \* \* \*'\n  workflow_dispatch:\n")
+        block = re.search(r"(?m)^concurrency:\n((?:  .*\n)+)", declared).group(1)
+        nightly = "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')"
+        self.assertEqual(
+            "  group: ci-${{ " + nightly + " && 'nightly-' || '' }}${{ github.ref }}\n"
+            "  cancel-in-progress: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}\n",
+            block,
+        )
+
+    def test_only_the_nightly_notice_may_write_and_it_reads_every_other_job(self):
+        declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertRegex(declared, r"(?m)^permissions:\n  contents: read\n\n")
+        body = declared.split("\njobs:\n", 1)[1]
+        jobs = dict(re.findall(r"(?ms)^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)", body))
+        notice = jobs.pop("notice")
+        for job in jobs.values():
+            self.assertNotIn("permissions:", job)
+        self.assertRegex(notice, r"(?m)^    permissions:\n      issues: write\n    steps:")
+        needed = re.search(r"(?m)^    needs: \[(.*)\]$", notice).group(1).split(", ")
+        self.assertEqual(sorted(jobs), sorted(needed))
+        self.assertIn("always() && github.ref == 'refs/heads/develop'", notice)
+        self.assertIn('select(.value.result != "success")', notice)
+
+    def test_every_action_is_pinned_by_full_commit_sha(self):
+        for name in ("ci.yml", "ci-develop.yml"):
+            declared = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            for use in re.findall(r"uses: (\S+)", declared):
+                self.assertRegex(use, r"@[0-9a-f]{40}$")
+
     def test_windows_job_fails_a_step_that_runs_zero_tests(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         job = re.search(r"(?ms)^  windows:\n(.*?)(?=^  \S)", declared).group(1)

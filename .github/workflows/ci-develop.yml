@@ -3,7 +3,8 @@ name: CI develop
 # The light gate of the integration branch: every spec PR targets develop and merges under
 # shared.ci.integrationEnforce. It runs the affected scope of the repository gate on the newest
 # Python, Ruff and the static functional guard; the full gate (both Pythons, Windows, the coverage
-# floor) runs only on main, in `ci.yml`, when /quenching-git promote opens develop → main.
+# floor) is `ci.yml`: on main, when /quenching-git promote opens develop → main, and on develop
+# nightly or by a manual start.
 # The suite runs in 2 parallel parts of test files; part 1 also runs the steps that are not pytest.
 # `Gate light` is the job that sums them up: the check the ruleset requires and the merge reads.
 on:
