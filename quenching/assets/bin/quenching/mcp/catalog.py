@@ -158,6 +158,8 @@ CATALOG: dict[str, Row] = {
     # What a review or a build saw and nobody corrected on the spot (spec 3122).
     **_rows("specs", "read", "findings"),
     **_rows("specs", "write", "finding-new", "finding-set"),
+    # The repair of one review (spec 3125).
+    **_rows("specs", "write", "repair-set"),
     # Several specs to milestones and projects in one commit (spec 2794).
     **_rows("specs", "write", "place"),
     **_rows("specs", "read", "projects"),
