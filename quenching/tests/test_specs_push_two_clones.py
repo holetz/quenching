@@ -71,9 +71,14 @@ class TwoClones(GitStoreFixture):
         def git(this, *argv, **kw):
             if state and not back and argv[0] in ("fetch", "ls-remote", "push"):
                 return 128, b"", LOST[1]
+            first = argv[0] == "push" and not state
+            seen = real(this, "rev-parse", "--verify", "-q", this.tracking_ref)[1].strip() if first else b""
             result = real(this, *argv, **kw)
-            if argv[0] == "push" and not state:
+            if first:
                 self.assertEqual(0, result[0], result)
+                # git moves the tracking ref on the answer, so here it stays.
+                real(this, "update-ref", *([this.tracking_ref, seen.decode()] if seen
+                                           else ["-d", this.tracking_ref]))
                 state.append(argv)
                 return LOST[0], b"", LOST[1]
             return result
@@ -447,8 +452,198 @@ class ThePushAsks(TwoClones):
         self.assertNotIn("did not move", caught.exception.err["message"])
 
 
+class PutBackWhileUnanswered(TwoClones):
+    """`a` pushed, the remote took it with no answer, and `a` wrote the start text back while the
+    remote was still unreachable: that is a change over what landed."""
+
+    @contextlib.contextmanager
+    def offline(self):
+        real = GitBackend._git
+
+        def git(this, *argv, **kw):
+            if argv[0] in ("fetch", "ls-remote", "push"):
+                return 128, b"", LOST[1]
+            return real(this, *argv, **kw)
+        with mock.patch.object(GitBackend, "_git", git), \
+                mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+            yield
+
+    def put_back(self, undo, spec=(1,)):
+        """Lose the answer of the pending push, `undo` offline, and push offline."""
+        self.assertEqual("sp-git-push-unanswered", self.lose(self.a)["code"])
+        with self.offline():
+            undo()
+            self.assertEqual(list(spec), GitBackend(self.a).pending_state()["specs"])
+            with self.assertRaises(BackendRefusal):
+                GitBackend(self.a).push()
+            self.assertEqual(list(spec), GitBackend(self.a).pending_state()["specs"])
+
+    def settled(self):
+        self.assertTrue(GitBackend(self.a).push()["commit"])
+        self.assertIsNone(GitBackend(self.a).pending_state())
+        self.assertNotIn(".sent", _sh(self.remote, "ls-tree", "-r", "--name-only", "quenching"))
+        self.events()
+
+    def test_a_section_is_sent(self):
+        self.write(self.a, self.start + "\nA\n")
+        self.put_back(lambda: self.write(self.a, self.start))
+        self.assertTrue(self.remote_file("specs/1.md").endswith("A\n"))
+        self.assertEqual(self.start, self.text(self.a))         # a read that fetched
+        self.settled()
+        for path in (self.a, self.b):
+            self.assertEqual(self.start, self.text(path))
+        self.assertIsNone(GitBackend(self.a).push()["commit"])
+
+    def test_a_record_is_sent(self):
+        self.record(self.a, "continue")
+        GitBackend(self.a).push()
+        self.record(self.a, "blocked")
+        self.put_back(lambda: self.record(self.a, "continue"))
+        self.settled()
+        self.assertIn("continue", self.remote_file("specs/1.md"))
+
+    def test_an_artifact_and_a_loose_one_are_sent(self):
+        for spec in (1, None):
+            for start in ("start\n", None):
+                with self.subTest(spec=spec, start=start):
+                    name = "h.md" if start else "new.md"
+                    if start:
+                        GitBackend(self.a).write_artifact(spec, name, start)
+                        GitBackend(self.a).push()
+                    GitBackend(self.a).write_artifact(spec, name, "A\n")
+                    self.put_back(lambda: GitBackend(self.a).write_artifact(spec, name, start) if start
+                                  else GitBackend(self.a).remove_artifact(spec, name),
+                                  (spec,) if spec else ())
+                    self.settled()
+                    names = [a["name"] for a in GitBackend(self.b).list_artifacts(spec)]
+                    self.assertEqual(bool(start), name in names)
+                    if start:
+                        self.assertEqual(start, GitBackend(self.b).read_artifact(spec, name))
+
+    def test_only_one_of_two_specs_is_put_back(self):
+        two = self.text(self.a, 2)
+        self.write(self.a, self.start + "\nA\n")
+        self.write(self.a, two + "\nA2\n", 2)
+        self.put_back(lambda: self.write(self.a, self.start), (1, 2))
+        self.settled()
+        self.assertEqual(self.start, self.text(self.b))
+        self.assertTrue(self.text(self.b, 2).endswith("A2\n"))
+
+    def test_the_other_clone_wrote_meanwhile(self):
+        for theirs in ("B", "A"):               # A: another text and back to the one that landed
+            with self.subTest(theirs=theirs):
+                start = self.text(self.a)
+                self.write(self.a, start + "\nA\n")
+                self.put_back(lambda: self.write(self.a, start))
+                self.send(self.b, start + "\nB\n")
+                if theirs == "A":
+                    self.send(self.b, start + "\nA\n")
+                err = self.refused(self.a)
+                self.assertEqual([1], err["ids"])
+                self.assertIn("spec 1: specs/1.md", err["message"])
+                GitBackend(self.a).push(drop=(1,))
+                self.assertTrue(self.text(self.a).endswith(theirs + "\n"))
+
+    def test_the_outcome_an_archive_move_took_along_is_refused_by_name(self):
+        self.write(self.a, self.start + "\nlast\n")
+        backend = GitBackend(self.a)
+        info = backend.read_spec(1)[0]
+        with self.lost_answer(), self.assertRaises(BackendRefusal):
+            backend.move_spec(info, "archive")
+        with self.offline():
+            self.write(self.a, self.start)
+        self.assertEqual([1], self.refused(self.a)["ids"])
+        self.assertTrue(self.remote_file("specs/archive/1.md").endswith("last\n"))
+
+    def test_a_note_and_its_spec(self):
+        self.write(self.a, self.start + "\nA\n")
+        GitBackend(self.a).append_log("notes", "2026-12-26T10:00:00Z", lambda _: [
+            {"id": "n1", "at": "2026-12-26T10:00:00Z", "text": "n1"}])
+        self.put_back(lambda: self.write(self.a, self.start))
+        self.settled()
+        rows = "".join(GitBackend(self.b).read_log("notes")).splitlines()
+        self.assertEqual(["n1"], [json.loads(r)["id"] for r in rows])
+        self.assertEqual(self.start, self.text(self.b))
+
+    def test_a_push_that_did_not_land_owes_nothing(self):
+        self.write(self.a, self.start + "\nA\n")
+        with self.offline(), mock.patch.object(GitBackend, "_push", return_value=LOST), \
+                mock.patch.object(GitBackend, "_fetch", side_effect=BackendRefusal(
+                    {"code": "x", "message": "x"})), self.assertRaises(BackendRefusal) as caught:
+            GitBackend(self.a).push()
+        self.assertEqual("sp-git-push-unanswered", caught.exception.err["code"])
+        with self.offline():
+            self.write(self.a, self.start)
+        before = self.remote_tip()
+        self.assertIsNone(GitBackend(self.a).push()["commit"])
+        self.assertEqual(before, self.remote_tip())
+        self.assertIsNone(GitBackend(self.a).pending_state())
+
+    def test_the_put_back_loses_its_answer_too(self):
+        self.write(self.a, self.start + "\nA\n")
+        self.put_back(lambda: self.write(self.a, self.start))
+        self.lose(self.a)                       # the start text landed
+        with self.offline():
+            self.write(self.a, self.start + "\nA\n")
+        self.settled()
+        self.assertTrue(self.text(self.b).endswith("A\n"))
+
+    def test_the_put_back_does_not_land_the_first_time(self):
+        self.write(self.a, self.start + "\nA\n")
+        self.put_back(lambda: self.write(self.a, self.start))
+        with mock.patch.object(GitBackend, "_push", return_value=LOST), \
+                self.assertRaises(BackendRefusal):
+            GitBackend(self.a).push()
+        self.assertEqual(self.start, self.text(self.a))
+        self.settled()
+        self.assertEqual(self.start, self.text(self.b))
+
+    def test_a_process_killed_during_the_push(self):
+        self.write(self.a, self.start + "\nA\n")
+        real = GitBackend._push
+
+        def killed(this, *args, **kw):
+            seen = _sh(self.a, "rev-parse", this.tracking_ref).strip()
+            real(this, *args, **kw)
+            _sh(self.a, "update-ref", this.tracking_ref, seen)
+            raise KeyboardInterrupt
+        with mock.patch.object(GitBackend, "_push", killed), self.assertRaises(KeyboardInterrupt):
+            GitBackend(self.a).push()
+        with self.offline():
+            self.write(self.a, self.start)
+        self.settled()
+        self.assertEqual(self.start, self.text(self.b))
+
+    def test_a_write_between_the_replay_and_the_push(self):
+        self.write(self.a, self.start + "\nA\n")
+        real, state = GitBackend._mark_sent, []
+
+        def late(this, *args):
+            if not state:
+                state.append(1)
+                self.write(self.a, self.start)
+            return real(this, *args)
+        with mock.patch.object(GitBackend, "_mark_sent", late):
+            self.lose(self.a)
+        self.assertEqual([1], GitBackend(self.a).pending_state()["specs"])
+        self.settled()
+        self.assertEqual(self.start, self.text(self.b))
+
+    def test_a_dropped_spec_keeps_its_writes_when_the_push_gets_no_answer(self):
+        self.write(self.a, self.start + "\nA\n")
+        self.write(self.a, self.text(self.a, 2) + "\nA2\n", 2)
+        with self.lost_answer(), self.assertRaises(BackendRefusal) as caught:
+            GitBackend(self.a).push(drop=(1,))
+        self.assertIn("drop them again", caught.exception.err["message"])
+        self.assertEqual([1, 2], GitBackend(self.a).pending_state()["specs"])
+        GitBackend(self.a).push(drop=(1,))
+        self.assertEqual(self.start, self.text(self.b))
+        self.assertTrue(self.text(self.b, 2).endswith("A2\n"))
+
+
 class TheCostOfARead(TwoClones):
-    """The lists are those of `develop` before this rule: a read asks git nothing more."""
+    """A read asks git nothing more than `develop` did before this rule; over a write that landed
+    unanswered it reads one blob set less, since the pending commit says what was sent."""
 
     HEADS = ["rev-parse", "fetch", "for-each-ref", "ls-tree", "ls-tree", "ls-tree"]
 
@@ -461,10 +656,9 @@ class TheCostOfARead(TwoClones):
         self.write(self.a, self.start + "\nA\n")
         self.lose(self.a)
         self.send(self.b, self.start)
-        events = ["cat-file"]           # `a`'s own feed file, which both sides hold
-        self.assertEqual(self.HEADS + events + ["cat-file"], self.asked(lambda b: b.read_spec(1)))
-        self.assertEqual(self.HEADS + events, self.asked(lambda b: b.list_specs()))
-        self.assertEqual(self.HEADS + events, self.asked(lambda b: b.list_artifacts()))
+        self.assertEqual(self.HEADS + ["cat-file"], self.asked(lambda b: b.read_spec(1)))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs()))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_artifacts()))
 
     def test_over_an_unsent_write_and_a_text_put_back(self):
         self.write(self.a, self.start + "\nA\n")
@@ -474,6 +668,15 @@ class TheCostOfARead(TwoClones):
         self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs()))
         self.assertEqual(["rev-parse", *self.HEADS, "cat-file", "cat-file"],     # `doctor`
                          self.asked(lambda b: b.stuck_queue()))
+
+    def test_over_a_text_put_back_after_a_push_with_no_answer(self):
+        self.write(self.a, self.start + "\nA\n")
+        self.lose(self.a)
+        with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+            self.write(self.a, self.start)
+        self.assertEqual(self.HEADS + ["cat-file"], self.asked(lambda b: b.read_spec(1)))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_specs()))
+        self.assertEqual(self.HEADS, self.asked(lambda b: b.list_artifacts()))
 
 
 if __name__ == "__main__":
