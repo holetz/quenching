@@ -418,7 +418,7 @@ PROSE_DIRS = ("quenching/agents/", "quenching/skills/")
 
 
 def _prose_needles(path: str) -> tuple[str, ...]:
-    """The literals a test uses to read a prose file: its path, and its short name."""
+    """The literals a test uses to read a prose file: its path, and its short names."""
     if not path.endswith(".md") or not path.startswith(PROSE_DIRS):
         return ()
     posix = pathlib.PurePosixPath(path)
@@ -426,7 +426,9 @@ def _prose_needles(path: str) -> tuple[str, ...]:
     if path.startswith("quenching/agents/"):
         needles.append(posix.stem)
     elif "/references/" in path:
-        needles.append("references/" + "/".join(path.split("/references/", 1)[1:]))
+        relative = path.split("/references/", 1)[1]
+        # The bare form is for a test that joins folder and name; the quotes keep prose out.
+        needles.extend(["references/" + relative, f'"{relative}"', f"'{relative}'"])
     return tuple(needles)
 
 
