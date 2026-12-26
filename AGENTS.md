@@ -30,7 +30,9 @@ Three tiers, one gate — pick the narrowest that answers the question:
   that selection, the coverage floor reporting `SKIPPED`, and the opencode-guard
   typecheck and tests reporting `SKIPPED` unless the diff touches `integrations/` or the hooks corpus; every spec PR targets `develop` and merges on the light CI
   (`ci-develop.yml`: Ruff, this affected gate against `origin/develop`, the static guard);
-- the promote `develop → main` and `/release`: the full gate on `ci.yml`, floor enforced;
+- nightly on `develop`, and the promote `develop → main` and `/release`: the full gate on `ci.yml`,
+  floor enforced; a red nightly opens an issue, and what to do then is
+  [branching.md](/docs/standards/git/branching.md) §The nightly full gate on `develop`;
   `QUENCHING_FULL_GATE=1` forces it locally.
 
 This repository runs its own deployed surface: `.agents/quenching/`, `.agents/skills/`, the Claude
