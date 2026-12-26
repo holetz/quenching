@@ -37,8 +37,8 @@ One spec:
 executing · 5/9 tasks · quenching:specs/41.md
 ```
 
-The third field is the `path` the tool returned: `quenching:specs/<id>.md` on the git store, the issue
-or work-item URL on a deprecated tracker backend. The card's URL is a separate field.
+The third field is the `path` the tool returned: `quenching:specs/<id>.md`.
+The card's URL is a separate field.
 
 ### The spec table
 
