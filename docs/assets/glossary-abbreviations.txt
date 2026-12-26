@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 82fc8f7a4bbf719b753180b7f20e9fe4443e8c776f643cc48e820f459d47c99d -->
+<!-- source_sha256: 8ab7883a1256a729488b4a8153a95867a1678d3545106531079ecee3a83b263b -->
 
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
@@ -244,6 +244,8 @@
 *[test-cost gate]: the stop before a release whose tests, estimated by the target's command, cost more in total than specs.release.testCost declares; cq specs test-cost answers pass, stop or unknown, and unknown never passes.
 *[Typed-only command]: a command carrying disable-model-invocation: true, reached only by a human typing it; its description leaves every session's context.
 *[typed-only command]: a command carrying disable-model-invocation: true, reached only by a human typing it; its description leaves every session's context.
+*[Upgrade action]: one thing a release asks of a repository that deploys it, with a runnable check of whether it applies and whether it is done.
+*[upgrade action]: one thing a release asks of a repository that deploys it, with a runnable check of whether it applies and whether it is done.
 *[Verification policy]: the per-spec declaration (per-task, per-section, end-of-plan) written at creation that decides when a task's verify: command runs, so execution never guesses and never asks mid-task.
 *[verification policy]: the per-spec declaration (per-task, per-section, end-of-plan) written at creation that decides when a task's verify: command runs, so execution never guesses and never asks mid-task.
 *[Version lockstep]: the version strings a release must bump together (the list is RELEASE_ARTIFACTS in release.py), the source VERSION, the HUD's plugin.json and the marketplace catalog, and the one shared VERSION constant every pillar's --version reads.
