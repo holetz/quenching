@@ -1902,7 +1902,7 @@ class McpGrants(unittest.TestCase):
         self.assertNotIn("Bash(.agents/quenching/bin/cq:*)", grants)
         self.assertNotIn("Bash(.agents/quenching/bin/cq.cmd:*)", grants)
         for launcher in ("cq", "cq.cmd"):
-            for verb in ("deploy", "specs serve", "specs sync", "portal"):
+            for verb in ("deploy", "specs serve", "specs migrate", "portal"):
                 self.assertIn(f"Bash(.agents/quenching/bin/{launcher} {verb}:*)", grants)
             self.assertNotIn(f"Bash(.agents/quenching/bin/{launcher} specs status:*)", grants)
         self.assertNotIn("take", grants)

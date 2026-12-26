@@ -578,8 +578,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/steps.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
@@ -675,8 +673,6 @@
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/waiting.py": "source",
 

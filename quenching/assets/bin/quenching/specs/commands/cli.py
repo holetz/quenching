@@ -979,18 +979,6 @@ def _add_migrate_export_serve(sub) -> None:
                                "confirmation on the gated moves, and read-only "
                                "resources (config, standards, glossary)")
 
-    sp = sub.add_parser("sync", help="the local Azure Boards cache: status, reconcile, apply a "
-                                     "service-hook event, or serve the loopback receiver")
-    ssub = sp.add_subparsers(dest="sync_cmd")
-    add_json(ssub.add_parser("status", help="the cache's path, items, stale count, last reconciliation"))
-    add_json(ssub.add_parser("reconcile", help="compare every id and revision with Azure; "
-                                               "refetch what changed"))
-    add_json(ssub.add_parser("apply", help="record ONE service-hook event read from stdin"))
-    sv = add_json(ssub.add_parser("serve", help="the service-hook receiver, loopback only; the "
-                                                "secret comes from QUENCHING_SYNC_HOOK_SECRET"))
-    sv.add_argument("--port", type=int, default=0, help="port (default: a free one)")
-    sv.add_argument("--host", default="127.0.0.1", help="loopback address only")
-
     sp = add_json(sub.add_parser("serve", help="an alias of `cq portal serve`: the project portal "
                                                 "over the same backend, loopback only"))
     sp.add_argument("--port", type=int, default=0, help="port (default: a free one)")
@@ -1068,7 +1056,7 @@ class _LazyDispatch(dict):
     """`DISPATCH`, with each value a `"module:function"` string resolved on first use.
 
     A pillar that imports every subcommand at the top pays for all of them on every call (the
-    portal's `http.server` stack, the migrate and sync backends). Keys, `in`, `len` and iteration
+    portal's `http.server` stack, the migrate backends). Keys, `in`, `len` and iteration
     cost nothing; a lookup, `items()` or `values()` imports only the module asked for."""
 
     def __getitem__(self, verb):
@@ -1166,7 +1154,6 @@ DISPATCH: dict = _LazyDispatch({
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",
-    "sync": "quenching.specs.commands.sync:cmd_sync",
     "claim": "quenching.specs.commands.claim:cmd_claim",
 })
 
