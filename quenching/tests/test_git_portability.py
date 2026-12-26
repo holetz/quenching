@@ -2,8 +2,8 @@
 
 A fake `git` first on PATH plays each one: it answers the options git 2.30 lacks the way 2.30 does,
 or rewrites the sentence git prints, and hands everything else to the real git. Every
-repository, its `origin` and the HOME are throwaway directories, and only the `file` transport is
-allowed."""
+repository, its `origin` and the HOME are throwaway directories, only the `file` transport is
+allowed, and the `gh` of the machine never runs."""
 from __future__ import annotations
 
 import contextlib
@@ -67,17 +67,32 @@ esac
 '''
 
 
+def remove(folder):
+    """Remove a test's folder. A refusal names what is left, so that whoever still writes there can
+    be found; it is neither retried nor ignored."""
+    try:
+        folder.cleanup()
+    except OSError as exc:
+        left = sorted(os.path.relpath(os.path.join(root, name), folder.name)
+                      for root, dirs, files in os.walk(folder.name) for name in dirs + files)
+        raise OSError(exc.errno, f"{exc.strerror}; left in the folder: {left[:40]}",
+                      folder.name) from exc
+
+
 @unittest.skipIf(os.name == "nt", "the fake git is a shell script")
 class Portability(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        self.addCleanup(remove, tmp)
         self.base = os.path.realpath(tmp.name)
         self.bin = os.path.join(self.base, "bin")
         self.calls = os.path.join(self.base, "calls.log")
         home = os.path.join(self.base, "home")
         for path in (self.bin, home):
             os.mkdir(path)
+        # `gh` 2.91 and later can leave a detached `send-telemetry` behind, with this HOME. It
+        # exits 4, as an unauthenticated `gh` does.
+        self.script("gh", "exit 4\n")
         who = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER")
                for key, value in (("NAME", "fixture"), ("EMAIL", "fixture@example.test"))}
         env = {"HOME": home, "XDG_CACHE_HOME": os.path.join(home, "cache"),
@@ -108,10 +123,13 @@ class Portability(unittest.TestCase):
 
     def fake(self, body):
         """Put a `git` first on PATH that runs `body`, logs the call and then runs the real one."""
-        path = os.path.join(self.bin, "git")
+        self.script("git", f"REAL={shlex.quote(REAL_GIT)}\n"
+                    f"printf '%s\\n' \"$*\" >> {shlex.quote(self.calls)}\n{body}exec \"$REAL\" \"$@\"\n")
+
+    def script(self, name, body):
+        path = os.path.join(self.bin, name)
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write(f"#!/bin/sh\nREAL={shlex.quote(REAL_GIT)}\n"
-                     f"printf '%s\\n' \"$*\" >> {shlex.quote(self.calls)}\n{body}exec \"$REAL\" \"$@\"\n")
+            fh.write("#!/bin/sh\n" + body)
         os.chmod(path, 0o755)
 
     def asked(self, verb):
@@ -147,6 +165,20 @@ class NothingBehindACommand(Portability):
         said = pathlib.Path(trace).read_text(encoding="utf-8", errors="replace")
         self.assertIn(" commit -q ", said)
         self.assertNotIn("maintenance run", said)
+
+    def test_the_gh_of_the_machine_never_runs(self):
+        self.assertEqual(shutil.which("gh"), os.path.join(self.bin, "gh"))
+
+    def test_a_folder_that_cannot_be_removed_names_what_is_left(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        os.mkdir(os.path.join(folder.name, "late"))
+        refusal = OSError(39, "Directory not empty", folder.name)
+        with mock.patch.object(folder, "cleanup", side_effect=refusal), \
+                self.assertRaises(OSError) as caught:
+            remove(folder)
+        self.assertEqual(caught.exception.errno, 39)
+        self.assertIn("left in the folder: ['late']", str(caught.exception))
 
 
 class SlotsOnAnOldGit(Portability):
