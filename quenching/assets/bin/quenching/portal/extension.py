@@ -21,10 +21,11 @@ from typing import Any, Callable, Mapping
 
 from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Event, InboxItem, Link, Metric, NotSetUp, Panel,
                                     PortalContext, Summary)
+from quenching.portal.words import tr
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
 #: break, the second when something is added. `js/kit.js` repeats it.
-CONTRACT = "1.0"
+CONTRACT = "1.1"
 _NAME = re.compile(r"[a-z0-9-]+")
 _FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
 #: What ends the event loop or the task of a host when the code of a project raises it: a failure like any other here.
@@ -232,7 +233,7 @@ class Guest(Panel):
             return plain(found.payload())
         except FAILURES as exc:  # noqa: BLE001 — one panel's failure is its own state
             tell(f"panel {self.id}: summary", exc)
-            return self.unknown(f"o resumo falhou: {type(exc).__name__}")
+            return self.unknown(tr("o resumo falhou: {kind}", kind=type(exc).__name__))
 
     def _items(self, found: Any, kind: type, *texts: str) -> tuple[list[dict[str, Any]], bool]:
         """The first `MAX_ITEMS` of `found`, and whether it held more."""
@@ -263,7 +264,7 @@ class Guest(Panel):
         except FAILURES as exc:  # noqa: BLE001 — the events of the day are lost, nothing waits on them
             tell(f"panel {self.id}: today", exc)
         if cut and not summary["reason"]:
-            summary["reason"] = f"uma lista foi cortada em {MAX_ITEMS} itens"
+            summary["reason"] = tr("uma lista foi cortada em {n} itens", n=MAX_ITEMS)
         return summary, inbox, today
 
 
@@ -302,7 +303,7 @@ def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, .
     except FAILURES as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
         rule = str(exc) if isinstance(exc, _Breach) else ""
         _log(f"extension {extension.name}: panel {number} was not mounted: {rule or _named(exc)}")
-        reason = f"não foi montado: {rule or type(exc).__name__}"
+        reason = tr("não foi montado: {rule}", rule=rule or type(exc).__name__)
     named = panel if panel is not None else entry
     own, title, section = (_peek(named, name) for name in ("id", "title", "section"))
     if not _NAME.fullmatch(own) or own in taken:

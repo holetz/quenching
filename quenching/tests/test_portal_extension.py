@@ -84,12 +84,13 @@ class Contract(Case):
             "useErrorBoundary", "api", "ApiError", "changed", "useResource", "ResourceView", "Page", "Card", "Kpi", "SegBar", "Progress",
             "Pill", "Tag", "Dialog", "FormDialog", "Segmented", "Select", "SearchField", "Icon", "StateBadge", "RoleNote",
             "may", "Loading", "Empty", "ErrorState", "Offline", "Stale", "NotRead", "useSelection", "shortDate",
-            "dayMonth", "longDate", "clock", "ago", "daysSince", "plural", "formatNumber", "parseNumber"}, names)
+            "dayMonth", "longDate", "clock", "ago", "daysSince", "plural", "formatNumber", "parseNumber",
+            "LANGUAGE", "words"}, names)
         self.assertLessEqual({"id", "title", "section", "order", "screen", "style", "source", "cli", "icon", "links",
                               "available", "summary", "inbox", "today", "renew", "reads", "writes"}, set(dir(pm.Panel)))
         for kind, fields in ((pm.Summary, "state waiting text source reason metrics overlap partial unset"),
                              (pm.InboxItem, "panel id title state href since kind text action"),
-                             (pm.PortalContext, "root project read_only caller"), (pm.Action, "run action also"),
+                             (pm.PortalContext, "root project read_only caller language"), (pm.Action, "run action also"),
                              (pm.Caller, "id actions person credential"), (pm.Request, "method target headers"),
                              (ex.Extension, "name contract panels sections files"), (ex.Section, "id title order")):
             self.assertLessEqual(set(fields.split()), set(kind.__dataclass_fields__), kind.__name__)
