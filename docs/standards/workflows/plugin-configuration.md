@@ -430,6 +430,14 @@ layer. A pattern that does not compile, or a value that is not a non-empty list 
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
 
+## The `shared.git.agentRelease` key
+
+`shared.git.agentRelease` is a boolean, off by default and a project key. `true` lets an agent's
+`cq git release push` publish without a person's confirmation. The verb reads it only from
+`.agents/quenching.json` of the remote's default branch, so it takes effect once it has landed there
+and no local edit turns it on
+([versioning-release.md](../ci-cd/versioning-release.md)).
+
 ## The `shared.git.testRequired` key
 
 `shared.git.testRequired` is an object, opt-in and a project key like `subjectPatterns`: `code` and
