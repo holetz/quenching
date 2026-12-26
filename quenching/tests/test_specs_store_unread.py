@@ -161,6 +161,17 @@ class Unread(GitStoreFixture):
             return status, json.loads(raw)
         return post
 
+    def refused_on(self, post, code, surfaces=("portal", "command line", "mcp")):
+        """One guarded write of each surface, on its own, answers the refusal `code`."""
+        writes = {"portal": lambda: post("portfolio/milestone-new", {"name": "M", "due": "2027-01-01"}),
+                  "command line": lambda: self.held("record", "1", "approved", "--by", "session"),
+                  "mcp": lambda: specs_mcp.call_tool("specs_create", {"name": "x"}, self.path)[::-1]}
+        refused = {"portal": 403, "command line": 2, "mcp": True}
+        for surface in surfaces:
+            with self.subTest(surface):
+                said, answer = writes[surface]()
+                self.assertEqual((refused[surface], code), (said, answer.get("code")), answer)
+
     def rewrite_file(self, text):
         path = os.path.join(self.path, ".agents", "quenching.json")
         if text is None:
@@ -180,16 +191,12 @@ class Unread(GitStoreFixture):
 
     def test_a_file_gone_under_an_open_store_keeps_the_policy_of_the_store(self):
         post = self.open_portal()
-        milestone = {"id": "m1", "name": "M", "due": "2027-01-01"}
         for name, text in {**self.LEFT, "policy alone":
                            '{"specs": {"rolePolicy": {"mode": "enforce"}}}'}.items():
             with self.subTest(name):
                 self.rewrite_file(text)
                 before = _sh(self.path, "for-each-ref", "refs/quenching")
-                status, answer = post("portfolio/milestone-new", milestone)
-                self.assertEqual((403, "sp-role-forbidden"), (status, answer.get("code")), answer)
-                code, answer = self.held("record", "1", "approved", "--by", "session")
-                self.assertEqual((2, "sp-role-forbidden"), (code, answer.get("code")), answer)
+                self.refused_on(post, "sp-role-forbidden", ("portal", "command line"))
                 self.assertEqual(before, _sh(self.path, "for-each-ref", "refs/quenching"))
 
     def test_a_usable_person_in_the_file_still_applies_the_file_s_own_roles(self):
@@ -288,6 +295,10 @@ class Unread(GitStoreFixture):
     BROKEN = (("branch", "{ruim", "quenching.json on branch"),
               ("branch", '{"specs": {"people": [{"id": 7, "name": "Bruno", "roles": ["dev"]}]}}',
                "people[0].id"),
+              ("branch", '{"specs": {"people": [{"id": "b", "name": "B", "handles": ["bruno"]}]}}',
+               "people[0].handles"),
+              ("branch", '{"specs": {"people": [{"id": "b", "name": "B", "handles": {"github": 7}}]}}',
+               "people[0].handles.github"),
               ("file", "{ruim", ".agents/quenching.json"),
               ("file", '{"backend": "git", "specs": "x"}', "`specs`"))
 
@@ -335,6 +346,15 @@ class Unread(GitStoreFixture):
                 self.assertIn("role policy: unread", out)
                 self.assertNotIn("you: yes", out)
                 self.assertNotIn("every write is allowed", out)
+
+    def test_a_person_matched_only_by_a_mistyped_handle_does_not_write_as_nobody(self):
+        post = self.open_portal()
+        for handles in (["bruno"], "bruno", {"github": ["bruno"]}):
+            with self.subTest(handles):
+                self.publish_config(json.dumps({"specs": {"people": [
+                    {"id": "b1", "name": "B", "roles": ["dev"], "handles": handles}],
+                    "rolePolicy": {"mode": "enforce", "agents": "enforce"}}}))
+                self.refused_on(post, "sp-role-policy-unread")
 
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)

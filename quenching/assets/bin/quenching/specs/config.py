@@ -446,6 +446,12 @@ def _mistyped_role_key(values: dict) -> str | None:
                     return f"people[{index}].{key}"
             if person.get("roles") is not None and not _strings_only(person["roles"]):
                 return f"people[{index}].roles"
+            handles = person.get("handles")
+            if handles is not None and not isinstance(handles, dict):
+                return f"people[{index}].handles"
+            for key, handle in (handles or {}).items():
+                if handle is not None and not isinstance(handle, str):
+                    return f"people[{index}].handles.{key}"
     policy = values.get("rolePolicy")
     if policy is None:
         return None
