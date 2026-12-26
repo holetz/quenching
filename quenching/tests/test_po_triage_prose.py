@@ -29,6 +29,12 @@ class ForecastProse(unittest.TestCase):
         self.assertIn("A place that comes from a milestone is explained", text)
         self.assertIn("`milestone-order`", text)
 
+    def test_triage_lists_the_findings_and_changes_none(self):
+        text = (REFS / "triage.md").read_text(encoding="utf-8")
+        self.assertIn('specs_read(verb="findings")', text)
+        self.assertIn("`sp-element-unsupported`", text)
+        self.assertNotIn("finding_set", text)
+
 
 if __name__ == "__main__":
     unittest.main()

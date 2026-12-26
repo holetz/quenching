@@ -40,6 +40,9 @@ CALLS = (
     ("okr_link", {"spec": "{1}", "okr": "o1", "kr": "k", "why": "w"}),
     ("project_set", {"project": "p1", "name": "n", "add": ["{1}"]}),
     ("step_set", {"step": "s1", "name": "n", "add_projects": ["p1"]}),
+    ("finding_new", {"title": "a defect", "severity": "low", "effect": "it breaks",
+                     "recommendation": "repair it", "stage": "session"}),
+    ("finding_set", {"finding": "{finding}", "spec": "{1}"}),
     ("place", {"batch": json.dumps([{"spec": 2, "milestones": ["v1"], "project": "p1"}])}),
     ("note", {"target": "{1}", "subject": "question", "text": "x"}),
     ("note", {"target": "{1}", "subject": "question", "text": "y", "reply": "{note}",
@@ -139,6 +142,8 @@ class Fixture(store.GitStoreFixture):
                                                       self.path, None)
         if verb == "note" and not failed:
             self.ids["note"] = str(payload["note"]["id"])
+        if verb == "finding_new" and not failed:
+            self.ids["finding"] = payload["id"]
         return failed, payload
 
     def guarded(self, verb: str) -> bool:
