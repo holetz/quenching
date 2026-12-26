@@ -87,8 +87,8 @@ runs from the primary checkout: exit 1 or 2 stops the release with the findings 
 presented over a red bench. Its fixed cost and the cycle times go in the plan.
 
 **Draft the entry.** With no `## <version>` yet, `python3 quenching/assets/bin/cq git release draft <version> --since <last-tag> --to origin/<base> --json`
-prints the entry: `## Unreleased`, the new `changelog.d/` fragments and one line per merged PR. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the theme
-paragraphs of the earlier entries are the model, the PR list the evidence — after step 3b, because
+prints the entry: `## Unreleased`, the new `changelog.d/` fragments and one line per merged PR. Write it into the primary checkout's `CHANGELOG.md` as the human corrected it — the earlier
+entries model the structure, never the language, the PR list the evidence — after step 3b, because
 `cq specs release` accepts a tree dirty with `CHANGELOG.md` alone. The entry is the release's one
 source of notes: the annotated tag and the GitHub Release both read it.
 That `--to origin/<base>` call is the plan's preview. What is written after step 3b comes from the tip

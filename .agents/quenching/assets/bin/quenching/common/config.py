@@ -778,6 +778,26 @@ def _apply_user_layer(out: dict, layer: dict, repo: dict) -> None:
             out["data"] = {**out["data"], name: merged}
 
 
+def language_in(values: dict) -> str | None:
+    value = values.get("artifactLanguage")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def artifact_language(root: str) -> str | None:
+    """The declared artifact language: `shared.artifactLanguage`, else `specs.artifactLanguage`
+    (the store branch's over the file's), else None. The branch is read only without the shared
+    key."""
+    envelope = load_config(root, detect_provider_info=False)
+    shared = language_in(namespace(envelope, "shared"))
+    if shared:
+        return shared
+    values = namespace(envelope, "specs")
+    if (envelope["data"] or {}).get("backend") == "git":
+        from quenching.specs.backends.git import branch_config   # deferred: specs imports this
+        values = {**values, **branch_config(root)}
+    return language_in(values)
+
+
 def namespace(config: dict, name: str) -> dict:
     """Return one parsed namespace without letting a caller fall back to another one.
 
