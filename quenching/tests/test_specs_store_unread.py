@@ -418,6 +418,41 @@ class Unread(GitStoreFixture):
             self.rewrite_file('{"backend": "git"}')
             self.assertEqual(0, self.held("record", "1", "approved", "--by", "session")[0])
 
+    def test_a_store_with_no_remote_is_an_unread_policy_and_names_no_absolute_path(self):
+        self.path = os.path.join(self.tmp, "alone")
+        _sh(self.tmp, "init", "--quiet", self.path)
+        os.makedirs(os.path.join(self.path, ".agents"))
+        self.rewrite_file('{"backend": "git"}')
+        code, out, _ = self.run_cli("doctor", "--json")
+        errors = [f for f in json.loads(out)["findings"] if f["severity"] == "error"]
+        with self.subTest("doctor exits 1"):
+            self.assertEqual((1, 1), (code, len(errors)), out)
+        over_mcp = [f for f in catalog.call("specs_doctor", {}, self.path)[0]["findings"]
+                    if f["severity"] == "error"]
+        said = {}
+        for name, answer in (("doctor", errors[0]), ("doctor over mcp", over_mcp[0]),
+                             ("roles", json.loads(self.run_cli("roles", "--json")[1])["policyUnread"]),
+                             ("roles over mcp", catalog.call("specs_roles", {}, self.path)[0]["policyUnread"]),
+                             ("write", json.loads(self.approve()[1])),
+                             ("write over mcp", specs_mcp.call_tool("specs_create", {"name": "x"}, self.path)[0])):
+            said[name] = answer["message"]
+            with self.subTest(name):
+                self.assertEqual("sp-role-policy-unread", answer["code"], answer)
+        for name, message in said.items():
+            with self.subTest(name, message=message):
+                self.assertNotIn(os.path.basename(self.tmp), message)
+                self.assertIn("origin", message)
+
+    def test_a_remote_that_is_a_local_folder_is_not_named_by_its_path(self):
+        _sh(self.path, "update-ref", "-d", GitBackend(self.path).tracking_ref)
+        shutil.rmtree(self.remote)
+        with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: ""}):
+            shutil.rmtree(os.environ["XDG_CACHE_HOME"], True)
+            code, out, _ = self.approve()
+        answer = json.loads(out)
+        self.assertEqual((2, "sp-role-policy-unread"), (code, answer["code"]), out)
+        self.assertNotIn(os.path.basename(self.tmp), answer["message"])
+
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)
         blob = _sh(self.path, "rev-parse", f"{store.tracking_ref}:quenching.json").strip()

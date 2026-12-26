@@ -3109,16 +3109,24 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
 
 def held_config(root: str) -> tuple[dict, dict | None]:
     """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
-    for a configuration that could not be read, which a write must not take for an empty one."""
-    backend, err = open_git_backend(root)
-    if err or backend is None:
-        return {}, err
-    try:
-        return backend.held_config(), None                 # type: ignore[union-attr]
-    except BackendRefusal as refused:
-        return {}, {"code": "sp-role-policy-unread", "exit": 2,
-                    "message": "the role policy could not be read from the store branch, so "
-                               f"nothing was written; run it again: {refused.err['message']}"}
+    for a configuration that could not be read, which a write must not take for an empty one. Its
+    message names no absolute path of this machine."""
+    repo = find_repo_root(root)
+    backend, _ = open_git_backend(root)
+    if backend is None:
+        why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
+        again = "add the remote and run it again"
+    else:
+        try:
+            return backend.held_config(), None             # type: ignore[union-attr]
+        except BackendRefusal as refused:
+            why, again = refused.err["message"], "run it again"
+            url = backend.remote_url                       # type: ignore[union-attr]
+            if url and os.path.isabs(url):
+                why = why.replace(url, f"<{DEFAULT_REMOTE}>")
+    return {}, {"code": "sp-role-policy-unread", "exit": 2,
+                "message": "the role policy could not be read from the store branch, so nothing "
+                           f"was written; {again}: {normalize_paths(why, repo)}"}
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
