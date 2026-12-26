@@ -309,6 +309,14 @@ Where it holds, the whole affected suite is that check's, not the task's: a task
 tests of the task's `files:`, recorded as a `decision:` line. Measured 2026-12-24 on OpenCode: a background
 `sleep 660` was killed at 600 s both without `timeout` and with `timeout: 2400000`.
 
+## A red suite stays red, and names what to run again
+
+A red gate prints one command that reruns only the tests that failed (`scripts/toolchain/rerun.py`), and
+never runs it. Run by hand, it names each test that now passes as **intermittent** and leaves the first
+output where the gate wrote it. The gate stays red either way: an intermittent test is looked at, and the
+person or the release rule accepts it. Origin: a test that failed once and passed alone was a real defect
+(spec 3056), which an automatic rerun would have hidden.
+
 ## A blocked task is a visible marker, not a hidden counter
 
 On failure the code is fixed and the check is run again. Two bounds:

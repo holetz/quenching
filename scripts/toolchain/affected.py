@@ -27,8 +27,10 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import dataclasses
 import functools
+import gc
 import json
 import pathlib
 import re
@@ -341,7 +343,7 @@ def _shipped_modules(root: pathlib.Path) -> dict[str, pathlib.Path]:
     return found
 
 
-def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -> set[str]:
+def _edges_of(module: str, path: pathlib.Path, known: set[str]) -> set[str]:
     """The known modules `path` imports, absolute and relative, `from pkg import sub` included."""
     package = module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
     try:
@@ -362,7 +364,7 @@ def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -
 def _import_targets(text: str, package: tuple[str, ...]) -> frozenset[str]:
     """Every dotted name the imports of `text`, written inside `package`, may load."""
     found: set[str] = set()
-    for node in ast.walk(ast.parse(text)):
+    for node in _statements(ast.parse(text).body):
         if isinstance(node, ast.Import):
             targets = [alias.name for alias in node.names]
         elif isinstance(node, ast.ImportFrom):
@@ -385,12 +387,14 @@ def _import_targets(text: str, package: tuple[str, ...]) -> frozenset[str]:
 def _dependents(root: pathlib.Path, modules: set[str]) -> set[str]:
     """`modules` plus every shipped module that reaches one of them through imports."""
     known = _shipped_modules(root)
+    # A deleted module has no file to read, and whoever still imports it depends on it.
+    names = known.keys() | modules
     reverse: dict[str, set[str]] = {}
     for module, path in known.items():
-        for target in _edges_of(module, path, known):
+        for target in _edges_of(module, path, names):
             reverse.setdefault(target, set()).add(module)
     closure = set(modules)
-    pending = [module for module in modules if module in known]
+    pending = list(modules)
     while pending:
         for parent in reverse.get(pending.pop(), ()):
             if parent not in closure:
@@ -418,7 +422,7 @@ PROSE_DIRS = ("quenching/agents/", "quenching/skills/")
 
 
 def _prose_needles(path: str) -> tuple[str, ...]:
-    """The literals a test uses to read a prose file: its path, and its short name."""
+    """The literals a test uses to read a prose file: its path, and its short names."""
     if not path.endswith(".md") or not path.startswith(PROSE_DIRS):
         return ()
     posix = pathlib.PurePosixPath(path)
@@ -426,7 +430,9 @@ def _prose_needles(path: str) -> tuple[str, ...]:
     if path.startswith("quenching/agents/"):
         needles.append(posix.stem)
     elif "/references/" in path:
-        needles.append("references/" + "/".join(path.split("/references/", 1)[1:]))
+        relative = path.split("/references/", 1)[1]
+        # The bare form is for a test that joins folder and name; the quotes keep prose out.
+        needles.extend(["references/" + relative, f'"{relative}"', f"'{relative}'"])
     return tuple(needles)
 
 
@@ -563,6 +569,135 @@ def _tests_citing_paths(tests: _Tests, wanted: dict[str, tuple[str, ...]]) -> se
     return found
 
 
+_PATH_CALLS = frozenset({"Path", "PurePath", "PurePosixPath", "join", "joinpath"})
+
+
+def _is_path_join(node: ast.AST) -> bool:
+    if isinstance(node, ast.BinOp):
+        return isinstance(node.op, ast.Div)
+    if not isinstance(node, ast.Call) or not isinstance(node.func, (ast.Name, ast.Attribute)):
+        return False
+    name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+    # `", ".join(names)` is text, not a path: `os.path.join` takes more than one argument.
+    return name in _PATH_CALLS and (name != "join" or len(node.args) > 1)
+
+
+def _operands(node: ast.AST) -> list[ast.AST]:
+    """The parts a path join is made of, left to right."""
+    if isinstance(node, ast.BinOp):
+        return [node.left, node.right]
+    attribute = isinstance(node.func, ast.Attribute) and node.func.attr == "joinpath"
+    return [*([node.func.value] if attribute else []), *node.args]
+
+
+# What a name spelled: (names looked up meanwhile, which of them were already being resolved,
+# the spellings). Only those names can change the answer, so it holds wherever they stand the same.
+_Resolved = dict[str, list[tuple[frozenset[str], frozenset[str], list[list[str | None]]]]]
+
+
+def _spellings(node: ast.AST, assigned: dict[str, list[ast.AST]], resolved: _Resolved,
+               looked: set[str], seen: frozenset[str] = frozenset()) -> list[list[str | None]]:
+    """What `node` may spell as segments, through the names the module assigns; None is unknown.
+
+    `seen` holds the names being resolved above `node`, which a cycle does not enter again;
+    `looked` collects every assigned name met. The answer may be a kept one: do not change it.
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [[node.value]]
+    if isinstance(node, ast.Name) and node.id in assigned:
+        looked.add(node.id)
+        if node.id in seen:
+            return [[None]]
+        for names, cut, kept in resolved.get(node.id, ()):
+            if seen & names == cut:
+                looked |= names
+                return kept
+        names = set()
+        found = [spelling for value in assigned[node.id]
+                 for spelling in _spellings(value, assigned, resolved, names, seen | {node.id})][:16]
+        resolved.setdefault(node.id, []).append((frozenset(names), seen & names, found))
+        looked |= names
+        return found
+    if _is_path_join(node):
+        found = [[]]
+        for operand in _operands(node):
+            found = [head + tail for head in found
+                     for tail in _spellings(operand, assigned, resolved, looked, seen)][:16]
+        return found
+    return [[None]]
+
+
+# Fields that never hold a literal or a join: a name's context and the operator of an expression.
+_LEAF_FIELDS = frozenset({"ctx", "op", "ops"})
+
+
+def _assignments(tree: ast.AST) -> Iterator[ast.Assign]:
+    """Every assignment in the order `ast.walk` meets them, which decides the spellings kept."""
+    pending = collections.deque([tree])
+    while pending:
+        node = pending.popleft()
+        if isinstance(node, ast.Assign):
+            yield node
+        for field in ("body", "handlers", "orelse", "finalbody", "cases"):
+            child = getattr(node, field, None)
+            if isinstance(child, list):
+                pending.extend(child)
+
+
+def _file_names(tree: ast.AST) -> frozenset[str]:
+    """What a module's literals say about the files it names: after a folder that resolves, the
+    folder and the name; where the folder does not resolve, the name alone."""
+    assigned: dict[str, list[ast.AST]] = {}
+    for node in _assignments(tree):
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                assigned.setdefault(target.id, []).append(node.value)
+    found: set[str] = set()
+    resolved: _Resolved = {}
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        joined = _is_path_join(node)
+        if joined or (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+            for spelling in _spellings(node, assigned, resolved, set()):
+                known: list[str] = []
+                for segment in spelling:
+                    known = [] if segment is None else [*known, segment.strip("/")]
+                name = "/".join(part for part in known if part not in ("", "."))
+                if _PATH_TOKEN.fullmatch(name):
+                    found.add(name)
+        if joined:
+            # A literal the join consumed says no more than the join does.
+            pending.extend(part for part in _operands(node) if not isinstance(part, ast.Constant))
+            continue
+        for field in node._fields:
+            if field in _LEAF_FIELDS:
+                continue
+            child = getattr(node, field, None)
+            if isinstance(child, list):
+                pending.extend(item for item in child if isinstance(item, ast.AST))
+            elif isinstance(child, ast.AST):
+                pending.append(child)
+    return frozenset(found)
+
+
+def _tests_naming(tests: _Tests, paths: set[str]) -> set[str]:
+    """Every test that names one of `paths` as a file: joined to its folder, or by its own name
+    when the folder cannot be told."""
+    if not paths:
+        return set()
+    leaves = {path.rsplit("/", 1)[-1] for path in paths}
+    found: set[str] = set()
+    for path in tests.paths:
+        tests.fact(path, _imports_of)     # raises for a test that does not parse
+        if not any(leaf in tests.text(path) for leaf in leaves):
+            continue
+        names = tests.fact(path, _file_names)
+        if any(target == name or target.endswith("/" + name) for target in paths for name in names):
+            found.add(tests.name(path))
+    return found
+
+
 def _rule_for(path: str) -> Rule | None:
     for rule in RULES:
         if any(_covers(path, prefix) for prefix in rule.prefixes):
@@ -615,6 +750,18 @@ def _reduce(tests: list[str]) -> tuple[str, ...]:
 def select(root: pathlib.Path, base: str | None = None,
            files: list[str] | None = None) -> Selection:
     """The selection for `files`, or for the diff against `base`; never raises on doubt."""
+    # The syntax trees hold no cycles, and collecting while hundreds of them are built costs more
+    # than building them.
+    collecting = gc.isenabled()
+    gc.disable()
+    try:
+        return _select(root, base, files)
+    finally:
+        if collecting:
+            gc.enable()
+
+
+def _select(root: pathlib.Path, base: str | None, files: list[str] | None) -> Selection:
     try:
         changed = tuple(files) if files is not None else changed_paths(root, base)
     except ValueError as exc:
@@ -641,6 +788,7 @@ def select(root: pathlib.Path, base: str | None = None,
     needles: set[str] = set()
     targets: set[str] = set()
     wanted: dict[str, tuple[str, ...]] = {}
+    files_changed: set[str] = set()
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
@@ -673,6 +821,7 @@ def select(root: pathlib.Path, base: str | None = None,
         if module:
             modules.add(module)
         needles.update(_prose_needles(path))
+        files_changed.add(path)
         targets.update(_source_targets(path))
         if _is_cited_path(path):
             wanted[path] = _path_targets(path)
@@ -689,7 +838,7 @@ def select(root: pathlib.Path, base: str | None = None,
     try:
         cited = _tests_citing(tests, needles)
         reading = _tests_citing_source(tests, targets)
-        named = _tests_citing_paths(tests, wanted)
+        named = _tests_citing_paths(tests, wanted) | _tests_naming(tests, files_changed)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
     selected.update(cited, reading)

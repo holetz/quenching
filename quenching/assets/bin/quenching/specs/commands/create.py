@@ -258,11 +258,13 @@ def cmd_new(args, root: str, out: Emitter) -> int:
         card_args = {"card": args.card}
     if code := refuse_omitted(args, out, body):
         return code
+    language = {k: cfg[k] for k in ("artifactLanguage",) if k in cfg}
     if getattr(args, "check", False):
         _, findings = guard_text(body, root)
         if findings:
             return out.emit_err(args.json, store_refusal(findings))
-        out.emit(args.json, {"ok": True, "checked": True}, "the capture passes; nothing was written")
+        out.emit(args.json, {"ok": True, "checked": True, **language},
+                 "the capture passes; nothing was written")
         return 0
     if backend.name == "git":
         # Only the id is reserved on the remote, so it is not handed out twice; the text stays
@@ -314,7 +316,7 @@ def cmd_new(args, root: str, out: Emitter) -> int:
               "path": display_locator(path, root),
               **({"cardFailures": failures} if failures else {}),
               **({"idProvisional": True, "warning": provisional} if provisional else {}),
-              **hint, **okr},
+              **language, **hint, **okr},
              f"created '{title}'  (verification: {policy}){id_note}\n"
              f"next: {next_step}" + (f"\nwarning: {provisional}" if provisional else "")
              + card_warnings(failures) + hint_line(hint)

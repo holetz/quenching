@@ -31,8 +31,7 @@ MAX_REQUESTS = 100
 # installs none of them, and `--cleanup-plugins` unregisters what is still there.
 MARKETPLACE = "quenching"
 RETIRED_FOR_CLAUDE = ("quenching-hud", "quenching-vitrine", "quenching-cache")
-RETIRED_FOR_OPENCODE = ("integrations/opencode-vitrine", "integrations/opencode-cache",
-                        "integrations/opencode-quota")
+RETIRED_FOR_OPENCODE = ("integrations/opencode-vitrine",)
 # GitHub.copilot is deprecated and folded into Copilot Chat; installing it drags an old
 # copilot-chat that a VS Code shipping the chat built in refuses to downgrade to.
 VSCODE_EXTENSIONS = ("GitHub.copilot-chat",)

@@ -321,7 +321,7 @@ _k("shared.cache.costStyle", "enum", CACHE_BAR["costStyle"], "cache", "either",
    ("Show cost as", "dollars at list price, or times more than a normal message."),
    ("Mostrar custo como", "dólares a preço de tabela, ou quantas vezes mais que uma mensagem normal."),
    choices=list(COST_STYLES))
-_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "machine",
+_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "either",
    "quenching-cache plugin (OpenCode)",
    ("Auto-compact lead (minutes)", "How early before a 1-hour cache expires an idle chat is compacted; 0 turns it off."),
    ("Compactação automática (minutos)", "Quanto antes de expirar o cache de 1 hora um chat ocioso é compactado; 0 desliga."),
@@ -369,9 +369,16 @@ _k("specs.card", "object", None, "specs", "project", "the card layer",
 _k("specs.cardAt", "enum", None, "specs", "project", "the card layer",
    ("Card created at", "When the card is created."), ("Card criado em", "Quando o card é criado."),
    choices=["capture"])
+_k("shared.artifactLanguage", "string", None, "specs", "project",
+   "cq git conventions, cq git release draft, cq specs new",
+   ("Artifact language", "The BCP-47 tag every written artifact uses: docs, specs, commits, PRs, "
+                         "changelog and release notes."),
+   ("Idioma dos artefatos", "A tag BCP-47 de todo artefato escrito: docs, specs, commits, PRs, "
+                            "changelog e notas de release."))
 _k("specs.artifactLanguage", "string", None, "specs", "project", "cq specs",
-   ("Artifact language", "The language spec documents are written in."),
-   ("Idioma dos artefatos", "O idioma em que as specs são escritas."))
+   ("Spec language (old key)", "Read only when shared.artifactLanguage is absent."),
+   ("Idioma das specs (chave antiga)", "Lida só quando shared.artifactLanguage não está "
+                                       "declarada."))
 _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estimate",
    ("Write-only paths", "Generated or tool-edited paths the estimate lists but never counts."),
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
@@ -421,6 +428,13 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
+   "cq toolchain outdated",
+   ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
+                                          "stops the release; absent, it is only reported."),
+   ("Vulnerabilidade que para o release", "A partir desta severidade, uma vulnerabilidade conhecida "
+                                          "de uma dependência para o release; ausente, só é relatada."),
+   choices=["low", "moderate", "high", "critical"])
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),

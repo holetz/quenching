@@ -12,7 +12,28 @@ const METACHARACTERS = " \t\n;&|<>()" // o que termina a palavra do delimitador 
 const PREFIXES = ["then", "do", "else", "elif", "if", "!", "{", "time", "sudo", "env", "nohup",
   "command", "exec", "while", "until"]
 // Os programas entre eles, com o `timeout`: lidos também quando chamados por caminho ou como `.exe`.
-const WRAPPERS = ["time", "sudo", "env", "nohup", "command", "timeout"]
+/** The programs that only run the rest of the line, skipped as `timeout` is: the options that take a value and
+ *  the shape of the ones that take none. `nohup` has neither and is in `PREFIXES`. */
+const LAUNCHERS: Record<string, [string[], RegExp]> = {
+  nice: [["-n", "--adjustment"], /^-\d+$/],
+  ionice: [["-c", "-n", "--class", "--classdata"], /^(?:-t|--ignore)$/],
+  setsid: [[], /^(?:-[cfw]+|--ctty|--fork|--wait)$/],
+  stdbuf: [["-i", "-o", "-e", "--input", "--output", "--error"], /(?!)/],
+}
+const WRAPPERS = ["time", "sudo", "env", "nohup", "command", "timeout", ...Object.keys(LAUNCHERS)]
+
+/** What a launcher of `LAUNCHERS` runs, else null: an option not read for sure leaves it where it is. */
+function launched(name: string, args: string[]): string[] | null {
+  const [takes, flags] = LAUNCHERS[name]
+  let index = 0
+  while (index < args.length && args[index].startsWith("-")) {
+    const word = args[index++]
+    if (word === "--") break
+    if (takes.includes(word)) index += 1
+    else if (!(flags.test(word) || takes.some((option) => word.startsWith(option.startsWith("--") ? `${option}=` : option)))) return null
+  }
+  return index < args.length ? args.slice(index) : null
+}
 /** Representa o CR que o `\` escapa na leitura separada: não é espaço. */
 export const CR_MARK = "\x01"
 export const SEPARATORS = ";&|()\n"
@@ -567,14 +588,17 @@ export const program = (word: string): string => basename(word).toLowerCase().re
 /**
  * O segmento a partir do programa: atribuições, palavras-chave e invólucros pulados. `byPath` lê também o
  * invólucro pelo nome do programa (`/usr/bin/env`, `env.exe`); quem liberaria mais por causa disso (um `cd`,
- * um `timeout`) lê só a forma nua.
+ * um `timeout`) lê só a forma nua. `launch` skips the `LAUNCHERS` too; a caller that searches behind them turns it off.
  */
-export function commandWords(input: string[], byPath = true): string[] {
+export function commandWords(input: string[], byPath = true, launch = true): string[] {
   let words = input
   while (words.length) {
     let head = words[0]
     if (byPath && !ASSIGNMENT.test(head) && WRAPPERS.includes(program(head))) head = program(head)
-    if (ASSIGNMENT.test(head) || PREFIXES.includes(head)) {
+    const rest = launch && Object.hasOwn(LAUNCHERS, head) ? launched(head, words.slice(1)) : null
+    if (rest !== null) {
+      words = rest
+    } else if (ASSIGNMENT.test(head) || PREFIXES.includes(head)) {
       words = words.slice(1)
     } else if (head === "timeout") {
       words = words.slice(1)

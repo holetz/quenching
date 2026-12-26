@@ -66,6 +66,8 @@ finish_gate() {
   local scope="${TEST_SCOPE:-unknown}"
   if [ -n "$GATE_PART" ]; then scope=part; fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "$scope" || true
+  # After a red suite: the command that reruns only its failed tests, printed last and never run.
+  if [ "$rc" -ne 0 ] && [ -f "${RED_RECORD:-}" ]; then python3 -m scripts.toolchain.rerun "$RED_RECORD" >&2 || true; fi
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
 }
@@ -169,6 +171,9 @@ SUITE_SKIP=""
 # readable diff, may skip it; every other path (full scope, a selector that failed, an unreadable
 # selection) keeps it at 1, so CI and `/release` run it as before.
 RUN_INTEGRATIONS=1
+# Whether the diff touches each OpenCode band package: CI installs and typechecks a touched one.
+QUOTA_TOUCHED=1
+CACHE_TOUCHED=1
 INTEGRATIONS_SKIP_REASON=""
 if [ "$TEST_SCOPE" = affected ]; then
   WITH_COVERAGE=0
@@ -184,15 +189,23 @@ doc = json.load(sys.stdin)
 plugins = ("integrations/", "scripts/verify_repo.sh")
 # The hooks conformance corpus is also read by the integrations/opencode-guard tests.
 plugins += ("quenching/tests/fixtures/hooks/",)
+# The cache band compares this price table with the one the opencode-cache plugin ships.
+pricing = "quenching/assets/bin/quenching/session/pricing.json"
+plugins += (pricing,)
 changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
     return unreadable or any(p == q or p.startswith(q if q.endswith("/") else q + "/") for p in changed for q in prefixes)
 print("PLUGINS\t" + ("1" if hit(plugins) else "0"))
+for band in ("quota", "cache"):
+    reads = (pricing,) if band == "cache" else ()
+    print(band.upper() + "\t" + ("1" if hit(("integrations/opencode-" + band, "scripts/verify_repo.sh") + reads) else "0"))
 ')"; then
       while IFS=$'\t' read -r tag value; do
         case "$tag" in
           PLUGINS) if [ "$value" = 0 ]; then RUN_INTEGRATIONS=0; fi ;;
+          QUOTA) QUOTA_TOUCHED="$value" ;;
+          CACHE) CACHE_TOUCHED="$value" ;;
         esac
       done <<< "$CHANGED_LINES"
     fi
@@ -253,7 +266,15 @@ if [ -n "$GATE_PART" ]; then
 fi
 # end split
 
+# A red suite records its failures and the gate prints the command that reruns only those
+# (`scripts/toolchain/rerun.py`). It never runs it: the gate stays red. The last run's record goes
+# first, so a gate whose suite did not run never prints an old one.
+RED_RECORD="$ROOT/$COVERAGE_DIR/red-tests.json"
+rm -f "$RED_RECORD"
+export QUENCHING_RED_RECORD="$RED_RECORD"
+
 pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
+pytest_args+=(-p scripts.toolchain.rerun)
 pytest_args+=(-p scripts.toolchain.quiet_progress)
 pytest_args+=(--durations=15)
 if [ "$WITH_COVERAGE" = 1 ]; then
@@ -302,6 +323,8 @@ else
   run_check "unit tests" \
     python3 -m unittest discover -s quenching/tests
 fi
+# Only the suite above writes the record: a later step that starts pytest must not replace it.
+unset QUENCHING_RED_RECORD
 # The steps that are not pytest run once, in part 1.
 if [ -n "$GATE_PART" ] && [ "${GATE_PART%/*}" != 1 ]; then
   printf '\n==> other steps\nSKIPPED: part 1 runs the steps that are not pytest.\n'
@@ -395,26 +418,80 @@ run_check "functional-checks selfcheck" \
 run_check "functional-checks selftest" \
   "$BASH" quenching/assets/checks/functional-checks.sh --selftest
 
+# The three OpenCode packages under integrations/. The CI has no `node_modules`, so it installs
+# them here; a step it must run and cannot is a failure there, and a skip that says why elsewhere.
+install_on_ci() {
+  if [ ! -d "integrations/$1/node_modules" ] && [ -n "${CI:-}" ]; then
+    run_check "$1 install" \
+      npm ci --prefix "integrations/$1" --no-audit --no-fund
+  fi
+}
+# package_step <name> <ready 0|1> <required on CI 0|1> <why it cannot run> <command...>
+package_step() {
+  local name="$1" ready="$2" required="$3" reason="$4"
+  shift 4
+  if [ "$ready" = 1 ]; then
+    run_check "$name" "$@"
+  elif [ "$required" = 1 ] && [ -n "${CI:-}" ]; then
+    printf '\n==> %s\n' "$name"
+    printf 'FAILED: %s — %s\n' "$name" "$reason" >&2
+    record_failure "$name"
+  else
+    skip_step "$name" "$reason"
+  fi
+}
+can_typecheck() {
+  if [ -d "integrations/$1/node_modules" ] && command -v npm >/dev/null 2>&1; then echo 1; else echo 0; fi
+}
+can_strip_types() {
+  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then echo 1; else echo 0; fi
+}
+
+# The OpenCode quota band reads a credential and talks to the network, so its checks also hold the
+# security contour (one destination, one process, no write, no log, nothing for the model). They need
+# only `node`; the typecheck needs `npm ci`.
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "opencode-quota typecheck" "$INTEGRATIONS_SKIP_REASON"
+  skip_step "opencode-quota checks" "$INTEGRATIONS_SKIP_REASON"
+else
+  if [ "$QUOTA_TOUCHED" = 1 ]; then install_on_ci opencode-quota; fi
+  package_step "opencode-quota typecheck" "$(can_typecheck opencode-quota)" "$QUOTA_TOUCHED" \
+    "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked." \
+    npm --prefix integrations/opencode-quota run build
+  package_step "opencode-quota checks" "$(can_strip_types)" 1 \
+    "no \`node\` with --experimental-strip-types (22.6+) on PATH; the quota band was not exercised." \
+    bash -c 'cd integrations/opencode-quota && node --experimental-strip-types tests/usage.check.mjs && node --experimental-strip-types tests/fetch.check.mjs && node --experimental-strip-types tests/server.check.mjs && node tests/gui.check.mjs && node tests/surface.check.mjs'
+fi
+
+# The OpenCode prompt-cache band: its checks hold the state machine, the opt-in compaction and the same
+# contour (no network, one process, nothing for the model but a handoff the person asks for).
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "opencode-cache typecheck" "$INTEGRATIONS_SKIP_REASON"
+  skip_step "opencode-cache checks" "$INTEGRATIONS_SKIP_REASON"
+else
+  if [ "$CACHE_TOUCHED" = 1 ]; then install_on_ci opencode-cache; fi
+  package_step "opencode-cache typecheck" "$(can_typecheck opencode-cache)" "$CACHE_TOUCHED" \
+    "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the cache band was not typechecked." \
+    npm --prefix integrations/opencode-cache run build
+  package_step "opencode-cache checks" "$(can_strip_types)" 1 \
+    "no \`node\` with --experimental-strip-types (22.6+) on PATH; the cache band was not exercised." \
+    npm --prefix integrations/opencode-cache test
+fi
+
 # quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
 # the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two
-# engines fails here. Its typecheck and vitest need the local `npm ci`: the CI, which has no
-# `node_modules`, installs them here, so only a run that reaches this step pays for it; a local
-# checkout without them says so.
+# engines fails here. Its typecheck and vitest need `npm ci`: only a run that reaches this step pays
+# for it.
 if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-guard typecheck and tests" "$INTEGRATIONS_SKIP_REASON"
 else
-  if [ ! -d integrations/opencode-guard/node_modules ] && [ -n "${CI:-}" ]; then
-    run_check "opencode-guard install" \
-      npm ci --prefix integrations/opencode-guard --no-audit --no-fund
-  fi
-  if [ -d integrations/opencode-guard/node_modules ] && command -v npm >/dev/null 2>&1; then
-    run_check "opencode-guard typecheck" \
-      npm --prefix integrations/opencode-guard run build
-    run_check "opencode-guard tests" \
-      npm --prefix integrations/opencode-guard test
-  else
-    skip_step "opencode-guard typecheck and tests" "integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
-  fi
+  install_on_ci opencode-guard
+  guard_ready="$(can_typecheck opencode-guard)"
+  guard_reason="integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
+  package_step "opencode-guard typecheck" "$guard_ready" 1 "$guard_reason" \
+    npm --prefix integrations/opencode-guard run build
+  package_step "opencode-guard tests" "$guard_ready" 1 "$guard_reason" \
+    npm --prefix integrations/opencode-guard test
 fi
 
 # Surface-load checks spawn billed `claude -p` sessions, so they are opt-in: without

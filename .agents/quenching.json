@@ -1,6 +1,7 @@
 {
   "backend": "git",
   "shared": {
+    "artifactLanguage": "en",
     "ci": {
       "enforce": "when-present"
     },
@@ -144,7 +145,7 @@
       "tempRoot": "isolated",
       "workers": "auto",
       "scopes": {
-        "task": "python3 -m scripts.toolchain.test --affected",
+        "task": "python3 -m scripts.toolchain.test <path>",
         "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
         "ci": "bash scripts/verify_repo.sh"
       }

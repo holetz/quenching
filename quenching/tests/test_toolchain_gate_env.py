@@ -61,7 +61,9 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
         run = subprocess.run([sys.executable, "-c", code], input=json.dumps({"changed": changed, "diffUnreadable": unreadable}),
                              capture_output=True, text=True)
         self.assertEqual(run.returncode, 0, run.stderr)
-        return dict(line.split("\t") for line in run.stdout.splitlines())
+        flags = dict(line.split("\t") for line in run.stdout.splitlines())
+        self.bands = (flags.pop("QUOTA"), flags.pop("CACHE"))
+        return flags
 
     def test_a_diff_in_the_git_module_skips_the_plugins(self):
         flags = self._flags(["quenching/assets/bin/quenching/git/audit.py"])
@@ -78,6 +80,23 @@ class TheAffectedScopeSkipsStepsTheDiffDoesNotTouch(unittest.TestCase):
     def test_integrations_run_the_plugins_and_the_gate_itself_runs_everything(self):
         self.assertEqual(self._flags(["integrations/opencode-guard/x.json"]), {"PLUGINS": "1"})
         self.assertEqual(self._flags(["scripts/verify_repo.sh"]), {"PLUGINS": "1"})
+
+    def test_a_band_is_touched_by_its_own_package_the_gate_or_an_unreadable_diff(self):
+        for changed, bands in (
+            (["integrations/opencode-quota/src/index.ts"], ("1", "0")),
+            (["integrations/opencode-cache/README.md"], ("0", "1")),
+            (["integrations/opencode-guard/x.json"], ("0", "0")),
+            (["quenching/tests/fixtures/hooks/cases.json"], ("0", "0")),
+            (["scripts/verify_repo.sh"], ("1", "1")),
+        ):
+            self._flags(changed)
+            self.assertEqual(self.bands, bands, changed)
+        self._flags([], unreadable=True)
+        self.assertEqual(self.bands, ("1", "1"))
+
+    def test_the_price_table_runs_the_cache_band_that_compares_it(self):
+        flags = self._flags(["quenching/assets/bin/quenching/session/pricing.json"])
+        self.assertEqual((flags, self.bands), ({"PLUGINS": "1"}, ("0", "1")))
 
     def test_the_hooks_corpus_runs_the_plugins_because_the_opencode_guard_reads_it(self):
         flags = self._flags(["quenching/tests/fixtures/hooks/cases.json"])
@@ -107,33 +126,81 @@ class TheGateRunsTheStaticFunctionalModesTheCiRuns(unittest.TestCase):
             self.assertIsNotNone(step, f"verify_repo.sh does not run functional-checks.sh {mode} as the CI does")
 
 
-class TheGateTestsTheOpencodeGuard(unittest.TestCase):
-    """quenching-guard is typechecked and runs the shared hooks corpus in the gate, and the CI installs it."""
+class TheGateChecksTheOpencodePackages(unittest.TestCase):
+    """The CI installs the three packages and fails on what it cannot check; a laptop says why it skips."""
 
     TEXT = SCRIPT.read_text(encoding="utf-8")
 
-    def _block(self):
-        start = self.TEXT.index("# quenching-guard applies the hook rules inside OpenCode")
-        return self.TEXT[start:self.TEXT.index("\nfi\n", start)]
+    def _gate(self, ci, quota=1, cache=1, install_fails=False, broken="", old_node=False, run=1):
+        marker = "quenching/assets/checks/functional-checks.sh --selftest\n"
+        start = self.TEXT.index(marker) + len(marker)
+        block = self.TEXT[start:self.TEXT.index("# Surface-load checks spawn billed", start)]
+        # A fake `npm` and `node`: `npm ci` creates node_modules, and `broken` names a failing call.
+        fakes = f"""
+run_check() {{ shift; "$@" || printf 'FAILED %s\\n' "$*"; }}
+record_failure() {{ printf 'FAILED %s\\n' "$1"; }}
+skip_step() {{ printf 'SKIPPED %s\\n' "$1"; }}
+npm() {{
+  printf 'npm %s\\n' "$*"
+  if [ "$1" = ci ]; then [ {int(install_fails)} = 0 ] && mkdir -p "$3/node_modules"; return; fi
+  [ "$2 $3 ${{4:-}}" != "{broken}" ] && [ "$2 $3" != "{broken}" ]
+}}
+node() {{ [ {int(old_node)} = 0 ]; }}
+bash() {{ printf 'quota checks\\n'; }}
+RUN_INTEGRATIONS={run}; QUOTA_TOUCHED={quota}; CACHE_TOUCHED={cache}; INTEGRATIONS_SKIP_REASON=untouched
+CI={"true" if ci else ""}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("quota", "cache", "guard"):
+                pathlib.Path(tmp, "integrations", f"opencode-{name}").mkdir(parents=True)
+            done = subprocess.run([_tools.bash(), "-c", fakes + block], cwd=tmp, capture_output=True,
+                                  text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.splitlines()
 
-    def test_the_block_typechecks_and_tests_the_package(self):
-        block = self._block()
-        self.assertIn('run_check "opencode-guard typecheck"', block)
-        self.assertIn("npm --prefix integrations/opencode-guard run build", block)
-        self.assertIn('run_check "opencode-guard tests"', block)
-        self.assertIn("npm --prefix integrations/opencode-guard test", block)
+    def _failures(self, lines):
+        return [line for line in lines if line.startswith("FAILED")]
 
-    def test_the_affected_scope_may_skip_it_and_a_local_checkout_says_why(self):
-        block = self._block()
-        self.assertIn('if [ "$RUN_INTEGRATIONS" = 0 ]; then', block)
-        self.assertIn('skip_step "opencode-guard typecheck and tests"', block)
+    def test_the_ci_installs_typechecks_and_checks_every_package(self):
+        lines = self._gate(ci=True)
+        for name in ("quota", "cache", "guard"):
+            package = f"integrations/opencode-{name}"
+            self.assertIn(f"npm ci --prefix {package} --no-audit --no-fund", lines)
+            self.assertIn(f"npm --prefix {package} run build", lines)
+        self.assertIn("quota checks", lines)
+        self.assertIn("npm --prefix integrations/opencode-cache test", lines)
+        self.assertEqual(self._failures(lines), [])
 
-    def test_the_ci_installs_the_package_instead_of_skipping_it(self):
-        block = self._block()
-        install = block[block.index('[ -n "${CI:-}" ]'):block.index("\n  fi\n")]
-        self.assertIn('run_check "opencode-guard install"', install)
-        self.assertIn("npm ci --prefix integrations/opencode-guard", install)
-        self.assertLess(block.index("npm ci"), block.index("run build"))
+    def test_a_type_error_or_a_failing_check_in_a_band_is_red(self):
+        for broken in ("integrations/opencode-quota run build", "integrations/opencode-cache run build",
+                       "integrations/opencode-cache test"):
+            self.assertEqual(self._failures(self._gate(ci=True, broken=broken)), [f"FAILED npm --prefix {broken}"])
+
+    def test_on_ci_what_cannot_run_fails(self):
+        failures = self._failures(self._gate(ci=True, install_fails=True))
+        for name in ("quota", "cache", "guard"):
+            self.assertIn(f"FAILED opencode-{name} typecheck", failures)
+        failures = self._failures(self._gate(ci=True, old_node=True))
+        self.assertEqual(failures, ["FAILED opencode-quota checks", "FAILED opencode-cache checks"])
+
+    def test_an_untouched_band_installs_nothing_and_keeps_its_checks(self):
+        lines = self._gate(ci=True, quota=0, cache=0)
+        self.assertEqual([line for line in lines if line.startswith("npm ci")],
+                         ["npm ci --prefix integrations/opencode-guard --no-audit --no-fund"])
+        self.assertIn("SKIPPED opencode-quota typecheck", lines)
+        self.assertIn("SKIPPED opencode-cache typecheck", lines)
+        self.assertIn("quota checks", lines)
+        self.assertIn("npm --prefix integrations/opencode-cache test", lines)
+        self.assertEqual(self._failures(lines), [])
+
+    def test_a_local_checkout_skips_and_installs_nothing(self):
+        lines = self._gate(ci=False, old_node=True)
+        self.assertEqual([line for line in lines if not line.startswith("SKIPPED")], [])
+        self.assertIn("SKIPPED opencode-guard tests", lines)
+
+    def test_the_affected_scope_may_skip_them_all(self):
+        lines = self._gate(ci=True, run=0)
+        self.assertEqual([line for line in lines if not line.startswith("SKIPPED")], [])
 
 
 if __name__ == "__main__":

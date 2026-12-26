@@ -171,6 +171,9 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-align toolchain` | Probes applicability, inventories the target's toolchain artifacts, applies only mechanical and bounded structural repairs, and reports target-owned build policy. |
 | `/quenching-align status toolchain` | Reports applicability, manifests, locks, language pins, tool configuration and `tc-*` findings without writing. |
 
+`cq toolchain outdated` lists the newer versions and known vulnerabilities of `uv`, npm and GitHub
+Actions pinned by SHA. A release shows it before the tests, and it runs on demand at any time.
+
 ### The delivery front — workflows, reachability and release shape
 
 | Command | Does |
@@ -695,7 +698,7 @@ updates the published artifacts in lockstep and annotates the tag with the entry
 contract.
 
 <!-- quenching-proof-readme-start -->
-<!-- quenching-proof-readme-sha256 4daeccb0a03c8e4ecb7f0698634ce7484f08732006587c74e3190789c0b9a4d4 -->
+<!-- quenching-proof-readme-sha256 05db50f7d3eaf33b28994b3dd6859d7bed2f119d82a6cf627bbdf910b3d78c97 -->
 ## Declared proof layers
 
 ### tests
@@ -709,7 +712,7 @@ contract.
 ### Declared cost contract
 - Temp root: `isolated` — outside the repository, removed when the run ends
 - Workers: `auto`
-- Task scope: `python3 -m scripts.toolchain.test --affected`
+- Task scope: `python3 -m scripts.toolchain.test <path>`
 - Close scope: `QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh`
 - CI scope: `bash scripts/verify_repo.sh`
 <!-- quenching-proof-readme-end -->

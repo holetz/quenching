@@ -32,7 +32,8 @@ REASONS = {
     DEPLOY: ("a source of the deployed surface changed: run "
              "`python3 quenching/assets/bin/cq deploy --target . --write`"),
     GATE: ("files changed since the last test run: run "
-           "`python3 -m scripts.toolchain.test --affected`"),
+           "`python3 -m scripts.toolchain.test <path>` with the test file of what you touched, or "
+           "`--affected` in its place when the turn edited many files"),
 }
 
 

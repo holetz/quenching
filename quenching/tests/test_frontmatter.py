@@ -11,11 +11,11 @@ selftest subcommand's. The three in-script copies go with the parsers they were 
 import pathlib
 import random
 import tempfile
-import time
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _timing import assert_linear
 from quenching.common.frontmatter import (
     ANOMALY_EXEMPT_KEYS,
     BLOCK_SCALAR_RE,
@@ -243,11 +243,9 @@ class ListForms(unittest.TestCase):
     def test_a_long_block_of_open_values_is_read_in_one_pass(self):
         for first, line in (("k: x", "key {}: [a"), ("k: x", "(k {}: [a"), ("k:\n- a", "  b {}"),
                             ("k:\n- \"a", "  b {} # c")):
-            text = doc("\n".join([first, *(line.format(i) for i in range(4000))]))
-            start = time.perf_counter()
-            parse_frontmatter(text)
-            frontmatter_anomalies(text)
-            self.assertLess(time.perf_counter() - start, 1.5, line)
+            with self.subTest(line=line):
+                assert_linear(self, lambda text: (parse_frontmatter(text), frontmatter_anomalies(text)),
+                              lambda n: doc("\n".join([first, *(line.format(i) for i in range(n))])), 500)
 
     def test_a_block_of_comments_under_a_key_lost_nothing(self):
         self.assertEqual(kinds(doc("k:\n  # nothing yet")), ())

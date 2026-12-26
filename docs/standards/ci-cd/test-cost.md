@@ -4,7 +4,7 @@ title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
 resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [tests, performance, gate, temp, workers, ci]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as three different proofs; spec 628 — the dedicated runner's budget and the measured cell
@@ -78,11 +78,12 @@ same suite unmeasured on 3.13 in the same run, and that cell was the whole wall 
 
 The gate stays the only gate; what changes is what each stage proves. A task pays for the evidence
 its own change needs, the close pays for the branch, and CI pays for the whole suite. A narrower
-scope never replaces CI: the merge still waits for a green full run.
+scope never replaces CI: the merge still waits for a green full run, or, under an integration
+branch, for that branch's PR check.
 
 | Stage | Proof | Suite |
 | --- | --- | --- |
-| a task | targeted — the file or directory the task touched | that file or directory's tests, with the expensive layer deferred and counted |
+| a task | targeted — the file or directory the task touched | that file or directory's tests, their expensive layer included |
 | a spec's close | the branch — the diff's selection | the same selection inside the whole gate, the coverage floor reported `SKIPPED` |
 | CI and the release | the whole suite | everything, the floor enforced |
 
@@ -90,11 +91,138 @@ A task's `verify:` is not the repository gate. The gate is the close's proof and
 contract; the cadence it runs at is the spec's `verification` policy — `per-task`, `per-section` or
 `end-of-plan`, declared once per spec — never encoded in a task's command.
 
+**A task scope has a slot for the target**, `<word>` or `{word}`: `npm test -- <path>`. A command
+with no slot is the same for every task, so it can only be the whole suite or a selection by diff,
+and a selection by diff grows with the branch. `<path>` is where the task puts the test file or
+directory it touched.
+
+**A named target keeps its expensive layer.** Deferring it is for a run nobody aimed, such as the
+branch's selection; a task on a file of that layer would otherwise run nothing. A break in another
+area shows at the close instead of at the task: that is the accepted price of the narrower scope.
+
 The selector maps each source surface to the tests that cover it, adds the tests whose direct
 imports reach a changed module, and takes the diff from the merge base plus the working tree plus
 untracked files. It answers "the whole suite" whenever it cannot be sure — a global file, a path no
 rule covers, a rule naming a test that no longer exists, an unresolvable base — and prints the
 reason instead of guessing.
+
+## The batch: the whole suite on the integration branch
+
+Under an integration branch specs merge on the affected scope, so a regression the selection missed
+stays there until the promotion, mixed with every spec merged since. The batch closes that gap: the
+`ci` scope run on the integration branch, nightly or after a number of merged specs, whichever the
+target declares. It is a cadence of the `ci` scope, not a fourth scope, and the full gate before a
+release stays as it is.
+
+A red run has to reach a queue somebody reads, and a run that did not end green is red, a timeout
+and a cancellation included. A gate also checks what is not a test (a coverage floor, doctors); the
+search below applies only when tests failed.
+
+A red batch owes the culprit: the failure reproduced, the merges since the last green batch
+bisected with one step per spec and only the failing tests run, and a captured spec that names the
+merge, the failing tests and the reproduction. CI writes no spec; a session captures it with
+`/quenching-specs create`.
+
+**This repository's batch is nightly.** `ci.yml` runs on a schedule on `develop`, its default
+branch, and by a manual start; a red run opens or comments on one issue and the next green run
+closes it, and each matrix cell keeps its junit report as an artifact. No run follows N merges:
+nothing measured asks for more than one a day. Measured in spec 3072: between 2026-11-29 and
+2026-12-25 the full gate ran 22 times on promotions from `develop`, on 8 days, with gaps of 7 and 8
+days, and was red twice, neither clearly a test the selection missed. The gaps are the reason for
+the nightly run.
+
+### Finding the culprit
+
+`<red>` is the commit of the red run and `<green>` that of the last green one; the junit report of
+the red run names the failing tests. Work in a temporary clone, so the checkout in use never moves,
+and keep the probe outside it, so no checkout changes it:
+
+```sh
+git clone -q <repository> <dir>/clone && cd <dir>/clone && git switch -q --detach <red>
+```
+
+```sh
+#!/bin/sh
+# <dir>/probe.sh <test node id> <file with the collection errors of <red>, maybe empty>
+id=$1 red_error=$2 file=${1%%::*}
+export PYTHONDONTWRITEBYTECODE=1
+run="python3 -m pytest -o addopts= -p no:cacheprovider -p no:randomly -q"
+[ -f "$file" ] || exit 0
+listed=$($run --collect-only "$file" 2>&1)
+case $? in
+  0) printf '%s\n' "$listed" | grep -qxF -- "$id" || exit 0 ;;
+  5) exit 0 ;;
+  *) here=$(printf '%s\n' "$listed" | grep '^E ')
+     [ -n "$here" ] && [ "$here" = "$(cat "$red_error")" ] && exit 1
+     exit 125 ;;
+esac
+$run "$id"
+case $? in 0) exit 0 ;; 1) exit 1 ;; *) exit 125 ;; esac
+```
+
+For each failing test on its own, because two can have two culprits:
+
+```sh
+# at <red>: run the test three times; one pass means unstable, and the search stops
+python3 -m pytest -o addopts= -q <id>
+python3 -m pytest -o addopts= -q --collect-only <file of the id> | grep '^E ' > <dir>/red-error
+git switch -q --detach <green> && sh <dir>/probe.sh <id> <dir>/red-error   # must exit 0
+git bisect start --first-parent <red> <green>
+git bisect run sh <dir>/probe.sh <id> <dir>/red-error
+git log -1 --format=%s refs/bisect/bad
+git bisect reset
+```
+
+Each rule answers a mistake a bare `git bisect run` makes:
+
+- **Reproduce before searching.** An unstable test starts no search.
+- **A probe that fails at `<green>`** means the range does not hold the regression.
+- **Whether the test exists comes first.** An absent file or id is good. Pytest's exit 4 says
+  nothing: a broken import gives it too.
+- **A collection error is bad when `<red>` has the same one**; any other is skipped with 125.
+- **A failure that does not reproduce alone** is run with the whole selection and the seed the red
+  run recorded, or reported as not isolated.
+- **No stale bytecode and no inherited options**: both can change the verdict of a step.
+
+Another runner keeps the rules and changes the commands. From the culprit to its spec: a merge
+commit's subject carries the branch, whose name has the spec's id; a squash commit gives the PR and
+its title, and the spec is looked up there.
+
+## Why the selection stays wide
+
+Measured on 2026-12-25, spec 3073. The selector seldom narrows: over the 300 latest merges into
+`develop` it ran the whole suite in 155 (52%), and a median of 281 of the 471 test files in the
+others. It stays that way, because what narrowing was tried or estimated saves little and loses
+real failures:
+
+- **Spec 2812 tried it.** Over 60 merges and 31 red runs, the pure version lost a real failure and
+  the corrected one saved no time.
+- **A replay of 50 failed CI runs repeats it.** With `quenching/assets/bin/quenching/common/` and
+  `quenching/references/` out of the global list, one run loses a failing test; following only
+  direct imports, 7 lose one.
+- **The gain is small.** An approximation of the narrower selection takes the mean share of suite
+  time over those 300 merges from 80.6% to 74.5%; rules for the uncovered paths alone, to 79.9%.
+
+**The bar for a new attempt** is both: no failing test lost in any replayable red run, and at least
+10 points off the mean share of suite time over 300 merges. The share is the stored weight of the
+selected files over the weight of all, on the current tree, a whole-suite merge counting as 100%. A
+failure leaves the count only when the same test also failed on the base commit or passed on a rerun
+of the same commit, and it is listed by name.
+
+**What the selector was missing, spec 3107, 2026-12-26.** A test that joins a folder constant and a
+file name, and whoever imports a deleted module, were not selected. Selecting both loses nothing:
+over the 32 latest merges into `develop` each new selection contains the old one, at the same total
+(13,717 test files, a whole-suite merge counting them all). One changed file at a time, over the 315
+those merges touched, it is 52,840 against 52,799, and 10 files select more. Deleting one module at
+a time, 218 of 316 select more than before.
+
+**Same selection, less time, spec 3109, 2026-12-26.** A name is now resolved once per file, the
+shipped modules are read by statements only and the garbage collector is paused during a selection.
+Old and new selections are equal over the 32 latest merges into `develop`, over each of the 314 files
+they touched and over 317 one-module deletions. CPU medians on a 12-thread machine at a load of 24-31, base
+and tip alternated: selecting for `quenching-git/SKILL.md` went from 2.71 s to 1.58 s, and a made-up
+chain of 19 reassigned names from 4.64 s to 0.0013 s. The thousand-notes portal test now seeds 200
+notes and times one pair of reads: it went from 1.02 s to 0.59 s.
 
 ## The light gate runs in parts
 
@@ -106,11 +234,16 @@ gate is whole, on every machine.
   placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
   commit.
 - **The weight of a slow file is its stored duration** (`scripts/toolchain/shard_weights.json`: the
-  files of 10 s or more, summed from the junit reports of one CI run); any other file counts its `def test_`
-  functions at the average stored there, and part 1 starts with the cost of the steps that are not
-  pytest. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
+  files of 10 s or more); any other file counts its `def test_` functions at the average stored
+  there, and part 1 starts with the cost of the steps that are not pytest, in the same summed test
+  seconds. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
   a stale or missing one never drops or repeats a test; refresh them when the parts drift more than
   2 minutes apart.
+- **The figures come from CI logs, never from a developer machine.** On GitHub Actions the root
+  `conftest.py` ends a run with one `file durations:` line. `python -m scripts.toolchain.shard weigh
+  --runs <id[:attempt]>... --write` reads the logs of `ci-develop.yml` runs that ran the whole suite,
+  takes the median per file and stores the runs and the command under `source`. It prints for each
+  run the parts as they ran and as the new figures split that run's own durations.
 - **Part 1 also runs the steps that are not pytest**; the others stop after pytest. A part with no
   file of the selection says so and passes; a part with files keeps every pytest exit, 5 included.
 - **A measured run is not split**: the coverage floor cannot be proved on a piece, so part 1 runs
@@ -128,6 +261,23 @@ the whole gate from 723.2 MB and 57,985 operations in 89.2 s to 36.3 MB and 3,00
 79.8 s, the remainder being the documentation build. A task-sized diff ran 89 tests in 3.07 s
 against 27.98 s for the whole suite.
 
+### Four slow tests cut by their own cause
+
+A test is not split among workers, so the slowest one sets a floor for every run that selects it.
+Measured in spec 3075 on one machine, best of three runs, one test at a time, in CPU seconds
+(processes started included); no case or assertion left any of them:
+
+| Test | Before | After | Cut |
+| --- | --- | --- | --- |
+| `test_hook_guard_shell.py`, past the recursion limit | 52.5 | 17.0 | heredocs of 200 lines instead of 500 |
+| `test_portal_approve.py`, every stored shape (143 cases) | 38.1 | 8.4 | one in-memory store per heading, not one for all |
+| `test_suite.py`, every deployed combination (8 cases) | 65.2 | 44.9 | each deployed file parsed once per content |
+| `test_specs_okrs.py`, every JSON type stored (140 cases) | 38.1 | 18.2 | writes kept in the clone, with no push |
+
+**A cut test still has to fail for its reason.** With `TAIL_DEPTH` removed from the shell guard, the
+first test was red in 5 of 5 runs after the cut. Its bound is a ratio with no constant added, since a
+constant hides the defect on a small input.
+
 ## Adopting it in a target
 
 The runner belongs to the target, and the plugin never installs one. What a target declares is the
@@ -144,9 +294,26 @@ contract, in `.agents/quenching.json`:
 is `auto` or a positive integer; `scopes` names the three commands. `cq proof doctor` grades the
 declaration and reports `pf-cost-undeclared` for what is missing, `pf-temp-shared` for a `system`
 root, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` when the task scope is
-the close scope. The values are rendered into the generated proof README, so the declaration and the
+the close scope or has no slot for the target (one name with no space or comma inside and no `$`
+before it, so `${VAR}` and `{unit,int}` are not slots). The values are rendered into the generated proof README, so the declaration and the
 file a reader opens cannot drift apart.
 
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
+
+### The PR check as the closing check
+
+A target whose PR check already runs the gate on the head merged into its base can name that check
+in `AGENTS.md` as the closing check. `conclude` then waits for it instead of running the same gate
+locally, under the conditions of `quenching-specs` `specs-conclude/step-7-gate.md` §The CI as the
+closing gate. The proof align and its status say which check qualifies and whether it is named; the
+owner writes the line, or writes that the local gate closes the specs.
+
+The trade-off: the machine stops paying for the gate, and the merge starts waiting for the check. A
+queued or slow runner delays the close, and a failure shows on the PR instead of in the session.
+Without any PR check, the local gate is the only proof before the merge.
+
+In this plugin's own repository, the local gate ran 296 times for 36.4 hours in the 12 days before
+2026-12-23 and 5 times for 0.2 hours in the 3 days after, with more than 200 merges in those 3 days.
+The second window is short.

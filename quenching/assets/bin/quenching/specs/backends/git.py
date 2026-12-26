@@ -32,6 +32,7 @@ import tempfile
 import time
 import zlib
 from datetime import datetime
+from urllib.parse import unquote, urlsplit
 
 from quenching.common import identity
 from quenching.common import git as common_git
@@ -39,6 +40,7 @@ from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, say as print, shell_line, stderr
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
+from quenching.common.io import loads_noting_duplicates
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
 from quenching.common.leak import (DenylistRefused, declared_denylist, guard_store_name,
@@ -121,6 +123,16 @@ def _specs_namespace(text: str | None) -> dict:
         return {}
     specs = value.get("specs") if isinstance(value, dict) else None
     return specs if isinstance(specs, dict) else {}
+
+
+def _holds_config(text: str | None) -> bool:
+    """Whether a `quenching.json` text can be read for its `specs` object; a blank one declares nothing."""
+    try:
+        value = json.loads(text) if text and text.strip() else {}
+    except ValueError:
+        return False
+    specs = value.get("specs") if isinstance(value, dict) else False
+    return specs is None or isinstance(specs, dict)
 
 
 def stale_write_refusal(spec_id: int, expected: str, actual: str | None) -> BackendRefusal:
@@ -420,6 +432,19 @@ class GitBackend(SpecBackend):
         """git's own words as a message may carry them: no credential and no whole local path."""
         return normalize_paths(without_credentials(text), self.repo_root)
 
+    def shown_refusal(self, text: str) -> str:
+        """A refusal's message as a reader gets it: a remote that is a folder of this machine, a
+        plain path or `file://`, goes by its name, and no absolute path stays."""
+        url = self.remote_url or ""
+        folder = url if os.path.isabs(url) else ""
+        if url.lower().startswith("file://"):
+            folder = unquote(urlsplit(url).path)
+            if re.match(r"/[A-Za-z]:", folder):             # `file:///C:/x` is `C:/x` to git
+                folder = folder[1:]
+        for spelled in (url, folder, folder.rstrip("/")) if folder.strip("/") else ():
+            text = text.replace(spelled, f"<{self.remote}>")
+        return normalize_paths(text, self.repo_root)
+
     def _recovery(self) -> str:
         """What brings back an object of the branch this clone lost; `--refetch` is git 2.36."""
         if self.mirror_dir:
@@ -601,6 +626,8 @@ class GitBackend(SpecBackend):
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
+    #: The text `read_config` or `held_config` last answered from.
+    config_read: str | None = None
 
     def _pending_for_read(self) -> str | None:
         """`_pending` for a read: one that git leaves unanswered goes on from the pushed tip and
@@ -731,7 +758,12 @@ class GitBackend(SpecBackend):
                                "answered that there is no store; run it again")
             return {}
         blob = self._snapshot(sha).blobs.get(CONFIG_PATH)
-        return _specs_namespace(self._texts([blob])[blob] if blob else None)
+        text = self._texts([blob])[blob] if blob else None
+        if not _holds_config(text):
+            raise _refusal("sp-git-failed", f"quenching.json on branch '{self.branch}' is not a "
+                           "JSON object with an object `specs`; fix it on the branch")
+        self.config_read = text
+        return _specs_namespace(text)
 
     def _parent(self, commit: str) -> str | None:
         """A commit's first parent, memoized: a commit never changes, so it is asked once."""
@@ -877,14 +909,14 @@ class GitBackend(SpecBackend):
             return {"code": "sp-store-read-refused", "refusal": "sp-git-ref-unread",
                     "message": "a ref of the store could not be read, so specs may be missing "
                                "from this answer or out of date: "
-                               + normalize_paths(unread, self.repo_root)}
+                               + self.shown_refusal(unread)}
         said = ("the role policy could not be read and remote "
                 f"'{self.remote}' was never reached from this repository, so nothing was checked "
                 "against it: " if self.never_reached else
                 "the store read was refused, so what the store branch holds "
                 "(configuration, milestones, objectives) may be missing or out of date: ")
         return {"code": "sp-store-read-refused", "refusal": err.get("code"),
-                "message": said + normalize_paths(str(err.get("message")), self.repo_root),
+                "message": said + self.shown_refusal(str(err.get("message"))),
                 **({"remedy": err["remedy"]} if err.get("remedy") else {})}
 
     def _fetched_fresh(self) -> bool:
@@ -1182,14 +1214,21 @@ class GitBackend(SpecBackend):
             held = self._derived[spec_id] = (seen, info)
         return {**held[1], "frontmatter": dict(held[1]["frontmatter"])}
 
-    def kept(self, name: str, key, make):
-        """One value per `name`, only under `keep_derived`: a write and the CLI make their own."""
-        if key is None or not self.keep_derived:
+    def kept(self, name: str, key, make, always: bool = False):
+        """One value per `name`, only under `keep_derived`: a write and the CLI make their own.
+        `always` keeps it without that."""
+        if key is None or not (self.keep_derived or always):
             return make()
         held = self._kept.get(name)
         if held is None or held[0] != key:
             held = self._kept[name] = (key, make())
         return held[1]
+
+    def archive_key(self) -> tuple[tuple[int, str], ...]:
+        """`(id, blob)` of every archived document."""
+        snapshot = self._view()
+        return tuple((i, snapshot.blobs[path])
+                     for i, (phase, path) in self._read_index(snapshot).items() if phase == "archive")
 
     def read_archived_marked(self, marker: str) -> list[dict]:
         """One snapshot and one blob load; a document without `marker` is never parsed."""
@@ -1818,7 +1857,8 @@ class GitBackend(SpecBackend):
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
         try:
-            return _specs_namespace(self._config_at(*self._heads()))
+            self.config_read = self._config_at(*self._heads())
+            return _specs_namespace(self.config_read)
         except BackendRefusal as refused:
             if not self._config_warned:             # one command asks several times
                 self._config_warned = True
@@ -3092,18 +3132,67 @@ def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBack
     return backend, {}
 
 
+#: How long the answer of `has_store_branch` is reused, and how long the remote may take to give it.
+BRANCH_ANSWER_S, BRANCH_ASK_S = 60.0, 20.0
+_BRANCH_ANSWERS: dict[str, tuple[float, bool | None]] = {}
+
+
+def has_store_branch(root: str) -> bool | None:
+    """Whether the repository has the store branch: this clone holds a ref of it, or the remote
+    lists it. None: the remote gave no answer. It prompts nobody, and reads only the name."""
+    repo = os.path.abspath(find_repo_root(root))
+    asked, found = _BRANCH_ANSWERS.get(repo, (None, None))
+    if asked is None or time.monotonic() - asked > BRANCH_ANSWER_S:
+        found = _ask_store_branch(repo)
+        _BRANCH_ANSWERS[repo] = time.monotonic(), found
+    return found
+
+
+def _ask_store_branch(repo: str) -> bool | None:
+    head = f"refs/heads/{STORE_BRANCH}"
+    held = (head, f"refs/remotes/{DEFAULT_REMOTE}/{STORE_BRANCH}", f"{PENDING_PREFIX}{STORE_BRANCH}")
+    refs = common_git._git(repo, "for-each-ref", "--format=%(refname)", *held).split()
+    if set(held) & set(refs):
+        return True
+    ask = ("ls-remote", "--exit-code", "--heads", "--", DEFAULT_REMOTE, head)
+    left = time_left()
+    try:
+        with common_git.unattended():
+            code = common_git.run_network(
+                ["git", *ask], timeout=BRANCH_ASK_S if left is None else min(BRANCH_ASK_S, left),
+                cwd=repo, env=unattended_env(["git"], ask, None, repo)).returncode
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return {0: True, 2: False}.get(code)
+
+
 def held_config(root: str) -> tuple[dict, dict | None]:
     """`(specs namespace, refusal)` for a caller `branch_config` answered {}: the refusal stands
-    for a configuration that could not be read, which a write must not take for an empty one."""
-    backend, err = open_git_backend(root)
-    if err or backend is None:
-        return {}, err
+    for a configuration that could not be read, which a write must not take for an empty one. Its
+    message names no absolute path of this machine."""
+    backend, _ = open_git_backend(root)
+    if backend is None:
+        why = f"the git store needs a '{DEFAULT_REMOTE}' remote, and this repository has none"
+        again = "add the remote and run it again"
+    else:
+        try:
+            return backend.held_config(), None             # type: ignore[union-attr]
+        except BackendRefusal as refused:
+            why = backend.shown_refusal(refused.err["message"])     # type: ignore[union-attr]
+            again = "run it again"
+    return {}, {"code": "sp-role-policy-unread", "exit": 2,
+                "message": "the role policy could not be read from the store branch, so nothing "
+                           f"was written; {again}: {why}"}
+
+
+def store_duplicates(root: str) -> list[str]:
+    """The repeated keys of the `quenching.json` this process last read from the store branch."""
+    backend = open_git_backend(root)[0]
+    text = backend.config_read if backend else None        # type: ignore[union-attr]
     try:
-        return backend.held_config(), None                 # type: ignore[union-attr]
-    except BackendRefusal as refused:
-        return {}, {"code": "sp-role-policy-unread", "exit": 2,
-                    "message": "the role policy could not be read from the store branch, so "
-                               f"nothing was written; run it again: {refused.err['message']}"}
+        return loads_noting_duplicates(text)[1] if text else []
+    except ValueError:
+        return []
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:

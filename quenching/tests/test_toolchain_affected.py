@@ -167,6 +167,24 @@ class Selection(unittest.TestCase):
             got = affected.select(root, files=[ref])
         self.assertIn(f"{TESTS}/test_cites_ref.py", got.tests)
 
+    def test_a_test_that_joins_folder_and_name_is_selected_by_the_name_alone(self):
+        references = "quenching/skills/quenching-specs/" + "references/"
+        got = self.selected(references + "triage.md", references + "po/playbooks.md")
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_po_triage_prose.py", got.tests)
+
+    def test_a_bare_reference_name_is_cited_only_between_quotes(self):
+        ref = "quenching/" + "skills/quenching-specs/references/po/one.md"
+        root = self._fixture({ref: "", f"{TESTS}/test_base.py": "",
+                              f"{TESTS}/test_joins.py": 'P = ROOT / "po/one.md"\n',
+                              f"{TESTS}/test_single.py": "P = ROOT / 'po/one.md'\n",
+                              f"{TESTS}/test_prose.py": "# see po/one.md\n"})
+        with mock.patch.object(affected, "RULES", (affected.Rule(("quenching/" + "skills/",), ("test_base",)),)):
+            got = affected.select(root, files=[ref])
+        self.assertIn(f"{TESTS}/test_joins.py", got.tests)
+        self.assertIn(f"{TESTS}/test_single.py", got.tests)
+        self.assertNotIn(f"{TESTS}/test_prose.py", got.tests)
+
     def test_an_unreadable_test_makes_the_citation_scan_fail_open(self):
         with mock.patch.object(affected, "_tests_citing", side_effect=affected._TestUnreadable("t.py")):
             got = self.selected("quenching/agents/spec-runner.md")
@@ -281,6 +299,17 @@ class IndirectImports(unittest.TestCase):
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_far.py", got.tests)
         self.assertNotIn(f"{TESTS}/test_other.py", got.tests)
+
+    def test_a_deleted_module_still_selects_what_depended_on_it(self):
+        root = self._tree({
+            f"{self.PKG}/__init__.py": "",
+            f"{self.PKG}/mid.py": "from . import gone\n",
+            f"{TESTS}/test_base.py": "",
+            f"{TESTS}/test_mid.py": "import quenching.mid\n",
+        })
+        got = self.select(root, f"{self.PKG}/gone.py")
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_mid.py", got.tests)
 
     def test_a_module_that_does_not_parse_fails_open(self):
         root = self._tree({
@@ -452,6 +481,61 @@ class PathCitations(unittest.TestCase):
         root = self._root({"scripts/x.py": "", f"{TESTS}/test_broken.py": "def (:\n"})
         got = affected.select(root, files=["scripts/x.py"])
         self.assertTrue(got.complete)
+
+
+class JoinedNames(unittest.TestCase):
+    """A file named in two parts, a folder constant and a name, is still named."""
+
+    _tree = IndirectImports._tree
+
+    def test_a_folder_constant_and_a_name_reach_the_file_and_only_that_one(self):
+        # Assembled so the citation check does not read the fixture paths as claims about this checkout.
+        refs = "quenching/" + "skills/s/references"
+        changed = f"{refs}/done/gate.md"
+        root = self._tree({
+            changed: "",
+            f"{TESTS}/test_base.py": "",
+            f"{TESTS}/test_joined.py": 'REFS = ROOT / "skills" / "s" / "references"\n'
+                                       'DONE = REFS / "done"\nREAD = DONE / "gate.md"\n',
+            f"{TESTS}/test_unknown.py": 'def read(folder):\n    return folder / "gate.md"\n',
+            f"{TESTS}/test_listed.py": 'for name in ("gate.md",):\n    pass\n',
+            f"{TESTS}/test_other.py": 'OTHER = ROOT / "open"\nREAD = OTHER / "gate.md"\n',
+        })
+        rules = (affected.Rule(("quenching/" + "skills/",), ("test_base",)),)
+        with mock.patch.object(affected, "RULES", rules), mock.patch.object(affected, "SWEEPS", ()):
+            got = affected.select(root, files=[changed])
+        self.assertFalse(got.complete)
+        names = ("test_base", "test_joined", "test_listed", "test_unknown")
+        self.assertEqual(tuple(f"{TESTS}/{name}.py" for name in names), got.tests)
+
+    def test_the_two_references_the_split_names_hid_reach_their_readers(self):
+        refs = "quenching/" + "skills/quenching-specs/references"
+        for path, test in ((f"{refs}/specs-conclude/step-7-gate.md", "test_git_prose"),
+                           (f"{refs}/specs-execute/via-runner.md", "test_execute_via_runner")):
+            with self.subTest(path=path):
+                self.assertIn(f"{TESTS}/{test}.py", affected.select(REPO_ROOT, files=[path]).tests)
+
+
+class ResolvedNames(unittest.TestCase):
+    """Each name is resolved once per file, and a cycle answers as it did without that."""
+
+    def names(self, *lines):
+        return affected._file_names(ast.parse("\n".join(lines)))
+
+    def test_a_long_chain_of_reassigned_names_is_resolved_once_per_name(self):
+        lines = ["a0 = ROOT"]
+        for i in range(1, 20):
+            lines += [f'a{i} = a{i - 1} / "x"', f'a{i} = a{i - 1} / "y"']
+        with mock.patch.object(affected, "_spellings", wraps=affected._spellings) as spelled:
+            found = self.names(*lines, 'z = a19 / "f.py"')
+        self.assertIn("x/" * 19 + "f.py", found)
+        self.assertLess(spelled.call_count, 5_000)    # once per path would be over 500,000
+
+    def test_a_name_first_met_inside_a_cycle_is_resolved_again_outside_it(self):
+        lines = ['a = b / "in_a.py"', 'a = "top"', 'b = a / "in_b.py"']
+        found = self.names(*lines, "x = a / 'one.py'", "y = b / 'two.py'")
+        for name in ("top/one.py", "in_b.py/in_a.py/one.py", "top/in_b.py/two.py"):
+            self.assertIn(name, found)
 
 
 class MeasuredHoles(unittest.TestCase):

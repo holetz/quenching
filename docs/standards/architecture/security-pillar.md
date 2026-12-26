@@ -4,10 +4,10 @@ title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
 resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
 tags: [architecture, security, pillar, read-only, permissions]
-timestamp: 2026-12-24
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1071, 2097, 2164, 2251, 2268, 2586; spec 211 — an integration never runs the repository's launcher
+source: specs 1071, 2097, 2164, 2251, 2268, 2586, 3063; spec 211 — an integration never runs the repository's launcher
 maintainer: quenching
 ---
 
@@ -30,7 +30,7 @@ a secure value.
 | --- | --- | --- |
 | Are workflow and job permissions explicit and bounded? | Provider workflow files and their workflow/job permission declarations; a `write-all` grant is reported `unbounded`, and scopes granted `write` are listed as evidence without changing the state | `delivery` owns pipeline shape; the target owner decides whether a permission is safe. |
 | Do ignore rules cover the secret classes the repository exposes? | Repository ignore patterns and the secret-bearing paths they cover | The target owns secret policy; the pillar never adds or edits an ignore rule. |
-| Is advisory dependency configuration present? | Dependency-advisory or update configuration and the manifests it names | `toolchain` owns dependency declarations; the pillar only reports advisory coverage. |
+| Is advisory dependency configuration present? | Dependabot (the ecosystems it lists), Renovate (all), an auditor named in `pyproject.toml`, and `cq toolchain outdated` for what it can compare; `details.uncovered` names each declared ecosystem none of them covers, and makes the state `missing` | `toolchain` owns dependency declarations; the pillar only reports advisory coverage. |
 | Who may touch the relevant security surface? | Access-ownership declarations such as CODEOWNERS or an equivalent provider artifact | The provider and target owner own access policy; the pillar does not grant or revoke access. |
 | Are the agent harness grants committed to the repository bounded? (`agent-grants`) | The shared `.claude/settings.json` and `.mcp.json` — never `settings.local.json`, which is one person's machine | The target owner decides which grants it means; the pillar names each risky one and edits nothing. |
 

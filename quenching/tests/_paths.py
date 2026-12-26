@@ -33,6 +33,11 @@ needs a different value sets it on the repository it creates. Identity deliberat
 file: the suite sets `user.name`/`user.email` per repository, and a command-scope value would hide
 what `test_identity_allowlist` is exercising.
 
+**`gh` and `az`.** No test reaches the machine's own: a `gh` and an `az` that only fail, naming the
+test that called them, come first in `PATH`, and a test that needs an answer puts its own fake ahead
+of them. `GH_TELEMETRY=0` keeps a `gh` reached some other way (on Windows, a bare `gh` passes over
+the `.cmd` stand-in) from leaving a detached telemetry process behind.
+
 **Session isolation.** `$COPILOT_HOME` and `$QUENCHING_COPILOT_HOME` are removed from the environment, as
 the gate does, so a suite run directly from inside the client never measures the operator's session:
 a test that needs a selector sets it itself.
@@ -59,11 +64,15 @@ from scripts.toolchain import tmproot  # noqa: E402
 # in `GIT_CONFIG_COUNT` pairs: command-scope configuration outranks a repository's own, and two
 # tests set `core.autocrlf`/`init.defaultBranch` locally and read the value back. A global file is
 # overridden by the repository, which is the precedence a test expects.
+# `maintenance.auto` as well as `gc.auto`: not every git reads `gc.auto = 0` as "start no
+# maintenance" behind a commit or a fetch, and no test may leave a process writing in its folder.
 _GIT_CONFIG = """[core]
 \tfsync = none
 \tfsyncMethod = batch
 [gc]
 \tauto = 0
+[maintenance]
+\tauto = false
 [init]
 \tdefaultBranch = main
 [commit]
@@ -92,6 +101,24 @@ os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 for _key in [key for key in os.environ
              if key == "GIT_CONFIG_COUNT" or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
     del os.environ[_key]
+
+os.environ["GH_TELEMETRY"] = "0"
+# Once per process tree: a child that imports this module must not move these ahead of a test's fake.
+_STAND_INS = "QUENCHING_TEST_STAND_INS"
+if not os.environ.get(_STAND_INS):
+    _stand_ins = pathlib.Path(tempfile.mkdtemp(prefix="quenching-standins-", dir=_run_root))
+    for _tool in ("gh", "az"):
+        _said = f"test suite stand-in: the machine's {_tool} is out of reach; declare a fake. Called by"
+        if os.name == "nt":
+            _stand_in = _stand_ins / f"{_tool}.cmd"
+            _stand_in.write_text(f"@echo {_said} %PYTEST_CURRENT_TEST% 1>&2\n@exit /b 1\n", encoding="utf-8")
+        else:
+            _stand_in = _stand_ins / _tool
+            _stand_in.write_text(f'#!/bin/sh\necho "{_said}'
+                                 ' ${PYTEST_CURRENT_TEST:-an unnamed test}" >&2\nexit 1\n', encoding="utf-8")
+            _stand_in.chmod(0o755)
+    os.environ[_STAND_INS] = str(_stand_ins)
+    os.environ["PATH"] = str(_stand_ins) + os.pathsep + os.environ.get("PATH", os.defpath)
 
 _denylist_dir = tempfile.mkdtemp(prefix="quenching-test-denylist-")
 atexit.register(shutil.rmtree, _denylist_dir, True)

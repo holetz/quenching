@@ -42,7 +42,7 @@ the target; the command named in the table is a hand-off for the owner.
 | `pf-cost-undeclared` | The cost contract as declared (whole or absent, the missing keys named), and the measured cost a run pays without it. | The target owner's `proof.cost` declaration in `.agents/quenching.json`, guided by `/docs/standards/ci-cd/test-cost.md`, then `/quenching-align proof`. |
 | `pf-temp-shared` | The declared `tempRoot: system` and where the target's runner writes its temporary files. | The target owner's runner change to a root outside the repository, removed when the run ends; then the declaration and `proof_write(verb="readme", write=true)`. |
 | `pf-scope-wide` | The close scope and the CI scope as declared, and the consequence for a one-line change. | The target owner's narrower local tier, keeping the full run in CI; then the declaration and `proof_write(verb="readme", write=true)`. |
-| `pf-task-wide` | The task scope and the close scope as declared, and the consequence for every task of the spec. | The target owner's narrower `scopes.task` — the file or directory the task touches — keeping the gate at the close; then the declaration and `proof_write(verb="readme", write=true)`. |
+| `pf-task-wide` | The task scope and the close scope as declared, which of the two cases it is (the same command, or no slot for the target), and the consequence for every task of the spec. | The target owner's narrower `scopes.task`, a command with a slot for the file or directory the task touches (`npm test -- <path>`), keeping the gate at the close; then the declaration and `proof_write(verb="readme", write=true)`. |
 
 ## The floor-deferral rule
 

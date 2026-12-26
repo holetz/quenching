@@ -69,7 +69,9 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations and the `.agents/quenching*.json` mtimes stand (a `notes`
   answer is also kept per reader, below). An answer that asked for a PR state also falls when a PR answer
-  changes; the others stand, and the same state answered again changes nothing. A
+  changes; the others stand, and the same state answered again changes nothing. One that asked for a PR still
+  open, or whose lookup failed, also falls once that answer is 10 minutes old: the next read asks again in the
+  background and shows the answer held meanwhile. A
   backend without `index_signature` is never cached, and no write ever comes from memory.
 - **Derived once.** A change of the store drops every kept answer, so the next read runs its verbs again, but
   not the parse of the store: while a read verb runs, the git backend keeps the derivation of each document by

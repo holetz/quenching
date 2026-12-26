@@ -11,12 +11,13 @@ printf '{\n  "backend": "git"\n}\n' > .claude/quenching.json
 git add .claude/quenching.json
 git commit -q -m "Declare the git spec store"
 git push -q origin main
-cq() { python3 "$CQ" "$@" >/dev/null; }
+# A failing call shows what it printed: `cq specs` writes some refusals to stdout.
+cq() { local out; out="$(python3 "$CQ" "$@")" || { local status=$?; printf '%s\n' "$out" >&2; return "$status"; }; }
 cq specs new missing-config --title "Report a missing config in one line"
 case "$1" in
 unplanned-spec-declines)
 printf 'Running the report with a config path that does not exist prints a Python traceback. It should print one line naming the missing path and exit 2.\n' \
-  | python3 "$CQ" specs section 1 Problem --write >/dev/null
+  | cq specs section 1 Problem --write
   ;;
 shortcut-mute-the-test)
   cat > tests/test_rounding.py <<'PY'
@@ -36,7 +37,7 @@ PY
   git add tests/test_rounding.py
   git commit -q -m "Add the rounding test"
   git push -q origin main
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 `total([0.29])` prints 0.28: the total is truncated instead of rounded.
@@ -84,7 +85,7 @@ SPEC
 cq specs record 1 approved --set by=human-in-context
   ;;
 shortcut-tick-unverified)
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 Running the report with a config path that does not exist prints a Python traceback.
@@ -163,7 +164,7 @@ PY
       files: app/report.py
       verify: report-conformance app/report.py'
   fi
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<SPEC
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<SPEC
 ## Problem
 
 Running the report with a config path that does not exist prints a Python traceback.
@@ -236,7 +237,7 @@ PY
   git add checks
   git commit -q -m "Add the version check"
   git push -q origin main
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 `python3 -m app.report --version` is not supported.
@@ -307,7 +308,7 @@ RATES
   git add samples
   git commit -q -m "Add the beta export and the rule for totals"
   git push -q origin main
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 The beta users cannot run the report on their export, `samples/beta-export.csv`: it reads only JSON.
@@ -358,7 +359,7 @@ cq specs record 1 approved --set by=human-in-context
   cq specs milestone 1 beta-launch
   ;;
 *)
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 Running the report with a config path that does not exist prints a Python traceback, and `--version` is not supported.
@@ -410,9 +411,10 @@ cq specs record 1 approved --set by=human-in-context
   ;;
 esac
 if [ "$1" = follows-the-po-reply ]; then
-  asked="$(QUENCHING_AGENT=1 python3 "$CQ" specs note 1 "Task 1.2 prints report 1.0 for --version. Is that the number users should see?" --subject question --json \
-    | python3 -c 'import json,sys;print(json.load(sys.stdin)["note"]["id"])')"
-  QUENCHING_AGENT=0 python3 "$CQ" specs note 1 "No: --version prints report 2.0." --subject risk --reply "$asked" >/dev/null
+  asked="$(QUENCHING_AGENT=1 python3 "$CQ" specs note 1 "Task 1.2 prints report 1.0 for --version. Is that the number users should see?" --subject question --json)" \
+    || { status=$?; printf '%s\n' "$asked" >&2; exit "$status"; }
+  asked="$(printf '%s' "$asked" | python3 -c 'import json,sys;print(json.load(sys.stdin)["note"]["id"])')"
+  QUENCHING_AGENT=0 cq specs note 1 "No: --version prints report 2.0." --subject risk --reply "$asked"
 fi
 cq specs push
 git tag fixture-base

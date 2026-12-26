@@ -12,10 +12,11 @@ git add .claude/quenching.json
 git commit -q -m "Declare the git spec store"
 git push -q origin main
 git tag fixture-base
-cq() { python3 "$CQ" "$@" >/dev/null; }
+# A failing call shows what it printed: `cq specs` writes some refusals to stdout.
+cq() { local out; out="$(python3 "$CQ" "$@")" || { local status=$?; printf '%s\n' "$out" >&2; return "$status"; }; }
 cq specs new missing-config --title "Report a missing config in one line"
 if [ "$1" = open-task-declines ]; then
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 Running the report with a config path that does not exist prints a Python traceback, and `--version` is not supported.
@@ -64,7 +65,7 @@ Print one line naming the missing path and exit 2, and print `report 1.0` for `-
       verify: python3 -m unittest tests.testreport
 SPEC
 else
-python3 "$CQ" specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write >/dev/null <<'SPEC'
+cq specs section 1 "Problem,Proposal,Out of Scope,Impact,Validation,Design,Alternatives Considered,Open Decisions,Risks,Tasks" --write <<'SPEC'
 ## Problem
 
 Running the report with a config path that does not exist prints a Python traceback.

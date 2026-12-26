@@ -31,7 +31,7 @@ import sys
 from urllib.parse import quote
 
 from quenching.common.changelog import entry_body, has_entry, insert_entry, tag_message, unreleased_body
-from quenching.common.config import infer_release_branch, load_config
+from quenching.common.config import artifact_language, infer_release_branch, load_config
 from quenching.common.git import _git, _git_run, origin_head_branch, status_records
 from quenching.common.io import read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
@@ -175,6 +175,9 @@ def cmd_draft(args) -> int:
         written = True
     payload = {"ok": True, "version": version, "since": start, "to": end, "merges": rows,
                "exists": exists, "written": written, "path": CHANGELOG, "body": body}
+    language = artifact_language(repo)
+    if language:
+        payload["artifactLanguage"] = language
     human = f"## {version}\n\n{body}\n" + (f"\n(written to {CHANGELOG})" if written else "")
     emit(args.json, payload, human)
     return OK
