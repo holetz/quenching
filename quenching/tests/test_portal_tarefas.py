@@ -222,6 +222,39 @@ class CaptureRefusals(okr_tests.VerbFixture):
         self.assertEqual((2, before + 2), (len(set(done)), self.count()))
 
 
+class SpecFindings(okr_tests.VerbFixture):
+    """On the git store: the box records a PO note, and the spec view counts the open findings."""
+
+    def setUp(self):
+        super().setUp()
+        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
+        person.start()
+        self.addCleanup(person.stop)
+        ident = GitBackend(self.path).create_spec("plans", CAPTURED.format(title="Alfa"))
+        self.ident = ident.rsplit("/", 1)[1].split(".")[0]
+        self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
+        self.fresh_read()
+
+    def fresh_read(self):
+        _STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        store_loan._ANSWERS.clear()
+
+    def test_the_box_is_a_note_and_a_decision_goes_to_the_design(self):
+        for body in ({"text": "o disco enche"}, {"text": "mudança pedida: outro nome", "subject": "decision"},
+                     {"text": "decision: fica o nome"}):
+            self.panel.note(self.ctx, {"spec": self.ident, **body})
+        with self.assertRaises(pm.Refused):
+            self.panel.note(self.ctx, {"spec": self.ident, "text": "x", "subject": "outro"})
+        self.fresh_read()
+        notes = self.cli("notes")[1]["notes"]
+        self.assertEqual([("risk", "o disco enche"), ("decision", "mudança pedida: outro nome")],
+                         sorted([(n["subject"], n["text"]) for n in notes], reverse=True))
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual((["fica o nome"], []), (data["decisions"], data["discoveries"]))
+        self.assertEqual({"open": 0, "list": f"cq specs findings --spec {self.ident}"}, data["findings"])
+
+
 class SpecOkrs(okr_tests.VerbFixture):
     def test_the_spec_view_lists_the_key_results_it_contributes_to(self):
         ident = GitBackend(self.path).create_spec("plans", CAPTURED.format(title="Alfa")).rsplit("/", 1)[1].split(".")[0]
@@ -1064,10 +1097,14 @@ class Writes(StoreCase):
             self.assertIn(f"o campo {word} traz conteúdo do tipo `", caught.exception.message)
             self.assertNotIn(token, caught.exception.message)
 
-    def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
-        self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
+    def test_a_decision_goes_to_the_spec_and_a_store_without_notes_refuses_the_rest(self):
+        self.panel.note(self.ctx, {"spec": self.alfa, "text": "decision: --json\n não é opção"})
         data = self.panel.spec(self.ctx, {"id": self.alfa})
-        self.assertEqual(data["discoveries"], ["--json não é opção"])
+        self.assertEqual((["--json não é opção"], []), (data["decisions"], data["discoveries"]))
+        self.assertNotIn("findings", data)
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.note(self.ctx, {"spec": self.alfa, "text": "um risco"})
+        self.assertEqual("sp-note-unsupported", caught.exception.code)
 
     def test_approve_refuses_a_spec_that_is_not_ready_and_stamps_a_ready_one(self):
         with self.assertRaises(pm.Refused) as caught:
@@ -1165,7 +1202,7 @@ class Routes(StoreCase):
         self.assertEqual(200, self.call("POST", "/api/panels/tarefas/capture", {**body, "problem": "p"})[0])
 
     def test_each_write_passes_its_role_action_and_a_refusal_writes_nothing(self):
-        self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "uma nota"})
+        self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "decision: uma nota"})
         self.call("POST", "/api/panels/tarefas/approve", {"spec": self.beta})
         self.assertEqual(self.guarded, ["capture", "approve"])
         self.refusal = {"code": "sp-role-forbidden", "message": "não é seu papel", "exit": 2}
