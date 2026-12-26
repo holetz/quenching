@@ -263,6 +263,17 @@ def _wrong_exit_value(node: ast.AST | None, tree: ast.Module, guard: ast.stmt) -
         return False
     if isinstance(node, ast.IfExp):
         return any(_wrong_exit_value(branch, tree, guard) for branch in (node.body, node.orelse))
+    if isinstance(node, ast.BoolOp):
+        short = isinstance(node.op, ast.Or)     # the truth value that ends the evaluation
+        for operand in node.values[:-1]:
+            if not isinstance(operand, ast.Constant):
+                if _wrong_exit_value(operand, tree, guard):
+                    return True
+            elif bool(operand.value) is short:  # it ends here: a literal is skipped otherwise
+                return _wrong_exit_value(operand, tree, guard)
+        return _wrong_exit_value(node.values[-1], tree, guard)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return True
     if isinstance(node, ast.Constant):
         return node.value is not None and type(node.value) is not int
     if isinstance(node, ast.UnaryOp):
