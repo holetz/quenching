@@ -356,6 +356,68 @@ class Unread(GitStoreFixture):
                     "rolePolicy": {"mode": "enforce", "agents": "enforce"}}}))
                 self.refused_on(post, "sp-role-policy-unread")
 
+    @contextlib.contextmanager
+    def file_away_during_the_check(self, text, gone_before):
+        """The configuration file is not there while the role check runs and is back for the write;
+        with `gone_before`, it was not there when the command started either."""
+        real = roles.guard
+
+        def guard(*args, **kw):
+            if not gone_before:
+                self.rewrite_file(None)
+            try:
+                return real(*args, **kw)
+            finally:
+                self.rewrite_file(text)
+        self.rewrite_file(text)
+        if gone_before:
+            self.rewrite_file(None)
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        with mock.patch.object(roles, "guard", guard):
+            yield
+
+    def test_a_file_away_only_during_the_check_lets_no_write_through(self):
+        policy = {"people": PEOPLE, "rolePolicy": {"agents": "enforce", "actions": {"capture": ["po"]}}}
+        in_store = '{"backend": "git"}', json.dumps({"specs": policy})
+        in_file = json.dumps({"backend": "git", "specs": policy}), '{"specs": {}}'
+        writes = {"command line": lambda: self.held("record", "1", "approved", "--by", "session"),
+                  "mcp": lambda: specs_mcp.call_tool("specs_create", {"name": "x"}, self.path)[::-1]}
+        for where, (text, published) in (("store", in_store), ("file", in_file)):
+            self.publish_config(published)
+            for gone_before in (False, True):
+                for surface, write in writes.items():
+                    with self.subTest(policy=where, gone_before=gone_before, surface=surface):
+                        before = _sh(self.path, "for-each-ref", "refs/quenching")
+                        with self.file_away_during_the_check(text, gone_before):
+                            said, answer = write()
+                        self.assertTrue(said, answer)
+                        self.assertEqual("sp-provider-unknown" if gone_before else "sp-role-forbidden",
+                                         answer.get("code"), answer)
+                        self.assertEqual(before, _sh(self.path, "for-each-ref", "refs/quenching"))
+
+    def test_a_store_that_did_not_open_is_asked_again_by_the_next_command(self):
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            with self.file_away_during_the_check('{"backend": "git"}', True):
+                self.assertEqual(2, self.held("milestone-set", "m1", "--name", "M")[0])
+            code, answer = self.held("milestone-set", "m1", "--name", "M")
+        self.assertEqual((0, True), (code, answer.get("ok")), answer)
+
+    def test_a_policy_of_the_file_stays_while_a_running_process_has_lost_the_file(self):
+        self.publish_config('{"specs": {}}')
+        declared = json.dumps({"backend": "git", "specs": {"people": PEOPLE, "rolePolicy": {
+            "agents": "enforce", "actions": {"capture": ["po"]}}}})
+        self.rewrite_file(declared)
+        post = self.open_portal()
+        self.refused_on(post, "sp-role-forbidden")
+        for name, text in self.LEFT.items():
+            with self.subTest(name):
+                self.rewrite_file(text)
+                self.refused_on(post, "sp-role-forbidden")
+        with self.subTest("a file that names the store and declares nobody lifts it"):
+            self.rewrite_file('{"backend": "git"}')
+            self.assertEqual(0, self.held("record", "1", "approved", "--by", "session")[0])
+
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)
         blob = _sh(self.path, "rev-parse", f"{store.tracking_ref}:quenching.json").strip()

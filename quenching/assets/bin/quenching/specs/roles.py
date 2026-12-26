@@ -287,13 +287,14 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     return (verdict if verdict["why"] else None), None
 
 
-def guard(cmd: str | None, args, root: str) -> tuple[dict | None, dict | None]:
-    """`guard_action` for one `cq specs` invocation; `(None, None)` when it takes no action."""
+def guard(cmd: str | None, args, root: str, cfg: dict | None = None) -> tuple[dict | None, dict | None]:
+    """`guard_action` for one `cq specs` invocation; `(None, None)` when it takes no action. `cfg` is
+    the configuration the store was opened with, when this command opened it."""
     action = action_of(cmd, args)
     if action is None:
         return None, None
     return guard_action(action, root, role=getattr(args, "as_role", None),
-                        reason=getattr(args, "reason", None))
+                        reason=getattr(args, "reason", None), cfg=cfg)
 
 
 def role_line(verdict: dict) -> str:
