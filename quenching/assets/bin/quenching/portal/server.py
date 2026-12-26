@@ -64,6 +64,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import Future, TimeoutError as Late
 from contextvars import ContextVar, copy_context
+from email import errors
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -108,6 +109,9 @@ _NAME = re.compile(r"^[a-z0-9-]+$")
 FAVICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
            b'<rect width="16" height="16" rx="3" fill="#4b5563"/>'
            b'<path d="M4 5h8M4 8h8M4 11h5" stroke="#fff" stroke-width="1.5"/></svg>')
+#: What the parser of the headers notes about a body, which it is never given.
+_OF_THE_BODY = (errors.NoBoundaryInMultipartDefect, errors.StartBoundaryNotFoundDefect, errors.CloseBoundaryNotFoundDefect,
+                errors.InvalidMultipartContentTransferEncodingDefect, errors.MultipartInvariantViolationDefect)
 _HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer"}
 
@@ -853,8 +857,14 @@ def _joined(headers) -> dict[str, str]:
 
 def _malformed(headers) -> bool:
     """Whether a line of the headers was not read as one. The parser then stops, and what came after it is no header any
-    more: a name the proxy added there would be missing. An empty line made of a lone CR leaves no defect, only the rest."""
-    return bool(getattr(headers, "defects", None) or getattr(headers, "get_payload", str)())
+    more: a name the proxy added there would be missing. An empty line made of a lone CR leaves no defect, only the rest.
+    What the parser says of the body is not judged: it never had one."""
+    if any(not isinstance(defect, _OF_THE_BODY) for defect in getattr(headers, "defects", ())):
+        return True
+    rest = getattr(headers, "get_payload", str)()
+    if isinstance(rest, list) and headers.get_content_maintype() == "message":     # a message inside, empty by itself
+        return any(part.keys() or _malformed(part) for part in rest)
+    return bool(rest)
 
 
 def respond(request, method: str, handle) -> None:

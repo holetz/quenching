@@ -339,10 +339,10 @@ class Wire(Case):
         return server.server_address[1]
 
     @staticmethod
-    def say(port, *lines, method=b"GET", body=b""):
+    def say(port, *lines, method=b"GET", body=b"", target=b"/api/frame"):
         """`(status, code, whether the server closed)` of one request written byte by byte."""
         with socket.create_connection(("127.0.0.1", port), timeout=10) as conn:
-            conn.sendall(b"\r\n".join([method + b" /api/frame HTTP/1.1", *lines, b"", body]))
+            conn.sendall(b"\r\n".join([method + b" " + target + b" HTTP/1.1", *lines, b"", body]))
             raw = b""
             while b"\r\n\r\n" not in raw:
                 raw += conn.recv(65536)
@@ -380,6 +380,39 @@ class Wire(Case):
             with self.subTest(bad=bad):
                 self.assertEqual((400, "sp-portal-bad-header", True), self.say(port, *given, bad, b"Origin: http://evil"))
         self.assertEqual((200, None, False), self.say(port, *given))
+
+    #: Types whose body the parser notes a defect about, or reads as a message of its own: a request has none of it yet.
+    WITH_PARTS = (b"multipart/form-data; boundary=b", b"multipart/form-data", b"multipart/mixed; boundary=b\r\nContent-Transfer-Encoding: base64",
+                  b"message/rfc822", b"message/delivery-status")
+
+    def test_a_multipart_request_gets_the_codes_of_its_content_type(self):
+        """Spec 3128, the fourth fault: each one was a 400 `sp-portal-bad-header`."""
+        body = b"--b\r\nContent-Disposition: form-data; name=f\r\n\r\nx\r\n--b--\r\n"
+        got = []
+
+        def upload(method, target, headers, sent):
+            got.append((headers["x-who"], sent))
+            return srv._json(200, {"ok": True})
+        mine, theirs = self.served(self.embedded().handle), self.served(upload)
+        for kind in self.WITH_PARTS:
+            lines = b"X-Who: ana", b"Content-Type: " + kind, b"Content-Length: %d" % len(body)
+            with self.subTest(kind=kind):
+                self.assertEqual((415, "sp-portal-content-type", False),
+                                 self.say(mine, *lines, method=b"POST", body=body, target=b"/api/panels/jobs/repair"))
+                self.assertEqual((200, None, False), self.say(theirs, *lines, method=b"POST", body=body))
+                self.assertEqual((200, None, False), self.say(mine, b"X-Who: ana", b"Content-Type: " + kind))
+        self.assertEqual([("ana", body)] * len(self.WITH_PARTS), got)
+        self.assertEqual([], self.jobs.wrote)
+
+    def test_a_type_with_parts_hides_no_header_line(self):
+        asked = []
+        port = self.served(self.make(caller=lambda request: asked.append(request)).handle)
+        for kind in self.WITH_PARTS:
+            for bad in (*self.HIDING, b"--b", b"--b--", b"X-A: x\r\r\n--b"):
+                with self.subTest(kind=kind, bad=bad):
+                    self.assertEqual((400, "sp-portal-bad-header", True),
+                                     self.say(port, b"X-Who: ana", b"Content-Type: " + kind, bad, b"X-Who: bia"))
+        self.assertEqual([], asked)
 
     def test_only_the_media_type_itself_is_json(self):
         portal, mine = self.embedded(), self.make(token=base.TOKEN)
