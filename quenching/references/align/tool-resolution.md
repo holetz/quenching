@@ -94,7 +94,7 @@ The hand-written specs tools name their arguments apart from the CLI:
 | `specs_write(verb="section_write", spec=X, heading=H, body=B)` | `cq specs section X "H" --write` with `B` on stdin |
 | `specs_write(verb="record", spec=X, name=N, fields={"k": "v"})` | `cq specs record X N --set k=v` |
 | `specs_write(verb="task", spec=X, action=A, task=T, reason=R, subject=S, commit=C, replaced_by=P)` | `cq specs task X --check T --subject S --commit C` (`A` is the flag: `--check`, `--uncheck`, `--block` or `--descope`, the last two with `--reason R`; `--descope` may add `--replaced-by P`) |
-| `specs_write(verb="discover", spec=X, text=F)` | `cq specs discover X "F"` |
+| `specs_write(verb="discover", spec=X, text=F)` (`F` starts `blocked:`, `unblocked:`, `decision:` or `claim:`) | `cq specs discover X "F"` |
 | `specs_write(verb="create", name=N, title=T, …)` | `cq specs new N --title T …` |
 | `specs_read(verb="list", phase=P)` (absent `P` = `plans`; `all` adds the archive), `specs_read(verb="next", spec=X)`, `specs_read(verb="next")` | `cq specs list --phase P` (absent: `plans`), `cq specs next X`, `cq specs next --front` |
 | `specs_write(verb="promote", spec=X, to=P, outcome=O)` | `cq specs promote X --to P --outcome O` |

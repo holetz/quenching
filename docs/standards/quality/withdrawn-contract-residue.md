@@ -48,7 +48,7 @@ the four were live instructions pointing at a file that would no longer exist; t
 historical mention, correct as written. The grep found the uses that spelled the name and none of
 the ones that described the thing, which is this standard's claim restated in the one register it
 had not yet been measured in: **a name is not a spelling of the class either.** The four sites were
-recorded as `## Discoveries` during execution and closed before the review.
+recorded in the old `## Discoveries` during execution and closed before the review.
 
 ## `## Impact` must name the class, not its instances
 
