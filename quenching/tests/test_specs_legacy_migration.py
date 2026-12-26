@@ -172,7 +172,7 @@ class Move:
         self.git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "seed", cwd=seed)
         self.git("push", "-q", str(self.bare), "quenching", cwd=seed)
         self.configure({"backend": "git"})
-        code, said = self.cq("specs", "discover", str(number), "unsent")
+        code, said = self.cq("specs", "discover", str(number), "decision: unsent")
         self.assertEqual(0, code, said)
         self.assertTrue(self.pending())
         if stop:
@@ -226,7 +226,7 @@ class Move:
 
     def test_a_waiting_write_another_clone_disputes_stops_the_move_and_stays(self):
         tracker = self.pending_write()
-        self.edit_on_the_branch(20, self.MINE + "\n## Discoveries\n\n- theirs\n")
+        self.edit_on_the_branch(20, self.MINE + "\n## Design\n\n- theirs\n")
         there = self.commits()
         code, refusal = self.migrate("--write")
         self.assertEqual((2, "sp-git-stale-write"), (code, refusal["code"]), refusal)
