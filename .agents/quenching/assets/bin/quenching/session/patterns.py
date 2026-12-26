@@ -23,6 +23,10 @@ KINDS = ("correction", "reopened", "pending", "improvised")
 SEVERITIES = ("medium", "low")
 FIELDS = frozenset(("kind", "turns", "title", "effect", "recommendation", "severity", "theme"))
 LIMITS = {"title": 120, "effect": 400, "recommendation": 400}
+# The rules a refusal names, in the order they are tried.
+RULES = ("limit", "fields", "kind", "turns", "severity", "blank", "line", "same-text", "theme", "leak",
+         "e-mail", "address", "path", "digits", "quotation", "batch-secret", "batch-words", "name",
+         "same-key")
 MAX_PATTERNS = 10
 RUN_WORDS = 6
 SECRET_CHARS = 8
@@ -42,7 +46,7 @@ _COMMAND = re.compile(r"(?<![\w/])/quenching-[a-z]+(?![\w/-])")
 _PATH = re.compile(r"(?<!\w)/[\w.~/-]|~[\w.-]*[/\\]|(?<![^\W_])[A-Za-z]:[\\/]|\\\\[^\s\\]"
                    r"|\$\{?\w+\}?[/\\]|%\w+%")
 _IP = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)")
-_COLONS = re.compile(r"[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*")
+_COLONS = re.compile(r"(?<![\w:])[0-9A-Fa-f]*:[0-9A-Fa-f:]*:[0-9A-Fa-f.]*(?![\w:])")
 _HOST = re.compile(r"://(?:[^\s/@]*@)?([^\s/:?#\\\[\]\"'`<>(){},;]+)")
 _DIGITS = re.compile(r"\d(?:[\s.\-/()+_\u2010-\u2015\u2212]*\d){5,}")
 
@@ -82,9 +86,8 @@ def known_names(cwd: Path) -> frozenset:
         _git(root, "log", "--all", "--format=%an%x00%ae").splitlines()) if "\0" in line]
     people.append((_git(root, "config", "user.name").strip(), _git(root, "config", "user.email").strip()))
     for person in load_config(root)["people"]:
-        said = [value for field in person.values()
-                for value in (field if isinstance(field, list) else [field]) if isinstance(value, str)]
-        people += [("", value) if "@" in value.strip("@") else (value, "") for value in said]
+        people += [(said, "") for said in (person["id"], person.get("name") or "",
+                                           *person["handles"].values())]
     names: set[str] = set()
     for name, address in people:
         if not name.strip().endswith("[bot]"):
@@ -130,8 +133,8 @@ def _is_address(text: str, hosts: frozenset) -> bool:
         return True
     for found in _COLONS.findall(text):
         try:
-            ipaddress.IPv6Address(found.rstrip(".:") if not found.endswith("::") else found)
-            return True
+            ipaddress.IPv6Address(found.rstrip("."))
+            return len(found) > 2      # `::` alone is punctuation
         except ValueError:
             continue
     low = text.casefold()

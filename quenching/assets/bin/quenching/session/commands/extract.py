@@ -1,9 +1,10 @@
-"""`unread`, `extract` and `done`: one bounded batch of what the person wrote, and the mark behind it.
+"""`unread`, `extract`, `check` and `done`: one bounded batch of what the person wrote, and the mark behind it.
 
 `extract` writes the batch for one explorer to read, `done` moves the mark past it once the person
 answered, and `unread` says what a run would take. None answers a text of a conversation: `extract`
 gives a path and counts, and says that the value of the last line is not in its answer, because that
-value is what proves the explorer reached the end.
+value is what proves the explorer reached the end. `check` judges what the explorer answered
+(`session/patterns.py`) and writes nothing.
 
 Everything is in git's common directory, `quenching/`, shared by the worktrees and never committed:
 `sessions.json` (the marks and what was declined or refused), `sessions/open.json` (the one run at a
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from quenching.common.output import FINDINGS, OK, emit, refuse, stdin
-from quenching.session import person
+from quenching.session import patterns, person
 from quenching.session.worktrees import _common_dir
 
 CEILING = 30_000
@@ -30,10 +31,9 @@ CHARS_PER_TOKEN = 4
 LINE_CHARS = 1900
 BUSY_MS = 2 * 3600 * 1000
 KEPT_MS = 90 * 24 * 3600 * 1000
-KINDS = ("correction", "reopened", "pending", "improvised")
-TITLE_CHARS = 120
 RUN = re.compile(r"[0-9a-f]{32}")
-RULE = re.compile(r"[a-z]{1,12}(?:-[a-z]{1,12}){0,5}")
+# A rule of the check, or the code the findings' store refused a text with.
+RULE = re.compile("|".join(patterns.RULES) + r"|sp-[a-z]{2,12}(?:-[a-z]{2,12}){0,3}")
 
 
 class Refused(Exception):
@@ -354,12 +354,12 @@ def _records(answer: dict, batch: dict, now: int) -> dict:
     declined = _rows(answer, "declined", {"title", "kind", "theme"})
     refused = _rows(answer, "refused", {"kind", "rule", "turns"})
     for row in declined:
-        if row["kind"] not in KINDS or not all(
+        if row["kind"] not in patterns.KINDS or not all(
                 isinstance(row[key], str) and row[key].strip() and row[key].isprintable()
-                and len(row[key]) <= TITLE_CHARS for key in ("title", "theme")):
+                and len(row[key]) <= patterns.LIMITS["title"] for key in ("title", "theme")):
             raise _outcome("a declined pattern has a known kind, and a title and a theme of one line")
     for row in refused:
-        if not (row["kind"] is None or row["kind"] in KINDS) or not isinstance(row["rule"], str) \
+        if not (row["kind"] is None or row["kind"] in patterns.KINDS) or not isinstance(row["rule"], str) \
                 or not RULE.fullmatch(row["rule"]) or not isinstance(row["turns"], list) \
                 or not all(isinstance(t, str) and t in batch["turns"] for t in row["turns"]):
             raise _outcome("a refused pattern has a kind or null, the name of a rule and turns of "
@@ -373,6 +373,33 @@ def sources(batch: dict, turns: list[str]) -> list[dict]:
     """The session and time of each cited turn, so the person can open them."""
     return [{"session": batch["turns"][t]["sessions"][0], "at": iso(batch["turns"][t]["at"])}
             for t in sorted(set(turns))]
+
+
+@_answered
+def cmd_check(args, cwd: Path) -> int:
+    from quenching.specs.findings import NOTICE, norm
+    where = places(cwd)
+    answer, batch = read_answer(where, args.run, answer_text(args))
+    if set(answer) != {"end", "patterns"} or not isinstance(answer["patterns"], list):
+        raise Refused("se-sessions-answer", "the answer is {end, patterns}, and `patterns` a list")
+    texts = [text for line in (where.batches / args.run / "extract.jsonl").read_text(
+        encoding="utf-8").split("\n")[:-2] for row in [json.loads(line)]
+        for text in (row["answer_end"], row["person"])]
+    judged = patterns.judge(answer["patterns"], batch["turns"], patterns.said_in(texts),
+                            patterns.known_names(cwd))
+    before = read_state(where)["declined"]
+    told = {(norm(row["theme"]), norm(row["title"])) for row in before}
+    payload = {"ok": not judged.refused, "run": args.run, "notice": NOTICE,
+               "accepted": [{**row, "declinedBefore": (norm(row["theme"]), norm(row["reported"]["title"]))
+                             in told} for row in judged.accepted],
+               "refused": [{**row, "sources": sources(batch, row["turns"])} for row in judged.refused],
+               "declined": [{"kind": row["kind"], "theme": row["theme"], "at": iso(row["at"]),
+                             "reported": {"title": row["title"]}} for row in before]}
+    emit(args.json, payload, "\n".join([NOTICE, *(
+        f"{row['number']}  {row['key']}  {row['severity']}  {json.dumps(row['reported'], ensure_ascii=False)}"
+        + ("  declined before" if row["declinedBefore"] else "") for row in payload["accepted"]),
+        *(f"{row['number']}  refused: {row['rule']}" for row in payload["refused"])]))
+    return FINDINGS if judged.refused else OK
 
 
 @_answered

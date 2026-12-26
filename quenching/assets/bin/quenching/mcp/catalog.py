@@ -80,7 +80,7 @@ CATALOG: dict[str, Row] = {
             "session cost", "session cache", "session context", "session live", "session memory"),
     **_rows("components", "write", "registry reindex"),
     # What the person wrote in past sessions, one batch at a time (spec 3126).
-    **_rows("components", "read", "session unread"),
+    **_rows("components", "read", "session unread", "session check"),
     **_rows("components", "write", "session extract", "session done"),
     # Reads the target and builds its `ciclo` fixture in the temp area: nothing lands in the target.
     **_rows("components", "read", "bench"),

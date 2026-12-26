@@ -63,7 +63,7 @@ from quenching.session.commands.cache import cmd_cache
 from quenching.session.commands.context import cmd_context
 from quenching.session.commands.cost import cmd_cost
 from quenching.session.commands.digest import cmd_digest
-from quenching.session.commands.extract import cmd_done, cmd_extract, cmd_unread
+from quenching.session.commands.extract import cmd_check, cmd_done, cmd_extract, cmd_unread
 from quenching.session.commands.live import cmd_live
 from quenching.session.commands.memory import cmd_memory
 from quenching.session.commands.read import cmd_list
@@ -172,6 +172,11 @@ def add_reading(sub: argparse._SubParsersAction) -> None:
         verb.add_argument("--session", metavar="ID", help="the running session, left out")
         verb.add_argument("--json", action="store_true", help="machine-readable output")
         verb.set_defaults(func=func)
+    ck = sub.add_parser("check", help="judge the explorer's answer; the texts it accepts are data")
+    ck.add_argument("run", help="the run `extract` answered")
+    ck.add_argument("--answer", metavar="JSON", help="the explorer's answer, whole: {end, patterns}")
+    ck.add_argument("--json", action="store_true", help="machine-readable output")
+    ck.set_defaults(func=cmd_check)
     dn = sub.add_parser("done", help="move the mark past a batch, record its outcomes and remove it")
     dn.add_argument("run", help="the run `extract` answered")
     dn.add_argument("--answer", metavar="JSON", help="{end, declined, refused}")
@@ -191,6 +196,7 @@ DISPATCH: dict = {
     "memory": cmd_memory,
     "unread": cmd_unread,
     "extract": cmd_extract,
+    "check": cmd_check,
     "done": cmd_done,
 }
 
