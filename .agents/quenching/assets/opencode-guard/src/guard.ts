@@ -104,16 +104,16 @@ const EDIT_ACTIONS = new Set(["edit", "write", "patch", "apply_patch", "multiedi
 
 const asText = (value: unknown): string | null => (typeof value === "string" && value ? value : null)
 
-/** Os programas que não rodam como shell o que leem; fora desta lista, não se sabe quem lê o corpo. */
+/** Programs that do not run their input as shell; outside this list, the reader of a body cannot be told. */
 const TEXT_READERS = new Set(
   ("cat tee python python3 py node ruff cd pwd true false test echo printf ls mkdir cp mv rm touch wc grep head tail diff").split(" "),
 )
-/** `git` só nos subcomandos que não rodam um comando dado. */
+/** `git` only in the subcommands that run no command given to them. */
 const TEXT_GIT = /^git(?:\s+-C\s+[^\s'"$`]+)*\s+(?:add|diff|log|show|status)(?:\s|$)/
-/** Um `<<` e, quando a palavra inteira vem entre aspas ou escapada, o delimitador. */
+/** A `<<` and, when its whole word is quoted or escaped, the delimiter. */
 const OPENER = /(?<!<)<<(?!<)(-?)[ \t]*(?:(?:'([^'\n]*)'|"([^"\n\\$`]*)"|\\([A-Za-z0-9_]+))(?=[ \t;&|<>()]|$))?/g
 
-/** Quantos here-documents o recurso abre, ou null se algum não é literal ou não fecha nele. */
+/** How many here-documents the resource opens, or null when one is unquoted or does not close in it. */
 function quotedBodies(resource: string): number | null {
   const lines = resource.split("\n")
   let found = 0
@@ -130,9 +130,9 @@ function quotedBodies(resource: string): number | null {
 }
 
 /**
- * O OpenCode entrega um recurso por comando, sem os operadores entre eles. Juntos por espaço, o que
- * segue o delimitador fica na linha dele e o here-document nunca fecha. A quebra de linha só entra
- * quando todo corpo é texto: here-documents literais e fechados, e nenhum programa que possa rodá-los.
+ * OpenCode hands one resource per command, without the operators between them. Joined by a space,
+ * what follows the delimiter lands on its line and the here-document never closes. The newline is
+ * used only when every body is text: quoted, closed here-documents and no program that could run one.
  */
 function joined(resources: readonly string[]): string {
   let bodies = 0

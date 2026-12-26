@@ -297,7 +297,7 @@ describe("a sessão", () => {
     })
   })
 
-  it("não julga como comando o corpo literal de um here-document que nenhum shell lê", async () => {
+  it("does not judge the body of a quoted here-document no shell reads", async () => {
     const root = repo("heredoc-text")
     const wired = guard(environment(), root)
     const effect = async (resources: string[]): Promise<string> => {
@@ -307,7 +307,7 @@ describe("a sessão", () => {
     }
     const body = "git push --force origin x"
     const write = `cat > f <<'E'\n${body}\nE`
-    // As listas de recursos são as que o scanner do OpenCode dá para cada comando.
+    // The resource lists are the ones OpenCode's scanner gives for each command.
     for (const resources of [
       [write, "true"],
       ["cd /w", write, "python3 -m pytest", "ruff check ."],
@@ -320,11 +320,11 @@ describe("a sessão", () => {
       [write, "./f"],
       [write, "eval \"$l\""],
       [`bash <<'E'\n${body}\nE`, "true"],
-      [`cat <<E\n${body}\nE`, "true"], // sem aspas
+      [`cat <<E\n${body}\nE`, "true"], // unquoted
       [`<<'E'\n${body}\nE`, "true"], // `done <<'E'`
       [`cat <<'E'F\n${body}\nE`, "true"],
       [write, "git -c alias.a=!sh a"],
-      [write, body], // o comando depois do corpo segue julgado
+      [write, body], // a program outside the list
       ["true", write, body],
     ]) expect(await effect(resources), resources.join(" | ")).toBe("deny")
   })
