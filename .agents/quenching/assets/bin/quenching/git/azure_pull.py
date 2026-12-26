@@ -45,10 +45,16 @@ def _read(argv: list[str], kind: type):
     return data, ""
 
 
-def _built_commit(build_id, org: str, project: str) -> tuple[str, str]:
-    """`(source sha, "")` of the commit a PR build ran for, or `("", why it cannot be said)`."""
+def _built_commit(context: dict, org: str, project: str) -> tuple[str, str]:
+    """`(source sha, "")` of the commit an approved build policy is about, or `("", why it cannot
+    be said)`. The evaluation names it; the build is read only when it does not."""
+    named = context.get("lastMergeSourceCommitId")
+    if isinstance(named, str) and named:
+        return named, ""
+    build_id = context.get("buildId")
     if not isinstance(build_id, int):
-        return "", "an approved build policy names no build, so its commit cannot be read"
+        return "", ("an approved build policy names no `lastMergeSourceCommitId` and no build, so "
+                    "its commit cannot be read")
     build, message = _read(["pipelines", "build", "show", f"--id={build_id}", f"--org={org}",
                             f"--project={project}", "--output=json"], dict)
     if build is None:
@@ -56,7 +62,8 @@ def _built_commit(build_id, org: str, project: str) -> tuple[str, str]:
     trigger = build.get("triggerInfo")
     sha = trigger.get("pr.sourceSha") if isinstance(trigger, dict) else None
     if not isinstance(sha, str) or not sha:
-        return "", f"build {build_id} names no pull request source commit"
+        return "", (f"build {build_id} names no pull request source commit, and its policy no "
+                    "`lastMergeSourceCommitId`")
     return sha, ""
 
 
@@ -64,7 +71,7 @@ def _checks(number: int, org: str, project: str, head: str | None,
             results: list | None = None) -> tuple[str, list[str], str]:
     """The merge's verdict; `results`, when given, takes each counted policy's own result.
 
-    An approved build policy counts only when its build ran for `head`: Azure keeps the approval
+    An approved build policy counts only when it is about `head`: Azure keeps the approval
     of the previous commit for a while after a push. `head` None skips that, for a caller that
     could not read the head and reports no verdict."""
     policies, message = _read(["repos", "pr", "policy", "list", f"--id={number}",
@@ -98,7 +105,7 @@ def _checks(number: int, org: str, project: str, head: str | None,
         if not isinstance(context, dict):
             return "checks-unreadable", [], "malformed policy context"
         if (head and build and status == "approved" and context.get("isExpired") is not True):
-            built, message = _built_commit(context.get("buildId"), org, project)
+            built, message = _built_commit(context, org, project)
             if not built:
                 return "checks-unreadable", [name], message
             if built.lower() != head.lower():
