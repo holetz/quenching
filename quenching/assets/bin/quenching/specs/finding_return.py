@@ -220,7 +220,7 @@ def _run(cwd: str, env: dict, *argv: str) -> str:
     except (OSError, subprocess.SubprocessError) as exc:
         raise Kept(f"git could not prepare the copy ({type(exc).__name__})") from None
     if run.returncode != 0:
-        raise Kept(f"git could not prepare the copy: `{argv[0]}` exited {run.returncode}")
+        raise Kept(f"git could not prepare the copy: git {argv[0]} exited {run.returncode}")
     return run.stdout.decode("utf-8", "replace")
 
 
@@ -299,7 +299,7 @@ def away(day: str):
     with tempfile.TemporaryDirectory(prefix="quenching-return-", ignore_cleanup_errors=True) as base:
         found = re.search(r"(\d+)\.(\d+)", _run(base, _without_git(os.environ), "version"))
         if not found or tuple(map(int, found.groups())) < GIT_NEEDED:
-            raise Kept("the copy needs a newer git: {}.{} at least".format(*GIT_NEEDED))
+            raise Kept("the copy needs git {}.{} or newer".format(*GIT_NEEDED))
         repo, env = os.path.join(base, "repo"), _isolated(base, day)
         os.mkdir(env["HOME"])
         settings = _network_settings(base)

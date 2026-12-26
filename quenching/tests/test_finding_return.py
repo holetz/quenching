@@ -193,7 +193,7 @@ class Permission(Verbs):
         tip, digest = self.tip(), self.ask()["digest"]
         with mock.patch.object(model, "GIT_NEEDED", (99, 0)):
             said = self.send(digest)
-        self.assertIn("a newer git: 99.0 at least", said["kept"])
+        self.assertIn("git 99.0 or newer", said["kept"])
         self.nothing_left(said, tip)
 
     def test_a_store_that_does_not_answer(self):
