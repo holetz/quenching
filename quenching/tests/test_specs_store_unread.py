@@ -149,6 +149,7 @@ class Unread(GitStoreFixture):
         git_mod._STORES.clear()
         backends_mod._BACKEND_CACHE.clear()
         config_mod._FILE_ROLES.clear()
+        config_mod._FILE_UNREAD.clear()
 
     def open_portal(self):
         """`post(write, body)` of a portal that opened the store while the file was there, in a
@@ -489,7 +490,7 @@ class Unread(GitStoreFixture):
                 payload, failed = surface.call(tool, args, self.path) if surface \
                     else specs_mcp.call_tool(tool, args, self.path)
                 self.assertFalse(failed, payload)
-                self.assertTrue(backends_mod.holds_git_store(self.path))
+                self.assertEqual((True, "git"), backends_mod.held_store(self.path))
                 self.rewrite_file(None)
                 payload, failed = catalog.call(
                     "specs_milestone_set", {"milestone": "m1", "name": "M"}, self.path)

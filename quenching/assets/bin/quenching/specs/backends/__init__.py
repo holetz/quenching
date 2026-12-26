@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextlib
 
 from quenching.common.config import (CONFIG_FILE, alias_remedy, enclosing_repository, load_config,
-                                     posix_path)
+                                     posix_path, repository_document)
 from quenching.common.output import shell_line
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
@@ -21,6 +21,9 @@ from quenching.specs.backends.github import open_github_backend
 
 
 _BACKEND_CACHE: dict[str, SpecBackend] = {}
+#: Root -> the backend the file named when this process opened a tracker for it; None when the
+#: tracker was inferred from the remote. It outlives the cached object, which a reset may drop.
+_TRACKERS: dict[str, str | None] = {}
 #: The refusal of a store that did not open for the guarded command now running, by root.
 _SHUT: dict[str, dict] = {}
 
@@ -38,6 +41,11 @@ def reset_listing_cache() -> None:
     A one-shot CLI process lists once per command; a long-lived server dispatches many commands
     in one process, and what another process wrote (the CLI, another worktree) would never
     show. The server calls this before each verb, so the listing lives within one command."""
+    for root, opened_by in list(_TRACKERS.items()):
+        named = named_backend(repository_document(root)[0])
+        if named and named != opened_by:   # the file names a store now, and not this one
+            del _TRACKERS[root]
+            _BACKEND_CACHE.pop(root, None)
     for root, backend in list(_BACKEND_CACHE.items()):
         if getattr(backend, "_forget_on_reset", False):
             del _BACKEND_CACHE[root]   # refused on a stale count: reopen with a fresh one
@@ -47,10 +55,18 @@ def reset_listing_cache() -> None:
             invalidate()
 
 
-def holds_git_store(root: str) -> bool:
-    """Whether this process keeps the `git` store open for `root`: its verbs go on writing there
-    whatever the configuration file says now."""
-    return isinstance(_BACKEND_CACHE.get(root), GitBackend)
+def named_backend(document: dict | None) -> str | None:
+    """The backend a repository file names, or None."""
+    name = (document or {}).get("backend")
+    return name.strip() or None if isinstance(name, str) else None
+
+
+def held_store(root: str) -> tuple[bool, str | None]:
+    """`(held, backend)`: whether this process opened a store for `root`, whose verbs go on writing
+    there whatever the file says now, and the backend the file named then (None: inferred)."""
+    if isinstance(_BACKEND_CACHE.get(root), GitBackend):
+        return True, "git"
+    return root in _TRACKERS, _TRACKERS.get(root)
 
 
 @contextlib.contextmanager
@@ -123,6 +139,7 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
             "message": f"backend '{declared}' is not supported; the backend is selected "
                        "from the repository provider",
         }
+    from quenching.specs.config import remember_file_roles   # config imports this package
     if isinstance(raw_backend, str) and raw_backend.strip() == "git":
         # Declared, never derived: the git store follows the code host whatever it is, so it
         # wins over the provider the remote URL implies.
@@ -130,7 +147,7 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         if err:
             return None, err
         backend = store                                     # type: ignore[assignment]
-        from quenching.specs.config import remember_file_roles   # config imports this package
+        _TRACKERS.pop(root, None)
         remember_file_roles(root, cfg.get("document"))
     elif name == "github":
         gh, err = open_github_backend(root)
@@ -153,5 +170,9 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
                        + (f"; {remedy}" if remedy else ""),
             **({"remedy": remedy} if remedy else {}),
         }
+    if not isinstance(backend, GitBackend) and (cfg.get("present") or root not in _TRACKERS):
+        # Opened again with no file, a tracker keeps what the file said when it was there.
+        _TRACKERS[root] = named_backend(cfg.get("document"))
+        remember_file_roles(root, cfg.get("document"))
     _BACKEND_CACHE[root] = backend
     return backend, {}

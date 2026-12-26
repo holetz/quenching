@@ -121,6 +121,15 @@ def read_role_policy(values: dict) -> tuple[dict, list[dict]]:
     return policy, issues
 
 
+def restricts(raw) -> bool:
+    """Whether a declared `rolePolicy` refuses a write the default admits: only then does it stay
+    in effect after its file is gone."""
+    policy = read_role_policy({"rolePolicy": raw})[0]
+    return policy["mode"] == "enforce" and (policy["agents"] == "enforce" or any(
+        set(admitted) - set(policy["actions"][action])
+        for action, admitted in DEFAULT_POLICY["actions"].items()))
+
+
 def action_of(cmd: str | None, args) -> str | None:
     """The action one `cq specs` invocation takes, or None when it reads or is not guarded."""
     if cmd in ("new", "note"):
