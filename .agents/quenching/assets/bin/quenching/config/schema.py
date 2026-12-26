@@ -284,6 +284,13 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.agentRelease", "boolean", False, "git", "project", "cq git release push",
+   ("Agents publish releases", "An agent's `cq git release push` publishes without asking a person. "
+    "Read only from the `.agents` configuration of the remote's default branch, which must name the "
+    "published branch as its release branch. Off: a person confirms."),
+   ("Agentes publicam releases", "O `cq git release push` de um agente publica sem perguntar a uma "
+    "pessoa. Lida só da configuração em `.agents` da branch padrão do remoto, que precisa nomear a "
+    "branch publicada como branch de release. Desligada: uma pessoa confirma."))
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
     "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
