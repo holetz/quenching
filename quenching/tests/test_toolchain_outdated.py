@@ -76,6 +76,7 @@ class World:
         self.missing: set[str] = set()
         self.records: dict[str, list[dict]] = {}
         self.uv = {"web": "1.4.0", "lint": "4.1", "lint<4": "3.2"}
+        self.registry = "https://r.example/"   # npm's default, before what `.npmrc` says
         self.audit: dict = {"vulnerabilities": {}}
         self.views = {"ui": {"versions": ["1.0.0", "1.1.0", "1.2.0", "2.0.0", "3.0.0-rc.1", "9.0.0"],
                              "dist-tags": {"latest": "2.0.0"},
@@ -98,12 +99,21 @@ class World:
             if any(name not in self.uv for name in wanted):
                 return 1, "", "not found in the package registry"
             return 0, "".join(f"{n.split('<')[0]}=={self.uv[n]}\n" for n in wanted), ""
+        if argv[:2] == ["npm", "config"]:
+            settings = pathlib.Path(cwd, ".npmrc")
+            lines = settings.read_text(encoding="utf-8").split() if settings.is_file() else []
+            return 0, json.dumps({"registry": self.registry,
+                                  **dict(line.split("=", 1) for line in lines)}), ""
         if argv[:2] == ["npm", "audit"]:
+            asked = json.loads(pathlib.Path(cwd, "package-lock.json").read_text(encoding="utf-8"))
+            self.public |= {place.rpartition("node_modules/")[2] for place, item
+                            in asked["packages"].items() if "version" in item}
             self.told += [path.read_text(encoding="utf-8")
                           for path in sorted(pathlib.Path(cwd).glob("package*.json"))]
             return 1, json.dumps(self.audit), ""
         if argv[:2] == ["npm", "view"]:
-            return 0, json.dumps(self.views[argv[2]]), ""
+            self.public.add(argv[2])
+            return 0, json.dumps(self.views.get(argv[2], {"time": {}})), ""
         if argv[0] == "git":
             return 0, "".join(f"{sha}\trefs/tags/{tag}\n" for tag, sha in self.tags.items()), ""
         return 0, json.dumps([{"html_url": "https://github.com/own/act/releases/tag/x", **item}
@@ -190,7 +200,6 @@ class Outdated(unittest.TestCase):
             "version": "5.0.0-beta.1", "resolved": "https://r.example/next-auth/-/n.tgz"}}}
         self.write("package-lock.json", policy="critical")
         (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
-        self.world.views["next-auth"] = {"versions": ["5.0.0-beta.1"], "time": {}}
         self.world.audit = {"vulnerabilities": {"next-auth": {"via": [
             {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
              "range": "<5.0.0-beta.30"}]}}}
@@ -349,6 +358,51 @@ class Outdated(unittest.TestCase):
         self.assertEqual({"lint"}, {row["name"] for row in part["updates"]})
         self.assertEqual("not-measured", part["state"])
         self.assertEqual(["uv.lock: web (from a registry other than PyPI)"], part["notCompared"])
+
+    def test_a_private_npm_package_reaches_no_public_registry(self):
+        """Defect 6 of spec 3093: the advisory endpoint got the name of every locked package."""
+        npmjs, corp = "https://registry.npmjs.org", "https://npm.corp.example"
+        def locked(place, url=None, **more):
+            return {f"node_modules/{place}": {"version": "1.0.0", **({"resolved": url} if url else {}),
+                                              **more}}
+        packages = {
+            **locked("ui", f"{npmjs}/ui/-/ui-1.0.0.tgz"), **locked("by-lock", f"{corp}/by-lock.tgz"),
+            **locked("@corp/by-scope", f"{npmjs}/@corp/by-scope.tgz"), **locked("unplaced"),
+            **locked("look-alike", f"{npmjs}.evil.example/x.tgz"),
+            **locked("ui/node_modules/public-bundle", inBundle=True),
+            **locked("by-lock/node_modules/corp-bundle", inBundle=True)}
+        packages[""] = {"dependencies": dict.fromkeys(
+            ("ui", "by-lock", "@corp/by-scope", "unplaced", "look-alike"), "1")}
+        self.write("package-lock.json")
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": packages}),
+                                                     encoding="utf-8")
+        (self.root / ".npmrc").write_text(f"@corp:registry={corp}/\n", encoding="utf-8")
+        self.world.registry = f"{npmjs}/"
+        part = self.part()
+        self.assertEqual({"ui", "public-bundle"}, self.world.public)
+        self.assertEqual("not-measured", part["state"])
+        tied = "tied to a registry other than registry.npmjs.org"
+        self.assertEqual(
+            {f"package-lock.json: {name} ({why})" for name, why in (
+                ("by-lock", tied), ("@corp/by-scope", tied), ("look-alike", tied),
+                ("corp-bundle", tied), ("unplaced", "from no registry the lock names"))},
+            set(part["notCompared"]))
+
+    def test_a_mirror_is_asked_about_what_the_lock_takes_from_it_or_from_npm(self):
+        self.write("package-lock.json")
+        lock = json.loads(json.dumps(NPM_LOCK).replace("https://r.example/ui/",
+                                                       "https://registry.npmjs.org/ui/"))
+        (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        for registry in ("https://person:word@r.example/npm", "https://registry.npmjs.org"):
+            self.world.registry = registry
+            self.assertEqual("measured", self.part()["state"])
+
+    def test_npm_is_asked_nothing_when_it_does_not_tell_its_registry(self):
+        self.write("package-lock.json")
+        self.world.registry = None
+        part = self.part()
+        self.assertEqual((set(), "not-measured"), (self.world.public, part["state"]))
+        self.assertIn("does not tell its registry", part["reasons"][0])
 
     def test_a_private_registry_is_not_sent_to_osv(self):
         self.write("uv.lock")

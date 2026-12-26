@@ -31,6 +31,7 @@ from quenching.specs.selective import SEVERITIES
 
 OSV = "https://api.osv.dev/v1"
 PYPI = "https://pypi.org/"
+NPMJS = "registry.npmjs.org/"
 TIMEOUT_S = 120
 OSV_BATCH = 1000
 PARALLEL = 8
@@ -476,6 +477,30 @@ def npm_range(version: str, spec: str) -> tuple[bool, str | None]:
     return False, None
 
 
+def _npm_place(url: str) -> str:
+    """A registry or a tarball URL without scheme and credentials, ready to compare by prefix."""
+    return re.sub(r"^https?://(?:[^/@]*@)?", "", url, flags=re.IGNORECASE).rstrip("/") + "/"
+
+
+def _npm_registries(folder: str) -> tuple[str, dict[str, str]]:
+    """The registry npm asks by default and the one of each scope, as npm itself reads them: the
+    person's own file and the environment count too."""
+    code, out, err = run(["npm", "config", "list", "--json"], folder, env=_NPM_ENV)
+    said = _json(out, "npm config") if code == 0 else None
+    if not isinstance(said, dict) or not isinstance(said.get("registry"), str):
+        raise Unanswered(f"npm does not tell its registry, so nothing was asked: {_said(err)}")
+    return _npm_place(said["registry"]), {
+        key.removesuffix(":registry").lower(): _npm_place(str(value))
+        for key, value in said.items() if key.startswith("@") and key.endswith(":registry")}
+
+
+def _npm_source(packages: dict[str, Any], place: str) -> str:
+    """Where the lock says a package came from; a bundled one came inside the package above it."""
+    while (item := packages.get(place) or {}).get("inBundle") and not item.get("resolved"):
+        place = place.rpartition("/node_modules/")[0]
+    return str(item.get("resolved") or "")
+
+
 def _audit_lock(locked: dict[str, set[str]]) -> dict:
     """A lock with these names and versions and nothing else; a second version of a name nests."""
     places: dict[str, dict] = {"": {}}
@@ -536,6 +561,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
         answer.reasons.append(f"{lock} has no `packages`: npm 7 or later writes them")
         return answer
     locked: dict[str, set[str]] = {}
+    came: dict[str, set[str]] = {}
     at: dict[str, tuple[str, str]] = {}
     for place, item in packages.items():
         if "node_modules/" not in place or item.get("link"):
@@ -547,6 +573,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
             continue
         at[place] = (name, str(version))
         locked.setdefault(name, set()).add(str(version))
+        came.setdefault(name, set()).add(_npm_source(packages, place))
     direct: dict[str, set[str]] = {}
     for place, item in packages.items():
         if "node_modules/" in place:
@@ -562,16 +589,31 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
 
     with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
         Path(folder, "package.json").write_text("{}\n", encoding="utf-8")
-        Path(folder, "package-lock.json").write_text(json.dumps(_audit_lock(locked)),
-                                                     encoding="utf-8")
         settings = (root / lock).parent / ".npmrc"   # the target's registry
         if settings.is_file():
             shutil.copyfile(settings, Path(folder, ".npmrc"))
         try:
+            default, scopes = _npm_registries(folder)
+        except Unanswered as failed:
+            answer.reasons.append(str(failed))
+            return answer
+        # npm rewrites its public host to the default registry, so that host ties nothing.
+        elsewhere = {name for name, urls in came.items()
+                     if scopes.get(name.partition("/")[0].lower(), default) != default
+                     or any(url and not _npm_place(url).startswith((default, NPMJS)) for url in urls)}
+        unplaced = {name for name, urls in came.items() if not any(urls)} - elsewhere
+        _not_asked(answer, lock, elsewhere, f"tied to a registry other than {default.rstrip('/')}")
+        _not_asked(answer, lock, unplaced, "from no registry the lock names")
+        locked = {name: held for name, held in locked.items() if name not in elsewhere | unplaced}
+        if not locked:
+            return answer
+        Path(folder, "package-lock.json").write_text(json.dumps(_audit_lock(locked)),
+                                                     encoding="utf-8")
+        try:
             answer.vulnerabilities += _npm_audit(folder, locked)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
-        for rows in _each(sorted(direct), lambda name: _npm_updates(folder, name, direct[name], cutoff),
+        for rows in _each(sorted(direct.keys() & locked.keys()), lambda name: _npm_updates(folder, name, direct[name], cutoff),
                           answer.reasons):
             answer.updates += rows
     for row in (*answer.updates, *answer.vulnerabilities):
