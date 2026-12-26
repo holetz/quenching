@@ -169,9 +169,9 @@ after the merge — detached at the remote base and re-locked as free under `que
   the slot carries. A `spec` the lock does not name, or a slot that changed while the release ran, is
   refused `git-worktree-release-holder-changed`; the check and the detach run under the same pool
   mutex `acquire` claims under.
-- A release, `worktree retire` and `cq git prune` never delete the default branch of any configured
+- A release, `worktree retire` and `git_external(verb="prune")` never delete the default branch of any configured
   remote, `shared.git.integrationBranch` or `releaseBranch` (`init.defaultBranch` when the named
-  remote's default is not readable), and `cq git stale` does not list them. A release keeps the
+  remote's default is not readable), and `git_read(verb="stale")` does not list them. A release keeps the
   branch and reports it (`branchKept`, with the `reason`); `retire` and `prune` refuse it by name.
   `stale` and `prune --branch` read only the defaults recorded on this machine; `prune
   --remote-branch` also asks the remote before it deletes.
