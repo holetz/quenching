@@ -117,7 +117,6 @@ def _read(path: str) -> str | None:
 
 from quenching.common.output import CQArgumentParser, USAGE, shell_line
 from quenching.common.version import VERSION
-from quenching.common.doctor import run as run_doctor
 from quenching.common.lent import lend
 
 
@@ -364,6 +363,7 @@ def _run_top_doctor(argv: list[str], command_index: int) -> int:
     # one parser and one output contract.
     args = argv[:command_index] + argv[command_index + 1:]
     parsed = build_doctor_parser().parse_args(args)
+    from quenching.common.doctor import run as run_doctor   # no other command pays for it
     return run_doctor(parsed.json, os.path.abspath(parsed.root), setup=parsed.setup,
                       write=parsed.write, antivirus=parsed.antivirus,
                       access=parsed.access, workspace=parsed.workspace)
