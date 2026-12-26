@@ -244,11 +244,12 @@ QUERIES = {
 
 
 def opencode_requests(path: Path, directory: Path | None, anomalies: list, attributed: bool = True,
-                      only: set | None = None) -> tuple:
+                      only: set | None = None, progress=None) -> tuple:
     """Requests in scope and the skill listing each session in scope was given. `only` reads the
-    requests of those sessions alone."""
+    requests of those sessions alone; `progress` returning true interrupts the read."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
+        db.set_progress_handler(progress, 10_000)
         tables = _tables(db)
         sessions = _sessions(db, tables)
         kept = [t for t in QUERIES if t in tables]

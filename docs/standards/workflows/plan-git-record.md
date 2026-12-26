@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/assets/bin/quenching/session/spec_sessions.py, quenching/assets/bin/quenching/session/active_time.py, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-22
+timestamp: 2026-12-26
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2750, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -277,6 +277,12 @@ minutes), `elapsed` (the minutes of the clock they cover), `sessions`, `runtime`
 that runs it; `conclude` measures its spec, and `--all --write` fills the archived ones in one local
 write. It is not `buildCost`, which holds tokens and
 whose build-only scope is still never inferred from a prompt.
+
+**The read is scoped and has a time limit.** Of the OpenCode store, only the session trees that hold
+a session of this repository are read: attribution goes up and down a tree, never across trees.
+Reading the sessions of both runtimes stops after `--time-limit` seconds (90 by default, 0 for none).
+Then nothing is measured or written, and `unavailable` says `time-limit`: a partial sum is never
+stored as the whole.
 
 **A measure is added to, never swapped.** `bySession` holds one entry per session,
 `<key>:<seconds>:<elapsed seconds>:<runtime initial><1 when a wait was not discounted>`, separated by
