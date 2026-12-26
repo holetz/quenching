@@ -63,6 +63,7 @@ from quenching.session.commands.cache import cmd_cache
 from quenching.session.commands.context import cmd_context
 from quenching.session.commands.cost import cmd_cost
 from quenching.session.commands.digest import cmd_digest
+from quenching.session.commands.extract import cmd_done, cmd_extract, cmd_unread
 from quenching.session.commands.live import cmd_live
 from quenching.session.commands.memory import cmd_memory
 from quenching.session.commands.read import cmd_list
@@ -158,7 +159,26 @@ def add_subcommands(sub: argparse._SubParsersAction) -> argparse._SubParsersActi
     me = sub.add_parser("memory", help="the project memory folder of this repository, and whether it is proven its own")
     me.add_argument("--json", action="store_true", help="machine-readable output")
     me.set_defaults(func=cmd_memory)
+    add_reading(sub)
     return sub
+
+
+def add_reading(sub: argparse._SubParsersAction) -> None:
+    """The verbs that hand the person's own turns to one explorer (`session/commands/extract.py`)."""
+    for name, func, what in (
+            ("unread", cmd_unread, "how much the person wrote since the last reading; counts only"),
+            ("extract", cmd_extract, "reserve one batch of it and write the file one explorer reads")):
+        verb = sub.add_parser(name, help=what)
+        verb.add_argument("--session", metavar="ID", help="the running session, left out")
+        verb.add_argument("--json", action="store_true", help="machine-readable output")
+        verb.set_defaults(func=func)
+    dn = sub.add_parser("done", help="move the mark past a batch, record its outcomes and remove it")
+    dn.add_argument("run", help="the run `extract` answered")
+    dn.add_argument("--answer", metavar="JSON", help="{end, declined, refused}")
+    dn.add_argument("--drop", action="store_true",
+                    help="record nothing: the same turns are read again")
+    dn.add_argument("--json", action="store_true", help="machine-readable output")
+    dn.set_defaults(func=cmd_done)
 
 
 DISPATCH: dict = {
@@ -169,6 +189,9 @@ DISPATCH: dict = {
     "context": cmd_context,
     "live": cmd_live,
     "memory": cmd_memory,
+    "unread": cmd_unread,
+    "extract": cmd_extract,
+    "done": cmd_done,
 }
 
 

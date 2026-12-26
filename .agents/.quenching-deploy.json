@@ -448,6 +448,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/commands/digest.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/commands/extract.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/commands/inflow.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/commands/live.py": "source",
@@ -471,6 +473,8 @@
     ".agents/quenching/assets/bin/quenching/session/opencode_transcript.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/parse.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/session/patterns.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/person.py": "source",
 
