@@ -6,8 +6,13 @@ hand-written, but a changed population cannot silently leave its consumers stale
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 import _paths  # noqa: F401
@@ -158,6 +163,33 @@ class ListingSurfaceTests(unittest.TestCase):
         self.assertEqual(sorted(jobs), sorted(needed))
         self.assertIn("always() && github.ref == 'refs/heads/develop'", notice)
         self.assertIn('select(.value.result != "success")', notice)
+
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
+    def test_a_refused_read_of_the_jobs_leaves_the_notice_with_the_jobs_only(self):
+        declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        script = textwrap.dedent(declared.split("\n  notice:\n", 1)[1].split("\n        run: |\n", 1)[1])
+        # Like the real one, `gh api` prints the error body to stdout and exits non-zero; with
+        # `--paginate` the pages before the refused one are already out.
+        stub = textwrap.dedent('''\
+            #!/usr/bin/env bash
+            if [ "$1" != api ]; then printf '%s\\n' "$*"; exit 0; fi
+            case "$3" in
+              */jobs) printf '%s' "$STUB_PAGE"; echo '{"message":"Refused","status":"403"}'; exit 1 ;;
+            esac
+        ''')
+        with tempfile.TemporaryDirectory() as tmp:
+            gh = pathlib.Path(tmp, "gh")
+            gh.write_text(stub, encoding="utf-8")
+            gh.chmod(0o755)
+            for page in ("", "- Gate: a step\n"):
+                env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], STUB_PAGE=page,
+                           NEEDS='{"gate": {"result": "failure"}}', RUN="run-url", GH_REPO="o/r", GITHUB_RUN_ID="1")
+                done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
+                self.assertEqual(0, done.returncode, done.stderr)
+                self.assertIn("issue create", done.stdout)
+                self.assertIn("- gate: failure", done.stdout)
+                self.assertNotIn("Failed steps:", done.stdout)
+                self.assertNotIn("Refused", done.stdout)
 
     def test_every_action_is_pinned_by_full_commit_sha(self):
         for name in ("ci.yml", "ci-develop.yml"):

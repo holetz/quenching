@@ -157,11 +157,11 @@ jobs:
             if [ -n "$open" ]; then gh issue close "$open" --comment "Green again: $RUN"; fi
             exit 0
           fi
-          # The failed steps, when the run's jobs can be read; the jobs above are the answer without.
+          # The failed steps, when the run's jobs can be read; the jobs above are the answer without. A
+          # refused read prints its error body on stdout, so a failure drops all that was read.
           steps="$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
             --jq '.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped")
-                  | "- \(.name): \([.steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name] | join(", "))"' \
-            || true)"
+                  | "- \(.name): \([.steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name] | join(", "))"')" || steps=""
           body="$(printf 'Run: %s\n\nJobs not green:\n%s\n' "$RUN" "$failed")"
           if [ -n "$steps" ]; then body="$(printf '%s\n\nFailed steps:\n%s\n' "$body" "$steps")"; fi
           body="$(printf '%s\n\nSearch for the culprit only when tests failed: docs/standards/ci-cd/test-cost.md.\n' "$body")"
