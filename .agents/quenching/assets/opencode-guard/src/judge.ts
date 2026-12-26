@@ -385,7 +385,7 @@ function switchTarget(subcommand: string, args: string[]): [string, boolean, str
   return target || detach ? [target, detach, null] : null
 }
 
-/** Se `name` é uma branch local, uma tag ou uma branch de remoto, lido dos arquivos. */
+/** Se `name` é uma ref, lido dos arquivos: os nomes que o git tenta para ele, e a branch de um remoto. */
 function refExists(env: Env, git: string, name: string): boolean {
   if (name.includes("..") || name.startsWith("/")) return false
   const packed = new Set(
@@ -393,7 +393,7 @@ function refExists(env: Env, git: string, name: string): boolean {
   )
   const remotes = new Set(env.probe.list?.(join(git, "refs", "remotes")) ?? [])
   for (const ref of packed) if (ref.startsWith("refs/remotes/")) remotes.add(ref.split("/")[2])
-  const candidates = [`refs/heads/${name}`, `refs/tags/${name}`, `refs/remotes/${name}`, ...[...remotes].map((remote) => `refs/remotes/${remote}/${name}`)]
+  const candidates = [`refs/${name}`, `refs/heads/${name}`, `refs/tags/${name}`, `refs/remotes/${name}`, `refs/remotes/${name}/HEAD`, ...[...remotes].map((remote) => `refs/remotes/${remote}/${name}`)]
   if (name.startsWith("refs/")) candidates.push(name)
   return candidates.some((ref) => packed.has(ref) || env.probe.isFile(join(git, ...ref.split("/"))))
 }

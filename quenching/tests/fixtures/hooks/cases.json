@@ -17187,6 +17187,185 @@
     "decision": "deny",
     "contains": "/quenching-git branch"
    }
+  },
+  {
+   "name": "shell: branch switch, git checkout tags/v9 is refused like the short name",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/tags/v9": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout tags/v9"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout tags/v1 is refused like the short name",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/tags/v9": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout tags/v1"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout heads/docsx is refused like the short name",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/tags/v9": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout heads/docsx"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout remotes/origin/docsx is refused like the short name",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/tags/v9": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout remotes/origin/docsx"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, git checkout origin is refused like the short name",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/tags/v9": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout origin"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: branch switch, a qualified name that is no ref passes",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/tags/v9": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/docsx": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/main": "0123456789012345678901234567890123456789\n",
+    ".git/refs/remotes/origin/HEAD": "ref: refs/remotes/origin/main\n",
+    ".git/packed-refs": "# pack-refs\n0123456789012345678901234567890123456789 refs/tags/v1\n"
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "git checkout tags/none"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
   }
  ]
 }
