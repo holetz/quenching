@@ -18,6 +18,6 @@ i. **A regression test's RED, and a red that is not this spec's, share one base-
    run it through this loop. Any criterion failing → **capture it now**, while the context is warm:
    `specs_write(verb="create")` with `## Problem` and the diagnosis (cause, reproduction, files), and
    register it in the registry (`specs_write(verb="finding_new")`, `finding-new`, `stage="build"`, this `spec`), then give
-   it that spec (`specs_write(verb="finding_set", finding=<its id>, from=<its from>, spec=<new id>)`). Never skip, `xfail`, suppress or delete a test,
+   it that spec (`specs_write(verb="finding_set", finding=<its id>, from_state=<its from>, spec=<new id>)`). Never skip, `xfail`, suppress or delete a test,
    edit a `verify:` or use `--no-verify` as the fix. An uncorrected pre-existing red stays a FAIL of the
    gate, and the PR names the base red and the spec that captures it.
