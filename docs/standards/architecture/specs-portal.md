@@ -2,12 +2,12 @@
 type: standard
 title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
-resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
+resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py, quenching/assets/bin/quenching/common/language.py
 tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078, 3128; B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128; B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -209,7 +209,7 @@ name, never the shell's failure.
 old portal onto the panel model (spec 2694). Their payloads are the old portal's, moved to
 `quenching/portal/settings_data.py` and `deploy_data.py`. Neither write is covered
 by the role policy (`Action(run, action="")`), as before: the token, `Origin` and `--read-only` guard
-them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit and render pt-BR text.
+them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit.
 
 - `configuracao` (`#/configuracao`): the read `schema[?category=&key=]` is the carrier of `cq config schema
   --values` (an unknown category is `404 cq-config-category-unknown`). The write `set` takes `{key,
@@ -302,7 +302,7 @@ a JSON object nested at most `MAX_DEPTH` deep holding only UTF-8 text (400), a t
 img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`
 and `no-store`.
 
-**Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css`, then
+**Shell.** `shell/index.html` (`lang` is the portal's language, no inline script or style) loads `portal.css`, then
 `/brand/brand.css`, and the module `js/shell.js`. §The frame and the components describes what it draws.
 The palette (`Ctrl+K` or `/`, arrows and Enter, focus trapped) finds the screens and, from the board read,
 the open specs and the epics. A typed query shows 12 results and, when more matched, says "Mostrando 12 de M".
@@ -488,9 +488,10 @@ kit (`js/kit.js`): `{title, fields: [{name, label, type?, options?, value?, opti
 onSubmit(values), note?}`; a throw from `onSubmit` stays in the dialog, and a `hint(value)` answering `invalid` holds
 the button.
 
-**Numbers are read as pt-BR writes them, never guessed** (`js/numbers.js`, and the same rule in the panel): the dot
-groups thousands, the comma is the decimal, `1.500` is one thousand five hundred and `1.5` is refused. The field says
-how the number was understood before saving, and is prefilled with a comma and no grouping, so what opens reads back
+**Numbers are read as the page's language writes them, never guessed** (`js/numbers.js`, and the same rule in the
+panel). In pt-BR the dot groups thousands and the comma is the decimal: `1.500` is one thousand five hundred and `1.5`
+is refused. In English the two change places. The field says how the number was understood before saving, and is
+prefilled with no grouping, so what opens reads back
 the same. An edit sends only what changed and the panel checks no length of its own, so a record the CLI accepts stays
 editable. **No dialog closes as success when nothing was written:** an unchanged edit is `422
 sp-portal-nothing-new`, and a cleared field of a contribution `422 sp-portal-cleared`, naming it. After a retirement
@@ -522,8 +523,8 @@ notes. In Decidir and on the spec view, the actions of an item that carries a no
 answer that note through `message` instead of writing a discovery, and a person's answer also marks it read, so it
 leaves both screens.
 
-Refusals of the verbs are shown in Portuguese by their `code` (`REFUSALS` in the kit); an unknown code shows the
-verb's text.
+Refusals of the verbs are shown in the portal's language by their `code` (`REFUSALS` in the kit); an unknown code shows
+the verb's text.
 
 - **The reader is who runs the server.** It listens on loopback only, so the verbs resolve the reader as the CLI
   does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
@@ -575,6 +576,7 @@ lists; the rest may change in any version.
 | `Extension.files` | the `.js` and `.css` its screens share, served at `/extensions/<name>/<file>` |
 | a write | `Action(run, "<extension>:<name>")`; a role-policy action, in `action` or `also`, is judged by the policy |
 | `Panel.renew(ctx)` | "Atualizar" was clicked, and the store was already fetched: drop what is kept between reads, within the same deadline as the summaries |
+| `PortalContext.language`, `Words`; `LANGUAGE`, `words` of the kit | since 1.1, optional: the language the portal answers in, and the extension's own words in it (§The language) |
 | `Summary.partial`, `Summary.unset`, `NotSetUp` | the count is a floor ("3+", "?"); nobody set the panel up here, which is no fault |
 
 **Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
@@ -763,6 +765,39 @@ read by `quenching/common/brand.py` on each request, so a change needs no restar
 - A refused value falls back (the name instead of the logo, the default blue) and `cq doctor` says why.
 - No brand of any organization ships in the payload: a team's logo lives in that team's repository.
 
+## The language
+
+The core speaks pt-BR or English, whole: the shell, the kit, every screen, the sentences the panels build in Python and
+the server's refusals to a person, with their plurals, dates and numbers. The clock stays on 24 hours.
+
+**Who chooses.** `shared.portal.language` (`pt-BR` or `en`) of the project, read by `quenching/common/language.py` on
+each request; with none, pt-BR. `embed` and `serve` take `language`, which wins over it. A value the project declares
+and the portal does not speak leaves it in pt-BR, and `cq doctor` and a notice on the page say so; one a host gives
+refuses the start (`sp-portal-language`).
+
+**A page keeps the language it was drawn in.** The server writes it in `<html lang>`, the kit sends it back in
+`x-quenching-language`, and the answers follow the page until it is loaded again. When the project's language changes,
+the page says so and offers to reload.
+
+**The pt-BR sentence is the key of the English one.** It stays in the code, inside `tr` (or `trn`, which takes the
+singular, the plural and the count), and `shell/lang/en.json` is the one catalogue of Python (`portal/words.py`) and of
+the shell (`js/words.js`). A page in pt-BR asks for no catalogue.
+
+- A sentence with a value is one entry with a named place (`{n}`), never pieces joined, so each language keeps its order.
+  A sentence whose words change with the count is two entries.
+- In Python a table of the module is read before any request: it marks its words with `noted`, and who uses it calls `tr`.
+- `test_portal_language.py` refuses a sentence with no entry, an entry with no sentence, a different set of places, and a
+  text drawn or accented that is in no entry.
+
+**What is not translated.** What a person wrote; the names of commands, keys and files; and the text a verb of `cq`
+answers, which the portal shows as it came. So are the refusals of the server that were always in English, which a
+program reads (a bad route, token, header or body), and stderr.
+
+**An extension's words are its own.** `ctx.language` in Python and `LANGUAGE` in the kit say the language, and `Words` and
+`words` say its sentences in it from tables the extension brings; one with no words is shown as it was written, and said
+once on stderr or on the console. The title, source and links of its panels are read once, at the start, before there is
+a page, so they stay in one language. An extension of contract 1.0 mounts and answers as before.
+
 ## Security guarantees
 
 Kept as `quenching/portal/server.py` documents them in its docstring:
@@ -799,7 +834,7 @@ introduces `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerH
 
 ## Accessibility and responsive rules
 
-- `shell/index.html` declares `lang="pt-BR"` and loads one stylesheet and one module; no inline
+- `shell/index.html` declares the portal's language in `lang` and loads one stylesheet and one module; no inline
   style or script.
 - The palette is a dialog: `Ctrl+K` or `/` opens it, arrows and Enter choose, focus is trapped and
   returned.
