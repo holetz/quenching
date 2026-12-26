@@ -76,7 +76,7 @@ Frontmatter records human judgments. The filesystem, git and section presence re
 | `approved` | once approved | `develop`, or `execute` inline | `{date, by}`: that this spec may be built, and on whose authority. `by: human` is a person's word the client confirmed; `human-in-context` a person's go read in the conversation; `orchestrator-forced` a declared-autonomy run's; `session` the simple path's; `low-gear` historical. Absent reads as `human` |
 | `branch` | once building | `execute` | `{base, work}`; equal values mean it was built in place |
 | `pr` | once opened | `conclude` | `{number, url, date}` of an open PR, restamped if it is recreated |
-| `reviewed` | once reviewed | `conclude` | `{date}`: the whole branch diff was read |
+| `reviewed` | once reviewed | `conclude` | `{date, by, commit, fixed, open, repair, spec, question, dismissed}`: who read the whole branch diff, at which head, and how many findings came of it. `date` alone is the old form, and that of a store that keeps no findings; any other field requires all (`sp-reviewed-partial`) |
 | `merge` | once merged | `/quenching-git merge` | `{strategy, subject, pr}`, stamped after the merge is confirmed. `rebase` and `fast-forward` create no merge commit, so `subject` is an explicit none; `pr` is refused under `fast-forward` (`sp-merge-pr-no-route`) |
 | `outcome` | at archive | `conclude` | `done` · `abandoned`, stamped by `promote --to archive` |
 
