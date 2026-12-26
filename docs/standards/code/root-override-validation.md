@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Specs commands must not accept a repository-root override
-description: Specs are provider-owned, so a root override cannot redirect them to a repository store; provider selection comes from the repository remote, unsupported legacy root settings refuse, and diagnostics report the same configuration fact without inventing a local tree
-resource: quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/backends/__init__.py, quenching/assets/bin/quenching/specs/commands/doctor.py
+description: Specs are kept on the quenching branch, so no root override redirects them to a second store; the repository file cannot select another one, a tracker it still names is refused, and diagnostics report the same fact without inventing a local tree
+resource: quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/backends/__init__.py, quenching/assets/bin/quenching/specs/commands/doctor.py
 tags: [code, cli, validation, provider-selection, findings, refusals]
-timestamp: 2026-08-19
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: remover-backend-local-do-plugin (task 4.3) — the repository-root validation contract was retired with the local specs store; provider configuration now owns selection and locator resolution
+source: remover-backend-local-do-plugin (task 4.3) — the repository-root validation contract was retired with the local specs store; spec 3119 — the git branch became the only store
 maintainer: quenching
 ---
 
@@ -15,37 +15,36 @@ maintainer: quenching
 
 <!-- rules -->
 
-**Provider selection and repository paths are different facts.** Specs live in GitHub issues or
-Azure Boards work items. The repository remote selects the provider, while the provider returns the
-locator to show a human. No `--root`, `SPECS_ROOT`, or equivalent repository path may redirect a
-spec command to a second store.
+**The store and repository paths are different facts.** Specs live on the `quenching` branch of the
+repository's `origin`, whatever its host. `--root` names which repository a command acts on; no
+`--root`, `SPECS_ROOT`, or equivalent path may redirect a spec command to a second store.
 
-## The provider-selection predicate
+## What the repository file may declare
 
-The configuration layer answers one question: which supported provider does the repository remote
-name? It must distinguish three cases:
+`store_declaration` (`common/config.py`) is the one reader of `backend`, and every caller asks it:
 
-- `github.com` selects GitHub and returns a GitHub issue locator.
-- an Azure DevOps host selects Azure Boards and returns a work-item locator.
-- an absent, malformed, or unknown host refuses with exit 2 and names the missing or unsupported
-  provider.
+- `git`, or no key, opens the git store;
+- `github` or `azure-boards` refuses with `sp-store-tracker-retired`, exit 2, and names
+  `cq specs migrate --to git` as the remedy;
+- any other name is an unknown store, and refuses.
 
 <!-- rationale -->
 
-An explicit legacy repository-store setting is the same refusal. It must never be treated as an
-empty front, silently mapped to a provider, or used to create a directory.
+A declared store that nobody opens must never be treated as an empty front, silently mapped to the
+git store, or used to create a directory: the specs it holds would look lost, and be captured again.
 
 ## One refusal boundary, one diagnostic shape
 
-Provider selection is resolved once at the backend-opening boundary used by every read and write.
-The refusal carries a stable `sp-backend-unavailable`-style shape:
+The declaration is judged at the store-opening boundary (`open_backend`) used by every read and
+write. The refusal carries a stable shape:
 
 ```python
 {
-    "code": "sp-backend-unavailable",
+    "code": "sp-store-tracker-retired",
     "exit": 2,
-    "provider": provider,
+    "backend": tracker,
     "message": "...",
+    "remedy": "...",
 }
 ```
 
@@ -54,18 +53,18 @@ site must not compose its own wording, because the first divergence makes the sa
 look like two different failures.
 
 `doctor` is the exception to the exit behavior: it always completes its report. It emits the same
-condition as a finding with the provider name and remedy, rather than refusing, so a health command
-can show all configuration findings in one pass. Commands that read or write a spec refuse before
-any provider operation.
+condition as a finding with the remedy, rather than refusing, so a health command can show all
+configuration findings in one pass. Commands that read or write a spec refuse before any provider
+operation.
 
 ## What is forbidden
 
 The shared specs layer must not:
 
 - search upward for a repository specs directory;
-- derive a provider locator by joining a configured root to a filename;
+- derive a locator by joining a configured root to a filename;
 - create, migrate, or validate a repository specs tree;
-- treat an empty provider response as evidence that a repository path should be created.
+- treat an empty tracker response as evidence that no spec was ever kept there.
 
 The locator returned in JSON is display data. Consumers may show it, but must not compose a new
 path from it or use it as a filesystem destination.
@@ -74,5 +73,5 @@ path from it or use it as a filesystem destination.
 
 The components front has its own root contract (`SKILLS_ROOT`) and its own commands. A future
 change to that front may reuse the general shape — one predicate, one refusal at the read/write
-boundary, and a finding for a diagnostic — but must not copy the specs provider rule or make the
+boundary, and a finding for a diagnostic — but must not copy the specs store rule or make the
 two fronts share a path resolver.

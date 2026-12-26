@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Spec backend interface
-description: The spec store is a git branch holding the canonical documents, with thin tracker cards as a projection written at lifecycle transitions; five document primitives, one ID identity and one refusal boundary keep every backend identical, and the deprecated tracker backends keep their serialisation rules
+description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3131 (ADR 0030)
 maintainer: quenching
 ---
 
@@ -17,10 +17,10 @@ maintainer: quenching
 <!-- rules -->
 
 Specs live in a **git store**: the canonical documents on the `quenching` branch of the code
-repository's remote, with a thin tracker **card** beside each as a human-facing projection. This
-standard is the interface that keeps the conceptual model, the thirteen sections, the frontmatter
-records and the derived stages identical across the git store, the deprecated tracker backends
-(`github`, `azure-boards`) and the test fake.
+repository's remote, and, where the repository declares it, a thin tracker **card** beside each as a
+human-facing projection. There is no other store. This standard is the interface that keeps the
+conceptual model, the thirteen sections, the frontmatter records and the derived stages identical in
+the git store and the test fake.
 
 ## The interface is the document, not the verbs
 
@@ -42,10 +42,8 @@ The eight verbs are shared code layered on those five.
 text that is not its document — the handoff a session writes for the next one — and the store keeps
 it under `specs/artifacts/<id>/`. `list_artifacts`, `read_artifact`, `write_artifact` and
 `remove_artifact` sit on the base class refusing `sp-artifact-unsupported`, and only the git store
-implements them: a tracker keeps the document and grows no tree beside it. Nothing derives a stage,
-a gate or an ID from an artifact, which is exactly why it does not join the five — an interface
-that accepted it would make every backend pay, in every signature, for a capability three of them
-cannot have.
+implements them. Nothing derives a stage, a gate or an ID from an artifact, which is exactly why it
+does not join the five.
 
 **This is what makes "every backend behaves identically" a property of the code rather than a
 promise.** One method per verb reads like the obvious design, and it is the wrong one: each backend
@@ -89,7 +87,7 @@ carried the same wrong answer because each wrote its own copy of it.
 ## Every store write passes the leak guard
 
 **No backend writes a text the leak gate refuses.** Every write primitive of every backend — the
-git store, the GitHub and Azure Boards trackers, and the memory fake — passes the document through
+git store and the memory fake — passes the document through
 the shared guard (`quenching/common/leak.py`) before the first byte is stored:
 
 1. **Normalize first.** An absolute path with a known relative form is rewritten: under the
@@ -157,23 +155,42 @@ or lists the front to find a document whose ID it was given.
 
 The canonical document on the branch is the only authoritative copy of a spec. A card, a `spec:*`
 label, a board column and a cached listing are projections that can be discarded and rebuilt from
-the document. A repository selects the store with `"backend": "git"`; without it, the remote URL
-selects a deprecated tracker backend.
+the document.
 
 `cq specs export` dumps the canonical markdown on demand; nothing reads it back.
 
-A backend named in the configuration but not implemented by the running copy of `cq specs`
-**refuses with exit 2** and neither reads nor writes. An unknown or removed backend value never
-falls back to another transport: silently writing elsewhere loses work instead of reporting it.
+**Every repository has this store, and nothing selects it.** `"backend": "git"` is accepted and changes
+nothing. What the root `backend` of `.agents/quenching.json` says is read in one place,
+`common.config.store_declaration`:
+
+| `backend` | What a spec command does |
+| --- | --- |
+| `git` | opens the branch |
+| `github`, `azure-boards` | refuses `sp-store-tracker-retired`, exit 2, reads included; `cq specs migrate --to git` moves the specs, and where another clone already moved them, setting the key to `git` is enough |
+| another value | refuses `sp-config-unknown-backend` (`sp-backend-removed` for `files`), exit 2 |
+| absent, and this clone or `origin` has the branch | opens the branch |
+| absent, no branch, and the tracker of the host holds specs | refuses `sp-store-tracker-retired` |
+| absent, no branch, and the tracker holds none, or the host has no tracker | opens the branch; the first write creates it |
+| absent, no branch, and the tracker gave no answer | reads go on with a warning on stderr; every write refuses `sp-store-tracker-unknown` |
+
+The tracker is asked for 20 s at most, and a process keeps the answer for 60 s. Azure Boards is asked only
+when `azureStates` and `azurePlacement.areaPath` are declared. The question is never answered as an empty
+store: silently writing elsewhere loses work instead of reporting it. In the refused state `specs migrate`,
+`specs tracker-store`, `specs doctor`, `specs config`, `config` and `cq doctor` still run, `cq git push`
+sends the code and reports the store sync as refused, and a `cq git` verb that stamps a spec refuses
+before it acts.
+
+`cq specs doctor` also asks the tracker beside an open branch and names the specs the branch lacks
+(`sp-tracker-specs-left`, a warning; silent when the tracker does not answer). No other verb pays for that
+question.
 
 **Specs do not share a code branch.** The `quenching` branch carries documents only, and CI
 ignores it. The task-to-commit anchor remains the sha recorded in the document.
 
 ## The git store
 
-`"backend": "git"` in `.agents/quenching.json` selects the `git` store whatever provider the
-remote URL implies. It keeps the canonical documents on a branch of the code repository's remote,
-and the GitHub and Azure Boards backends keep working unchanged beside it.
+The store keeps the canonical documents on a branch of the code repository's remote, whatever host that
+is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is needed.
 
 - **Layout.** The branch is `quenching`, on remote `origin`. `specs/<id>.md` holds an open spec and
   `specs/archive/<id>.md` an archived one. Each file is the canonical document, byte for byte, so
@@ -305,7 +322,7 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   when, and names the standalone artifacts among them, which belong to no spec. Other clones and
   the board see a change only at the next sync point. `/handoff` is one: it pushes as its last act,
   because a handoff left in the pending ref is lost on a reboot or on another machine.
-- **Identity.** Without a tracker, the store owns identity: the counter is read and incremented
+- **Identity.** Without a card, the store owns identity: the counter is read and incremented
   inside the same sync as the document, so concurrent creations never share an ID.
   `create_spec(phase, text, spec_id=...)` accepts an ID that a tracker card already allocated, and
   refuses one the branch already holds.
@@ -318,8 +335,10 @@ The card is the thin tracker item beside a git-store spec: a projection a human 
 and discuss under. The spec on the branch stays the source of truth.
 
 - **Configuration.** `card: {"provider": "github" | "azure-boards" | "none", "at": "capture"}`
-  on the branch or in `.agents/quenching.json`. An absent provider is `github` when the remote is
-  GitHub and `none` otherwise.
+  on the branch or in `.agents/quenching.json`. **The card is off unless `provider` is declared**:
+  absent, or a value outside the three, is `none`. `cq specs doctor` warns `sp-card-undeclared` when
+  `origin` is on GitHub, neither the repository file nor the branch declares it, and some spec has a
+  `card` record.
 - **Identity.** With a provider, the card is created first, in one request, and its native number
   is the spec ID. When the store already holds that number (a legacy archived spec), the spec
   takes the counter's next free ID instead, the `card: {number}` record keeps the card's number,
@@ -327,7 +346,7 @@ and discuss under. The spec on the branch stays the source of truth.
   number the record names. A pending spec that conflicts with the remote refuses the creation before the
   card exists; any other refusal after the card was created names it as an orphan to close by hand.
   **A capture reserves its number and sends nothing else.** An id the counter allocates is handed
-  out once, so `cq specs new` on the `git` backend fetches the tip and pushes `specs/.next-id`
+  out once, so `cq specs new` fetches the tip and pushes `specs/.next-id`
   alone, under a leased commit whose message carries only that number and a nonce, allocating above
   every id the tip and the clone's pending commit hold. The document (title, text, events) stays in
   the pending commit for the sync, and a pending conflict does not block the capture. Each network
@@ -347,8 +366,8 @@ and discuss under. The spec on the branch stays the source of truth.
   A creation whose card gave the id, or a repository with no remote, is a local write.
   `cq specs new --card <n>` adopts an existing issue or work item instead: its
   text becomes `## Problem` when the spec has none, `<n>` is the ID, and the item is rewritten to
-  the thin card after the spec is written. A tracker backend refuses `--card`.
-- **Body.** A `<!-- quenching-card -->` marker (never the tracker backends' spec marker), the
+  the thin card after the spec is written.
+- **Body.** A `<!-- quenching-card -->` marker (never the marker of a spec kept in a tracker), the
   title, the summary or the first paragraph of `## Problem`, `Tasks n/N`, phase and stage, and the
   location of the spec file on the branch. The `spec:*` labels come from `derive_labels` and
   `reconcile_label_set`, and the item closes and reopens with the phase.
@@ -376,8 +395,7 @@ and discuss under. The spec on the branch stays the source of truth.
   the file declares; a value the branch holds differently stays, is printed, and refuses the write
   (`sp-migrate-data-loss`) without `--accept-loss`. Only the keys under `remove` may leave the
   file, and a person takes them out. It then proves that every spec that moved equals its source modulo locator and
-  reports every difference; a spec only the branch holds is listed and stops nothing. The tracker
-  backends stay supported, and `cq specs doctor` flags them as deprecated.
+  reports every difference; a spec only the branch holds is listed and stops nothing.
   **The old store is read whole, or nothing moves.** An answer that is empty where JSON is expected
   is exit 2 (`sp-gh-empty-listing`, `sp-az-empty-listing`). **One rule reads every field**: it is
   absent in the way the host documents, or well formed; anything else is exit 2, naming the item and
@@ -396,7 +414,8 @@ and discuss under. The spec on the branch stays the source of truth.
   not start with it (a blank line, a BOM or a note above it) is `sp-gh-item-unreadable` or
   `sp-az-item-unreadable`, naming every such item and what to do. A quotation stops nothing when it is
   code (a fenced or indented block, or a span between backticks) and the item has no `spec:` label and
-  no discovery tag. An item that starts with the card's marker is a card.
+  no discovery tag, and the report of the migration names each item that only quotes it. An item that
+  starts with the card's marker is a card.
   **What the hosts cannot tell is not caught**, and the last lines of the report say it, beside the
   count and the IDs that moved. On Azure: an assignee or a date that was lost, because a field with no
   value is left out of the answer; an ID that both queries omit. On GitHub: a spec whose text a person
@@ -422,9 +441,9 @@ and discuss under. The spec on the branch stays the source of truth.
   another text, refuses `sp-git-id-taken` by name; an id the branch lacks is imported. `--from
   github|azure-boards` reads a tracker the key does not name, for a git store whose tracker still
   holds specs.
-  **The move turns no card on.** A file that declares no card provider gives a branch with
-  `card.provider: "none"`, because the card of a moved spec is its old item, which the next
-  transition would rewrite. The report prints what turns it on.
+  **The move turns no card on.** A file that declares no card provider leaves the key absent, which is
+  off. The card of a moved spec would be its old item, which the next transition rewrites; the report
+  says so and prints what turns it on.
   **`cq specs tracker-store` says whether specs are still in a tracker**: exit 1 yes, 0 no, 2 when
   nobody can say, and `{inUse, provider, reason, count}` under `--json`. Any error nobody foresaw is
   exit 2 too (`sp-tracker-store-failed`), by a guard at the entry point that covers imports, arguments
@@ -433,63 +452,16 @@ and discuss under. The spec on the branch stays the source of truth.
   (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
   (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
   none. Azure Boards is asked only when `azureStates` and `azurePlacement.areaPath` are declared.
-  **One function judges the specs for the dry run and the write, in both directions**: what the
-  write refuses, the dry run reports and exits 1. `problems` names every spec that cannot move, with
-  its id: unreadable, a frontmatter that never closes, a leak-gate match, an id the branch already
-  holds (`--to git`), no `title:`, a reference that does not resolve, or a document or dependency
-  count over the destination's limit (to a tracker). The refusal carries the code of the first kind and
-  the whole list. `rewritten` names the text the destination converts, CRLF to LF and a local path to
-  its short form; it stops nothing, and the equality compares the converted text. Tags compare as a
-  set. A `— spec: #<id>` inside a closed code block is neither resolved nor rewritten.
-  `cq specs migrate --to azure` moves a `git` store onto Azure Boards the other way. It is a dry
-  run unless `--write`, and it refuses a source that is not `git`. It creates every spec through
-  the destination's own `create_spec` in dependency order over numeric `dependsOn`, so each
-  predecessor link is born with its item, then rewrites a composite's `— spec: #<id>` lines with a
-  second write. The destination must list no spec before a write (a tracker create is not
-  idempotent). Three preconditions refuse the dry run and the write alike, before anything is
-  created: the printed `{"backend": ...}` would have no effect here, because the provider of
-  `origin` wins over the declared backend (`sp-migrate-config-no-effect`); the remote does not
-  answer the fetch every move makes before reading (`sp-git-fetch-failed`); or an unsent write
-  conflicts with the branch (`sp-git-stale-write`, with its `--drop` remedy). Unsent writes with no
-  conflict move and are named in `unsent`; an element value they replace on the remote is named in
-  `elementConflicts`. After the creations the remote is read again: a
-  document, element, artifact or configuration that changed meanwhile is named in
-  `changedDuringRun`, and a read that fails in `recheck`; neither is an equal result.
-  Nothing is created either when a spec is unreadable, a reference does not resolve
-  (missing id, self, cycle, missing member) or a document passes `AZ_DESCRIPTION_MAX`; the
-  dry run reports the same conditions. Azure assigns new ids, so the printed id map is the only
-  record of the old ones, and prose or other keys naming an old id are not scanned. Each
-  `old -> new` pair goes to stderr as it is created. A failure, SIGINT or SIGTERM leaves a report
-  that lists every item created (`idMap`, counted in `created`), names the one that may also exist
-  (`uncertain`), and prints no backend change; so does any other unproved result. A create that
-  ended in a timeout, a 5xx, a broken connection or an unreadable answer may have happened:
-  `uncertain` carries the source spec, its title, the command that looks for it and, as
-  candidates only, the items with that exact title created since the run began. A request the
-  tracker turned down is not uncertain. No delete primitive exists and a run is not resumed. Every spec
-  is then read back and compared modulo the native-field keys, and the `.agents/quenching.json`
-  change is printed, never applied. The git store is left untouched.
-  A tracker holds less than the store. The report counts, by kind in `loss`, what would stay
-  behind: spec artifacts, loose handoffs, contributions to key results, `okr` records, notes, read
-  marks, activity events (expected in every migration), live claims (a ref on the old id),
-  unreadable elements, listed entries an element shadows with other values (printed) and files
-  nothing recognises. The elements and every key of the branch's `quenching.json` are not a loss:
-  they are printed for the configuration file, the `card` keys alone named as not carried.
-  Each printed key replaces the file's, so the block already holds the file's own list entries;
-  a value of the file the block says otherwise is printed and counted as a loss. Both directions
-  read the repository file and the store's branch only: what only the user or local layer declares
-  stays there and is named by key, never by value. Discarded values are printed with tokens and
-  e-mails masked. The write refuses while `loss` is not empty (`sp-migrate-data-loss`,
-  nothing created) unless `--accept-loss` acknowledges it, and the final report repeats the counts.
-  The `okr` record never moves, since its evidence stays in the store. A store holds activity events
-  from its first write, so moving one in use takes `--accept-loss`. A store with a finding, open or
-  closed, is refused before anything is counted (`sp-migrate-findings`), dry run included, and
-  `--accept-loss` does not pass it ([findings.md](../workflows/findings.md)).
-  `cq specs migrate --to github` is the same tracker migration onto GitHub Issues, with the same
-  contract. Only the destination profile differs: no description ceiling (an oversize body
-  spills into part comments), a 50-issue `dependsOn` cap checked before anything is created
-  (`sp-migrate-dependency-limit`), and `{"backend": "github"}` as the printed config change. On both
-  destinations the equality also compares each spec's `predecessor_links` with its remapped
-  numeric `dependsOn`, and a difference fails the proof.
+  **One function judges the specs for the dry run and the write**: what the write refuses, the dry
+  run reports and exits 1. `problems` names every spec that cannot move, with its id: unreadable, a
+  frontmatter that never closes, a leak-gate match, or an id the branch already holds. The refusal
+  carries the code of the first kind and the whole list. `rewritten` names the text the destination
+  converts, a local path to its short form; it stops nothing, and the equality compares the
+  converted text. The repository file and the branch are what the move reads: what only the user or
+  local layer declares stays there and is named by key, never by value. Discarded values are
+  printed with tokens and e-mails masked.
+  **There is no move from the git store onto a tracker.** `cq specs export` writes the documents to
+  disk.
 
 ### Artifacts
 
@@ -532,83 +504,31 @@ therefore cheap to write and never cheap to hide: it is visible in `git ls-tree`
   read-only reader admits `list` and `read` while refusing `write` and `rm`.
 - **The handoff closes the loop.** `/handoff` resolves the spec (an explicit ID, otherwise
   `cq specs find` over the current branch, otherwise none), writes the artifact through this door,
-  pushes the store and reads the artifact back. When the store refuses — no git store, a tracker
-  backend, an offline push — the `.quenching/handoff/` draft is the handoff and the report says it
+  pushes the store and reads the artifact back. When the store refuses or the
+  push is offline, the `.quenching/handoff/` draft is the handoff and the report says it
   stayed local. Either way it prints one direction block: the locator, the command that reads it and
   the prompt that starts the next session. The `## Handoff` section of a spec is a different fact,
   the small event-bound context an executor reads, and the two never replace each other.
 
-## Legacy tracker backends (deprecated)
+## What the reader of an old tracker store relies on
 
-`github` and `azure-boards` still read and write specs through the five primitives and
-`cq specs doctor` flags them with `sp-backend-deprecated`. `cq specs migrate --to git` moves a
-repository off them. The rules below hold for any backend that keeps a spec in a tracker item.
+Up to version 12 a spec could live in an issue or a work item. Nothing writes one any more. The readers in
+`specs/legacy/` have no write method and serve `cq specs migrate --to git`, `cq specs tracker-store`, the
+question an undeclared key asks and `cq specs doctor`. They leave in the next major version
+([ADR 0030](../../decisions/0030-one-spec-store.md)).
 
-- **The whole canonical document is the issue body or work-item description**, and the item has no
-  sub-issues and no child work items. A discovery marker in the body (GitHub) or a discovery tag
-  (`azurePlacement.discoveryTag`, Azure Boards) makes a spec listable.
-- **Reassembly is byte for byte.** A backend reassembles the whole canonical document on read:
-  structure it does not model (group headings, prose, blank lines) is structure it carries. The
-  check is `==` on the document after store-and-reload, including the CRLF round trip a tracker
-  performs, never an assertion about pieces (`tests/test_specs_backends.py`, `HybridSerialization`).
-- **A native mapping is valid only when the native value is the same fact as the canonical one, and
-  only when something reads it back.** The title passes: it is stored natively, so the document
-  carries no `title:` key and no `# <TITLE>` heading, both reassembled on read, and a title the
-  tracker would cut is never projected. The capture date fails (`created_at` is when the item was
-  made), so `date:` stays in the document on every backend.
-- **Ceilings are the backend's problem.** A GitHub body over 65,536 characters spills into
-  continuation comments on its own issue, cut on line boundaries and joined on read; a declared part
-  the comments no longer hold refuses with `sp-gh-parts-missing` (exit 2). Azure descriptions are
-  never split.
-- **Rendering derived state is admitted only under four conditions:** it duplicates no canonical
-  field, it is recalculated from the document on every write, it costs no request beyond the write
-  already made, and deleting it loses nothing. The `spec:*` labels (`derive_labels`,
-  `reconcile_label_set`) qualify; label sets are compared as sets, and the `spec:` prefix is
-  reserved, so reads exclude it from `tags`.
-- **Stored state keys.** `tags` and `assignee` map to labels and assignees on both trackers;
-  `start`/`target` map only on Azure Boards; `workItemType` stays in the document on every backend
-  and its concrete name is projected once, at creation. Each backend carries forward the prior
-  value of a key an ordinary write does not declare, and `System.Tags` also carries the discovery
-  tag, which reads exclude and every write re-adds.
-- **An explicit empty clears, silence keeps.** A key the write sets to empty leaves the item;
-  a key the write does not mention stays as it is. On Azure Boards an empty `assignee` is a `remove` of
-  `System.AssignedTo`, sent only when the item has one. `System.IterationPath` follows only the
-  static `azurePlacement.iterationPath`: the per-iteration mirror of a spec's `iteration:` left with
-  the iterations (spec 2613), so a leftover `iteration:` moves no item.
-- **A creation in more than one call never hides the item it made.** What can refuse without the
-  item (board field, description ceiling) refuses before the create. A refusal after it names the
-  item's id and URL, says it was ALREADY created and what to do before running `new` again, and
-  never says nothing was written. On `azure-boards` that is deleting the item on the board. Only on
-  `azure-boards`, a create that timed out, answered 5xx or returned no readable id may have made the
-  item: the refusal says so and to look for its title first, and a 429 or a 4xx keeps its own refusal.
-  `github` gives no such warning. A process killed between
-  the two calls leaves the item behind: an accepted limit.
-- **Azure placement is declared, never guessed, and reaffirmed on every write** in the same request
-  the write already makes (`azurePlacement`: area, iteration, board column, state; `areaPath` has no
-  default). Ops are diffed against the item as read, and a field whose read shape differs from its
-  write shape (identity, datetime) is normalised first. A rejected op refuses naming the op. The
-  organisation and project come from the CLI's own defaults, never from configuration.
-- **Branch, PR and commit links.** `github` has no mapping for `branch.work`; a PR body ending in
-  `Refs #<issue>` populates the issue's Development panel. `azure-boards` links a branch and a task
-  commit as `ArtifactLink` relations (with `attributes.name`) only when
-  `azurePlacement.repository` is declared, in a separate request that never rolls the document
-  back, and never links a `github` PR.
-- **`dependsOn` is the predecessor link.** `azure-boards` mirrors a spec's numeric `dependsOn` ids
-  as `System.LinkTypes.Dependency-Reverse` relations on its work item (never its own id, never a
-  slug). The links are diffed by id, not by position, and only when `dependsOn` changed in the
-  write, then ride the document's own patch, so the revision test guards both and nothing is
-  half-written. Other relations are never touched. `github` mirrors the same ids as native
-  issue dependencies: one `blocked_by` relation per id, through the REST
-  `issues/{number}/dependencies/blocked_by` endpoints, diffed by issue number and written only
-  when `dependsOn` changed. GitHub cannot carry the relations and the body in one request, so
-  they are written before the body patch, which makes a retry converge. A spec over the 50-issue
-  cap refuses with `sp-gh-dependency-limit` before any request. On both backends
-  `predecessor_links` reads the relations back.
-- **A direct read by ID reuses the listing the process already holds.** A cold read fetches one
-  item; a read after a listing in the same process takes the row from that listing, never a request
-  per spec. Both paths hand the same document to the one shared derivation.
-- **`list --lean` is an index, not the front.** It returns the verified set without bodies and is
-  eventually consistent; the full listing is authoritative.
+- **An item is a spec when its body starts with the store marker.** The whole canonical document is the
+  issue body or the work item description; a discovery tag (`azurePlacement.discoveryTag`) lists it on
+  Azure Boards. A card has another marker and is never taken for a spec.
+- **Reassembly is byte for byte.** Structure the reader does not model (group headings, prose, blank
+  lines) is structure it carries. The check is `==` on the whole document, the CRLF of a tracker included,
+  never an assertion about pieces.
+- **The title is native.** The stored body carries no `title:` key and no `# <TITLE>` heading; both are put
+  back on read. The capture date is the document's `date:`, never the date the item was created.
+- **A GitHub body over 65,536 characters continues in comments** of its own issue. A declared part the
+  comments no longer hold refuses `sp-gh-parts-missing` (exit 2). Azure descriptions were never split.
+- **`spec:*` labels and the discovery tag are the store's**, so a read leaves them out of `tags`.
+- **Dependencies are read from the document.** The native relation only mirrored `dependsOn`.
 
 ## Granular reading is about context, not I/O
 
@@ -626,7 +546,7 @@ the backend remains the source of truth.
 
 **A cache may cross processes, under one added condition: it may only ever narrow a read, never
 authorise a write.** Every CLI invocation is a new process, so a cache that lives only in memory is
-paid for again on every command — measured on `azure-boards`, resolving the organisation, the
+paid for again on every command — measured on Azure Boards, resolving the organisation, the
 project name and the team's board column field cost 3,8s of an 8,5s write, all of it re-derivation
 of answers the previous process already had. The three conditions above still hold when the answer
 outlives the process; what changes is that a wrong entry now survives the process that wrote it.
@@ -647,14 +567,14 @@ each other's.
 
 A memory-backed fake used only by tests — no disk, no network, no fixture — is not a convenience.
 It is the other side of an equality the test suite asserts: a canonical case list runs against the
-GitHub and Azure transports' strict offline fixtures and the fake, and every field must match
-except the provider locator and the document text echoed back.
+git store and the fake, and every field must match except the locator and the document text echoed
+back.
 
 Two backends sharing nothing but the interface is the only arrangement in which a command that
-reaches around the interface to a repository path shows up immediately, with no provider fixture to stage.
+reaches around the interface to a repository path shows up immediately.
 
-The check earns its place on history rather than on argument: it catches the fake or a provider
-fixture deriving a spec's date differently from the canonical document. The same document must
+The check earns its place on history rather than on argument: it catches the fake or the
+store deriving a spec's date differently from the canonical document. The same document must
 have the same date and stage everywhere.
 
 The fake is deliberately **not selectable from configuration**. A store that forgets on exit must
@@ -662,13 +582,13 @@ never be somewhere real work can land.
 
 ## What this standard does not yet cover
 
-The interface and the equality are proved for the git store, the two tracker backends and the memory
-fake. A backend is proved by the documents it will actually be given, not by the ones written to
+The interface and the equality are proved for the git store and the memory fake. A backend is proved by the documents it will actually be given, not by the ones written to
 exercise it: run real specs through store-and-reload, including those over any ceiling. A write is
 idempotent only if the value the tool produces is byte-identical to the value the store keeps;
-that cannot be established offline and needs an end-to-end run. `azure-boards` `create_spec` is not
+that cannot be established offline and needs an end-to-end run. Creating an Azure Boards card is not
 atomic between creating the work item and patching its board column.
 
 A finding that an implementation cannot satisfy some rule above is a reason to revisit this
 document, not to work around it quietly. Evidence and measurements: [ADR 0001](../../decisions/0001-spec-backend-measurements.md),
-[ADR 0006](../../decisions/0006-specs-move-to-a-git-store-with-thin-cards.md).
+[ADR 0006](../../decisions/0006-specs-move-to-a-git-store-with-thin-cards.md),
+[ADR 0030](../../decisions/0030-one-spec-store.md).

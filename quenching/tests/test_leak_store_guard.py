@@ -20,12 +20,8 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
 from quenching.common import leak
-from quenching.specs.backends import azure as az_mod
-from quenching.specs.backends import github as gh_mod
-from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.github import GitHubBackend
 from quenching.specs.backends.memory import MemoryBackend
 
 HOME = "/home/alice"
@@ -35,10 +31,6 @@ DATABRICKS_HOST = "adb-" + "1234567890" + ".7.azure" + "databricks.net"
 
 def spec(body: str) -> str:
     return f"---\ntitle: guard\n---\n\n## Problem\n\n{body}\n"
-
-
-def no_transport(*_args, **_kwargs):
-    raise AssertionError("a refused write reached the transport")
 
 
 class GuardEnv(GitStoreFixture):
@@ -129,7 +121,6 @@ class Git(GuardEnv):
     def test_a_denylisted_email_refuses_before_the_card_is_created(self):
         backend = GitBackend(self.clone("a"))
         card = mock.Mock()
-        card.create.side_effect = no_transport
         with mock.patch.object(GitBackend, "card", return_value=card), \
                 mock.patch.dict(os.environ, {"GIT_AUTHOR_EMAIL": f"dev@{TERM}.example"}):
             with self.assertRaises(BackendRefusal) as caught:
@@ -169,30 +160,6 @@ class Git(GuardEnv):
             return self.remote_log()
         except AssertionError:
             return []
-
-
-class Trackers(GuardEnv):
-    def test_github_refuses_before_any_request(self):
-        backend = GitHubBackend("owner/repo", self.tmp)
-        info = {"id": 3, "text": spec("legacy"), "frontmatter": {}}
-        with mock.patch.object(gh_mod, "_gh_run", side_effect=no_transport):
-            for write in (lambda: backend.create_spec("plans", spec(f"org {TERM}")),
-                          lambda: backend.write_spec(info, info["text"] + f"org {TERM}\n")):
-                with self.assertRaises(BackendRefusal) as caught:
-                    write()
-                self.assertLeak(caught.exception, "denylist:1")
-
-    def test_azure_refuses_before_any_request(self):
-        backend = AzureBoardsBackend("org", "proj", {"plans": "Active", "archive": "Closed"},
-                                     self.tmp)
-        info = {"id": 3, "text": spec("legacy"), "frontmatter": {}}
-        with mock.patch.object(az_mod, "_az_run", side_effect=no_transport), \
-                mock.patch.object(az_mod, "announce_unproved"):
-            for write in (lambda: backend.create_spec("plans", spec(f"host {DATABRICKS_HOST}")),
-                          lambda: backend.write_spec(info, info["text"] + f"org {TERM}\n")):
-                with self.assertRaises(BackendRefusal) as caught:
-                    write()
-                self.assertEqual(caught.exception.err["code"], "sp-leak")
 
 
 if __name__ == "__main__":

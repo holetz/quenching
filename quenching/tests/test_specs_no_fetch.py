@@ -48,10 +48,10 @@ class NoFetch(unittest.TestCase):
         with open(os.path.join(self.repo, ".claude", "quenching.json"), "w") as handle:
             json.dump({"backend": "git"}, handle)
 
-    def test_the_github_backend_refuses_without_the_api_or_a_cache(self):
+    def test_a_store_nobody_declared_refuses_without_the_api_or_a_cache(self):
         code, payload = self.status()
         self.assertEqual(2, code)
-        self.assertEqual("sp-no-local-read", payload["code"])
+        self.assertEqual("sp-no-local-ref", payload["code"])
         self.assertFalse(os.path.exists(self.log), "gh was called")
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "cache", "quenching", "github")))
 
@@ -86,7 +86,7 @@ class NoFetch(unittest.TestCase):
     def test_list_refuses_like_status_without_a_local_copy(self):
         code, payload = self.listing()
         self.assertEqual(2, code)
-        self.assertEqual("sp-no-local-read", payload["code"])
+        self.assertEqual("sp-no-local-ref", payload["code"])
         self.assertFalse(os.path.exists(self.log), "gh was called")
 
     def test_list_names_a_missing_local_ref(self):

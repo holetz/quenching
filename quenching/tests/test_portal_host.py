@@ -20,7 +20,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_server as base
-from test_specs_lost_config import STRICT, Tracker
+from test_specs_lost_config import STRICT, Hosted
 from test_specs_notes import Store
 from quenching.common import lent
 from quenching.portal import extension as ex
@@ -1030,13 +1030,13 @@ print(json.dumps(out))
         self.assertEqual([401, ["ana"], ["bia"], 200, True], json.loads(run.stdout.splitlines()[-1]))
 
 
-class UnreadPolicy(Tracker):
+class UnreadPolicy(Hosted):
     """A role policy nobody could read (specs 3089, 3098, 3105) refuses a write under a host too, and before the write:
-    no call that changes the tracker leaves, whoever the host names."""
+    the store gains nothing, whoever the host names."""
 
     #: What is wrong -> (the file when the portal opens, the file after it).
-    BROKEN = {"unreadable": ({"backend": "github", "specs": STRICT}, "{broken"),
-              "undeclared tracker": (None, None)}
+    BROKEN = {"unreadable": ({"backend": "git", "specs": STRICT}, "{broken"),
+              "of the wrong type": ({"specs": STRICT}, {"backend": "git", "specs": "x"})}
 
     def setUp(self):
         super().setUp()
@@ -1049,7 +1049,7 @@ class UnreadPolicy(Tracker):
 
     @contextlib.contextmanager
     def broken(self, label, mount):
-        """What `mount()` opened, once its policy is lost; at the end nothing was written to the tracker."""
+        """What `mount()` opened, once its policy is lost; at the end nothing was written."""
         opened, left = self.BROKEN[label]
         self.new_process()
         self.file(opened)
@@ -1058,6 +1058,7 @@ class UnreadPolicy(Tracker):
         self.asked.clear()
         yield mounted
         self.assertEqual([], self.writes())
+        self.assertIsNone(store_loan.open_store(self.path)[0]._pending())
 
     def test_a_work_screen_writes_nothing_for_anybody(self):
         people = {"ana": pm.Caller("ana", person="ana"), "bruno": pm.Caller("bruno", person="bruno"), "zed": pm.Caller("zed")}
@@ -1081,7 +1082,7 @@ class UnreadPolicy(Tracker):
                     with store_loan.acting("x", person):
                         self.assertEqual("the specs store is read-only", store.write_blocker())
                         with self.assertRaises(BackendRefusal) as refused:
-                            refuse_write("gh", ("issue", "create"), store.cwd)
+                            refuse_write("gh", ("issue", "create"))
                         self.assertEqual("sp-read-only", refused.exception.err["code"])
                         for only_reads in (True, False):
                             held = READING_ONLY.set(only_reads)

@@ -1,15 +1,11 @@
-"""S5 — transport reliability: reads retry, writes never do, stale Azure writes are refused,
+"""S5 — transport reliability: reads retry, writes never do,
 and the read-only guard sits at the lowest-level runner."""
 from __future__ import annotations
 
-import contextlib
-import io
-import json
 import os
 import pathlib
 import subprocess
 import sys
-import tempfile
 import unittest
 from unittest import mock
 
@@ -22,11 +18,8 @@ except ModuleNotFoundError:
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends import base as base_mod
 from quenching.specs.backends import github as gh_mod
-from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends.github import GitHubBackend
-from quenching.specs.legacy import github as gh_read
-from quenching.specs.legacy.azure import AZ_WIQL_LIMIT
+from quenching.specs.legacy.azure import AZ_WIQL_LIMIT, AzureReader
 from _tools import fake_sleep
 
 TIMEOUT_GH = subprocess.TimeoutExpired(["gh"], 30)
@@ -73,35 +66,6 @@ class GhRetriesOnlyReads(unittest.TestCase):
         self.assertIsNone(base_mod.parse_retry_after("nothing here"))
 
 
-class GhLeanListingIsHonest(unittest.TestCase):
-    def setUp(self):
-        gh_read._LISTING_SUSPECT_ANNOUNCED.clear()
-
-    def _lean(self, open_issues):
-        backend = GitHubBackend("owner/repo", os.getcwd(), open_issues=open_issues)
-        err = io.StringIO()
-        with mock.patch.object(gh_mod, "_gh_run", return_value=(0, "[]", "")), \
-                contextlib.redirect_stderr(err):
-            rows = backend._lean_rows()
-        return rows, err.getvalue()
-
-    def test_an_empty_lean_front_with_unknown_count_warns(self):
-        rows, err = self._lean(None)
-        self.assertEqual(rows, [])
-        self.assertIn("eventually consistent", err)
-
-    def test_an_empty_lean_front_with_a_known_zero_count_is_quiet(self):
-        rows, err = self._lean(0)
-        self.assertEqual((rows, err), ([], ""))
-
-    def test_lean_rows_are_marked_eventual(self):
-        backend = GitHubBackend("owner/repo", os.getcwd(), open_issues=0)
-        payload = [{"number": 3, "title": "T", "state": "OPEN", "labels": []}]
-        with mock.patch.object(gh_mod, "_gh_run", return_value=(0, json.dumps(payload), "")):
-            rows = backend.list_specs(lean=True)
-        self.assertEqual(rows[0]["consistency"], "eventual")
-
-
 class AzureTransport(unittest.TestCase):
     def test_timeout_has_a_dedicated_refusal_and_reads_retry(self):
         with mock.patch("subprocess.run", side_effect=TIMEOUT_AZ) as run, \
@@ -131,7 +95,7 @@ class AzureTransport(unittest.TestCase):
                                "--http-method", "POST")))
 
     def _backend(self):
-        return AzureBoardsBackend("https://dev.azure.com/o", "P", {"plans": "New"},
+        return AzureReader("https://dev.azure.com/o", "P", {"plans": "New"},
                                   os.getcwd())
 
     def test_wiql_at_the_ceiling_is_refused(self):
@@ -140,48 +104,6 @@ class AzureTransport(unittest.TestCase):
             backend._guard_wiql("querying", [{"id": 1}] * AZ_WIQL_LIMIT)
         self.assertEqual(ctx.exception.err["code"], "sp-az-wiql-truncated")
         self.assertEqual(len(backend._guard_wiql("querying", [{"id": 1}])), 1)
-
-    def test_patch_temp_file_lives_outside_the_checkout_and_is_removed(self):
-        with tempfile.TemporaryDirectory() as cwd:
-            backend = AzureBoardsBackend("https://dev.azure.com/o", "P", {}, cwd)
-            seen = {}
-
-            def fake_run(run_cwd, *argv, **kw):
-                path = argv[argv.index("--body") + 1][1:]
-                seen["path"] = path
-                seen["body"] = json.load(open(path))
-                return 0, "{}", ""
-
-            with mock.patch.object(az_mod, "_az_run", side_effect=fake_run):
-                backend._az_patch("x", 5, [{"op": "add", "path": "/fields/A", "value": "v"}],
-                                  rev=4)
-            self.assertFalse(seen["path"].startswith(cwd))
-            self.assertFalse(os.path.exists(seen["path"]))
-            self.assertEqual(os.listdir(cwd), [])
-            self.assertEqual(seen["body"][0], {"op": "test", "path": "/rev", "value": 4})
-
-    def test_a_stale_revision_is_refused_as_a_stale_write(self):
-        backend = self._backend()
-        stale = (1, "", "ERROR: TF26071: This work item has been changed by someone else")
-        with mock.patch.object(az_mod, "_az_run", return_value=stale):
-            with self.assertRaises(BackendRefusal) as ctx:
-                backend._az_patch("updating", 9, [{"op": "add", "path": "/fields/A",
-                                                   "value": "v"}], rev=3)
-        self.assertEqual(ctx.exception.err["code"], "sp-az-stale-write")
-        self.assertEqual(ctx.exception.err["expectedRev"], 3)
-
-    def test_a_patch_without_a_revision_sends_no_test_op(self):
-        backend = self._backend()
-        bodies = []
-
-        def fake_run(cwd, *argv, **kw):
-            bodies.append(json.load(open(argv[argv.index("--body") + 1][1:])))
-            return 0, "{}", ""
-
-        with mock.patch.object(az_mod, "_az_run", side_effect=fake_run):
-            backend._az_patch("linking", 9, [{"op": "add", "path": "/relations/-",
-                                              "value": {}}])
-        self.assertTrue(all(op["op"] != "test" for op in bodies[0]))
 
 
 class ReadOnlyAtTheTransport(unittest.TestCase):
@@ -208,14 +130,12 @@ class ReadOnlyAtTheTransport(unittest.TestCase):
         with mock.patch("subprocess.run", return_value=ok):
             self.assertEqual(gh_mod._gh_run(os.getcwd(), "api", "p")[0], 0)
 
-    def test_private_azure_helpers_are_refused_too(self):
-        backend = AzureBoardsBackend("https://dev.azure.com/o", "P", {}, os.getcwd())
+    def test_every_az_write_shape_is_refused_too(self):
         with mock.patch("subprocess.run") as run:
-            with self.assertRaises(BackendRefusal) as ctx:
-                backend._az_patch("x", 1, [{"op": "add", "path": "/fields/A", "value": "v"}])
-            self.assertEqual(ctx.exception.err["code"], "sp-read-only")
-            with self.assertRaises(BackendRefusal):
-                az_mod._az_run(os.getcwd(), "boards", "work-item", "create")
+            for argv in (("boards", "work-item", "create"), ("rest", "--method", "PATCH", "--uri", "x")):
+                with self.assertRaises(BackendRefusal) as ctx:
+                    az_mod._az_run(os.getcwd(), *argv)
+                self.assertEqual(ctx.exception.err["code"], "sp-read-only")
             run.assert_not_called()
 
     def test_the_batch_read_still_passes_under_the_guard(self):

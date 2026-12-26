@@ -51,11 +51,11 @@ Measured on `gh 2.97.0 (2026-07-31)`, `gh api --paginate --slurp` over an issue 
 API. That is why the **measured version travels inside the refusal's message**: a future `gh` that
 changes the shape has to break legibly, and not in silence.
 
-**Where there is no structural discriminant, there is no refusal.** `azure.py` already wrote that
-half for its own transport: in a WIQL query, zero matches and a macro that did not resolve are
-byte-identical — exit 0, empty stdout, empty stderr — so refusing on empty there would refuse the
-ordinary "there are no specs yet" case as often as it would catch the failure. Inventing a
-discriminant the measurement does not support is worse than having none.
+**Where there is no structural discriminant, ask twice.** In a WIQL query, zero matches and an answer
+that was lost are byte-identical: exit 0, empty stdout, empty stderr. So the reader of an old Azure store
+asks two queries that must agree and refuses an area with no item at all, because what it feeds is a
+migration, where a spec that was not read is left behind. A reader that nothing depends on may take the
+empty answer; it never invents a discriminant the measurement does not support.
 
 ### 2. The guard belongs to the CALLER, never to the shared transport
 
@@ -67,8 +67,8 @@ call silently — and the executor is exactly the obvious place someone would pu
 **Only the caller knows which shape it asked for.** It asserts that shape at the choke point every
 read passes through, which makes every verb inherit the guard for free — including a verb written
 tomorrow, whose author need not know the rule exists. It is the same shape
-[`code/root-override-validation.md`](../code/root-override-validation.md) §One refusal idiom, one
-message, two call sites already fixes: **message and remedy written once beside the predicate, and
+[`code/root-override-validation.md`](../code/root-override-validation.md) §One refusal boundary, one
+diagnostic shape already fixes: **message and remedy written once beside the predicate, and
 cited** by each call site, never drafted again.
 
 ### 3. The suspicion is said out loud, in both placements, and the diagnostic completes
@@ -131,7 +131,8 @@ guard and watch the test fail, one mutation per rule, reverted afterwards.
 ## Where this applies
 
 Any reader in this repository that accepts a payload from a third-party process whose exit code does
-not distinguish "empty" from "did not answer" — the `github` and `azure-boards` backends today, and
-any transport a future backend adds. It does **not** apply to a read whose empty response is
-unambiguous: an empty directory under the `files` backend has no process and no exit code to
-interpret, and there empty means empty.
+not distinguish "empty" from "did not answer" — the readers of the old tracker stores
+(`specs/legacy/`) and the card transports today. Those readers **refuse** what §3 would only say out
+loud: an undeclared store that gets no answer lets reads go on with a warning and refuses every write
+([spec-backend.md](../architecture/spec-backend.md)). It does **not** apply to a read whose empty
+response is unambiguous: an empty directory has no process and no exit code to interpret.

@@ -19,7 +19,7 @@ maintainer: quenching
 asks for elevation, a developer-mode switch or a system-wide install.
 
 **Prerequisites, all installable at user scope:** Python 3.11 or newer, `git`, `gh` when a command
-talks to the forge, and the Azure CLI `az` when the specs backend is Azure Boards. The `py`
+talks to the forge, and the Azure CLI `az` when the spec cards are on Azure Boards, or the code is on Azure DevOps. The `py`
 launcher or `python` must resolve on the user's `PATH`. The bootstrap installs the Azure CLI from
 the official versioned ZIP under `%LOCALAPPDATA%`, without elevation.
 

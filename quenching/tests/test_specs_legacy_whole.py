@@ -7,7 +7,7 @@ import sys
 import unittest
 
 from _legacy_store import CQ, DOCS, AzureStore, GitHubStore, hybrid_split, hybrid_wrap_part
-from quenching.specs.backends.hybrid import GH_PART_MAX
+from _legacy_hybrid import GH_PART_MAX
 
 #: The branch as a server that rewrites it leaves it: another tree, or nothing.
 HOOKS = {
@@ -139,28 +139,32 @@ class Whole:
         for name, text in quotes.items():
             with self.subTest(name):
                 self.write(1, text)
-                self.assertEqual(0, self.migrate()[0])
+                code, said = self.migrate()
+                quoted = [] if name in ("its name", "a card") else [1]
+                self.assertEqual((0, quoted), (code, said["quoted"]), said)
+                line = "only quote the spec marker inside code, not moved: 1"
+                self.assertEqual(bool(quoted), line in "\n".join(self.printed()))
         self.assertIn("code block", self.moves_whole())
 
     def test_a_quoted_marker_on_what_the_tool_marked_is_named(self):
         self.write(12, f"```\n{self.text_of(12)}\n```\n")
         self.refuses(self.ITEM, "12")
 
-    def last_lines(self):
-        """The end of what a dry run prints for a person."""
+    def printed(self):
+        """What a dry run prints for a person."""
         done = subprocess.run(
             [sys.executable, CQ, "specs", "migrate", "--to", "git", "--from", self.BACKEND],
             cwd=self.repo, env=self.env, capture_output=True, text=True, encoding="utf-8",
             stdin=subprocess.DEVNULL)
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
-        return done.stdout.splitlines()[-4:]
+        return done.stdout.splitlines()
 
     def moves_whole(self):
         code, said = self.migrate("--write")
         self.assertEqual((0, True), (code, said["ok"]), said)
         self.assertEqual(DOCS, self.branch_docs())
         self.assertEqual(said["notChecked"], [line.split("not checked: ")[1] for line in
-                                              self.last_lines() if "not checked: " in line])
+                                              self.printed()[-4:] if "not checked: " in line])
         return " ".join(said["notChecked"])
 
 

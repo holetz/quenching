@@ -9,7 +9,7 @@ from quenching.git import pull
 from quenching.specs.backends.base import BackendRefusal
 from _tools import fake_sleep
 
-STALE = BackendRefusal({"code": "sp-gh-stale-write", "message": "the issue changed after it was read"})
+STALE = BackendRefusal({"code": "sp-git-stale-write", "message": "the spec changed after it was read"})
 OTHER = BackendRefusal({"code": "sp-gh-api", "message": "boom"})
 
 

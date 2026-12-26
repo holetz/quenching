@@ -85,7 +85,7 @@ class EffectiveConfig(unittest.TestCase):
         self.assertFalse([key for key in rows if key.startswith("shared.codex")])
         self.assertTrue([w for w in payload["warnings"] if "shared.codex is obsolete" in w])
 
-    def test_branch_layer_wins_only_with_backend_git(self):
+    def test_the_branch_layer_wins_unless_the_file_names_another_store(self):
         self._repo({"specs": {"subjects": {"a": 1}}, "backend": "git"})
         rows, payload = self._rows({"subjects": {"b": 2}, "worktreeSetup": "ignored"})
         self.assertEqual(("branch", {"b": 2}), (rows["specs.subjects"]["source"],
@@ -95,6 +95,11 @@ class EffectiveConfig(unittest.TestCase):
         self.assertTrue(next(x for x in payload["layers"] if x["name"] == "branch")["applies"])
 
         self._repo({"specs": {"subjects": {"a": 1}}})
+        rows, payload = self._rows({"subjects": {"b": 2}})
+        self.assertEqual("branch", rows["specs.subjects"]["source"])
+        self.assertNotIn("backend", rows)
+
+        self._repo({"specs": {"subjects": {"a": 1}}, "backend": "github"})
         rows, payload = self._rows({"subjects": {"b": 2}})
         self.assertEqual(("repository", {"a": 1}), (rows["specs.subjects"]["source"],
                                                    rows["specs.subjects"]["value"]))

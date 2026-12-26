@@ -34,7 +34,7 @@ flowchart TD
     O -->|dependency| P["proof front<br/>verification surface"]
     P -->|dependency| T["toolchain front<br/>manifests · locks · pins"]
     T -->|dependency| V["delivery front<br/>workflow · release reachability"]
-    S["specs axis<br/>GitHub issues · Azure Boards"]
+    S["specs axis<br/>quenching branch · optional tracker cards"]
     K -.->|"distillation → glossary work"| S
     C -.->|"registry → bundle listing"| K
     O -.->|"inventory → proof coverage"| P

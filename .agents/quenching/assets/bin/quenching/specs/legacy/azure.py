@@ -15,7 +15,8 @@ from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import AZ_DEFAULT_DISCOVERY_TAG
 from quenching.specs.legacy.hybrid import (MARKER_REMEDY, SPEC_LABEL, filled, hybrid_title_join,
-                                           hybrid_unwrap, marker_displaced, unreadable_fields)
+                                           hybrid_unwrap, marker_displaced,
+                                           marker_quoted, unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -55,22 +56,7 @@ AZ_BATCH_SIZE = 200
 AZ_BATCH_FIELDS = ("System.Id", "System.Title", "System.State", "System.Description",
                    "System.Tags", "System.AssignedTo",
                    "Microsoft.VSTS.Scheduling.StartDate",
-                   "Microsoft.VSTS.Scheduling.TargetDate",
-                   # Task 1.1, measured: asking for it costs +198 bytes on a 6-item batch
-                   # (+0,8%) and removes `_apply_parent`'s whole `work-item show`. `$expand`
-                   # would have brought it for free along with the board's column field, but
-                   # it was rejected — the items come back carrying TWO
-                   # `WEF_<guid>_Kanban.Column`, one per board, and picking between them by
-                   # value is the guess §Placement forbids.
-                   "System.Parent",
-                   # Reaffirmed on every write, so read on every write too — measured live
-                   # 2026-08-06: absent from this list, `current` answers None for both and
-                   # the diff emits them on EVERY write, which is the no-op op it exists to
-                   # remove.
-                   "System.AreaPath", "System.IterationPath")
-
-
-AZ_LEAN_BATCH_FIELDS = ("System.Id", "System.Title", "System.State", "System.Tags")
+                   "Microsoft.VSTS.Scheduling.TargetDate")
 
 
 def azure_restore_trailing_newline(doc: str) -> str:
@@ -150,8 +136,6 @@ class AzureReader:
         "a spec that both queries of Azure leave out: compare the count and the ids",
         "a spec whose text a person put whole in a code block, or emptied, and that has neither the "
         "discovery tag nor a `spec:` tag, which reads as an ordinary item")
-    #: Off in the write class, whose verbs keep the reading they always had.
-    _whole = True
 
     def __init__(self, org: str, project: str, states: dict, cwd: str,
                  area_path: str | None = None, discovery_tag: str | None = None) -> None:
@@ -161,6 +145,8 @@ class AzureReader:
         self.cwd = cwd
         self.area_path = area_path
         self.discovery_tag = discovery_tag
+        #: Ids of the ordinary items that only quote the spec marker, filled by the listing.
+        self.quoting: list[int] = []
         # descriptor, id, shell doc, native title, the four stored fields, and the RAW
         # System.Tags the tag reconciliation of a write diffs against — the last costs
         # no call of its own, and is the one place tags are seen before `declared_tags`.
@@ -260,26 +246,9 @@ class AzureReader:
 
     # -- the listing, fetched once ------------------------------------------- #
     def _load(self) -> list[tuple[dict, int, str, str, dict, list[str]]]:
-        if self._rows is not None:
-            return self._rows
-        if self._whole:
+        if self._rows is None:
             self._rows = [row for row in map(self._row_of, self._proved_items()) if row]
-            return self._rows
-        # WIQL rather than a saved query: the filter is this tool's, not the project's, and
-        # a saved query is one more thing a human has to create before the backend works.
-        found = self._az("querying the project's work items", "query", "--project",
-                         self.project, "--wiql",
-                         azure_query_wiql(self.project, self.area_path, self.discovery_tag),
-                         expect="array") or []
-        self._guard_wiql("querying the project's work items", found)
-        ids = [int(r.get("id") or (r.get("fields") or {}).get("System.Id") or 0)
-               for r in found]
-        wanted = [i for i in ids if i]
-        items = self._show_many(wanted)
-        self._guard_batch(wanted, items)
-        rows = [row for row in (self._row_of(item) for item in items) if row]
-        self._rows = rows
-        return rows
+        return self._rows
 
     def _guard_batch(self, wanted: list[int], items: list[dict]) -> None:
         """Refuse a batch read that did not bring every item it was asked for."""
@@ -348,6 +317,8 @@ class AzureReader:
         if displaced:
             raise _unread(f"work item(s) {', '.join(map(str, displaced))}: the text holds the hidden "
                           f"marker of a spec, and not at its start; {MARKER_REMEDY}", *displaced)
+        self.quoting = sorted(item["id"] for item in items if marker_quoted(
+            self._field(item, "System.Description"), item["id"] in tagged or self._by_tool(item)))
         return items
 
     def _by_tool(self, item: dict) -> bool:
@@ -396,26 +367,18 @@ class AzureReader:
             self._field(item, "System.Title"), self._native_fields(item),
             self._raw_tags(item))
 
-    def _batch_fields(self) -> tuple[str, ...]:
-        """The fields a complete batch asks for."""
-        return AZ_BATCH_FIELDS
-
-    def _show_many(self, ids: list[int], lean: bool = False) -> list[dict]:
+    def _show_many(self, ids: list[int]) -> list[dict]:
         """Every work item's requested fields, `AZ_BATCH_SIZE` ids per call via
         `az devops invoke --resource workitemsbatch` — 1 + ⌈N/200⌉ calls for a listing rather
         than 1 + N. `az boards work-item show` takes a single id and has no batch form; the
-        REST resource does. The complete path asks for `System.Description`; `lean=True` asks
-        only for the native index fields, so the WIQL query and the batch both avoid document
-        bodies. The cost is still declared, not hidden: it is why the full listing stays cached
-        for the whole process."""
+        REST resource does."""
         items: list[dict] = []
         for start in range(0, len(ids), AZ_BATCH_SIZE):
             chunk = ids[start:start + AZ_BATCH_SIZE]
             fd, path = tempfile.mkstemp(suffix=".json", prefix="quenching-az-")
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as fh:
-                    fields = AZ_LEAN_BATCH_FIELDS if lean else self._batch_fields()
-                    json.dump({"ids": chunk, "fields": list(fields)}, fh)
+                    json.dump({"ids": chunk, "fields": list(AZ_BATCH_FIELDS)}, fh)
                 result = self._az_raw(
                     f"reading {len(chunk)} work item(s) in batch", "devops", "invoke",
                     "--area", "wit", "--resource", "workitemsbatch",
@@ -427,36 +390,8 @@ class AzureReader:
             items.extend(value if isinstance(value, list) else [])
         return items
 
-    def _invalidate(self) -> None:
-        self._rows = None
-
     # -- the five primitives -------------------------------------------------- #
-    def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
-        if lean:
-            found = self._az("querying the project's work items (lean index)", "query",
-                             "--project", self.project, "--wiql",
-                             azure_query_wiql(self.project, self.area_path, self.discovery_tag),
-                             expect="array") or []
-            self._guard_wiql("querying the project's work items (lean index)", found)
-            ids = [int(r.get("id") or (r.get("fields") or {}).get("System.Id") or 0)
-                   for r in found]
-            rows = []
-            for item in self._show_many([i for i in ids if i], lean=True):
-                item_id = int(item.get("id") or 0)
-                if not item_id:
-                    continue
-                state = self._field(item, "System.State")
-                item_phase = self._phase_of(item)
-                rows.append({
-                    "id": item_id, "title": self._field(item, "System.Title"),
-                    "state": state, "records": [tag for tag in self._raw_tags(item)
-                                                   if tag.startswith("spec:")],
-                    "phase": item_phase, "folder": item_phase, "legacy": False,
-                    "path": f"{self.org.rstrip('/')}/{self.project}/_workitems/edit/{item_id}",
-                })
-            return sorted([row for row in rows
-                           if phase is None or row["phase"] == phase],
-                          key=lambda r: (PHASES.index(r["phase"]), r["id"]))
+    def list_specs(self, phase: str | None = None) -> list[dict]:
         rows = [dict(d) for d, _, _, _, _, _ in self._load()
                 if phase is None or d["phase"] == phase]
         return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
@@ -467,8 +402,7 @@ class AzureReader:
         The same two paths `github`'s own `read_spec` documents, for the same reason: a
         direct `workitemsbatch` for one item when nothing has been loaded — which is what
         the native ID buys — and the row `_load` already holds when a listing in this same
-        process paid for it. `doctor`'s `board_findings` reads every spec straight after
-        `list_specs`, and would otherwise pay a request per spec for documents it had."""
+        process paid for it."""
         try:
             item_id = int(spec_id)
         except (TypeError, ValueError):

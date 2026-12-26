@@ -36,7 +36,7 @@ each on:
 
 So a trunk repository only publishes, and one with `promotion: merge` and no `specs.release` promotes,
 publishes and returns. `test` needs the integration flow and a store that holds artifacts
-(`backend: git`): without them it stays off, with a finding.
+(the `quenching` branch): without them it stays off, with a finding.
 
 **`cq git release status [--spec <id>]`** (`git_read(verb="release_status")`) answers all of it:
 `stages[] {name, enabled, why, done, signal}`, `next`, `members`, `settings` and `findings`. A stage

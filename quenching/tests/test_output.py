@@ -219,11 +219,18 @@ class TopDoctor(unittest.TestCase):
                             side_effect=lambda name: f"/bin/{name}" if name in available else None):
                 return inspect_environment(raw)
 
-    def test_backend_requires_only_its_own_provider_cli(self):
+    def test_the_host_requires_only_its_own_command_line_and_is_not_the_store(self):
+        report = self._report({"backend": "git", "specs": {"card": {"provider": "none"}}}, available=set())
+        self.assertEqual(("git", []), (report["backend"], report["missing"]))
         report = self._report({"backend": "github", "shared": {"profiles": {
             "installed": ["components"]}}}, available=set())
         self.assertEqual(["gh"], report["missing"])
-        self.assertEqual(["gh"], [item["name"] for item in report["requirements"]])
+        self.assertEqual([("gh", "code host `github`")],
+                         [(item["name"], item["reason"]) for item in report["requirements"]])
+        with mock.patch("quenching.common.doctor.shutil.which", return_value=None):
+            for document in ({}, {"backend": "git"}):
+                report = inspect_environment(".", config={"data": document, "provider": "github"})
+                self.assertEqual(("git", ["gh"]), (report["backend"], report["missing"]))
 
     def test_knowledge_profile_requires_no_external_tool(self):
         report = self._report({"shared": {"profiles": {"installed": ["knowledge"]}}},
