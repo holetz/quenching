@@ -26,6 +26,11 @@ Print §The session-size line before the block — `components_read(verb="sessio
 
 **Name what git needs.** Add one line stating what the git flow owes the branch next and what to review first: `/quenching-git pr-create <id>` (or `/quenching-git merge`) after `/quenching-specs conclude`, over the diff `origin/<base>...HEAD`. Execute runs none of it: git is the main session's flow, and in an orchestrated run the `spec-orchestrator` publishes after the `spec-verifier` PASS.
 
+**A repair is reviewed before the conclude.** At 100%, with `repair.state` not `clean`, this
+session runs [repair.md](.agents/quenching/references/specs-execute/repair.md) §The review and goes on
+by §Where a repair stands; the hand-off to conclude is offered once it is `clean`. A runner returns
+instead, `autonomous` included, with the NOTE that section gives.
+
 Close on §The next-step block, its recommended line carrying **this spec's id**:
 `/quenching-specs conclude <id>` at 100%, `/quenching-specs execute <id>` when the run paused
 mid-plan — or, when block 3 is printed, its D1 option A.

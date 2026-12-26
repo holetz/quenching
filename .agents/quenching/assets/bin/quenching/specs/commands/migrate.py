@@ -3,18 +3,19 @@
 
 Dry run unless `--write`. The whole front is read from the configured tracker backend (every
 continuation part included, because `read_spec` reassembles the document), written under the
-SAME IDs in ONE commit — open specs in `specs/`, closed ones in `specs/archive/` — and the
-specs-axis configuration is copied into the branch's `quenching.json`. The command prints the
-change the human applies to the configuration file read; it never edits that file.
+SAME IDs in ONE commit — open specs in `specs/`, closed ones in `specs/archive/` — with the
+specs-axis configuration in the branch's `quenching.json` and, in `.migration.json`, a hash of
+each spec moved. The tracker is only read: its readers (`specs/legacy/`) have no write method.
 
-The check that makes the move trustworthy is an equality, not a promise: after the commit the
-`git` store's listing must equal the source's modulo locator, and every difference is reported.
-Closed tracker items are never touched (the history stays where it is); `--thin-open-cards`
-rewrites only the OPEN ones to the thin card, after the commit has landed.
+The check that makes the move trustworthy is an equality, not a promise: after the commit every
+spec that moved must equal its source modulo locator, and every difference is reported. Only then
+does the configuration file name the git store, when it named the tracker read. A run that stops
+on the way is run again: before the push nothing exists, after it the rerun finishes the key.
 """
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -23,18 +24,20 @@ import threading
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
 
-from quenching.common.config import (config_path, declared_provider, detect_provider,
-                                     find_repo_root, origin_remote, personal_layers,
-                                     repository_document)
+from quenching.common.config import (DEFAULT_PROVIDER, config_path, declared_provider,
+                                     detect_provider, find_repo_root, origin_remote,
+                                     personal_layers, repository_document)
+from quenching.common.config import load_config as load_envelope
 from quenching.common.frontmatter import parse_frontmatter
+from quenching.common.io import write_text
 from quenching.common.leak import guard_text
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.common.remote import without_credentials
 from quenching.specs import activity, claims, elements, notes, okrs
-from quenching.specs.backends import open_backend
+from quenching.specs.backends import config_refusal, named_backend, provider_refusal
 from quenching.specs.backends.azure import (AZ_DESCRIPTION_MAX, azure_predecessor_ids,
                                              open_azure_backend)
-from quenching.specs.backends.base import BackendRefusal, writes_admitted
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import (conflict_refusal, open_git_backend,
                                            said_element_conflict, store_delta)
 from quenching.specs.backends.github import GH_DEPENDENCY_LIMIT, open_github_backend
@@ -43,6 +46,7 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_FILE, load_config
 from quenching.specs.commands.deps import _flow
 from quenching.specs.elements import unite
+from quenching.specs.legacy.probe import TRACKERS, open_reader
 from quenching.specs.parse import FIELD_KEYS, derive_info, strip_frontmatter_keys
 from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.fields import (UnclosedFence, drop_frontmatter_record, redact_email,
@@ -114,11 +118,14 @@ def diff_fronts(source: list[dict], target: list[dict]) -> list[dict]:
     return diffs
 
 
-def migration_config(source_namespace: dict, held: dict, provider: str) -> dict:
+def migration_config(source_namespace: dict, held: dict) -> dict:
     """The branch's `specs` namespace after the move: what it already holds wins over what
-    the source declares, so a re-run never undoes a hand edit on the branch."""
-    config = {k: v for k, v in source_namespace.items() if k in CARRIED_KEYS}
-    config["card"] = {"provider": provider, "at": "capture"}
+    the source declares, so a re-run never undoes a hand edit on the branch. A card provider
+    nobody declared is written as `none`: a card would be the old item itself, rewritten."""
+    config = {k: v for k, v in source_namespace.items() if k in (*CARRIED_KEYS, *CARD_KEYS)}
+    card = config.get("card")
+    if not isinstance(card, str):
+        config["card"] = {"provider": "none", **(card if isinstance(card, dict) else {})}
     config.update(held)
     return config
 
@@ -302,17 +309,57 @@ def _spec_lines(report: dict) -> list[str]:
         for r in report["rewritten"]]
 
 
+def spec_hash(phase: str, text: str) -> str:
+    """What the migration record keeps of one spec: its phase and its whole text."""
+    return hashlib.sha256(f"{phase}\n{text}".encode("utf-8")).hexdigest()
+
+
+def _taken(target, items: list[tuple[int, str, str]]) -> tuple[list[int], list[dict]]:
+    """`(kept, problems)` of the specs the branch holds with another text. One the tracker left as
+    the migration read it was edited on the branch since, whose text stays; any other is a
+    problem, because nothing says which side is right."""
+    conflicts = set(target.import_conflicts(items))
+    moved = ((target.migration_record() or {}).get("specs") or {}) if conflicts else {}
+    kept, problems = [], []
+    for spec_id, phase, text in items:
+        if spec_id not in conflicts:
+            continue
+        if moved.get(str(spec_id)) == spec_hash(phase, text):
+            kept.append(spec_id)
+        else:
+            problems.append(_problem(spec_id, "taken", (
+                "it was edited in the tracker after it moved, and the branch holds another text"
+                if str(spec_id) in moved else
+                "the branch already holds another document under its id")))
+    return kept, problems
+
+
+def _record_of(source, items: list[tuple[int, str, str]]) -> dict:
+    place = getattr(source, "repo", None) or "/".join(
+        str(part).rstrip("/") for part in (getattr(source, "org", None),
+                                           getattr(source, "project", None)) if part)
+    return {"provider": source.name, "source": without_credentials(place),
+            "date": datetime.now(timezone.utc).date().isoformat(),
+            "specs": {str(i): spec_hash(phase, text) for i, phase, text in items}}
+
+
 def migrate(source, target, source_namespace: dict, *, write: bool,
-            thin_cards: bool = False, card_client=None, accept_loss: bool = False) -> dict:
+            accept_loss: bool = False) -> dict:
     """Run (or preview) the move; returns the report `cmd_migrate` prints."""
-    from quenching.specs import cards
+    refresh = getattr(target, "fetched_view", None)
+    if refresh:         # a copy of the branch some seconds old would hide what another clone wrote
+        refresh()
     infos, unreadable = read_front(source)
+    if not infos and not unreadable:
+        raise _refuse("sp-migrate-empty-source", f"no spec was found in {source.name}, so there is "
+                      "nothing to move and no proof that the store is empty — nothing was written "
+                      "and the configuration was left as it is; if it really holds no spec, set "
+                      '`"backend": "git"` in the configuration by hand')
     items, problems, rewritten = landing(infos, unreadable, target, reassemble, tracker=False)
-    problems += [_problem(i, "taken", "the branch already holds another document under its id")
-                 for i in target.import_conflicts(items)]
-    provider = {"github": "github", "azure-boards": "azure-boards"}.get(source.name, "none")
+    kept, taken = _taken(target, items)
+    problems += taken
     own = target.read_config()
-    config = migration_config(source_namespace, own, provider)
+    config = migration_config(source_namespace, own)
     # A milestone, an objective or a project the branch already holds as an element is not
     # copied back as an entry.
     held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
@@ -322,57 +369,94 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     carried = {key for key, value in source_namespace.items() if key not in differ
                and (key in CARRIED_KEYS or config.get(key) == value)}
     open_ids = [i for i, phase, _ in items if phase == "plans"]
+    ids = {i for i, _, _ in items}
     report = {"ok": True, "from": source.name, "to": "git", "dryRun": not write,
               "count": len(items), "open": len(open_ids),
               "closed": len(items) - len(open_ids), "unreadable": unreadable,
               "problems": problems, "rewritten": rewritten,
-              "ids": [i for i, _, _ in items], "branchConfig": config,
-              "configChange": {"file": CONFIG_FILE, "set": {"backend": "git"},
+              "ids": [i for i, _, _ in items], "keptOnBranch": kept,
+              "notChecked": list(getattr(source, "unchecked", ())),
+              "onlyOnBranch": [int(row["id"]) for row in target.list_specs()
+                               if int(row["id"]) not in ids],
+              "branchConfig": config,
+              "configChange": {"file": CONFIG_FILE, "set": {"backend": "git"}, "applied": False,
                                "card": config["card"], "remove": sorted(carried),
                                "keep": sorted(set(source_namespace) - carried),
                                "note": "once the branch is pushed, remove from the specs "
                                        "namespace here only the keys under `remove`; those "
-                                       "under `keep` hold content the branch does not"},
-              "thinOpenCards": open_ids if thin_cards else []}
+                                       "under `keep` hold content the branch does not"}}
     loss = {"configEntries": len(discarded)} if discarded else {}
     if loss:
         report.update(loss=loss, discarded=discarded)
     rebuilt = [derive_info(i, text) for i, (_, _, text) in zip(infos, items)]
     changed = {r["id"] for r in rewritten}
-    infos = [new if int(old["id"]) in changed else old for old, new in zip(infos, rebuilt)]
+    # What the branch keeps of its own is not compared: it is another text by decision.
+    pairs = [(new if int(old["id"]) in changed else old, new)
+             for old, new in zip(infos, rebuilt) if int(old["id"]) not in kept]
+    infos, rebuilt = [old for old, _ in pairs], [new for _, new in pairs]
     refusal = _spec_refusal(problems)
     if refusal is None and loss and not accept_loss:
         refusal = _data_loss(loss, discarded, "the branch already holds a different value for "
                              "what the configuration file declares")
     if not write:
-        moving = {i for i, _, _ in items}
-        report["diffs"] = diff_fronts(infos, rebuilt) + [
-            {"id": row["id"], "kind": "extra-in-target"} for row in target.list_specs()
-            if int(row["id"]) not in moving]
+        report["diffs"] = diff_fronts(infos, rebuilt)
         report["ok"] = not report["diffs"] and refusal is None
         return report
     if refusal:
         raise refusal
-    report["written"] = target.import_specs(items, config=config)
-    after, _ = read_front(target)
+    moving = [item for item in items if item[0] not in kept]
+    report["written"] = target.import_specs(moving, config=config,
+                                            record=_record_of(source, items))
+    wanted, compared = {i for i, _, _ in moving}, target.tracked_tip()
+    after = [info for info in read_front(target)[0] if int(info["id"]) in wanted]
     report["diffs"] = diff_fronts(infos, after)
-    report["identical"] = all(target.read_spec(i)[0]["text"] == t for i, _, t in items)
+    texts = {int(info["id"]): info["text"] for info in after}
+    report["identical"] = all(texts.get(i) == text for i, _, text in moving)
     report["ok"] = not report["diffs"] and report["identical"]
-    report["cardErrors"] = []
-    if thin_cards:
-        client = card_client or cards.client_for_backend(source, source_namespace)
-        by_id = {i["id"]: i for i in after}
-        for spec_id in open_ids:
-            try:
-                # The batch just gave the repository its store branch, beside which nobody writes to
-                # a tracker no file names; these items are the ones this command read.
-                with writes_admitted(getattr(source, "cwd", None)):
-                    client.update(cards.card_number(by_id[spec_id]),
-                                  cards.card_state(by_id[spec_id]))
-            except BackendRefusal as exc:
-                report["cardErrors"].append({"id": spec_id, "message": exc.err.get("message")})
-        report["ok"] = report["ok"] and not report["cardErrors"]
+    if report["ok"]:
+        _same_tip(target, compared, report)
     return report
+
+
+def _same_tip(target, compared: str | None, report: dict) -> None:
+    """Take the proof back when the remote is not at the commit that was compared: a server may
+    rewrite or delete a branch right after it accepted the push, and this clone would not know."""
+    try:
+        now = target.remote_tip()
+        said = "no longer has the branch" if now is None else f"is at {now[:12]}"
+    except BackendRefusal as exc:
+        now, said = None, f"could not be asked ({exc.err.get('message')})"
+    if now is None or now != compared:
+        report.update(ok=False, code="sp-migrate-branch-moved", message=(
+            f"the specs were compared at commit {str(compared)[:12]} of the `quenching` branch, and "
+            f"the remote {said}; the configuration was left as it is and the old store is intact — "
+            "look at the branch on the remote, then run this again"))
+
+
+def _with_backend(text: str, name: str) -> str:
+    """The JSON object `text` with the value of its top-level `backend` replaced, and not one
+    other character. The last of a repeated key is the one a reader takes."""
+    decode, at, span = json.JSONDecoder().raw_decode, text.index("{") + 1, None
+    blank = re.compile(r"[\s,:]*")
+    while text[(at := blank.match(text, at).end())] != "}":
+        key, at = decode(text, at)
+        start = blank.match(text, at).end()
+        _, at = decode(text, start)
+        if key == "backend":
+            span = start, at
+    if span is None:
+        raise ValueError("it names no `backend`")
+    return text[:span[0]] + json.dumps(name) + text[span[1]:]
+
+
+def _name_git_store(root: str) -> None:
+    """Set `backend` to `git` in the repository's own file. Raises OSError or ValueError."""
+    info = repository_document(root)[1]
+    if info["name"] != DEFAULT_PROVIDER:
+        raise OSError(f"the configuration comes from the `{info['name']}` provider, not a file")
+    with open(info["path"], encoding="utf-8", newline="") as handle:
+        text = handle.read()
+    write_text(info["path"], _with_backend(text, "git"))
 
 
 # -- `--to azure` / `--to github` -------------------------------------------- #
@@ -1043,10 +1127,10 @@ def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: Trac
             "code": "sp-migrate-source-not-git", "exit": 2, "backend": cfg.get("backend"),
             "message": f"`--to {profile.flag}` moves the `git` store onto {profile.label}; "
                        "this repository's backend is not `git`"})
-    if args.thin_open_cards:
+    if getattr(args, "from_", None):
         return out.emit_err(args.json, {
-            "code": "sp-migrate-thin-git-only", "exit": 2,
-            "message": "--thin-open-cards belongs to `--to git`; there is no card to thin here"})
+            "code": "sp-migrate-from-git-only", "exit": 2,
+            "message": f"--from belongs to `--to git`: `--to {profile.flag}` reads the git store"})
     source, err = open_git_backend(root)
     if err:
         return out.emit_err(args.json, err)
@@ -1161,6 +1245,39 @@ def _config_file(root: str) -> str:
     return os.path.relpath(config_path(repo), repo)
 
 
+def open_source(root: str, name: str | None):
+    """`(reader, refusal)` of the tracker `name`, read only. A configuration no store can be
+    named from refuses as it does for every other verb."""
+    envelope = load_envelope(root)
+    refusal = config_refusal(root, envelope)
+    if refusal is None and name not in TRACKERS:
+        refusal = provider_refusal(root, envelope)
+    return (None, refusal) if refusal else open_reader(root, name)
+
+
+CARDS_OFF = ("no card is written: the items of the tracker stay as they are. To keep a card beside "
+             'each spec, set `"card": {"provider": "%s"}` under `specs` in the `quenching.json` of '
+             "the `quenching` branch; the next transition of each open spec then rewrites its old "
+             "item as a card")
+
+
+def _finish_key(root: str, report: dict) -> None:
+    """The last step of a move that was proved: the repository's file names the git store, when it
+    named the tracker just read. Whatever stops it leaves the move done and is reported."""
+    change = report["configChange"]
+    if not report["ok"] or named_backend(repository_document(root)[0]) != report["from"]:
+        return
+    try:
+        _name_git_store(root)
+    except (OSError, ValueError, IndexError) as exc:
+        why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        report.update(ok=False, code="sp-migrate-config-not-set", message=(
+            f"the specs moved and are equal to their source, but {change['file']} could not be "
+            f'written ({why}); set `"backend": "git"` in it, or run this again'))
+        return
+    change["applied"] = True
+
+
 def cmd_migrate(args, root: str, out: Emitter) -> int:
     cfg = load_config(root)
     if not getattr(args, "to", None):
@@ -1174,16 +1291,13 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
         return _cmd_migrate_tracker(args, root, out, cfg, AZURE_PROFILE, open_azure_backend)
     if args.to == "github":
         return _cmd_migrate_tracker(args, root, out, cfg, GITHUB_PROFILE, open_github_backend)
-    if cfg.get("backend") == "git":
+    named = getattr(args, "from_", None)
+    if cfg.get("backend") == "git" and not named:
         return out.emit_err(args.json, {
             "code": "sp-migrate-already-git", "exit": 2,
-            "message": "the repository already uses the `git` store; there is no tracker "
-                       "front to migrate from"})
-    if args.thin_open_cards and not args.write:
-        return out.emit_err(args.json, {
-            "code": "sp-migrate-thin-needs-write", "exit": 2,
-            "message": "--thin-open-cards rewrites tracker items and only runs with --write"})
-    source, err = open_backend(root)
+            "message": "the repository already uses the `git` store; when a tracker still holds "
+                       "specs, name it: --from github or --from azure-boards"})
+    source, err = open_source(root, named or cfg.get("provider") or cfg.get("backend"))
     if err:
         return out.emit_err(args.json, err)
     target, err = open_git_backend(root)
@@ -1191,38 +1305,52 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     try:
         report = migrate(source, target, dict(repository_specs(root)),
-                         write=args.write, thin_cards=args.thin_open_cards,
-                         accept_loss=getattr(args, "accept_loss", False))
+                         write=args.write, accept_loss=getattr(args, "accept_loss", False))
     except BackendRefusal as exc:
         return out.emit_err(args.json, exc.err)
-    report["configChange"]["file"] = _config_file(root)
+    change = report["configChange"]
+    change.update(file=_config_file(root),
+                  applied=named_backend(repository_document(root)[0]) == "git")
+    if report["branchConfig"].get("card") == {"provider": "none"}:
+        change["cards"] = CARDS_OFF % report["from"]
     held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
     personal = personal_only(root, target.read_config(), held)
     if personal:
         report["personalLayer"] = personal
+    mine, theirs = (side.get("artifactLanguage")
+                    for side in (repository_specs(root), target.read_config()))
+    if args.write:
+        _finish_key(root, report)       # after every read: an error in one never leaves the key set
     if args.json:
         out.emit(True, report, "")
         return 0 if report["ok"] else 1
     verb = "migrated" if args.write else "dry run — would migrate"
     lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
              f"archived) from {report['from']} to the `quenching` branch"]
+    lines.append("  compare with the tracker, spec by spec: " + ", ".join(map(str, report["ids"])))
     lines += _spec_lines(report)
     lines += [f"  diff: {d['id']} {d['kind']} {d.get('fields', '')}" for d in report["diffs"]]
-    lines += [f"  card error: {e['id']}: {e['message']}" for e in report.get("cardErrors", [])]
-    lines.append("equality: " + ("list --json matches the source modulo locator"
+    lines += [f"  spec {i}: edited on the branch since it moved; the branch's text stays"
+              for i in report["keptOnBranch"]]
+    if report["onlyOnBranch"]:
+        lines.append("  only on the branch: " + ", ".join(map(str, report["onlyOnBranch"])))
+    lines.append("equality: " + ("every spec that moves matches its source modulo locator"
                                  if not report["diffs"]
                                  else f"{len(report['diffs'])} difference(s)"))
-    lines.append(f"apply in {report['configChange']['file']}: " + json.dumps(report["configChange"]["set"])
-                 + f" (card: {json.dumps(report['configChange']['card'])})")
+    lines.append(f"{'set' if change['applied'] else 'apply'} in {change['file']}: "
+                 + json.dumps(change["set"]) + f" (card: {json.dumps(change['card'])})")
+    if report.get("message"):
+        lines.append(f"{report['code']}: {report['message']}")
+    if change.get("cards"):
+        lines.append(f"  {change['cards']}")
     lines += _loss_lines(report, args)
     lines += _personal_lines(report)
     lines += [f"  {word}: {', '.join(report['configChange'][word])}"
               for word in ("remove", "keep") if report["configChange"][word]]
-    mine, theirs = (side.get("artifactLanguage")
-                    for side in (repository_specs(root), target.read_config()))
     if mine and theirs and mine != theirs:
         lines.append(f"  artifactLanguage: the branch says {json.dumps(_masked(theirs))} and the "
                      f"file {json.dumps(_masked(mine))}; the branch's wins")
+    lines += [f"  not checked: {limit}" for limit in report["notChecked"]]
     if not args.write:
         lines.append("nothing was written — pass --write to commit the batch")
     out.emit(False, report, "\n".join(lines))

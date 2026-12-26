@@ -183,7 +183,7 @@ class Corpus(unittest.TestCase):
                     else:
                         (root / ".git").mkdir()
                         (root / ".git" / "HEAD").write_text(f"ref: refs/heads/{case['branch']}\n")
-                    install(root, git=case.get("git"))
+                    install(root, git=case.get("git"), tests=case.get("tests"))
                     for rel, content in case.get("files", {}).items():
                         (root / rel).parent.mkdir(parents=True, exist_ok=True)
                         (root / rel).write_text(content, encoding="utf-8")

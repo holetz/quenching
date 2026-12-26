@@ -155,7 +155,7 @@ class Migration(unittest.TestCase):
 class Command(unittest.TestCase):
     def _run(self, *, backend="git", target=None, **flags):
         args = argparse.Namespace(**{"json": True, "to": "github", "write": False,
-                                     "thin_open_cards": False, "dry_run": False, **flags})
+                                     "dry_run": False, **flags})
         target = target or GitHubDouble()
         buf = io.StringIO()
         with mock.patch.object(migrate_mod, "load_config", lambda _r: {"backend": backend}), \
@@ -183,8 +183,8 @@ class Command(unittest.TestCase):
         code, payload, _ = self._run(backend="github")
         self.assertEqual((2, "sp-migrate-source-not-git"), (code, payload["code"]))
         self.assertIn("`--to github`", payload["message"])
-        code, payload, _ = self._run(write=True, thin_open_cards=True)
-        self.assertEqual((2, "sp-migrate-thin-git-only"), (code, payload["code"]))
+        code, payload, _ = self._run(write=True, from_="github")
+        self.assertEqual((2, "sp-migrate-from-git-only"), (code, payload["code"]))
 
     def test_the_cli_accepts_github_as_a_destination(self):
         from quenching.specs.commands.cli import build_parser

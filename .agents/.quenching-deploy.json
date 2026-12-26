@@ -292,6 +292,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/repair_head.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slugs.py": "source",
@@ -572,6 +574,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/repair.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
@@ -591,6 +595,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/tracker_store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
@@ -613,6 +619,16 @@
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/azure.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/github.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/hybrid.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/probe.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
@@ -661,6 +677,8 @@
     ".agents/quenching/assets/bin/quenching/specs/projects.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/repair.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 
@@ -999,6 +1017,8 @@
     ".agents/quenching/references/specs-execute/execution-tooling.md": "source",
 
     ".agents/quenching/references/specs-execute/execution.md": "source",
+
+    ".agents/quenching/references/specs-execute/repair.md": "source",
 
     ".agents/skills/quenching-align/SKILL.md": "source",
 
@@ -1510,6 +1530,9 @@
       "warn-deploy-health",
       "spec-pointer",
       "report-check",
+      "test-required",
+      "test-required",
+      "test-required",
       "warn-git-add-all",
       "guard-shell",
       "scripts/hooks/guard-test-scope.py",

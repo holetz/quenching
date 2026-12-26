@@ -658,9 +658,15 @@ def copilot_setup_document(python_file: str | None, worktree_setup: str | None,
             "  pull_request:\n"
             "    paths:\n"
             f"      - {COPILOT_SETUP}\n\n"
+            # Only runs of one pull request share a group: a push or a manual run is never replaced.
+            "concurrency:\n"
+            "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n"
+            "  cancel-in-progress: true\n\n"
             "jobs:\n"
             f"  {COPILOT_SETUP_JOB}:\n"
             "    runs-on: ubuntu-latest\n"
+            # The client accepts at most 59 for this job.
+            "    timeout-minutes: 30\n"
             "    permissions:\n"
             "      contents: read\n"
             "    steps:\n"

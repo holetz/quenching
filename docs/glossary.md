@@ -387,6 +387,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   verifier finding carries, and the contract it takes on: naming an action the surface that emitted
   the finding actually offers. A remedy that describes the desired state, or an action the same CLI
   refuses, spends the trust of the whole output — not just that of the item carrying it.
+- [**Repair**](standards/workflows/repair.md) (*reparo*) — a spec that closes the reproduced findings of
+  one review on one branch, with tests written before the fix and the same reviewer before the merge.
+  The second defect in one place stops it. A bounded gate repair of an align is another thing.
 - [**Report mold**](standards/architecture/report-mold.md) — the single section that owns the shape
   **every** command of a front prints its report in, cited by each body, which declares only its own
   delta.

@@ -21,6 +21,7 @@ from quenching.specs.commands.output import Emitter
 def tracker():
     source = MemoryBackend()
     source.name = "github"
+    source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
     return source
 
 
@@ -105,13 +106,12 @@ class ToGit(Store):
 
     def test_the_command_prints_the_values_and_takes_accept_loss(self):
         target = self.target()
-        args = argparse.Namespace(json=False, to="git", write=False, thin_open_cards=False,
-                                  accept_loss=False)
+        args = argparse.Namespace(json=False, to="git", write=False, accept_loss=False)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), \
                 mock.patch.object(migrate_mod, "load_config", return_value={"backend": "github"}), \
                 mock.patch.object(migrate_mod, "repository_specs", return_value=dict(self.FILE)), \
-                mock.patch.object(migrate_mod, "open_backend", return_value=(tracker(), {})), \
+                mock.patch.object(migrate_mod, "open_source", return_value=(tracker(), {})), \
                 mock.patch.object(migrate_mod, "open_git_backend", return_value=(target, {})):
             self.assertEqual(1, migrate_mod.cmd_migrate(args, target.repo_root, Emitter()))
         said = out.getvalue()
@@ -123,7 +123,7 @@ class ToGit(Store):
         with contextlib.redirect_stdout(out), \
                 mock.patch.object(migrate_mod, "load_config", return_value={"backend": "github"}), \
                 mock.patch.object(migrate_mod, "repository_specs", return_value=dict(self.FILE)), \
-                mock.patch.object(migrate_mod, "open_backend", return_value=(tracker(), {})), \
+                mock.patch.object(migrate_mod, "open_source", return_value=(tracker(), {})), \
                 mock.patch.object(migrate_mod, "open_git_backend", return_value=(target, {})):
             migrate_mod.cmd_migrate(args, target.repo_root, Emitter())
         self.assertIn('artifactLanguage: the branch says "en" and the file "pt-BR"; '

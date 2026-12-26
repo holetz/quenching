@@ -450,6 +450,15 @@ so a change takes effect at the next `cq deploy --write`; `cq git conventions` s
 cannot judge is warned about and judges nothing. What the hook judges is owned by
 [hooks.md](../automation/hooks.md) §The test-beside-code check.
 
+## The `shared.git.leakCheck` key
+
+`shared.git.leakCheck` is `warn` (the default) or `block`: what the shipped `pre-commit` and `pre-push`
+do when what is being committed or pushed looks like a leaked secret. It is a project key, read from
+the repository file only, so no user or local layer relaxes a declared `block`, and it takes effect
+with no new deploy. Another value, or a file that cannot be read, warns and says so. `cq doctor`
+reports a declared `block` whose hooks do not run in the clone. What the hooks judge is owned by
+[hooks.md](../automation/hooks.md) §The leak check of the shipped githooks.
+
 ## The `shared.git.branchNaming` key
 
 `shared.git.branchNaming` is `plan` (the default) or `semantic`, a project key. `semantic` declares
