@@ -67,6 +67,19 @@ class DeployRules(unittest.TestCase):
                                 "--harness", "claude", *argv, "--json"])
         return code, json.loads(out.getvalue())
 
+    def test_the_declared_test_scopes_are_written_and_nothing_else_of_proof(self):
+        self.configure({"git": {}})
+        self.assertEqual(0, self.deploy("--write"))
+        self.assertEqual({"scopes": {}}, self.written()["tests"])
+        path = self.target / ".agents" / "quenching.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["proof"] = {"cost": {"scopes": {"task": " npm test -- <path> ", "ci": "npm test",
+                                                 "close": "<command>", "nightly": "x"}}}
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(0, self.deploy("--write"))
+        self.assertEqual({"scopes": {"task": "npm test -- <path>", "ci": "npm test"}},
+                         self.written()["tests"])
+
     def test_a_configuration_that_cannot_be_read_refuses_and_keeps_the_installed_rules(self):
         for home in (".agents/quenching.json", ".claude/quenching.json"):
             with self.subTest(home=home):
