@@ -241,6 +241,23 @@ the whole gate from 723.2 MB and 57,985 operations in 89.2 s to 36.3 MB and 3,00
 79.8 s, the remainder being the documentation build. A task-sized diff ran 89 tests in 3.07 s
 against 27.98 s for the whole suite.
 
+### Four slow tests cut by their own cause
+
+A test is not split among workers, so the slowest one sets a floor for every run that selects it.
+Measured in spec 3075 on one machine, best of three runs, one test at a time, in CPU seconds
+(processes started included); no case or assertion left any of them:
+
+| Test | Before | After | Cut |
+| --- | --- | --- | --- |
+| `test_hook_guard_shell.py`, past the recursion limit | 52.5 | 17.0 | heredocs of 200 lines instead of 500 |
+| `test_portal_approve.py`, every stored shape (143 cases) | 38.1 | 8.4 | one in-memory store per heading, not one for all |
+| `test_suite.py`, every deployed combination (8 cases) | 65.2 | 44.9 | each deployed file parsed once per content |
+| `test_specs_okrs.py`, every JSON type stored (140 cases) | 38.1 | 18.2 | writes kept in the clone, with no push |
+
+**A cut test still has to fail for its reason.** With `TAIL_DEPTH` removed from the shell guard, the
+first test was red in 5 of 5 runs after the cut. Its bound is a ratio with no constant added, since a
+constant hides the defect on a small input.
+
 ## Adopting it in a target
 
 The runner belongs to the target, and the plugin never installs one. What a target declares is the
