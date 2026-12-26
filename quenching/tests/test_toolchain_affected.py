@@ -167,6 +167,24 @@ class Selection(unittest.TestCase):
             got = affected.select(root, files=[ref])
         self.assertIn(f"{TESTS}/test_cites_ref.py", got.tests)
 
+    def test_a_test_that_joins_folder_and_name_is_selected_by_the_name_alone(self):
+        references = "quenching/skills/quenching-specs/" + "references/"
+        got = self.selected(references + "triage.md", references + "po/playbooks.md")
+        self.assertFalse(got.complete)
+        self.assertIn(f"{TESTS}/test_po_triage_prose.py", got.tests)
+
+    def test_a_bare_reference_name_is_cited_only_between_quotes(self):
+        ref = "quenching/" + "skills/quenching-specs/references/po/one.md"
+        root = self._fixture({ref: "", f"{TESTS}/test_base.py": "",
+                              f"{TESTS}/test_joins.py": 'P = ROOT / "po/one.md"\n',
+                              f"{TESTS}/test_single.py": "P = ROOT / 'po/one.md'\n",
+                              f"{TESTS}/test_prose.py": "# see po/one.md\n"})
+        with mock.patch.object(affected, "RULES", (affected.Rule(("quenching/" + "skills/",), ("test_base",)),)):
+            got = affected.select(root, files=[ref])
+        self.assertIn(f"{TESTS}/test_joins.py", got.tests)
+        self.assertIn(f"{TESTS}/test_single.py", got.tests)
+        self.assertNotIn(f"{TESTS}/test_prose.py", got.tests)
+
     def test_an_unreadable_test_makes_the_citation_scan_fail_open(self):
         with mock.patch.object(affected, "_tests_citing", side_effect=affected._TestUnreadable("t.py")):
             got = self.selected("quenching/agents/spec-runner.md")

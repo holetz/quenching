@@ -97,6 +97,27 @@ untracked files. It answers "the whole suite" whenever it cannot be sure — a g
 rule covers, a rule naming a test that no longer exists, an unresolvable base — and prints the
 reason instead of guessing.
 
+## Why the selection stays wide
+
+Measured on 2026-12-25, spec 3073. The selector seldom narrows: over the 300 latest merges into
+`develop` it ran the whole suite in 155 (52%), and a median of 281 of the 471 test files in the
+others. It stays that way, because what narrowing was tried or estimated saves little and loses
+real failures:
+
+- **Spec 2812 tried it.** Over 60 merges and 31 red runs, the pure version lost a real failure and
+  the corrected one saved no time.
+- **A replay of 50 failed CI runs repeats it.** With `quenching/assets/bin/quenching/common/` and
+  `quenching/references/` out of the global list, one run loses a failing test; following only
+  direct imports, 7 lose one.
+- **The gain is small.** An approximation of the narrower selection takes the mean share of suite
+  time over those 300 merges from 80.6% to 74.5%; rules for the uncovered paths alone, to 79.9%.
+
+**The bar for a new attempt** is both: no failing test lost in any replayable red run, and at least
+10 points off the mean share of suite time over 300 merges. The share is the stored weight of the
+selected files over the weight of all, on the current tree, a whole-suite merge counting as 100%. A
+failure leaves the count only when the same test also failed on the base commit or passed on a rerun
+of the same commit, and it is listed by name.
+
 ## The light gate runs in parts
 
 `ci-develop.yml` runs the suite in 2 parallel jobs and sums them in one, named `Gate light`, the

@@ -98,6 +98,12 @@ root, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` w
 the close scope. The values are rendered into the generated proof README, so the declaration and the
 file a reader opens cannot drift apart.
 
+**A selector of the target's own gives every generated file a rule.** The files the deploy writes
+are listed under `files` in `.agents/.quenching-deploy.json`: read them from there instead of typing
+a list, and give each one the tests that read it, or declare that none does. A generated file no
+rule covers either runs the whole suite on every plugin update or, in a selector that does not fail
+open, runs nothing.
+
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
