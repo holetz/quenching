@@ -59,7 +59,7 @@ record. Without an operations front, the code does not apply.
 A run costs what it writes and what it runs. The gate declares where its temporary files live, how
 many workers it takes, the git configuration it inherits, and the scope of each tier: a task runs a
 targeted proof — the file or directory it touched; a close runs the diff's selection inside the
-whole gate; and CI and the release run everything. A narrower local scope is the same gate run on less, and the merge still waits for the full CI run.
+whole gate; and CI and the release run everything. A narrower local scope is the same gate run on less, and the merge still waits for CI: the full run or, under an integration branch, that branch's PR check.
 
 Those four facts are a declaration because this front grades structure:
 `proof.cost` in `.agents/quenching.json` names the temp root (`isolated` or `system`), the worker
@@ -71,6 +71,38 @@ part undeclared; the message names the missing keys. `pf-temp-shared` is raised 
 temp root is `system`, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` when
 the task scope is the close scope. All four are judgement: moving a temp root, choosing a scope,
 narrowing a task and bounding workers are changes to the target's own runner.
+
+## The closing check
+
+Every run answers one question, with findings or without: **does a PR check into the integration
+branch (the primary, without one) run the declared close scope or the whole suite, and does the
+target name it as the closing check?** It raises no `pf-*` code, because the answer depends on what
+a job runs and on branch policies. What a named check then does is owned by
+`quenching-specs` `specs-conclude/step-7-gate.md` §The CI as the closing gate.
+
+`git_read(verb="base")` gives the branch. The evidence depends on the provider:
+
+- **GitHub:** the workflow's `pull_request` trigger with its branch and path filters, and what its
+  jobs call, following a reusable workflow.
+- **Azure:** the `ci` check of `git_read(verb="preflight")`, which reads the build policy of the
+  integration branch, then what that pipeline runs. A `ci` check with no `buildPolicy` field read no
+  policy: that is `undetermined`, not "no check".
+- **GitLab:** the pipeline file's merge request rules. Add that `git_read(verb="pr_checks")` has no GitLab
+  reader, so `conclude` step 7 would still run the local gate.
+
+The name that counts is the one step 7 reads, the check as the PR shows it: on GitHub the job, often
+a last job that sums the others; on Azure the build policy's display name, where `Build` names no
+pipeline.
+
+| Answer | Report |
+| --- | --- |
+| a check runs it and `AGENTS.md` names it | the name and the evidence; nothing to do |
+| a check runs it and `AGENTS.md` does not name it | the name, the evidence and the line to add to `AGENTS.md`: ``Closing a spec: the `<check>` check on the PR head is the gate (it runs on the head merged into `<base>`).`` With it, the merge waits for the check |
+| no PR check runs it, or the branch has none | say so, and the consequence: the local gate is the only proof before the merge |
+| `AGENTS.md` says the local gate closes the specs | the owner declined; suggest nothing |
+| the evidence does not settle it | `undetermined`, with what is missing |
+
+The align edits neither `AGENTS.md` nor the CI: the owner decides.
 
 ## Finding codes
 

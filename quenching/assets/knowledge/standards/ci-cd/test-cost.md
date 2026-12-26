@@ -52,7 +52,8 @@ the workers were bounded.
 
 The gate stays the only gate; what changes is what each stage proves. A task pays for the evidence
 its own change needs, the close pays for the branch, and CI pays for the whole suite. A narrower
-scope never replaces CI: the merge still waits for a green full run.
+scope never replaces CI: the merge still waits for a green full run, or, under an integration
+branch, for that branch's PR check.
 
 | Stage | Proof | Suite |
 | --- | --- | --- |
@@ -97,6 +98,28 @@ root, `pf-scope-wide` when the close scope is the CI scope, and `pf-task-wide` w
 the close scope. The values are rendered into the generated proof README, so the declaration and the
 file a reader opens cannot drift apart.
 
+**A selector of the target's own gives every generated file a rule.** The files the deploy writes
+are listed under `files` in `.agents/.quenching-deploy.json`: read them from there instead of typing
+a list, and give each one the tests that read it, or declare that none does. A generated file no
+rule covers either runs the whole suite on every plugin update or, in a selector that does not fail
+open, runs nothing.
+
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
+
+### The PR check as the closing check
+
+A target whose PR check already runs the gate on the head merged into its base can name that check
+in `AGENTS.md` as the closing check. `conclude` then waits for it instead of running the same gate
+locally, under the conditions of `quenching-specs` `specs-conclude/step-7-gate.md` §The CI as the
+closing gate. The proof align and its status say which check qualifies and whether it is named; the
+owner writes the line, or writes that the local gate closes the specs.
+
+The trade-off: the machine stops paying for the gate, and the merge starts waiting for the check. A
+queued or slow runner delays the close, and a failure shows on the PR instead of in the session.
+Without any PR check, the local gate is the only proof before the merge.
+
+In this plugin's own repository, the local gate ran 296 times for 36.4 hours in the 12 days before
+2026-12-23 and 5 times for 0.2 hours in the 3 days after, with more than 200 merges in those 3 days.
+The second window is short.
