@@ -51,6 +51,12 @@ concurrency:
   cancel-in-progress: true
 ```
 
+Where the workflow or the job already has a `concurrency:` block, change that block and add no second
+one, which is not valid YAML. Set
+`cancel-in-progress: ${{ startsWith(github.event_name, 'pull_request') }}` in it. Its `group` must
+differ from one pull request to another, or one cancels another's run; a group kept shared on purpose,
+to run one deploy at a time, stays as it is, and the pull request jobs move out of it.
+
 Azure Pipelines, for a GitHub or Bitbucket repository: this line inside the `pr:` block the file
 already has, the rest of the block unchanged (cancelling is the default):
 

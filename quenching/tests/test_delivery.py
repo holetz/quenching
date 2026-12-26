@@ -14,6 +14,7 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.delivery.checks import _split
 from quenching.delivery.cli import main
 from quenching.delivery.doctor import doctor
 
@@ -812,6 +813,17 @@ class CiWasteReads(unittest.TestCase):
                 self.assertEqual({"delivery-run-not-cancelled"}, self._github(
                     "on: [pull_request]\n" + concurrency + "jobs:\n" + self._job()))
 
+    def test_a_block_that_does_not_cancel_is_changed_not_repeated(self):
+        for head, extra in (("concurrency: ci\n", "    timeout-minutes: 5\n"),
+                            ("", "    timeout-minutes: 5\n    concurrency: t\n"),
+                            ("", "    timeout-minutes: 5\n")):
+            with self.subTest(head=head, extra=extra):
+                _, findings = self._read(".github/workflows/ci.yml",
+                                         "on: [pull_request]\n" + head + "jobs:\n" + self._job(extra=extra))
+                message = next(item["message"] for item in findings
+                               if item["code"] == "delivery-run-not-cancelled")
+                self.assertEqual("concurrency" in head + extra, "do not add a second one" in message)
+
     def test_github_cancellation_it_has_or_cannot_judge_is_left_out(self):
         cancel = "concurrency:\n  group: ci\n  cancel-in-progress: "
         for head in ("on: [pull_request]\n" + cancel + "true\n",
@@ -870,6 +882,23 @@ class CiWasteReads(unittest.TestCase):
                  "        run: exit 1\n")
         codes, findings = self._read(".github/workflows/ci.yml", self._sum("    if: always()\n", steps))
         self.assertEqual([], findings)
+
+    def test_a_single_ampersand_does_not_hide_a_command(self):
+        def missing(run: str) -> bool:
+            _, findings = self._read(".github/workflows/ci.yml",
+                                     "on: push\njobs:\n  t:\n    runs-on: x\n    timeout-minutes: 5\n"
+                                     "    steps:\n      - run: " + run + "\n")
+            return "delivery-checkout-missing" in {item["code"] for item in findings}
+
+        for run in ("echo start & make test", "true & ./build.sh", "echo a |& ./build.sh"):
+            with self.subTest(run=run):
+                self.assertTrue(missing(run))
+        for run in ("echo a && exit 1", "echo 'a & b'", "true &", "echo a\\&b"):
+            with self.subTest(run=run):
+                self.assertFalse(missing(run))
+        for command in ("make 2>&1", "make &> log", "make >& log", "read x <&3"):
+            with self.subTest(command=command):
+                self.assertEqual([command], _split(command))
 
     def test_azure_reads_only_what_the_platform_does_not_already_cover(self):
         job = ("jobs:\n- job: test\n{limit}  steps:\n  - checkout: self\n  - script: make test\n"

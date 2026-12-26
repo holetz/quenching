@@ -55,7 +55,8 @@ def _logical(commands: tuple[str, ...]) -> list[str]:
 
 
 def _split(command: str) -> list[str]:
-    """Split on ``&&``, ``||``, ``;`` and ``|`` outside quotes."""
+    """Split on ``&&``, ``||``, ``;``, ``|`` and ``&`` outside quotes; the ``&`` of a redirect
+    (``2>&1``, ``&>``, ``<&``) and an escaped one split nothing."""
     parts: list[str] = []
     current: list[str] = []
     quote = ""
@@ -66,7 +67,8 @@ def _split(command: str) -> list[str]:
             quote = "" if char == quote else quote
         elif char in "'\"":
             quote = char
-        elif char in ";|&" and (char != "&" or command[index + 1:index + 2] == "&"):
+        elif char in ";|&" and not (char == "&" and (command[index - 1:index] in (">", "<", "\\")
+                                                      or command[index + 1:index + 2] == ">")):
             parts.append("".join(current))
             current = []
             index += 2 if command[index + 1:index + 2] == char else 1
@@ -374,10 +376,15 @@ def check_ci_waste(inventory: DeliveryInventory) -> list[Finding]:
         if workflow.kind == "github-actions":
             running = [job.name for job in jobs if job.runner and not job.cancels_older]
             if workflow.reruns_on_push and not workflow.cancels_older and running:
+                # A second `concurrency:` key at the same level is not valid YAML.
+                declared = workflow.has_concurrency or any(
+                    job.has_concurrency for job in jobs if job.name in running)
+                change = ("; change the `concurrency:` block already there, do not add a second one"
+                          if declared else "")
                 findings.append(_finding(
                     "delivery-run-not-cancelled",
                     "a new commit on a pull request leaves the run of the old one going: no "
-                    f"`cancel-in-progress` covers {', '.join(running)}",
+                    f"`cancel-in-progress` covers {', '.join(running)}{change}",
                     workflow.path,
                 ))
             if unlimited := [job.name for job in jobs if job.runner and job.time_limit is None]:

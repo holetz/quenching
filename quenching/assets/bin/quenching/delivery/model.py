@@ -51,6 +51,7 @@ class Job:
     # CI waste evidence, not part of the payload: what the job declares about its own run.
     runner: bool = False
     cancels_older: bool = False
+    has_concurrency: bool = False
     time_limit: str | None = None
     condition: str | None = None
     reads_results: bool = False
@@ -98,6 +99,7 @@ class Workflow:
     # A new commit on a pull request starts this workflow again, and what it says about the old run.
     reruns_on_push: bool = False
     cancels_older: bool = False
+    has_concurrency: bool = False
     keeps_older: bool = False
 
     def as_dict(self) -> dict[str, Any]:

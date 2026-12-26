@@ -494,12 +494,13 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         for line in job_conditions if (found := _key_value(line, "if")) is not None
     )
     condition = time_limit = None
-    runner = cancels_older = reads_results = outputs = False
+    runner = cancels_older = has_concurrency = reads_results = outputs = False
     if kind == "github-actions":
         condition = _property(lines, "if")
         time_limit = _property(lines, "timeout-minutes")
         runner = _property(lines, "runs-on") is not None
-        cancels_older = _cancels(_property(lines, "concurrency"))
+        concurrency = _property(lines, "concurrency")
+        cancels_older, has_concurrency = _cancels(concurrency), concurrency is not None
         outputs = _property(lines, "outputs") is not None
         # The job's own `if` gates it; only what its steps read makes it a summary of the results.
         steps = _property(lines, "steps") or ""
@@ -512,6 +513,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
     return Job(
         runner=runner,
         cancels_older=cancels_older,
+        has_concurrency=has_concurrency,
         time_limit=time_limit,
         condition=condition,
         reads_results=reads_results,
@@ -612,6 +614,7 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         provider,
         kind,
         "ok",
+        has_concurrency=bool(concurrency),
         reruns_on_push=kind == "github-actions" and _reruns_on_push(lines),
         cancels_older=bool(concurrency) and _cancels("\n".join(
             [_strip_comment(concurrency[0].split(":", 1)[1])]
