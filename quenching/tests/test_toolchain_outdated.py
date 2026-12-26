@@ -405,9 +405,8 @@ class Outdated(unittest.TestCase):
         inside = {"inBundle": True, "version": "1.0.0"}
         packages = {"": {"inBundle": True}, "node_modules/ui": inside,
                     "node_modules/ui/node_modules/deep": inside}
-        for place in packages:
-            with self.subTest(place=place):
-                self.assertEqual("", sources._npm_source(Lock(packages), place))
+        for place in packages:   # no subTest: past a failure here, the check below never returns
+            self.assertEqual("", sources._npm_source(Lock(packages), place))
         self.write("package-lock.json")
         (self.root / "package-lock.json").write_text(json.dumps({"packages": packages}),
                                                      encoding="utf-8")
