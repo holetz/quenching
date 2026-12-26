@@ -1205,5 +1205,59 @@ class NoMatchCost(unittest.TestCase):
                 spy.assert_not_called()
 
 
+class HeredocAndCd(Repository):
+    """3104: `cd` with options and `cd $HOME`."""
+
+    settings = {**FLOW, "worktreeGuard": True}
+
+    def setUp(self):
+        super().setUp()
+        self.worktree = self.root / ".worktrees" / "w"
+        store = self.root / ".git" / "worktrees" / "w"
+        for path, text in ((self.root / ".git/refs/heads/feature", "0" * 40), (store / "commondir", "../.."),
+                           (store / "HEAD", "ref: refs/heads/wt"),
+                           (self.worktree / ".git", f"gitdir: {store}")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + "\n")
+        home = mock.patch.dict(os.environ, {"HOME": str(self.root.parent)})
+        home.start()
+        self.addCleanup(home.stop)
+
+    def test_a_cd_with_an_option_is_followed_into_the_main_checkout(self):
+        for command in (f'X={self.root}; cd -- "$X" && git switch feature', 'cd -P "$X" && git switch feature',
+                        "cd -L $X; git switch feature", f"cd -- {self.root} && git switch feature",
+                        f"cd -e -P {self.root}; env -C . git switch feature"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch", cwd=self.worktree)
+
+    def test_a_leading_cd_into_a_worktree_lets_the_switch_through(self):
+        for target in (f"-- {self.worktree}", "-P .worktrees/w", f"-L -e {self.worktree}",
+                       "$HOME/repo/.worktrees/w", '"${HOME}/repo/.worktrees/w"', "-- $HOME/repo/.worktrees/w"):
+            with self.subTest(target=target):
+                self.assertSilent(f"cd {target} && git switch feature")
+
+    def test_a_link_into_the_main_checkout_is_resolved_before_the_switch_is_judged(self):
+        (self.root / "sub").mkdir()
+        link = self.root.parent / "link"
+        link.symlink_to(self.root / "sub")
+        for option in ("-L", "--", "-P"):
+            with self.subTest(option=option):
+                self.assertDenied(f"cd {option} {link} && git switch feature", "/quenching-git branch")
+
+    def test_every_other_shape_keeps_its_refusal(self):
+        wt = self.worktree
+        for command in (f"cd -- {wt}; git switch feature", f"cd -- {wt} | true && git switch feature",
+                        f"false || cd -- {wt} && git switch feature", f"cd -x {wt} && git switch feature",
+                        f"cd -- {wt} && git -C {self.root} switch feature",
+                        f"cd -- {wt} && git log && git switch feature && cd {self.root} && git switch feature",
+                        "cd -- $HOME/repo && git switch feature", "cd $HOME/repo && git switch feature",
+                        "cd $HOME/repo/nope/../.worktrees/w && git switch feature",
+                        "HOME=/tmp; cd $HOME/repo/.worktrees/w && git switch feature",
+                        "cd '$HOME/repo/.worktrees/w' && git switch feature",
+                        "cd $HOME/repo/.worktrees/w; git switch feature"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch")
+
+
 if __name__ == "__main__":
     unittest.main()

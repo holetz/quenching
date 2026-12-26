@@ -112,6 +112,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/upgrade.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/version.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/workarea.py": "source",
@@ -211,6 +213,8 @@
     ".agents/quenching/assets/bin/quenching/deploy/translate.py": "source",
 
     ".agents/quenching/assets/bin/quenching/deploy/tree.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/deploy/upgrade.py": "source",
 
     ".agents/quenching/assets/bin/quenching/design/align.py": "source",
 

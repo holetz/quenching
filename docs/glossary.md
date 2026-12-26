@@ -458,6 +458,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Typed-only command**](standards/automation/skills.md) — a command carrying
   `disable-model-invocation: true`, reached only by a human typing it; its `description` leaves
   every session's context.
+- [**Upgrade action**](standards/architecture/upgrade-actions.md) — one thing a release asks of a
+  repository that deploys it, with a runnable check of whether it applies and whether it is done.
 - [**Verification policy**](standards/workflows/task-execution.md) — the per-spec declaration
   (`per-task`, `per-section`, `end-of-plan`) written at creation that decides when a task's
   `verify:` command runs, so execution never guesses and never asks mid-task.
