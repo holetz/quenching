@@ -1,7 +1,7 @@
 // /quenching-cache handoff. Everything the host owns (the conversation, Haiku, the new session, `cq`) comes
 // in as a dependency, so the whole flow runs under plain Node in the checks.
 import type { Words } from './core/i18n.ts'
-import { assemble, briefPrompt, briefSystem, draftPath, isValidBrief, parseFacts } from './core/handoff.ts'
+import { SUMMARY, assemble, briefPrompt, briefSystem, draftPath, isValidBrief, parseFacts } from './core/handoff.ts'
 import type { Facts, Numbers } from './core/handoff.ts'
 import type { SessionMessage } from './core/message.ts'
 
@@ -34,9 +34,12 @@ const bare = (name: unknown) => String(name ?? '').split('__').pop()!.toLowerCas
 export function toMessages(context: unknown[]): SessionMessage[] {
   const out: SessionMessage[] = []
   for (const raw of context) {
-    const m = raw as { type?: string; text?: string; content?: unknown[] }
+    const m = raw as { type?: string; text?: string; summary?: string; content?: unknown[] }
     if (m?.type === 'user') {
       if (typeof m.text === 'string' && m.text.trim()) out.push({ role: 'user', text: m.text, toolUses: [] })
+    } else if (m?.type === 'compaction') {
+      // All that is left of what came before it; a compacted chat may hold nothing else.
+      if (m.summary?.trim()) out.push({ role: SUMMARY, text: m.summary, toolUses: [] })
     } else if (m?.type === 'assistant' && Array.isArray(m.content)) {
       const blocks = m.content as { type?: string; text?: string; name?: string; state?: { input?: unknown; status?: string } }[]
       out.push({

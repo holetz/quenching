@@ -9,6 +9,8 @@ const MAX_MESSAGES = 120
 const MAX_MSG_CHARS = 2_000
 const MAX_TRANSCRIPT_CHARS = 150_000
 const MAX_TOOL_INPUT = 300
+/** The role of a compaction's summary; it stands for many messages, so it is not cut like one. */
+export const SUMMARY = 'summary of the earlier conversation'
 
 const META_PREFIXES = ['Stop hook feedback', '<system-reminder>', '<command-name>', '<local-command', '<task-notification>']
 const META_ROWS = [/^(?:\[Image[^\]]*\]\s*)+$/]
@@ -53,7 +55,7 @@ export function fenced(text: string): string {
 export function renderTranscript(messages: readonly SessionMessage[]): string {
   const lines = messages.slice(-MAX_MESSAGES).map(m => {
     const role = m.role === 'user' && m.text.trim() && !userText(m) ? 'system signal (not the user)' : m.role
-    const text = m.text.length > MAX_MSG_CHARS ? `${m.text.slice(0, MAX_MSG_CHARS)} [truncated]` : m.text
+    const text = m.role !== SUMMARY && m.text.length > MAX_MSG_CHARS ? `${m.text.slice(0, MAX_MSG_CHARS)} [truncated]` : m.text
     const tools = m.toolUses.map(t => `  [tool ${t.tool}${t.isError ? ' ERROR' : ''}] ${JSON.stringify(t.input).slice(0, MAX_TOOL_INPUT)}`)
     return [`### ${role}`, text && fenced(text), ...tools].filter(Boolean).join('\n')
   })

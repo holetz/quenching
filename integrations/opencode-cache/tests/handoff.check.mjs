@@ -100,6 +100,13 @@ for (const generate of [async () => { throw new Error("rate limited") }, async (
   ok(!r.ok && log.opened.length === 0 && /refused/.test(r.text), "a refused write opens no session")
 }
 
+// a compacted chat holds only the summary: the band suggests a handoff there, so it must work, whole
+{
+  const summary = `${"x".repeat(5_000)} the end`
+  const { d, log } = deps({ deps: { context: async () => [{ type: "compaction", status: "completed", summary }] } })
+  ok((await runHandoff(d)).ok && log.prompts[0].includes(summary), "a compacted chat hands off its summary, uncut")
+}
+
 // an empty conversation is not a handoff
 {
   const { d } = deps({ deps: { context: async () => [] } })
