@@ -1228,7 +1228,8 @@ class GitBackend(SpecBackend):
             cache = LeanCache(self._lean_cache_dir())
             # Only blobs the cache has not derived yet are read: a warm listing loads no text.
             cold = [snapshot.blobs[path] for spec_phase, path in index.values()
-                    if phase in (None, spec_phase) and cache.get(lean_key(spec_phase, snapshot.blobs[path]), _LEAN_FIELDS) is None]
+                    if phase in (None, spec_phase)
+                    and cache.get(lean_key(spec_phase, snapshot.blobs[path]), _LEAN_FIELDS) is None]
             if cold:
                 self._texts(cold)
         rows = []
