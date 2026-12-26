@@ -7,13 +7,13 @@ tags: [decision, architecture, portal, deploy, distribution]
 timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 3078 and 3079 (bricksmith epic 697)
+source: specs 3078, 3079 and 3080 (bricksmith epic 697)
 maintainer: quenching
 ---
 
 # 0029 — The portal is a core that a project extends in place
 
-Accepted on 2026-12-25 and not built yet: specs 3078 and 3079 own the work. Until they land,
+Accepted on 2026-12-25 and not built yet: specs 3078, 3079 and 3080 own the work. Until they land,
 [specs-portal.md](../standards/architecture/specs-portal.md) stays the contract, with its fixed set of
 panels.
 
@@ -41,10 +41,13 @@ panels.
   ([ADR 0017](0017-install-only-by-deploy.md)), and the wheel stays what it is.
 - **`cq portal serve` stays local**: loopback, one reader, one project.
 - **A host may serve the core to more than one person**, as bricksmith does in a Databricks App, which its
-  owner needs. The host answers for the person: on each request it gives who is calling and whether they may
-  write, and it replaces the loopback checks with its own. The core refuses to run without one or the other.
-- **A remote host gets the work screens read-only** and leaves out Configuration and Deploy, which change the
-  installation. No Databricks or Docker code enters quenching.
+  owner needs. The host answers for the person: on each request it gives who is calling and which actions they
+  may take, and it replaces the loopback checks with its own. The core refuses to run without one or the other.
+- **A remote person writes as themselves** (spec 3080). The caller is the author, a write is denied unless the
+  host and the role policy allow it, and it is confirmed only after the push; a write that could not be pushed
+  is taken back. Until then a remote host gets the work screens read-only.
+- A remote host leaves out Configuration and Deploy, which change the installation. No Databricks or Docker
+  code enters quenching.
 
 ## Why not a package
 
@@ -64,6 +67,6 @@ panels.
 - The interface needs a second language, English, because an extension may be in English (spec 3079).
 - What the core keeps between requests (kept answers, the answered forms, the reader of the notes) has to be
   separated by person, because today it assumes one.
-- What would reopen this: a consumer with no quenching in its repository, or a need to write to the store from
-  a remote host. The second needs the author of each write, the push before the answer and real access
-  control; the role policy is a guard against mistakes, not that.
+- The role policy is a guard against mistakes, not access control: it allows a write when it does not know the
+  person. For a remote person the host's answer is the gate, and the policy can only take away from it.
+- What would reopen this: a consumer with no quenching in its repository.
