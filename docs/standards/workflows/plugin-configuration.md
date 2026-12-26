@@ -132,6 +132,10 @@ denylist stops no write.
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
+A file that is **missing**, or that names no `backend`, beside a `quenching` store branch refuses the
+writes to the tracker its remote would imply
+([management-model.md](management-model.md) §Roles and the write policy).
+
 "There and not a readable file" is a directory, a broken link (of the file or of its
 folder), or a path a permission hides. A device (`/dev/null`) reads as a file left empty.
 
