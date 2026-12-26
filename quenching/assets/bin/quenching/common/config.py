@@ -337,6 +337,10 @@ def origin_remote(root: str) -> str:
 TRACKER_STORES = ("github", "azure-boards")
 
 
+#: Said by `cq config check` and `cq specs doctor` alone: a line on every command would be a tax.
+STORE_KEY_IGNORED = "`backend: git` changes nothing: specs are always kept on the `quenching` branch"
+
+
 def store_declaration(document: dict | None) -> str:
     """Which spec store `document`, the repository's own file, declares: `git`, `tracker`, or
     `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
@@ -986,7 +990,6 @@ def prepare_minimal_config(root: str) -> tuple[dict | None, dict]:
         }
     profile = detect_profile(repo, "git")
     document = {
-        "backend": "git",
         "shared": {"profiles": {"installed": profile}},
     }
     return {"path": path, "backend": "git", "profile": profile, "document": document}, {}

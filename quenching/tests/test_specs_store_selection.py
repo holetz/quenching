@@ -196,6 +196,12 @@ class Verbs:
         self.break_tracker()
         self.assertNotIn("sp-tracker-specs-left", self.findings())
 
+    def test_doctor_tells_that_the_git_key_is_ignored_and_says_nothing_without_it(self):
+        self.configure({"backend": "git", "specs": self.SPECS})
+        self.assertEqual("info", self.findings()["sp-store-key-ignored"]["severity"])
+        self.configure({"specs": self.SPECS})
+        self.assertNotIn("sp-store-key-ignored", self.findings())
+
     def test_doctor_is_silent_about_the_tracker_after_the_move(self):
         self.assertEqual(0, self.migrate("--write")[0])
         asked = len(self.calls())

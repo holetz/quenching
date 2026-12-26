@@ -6,7 +6,8 @@ specs. `doctor`'s contract is to reach the end and report, never to refuse."""
 from __future__ import annotations
 
 import json
-from quenching.common.config import config_name, repository_document
+from quenching.common.config import (STORE_KEY_IGNORED, config_name, repository_document,
+                                     store_declaration)
 from quenching.common.output import flag_value, say as print, shell_line
 from quenching.config.schema import unknown_leaves
 from quenching.common.doctor import configuration_warnings
@@ -437,6 +438,12 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
             f"{name} (or the store branch's quenching.json) declares `specs.iterations`, which "
             f"nothing reads since spec 2613 — iterations (sprints) left quenching; milestones "
             f"and `due` stay", "delete the `iterations` key", path=CONFIG_FILE, key="iterations"))
+    document = repository_document(root)[0] or {}
+    if "backend" in document and store_declaration(document) == "git":
+        findings.append(_finding("sp-store-key-ignored", "info", f"{name}: {STORE_KEY_IGNORED}",
+                                 path=CONFIG_FILE,
+                                 remedy="nothing to do; the key can go once every clone runs a "
+                                        "version without tracker stores"))
     if cfg["unknownBackend"]:
         findings.append(_finding("sp-config-unknown-backend", "warn",
                                  f"{name} declares backend `{cfg['unknownBackend']}`, "
@@ -504,12 +511,13 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
 
 def _emit_doctor(args, root: str, findings: list[dict]) -> int:
     errors = [f for f in findings if f["severity"] == "error"]
+    warnings = [f for f in findings if f["severity"] == "warn"]
     if args.json:
         print(json.dumps({"ok": not errors, **front_fields(root), "findings": findings},
                          indent=2, ensure_ascii=False))
     else:
         print(f"specs doctor — {root} ({len(errors)} error(s), "
-              f"{len(findings) - len(errors)} warning(s))")
+              f"{len(warnings)} warning(s))")
         for f in findings:
             print(f"  [{f['severity']:<5}] {f['message']}  ({f['code']})")
             print(f"          remedy: {f['remedy']}")

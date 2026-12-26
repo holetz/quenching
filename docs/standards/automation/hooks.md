@@ -583,7 +583,8 @@ only when a decision needs a rule, so a call that matches nothing reads no file 
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
-and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
+and `cq deploy --write`; a path under `.specs/` when the repository has a configuration file that
+names no other store than `git` (no `backend` key counts as git; with no file, `.specs/` may belong to another tool);
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
 introduced in the import-memory sources; and content that introduces a match of a generic leak
@@ -780,7 +781,7 @@ bodies read), never by a copy of the values.
 - **The path rules of `guard-edits`** (the generated surface, the primary checkout) deny through
   `permission.hook("evaluate")` (`effect: "deny"` with a `message`).
 - **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
-  hands over an edit tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
+  hands over an edit tool's `input`: a write under `.specs/` in a git store, `context: fork` or a
   `haiku` model introduced in the skill sources, and a leak pattern introduced (in tests and
   fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the

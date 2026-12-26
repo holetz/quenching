@@ -2199,7 +2199,7 @@ function gitBackend(env: Env, root: string, edits: Section): boolean {
     if (found === null) continue
     try {
       const document = JSON.parse(found.charCodeAt(0) === 0xfeff ? found.slice(1) : found)
-      return isArgs(document) && document.backend === "git"
+      return isArgs(document) && (document.backend == null || document.backend === "git")
     } catch {
       return false
     }
@@ -2210,7 +2210,7 @@ function gitBackend(env: Env, root: string, edits: Section): boolean {
 function contentReason(env: Env, root: string, full: string, rel: string, change: Change, edits: Section): string | null {
   const specs = text(edits.specsDir)
   if (specs && rel.startsWith(specs) && gitBackend(env, root, edits)) {
-    return `quenching: \`${rel}\` is not the spec store: this repository declares \`backend: git\`. ` +
+    return `quenching: \`${rel}\` is not the spec store: the spec store is the \`quenching\` branch. ` +
       "Write specs through `cq specs` or the `quenching` MCP tools."
   }
   let texts: [string, string, boolean] | null = null
@@ -2250,7 +2250,7 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
 }
 
 /**
- * `guard-edits` pelo conteúdo: `.specs/` com `backend: git`, `context: fork` e `haiku` introduzidos
+ * `guard-edits` pelo conteúdo: `.specs/` num repositório de store git, `context: fork` e `haiku` introduzidos
  * nas fontes de skill, e um padrão de vazamento introduzido (em testes e fixtures, só vale o marcado como exemplo). O arquivo
  * editado só é lido para um caminho de skill, para qualquer substituição (a junção com o vizinho pode
  * formar o segredo, 2339) ou para um texto inteiro que casa um padrão; a configuração só para `.specs/`.

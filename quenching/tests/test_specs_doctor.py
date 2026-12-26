@@ -195,7 +195,7 @@ class FirstUseConfig(unittest.TestCase):
         self.assertIsNone(again)
         self.assertEqual("cq-config-present", refusal["code"])
         document = json.loads(Path(written["path"]).read_text(encoding="utf-8"))
-        self.assertEqual("git", document["backend"])
+        self.assertNotIn("backend", document)
         self.assertEqual(written["profile"], document["shared"]["profiles"]["installed"])
 
     def test_setup_refuses_without_an_origin(self):

@@ -59,4 +59,5 @@ repair. The checks must not invent a path, fabricate a phase, or offer a second 
 | `sp-store-tracker-retired` | error | the file names a tracker, or names nothing and the specs are in one |
 | `sp-store-tracker-unknown` | error | nobody could say whether a tracker still holds specs; writes refuse |
 | `sp-tracker-specs-left` | warn | a tracker holds specs the branch lacks; `migrate --to git --from <tracker>` moves them |
+| `sp-store-key-ignored` | info | `"backend": "git"` is declared; it changes nothing |
 | `sp-card-undeclared` | warn | specs have a card and `specs.card.provider` is not declared |

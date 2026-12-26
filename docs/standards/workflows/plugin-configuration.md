@@ -181,8 +181,8 @@ silences `cq specs doctor`'s `sp-config-setup-idempotence`. See
 out: `shared.autonomy`, `shared.contextBudgets`,
 `shared.okfValidate`, `shared.workHost` (its leaves with a non-null default; `target`,
 `dockerContext` and `runner` stay absent because the loader warns on a null),
-`specs.estimate.writeOnly` (empty), the
-detected `shared.profiles.installed`, and `backend: git`. Without `--write` it prints the document
+`specs.estimate.writeOnly` (empty)
+and the detected `shared.profiles.installed`. Without `--write` it prints the document
 and writes nothing. The document is built from the owning modules' own default constants
 (`config/seed.py`), so it cannot drift from the code; the two defaults that live where the
 `quenching-specs` module cannot import them are restated and pinned to their owners by a test.
@@ -191,7 +191,7 @@ and writes nothing. The document is built from the owning modules' own default c
 edited. `cq config check` flattens the file to dotted leaves and lists the seeded leaves it lacks
 (`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
 `malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
-— exit 1 when any list is non-empty, exit 2 when the file is absent or not an object — and reads only the
+— exit 1 when one of these lists is non-empty (`ignored`, which names a `backend: git`, does not count), exit 2 when the file is absent or not an object — and reads only the
 repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
