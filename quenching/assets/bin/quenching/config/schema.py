@@ -321,7 +321,7 @@ _k("shared.cache.costStyle", "enum", CACHE_BAR["costStyle"], "cache", "either",
    ("Show cost as", "dollars at list price, or times more than a normal message."),
    ("Mostrar custo como", "dólares a preço de tabela, ou quantas vezes mais que uma mensagem normal."),
    choices=list(COST_STYLES))
-_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "machine",
+_k("shared.cache.autoCompactMinutes", "integer", CACHE_BAR["autoCompactMinutes"], "cache", "either",
    "quenching-cache plugin (OpenCode)",
    ("Auto-compact lead (minutes)", "How early before a 1-hour cache expires an idle chat is compacted; 0 turns it off."),
    ("Compactação automática (minutos)", "Quanto antes de expirar o cache de 1 hora um chat ocioso é compactado; 0 desliga."),
