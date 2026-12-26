@@ -19,7 +19,7 @@ import re
 
 ELEMENTS_ROOT = "specs/artifacts"
 KINDS = {"milestone": "_milestones", "okr": "_okrs", "project": "_projects",
-         "step": "_steps"}
+         "step": "_steps", "finding": "_findings", "finding-closed": "_findings-closed"}
 # The list fields joined item by item, on the `id` of each item, instead of taken whole.
 KEYED = ("keyResults",)
 # The lists of ids two writers join as sets: what either added stays, what either removed leaves.
@@ -48,6 +48,18 @@ def ident_of(kind: str, path: str) -> str | None:
         return None
     ident = path[len(start):-len(_SUFFIX)]
     return ident if valid_id(ident) else None
+
+
+def finding_paths(ident: str) -> tuple[str, str]:
+    """The two places of one finding: open, and closed. Only a hand edit leaves both files, and
+    the closed one is then the finding."""
+    return element_path("finding", ident), element_path("finding-closed", ident)
+
+
+def finding_held(path: str, held) -> bool:
+    """Whether `path` is a finding's and `held` (paths) has that finding, in either place."""
+    ident = ident_of("finding", path) or ident_of("finding-closed", path)
+    return ident is not None and any(p in held for p in finding_paths(ident))
 
 
 def is_element_path(path: str) -> bool:
