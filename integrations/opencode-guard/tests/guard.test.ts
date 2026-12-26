@@ -11,6 +11,7 @@ import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../sr
 import { MAX_LINKS, disk, realPath, type Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { parts } from "../src/shell.ts"
+import { entry } from "./entry.ts"
 
 const GITHOOKS = join(".agents", "quenching", "assets", "githooks")
 const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
@@ -800,6 +801,123 @@ describe("a ferramenta nativa worktree_create", () => {
     const quiet = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
     for (const tool of ["read", "worktree_list", "worktree_remove", "bash", "my_worktree_create_x"]) quiet.tool(call(tool))
     expect(touches).toEqual([])
+  })
+})
+
+describe("a chamada de shell pela entrada do plugin", () => {
+  /** Um checkout principal de verdade, em `work`, com a branch `feature` e uma worktree ligada em `linked`. */
+  const checkout = (name: string) => {
+    const root = realpathSync(repo(name, { git: { worktreeGuard: true } }))
+    rmSync(join(root, ".git"), { recursive: true })
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { encoding: "utf-8", stdio: "pipe" })
+    git("init", "-q", "-b", "work")
+    git("commit", "-q", "--allow-empty", "-m", "init")
+    git("branch", "feature")
+    const linked = `${root}-linked`
+    git("worktree", "add", "-q", "-b", "other", linked)
+    return { root, linked }
+  }
+
+  it("julga o comando cru: o que vem atrás de outro é negado, no principal e só nele", async () => {
+    const { root, linked } = checkout("raw-chain")
+    const { shell } = await entry(environment(), root)
+    // As listas são as que o OpenCode dá a cada comando.
+    for (const [command, resources] of [
+      ["git switch feature", ["git switch feature"]],
+      ["echo hi && git switch feature", ["echo hi", "git switch feature"]],
+      ["cd . && git switch feature", ["git switch feature"]],
+      ["echo hi && git push --force origin main", ["echo hi", "git push --force origin main"]],
+      ["cat <<'E' | bash\ngit switch feature\nE", ["cat <<'E'", "bash"]],
+    ] as Array<[string, string[]]>) {
+      for (const options of [{ resources }, { resources, codemode: true }, { resources, tool: "opencode.shell" }]) {
+        expect(await shell(command, options), command).toMatchObject({ decision: "deny", by: "execute.before" })
+      }
+    }
+    expect((await shell("git status && ls", { resources: ["git status", "ls"] })).decision).toBe("allow")
+    expect((await shell(`cd ${linked} && git switch feature`, { resources: ["git switch feature"] })).decision).toBe("allow")
+  })
+
+  it("julga no `workdir` da chamada", async () => {
+    const { root, linked } = checkout("raw-workdir")
+    mkdirSync(join(root, "sub"))
+    const command = "git switch feature"
+    const inside = await entry(environment(), root)
+    expect((await inside.shell(command, { workdir: "sub" })).decision).toBe("deny")
+    expect((await inside.shell(command, { workdir: linked })).decision).toBe("allow")
+    const outside = await entry(environment(), linked)
+    expect((await outside.shell(command)).decision).toBe("allow")
+    expect((await outside.shell(command, { workdir: root })).decision).toBe("deny")
+    expect((await outside.shell(command, { workdir: "../raw-workdir" })).decision).toBe("deny")
+    vi.stubEnv("HOME", root)
+    expect((await outside.shell(command, { workdir: "~" })).decision).toBe("deny")
+    expect((await outside.shell(command, { workdir: "~/sub" })).decision).toBe("deny")
+    vi.unstubAllEnvs()
+  })
+
+  it("não julga o corpo de um here-document citado que nenhum shell lê (3090)", async () => {
+    const root = repo("heredoc-text")
+    const { shell } = await entry(environment(), root)
+    const body = "git push --force origin x"
+    const write = `cat > f <<'E'\n${body}\nE`
+    for (const [command, resources] of [
+      [`${write}\ntrue`, [write, "true"]],
+      [`cd /w\n${write}\npython3 -m pytest\nruff check .`, [write, "python3 -m pytest", "ruff check ."]],
+      [`cp a b\npython3 -I - <<"E"\nL=['${body}']\nE\ngit status`, ["cp a b", `python3 -I - <<"E"\nL=['${body}']\nE`, "git status"]],
+      [`cat <<-\\E > f\n\t${body}\n\tE\nls`, [`cat <<-\\E > f\n\t${body}\n\tE`, "ls"]],
+    ] as Array<[string, string[]]>) expect((await shell(command, { resources })).decision, command).toBe("allow")
+    for (const [command, resources] of [
+      [`bash <<'E'\n${body}\nE\ntrue`, [`bash <<'E'\n${body}\nE`, "true"]],
+      [`cat <<'E' | bash\n${body}\nE`, ["cat <<'E'", "bash"]],
+      [`true\n${write}\n${body}`, ["true", write, body]],
+    ] as Array<[string, string[]]>) expect((await shell(command, { resources })).decision, command).toBe("deny")
+  })
+
+  it("o pedido de permissão que não passou por `execute.before` tem cada recurso julgado sozinho", async () => {
+    const root = repo("resources-only")
+    const { shell, permission } = await entry(environment(), root)
+    const push = "git push --force origin main"
+    const write = `cat > f <<'E'\n${push}\nE`
+    expect(await permission(["echo hi", push])).toMatchObject({ decision: "deny", by: "evaluate" })
+    expect((await permission(["echo hi", "ls"])).decision).toBe("allow")
+    expect((await permission([write, "true"])).decision).toBe("allow")
+    // O texto que passou só vale na mensagem dele, para o que está nele, e no pedido de uma ferramenta.
+    const command = `${write}\ntrue`
+    expect((await shell(command, { resources: [write, "true"] })).decision).toBe("allow")
+    const source = { type: "tool", messageID: "msg_1" }
+    expect((await permission(["true"], { source })).decision).toBe("allow")
+    expect((await permission([`${push} -v`], { source })).decision).toBe("deny")
+    expect((await permission([push], { source: { type: "tool", messageID: "msg_0" } })).decision).toBe("deny")
+    expect((await permission([push], { source, sessionID: "ses_2" })).decision).toBe("deny")
+    expect((await permission([push])).decision).toBe("deny")
+  })
+
+  it("o ponteiro, o aviso e as pendências seguem a chamada, uma vez", async () => {
+    const root = repo("raw-reminders")
+    mkdirSync(join(root, "scripts"), { recursive: true })
+    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const { host, entries } = recorder(root)
+    const wired = guard(environment(), root, undefined, host)
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "skills", "a.md")] }))
+    const call = (command: string): ToolCall => ({ tool: "shell", sessionID: "ses_1", messageID: "msg_1", input: { command } })
+    await wired.tool(call("ls && python3 quenching/assets/bin/cq deploy --target . --write"))
+    expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
+    await wired.tool(call("cd . && bash scripts/verify_repo.sh"))
+    expect(entries.has(PENDING_KEY)).toBe(false)
+    expect(entries.get(POINTER_KEY)).toContain("spec 7")
+    await wired.tool(call("echo hi && gh pr merge 5 --squash"))
+    expect(wired.pending.get("ses_1")).toHaveLength(1)
+  })
+
+  it("a shell de outro servidor e uma chamada sem comando não são julgadas", async () => {
+    const { shell } = await entry(environment(), repo("other-shell"))
+    for (const tool of ["ssh_shell", "remote.bash", "shell_output"]) {
+      expect((await shell("git push --force origin main", { tool, resources: ["ls"] })).decision, tool).toBe("allow")
+    }
+    const wired = guard(environment(), repo("no-command"))
+    for (const input of [undefined, null, {}, { command: 7 }, { command: "" }]) {
+      expect(() => wired.tool({ tool: "shell", sessionID: "ses_1", input })).not.toThrow()
+    }
   })
 })
 
