@@ -229,6 +229,7 @@ class PersonalLayer(Fixture):
                 self.fresh()
                 source = MemoryBackend()
                 source.name = "github"
+                source.create_spec("plans", GitBackend(self.repo).read_spec(1)[0]["text"])
                 said = self.run_cli("git", open_source=lambda root, _n: (source, None))
                 self.fresh()
                 written = GitBackend(self.repo).read_config()

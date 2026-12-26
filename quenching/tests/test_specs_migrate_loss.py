@@ -173,6 +173,7 @@ class Import(Store):
             {**specs, "milestones": [{"id": "m1", "due": "2026-12-31"}]}))
         source = MemoryBackend()
         source.name = "github"
+        source.create_spec("plans", target.read_spec(1)[0]["text"])
         report = migrate_mod.migrate(source, target, {}, write=True)
         self.assertEqual([{"id": "m1", "due": "2026-12-31"}],
                          report["branchConfig"]["milestones"])

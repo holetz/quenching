@@ -668,6 +668,23 @@ class GitBackend(SpecBackend):
             self._seen_pending, self.pending_unread = (found.get(self.pending_ref),), None
         return found.get(self.tracking_ref)
 
+    def tracked_tip(self) -> str | None:
+        """The commit of the branch this clone holds, as the last fetch or push left it."""
+        return self._local_tip()
+
+    def remote_tip(self) -> str | None:
+        """The commit the remote says the branch is at now, or None when it has no such branch.
+        Asked by name and never fetched, so it is not this clone's own copy answering."""
+        ref = f"refs/heads/{self.branch}"
+        code, out, err = self._git("ls-remote", "--exit-code", "--heads", self._fetch_source(), ref)
+        if code == 2:
+            return None
+        if code != 0:
+            raise _refusal("sp-git-fetch-failed", f"'{self.remote}' did not say where branch "
+                           f"'{self.branch}' is: {err.strip() or code}", remote=self.remote)
+        return next((line.split("\t")[0] for line in out.decode().splitlines()
+                     if line.endswith("\t" + ref)), None)
+
     def has_local_ref(self) -> bool:
         return self._local_tip() is not None or self._pending_for_read() is not None
 

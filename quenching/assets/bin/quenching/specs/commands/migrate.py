@@ -350,6 +350,11 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     if refresh:         # a copy of the branch some seconds old would hide what another clone wrote
         refresh()
     infos, unreadable = read_front(source)
+    if not infos and not unreadable:
+        raise _refuse("sp-migrate-empty-source", f"no spec was found in {source.name}, so there is "
+                      "nothing to move and no proof that the store is empty — nothing was written "
+                      "and the configuration was left as it is; if it really holds no spec, set "
+                      '`"backend": "git"` in the configuration by hand')
     items, problems, rewritten = landing(infos, unreadable, target, reassemble, tracker=False)
     kept, taken = _taken(target, items)
     problems += taken
@@ -401,13 +406,30 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     moving = [item for item in items if item[0] not in kept]
     report["written"] = target.import_specs(moving, config=config,
                                             record=_record_of(source, items))
-    wanted = {i for i, _, _ in moving}
+    wanted, compared = {i for i, _, _ in moving}, target.tracked_tip()
     after = [info for info in read_front(target)[0] if int(info["id"]) in wanted]
     report["diffs"] = diff_fronts(infos, after)
     texts = {int(info["id"]): info["text"] for info in after}
     report["identical"] = all(texts.get(i) == text for i, _, text in moving)
     report["ok"] = not report["diffs"] and report["identical"]
+    if report["ok"]:
+        _same_tip(target, compared, report)
     return report
+
+
+def _same_tip(target, compared: str | None, report: dict) -> None:
+    """Take the proof back when the remote is not at the commit that was compared: a server may
+    rewrite or delete a branch right after it accepted the push, and this clone would not know."""
+    try:
+        now = target.remote_tip()
+        said = "no longer has the branch" if now is None else f"is at {now[:12]}"
+    except BackendRefusal as exc:
+        now, said = None, f"could not be asked ({exc.err.get('message')})"
+    if now is None or now != compared:
+        report.update(ok=False, code="sp-migrate-branch-moved", message=(
+            f"the specs were compared at commit {str(compared)[:12]} of the `quenching` branch, and "
+            f"the remote {said}; the configuration was left as it is and the old store is intact — "
+            "look at the branch on the remote, then run this again"))
 
 
 def _with_backend(text: str, name: str) -> str:
@@ -1287,6 +1309,7 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     verb = "migrated" if args.write else "dry run — would migrate"
     lines = [f"{verb} {report['count']} specs ({report['open']} open, {report['closed']} "
              f"archived) from {report['from']} to the `quenching` branch"]
+    lines.append("  compare with the tracker, spec by spec: " + ", ".join(map(str, report["ids"])))
     lines += _spec_lines(report)
     lines += [f"  diff: {d['id']} {d['kind']} {d.get('fields', '')}" for d in report["diffs"]]
     lines += [f"  spec {i}: edited on the branch since it moved; the branch's text stays"

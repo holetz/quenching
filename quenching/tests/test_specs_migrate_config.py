@@ -21,6 +21,7 @@ from quenching.specs.commands.output import Emitter
 def tracker():
     source = MemoryBackend()
     source.name = "github"
+    source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
     return source
 
 

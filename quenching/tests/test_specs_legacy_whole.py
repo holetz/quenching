@@ -5,6 +5,15 @@ import unittest
 from _legacy_store import DOCS, AzureStore, GitHubStore, hybrid_split, hybrid_wrap_part
 from quenching.specs.backends.hybrid import GH_PART_MAX
 
+#: The branch as a server that rewrites it leaves it: another tree, or nothing.
+HOOKS = {
+    "changed": """tree=$(git mktree </dev/null)
+commit=$(git -c user.name=s -c user.email=s@example.test commit-tree "$tree" -m server)
+git update-ref refs/heads/quenching "$commit"
+""",
+    "deleted": "git update-ref -d refs/heads/quenching\n",
+}
+
 
 class Whole:
     #: name -> (what the answers lose, the refusal, what its message names)
@@ -45,6 +54,34 @@ class Whole:
                 self.assertEqual((2, code), (exit_code, said.get("code")), said)
         self.spoil()
         self.configure(declared)
+        self.assertEqual(0, self.migrate("--write")[0])
+        self.assertEqual(DOCS, self.branch_docs())
+
+    def empty(self):
+        """Leave the tracker with no spec."""
+        rows = "issues" if self.TOOL == "gh" else "items"
+        self.change(lambda state: [state[rows].pop(str(number)) for number in DOCS])
+
+    def test_a_store_with_no_spec_does_not_set_the_key(self):
+        self.empty()
+        self.refuses("sp-migrate-empty-source", '"backend": "git"')
+        self.configure({"specs": self.SPECS})
+        self.assertEqual((0, "none"), (lambda c, a: (c, a["reason"]))(*self.cq("specs", "tracker-store")))
+
+    def test_a_branch_the_server_rewrote_after_the_push_leaves_the_key(self):
+        hook = self.bare / "hooks" / "post-receive"
+        hook.parent.mkdir(exist_ok=True)
+        for name, text in HOOKS.items():
+            with self.subTest(name):
+                hook.write_text("#!/bin/sh\n" + text, encoding="utf-8")
+                hook.chmod(0o755)
+                key = self.config.read_bytes()
+                code, said = self.migrate("--write")
+                self.assertEqual((1, False, "sp-migrate-branch-moved"),
+                                 (code, said["ok"], said.get("code")), said)
+                self.assertEqual((key, False), (self.config.read_bytes(), said["configChange"]["applied"]))
+                hook.unlink()
+                self.git("update-ref", "-d", "refs/heads/quenching", cwd=self.bare)
         self.assertEqual(0, self.migrate("--write")[0])
         self.assertEqual(DOCS, self.branch_docs())
 
