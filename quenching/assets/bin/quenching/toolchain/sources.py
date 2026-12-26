@@ -708,15 +708,15 @@ def _action(slug: str, shas: set[str], cwd: str,
     except Unanswered as failed:
         answer.reasons.append(str(failed))
         return name, list(pinned.values()), answer
-    # A moving tag (`v1.2`) has the date of the release on its commit.
+    # A moving tag (`v1`, `v1.2`) has the date of the release on its commit.
     dated = {tags.get(item.get("tag_name")) for item in releases if item.get("published_at")}
     aged = [item["tag_name"] for item in releases
             if item.get("tag_name") in tags and not item.get("draft") and not item.get("prerelease")
             and str(item.get("published_at") or "~") <= cutoff]
     for sha, version in pinned.items():
         now = version_key(version)
-        undated = sorted((tag for tag, commit in tags.items() if "." in tag and commit not in dated
-                          and version_key(tag) > now), key=version_key)
+        undated = sorted((tag for tag, commit in tags.items()
+                          if commit not in dated and version_key(tag) > now), key=version_key)
         if undated:
             answer.reasons.append(f"{slug} has {len(undated)} tag(s) after {version} with no dated "
                                   f"release: {', '.join(undated[-5:])}")

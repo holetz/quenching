@@ -445,6 +445,18 @@ class Outdated(unittest.TestCase):
         self.assertEqual("not-measured", part["state"])
         self.assertIn("2 tag(s) after v1.0.0 with no dated release: v1.9.0, v1.10.0", part["reasons"][0])
 
+    def test_an_undated_major_tag_is_named(self):
+        """Spec 3093: a tag without a dot was skipped, so `v5` read as up to date."""
+        self.write(".github/workflows/ci.yml")
+        dated = {"tag_name": "v4.1.0", "published_at": OLD}
+        for tags, releases in (({"v4": PIN, "v5": NEXT}, []),
+                               ({"v4.0.0": PIN, "v4": TAG, "v4.1.0": TAG, "v5": NEXT}, [dated])):
+            with self.subTest(tags=tags):
+                self.world.tags, self.world.releases = tags, releases
+                part = self.part()
+                self.assertEqual("not-measured", part["state"])
+                self.assertTrue(part["reasons"][0].endswith("with no dated release: v5"))
+
     def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
         self.write(".github/workflows/ci.yml")
         self.world.releases = []
