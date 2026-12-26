@@ -1,0 +1,9 @@
+id = "quenching-quota"
+name = "quenching-quota"
+version = "0.1.0"
+contract = "1.15"
+description = "The Claude subscription's 5-hour and weekly usage in a pill above the composer."
+entry = "init.js"
+# Only the call to this plugin's own server half. No network, process or file access from the window.
+capabilities = ["server-rpc"]
+license = "MIT"

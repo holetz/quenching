@@ -36,6 +36,9 @@ for (const path of files) {
     if (url !== "https://api.anthropic.com/api/oauth/usage") fail.push(`${file}: destino ${url}`)
   }
 }
+// A janela não tem rede, processo nem arquivo próprios: só o RPC do plugin.
+const gui = readFileSync(join(root, "gui/init.js"), "utf8")
+if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|https?:\/\/|\brequire\s*\(\s*["']node:|GetService\(\s*["'](Http|Process|Workspace|Terminal|Secrets|Composer)["']|RequestAsync/.test(gui)) fail.push("gui/init.js sai do contorno do RPC")
 const token = readFileSync(join(root, "src/token.ts"), "utf8")
 const imports = [...token.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]).sort()
 if (JSON.stringify(imports) !== JSON.stringify(["node:fs/promises", "node:os", "node:path"])) fail.push(`src/token.ts importa ${imports.join(", ")}`)
