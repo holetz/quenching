@@ -4,12 +4,15 @@ upgrade action. Every line, spec and finding here is invented."""
 import contextlib
 import io
 import os
+import pathlib
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_projects as projects_test
 import test_specs_steps as steps_test
+from quenching.common import upgrade
+from quenching.deploy import upgrade as deploy_upgrade
 from quenching.specs import findings_import as model
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
@@ -109,6 +112,7 @@ class KeyOrderAndWindow(unittest.TestCase):
         self.assertEqual("2020-01-01", model.window_start(["2026-06-30"], "2020-01-01"))
         self.assertIsNone(model.window_start([]))
 
+PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 OLD = ("a defect in `src/a.py`: the retry never stops", "the label is cut off in the list",
        "decision: kept as it is")
 
@@ -308,6 +312,20 @@ class Moving(Store):
         with mock.patch("quenching.specs.commands.findings.open_backend",
                         return_value=(MemoryBackend(), None)):
             self.refused("sp-element-unsupported", "findings-move", str(old))
+
+class UpgradeAction(Store):
+    def answers(self, path=None) -> list:
+        action = upgrade.load(PLUGIN_ROOT)["3127-extract-old-findings"]
+        return [deploy_upgrade.run_check(check, pathlib.Path(path or self.path))
+                for check in (action.done, action.applies)]
+
+    def test_empty_pending_and_not_migrated(self):
+        self.assertEqual([("yes", 0), ("no", 0)], self.answers())
+        self.add(*OLD)
+        self.ok("push")
+        self.assertEqual([("no", 1), ("yes", 1)], self.answers())
+        tracker = self._repo("b", {}, backend="github")
+        self.assertEqual([("unknown", 2), ("unknown", 2)], self.answers(tracker))
 
 
 if __name__ == "__main__":
