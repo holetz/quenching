@@ -241,7 +241,7 @@ same under any spec backend. There is one window at a time and it never expires.
 | --- | --- |
 | `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `files` is every compared file the members' pending commits (`cq git inventory`) change, a rename's old path included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
 | `cq git window close --spec <release>` (`window_close`) | closes the window that release opened; another release's is `not-owner` (exit 1), none open is `closed: false` (exit 0) |
-| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Discoveries` of the release spec, which puts it in the activity feed |
+| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Execution` of the release spec, which puts it in the activity feed |
 | `cq git window show` (`git_read(verb="window_show")`) | the open window, the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) and the globs in force (`notCompared`: `generated`, `ignore`) |
 | `cq git window check --base <branch> --head <ref> [--source <branch>] [--fork]` (`git_read(verb="window_check")`) | the answer `cq git pr merge` would give, for a branch policy or a CI step: exit 0 free, exit 1 held (`release-window`) or not judgeable (`release-window-unreadable`) |
 

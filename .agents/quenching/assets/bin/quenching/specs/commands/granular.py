@@ -11,6 +11,7 @@ import re
 
 from quenching.common.output import caller_root, root_arg, say as print, stdin
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
 from quenching.specs.commands.task import _find_task, add_files_refusal
 from quenching.specs.config import load_config
@@ -522,7 +523,7 @@ def _task_view(t: dict) -> dict:
 def _show_index(info: dict) -> dict:
     """The MAP of one spec — which sections exist, how big each is, which task ids there are.
 
-    Bounded by the thirteen headings and the task count no matter how long the document is,
+    Bounded by the fourteen headings and the task count no matter how long the document is,
     which is what makes it affordable as the default. It also makes the NEXT call exact: a
     caller that knows the heading spellings and the task ids never has to read the document
     to find out what it may ask for."""
@@ -542,7 +543,8 @@ def _show_human(obj: dict, info: dict) -> str:
     head = (f"{obj['id']} — {obj['title']}\n"
             f"  {obj['path']}  [{obj['stage']}]")
     if obj["view"] == "full":
-        return info["text"].rstrip("\n")
+        doc = info["text"].rstrip("\n")
+        return f"{doc}\n\n{_findings_line(obj['findings'])}" if "findings" in obj else doc
     marks = {"filled": "✓", "empty": "!", "absent": "·"}
     out = [head]
     if obj["view"] == "index":
@@ -558,6 +560,8 @@ def _show_human(obj: dict, info: dict) -> str:
             for t in obj["tasks"]:
                 out.append(f"    [{t['state']}] {t['text']}")
         out += [f"  {line}" for line in malformed_lines(info)]
+        if "findings" in obj:
+            out.append(_findings_line(obj["findings"]))
         out.append(f"  read sections: cq specs section {obj['id']} \"<Heading>,<Heading>\"\n"
                    f"  read one task: cq specs show --spec {obj['id']} --task <id>"
                    f"   (--full for the whole document)")
@@ -570,6 +574,29 @@ def _show_human(obj: dict, info: dict) -> str:
                 val = ", ".join(val) if isinstance(val, list) else val
                 out.append(f"      {key}: {val}")
     return "\n".join(out)
+
+
+def _open_findings(backend, spec: int) -> dict:
+    """`{findings: {open, list}}`: the open findings of the registry seen in this spec, counted on
+    each read and never stored. `{}` on a store with no registry: it has no count, not a 0."""
+    if backend.name != "git":
+        return {}
+    from quenching.specs import findings
+    held = {"list": f"cq specs findings --spec {spec}"}
+    try:
+        view = findings.sift(backend.list_findings())
+    except BackendRefusal as refused:
+        return {"findings": {"notRead": refused.err.get("code"), **held}}
+    lost = {"unreadable": len(view["unreadable"])} if view["unreadable"] else {}
+    return {"findings": {"open": sum(f["source"]["spec"] == spec for f in view["open"]), **lost,
+                         **held}}
+
+
+def _findings_line(held: dict) -> str:
+    if "open" not in held:
+        return f"  open findings: not read ({held['notRead']}) — {held['list']}"
+    lost = f" ({held['unreadable']} file(s) of the registry not read)" if "unreadable" in held else ""
+    return f"  open findings: {held['open']}{lost} — {held['list']}"
 
 
 def cmd_show(args, root: str, out: Emitter) -> int:
@@ -634,5 +661,7 @@ def cmd_show(args, root: str, out: Emitter) -> int:
         obj["tasks"] = tasks
     else:
         obj.update(_show_index(info))
+    if view != "slice":
+        obj.update(_open_findings(backend, info["id"]))
     out.emit(args.json, obj, _show_human(obj, info))
     return 0

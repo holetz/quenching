@@ -99,7 +99,7 @@ class Hints(notes_suite.Store):
 
     def test_a_discovery_on_a_spec_of_the_milestone_carries_the_call(self):
         self.linked()
-        self.assert_hint(self.verb("discover", "1", "the version needs its own module"), 1)
+        self.assert_hint(self.verb("discover", "1", "decision: the version needs its own module"), 1)
 
     def test_a_task_added_to_an_approved_spec_carries_the_call(self):
         first = "### 1. A\n\n- [ ] 1.1 One\n      files: a.py\n      verify: true\n"
@@ -129,48 +129,48 @@ class Hints(notes_suite.Store):
 
     def test_no_milestone_at_stake_means_no_hint(self):
         self.assertNotIn("noteHint", self.capture("The usage line has a typo."))
-        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: a finding"))
         for ident in ("undated", "shipped"):
             self.assertNotIn("noteHint", self.verb("milestone", "2", ident))
 
     def test_a_person_gets_no_hint(self):
         self.linked()
-        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding", agent=False))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: a finding", agent=False))
 
     def test_one_hint_per_spec_and_pass(self):
         self.linked()
-        self.assertIn("noteHint", self.verb("discover", "1", "first"))
-        self.assertNotIn("noteHint", self.verb("discover", "1", "second"))
+        self.assertIn("noteHint", self.verb("discover", "1", "decision: first"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: second"))
 
     def test_another_session_gets_its_own_hint(self):
         self.linked()
-        self.assertIn("noteHint", self.verb("discover", "1", "first"))
+        self.assertIn("noteHint", self.verb("discover", "1", "decision: first"))
         self.session("s2")
-        self.assertIn("noteHint", self.verb("discover", "1", "second"))
+        self.assertIn("noteHint", self.verb("discover", "1", "decision: second"))
 
     def test_without_a_session_id_a_hint_holds_half_an_hour(self):
         self.session(None)
         self.linked()
-        got = [self.verb("discover", "1", f"finding {n}") for n in range(5)]
+        got = [self.verb("discover", "1", f"decision: finding {n}") for n in range(5)]
         self.assertEqual([True, False, False, False, False], ["noteHint" in g for g in got])
         later = dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=31)
         with mock.patch("quenching.specs.notehint.now_utc", return_value=later):
-            self.assertIn("noteHint", self.verb("discover", "1", "later"))
+            self.assertIn("noteHint", self.verb("discover", "1", "decision: later"))
 
     def test_without_a_session_id_a_note_silences_it(self):
         self.session(None)
         self.linked()
         self.note(self.a, "1", "at risk", "milestone", agent=True)
-        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: a finding"))
 
-    def test_a_promoted_item_carries_none(self):
+    def test_a_followed_note_carries_none(self):
         self.linked()
-        self.assertNotIn("noteHint", self.verb("discover", "1", "promoted: 2"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: followed the note"))
 
     def test_a_note_already_left_silences_it(self):
         self.linked()
         self.note(self.a, "beta-launch", "at risk", "milestone", "--refs", "1", agent=True)
-        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: a finding"))
 
     def test_the_cap_of_the_spec_silences_it_however_old_the_notes(self):
         self.linked()
@@ -178,7 +178,7 @@ class Hints(notes_suite.Store):
             old = dt.datetime(2020, 1, day, tzinfo=dt.timezone.utc)
             with mock.patch("quenching.specs.commands.notes.now_utc", return_value=old):
                 self.note(self.a, "1", text, agent=True)
-        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: a finding"))
 
     def test_the_hint_s_placeholder_is_no_note(self):
         code, got = self.run_cli(self.a, "note", "1", "--subject", "milestone", "--json", "--",
@@ -197,9 +197,10 @@ class Hints(notes_suite.Store):
         for text in ("Replace <x> with the id.", "<a> and <b> disagree"):
             self.note(self.a, "1", text, agent=True)
 
-    def test_a_base_red_carries_none_and_spends_none(self):
+    def test_a_refused_finding_spends_none(self):
         self.linked()
-        self.assertNotIn("noteHint", self.verb("discover", "1", "BASE-RED: x fails on develop"))
+        code, got = self.run_cli(self.a, "discover", "1", "BASE-RED: x fails on develop", "--json", agent=True)
+        self.assertEqual((2, "sp-discover-finding"), (code, got.get("code")), got)
         self.assertIn("noteHint", self.verb("discover", "1", "decision: the scope grew"))
 
     def test_a_hint_nobody_reads_is_not_spent(self):
@@ -207,10 +208,10 @@ class Hints(notes_suite.Store):
         env = {"QUENCHING_AGENT": "1"}
         window_of = {"spec": "1", "openedAt": "2026-01-01T00:00:00Z"}
         for unread in (lambda: window._record_abandon(self.a, window_of, "why"),
-                       lambda: store_loan.verb(self.a, ["discover", "1", "--", "a finding"])):
+                       lambda: store_loan.verb(self.a, ["discover", "1", "--", "decision: a finding"])):
             with mock.patch.dict(os.environ, env):
                 unread()
-        self.assertIn("noteHint", self.verb("discover", "1", "a finding"))
+        self.assertIn("noteHint", self.verb("discover", "1", "decision: a finding"))
 
     def test_a_broken_memory_is_no_memory(self):
         self.linked()
@@ -220,15 +221,15 @@ class Hints(notes_suite.Store):
             with self.subTest(held[:40]):
                 with open(path, "w") as handle:
                     handle.write(held)
-                self.assertIn("noteHint", self.verb("discover", "1", "a finding"))
-                self.assertNotIn("noteHint", self.verb("discover", "1", "another"))
+                self.assertIn("noteHint", self.verb("discover", "1", "decision: a finding"))
+                self.assertNotIn("noteHint", self.verb("discover", "1", "decision: another"))
 
     def archived(self, outcome):
         self.linked()
         for heading in ("Problem", "Outcome"):
             self.verb("section", "1", heading, "--write", stdin="Closed.\n", agent=False)
         self.verb("promote", "1", "--to", "archive", "--outcome", outcome, "--force", agent=False)
-        return self.verb("discover", "1", "a finding")
+        return self.verb("discover", "1", "decision: a finding")
 
     def test_an_abandoned_spec_serves_no_milestone(self):
         self.assertNotIn("noteHint", self.archived("abandoned"))
@@ -240,7 +241,7 @@ class Hints(notes_suite.Store):
 
     def test_the_hint_writes_no_note(self):
         self.linked()
-        self.verb("discover", "1", "a finding")
+        self.verb("discover", "1", "decision: a finding")
         self.assertEqual([], self.texts(self.a))
 
 
