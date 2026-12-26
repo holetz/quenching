@@ -4,7 +4,7 @@ title: Subagent authoring
 description: When work becomes a subagent, the definition contract for .claude/agents/, and how the surface is inventoried
 resource: quenching/skills/quenching-components/references/agent-new.md, quenching/references/components-align/align.md, quenching/assets/bin/quenching/components/**
 tags: [automation, agents, delegation]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: skill-front capability research (2026-07-27) — hookify/plugin-dev/agent-sdk-dev + official docs; instrument-and-extend-skill-front plan section 6; spec 2163 (2026-11-03); spec 656
@@ -131,6 +131,17 @@ repository owns and edits it ([deploy-mode.md](../architecture/deploy-mode.md)
 carries no second register. An unknown value refuses with `ct-deploy-projection` before anything is
 written, and each projection is listed in the deploy manifest, so removing the key removes the files
 on the next `--write`.
+
+### The scout in OpenCode
+
+An OpenCode action no rule names keeps the default, so the translation of a `tools:` line leaves
+the web, Code Mode and other servers' tools open. `spec-scout` reads untrusted text, so its file
+carries a map that **denies by name** (`translate.OPENCODE_CLOSED_AGENTS`; the single-word tools are
+in `OPENCODE_DENIED_TOOLS` of `deploy/translate.py`): every MCP tool but `quenching_specs_read`, the
+web, Code Mode, skills, questions, sub-agents, and every shell command but `cq specs show`, with
+redirection denied. `components read` is out in both forms, because it returned a file that `read`
+had been refused. It is not deny-first: a re-allowed `read` would come after the person's own rules
+and widen them. Claude Code's `tools:` line is already an allow list and does not change.
 
 ## The verifier shape
 
