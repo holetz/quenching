@@ -4,6 +4,7 @@
  * casamento não lê arquivo nem inicia processo: o filtro rápido decide antes de tokenizar, e o disco
  * só é tocado quando uma regra precisa do repositório.
  */
+import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
@@ -1057,7 +1058,16 @@ function judgeShellText(env: Env, words: string[], directory: string | null, kno
   }
 }
 
+/** `directory` after `cd target` as the text writes it: `moved` collapses `missing/..`, which bash does not. */
+function asWritten(directory: string | null, target: string): string | null {
+  const expanded = target === "~" || target.startsWith("~/") ? join(homedir(), target.slice(1)) : target
+  if (isAbsolute(expanded)) return expanded
+  return directory === null ? null : `${directory}${directory.endsWith("/") ? "" : "/"}${expanded}`
+}
+
 interface Place {
+  /** The same path as `directory`, uncollapsed: only what tells whether it exists. */
+  written: string | null
   directory: string | null
   known: string | null
   stays: Array<string | null>
@@ -1072,7 +1082,7 @@ const latest = (all: Array<string | null>): Array<string | null> => [...new Set(
 function judgePlaces(env: Env, tokens: string[], start: string | null, found: Found, scoped: boolean): void {
   const moves = tokens.some((token) => token.includes("switch") || token.includes("checkout"))
   if (!moves && !tokens.some((token) => SHELLS.includes(program(token)))) return
-  let state: Place = { directory: start, known: start, stays: [], pending: [] }
+  let state: Place = { written: start, directory: start, known: start, stays: [], pending: [] }
   const outer: Place[] = []
   let words: string[] = []
   const exported: Array<[string, string]> = []
@@ -1095,14 +1105,15 @@ function judgePlaces(env: Env, tokens: string[], start: string | null, found: Fo
       const step = followedCd(stripped, state.directory)
       if (step.follows) {
         const next = step.directory
+        const written = next === null ? null : step.target === undefined ? state.written : asWritten(state.written, step.target)
         let { stays, pending } = state
-        if (moves && next !== null && !(env.probe.isDir?.(next) ?? env.probe.exists(next))) {
-          if (state.directory !== null && next !== state.directory) pending = latest([...pending, state.directory])
-        } else if (next !== null && next !== state.directory) {
+        if (moves && written !== null && !(env.probe.isDir?.(written) ?? env.probe.exists(written))) {
+          if (state.directory !== null && written !== state.written) pending = latest([...pending, state.directory])
+        } else if (written !== null && written !== state.written) {
           stays = []
           pending = []
         }
-        state = { directory: next, known: next ?? state.known, stays, pending }
+        state = { written, directory: next, known: next ?? state.known, stays, pending }
       } else {
         const before = stripped.slice(0, stripped.length - run.length)
         const assigned = exported.map(([name, value]) => `${name}=${value}`)
@@ -1158,13 +1169,13 @@ function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: st
 }
 
 /** Whether the segment is a `cd`, and the directory after it. */
-function followedCd(input: string[], directory: string | null): { follows: boolean; directory: string | null } {
+function followedCd(input: string[], directory: string | null): { follows: boolean; directory: string | null; target?: string } {
   const words = commandWords(input, true, false)
   if (words[0] !== "cd" || words.length < 2 || commandWords(input, false, false)[0] !== "cd") return { follows: false, directory }
   const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
   // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
   const moves = operands.length < 2 && !words.some((word) => word.includes(CR_MARK))
-  return { follows: true, directory: moves ? moved(directory, words[1]) : directory }
+  return { follows: true, directory: moves ? moved(directory, words[1]) : directory, target: moves ? words[1] : undefined }
 }
 
 function judgeGit(env: Env, call: GitCall, found: Found): void {
