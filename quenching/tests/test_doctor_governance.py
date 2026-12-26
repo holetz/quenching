@@ -83,6 +83,14 @@ class Governance(unittest.TestCase):
         self.assertEqual([], payload["governance"]["findings"])
         self.assertTrue(payload["governance"]["active"]["githooks"])
 
+    def test_a_declared_leak_block_with_the_hooks_off_is_a_finding(self):
+        self.declare(git={"leakCheck": "block"})
+        code, payload = self.doctor()
+        self.assertEqual((1, ["leakCheck"]),
+                         (code, [item["control"] for item in payload["governance"]["findings"]]))
+        self.declare(git={"leakCheck": "warn"})
+        self.assertEqual(0, self.doctor()[0])
+
     def test_nothing_declared_exits_0_with_no_finding(self):
         code, payload = self.doctor()
         self.assertEqual(0, code)
