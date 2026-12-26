@@ -13,8 +13,8 @@ reaches the provider's own release surface (spec 2630).
   `pre-push` gates judge it as any push; the URL is resolved again right before. `QUENCHING_RELEASE=1`, set for that one git call. A second run has
   nothing to push. An agent's call publishes only on a person's accept in that moment, asked by the
   MCP server; declined, or with nobody to ask (the CLI), nothing is pushed. A repository authorizes
-  its agents with `shared.git.agentRelease: true`, read only from the commit the remote already holds
-  at the primary branch (spec 3012).
+  its agents with `shared.git.agentRelease: true`, read only from the commit of the remote's default
+  branch, which must name the branch being published as its `releaseBranch` (spec 3012).
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
 * The push command handed to a person runs from any directory: it enters the checkout that holds the
@@ -46,6 +46,7 @@ from quenching.specs.roles import is_agent_run
 VERSION_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 CHANGELOG = "CHANGELOG.md"
 AGENT_RELEASE = "shared.git.agentRelease"
+RELEASE_BRANCH = "shared.git.releaseBranch"
 FRAGMENTS = "changelog.d"
 # `<id>.md` or `<id>-<slug>.md` only: a target's towncrier (`12.feature.md`) or scriv fragments are not ours.
 _FRAGMENT_RE = re.compile(rf"^{re.escape(FRAGMENTS)}/(\d+)(?:-[\w-]+)?\.md$")
@@ -309,21 +310,45 @@ def _shown(text: str) -> str:
     return re.sub(r"\?[^\s'\"]+", "?***", without_credentials(text))
 
 
-def _repository_authorizes(repo: str, commit: str) -> bool:
-    """Whether the tracked `.agents/quenching.json` of `commit`, which the caller read from the
-    remote, holds a literal `true` at `AGENT_RELEASE`, declared once. Never the working tree or a
-    configuration layer, and no `refs/replace`: an agent could write any of those for itself."""
-    code, out, _ = _git_run(repo, "--no-replace-objects", "cat-file", "blob",
-                            f"{commit}:{posix_path(CONFIG_FILE)}", raw=True)
+def _default_branch(listing: str) -> str | None:
+    """The branch `ls-remote --symref` says the remote's `HEAD` points at."""
+    for line in listing.splitlines():
+        target, _, name = line.partition("\t")
+        if name == "HEAD" and target.startswith("ref: refs/heads/"):
+            return target.removeprefix("ref: refs/heads/")
+    return None
+
+
+def _repository_authorizes(repo: str, url: str, default: str | None, commit: str | None,
+                           published: str) -> bool:
+    """Whether `.agents/quenching.json`, as a regular file in `commit`, the head of the remote's
+    `default` branch, holds a literal `true` at `AGENT_RELEASE` and names `published` as its release
+    branch (`default` when it names none), each declared once. The anchor is the remote's, never a
+    branch name, file or layer of the checkout, and no `refs/replace`: an agent could write any of
+    those for itself. A rule for a cooperating agent, not a wall (`versioning-release.md`)."""
+    if not default or not commit:
+        return False
+    if _git_run(repo, "cat-file", "-e", f"{commit}^{{commit}}")[0] != 0:
+        _git_run(repo, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                 "--", url, f"refs/heads/{default}")
+    code, out, _ = _git_run(repo, "--no-replace-objects", "ls-tree", "--full-tree", commit, "--",
+                            posix_path(CONFIG_FILE))
+    entry = out.split()
+    if code != 0 or len(entry) < 3 or entry[0] not in ("100644", "100755") or entry[1] != "blob":
+        return False
+    code, out, _ = _git_run(repo, "--no-replace-objects", "cat-file", "blob", entry[2], raw=True)
     if code != 0:
         return False
     try:
         document, duplicates = loads_noting_duplicates(out.encode("utf-8").decode("utf-8"))
     except (UnicodeError, ValueError):
         return False
-    for part in AGENT_RELEASE.split("."):
-        document = document.get(part) if isinstance(document, dict) else None
-    return document is True and not repeated_key(duplicates, AGENT_RELEASE)
+    shared = document.get("shared") if isinstance(document, dict) else None
+    git = shared.get("git") if isinstance(shared, dict) else None
+    if not isinstance(git, dict) or repeated_key(duplicates, AGENT_RELEASE, RELEASE_BRANCH):
+        return False
+    return (git.get(AGENT_RELEASE.rpartition(".")[2]) is True
+            and git.get(RELEASE_BRANCH.rpartition(".")[2], default) == published)
 
 
 def cmd_push(args) -> int:
@@ -367,7 +392,7 @@ def cmd_push(args) -> int:
     if refused:
         return _refuse(args.json, refused, f"{args.remote} has no single push URL git will use as it is")
     shown = _shown(url)
-    code, out, err = _git_run(repo, "ls-remote", "--", url, branch_ref, tag_ref)
+    code, out, err = _git_run(repo, "ls-remote", "--symref", "--", url, "HEAD", branch_ref, tag_ref)
     if code != 0:
         return _refuse(args.json, "git-release-remote-unreadable", f"git could not read {args.remote}: {_shown(err.strip())}")
     held = dict(line.split("\t")[::-1] for line in out.splitlines() if "\t" in line)
@@ -385,7 +410,8 @@ def cmd_push(args) -> int:
         emit(args.json, {**base, "message": message}, message)
         return OK
     authorized = "person"
-    if is_agent_run() and branch_ref in held and _repository_authorizes(repo, held[branch_ref]):
+    if is_agent_run() and branch_ref in held and _repository_authorizes(
+            repo, url, _default_branch(out), held.get("HEAD"), primary):
         authorized = "repository"
     elif is_agent_run():
         span = f"{held[branch_ref]}..{head}" if branch_ref in held else head
@@ -398,7 +424,8 @@ def cmd_push(args) -> int:
                            f"nothing was pushed: publishing ({what}) takes a person's confirmation, "
                            f"and none was given. A person runs `{command}` in their own terminal. "
                            f"A repository authorizes its agents with `{AGENT_RELEASE}: true` in "
-                           f"{config_name(None)}, already on {args.remote}'s {primary}.",
+                           f"{config_name(None)} on {args.remote}'s default branch, whose "
+                           f"`{RELEASE_BRANCH}` is {primary}.",
                            version=version, tag=version, branch=primary, commits=commits,
                            remote=args.remote, url=shown, remedy=command)
     if _push_target(repo, args.remote)[0] != url:

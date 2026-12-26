@@ -434,8 +434,8 @@ What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commi
 
 `shared.git.agentRelease` is a boolean, off by default and a project key. `true` lets an agent's
 `cq git release push` publish without a person's confirmation. The verb reads it only from
-`.agents/quenching.json` of the commit the remote already holds at the primary branch, so it takes
-effect once it has landed there and no local edit turns it on
+`.agents/quenching.json` of the remote's default branch, so it takes effect once it has landed there
+and no local edit turns it on
 ([versioning-release.md](../ci-cd/versioning-release.md)).
 
 ## The `shared.git.testRequired` key

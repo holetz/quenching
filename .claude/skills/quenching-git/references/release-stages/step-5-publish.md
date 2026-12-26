@@ -35,7 +35,7 @@ git_external(verb="release_push", release_version="<X.Y.Z>", remote="<remote>")
 git_external(verb="release_publish", release_version="<X.Y.Z>", remote="<remote>")   # draft=true if asked
 ```
 **The person pushes** on `git-release-unconfirmed`: give them `remedy` and wait (a sub-agent
-returns `needs-human:`); a repository authorizes its agents with `shared.git.agentRelease: true`, already on the remote's primary. Then read `release_status` again: publish only once `signal.unpushed` is gone
+returns `needs-human:`); a repository authorizes its agents with `shared.git.agentRelease: true`, already on the remote's default branch. Then read `release_status` again: publish only once `signal.unpushed` is gone
 and `signal.tag` is `<X.Y.Z>`, both read from the remote; step 6 follows.
 
 `release_tag` exit 2 `git-release-fragment-missing` → add the lines of its `paths` to the entry and

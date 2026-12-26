@@ -174,7 +174,7 @@ Push with `git_external(verb="release_push", release_version="<version>", root="
 which can ask the person; without that tool,
 `( cd <primary checkout> && python3 quenching/assets/bin/cq git release push <version> --json )`.
 **The person pushes** on `git-release-unconfirmed`: give them `remedy` as it is, and wait (a
-sub-agent returns `needs-human:`; `shared.git.agentRelease: true` on the remote's `main` authorizes agents). Once they ran it, read step 1b's status: go on only when its
+sub-agent returns `needs-human:`; `shared.git.agentRelease: true` from the remote's default branch authorizes agents). Once they ran it, read step 1b's status: go on only when its
 `publish` signal has no `unpushed` and `tag` is `<version>`, both read from the remote.
 Exit **0** on `cq specs release` → the artifacts moved, the bump commit landed on the primary
 branch, the tag points at it, and the same verb wrote `released.version` = `<version>` into every
