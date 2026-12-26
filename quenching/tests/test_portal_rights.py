@@ -79,7 +79,7 @@ class Rights(unittest.TestCase):
 
     def cli(self, *argv):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(None):
+        with mock.patch("sys.stdin", io.StringIO()), contextlib.redirect_stdout(out), contextlib.redirect_stderr(None):
             code = specs_cli.main(["--root", self.root, *argv, "--json"])
         return code, json.loads(out.getvalue())
 
