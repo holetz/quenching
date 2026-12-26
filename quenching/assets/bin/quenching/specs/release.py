@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from quenching.common import upgrade
 from quenching.common.changelog import entry_body, has_entry
 from quenching.common.git import _git_run, path_text, status_records
 from quenching.common.io import read_text, write_text
@@ -29,6 +30,26 @@ RELEASE_ARTIFACTS = release_artifacts(json.loads(
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 _RELEASE_JSON_VERSION_RE = re.compile(r'("version"\s*:\s*")([^"]+)(")')
 _RELEASE_PY_VERSION_RE = re.compile(r'^(VERSION\s*=\s*["\'])([^"\']+)(["\'])', re.M)
+
+
+UPGRADES = os.path.dirname(MANIFEST) + "/upgrades"
+_NEXT_VERSION_RE = re.compile(r'("version"\s*:\s*)"next"')
+
+
+def stamp_upgrade_actions(repo_root: str, version: str) -> list[str]:
+    """Write `version` into every upgrade action still at `next`, and name those stamped; a file
+    that does not hold the format raises before the release is committed."""
+    stamped = []
+    for path in sorted(Path(repo_root, UPGRADES).glob("*.json")):
+        text = path.read_text(encoding="utf-8")
+        if upgrade.parse(path.stem, json.loads(text)).version != upgrade.NEXT:
+            continue
+        new_text = _NEXT_VERSION_RE.sub(rf'\g<1>"{version}"', text, count=1)
+        if json.loads(new_text).get("version") != version:
+            raise ValueError(f"{path.name}: `version` could not be stamped")
+        write_text(str(path), new_text)
+        stamped.append(path.stem)
+    return stamped
 
 
 def repo_release_artifacts(repo_root: str) -> tuple[tuple[str, str], ...]:

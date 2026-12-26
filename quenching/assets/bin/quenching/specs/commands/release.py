@@ -13,7 +13,7 @@ from quenching.specs.backends.base import stamp_refusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
     SEMVER_RE, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
-    rollback_release, stamp_released_version, untracked_files,
+    rollback_release, stamp_released_version, stamp_upgrade_actions, untracked_files,
 )
 
 
@@ -126,6 +126,12 @@ def cmd_release(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, {"code": "sp-release-drift", "exit": 2,
                                         "message": result["error"]})
 
+    # Before the regeneration, which copies the actions into the deployed surface.
+    try:
+        upgrades = stamp_upgrade_actions(repo, new_version)
+    except (OSError, ValueError) as exc:
+        return refuse("sp-release-upgrade-failed", f"an upgrade action could not be stamped: {exc}")
+
     failed = regenerate_copies(repo)
     if failed:
         return refuse("sp-release-regenerate-failed", f"regeneration failed at {failed}")
@@ -192,7 +198,7 @@ def cmd_release(args, root: str, out: Emitter) -> int:
              {"ok": True, "oldVersion": result["oldVersion"], "newVersion": new_version,
               "branch": primary, "commit": commit_hash,
               "artifacts": result["artifacts"], "tag": new_version, "subject": subject, "notes": notes,
-              "releasedVersion": released},
+              "releasedVersion": released, "upgradeActions": upgrades},
              f"release: {result['oldVersion']} -> {new_version}, tagged {new_version}; "
              f"released.version on {len(released['stamped'])} spec(s)")
     return 0
