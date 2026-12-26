@@ -5,7 +5,7 @@ import {
   ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote, HEALTH,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
-import { read, write, viewHref, Notice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, madeNotice, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 
 const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
 const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked", unread: "unknown" };
@@ -240,7 +240,7 @@ function NewChild({ ask, epic, onClose, onDone }) {
     setBusy(true);
     try {
       const made = await write("child-new", { parent: ask.parent, kind: ask.kind, ...values, form_key: formKey });
-      onDone({ kind: "ok", text: `Criada a #${made.spec}.`, href: viewHref("spec:" + made.spec) });
+      onDone(madeNotice(made));
       onClose();
     } catch (e) {
       setError(e.message);

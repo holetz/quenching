@@ -239,5 +239,220 @@ assert.ok(!one("offline"), "offline" + " is on the page");
 """)
 
 
+#: The shipped screens over invented reads, each with a field a person types in. `ask(tick)` draws the screen again as
+#: "Atualizar" does.
+TYPING = """
+const day = { version: "v", writable: true, can_approve: true, approve_how: "", cli: "cq", agent_run: false };
+const draw = async (Screen, props, tick) => { render(html`<${Screen} ...${props} tick=${tick} />`, root); await rest(); };
+const hit = async (test, at = 0) => { await click(by(test, root)[at]); };
+proto.setSelectionRange = function (from, to) { this.selectionStart = from; this.selectionEnd = to; };
+const write = async (node, text, at = 3) => { await type(node, text); node.setSelectionRange(at, at); };
+const kept = (node, text, at = 3) => {
+  assert.ok(root.all((n) => n === node).length === 1, "the field was drawn again");
+  assert.equal(node.value, text);
+  assert.ok(document.activeElement === node, "the focus left the field");
+  assert.equal(node.selectionStart, at);
+};
+const submit = async (form) => { const [type, run] = form.on.submit; await run.call(form, { type, preventDefault() {} }); await rest(); };
+const DOWN = [500, { message: "o store quebrou" }];
+"""
+
+
+class Typing(Open):
+    """What a refresh, good or failed, could take away together with the item it was about."""
+
+    def typing(self, body: str) -> None:
+        self.shell(TYPING + body)
+
+    QUEUE = """
+const { DecideView } = await import(ROOT + "/screens/tarefas/detail.mjs");
+const wait = (n) => ({ id: "approval-" + n, spec: String(n), title: "Spec " + n, kind: "approval", version: "v", where: "#" + n, reason: "pronta",
+  href: "#", since: "2026-01-01", minutes: 5, actions: ["approve", "note"] });
+const group = (person, ...ids) => ({ person, name: person || "Qualquer pessoa", specs: ids.length, minutes: 5, noBasis: 0, ids: ids.map((n) => "approval-" + n) });
+const queue = (people, items, groups) => ({ ...day, people, items: items.map(wait), groups });
+const P = "/api/panels/tarefas/decide";
+const field = () => one("note-text");
+"""
+
+    def test_a_note_in_the_queue_outlives_the_item_it_is_about(self):
+        for people, left in ((False, "queue(false, [2], [group('', 2)])"), (False, "queue(false, [], [])"),
+                             (True, "queue(true, [2], [group('ana', 2)])"), (True, "queue(true, [], [])"),
+                             (True, "queue(true, [2, 1], [group('bia', 2, 1)])")):
+            with self.subTest(people=people, left=left):
+                self.typing(self.QUEUE + f"""
+const people = {str(people).lower()};
+routes[P] = [queue(people, [1, 2], people ? [group('ana', 1, 2)] : [group('', 1, 2)])];
+await draw(DecideView, {{}}, 0);
+await hit("decide-note");
+const box = field();
+await write(box, "meio escrito");
+routes[P] = [DOWN];
+await draw(DecideView, {{}}, 1);
+kept(box, "meio escrito");
+routes[P] = [{left}];
+await draw(DecideView, {{}}, 2);
+kept(box, "meio escrito");
+const row = root.all((n) => n.attrs["data-spec"] === "1" && n.all((x) => x === box).length)[0];
+assert.equal(by("decide-gone", row).length, {0 if '1]' in left else 1});
+assert.equal(by("decide-approve", row).length, {1 if '1]' in left else 0});
+await hit("decide-note", by("decide-note", root).findIndex((n) => row.all((x) => x === n).length));
+assert.ok(!field(), "closing it lets the row go");
+assert.equal(by("decide-gone", root).length, 0);
+""")
+
+    def test_a_row_that_changes_place_keeps_the_focus_and_the_cursor(self):
+        self.typing(self.QUEUE + """
+// a node that is moved loses the focus, as in a browser
+const insert = proto.insertBefore;
+proto.insertBefore = function (node, before) {
+  if (node.parentNode && document.activeElement && node.all((n) => n === document.activeElement).length) document.activeElement = null;
+  return insert.call(this, node, before);
+};
+routes[P] = [queue(false, [1, 2, 3], [group("", 1, 2, 3)])];
+await draw(DecideView, {}, 0);
+for (const [tick, order] of [[1, [2, 3, 1]], [2, [1, 3, 2]], [3, [3, 2, 1]]]) {
+  if (tick === 1) await hit("decide-note");
+  const box = field();
+  await write(box, "meio escrito", 5);
+  routes[P] = [queue(false, order, [group("", ...order)])];
+  await draw(DecideView, {}, tick);
+  kept(box, "meio escrito", 5);
+}
+""")
+
+    NOTES = """
+const { NotesCard } = await import(ROOT + "/js/kit.mjs");
+const { default: Revisao } = await import(ROOT + "/screens/revisao.mjs");
+const note = (n, over = {}) => ({ id: "n" + n, target: { kind: "spec", id: "1", word: "Spec", label: "#1" }, refs: [], subject: "question", subject_word: "Pergunta",
+  text: "nota " + n, author: "Ana", at: "2026-01-01T10:00:00Z", unread: true, open: true, ...over });
+const notes = (...list) => ({ ...day, notes: list, reader: { known: true, name: "Ana" }, subjects: [], milestones: [], projects: [], authors: [], skipped: 0, agent: false });
+const P = "/api/panels/revisao/notes";
+const reply = () => root.all((n) => n.localName === "textarea")[0];
+"""
+
+    def test_a_reply_outlives_the_note_that_left_the_list(self):
+        for screen, gone in (("[NotesCard, { kind: 'spec', id: '1' }]", "notes()"),
+                             ("[NotesCard, { kind: 'spec', id: '1' }]", "notes(...Array.from({ length: 12 }, (_, n) => note(n + 2)), note(1))"),
+                             ("[Revisao, { view: 'notas' }]", "notes(note(1, { unread: false, open: false }), note(2))"),
+                             ("[Revisao, { view: 'notas' }]", "notes()")):
+            with self.subTest(screen=screen, gone=gone):
+                self.typing(self.NOTES + f"""
+const [Screen, props] = {screen};
+routes[P] = [notes(note(1), note(2))];
+await draw(Screen, props, 0);
+await hit("note-reply");
+const box = reply();
+await write(box, "meio escrito");
+routes[P] = [DOWN];
+await draw(Screen, props, 1);
+kept(box, "meio escrito");
+assert.doesNotMatch(said(), /saiu da lista/);
+routes[P] = [{gone}];
+await draw(Screen, props, 2);
+kept(box, "meio escrito");
+assert.equal(/saiu da lista/.test(said()), {'false' if 'length: 12' in gone else 'true'});
+let sent;
+const answer = globalThis.fetch;
+globalThis.fetch = async (path, init) => {{ if (init.method === "POST") sent = JSON.parse(init.body); return answer(path, init); }};
+routes["/api/panels/revisao/message"] = [{{ ok: true }}];
+await submit(root.all((n) => n.localName === "form")[0]);
+await rest();
+assert.equal(sent.reply, "n1");
+assert.equal(sent.text, "meio escrito");
+assert.ok(!reply(), "the dialog closes once it was sent");
+""")
+
+    SPEC = """
+const { SpecView } = await import(ROOT + "/screens/tarefas/detail.mjs");
+const spec = (over = {}) => ({ ...day, id: "1", title: "Uma spec", level: "story", type_id: "", type: "", tags: [], lane: "design", phase: "plans", links: {}, trail: [],
+  sections: [], missing: [], tasks: [], decisions: [], discoveries: [], malformedTasks: [], records: {}, okrs: [], milestones: [], all_milestones: [], steps: [], depends_on: [],
+  dependents: [], waiting: { kind: "approval", reason: "pronta" }, age_days: 1, unread: {}, ...over });
+const P = "/api/panels/tarefas/spec";
+"""
+
+    def test_a_change_asked_of_a_spec_stays_one_when_the_spec_stops_waiting(self):
+        for now in ("{ waiting: null }", "{ waiting: { kind: 'decision', reason: 'bloqueada' } }"):
+            with self.subTest(now=now):
+                self.typing(self.SPEC + f"""
+routes[P] = [spec()];
+await draw(SpecView, {{ id: "1" }}, 0);
+await hit("ask-change");
+const box = by("note-text", one("ask-note"))[0];
+await write(box, "falta o prazo");
+assert.ok(!one("note-moved"));
+routes[P] = [spec({now})];
+await draw(SpecView, {{ id: "1" }}, 1);
+kept(box, "falta o prazo");
+assert.ok(one("note-moved"));
+let sent;
+const answer = globalThis.fetch;
+globalThis.fetch = async (path, init) => {{ if (init.method === "POST") sent = JSON.parse(init.body); return answer(path, init); }};
+routes["/api/panels/tarefas/note"] = [{{ ok: true }}];
+await submit(by("note-form", one("ask-note"))[0]);
+assert.equal(sent.text, "mudança pedida: falta o prazo");
+""")
+
+    def test_a_discovery_half_written_outlives_the_conclusion_of_the_spec(self):
+        self.typing(self.SPEC + """
+routes[P] = [spec({ waiting: null })];
+await draw(SpecView, { id: "1" }, 0);
+const box = one("note-text");
+await write(box, "meio escrito");
+routes[P] = [spec({ waiting: null, phase: "archive", lane: "done" })];
+await draw(SpecView, { id: "1" }, 1);
+kept(box, "meio escrito");
+assert.ok(one("note-closed"));
+await type(box, "");
+assert.ok(!one("note-text"), "an empty field has nothing to keep");
+""")
+
+    def test_a_reason_typed_for_a_milestone_is_not_sent_for_another(self):
+        self.typing("""
+const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
+const marco = (id, over = {}) => ({ id, name: "Marco " + id, due: "2026-03-01", rows: [], totals: { remaining: 0, total: 0 }, command: "cq", situation: { word: "Em dia", tone: "ok" },
+  forecast: null, waiting: 0, epics: 0, done_when: [], shared: [], history: [], impediments: 0, share: 0, stories: 0, ...over });
+const P = "/api/panels/portfolio/marcos";
+const marcos = (...ids) => ({ ...day, milestones: ids.map((id) => marco(id)), selected: ids.length ? marco(ids[0], { impediments: [] }) : null, specs: [] });
+routes[P] = [marcos("a", "b")];
+await draw(MarcosView, {}, 0);
+await click(root.all((n) => n.localName === "button" && n.text.trim() === "Mudar data")[0]);
+const box = root.all((n) => n.attrs.name === "why")[0];
+await write(box, "o fornecedor atrasou");
+let sent;
+const answer = globalThis.fetch;
+globalThis.fetch = async (path, init) => { if (init.method === "POST") sent = JSON.parse(init.body); return answer(path, init); };
+for (const now of [marcos("b"), marcos()]) {
+  routes[P] = [now];
+  await draw(MarcosView, {}, (globalThis.turn = (globalThis.turn || 0) + 1));
+  kept(box, "o fornecedor atrasou");
+  assert.match(said(), /Mudar a data de Marco a/);
+}
+routes["/api/panels/portfolio/milestone-date"] = [{ ok: true }];
+await submit(root.all((n) => n.localName === "form")[0]);
+assert.equal(sent.milestone, "a");
+""")
+
+    def test_a_new_story_whose_first_answer_was_lost_says_what_the_server_says(self):
+        self.typing("""
+const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
+routes["/api/panels/tarefas/board"] = [{ ...board, can_approve: true }];
+await draw(Tarefas, { view: "board", project: "loja" }, 0);
+for (const [answer, words] of [[{ ok: true, code: "sp-portal-answer-dropped", message: "este formulário já foi gravado" }, /este formulário já foi gravado/],
+  [{ ok: true, spec: "9", code: "sp-portal-answer-dropped", message: "m" }, /Criada a #9/]]) {
+  await hit("capture-open");
+  await write(one("capture-title"), "Uma story");
+  await write(one("capture-problem"), "um problema");
+  routes["/api/panels/tarefas/board"] = [DOWN];
+  await draw(Tarefas, { view: "board", project: "loja" }, (globalThis.turn = (globalThis.turn || 0) + 1));
+  kept(one("capture-problem"), "um problema");
+  routes["/api/panels/tarefas/capture"] = [answer];
+  await submit(one("capture").all((n) => n.localName === "form")[0]);
+  await rest();
+  assert.match(said(), words);
+  assert.doesNotMatch(said(), /undefined/);
+}
+""")
+
+
 if __name__ == "__main__":
     unittest.main()

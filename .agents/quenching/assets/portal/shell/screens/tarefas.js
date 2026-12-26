@@ -7,7 +7,7 @@ import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, plural, milestoneText, may, RoleNote,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, toNotice, madeNotice, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 
 const PLACE = { before: "antes da", after: "depois da" };
@@ -68,7 +68,7 @@ function CaptureDialog({ subjects, defaultSubject, onClose, onDone }) {
     setBusy(true);
     try {
       const done = await write("capture", { title, problem, subject, form_key: formKey });
-      onDone({ kind: "ok", text: `Criada a #${done.spec}.`, href: viewHref("spec:" + done.spec) });
+      onDone(madeNotice(done));
       onClose();
     } catch (e) {
       setError(e.message);
