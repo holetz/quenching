@@ -21,7 +21,7 @@ from quenching.specs import repair as model
 from quenching.specs.backends.memory import MemoryBackend
 
 WORK = "feat/1-repair"
-GUARD, OTHER, TEST = rules.GUARD, "docs/note.md", rules.TESTS
+GUARD, OTHER, TEST = rules.GUARD, "notes/other.txt", rules.TESTS
 CONCLUDE = "docs(specs): conclude docs: say it"
 FINDING = {"id": rules.F1, "where": [{"path": GUARD, "line": 3}]}
 DOC = ("---\ntitle: S\ndate: 2026-12-26\n{records}---\n\n## Problem\n\nx\n")
