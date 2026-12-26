@@ -56,12 +56,14 @@ def _remote_carries(cwd: str, remote: str, branch: str) -> bool | None:
                      f"refs/remotes/{remote}/{branch}").strip())
 
 
-def never_deleted(cwd: str, primary: str, remote: str) -> dict[str, str]:
+def never_deleted(cwd: str, primary: str, remote: str, *, ask: bool = True) -> dict[str, str]:
     """`{branch: why}` of the branches that release, `retire` and `stale` (with it `prune`)
-    never delete: `remote`'s default, as the remote answers now and as this clone recorded it, and the declared integration and release branches.
-    Without a remote default, `init.defaultBranch` stands in."""
+    never delete: `remote`'s default, as this clone recorded it and, with `ask`, as the remote
+    answers now, and the declared integration and release branches. Without a known remote
+    default, `init.defaultBranch` stands in. `ask=False` starts no network call."""
     live = None
-    code, out, _err = _git_run(cwd, *SAFE, "ls-remote", "--symref", "--", remote, "HEAD")
+    code, out, _err = (_git_run(cwd, *SAFE, "ls-remote", "--symref", "--", remote, "HEAD")
+                       if ask else (1, "", ""))
     if code == 0:
         live = next((line[len("ref: refs/heads/"):].split("\t")[0] for line in out.splitlines()
                      if line.startswith("ref: refs/heads/")), None)

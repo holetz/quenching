@@ -444,7 +444,8 @@ def stale_report(cwd: str, remote: str = "origin") -> dict:
     # standing on; cleanup (task 4.6) re-checks that at delete time regardless, this list is
     # a report, not a promise nothing else changed since.
     primary = next((tree["path"] for tree in worktree_list(cwd)), cwd)   # outside a repo: none
-    protected = {base, flow["releaseBranch"], current, *never_deleted(cwd, primary, remote)}
+    protected = {base, flow["releaseBranch"], current, 
+                 *never_deleted(cwd, primary, remote, ask=False)}
 
     # `merged` is an ancestor of the base that carried work of its own; `gone` only adds to it,
     # because `prune` deletes with `branch -d`, which refuses a branch the base does not hold.

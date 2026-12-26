@@ -478,11 +478,6 @@ def _retire(args) -> int:
         return refuse({"code": "git-worktree-retire-mismatch",
                        "message": f"{args.path} holds {registered_branch or 'a detached HEAD'}, "
                                   f"not {args.branch}"}, args.json)
-    why = never_deleted(cwd, registered[0][0], args.remote).get(args.branch)
-    if why:
-        return refuse({"code": "git-worktree-retire-protected",
-                       "message": f"{args.branch} is {why} and is never retired; nothing was removed"},
-                      args.json)
     has_remote = remote_probe(cwd, args.remote)
     if has_remote is None:
         return refuse({"code": "git-worktree-remote-unreadable",
@@ -497,6 +492,12 @@ def _retire(args) -> int:
         target, base_sha = f"{args.remote}/{args.base}", _commit(cwd, "FETCH_HEAD")
     else:
         target, base_sha = args.base, _commit(cwd, f"refs/heads/{args.base}")
+    # Asked only after the fetch answered: a silent remote is waited on once.
+    why = never_deleted(cwd, registered[0][0], args.remote).get(args.branch)
+    if why:
+        return refuse({"code": "git-worktree-retire-protected",
+                       "message": f"{args.branch} is {why} and is never retired; nothing was removed"},
+                      args.json)
     tip = _commit(cwd, f"refs/heads/{args.branch}")
     if base_sha is None or tip is None:
         return refuse({"code": "git-worktree-ref-invalid",

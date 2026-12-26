@@ -47,6 +47,7 @@ class RemoteDefaultIsProtected(RepoCase):
         _merged_branch(self.repo, "trunk")
         _run(self.repo, "push", "-q", "origin", "main", "trunk")
         _run(origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+        _run(self.repo, "remote", "set-head", "origin", "trunk")   # what a clone records
 
         os.chdir(self.repo)
         with NO_PRS:
@@ -68,6 +69,33 @@ class RemoteDefaultIsProtected(RepoCase):
                            "--base", "main")
         self.assertEqual((code, retired.get("code")), (2, "git-worktree-retire-protected"))
         self.assertTrue(os.path.isdir(path))
+
+
+class TheRemoteIsAskedOnlyWhereItMustBe(RepoCase):
+    """A remote that does not answer costs one wait per question, so `stale` asks it nothing."""
+
+    def _asked(self, *argv):
+        """The network subcommands one `cq git` run starts, from git's own trace."""
+        trace = os.path.join(self.tmp, "trace")
+        with mock.patch.dict(os.environ, {"GIT_TRACE": trace}):
+            done = subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=self.repo,
+                                  capture_output=True, text=True, encoding="utf-8")
+        text = pathlib.Path(trace).read_text(encoding="utf-8", errors="replace")
+        os.remove(trace)
+        asked = [verb for line in text.splitlines() for verb in ("ls-remote", "fetch")
+                 if "built-in: git" in line and f" {verb} " in line]
+        return json.loads(done.stdout), asked
+
+    def test_stale_and_prune_ask_nothing_and_retire_waits_once(self):
+        _run(self.repo, "remote", "add", "origin", os.path.join(self.tmp, "silent.git"))
+        _merged_branch(self.repo, "done")
+        self.assertEqual(self._asked("stale")[1], [])
+        self.assertEqual(self._asked("prune", "--branch", "absent")[1], [])
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "done")
+        retired, asked = self._asked("worktree", "retire", "--path", path, "--branch", "done",
+                                     "--base", "main")
+        self.assertEqual((retired["code"], asked), ("git-worktree-fetch-failed", ["fetch"]))
 
 
 class Assessment(RepoCase):
