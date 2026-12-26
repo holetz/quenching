@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from quenching.common.config import TRACKER_STORES as TRACKERS
 from quenching.common.config import config_name, load_config
-from quenching.specs.backends import config_refusal, named_backend
+from quenching.common.git import deadline, unattended
+from quenching.specs.backends import TRACKER_ASK_S, config_refusal, named_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import STORE_BRANCH, has_store_branch, open_git_backend
 from quenching.specs.legacy.azure import open_azure_reader
@@ -75,6 +76,21 @@ def undeclared_count(root: str, provider: str) -> int:
     if provider == "azure-boards" and not _asks_azure(root) or _has_branch(root):
         return 0
     return len(_tracker_ids(root, provider))
+
+
+def left_behind(root: str) -> tuple[str, list[int]]:
+    """`(tracker, ids)` of the specs the tracker of the host holds and the open store branch lacks, for
+    `cq specs doctor`. Empty after a migration, whose record says that all of them moved, and when
+    the tracker or the remote gave no answer: nothing depends on this one."""
+    provider = load_config(root)["provider"]
+    if provider not in TRACKERS or provider == "azure-boards" and not _asks_azure(root):
+        return "", []
+    try:
+        with deadline(TRACKER_ASK_S), unattended():
+            held = _branch_ids(root)
+            return provider, [] if held is None else sorted(_tracker_ids(root, provider) - held)
+    except BackendRefusal:
+        return provider, []
 
 
 def _tracker_ids(root: str, provider: str) -> set[int]:

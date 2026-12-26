@@ -366,6 +366,29 @@ def card_settings(cfg: dict) -> dict:
     return {"provider": provider if provider in CARD_PROVIDERS else "none", "at": card.get("at") or "capture"}
 
 
+def card_choice(root: str) -> dict:
+    """`{owed, provider, reason, count}`: whether a person still has to say if the specs of this
+    repository keep their cards. Only the repository's file and the store branch declare it: a
+    personal layer decides for one machine. Raises `BackendRefusal` when the store cannot be read."""
+    from quenching.common.config import load_config as load_envelope
+    from quenching.specs.backends import open_backend
+    from quenching.specs.config import repository_values
+    backend, err = open_backend(root)
+    if err:
+        raise BackendRefusal(err)
+    envelope = load_envelope(root)
+    held = getattr(backend, "read_config", dict)()
+    card = {**repository_values(envelope["document"] or {}), **held}.get("card")
+    provider = card.get("provider") if isinstance(card, dict) else card
+    if provider in CARD_PROVIDERS:
+        return {"owed": False, "provider": provider, "reason": "declared", "count": None}
+    if envelope["provider"] != "github":
+        return {"owed": False, "provider": None, "reason": "no-github", "count": None}
+    specs = backend.read_specs([row["id"] for row in backend.list_specs()])
+    count = sum(1 for info in specs.values() if info and (info.get("frontmatter") or {}).get("card"))
+    return {"owed": count > 0, "provider": None, "reason": "undeclared" if count else "no-card", "count": count}
+
+
 def resolve_card_client(root: str) -> CardClient | None:
     """The client for this repository's configured card provider, or None for `none`."""
     from quenching.common.config import find_repo_root

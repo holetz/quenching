@@ -400,7 +400,7 @@ def _unread_policy(source: str, why: str) -> dict:
                        "written — fix the file and run it again"}
 
 
-def _repository_values(document: dict) -> dict:
+def repository_values(document: dict) -> dict:
     """What the repository's own file declares, `specs` over `shared`, with no personal layer."""
     values: dict = {}
     for name in ("shared", "specs"):
@@ -411,7 +411,7 @@ def _repository_values(document: dict) -> dict:
 
 def remember_file_roles(root: str, document: dict | None) -> None:
     """Keep the role declarations of a file that names the open store, for when it is lost."""
-    own = _repository_values(document or {})
+    own = repository_values(document or {})
     _FILE_STORE[root] = store_declaration(document)
     _FILE_ROLES[root] = {key: own[key] for key in ROLE_KEYS if own.get(key) is not None}
 
@@ -602,7 +602,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     # What the repository file declares, before the store branch is laid over it: the only list a
     # write may fall back on, since a list read from the branch may be stale by then.
     out["fileDeclared"] = {key: values.get(key) for key in ("milestones", "okrs", "projects")}
-    own = _repository_values(envelope["document"] or {})
+    own = repository_values(envelope["document"] or {})
     # A personal layer fills what the repository leaves out and never replaces a role declaration.
     values.update({key: own[key] for key in ROLE_KEYS if key in own})
     # The file is gone or stopped naming the store, and the writes still go to the store this

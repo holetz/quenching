@@ -146,10 +146,8 @@ class ConfigFileNamed(unittest.TestCase):
                     "specs": {"people": "x"}}, stranded,
                    ("declares `zzz`", "declares `shared.nope`", "declares backend `nope`",
                     "declares `worktreeSetup`", "longer read", "move its keys", "fix `specs."))
-        self.check({"specs": {"azurePlacement": {"workItemType": "Bug"}}},
-                   lambda r: cq(r, *doctor),
-                   ("declare `backend: git`", "is retired"),
-                   remote=AZURE)
+        self.check({"backend": "azure-boards"}, lambda r: cq(r, *doctor),
+                   ("as the spec store", "is enough"), remote=AZURE)
 
     def test_specs_store(self):
         from quenching.specs.store import declared_store

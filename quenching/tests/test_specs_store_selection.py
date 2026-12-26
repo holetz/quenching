@@ -166,11 +166,61 @@ class Verbs:
         self.assertEqual([], self.calls())
 
 
+    # -- what `cq specs doctor` says ------------------------------------------------------- #
+    def findings(self):
+        code, answer = self.cq("specs", "doctor")
+        found = {f["code"]: f for f in answer["findings"]}
+        self.assertEqual(any(f["severity"] == "error" for f in answer["findings"]), code == 1, answer)
+        return found
+
+    def test_doctor_names_the_retired_store_and_the_unknown_one(self):
+        found = self.findings()
+        self.assertEqual("error", found["sp-store-tracker-retired"]["severity"])
+        self.assertIn("migrate --to git", found["sp-store-tracker-retired"]["remedy"])
+        self.assertEqual([], self.calls())
+        self.undeclared()
+        self.assertIn("4 spec(s)", self.findings()["sp-store-tracker-retired"]["message"])
+        self.break_tracker()
+        self.assertEqual("error", self.findings()["sp-store-tracker-unknown"]["severity"])
+
+    def test_doctor_names_the_specs_a_tracker_still_holds_beside_the_branch(self):
+        self.configure({"backend": "git", "specs": self.SPECS})
+        self.assertEqual(0, self.cq(*NEW)[0])
+        self.assertEqual(0, self.cq("specs", "push")[0])
+        for document in ({"backend": "git", "specs": self.SPECS}, {"specs": self.SPECS}):
+            with self.subTest(document):
+                self.configure(document)
+                left = self.findings()["sp-tracker-specs-left"]
+                self.assertEqual((sorted(DOCS), "warn"), (left["ids"], left["severity"]))
+                self.assertIn(f"--from {self.BACKEND}", left["remedy"])
+        self.break_tracker()
+        self.assertNotIn("sp-tracker-specs-left", self.findings())
+
+    def test_doctor_is_silent_about_the_tracker_after_the_move(self):
+        self.assertEqual(0, self.migrate("--write")[0])
+        asked = len(self.calls())
+        self.assertFalse({"sp-tracker-specs-left", "sp-store-tracker-retired"} & set(self.findings()))
+        self.assertEqual(asked, len(self.calls()))
+
+
 class OnGitHub(Verbs, GitHubStore):
     ITEMS = "issues"
 
     def break_tracker(self):
         self.change(lambda state: state.update(faults={"index": "HTTP 401: Bad credentials"}))
+
+    def test_doctor_names_a_card_nobody_decided_about(self):
+        self.change(lambda state: state["issues"].clear())
+        self.before = self.tracker()
+        self.configure({"backend": "git"})
+        self.assertEqual(0, self.cq(*NEW)[0])
+        self.assertNotIn("sp-card-undeclared", self.findings())
+        self.assertEqual(0, self.cq("specs", "record", "1", "card", "--set", "number=1", "--set",
+                                    "provider=github")[0])
+        self.assertEqual(1, self.findings()["sp-card-undeclared"]["count"])
+        for provider in ("none", "github"):
+            self.configure({"backend": "git", "specs": {"card": {"provider": provider}}})
+            self.assertNotIn("sp-card-undeclared", self.findings())
 
     def test_a_host_that_is_no_tracker_gains_the_store(self):
         self.config.unlink()
