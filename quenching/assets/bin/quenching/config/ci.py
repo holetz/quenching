@@ -129,7 +129,7 @@ def judge(enforce: str, state: str, gate_exit: int | None) -> tuple[bool, str | 
 def proof_message(enforce: str, state: str, scopes: tuple[str, ...], root: str) -> str:
     """What to run for the record this base accepts, from the scopes the project declares; with none
     of them declared, what to declare."""
-    from importlib.util import find_spec
+    from importlib import import_module
 
     from quenching.common import scopes as declared_scopes
     from quenching.common.config import find_repo_root
@@ -147,6 +147,8 @@ def proof_message(enforce: str, state: str, scopes: tuple[str, ...], root: str) 
                  "then run `cq proof run ci` on this PR's head")
     else:
         said += "run " + " or ".join(f"`{shell_line(['cq', 'proof', 'run', name])}`" for name in usable) + " on this PR's head"
-    if find_spec("quenching.proof") is None:
+    try:
+        import_module("quenching.proof")
+    except ImportError:
         said += " (the proof module is not installed here: add `quenching-proof` to the deploy's modules)"
     return f"{said}; the merge reads its record ({GATE_RECORD}), never a declared --gate-exit"

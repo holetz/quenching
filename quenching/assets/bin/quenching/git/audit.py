@@ -52,6 +52,7 @@ import subprocess
 from quenching.common import scopes as declared_scopes
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
                                          template_refs)
+from quenching.common.config import CLAUDE_CONFIG_FILE, CONFIG_FILE, posix_path
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.jsonc import jsonc_loads, jsonc_significant
 from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
@@ -1482,7 +1483,7 @@ TEST_NAME = re.compile(r"(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
 ASSERT = re.compile(r"\bassert\w*\b|\bexpect\s*\(")
 GATE_PATH = re.compile(r"^scripts/toolchain/|^quenching/assets/checks/")
 # Where `proof.cost.scopes` is declared, in the order `common.config.config_path` reads them.
-GATE_DECLARATIONS = (".claude/quenching.json", ".agents/quenching.json")
+GATE_DECLARATIONS = (posix_path(CLAUDE_CONFIG_FILE), posix_path(CONFIG_FILE))
 CODE_EXT = re.compile(r"\.(py|sh|js|jsx|ts|tsx|rb|go|rs|java|kt|cs)$")
 TEST_DIRECT = re.compile(r"(^|/)(tests?|__tests__)/[^/]+$")
 DISCOVER_WORD = re.compile(r"\b(discover|pytest|nosetests?|tox)\b")

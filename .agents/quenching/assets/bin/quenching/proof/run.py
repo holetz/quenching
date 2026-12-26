@@ -24,7 +24,7 @@ import threading
 import time
 import unicodedata
 
-from quenching.common.config import find_repo_root, repository_document
+from quenching.common.config import config_name_for, find_repo_root, repository_document
 from quenching.common.git import _git_run, _kill_tree
 from quenching.common.output import stderr
 from quenching.common.scopes import RECORDED_AS, SCOPES
@@ -279,7 +279,7 @@ def _declaration(root: str, scope: str, target: str | None) -> tuple[dict, str]:
     command = (cost or {}).get("scopes", {}).get(scope)
     if not command:
         raise RunRefusal("pf-run-undeclared", f"the repository declares no `proof.cost.scopes.{scope}`: declare "
-                         "there the command it runs, in .agents/quenching.json")
+                         f"there the command it runs, in {config_name_for(root)}")
     assert cost is not None
     slot = scope == "task" and _TARGET_SLOT.search(unicodedata.normalize("NFC", command))
     if slot and (not target or target.startswith("-")):

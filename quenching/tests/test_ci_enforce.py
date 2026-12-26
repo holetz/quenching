@@ -184,7 +184,7 @@ class TheGitHubMerge(Repo):
         self.assertIn("run `cq proof run close` or `cq proof run ci` on", said(ci.INTEGRATION_SCOPES, **both))
         self.assertIn("declare the command", said(ci.FULL, close="make close"))
         self.assertIn("run `cq proof run close` on", said(ci.INTEGRATION_SCOPES, close="make close"))
-        with mock.patch("importlib.util.find_spec", return_value=None):
+        with mock.patch("importlib.import_module", side_effect=ImportError):
             self.assertIn("quenching-proof", said(ci.FULL, **both))
 
     def test_a_record_that_does_not_prove_this_head_never_merges(self):
