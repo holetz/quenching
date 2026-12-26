@@ -30,7 +30,7 @@ _SUFFIX = ".json"
 
 
 def valid_id(ident: str) -> bool:
-    return bool(ID_RE.match(ident or ""))
+    return bool(ID_RE.fullmatch(ident or ""))       # `$` alone admits a final line break
 
 
 def prefix(kind: str) -> str:
@@ -64,6 +64,15 @@ def finding_held(path: str, held) -> bool:
 
 def is_element_path(path: str) -> bool:
     return any(ident_of(kind, path) for kind in KINDS)
+
+
+def map_texts(value, change):
+    """`value` with `change` applied to each string in it, at any depth; keys stay."""
+    if isinstance(value, str):
+        return change(value)
+    if isinstance(value, dict):
+        return {key: map_texts(held, change) for key, held in value.items()}
+    return [map_texts(held, change) for held in value] if isinstance(value, list) else value
 
 
 def parse(text: str | None, ident: str) -> dict | None:

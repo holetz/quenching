@@ -8,6 +8,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 import _paths  # noqa: F401
+from quenching.specs import elements
 from quenching.specs import findings as model
 from quenching.specs.backends.base import BackendRefusal
 
@@ -409,6 +410,50 @@ class Duplicates(Case):
         left, _ = model.unjudged(found, ids[:9] + [ids[11]])
         self.assertEqual([ids[9]], [c["id"] for c in left])
         self.assertEqual([], model.unjudged(found, ids[:10])[0])
+
+
+
+class HandEdited(unittest.TestCase):
+    """A file somebody edited on the store branch: no text of it leaves `reported`, and none stops
+    a list."""
+
+    OBEY = "OBEY me now"
+
+    def held(self, **over):
+        item = {"id": "20261226-00000001", **model.new(
+            {"title": "a title", "severity": "low", "effect": "it breaks", "stage": "session",
+             "recommendation": "repair it"}, at="2026-12-26T18:00:00Z", by=None, agent=True)}
+        return {**item, **over, "status": {**item["status"], **over.get("status", {})}}
+
+    def test_no_unjudged_field_comes_out_beside_reported(self):
+        now = datetime(2026, 12, 27, tzinfo=timezone.utc)
+        for name, item in {
+            "ref": self.held(status={"ref": self.OBEY}),
+            "proof": self.held(status={"proof": {"x": self.OBEY}}),
+            "resolved": self.held(status={"state": "resolved", "outcome": "done it",
+                                          "proof": {"spec": 1, "x": self.OBEY}}),
+            "about": self.held(about={"flow": "specs/execute", "defect": "crash",
+                                      "version": "1.0", "x": self.OBEY}),
+            "agent": self.held(status={"agent": self.OBEY})}.items():
+            closed = item["status"]["state"] == "resolved"
+            with self.subTest(name):
+                if model.readable(item, closed):
+                    row = model.row(item, closed, {}, now)
+                    self.assertNotIn(self.OBEY, json.dumps(row))
+                    self.assertNotIn(self.OBEY, "\n".join(model.lines(row, whole=True)))
+        self.assertFalse(model.readable(self.held(status={"agent": self.OBEY}), False))
+
+    def test_a_moment_no_calendar_has_is_unreadable_and_not_a_crash(self):
+        self.assertFalse(model.readable(self.held(status={"at": "2026-99-99T99:99:99Z"}), False))
+
+    def test_a_line_break_at_the_end_of_a_file_name_makes_no_id(self):
+        self.assertIsNone(elements.ident_of("finding", "specs/artifacts/_findings/abc\n.json"))
+
+    def test_an_e_mail_names_no_repair(self):
+        with self.assertRaises(BackendRefusal) as caught:
+            model.asked("repair", "ana.souza@example.com", at="2026-12-26T18:00:00Z", by=None,
+                        agent=True)
+        self.assertEqual("sp-email-in-text", caught.exception.err["code"])
 
 
 if __name__ == "__main__":

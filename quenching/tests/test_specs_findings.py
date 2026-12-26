@@ -146,6 +146,26 @@ class Registering(Verbs):
                 self.refused(code, *argv)
         self.assertEqual(before, GitBackend(self.path)._view().blobs)
 
+    def test_a_token_at_the_start_of_a_line_is_refused(self):
+        token = "ghp_" + "a1B2" * 9
+        for lead in ("\n", "\t", " "):
+            with self.subTest(repr(lead)):
+                said = self.refused("sp-leak", *self.argv(
+                    "a defect", "low", "session", "1", "--repro-command", "run it",
+                    "--repro-output", f"it gave{lead}{token}"))
+                self.assertNotIn(token, json.dumps(said))
+        self.assertEqual(0, self.ok("findings", "--count")["open"])
+
+    def test_an_id_that_is_a_path_reaches_no_file(self):
+        backend = GitBackend(self.path)
+        inner = "specs/artifacts/_findings/a/b.json"
+        backend._store(lambda view: ({inner: '{"title": "t"}'}, None), "a hand edit")
+        tip = self.remote_tip()
+        for ident in ("a/b", "../_findings/a/b", "../../1", "/etc/passwd", ""):
+            with self.subTest(ident):
+                self.refused("sp-unknown-finding", "finding-set", ident, "--reopen", "look again")
+        self.assertEqual(tip, self.remote_tip())
+
     def test_a_code_of_quenching_is_found_in_the_payload(self):
         said = self.ok(*self.argv("a", "low", "session", "1", "--about-flow", "specs/execute",
                                   "--about-code", "sp-unknown-id", "--defect", "wrong-refusal"))

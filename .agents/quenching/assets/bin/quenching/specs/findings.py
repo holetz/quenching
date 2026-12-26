@@ -253,6 +253,8 @@ def asked(move: str, value, *, at: str, by: str | None, agent: bool, person: boo
                 raise refuse("sp-finding-invalid", "`--spec` is a spec id" if move == "spec" else
                              "`--repair` is a spec id or a branch name of letters, digits and "
                              "`._/@+#=-`, not digits alone")
+            if has_email(value):
+                raise refuse("sp-email-in-text", "the name of a repair takes no e-mail")
             status["ref"] = value
     elif move == "severity":
         out["why"] = _line("`--why`", why, "outcome", "sp-finding-no-outcome",
@@ -419,6 +421,12 @@ def readable(finding: dict, closed: bool) -> bool:
     def number(value) -> bool:
         return type(value) is int
 
+    def moment(value) -> bool:
+        try:
+            return isinstance(value, str) and _AT.fullmatch(value) is not None and bool(_when(value))
+        except ValueError:                      # a day or an hour no calendar has
+            return False
+
     def fits(value, shape) -> bool:
         return value is None or isinstance(value, str) and shape.fullmatch(value) is not None
 
@@ -432,8 +440,8 @@ def readable(finding: dict, closed: bool) -> bool:
             and isinstance(where, list)
             and all(texts(w, "path") and number(w.get("line")) for w in where)
             and ("repro" not in finding or texts(finding["repro"], "command", "output"))
-            and isinstance(status, dict) and isinstance(status.get("at"), str)
-            and _AT.fullmatch(status["at"]) and isinstance(status.get("by"), (str, type(None)))
+            and isinstance(status, dict) and moment(status.get("at"))
+            and type(status.get("agent")) is bool and isinstance(status.get("by"), (str, type(None)))
             and status.get("via") in (None, PERSON)
             and isinstance(status.get("answer"), (str, type(None)))
             and status.get("state") in (CLOSED_STATES if closed else OPEN_STATES)):
@@ -475,9 +483,12 @@ def quoted(text) -> str:
                    else f"\\U{ord(c):08x}" for c in said)
 
 
+def _when(at: str) -> datetime:
+    return datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
 def age_days(finding: dict, now: datetime) -> int:
-    at = datetime.strptime(finding["status"]["at"], "%Y-%m-%dT%H:%M:%SZ")
-    return (now - at.replace(tzinfo=timezone.utc)).days
+    return (now - _when(finding["status"]["at"])).days
 
 
 def settles(finding: dict, phases: dict) -> bool:
@@ -504,9 +515,17 @@ def overdue(finding: dict, phases: dict, now: datetime) -> dict | None:
     return None
 
 
+def _only(held: dict | None, *keys: str) -> dict | None:
+    """The `keys` of `held`, the ones `readable` judged: any other one is a text nobody checked."""
+    return {k: held[k] for k in keys if k in held} if held else None
+
+
 def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
     """One finding as every reader gets it: validated values, then its texts under `reported`."""
     status = finding["status"]
+    state, proof = status["state"], status.get("proof")
+    kept = ("ref",) if state in ("repair", "spec") else ("proof",) \
+        if state == "resolved" and proof else ()
     late = None if closed else overdue(finding, phases, now)
     settle = settles(finding, phases)
     kind = "closed" if closed else "settle" if settle else status["state"]
@@ -519,9 +538,10 @@ def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
             **{k: status.get(k) for k in ("answer", "outcome", "reason", "by")}}
     return {"id": finding["id"], "severity": finding["severity"], "theme": finding.get("theme"),
             "source": {k: finding["source"].get(k) for k in ("stage", "spec", "commit", "key")},
-            "about": finding.get("about"),
-            "status": {k: status[k] for k in ("state", "at", "agent", "via", "ref", "proof")
-                       if k in status},
+            "about": _only(finding.get("about"), "flow", "step", "code", "defect", "version"),
+            "status": {**_only(status, "state", "at", "agent", "via", *kept),
+                       **({"proof": _only(proof, "spec" if type(proof.get("spec")) is int
+                                          else "commit")} if "proof" in kept else {})},
             "from": from_of(finding), "ageDays": age_days(finding, now),
             "overdue": late is not None, "settle": settle,
             "next": NEXT[kind].format(id=finding["id"], ref=status.get("ref")),

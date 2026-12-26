@@ -1805,7 +1805,8 @@ class GitBackend(SpecBackend):
 
         def apply(snapshot):
             paths = elements.finding_paths(ident)
-            path = next((p for p in reversed(paths) if p in snapshot), None)
+            path = next((p for p in reversed(paths) if p in snapshot), None) \
+                if elements.valid_id(ident) else None
             index = self._index(snapshot)
             phase, document = index.get(proof, (None, None))
             read = [snapshot.blobs[p] for p in (path, document if phase == "archive" else None) if p]
@@ -2001,6 +2002,13 @@ class GitBackend(SpecBackend):
         if element is None and previous is not None:
             changes[path] = None
         elif element is not None and element != current:
+            # Each text is judged as it was given: inside the JSON a line break is `\n`, whose
+            # letter hides the start of a token from the gate. What was held already stays.
+            held: set[str] = set()
+            elements.map_texts(current, held.add)
+            element = elements.map_texts(element, lambda said: said if said in held else
+                                         guard_store_write(said, self.repo_root, None,
+                                                           BackendRefusal))
             text = guard_store_write(elements.render(element), self.repo_root, previous,
                                      BackendRefusal)
             check_artifact(ident + ".json", text)
