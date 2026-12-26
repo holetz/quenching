@@ -189,13 +189,17 @@ doc = json.load(sys.stdin)
 plugins = ("integrations/", "scripts/verify_repo.sh")
 # The hooks conformance corpus is also read by the integrations/opencode-guard tests.
 plugins += ("quenching/tests/fixtures/hooks/",)
+# The cache band compares this price table with the one the opencode-cache plugin ships.
+pricing = "quenching/assets/bin/quenching/session/pricing.json"
+plugins += (pricing,)
 changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
     return unreadable or any(p == q or p.startswith(q if q.endswith("/") else q + "/") for p in changed for q in prefixes)
 print("PLUGINS\t" + ("1" if hit(plugins) else "0"))
 for band in ("quota", "cache"):
-    print(band.upper() + "\t" + ("1" if hit(("integrations/opencode-" + band, "scripts/verify_repo.sh")) else "0"))
+    reads = (pricing,) if band == "cache" else ()
+    print(band.upper() + "\t" + ("1" if hit(("integrations/opencode-" + band, "scripts/verify_repo.sh") + reads) else "0"))
 ')"; then
       while IFS=$'\t' read -r tag value; do
         case "$tag" in
