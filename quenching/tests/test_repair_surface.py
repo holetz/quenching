@@ -82,6 +82,25 @@ class TheText(unittest.TestCase):
             self.assertTrue(any(t.startswith(name) for t in heading_titles(
                 (PLUGIN / path).read_text(encoding="utf-8"))), name)
 
+    def test_every_body_that_meets_a_repair_points_here(self):
+        flows = "skills/quenching-specs/references"
+        for path in (f"{flows}/specs-develop/step-1-resolve.md", f"{flows}/specs-develop/step-4-compose.md",
+                     f"{flows}/specs-execute/step-5-implement-tasks.md",
+                     f"{flows}/specs-execute/step-7-report-and-hand-off.md",
+                     f"{flows}/specs-execute/via-runner.md", f"{flows}/specs-conclude/step-1-resolve.md",
+                     f"{flows}/specs-conclude/step-2-review.md",
+                     f"{flows}/specs-conclude/step-8-archive.md", f"{flows}/autopilot.md",
+                     "agents/spec-runner.md", "agents/spec-orchestrator.md", "agents/spec-verifier.md",
+                     "agents/spec-reviewer.md"):
+            with self.subTest(path=path):
+                said = (PLUGIN / path).read_text(encoding="utf-8")
+                cited = re.findall(r"specs-execute/repair\.md\)?`?[\s)]+§([A-Z][a-zA-Z ]*)",
+                                   " ".join(said.split()))
+                self.assertIn("specs-execute/repair.md", said)
+                for name in cited:
+                    self.assertTrue(any(name.startswith(t) or t.startswith(name.split(" says")[0])
+                                        for t in heading_titles(TEXT)), name)
+
 
 if __name__ == "__main__":
     unittest.main()
