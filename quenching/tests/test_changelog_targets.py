@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import _paths  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[2]
 EXEMPT = Path(__file__).resolve().parent / "changelog_targets_exempt.txt"
 
