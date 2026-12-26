@@ -18,7 +18,7 @@ maintainer: quenching
 The target repository has one configuration file; the layers around it (user, `quenching` branch) and the few settings read outside it are named below. It is a plain JSON object whose root carries
 provider-neutral metadata and explicit namespaces for settings owned by a front or shared by more
 than one pillar. The file is configuration, not a second specs store: specs remain
-on the `quenching` branch (or, deprecated, in the selected tracker).
+on the `quenching` branch.
 
 ## One configuration home
 
@@ -66,11 +66,11 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 ## The branch layer and the effective view
 
-With root `"backend": "git"`, a third file counts: `quenching.json` on the `quenching` branch, whose
+A third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
 `azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
-with any other `backend` the branch is not read at all. `iterations` left with the sprints (spec
+where `backend` still names a tracker the branch is not read at all. `iterations` left with the sprints (spec
 2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
 `sp-iterations-removed`.
 
@@ -133,9 +133,9 @@ denylist stops no write.
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
-A file that is **missing**, or that names no `backend`, beside a `quenching` store branch refuses the
-writes to the tracker its remote would imply
-([management-model.md](management-model.md) §Roles and the write policy).
+A file that is **missing**, or that names no `backend`, never sends a write to a tracker: the only store is
+the `quenching` branch, and what happens while it does not exist yet is in
+[spec-backend.md](../architecture/spec-backend.md) §The git store is the source of truth.
 
 "There and not a readable file" is a directory, a broken link (of the file or of its
 folder), or a path a permission hides. A device (`/dev/null`) reads as a file left empty.
@@ -206,7 +206,6 @@ The root-level envelope is deliberately small:
 
 ```json
 {
-  "backend": "github",
   "shared": {
     "worktreeSetup": "./scripts/wt-setup.sh",
     "sharedPaths": [".cache"],
@@ -280,7 +279,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
+| root | `backend` | `git` is accepted and changes nothing; a tracker name is refused by every spec command, and until it is changed it still says which host an SSH alias stands for |
 | `shared` | `artifactLanguage`, `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
@@ -556,9 +555,9 @@ second home for those keys:
   invalid, the default stands. A timed-out command answers 124 and names the limit and the variable
   (`common/git.py`).
 
-`cq doctor --setup` previews a minimal configuration file from the detected provider and
-fronts, and `--write` confirms it. It records the deprecated root `backend` of the detected tracker;
-`cq config init` (above) is the seed to use, because it writes `backend: git` and every default.
+`cq doctor --setup` previews a minimal configuration file from the detected
+fronts, and `--write` confirms it. It needs an `origin` (`cq-setup-remote-missing`), on any host.
+`cq config init` (above) is the seed to use, because it writes every default.
 
 ## The autonomy block
 
@@ -648,15 +647,15 @@ and its declared text under `templates`: a template, never a command ready to ru
 
 ## Provider-derived selection
 
-The provider is derived from the repository's `origin` remote:
+The provider is the code host, for pull requests, CI and the card. It never selects where specs are
+kept, and it is derived from the repository's `origin` remote:
 
-- a `github.com` host selects GitHub Issues;
-- an Azure DevOps host selects Azure Boards;
+- a `github.com` host selects GitHub;
+- an Azure DevOps host selects Azure DevOps;
 - an unrecognized host in an SSH `origin` (an SSH alias, `git@github-work:org/repo.git`) takes the
-  provider the repository declares: `backend: github` or `backend: azure-boards`, or
-  `specs.card.provider: github` under `backend: git`;
-- no recognized remote host is an exit-2 refusal, never a silent switch to another provider. For an
-  SSH host the refusal names the key to declare.
+  provider the repository declares with `specs.card.provider: github`;
+- a command that needs the host refuses with exit 2 when it recognizes none, never a silent switch to
+  another provider. For an SSH host the refusal names the key to declare. Specs need no known host.
 
 The declaration for an SSH alias is bounded:
 
@@ -666,16 +665,15 @@ The declaration for an SSH alias is bounded:
   `v3/<org>/<project>/<repo>` for Azure;
 - on Azure, the `az` pull request calls take the organization from `origin`, and the ones that name a
   repository take the project and repository from it too;
-- the GitHub store and the GitHub card resolve only when `gh repo view` places the repository on
+- the GitHub card, and the reader of an old GitHub store, resolve only when `gh repo view` places the repository on
   github.com; when `gh` cannot say, they refuse before any write. A GitHub Enterprise is refused with
   `sp-gh-host-unsupported`, unless `specs.store.github.repository` names a github.com repository.
   Only an `origin` on `github.com`, `ssh.github.com` or `www.github.com`, compared whole, needs no
   proof;
-- an Azure alias under `backend: git` has no key: `origin` must use `ssh.dev.azure.com`.
+- an Azure alias has no key: `origin` must use `ssh.dev.azure.com`.
 
-The root `backend` value selects the store: `git` for the `quenching` branch, otherwise a
-deprecated tracker backend established from the remote. Unsupported or retired backend values are
-refused. Specs are read and written only after that selection succeeds.
+A root `backend` that names a tracker is refused by every spec command, and an unsupported value too
+([spec-backend.md](../architecture/spec-backend.md) §The git store is the source of truth).
 
 <!-- rationale -->
 

@@ -124,8 +124,7 @@ real `list` and `status` output; it never fails a read.
 ## The directory of people and teams
 
 The directory lives in the store: `specs.people` and `specs.teams` in the `quenching` branch's
-`quenching.json` (with `backend: git` the branch replaces the same key of `.agents/quenching.json`,
-whole; with any other backend the repository file declares it). Both are **lists** of objects with
+`quenching.json` (the branch replaces the same key of `.agents/quenching.json`, whole). Both are **lists** of objects with
 an `id`, so a duplicate id stays visible instead of vanishing in the JSON parse:
 
 ```json
@@ -214,7 +213,7 @@ stays inside one, `?` is one character, and a glob ending in `/` owns everything
   handle or `@me` (the resolved actor) is stored as its id; `area --infer` refuses
   `sp-area-not-inferred` with the candidates. `cq specs new --team --area` checks the same way and
   inherits the subject's `team`. The MCP publishes the four setters as `specs_write` verbs and
-  `specs_create` takes `team`/`area`. The keys live in the document on every backend: no
+  `specs_create` takes `team`/`area`. The keys live in the document: no
   provider-native field mirrors them, and the singular `assignee` stays the one that does.
 - **Filtering by it.** `--team`, `--area`, `--owner`, `--assignee` on `cq specs list` (lean and
   `--full`) and on `cq specs next --front`, and the same arguments on the MCP `specs_list` and
@@ -233,7 +232,7 @@ stays inside one, `?` is one character, and a glob ending in `/` owns everything
 A milestone is **an agreed date**, outside the story/feature/epic hierarchy, and it relates to specs
 many to many. On the git store each one is an **element of the store** (§The milestone element); it
 may also be declared in `specs.milestones`, the list in the branch store's `quenching.json` (or
-`.agents/quenching.json`, the same layering), which is the only form on the other backends. Days are
+`.agents/quenching.json`, the same layering). Days are
 `YYYY-MM-DD`; a milestone counts no hours or minutes — when it is met is the forecast's (spec 754). Iterations left with
 spec 2613 (§Continuous flow is the model). A milestone belongs to one repository; the same id may be
 repeated in another.
@@ -264,8 +263,6 @@ repeated in another.
   value holds an e-mail. The answer lists in `replaced` the previous value of every field it wrote
   over. `--remove` takes the element and the entry, and is refused while an open spec cites the
   milestone (`sp-milestone-in-use`). Its role is the prioritizing one (§Roles and the write policy).
-  Only the git store writes a milestone; the other backends declare the list in the repository file
-  (`sp-milestone-unsupported`).
 - **Ordering them.** `cq specs milestone-order <id,id,…> [--why TEXT]` says which milestone comes
   before which: it writes `order` (1 first) on the element of each id given and clears it on every
   other one, the whole list in one commit sent at once. A milestone still only in
@@ -308,11 +305,8 @@ repeated in another.
   an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
 - **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
   it, and `forecast --milestone` counts the missing stories of it.
-- **The native mirror is an affirmation.** A provider takes one milestone per item: on every write
-  the GitHub store sets the issue's `milestone` to the `handles.github` of the declared milestone
-  that defines the due (not delivered first, then the earliest); the Azure store sets
-  `System.IterationPath` only to the static `azurePlacement.iterationPath`. Nothing is read back or
-  cleared: the key lives in the document and the store is the source of truth.
+- **No native mirror.** A milestone is not projected onto the tracker: the card of a spec on Azure
+  Boards gets only the static `azurePlacement.iterationPath`.
 
 ### The milestone element
 
@@ -528,7 +522,7 @@ required, and there is no project inside a project.
   stays and what either removed leaves. Every other field follows the element's merge.
 - **Nothing is dropped in silence**, a failed read is said, one unreadable project is named and not
   written over, and only the git store writes, as for objectives (§Objectives and key results).
-  `specs.projects` is the list a tracker carries after a move from the git store.
+  `specs.projects` is the list a repository file declares beside the store's.
 
 ## Human steps
 
@@ -988,7 +982,7 @@ stamping an approval.
   `specs` refuses the same way, and so does a `people` list with **an entry nobody can be matched
   to**, whose person would write as an unknown actor: an `id` or a `name` that is missing, `null`,
   blank or an e-mail, or an `id` an earlier and different entry has.
-  An absent file (except beside a store branch, the next rule), an absent or `null` key and an unknown role or
+  An absent file, an absent or `null` key and an unknown role or
   mode name behave as described here. Only those two are judged: a personal file (the user or the
   local layer) with a wrong type never refuses a write, and never replaces a `people` the
   repository declares. A `rolePolicy` in either is ignored, whether the repository declares one or
@@ -997,27 +991,23 @@ stamping an approval.
   the policy is in mode `enforce`, an actor who matches nobody may be that person, so their guarded
   writes refuse with `sp-role-policy-unread`; whoever matches somebody writes as usual. The way out is
   a handle that is no e-mail, or `QUENCHING_ACTOR` with the actor's own `id`.
-- **A tracker nobody declared.** Where the file is missing, or names no `backend`, the tracker is
-  inferred from the remote. A repository that has the store branch is never written to that way: every
-  write to the tracker refuses with `sp-role-policy-unread`, one no role guards included, and
-  the message says what the file lacks. Reads go on. The branch is looked for by name, in this clone
-  (the head, the `origin` tracking ref, the pending ref) and then with one `ls-remote` that prompts
-  nobody, kept for 60 seconds. When the remote gives no answer, a missing file refuses, and a file
-  that was read and names no backend does not. A repository that never had the branch keeps the
-  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git`
-  only reads the tracker, so this stops neither the move nor its rerun.
+- **A store nobody declared.** Where the file is missing, or names no `backend`, the store is the
+  `quenching` branch and its own policy applies: no write goes to a tracker. A `rolePolicy` or `people`
+  that only that file declared is gone with it for a process that starts afterwards, so a team that relies
+  on them declares both on the branch. While the branch does not exist and nobody could say whether a
+  tracker still holds specs, every write refuses `sp-store-tracker-unknown`
+  ([spec-backend.md](../architecture/spec-backend.md)).
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when
   it does not. `pr merge --wait` asks once, before the wait.
-- **An open store keeps its policy.** A process that opened the git store or a tracker (the portal, the
+- **An open store keeps its policy.** A process that opened the store (the portal, the
   MCP server) goes on writing to it after the configuration file is gone or no longer names it, so the
   store's own configuration stays in effect, with the `people` and `rolePolicy` the
   file declared when it last named the store (kept from the read that opened the store on) where the
   branch declares none. A file that is there
   replaces both only when it lists at least one usable person (an `id` and a `name`, neither an
-  e-mail), and its `rolePolicy` alone always applies. A file that names the store again decides anew,
-  and one that names another store than an open tracker has that store opened by the next command.
+  e-mail), and its `rolePolicy` alone always applies. A file that names the store again decides anew.
 - **Only what restricts outlives the file.** A `rolePolicy` kept from a file that is gone counts when it
   is in mode `enforce` and refuses something the default admits: `agents: enforce`, or an action
   without one of its default roles. `mode: off`, `mode: warn` or an action that only gains roles goes
