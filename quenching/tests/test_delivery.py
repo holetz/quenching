@@ -825,6 +825,13 @@ class CiWasteReads(unittest.TestCase):
                  "      cancel-in-progress: true\n")
         self.assertEqual(set(), self._github("on: pull_request\njobs:\n" + self._job(extra=extra)))
 
+    def test_a_commented_line_is_not_read(self):
+        commented = "concurrency:\n  group: ci\n  # cancel-in-progress: true\n"
+        self.assertEqual({"delivery-run-not-cancelled"}, self._github(
+            "on: [pull_request]\n" + commented + "jobs:\n" + self._job()))
+        extra = "    # timeout-minutes: 10\n"
+        self.assertEqual({"delivery-no-time-limit"}, self._github("on: push\njobs:\n" + self._job(extra=extra)))
+
     def test_github_job_with_no_time_limit(self):
         codes, findings = self._read(".github/workflows/ci.yml",
                                      "on: push\njobs:\n" + self._job("slow", extra="")

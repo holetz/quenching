@@ -374,6 +374,7 @@ def _unquote_scalar(value: str) -> str:
 
 def _property(lines: list[str], key: str) -> str | None:
     """A job's own ``key``, its inline value and the deeper lines under it, or ``None``."""
+    lines = [line for line in lines if not line.lstrip().startswith("#")]
     indent = min((len(line) - len(line.lstrip()) for line in lines[1:] if _MAPPING.match(line)),
                  default=None)
     for index, line in enumerate(lines[1:], 1):
@@ -614,7 +615,8 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         reruns_on_push=kind == "github-actions" and _reruns_on_push(lines),
         cancels_older=bool(concurrency) and _cancels("\n".join(
             [_strip_comment(concurrency[0].split(":", 1)[1])]
-            + [_strip_comment(line.strip()) for line in concurrency[1:]]).strip()),
+            + [_strip_comment(line.strip()) for line in concurrency[1:]
+               if not line.lstrip().startswith("#")]).strip()),
         keeps_older=kind == "azure-pipelines" and any(
             re.search(r"(?i)\bautoCancel\s*:\s*['\"]?false\b", _strip_comment(line))
             for line in _block(lines, "pr") if not line.lstrip().startswith("#")),

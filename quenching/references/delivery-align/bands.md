@@ -42,16 +42,17 @@ Report the block of each finding with its workflow. The owner pastes it: a chang
 decision of its own, and the align makes none. What the file cannot say (an expression, a `types`
 list without `synchronize`, a called workflow) raises no finding.
 
-`delivery-run-not-cancelled`, GitHub Actions, at the top of the workflow. Only pull request runs are
-cancelled, so a push that releases or deploys finishes:
+`delivery-run-not-cancelled`, GitHub Actions, at the top of the workflow. Only runs of the same pull
+request share a group, so a push that releases or deploys is neither cancelled nor replaced:
 
 ```yaml
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 ```
 
-Azure Pipelines, for a GitHub or Bitbucket repository (cancelling is its default):
+Azure Pipelines, for a GitHub or Bitbucket repository: this line inside the `pr:` block the file
+already has, the rest of the block unchanged (cancelling is the default):
 
 ```yaml
 pr:
