@@ -70,6 +70,10 @@ class SecurityQuestions(unittest.TestCase):
             workflow.write_text(text, encoding="utf-8")
             return workflow_permissions(root).as_dict()
 
+    def test_a_workflow_starting_with_a_bom_is_read(self):
+        result = self._permissions("\ufeffpermissions: write-all\njobs:\n  t:\n    runs-on: x\n")
+        self.assertEqual("unbounded", result["state"])
+
     def test_a_quoted_permissions_key_counts_like_a_bare_one(self):
         text = ("permissions:\n  contents: read\njobs:\n  test:\n    permissions:\n"
                 "      contents: write\n")
