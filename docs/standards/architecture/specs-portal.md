@@ -4,10 +4,10 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078; decisions B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078, 3128; B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -300,8 +300,8 @@ or `new Function`.
 
 **Tarefas.** The panel `tarefas` (`portal/panels/tarefas.py`, section `work`, spec 2692, ported from
 bricksmith's `panels/tasks.py`) reads and writes through `store_loan.verb(root, argv, stdin)`, which
-runs `cq specs <verb> --json` in this process under one lock on the process's stdio, as the MCP server
-does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
+runs `cq specs <verb> --json` in this process, one verb at a time and on streams of its own (§A host that answers for
+other people); so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
 `project`, `milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
@@ -442,7 +442,8 @@ keeps the typed text but does not send it again.
 `form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
 write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
 `409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
-keys are held; a restarted portal knows none. Text is never compared across keys, so two forms with the same text
+forms are held, and the text of their answers up to 16 MB in all: a form whose text went is still not written again
+(§A host that answers for other people). A restarted portal knows none. Text is never compared across keys, so two forms with the same text
 are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
 a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
 screen's words.
@@ -594,9 +595,16 @@ There are two ways in, and a portal with neither, or with both, refuses to run (
 **A header that cannot be read refuses the request.** Python's parser stops at a line that is no header, and drops the ones
 after it, a name the proxy added among them. `host.respond`, and so the loopback server, answers
 `400 sp-portal-bad-header` before anybody is asked who is calling. `Portal.handle` gets a mapping and cannot see it: a
-host with a server of its own refuses such a request itself. The parser also ends a line at a lone CR, which leaves no
-trace, so a proxy that lets one through lets a browser add a header: the proxy refuses it, or always sets the name the
-host trusts.
+host with a server of its own refuses such a request itself. Only the header lines are judged: a multipart request is
+answered by its content type (415 on a write), and reaches a host's own upload handler given to `host.respond`.
+
+**The proxy refuses a bare LF and a bare CR in the headers.** Python ends a line at either one and leaves no trace of it.
+With a bare LF, `X-A: 1\nX-Who: ana\n\n` adds a header and then ends them all, so the name the proxy adds last is never
+read, and setting it always does not help. With a bare CR, `X-A: 1\rX-Who: ana` adds a header too. The core's own server
+reads the raw lines and refuses both (`400 sp-portal-bad-header`). `host.respond` gets the headers already read and cannot
+see a bare LF. Of a bare CR it sees only one that ends the headers, by what is left after them, and not even that one when
+the closing boundary of a multipart type follows it. A host with a server of its own refuses them there, or stands behind
+a proxy that does.
 
 **A repeated header is the host's to settle.** `Portal.handle` takes one value for each name and refuses a name given in
 two spellings (`400 sp-portal-repeated-header`). `host.respond` joins the values of a repeated header, so a name that a
@@ -627,13 +635,20 @@ forms, the summaries being computed) passes only between requests whose id, pers
 same (`Portal._who`), because the panel saw them all. Of a credential in text only a digest under a key of this process is
 kept, and a panel that has not answered yet still holds the caller it was given; an object is the same only as itself, and
 one that cannot be told apart (a mapping) is never the same twice, so a host that gives one, or a token renewed between
-two sends, loses the protection of a form sent twice. Of an answered form the core keeps a digest and the answer: each
-person's last 32, up to 2 MB, and 1024 of them all, up to 16 MB, the oldest going first. The newest answer
-stays whatever its size, and a form still running is not among them. The answers of the verbs are at most 512 and 64 MB.
+two sends, loses the protection of a form sent twice. The answers of the verbs are at most 512 and 64 MB.
 Every kept answer of a verb is keyed by the id and the person (`store_loan.acting`): a verb sees neither
 the actions nor the credential, and none has to be proved free of who asked. The reader of the notes is the caller's `person`, and with none nobody: the identity of the process answers
 nothing. With no `specs.people` the reading of the notes is shared, as it is on every surface. New state of
 the portal or of the loan that depends on who asks is keyed the same way.
+
+**A form that was written is not written again to save memory.** The core keeps two things of it, apart. The record (the
+caller, the key, a digest of the body, the status and the specs it created) has a ceiling by count: each person's last 32
+and 1024 of them all, 256 on loopback. The text of the answer, counted in the bytes that are sent, has a ceiling by size:
+2 MB for each person and 16 MB in all. The oldest goes first in both, and only a record that goes lets its form run again.
+An answer over the ceiling by itself is given once, is not kept and drops nobody else's. The same form sent again after its
+text went gets the first status, the specs it created and a sentence, under the code `sp-portal-answer-dropped`: a 200 with
+that code has none of the panel's own fields, so a screen that sends a `form_key` and reads them checks it. An answer that
+cannot be sent as JSON leaves only its failure, and the form still ran once. A form still running is in neither.
 
 **A verb answers on streams of its own.** The specs pillar prints through `common.output` (`say`, `stdout`, `stderr`,
 `stdin`), which the loan points at its own buffers for the thread of the request (`own_streams`). It never changes `sys`,
@@ -737,7 +752,8 @@ These are the gates of a portal with a token. §A host that answers for other pe
   303: some webviews drop the `Strict` cookie on the request that follows a redirect. A used or
   wrong nonce is a 401. The token never reaches the argv, the history or any script of `shell/`.
 - `Host` must name the bound loopback address (`sp-portal-bad-host`); `Origin`, when sent, must be
-  this server, and every POST must send it (`sp-portal-bad-origin`).
+  this server, and every POST must send it (`sp-portal-bad-origin`). Either one sent twice is refused with the same
+  code (403), even with one value repeated: no value is chosen.
 - Writes need `application/json`, are bounded by `MAX_BODY`, and are refused server-side under
   `--read-only` or a read-only store (`403 sp-read-only`); each write passes the role policy of its
   action.

@@ -386,8 +386,8 @@ def serve_in_background(root: str, backend) -> None:
 
 
 def warm(root: str, backend) -> None:
-    """Derive the whole store on a thread, ahead of the first page. It redirects the process's
-    stdout, as every verb does, so a server calls it after printing what it has to print."""
+    """Derive the whole store on a thread, ahead of the first page. The verb answers on streams of its own, so what
+    the server prints meanwhile is not mixed with it."""
     if hasattr(backend, "keep_derived"):
         threading.Thread(target=verb, args=(root, ["list", "--full", "--phase", "all"]), daemon=True,
                          name="quenching-store-warm").start()
