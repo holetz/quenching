@@ -143,10 +143,17 @@ def _timeout(value) -> bool:
 
 def _duplicate_key_warnings(target: Path) -> list[str]:
     """A warning, never a refusal: a target that carried the repetition before this check must
-    keep deploying, and the last declaration is read as it always was."""
+    keep deploying, and the last declaration is read as it always was. Only a repetition over the
+    branch rules refuses, before this (`rules.config_error`)."""
     _document, info, _refusal = repository_document(str(target))
     keys = info.get("duplicateKeys")
     return [duplicate_keys_message(config_name_for(str(target)), keys)] if keys else []
+
+
+def _emptied_rules_warnings(target: Path) -> list[str]:
+    keys = deploy_rules.emptied(repository_document(str(target))[0])
+    return [f"{config_name_for(str(target))} declares {', '.join(keys)} with no value to read, so no "
+            "branch rule comes from it; fix it, or remove it for the default"] if keys else []
 
 
 def _dispatch_option(target: Path) -> tuple[dict | None, list[str], dict | None]:
@@ -1480,6 +1487,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
     result = plan(target, built, previous, workspace=workspace_declared)
     result["warnings"] = [*result.get("warnings", []), *mcp_warnings, *dispatch_warnings,
                           *_duplicate_key_warnings(target),
+                          *_emptied_rules_warnings(target),
                           *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
                           # The plugin this very deploy writes is no absence to warn about.

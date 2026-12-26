@@ -41,6 +41,7 @@ from quenching.common.git import network_command, time_left, unattended_env
 from quenching.common.output import flag_value, mcp_call, printable, root_arg, shell_line
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
+from quenching.common.io import loads_noting_duplicates
 from quenching.common.git import (real_git_path, remember_remote_absent, remember_remote_url,
                                    remembered_remote_url, remote_known_absent)
 from quenching.common.leak import (DenylistRefused, declared_denylist, guard_store_name,
@@ -626,6 +627,8 @@ class GitBackend(SpecBackend):
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
+    #: The text `read_config` or `held_config` last answered from.
+    config_read: str | None = None
 
     def _pending_for_read(self) -> str | None:
         """`_pending` for a read: one that git leaves unanswered goes on from the pushed tip and
@@ -760,6 +763,7 @@ class GitBackend(SpecBackend):
         if not _holds_config(text):
             raise _refusal("sp-git-failed", f"quenching.json on branch '{self.branch}' is not a "
                            "JSON object with an object `specs`; fix it on the branch")
+        self.config_read = text
         return _specs_namespace(text)
 
     def _parent(self, commit: str) -> str | None:
@@ -1854,7 +1858,8 @@ class GitBackend(SpecBackend):
     def read_config(self) -> dict:
         """The `specs` namespace of the branch's `quenching.json`, or {} when absent."""
         try:
-            return _specs_namespace(self._config_at(*self._heads()))
+            self.config_read = self._config_at(*self._heads())
+            return _specs_namespace(self.config_read)
         except BackendRefusal as refused:
             if not self._config_warned:             # one command asks several times
                 self._config_warned = True
@@ -3145,6 +3150,16 @@ def held_config(root: str) -> tuple[dict, dict | None]:
     return {}, {"code": "sp-role-policy-unread", "exit": 2,
                 "message": "the role policy could not be read from the store branch, so nothing "
                            f"was written; {again}: {why}"}
+
+
+def store_duplicates(root: str) -> list[str]:
+    """The repeated keys of the `quenching.json` this process last read from the store branch."""
+    backend = open_git_backend(root)[0]
+    text = backend.config_read if backend else None        # type: ignore[union-attr]
+    try:
+        return loads_noting_duplicates(text)[1] if text else []
+    except ValueError:
+        return []
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:
