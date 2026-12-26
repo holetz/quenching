@@ -314,6 +314,24 @@ state isolates that source.**
 deployed combination, at 31 / 18 s. Halving the first, the largest of them, saves 48 / 27 summed
 seconds, about 13 / 7 s of wall at the run's 3.7 tests in parallel: under 2%.
 
+### The release on the CI's proof
+
+[versioning-release.md](versioning-release.md) §The release takes the CI's proof. Release 12.2.0, on
+2026-12-25, **measured** before the change: the full gate on the promote PR took 14 min, the run on
+`main` 17 min, and the local full gate 35 min and then 39 min.
+
+The local remainder, **measured** once in spec 3076 (`verify_repo.sh --ci-proved` with surface-load
+checks on, a skip list of 6 tests, load average between 3 and 11): 187 s, the 7 surface-load
+assertions passing and the opencode-guard tests (13 s) its longest other step. One step was red on
+that machine, `opencode-cache typecheck`, over a `node_modules` older than the lockfile.
+
+| From the promote PR to a bump allowed | Minutes | Kind |
+| --- | --- | --- |
+| 12.2.0's sequence: promote CI, then the run on `main`, then one local full gate | 14 + 17 + 35 = 66 | sum of measured runs |
+| On the proof: promote CI, then the local remainder | 14 + 3 = 17 | **estimate** |
+
+The next release measures the second row, from the promote to the tag.
+
 ## Adopting it in a target
 
 The runner belongs to the target, and the plugin never installs one. What a target declares is the
