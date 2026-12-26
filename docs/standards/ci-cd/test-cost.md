@@ -275,7 +275,7 @@ Measured in spec 3075 on one machine, best of three runs, one test at a time, in
 | `test_specs_okrs.py`, every JSON type stored (140 cases) | 38.1 | 18.2 | writes kept in the clone, with no push |
 
 **A cut test still has to fail for its reason.** A bound on time lets load hide the defect, so the
-first test now counts work done, the characters its guard hands to the tokenizer, and the last one
+first test now counts work done, the characters its guard hands to the tokenizer, and the JSON test
 removes the stored element before each hand-edited entry, which otherwise hid the later values.
 Measured in spec 3102, best and median of 5 runs of each version, alternated, in CPU seconds:
 

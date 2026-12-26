@@ -596,7 +596,7 @@ describe("a sessão", () => {
     }
   })
 
-  it("limpa o teste pendente com os escopos declarados neste repositório", async () => {
+  it("the scopes this repository declares still clear the pending test", async () => {
     const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
     const commands = [
       "python3 -m scripts.toolchain.test quenching/tests/test_proof.py",
