@@ -290,6 +290,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/required_checks.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slugs.py": "source",

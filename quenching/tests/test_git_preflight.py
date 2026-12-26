@@ -520,3 +520,96 @@ class AzureDeclaredBranchOnDisk(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _rule(*contexts, kind="required_status_checks"):
+    return {"type": kind, "parameters": {"required_status_checks": [{"context": c} for c in contexts]}}
+
+
+def _classic(*contexts, level="everyone"):
+    return {"protected": True, "protection": {"enabled": True, "required_status_checks": {
+        "enforcement_level": level, "contexts": list(contexts), "checks": []}}}
+
+
+class GitHubRequiredChecks(unittest.TestCase):
+    """A check required by a ruleset or by the classic protection is named; what GitHub does not
+    answer is `unreadable`, never `absent`."""
+
+    OPEN = {"protected": False, "protection": {"enabled": False, "required_status_checks": {
+        "enforcement_level": "off", "contexts": [], "checks": []}}}
+
+    def setUp(self):
+        sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+        from quenching.git import preflight, required_checks
+        self.preflight, self.required = preflight, required_checks
+        self.calls = []
+
+    def read(self, rules, summary, branch="develop"):
+        def tool(_cwd, *argv):
+            self.calls.append(argv)
+            answer = rules if "/rules/" in argv[2] else summary
+            return answer if isinstance(answer, tuple) else (0, json.dumps(answer), "")
+        return self.required.read(tool, "/r", "gh", branch)
+
+    def test_a_ruleset_or_the_classic_protection_is_enough(self):
+        cases = {"ruleset": ([_rule("Gate")], self.OPEN), "classic": ([], _classic("Gate")),
+                 "both": ([_rule("Gate")], _classic("Gate")),
+                 "ruleset, protection refused": ([_rule("Gate")], (1, "", "HTTP 403"))}
+        for name, answers in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual({"branch": "develop", "state": "present", "contexts": ["Gate"]},
+                                 self.read(*answers))
+
+    def test_no_required_check_is_absent_even_on_a_protected_branch(self):
+        for rules, summary in (([], self.OPEN), ([_rule(kind="pull_request")], _classic()),
+                               ([], _classic("Old", level="off"))):
+            self.assertEqual("absent", self.read(rules, summary)["state"])
+
+    def test_what_github_does_not_answer_is_unreadable_with_its_words(self):
+        refused = (1, "", "gh: Upgrade to a paid plan (HTTP 403)")
+        cases = {"rules refused": (refused, self.OPEN), "branch refused": ([], refused),
+                 "not json": ((0, "<html>", ""), self.OPEN), "wrong shape": ({}, self.OPEN),
+                 "protection left out": ([], {"protected": True}),
+                 "a full page": ([_rule(kind="deletion")] * 100, self.OPEN)}
+        for name, answers in cases.items():
+            with self.subTest(name=name):
+                got = self.read(*answers)
+                self.assertEqual("unreadable", got["state"])
+                self.assertTrue(got["why"])
+        self.assertIn("paid plan", self.read(refused, refused)["why"])
+
+    def test_the_branch_is_one_path_segment(self):
+        self.read([], self.OPEN, branch="release/1.x")
+        self.assertTrue(all("release%2F1.x" in c[2] for c in self.calls))
+
+    def test_only_a_github_origin_is_asked(self):
+        with unittest.mock.patch.object(self.preflight, "_tool") as tool:
+            for provider in ("azure-boards", None):
+                self.assertEqual([], self.preflight._required("/r", provider, ["main"]))
+        tool.assert_not_called()
+
+
+class RequiredChecksInTheAnswer(unittest.TestCase):
+    """The rows cover the base and the primary, and change no status, warning or exit."""
+
+    setUp = Preflight.setUp
+
+    def test_a_refused_read_leaves_the_verdict_as_it_was(self):
+        sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
+        from quenching.git import main as git_main, preflight
+        _git(self.repo, "push", "-q", "origin", "main", "main:develop")
+        pathlib.Path(self.repo, ".agents").mkdir()
+        pathlib.Path(self.repo, ".agents", "quenching.json").write_text(json.dumps(
+            {"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}}))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo)
+        with unittest.mock.patch.dict(os.environ, {"PATH": self.path, "FAKE_GH_STEPS": "1"}), \
+                unittest.mock.patch.object(preflight, "load_config",
+                                           return_value={"backend": "git", "provider": "github"}), \
+                contextlib.redirect_stdout(io.StringIO()) as shown:
+            code = git_main(["preflight", "--json"])
+        out = json.loads(shown.getvalue())
+        ci = next(c for c in out["checks"] if c["id"] == "ci")
+        self.assertEqual((0, "ok", []), (code, ci["status"], out["warnings"]), out)
+        self.assertEqual([("develop", "unreadable"), ("main", "unreadable")],
+                         [(r["branch"], r["state"]) for r in ci["requiredChecks"]])
