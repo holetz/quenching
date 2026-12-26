@@ -85,15 +85,14 @@ def config_error(target: Path) -> tuple[str, str] | None:
         if not path.is_file():
             continue
         try:
-            text = path.read_text(encoding="utf-8-sig")
-            document, duplicates = loads_noting_duplicates(text)
+            document, duplicates = loads_noting_duplicates(path.read_text(encoding="utf-8-sig"))
         except json.JSONDecodeError as exc:
             return name, f"not valid JSON at line {exc.lineno}, column {exc.colno}: {exc.msg}"
         except (OSError, UnicodeError) as exc:
             return name, f"cannot be read: {exc}"
         if not isinstance(document, dict):
             return name, "the root must be an object"
-        twice = repeated_key(duplicates, text, *(f"shared.git.{key}" for key in GIT_KEYS))
+        twice = repeated_key(duplicates, *(f"shared.git.{key}" for key in GIT_KEYS))
         return (name, f"`{twice}` is declared more than once, so the branch rules it holds are "
                       "unknown") if twice else None
     return next(((name, UNREADABLE) for name in CONFIGS if something_at(str(target / name))), None)

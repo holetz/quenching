@@ -33,7 +33,7 @@ import re
 import sys
 
 from quenching.common.config import (GitFlowRefusal, config_name, declared_flow, load_config,
-                                     repeated_in)
+                                     repeated_key)
 from quenching.common.git import _git_run
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import without_credentials
@@ -107,8 +107,8 @@ def protected_refusal(cwd: str, branch: str, remote: str) -> dict | None:
     cfg = load_config(cwd, detect_provider_info=False)
     shared = cfg.get("shared")
     declared = shared.get("git") if isinstance(shared, dict) else None
-    twice = repeated_in(cfg, *(f"shared.git.{key}" for key in
-                               ("protectBranches", "integrationBranch", "releaseBranch")))
+    twice = repeated_key(cfg["duplicateKeys"], *(f"shared.git.{key}" for key in (
+        "protectBranches", "integrationBranch", "releaseBranch")))
     if twice:      # the last one is read, and it may not be the one that protects
         print(f"warning: `{twice}` is declared more than once in {config_name(cfg['path'])}: a "
               "`protectBranches: false` is not honoured, and a branch it protects may be missed; "

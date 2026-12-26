@@ -342,7 +342,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  path=CONFIG_FILE, key=key,
                                  remedy="compare it with the keys `cq config schema` lists, "
                                         "or remove it"))
-    twice = store_duplicates(root)[0] if cfg["backend"] == "git" else []
+    twice = store_duplicates(root) if cfg["backend"] == "git" else []
     for said in [*configuration_warnings(root),
                  *([duplicate_keys_message("quenching:quenching.json", twice)] if twice else [])]:
         findings.append(_finding("sp-config-layer", "warn", said, path=CONFIG_FILE,

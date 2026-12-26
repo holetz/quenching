@@ -121,8 +121,9 @@ JSON keeps the last of two equal keys, so a repeated key drops a declaration. `c
 `cq doctor` and `cq specs doctor` (`sp-config-layer`) name every repeated key of the repository, user
 and local files. **Only the reader of a protection refuses over one**; every other command goes on
 with the last declaration. The repetition counts when it is of the key, of one below it, or of one
-above it in a file whose text names the key: a repeated `shared` that never names the denylist stops
-no write.
+above it when some declaration, a dropped one included, holds the key. The parsed keys decide, so a
+key written with an escape (`\u0064enylistFile`) counts, and a repeated `shared` that never holds the
+denylist stops no write.
 
 | Protection | Repeated | Emptied, or not a readable file |
 | --- | --- | --- |

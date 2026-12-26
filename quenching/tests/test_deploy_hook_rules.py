@@ -97,7 +97,9 @@ class DeployRules(unittest.TestCase):
                  "`shared`"),
                 (f'{{"shared": {{{mcp}, "git": {{"worktreeGuard": true}}, "git": {{}}}}}}', "`shared.git`"),
                 (f'{{"shared": {{{mcp}, "git": {{"worktreeGuard": true, "worktreeGuard": false}}}}}}',
-                 "`shared.git.worktreeGuard`")):
+                 "`shared.git.worktreeGuard`"),
+                (f'{{"shared": {{{mcp}, "git": {{"\\u0077orktreeGuard": true}}, "git": {{}}}}}}',
+                 "`shared.git`")):
             with self.subTest(named=named):
                 path.write_text(text, encoding="utf-8")
                 code, out = self.refusal("--write")

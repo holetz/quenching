@@ -3152,14 +3152,14 @@ def held_config(root: str) -> tuple[dict, dict | None]:
                            f"was written; {again}: {why}"}
 
 
-def store_duplicates(root: str) -> tuple[list[str], str | None]:
-    """`(repeated keys, text)` of the `quenching.json` this process last read from the store branch."""
+def store_duplicates(root: str) -> list[str]:
+    """The repeated keys of the `quenching.json` this process last read from the store branch."""
     backend = open_git_backend(root)[0]
     text = backend.config_read if backend else None        # type: ignore[union-attr]
     try:
-        return loads_noting_duplicates(text)[1] if text else [], text
+        return loads_noting_duplicates(text)[1] if text else []
     except ValueError:
-        return [], text
+        return []
 
 
 def branch_elements(root: str, kind: str) -> tuple[list[dict], list[str]]:

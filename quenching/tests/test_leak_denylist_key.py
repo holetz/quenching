@@ -524,6 +524,28 @@ class Refusals(Case):
                 self.layer_text("{}")
                 self.layer_text('{"backend": "git"}', "quenching.json")
 
+    def test_an_escaped_key_under_a_repeated_parent_refuses_in_every_file(self):
+        """Spec 3098: the key was searched in the raw text, where an escape hides it."""
+        git = ("git", "-C", self.root, "-c", "user.name=t", "-c", "user.email=t@example.com")
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True, capture_output=True)
+        beside = pathlib.Path(self.tmp, "beside")
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(beside)], check=True,
+                       capture_output=True)
+        held = json.dumps(str(self.terms))
+        text = f'{{"shared": {{"\\u0064enylistFile": {held}}}, "shared": {{}}}}'
+        home = pathlib.Path(self.root, ".agents")
+        for name, path, root in (("local", home / "quenching.local.json", self.root),
+                                 ("primary checkout", home / "quenching.local.json", str(beside)),
+                                 ("user", self.user, self.root),
+                                 ("versioned", home / "quenching.json", self.root)):
+            with self.subTest(name):
+                before = path.read_text(encoding="utf-8") if path.exists() else None
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(leak.DenylistRefused) as caught:
+                    leak.denylist_source(root)
+                self.assertIn("more than once", str(caught.exception))
+                path.unlink() if before is None else path.write_text(before, encoding="utf-8")
+
     def test_a_repetition_that_does_not_name_the_list_stops_no_write(self):
         repeated = '"shared": {"worktreeSlots": {}}, "shared": {}, "specs": {}, "specs": {}'
         self.layer_text(f"{{{repeated}}}")

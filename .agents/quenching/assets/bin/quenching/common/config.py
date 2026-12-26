@@ -126,22 +126,17 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
-def repeated_key(duplicates: list[str] | None, text: str | None, *keys: str) -> str | None:
+def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
     """The repetition that leaves one of `keys` unknown: of the key itself, of one below it, or of
-    one above it in a `text` that names the key. A `text` that is not known may name it."""
+    one above it when some declaration, a dropped one included, holds the key. A provider that
+    lists the paths alone may hold it."""
+    declares = getattr(duplicates, "declares", lambda _key: True)
     for path in duplicates or []:
         for key in keys:
-            above = key.startswith(f"{path}.")
             if (path == key or path.startswith((f"{key}.", f"{key}["))
-                    or above and (text is None or f'"{key.rpartition(".")[2]}"' in text)):
+                    or key.startswith(f"{path}.") and declares(key)):
                 return path
     return None
-
-
-def repeated_in(read: dict, *keys: str) -> str | None:
-    """`repeated_key` over what a provider or a layer answered about its file."""
-    duplicates = read.get("duplicateKeys")
-    return repeated_key(duplicates, read_text(read.get("path") or ""), *keys) if duplicates else None
 
 
 class ConfigProvider(Protocol):
@@ -666,7 +661,7 @@ def denylist_declaration(root: str) -> dict | None:
     document, info, _refusal = repository_document(root)
     twice = "`{}` is declared more than once in it".format
     block = (document or {}).get(space)
-    if repeated := repeated_in(info, DENYLIST_KEY):
+    if repeated := repeated_key(info.get("duplicateKeys"), DENYLIST_KEY):
         return {"layer": "repository", "path": info.get("path"), "unknown": twice(repeated)}
     if isinstance(block, dict) and name in block:
         return {"layer": "repository", "path": info.get("path")}
@@ -676,7 +671,7 @@ def denylist_declaration(root: str) -> dict | None:
     if twin:
         layers.append(("local", _load_local_layer(twin)))
     for layer, read in (*layers, ("user", _load_user_layer())):
-        if repeated := repeated_in(read, DENYLIST_KEY):
+        if repeated := repeated_key(read.get("duplicateKeys"), DENYLIST_KEY):
             return {"layer": layer, "path": read["path"], "unknown": twice(repeated)}
         if name in (read["namespaces"].get(space) or {}):
             return {"layer": layer, "path": read["path"], "value": read["namespaces"][space][name]}

@@ -360,12 +360,13 @@ class Unread(GitStoreFixture):
         held = json.dumps({"people": PEOPLE, "rolePolicy": {"mode": "enforce"}})
         whole = f'"specs": {held}, "specs": {{}}'
         inside = f'"specs": {held[:-1]}, "people": []}}'
+        escaped = whole.replace('"people"', '"\\u0070eople"').replace('"rolePolicy"', '"role\\u0050olicy"')
         user = pathlib.Path(self.tmp, "user.json")
         for where, source in (("store", "quenching:quenching.json"),
                               ("file", ".agents/quenching.json"), ("user", "user.json")):
             if where == "file":
                 self.publish_config('{"specs": {}}')
-            for text in (whole, inside):
+            for text in (whole, inside, escaped):
                 with self.subTest(where=where, text=text), \
                         mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(user)}):
                     user.write_text(f"{{{text}}}" if where == "user" else "{}", encoding="utf-8")
