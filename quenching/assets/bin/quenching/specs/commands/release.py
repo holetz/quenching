@@ -12,7 +12,7 @@ from quenching.git.ignored import declared_regenerable
 from quenching.specs.backends.base import stamp_refusal
 from quenching.specs.commands.output import Emitter
 from quenching.specs.release import (
-    SEMVER_RE, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
+    SEMVER_RE, breaking_refusal, bump_release_artifacts, dirty_paths, newly_tracked, regenerate_copies, repo_release_artifacts,
     rollback_release, stamp_released_version, stamp_upgrade_actions, untracked_files,
 )
 
@@ -125,6 +125,13 @@ def cmd_release(args, root: str, out: Emitter) -> int:
     if not result["ok"]:
         return out.emit_err(args.json, {"code": "sp-release-drift", "exit": 2,
                                         "message": result["error"]})
+
+    try:
+        unanswered = breaking_refusal(repo, result["oldVersion"], new_version)
+    except (OSError, ValueError) as exc:
+        return refuse("sp-release-upgrade-failed", f"the upgrade actions could not be read: {exc}")
+    if unanswered:
+        return refuse("sp-release-breaking", unanswered)
 
     # Before the regeneration, which copies the actions into the deployed surface.
     try:
