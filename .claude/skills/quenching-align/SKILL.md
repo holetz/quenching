@@ -140,7 +140,8 @@ findings is **conformant**.
 
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
-align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An applicable but undeclared front is adoption work,
+align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human and
+ending with §Report's findings line. An applicable but undeclared front is adoption work,
 not drift, until its own align is run.
 
 ### Authorization
@@ -235,6 +236,10 @@ justifies another pass under the same authorization; an unchanged pass with resi
 a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
 
 ### Report
+
+Every report of this flow, the early "nothing to align" stop included, ends with the findings line:
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The findings line"])`,
+then `specs_read(verb="findings", count=true)`. It asks nothing and stops nothing.
 
 Report the upgrade actions settled and still pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
