@@ -6,6 +6,7 @@ The branch (`quenching` by default) holds one canonical document per spec and no
     specs/archive/<id>.md  an archived spec (`archive`)
     specs/.next-id         the next ID to allocate when no tracker owns identity
     quenching.json         the specs-axis configuration, under the `specs` namespace
+    .migration.json        where the specs were moved from, with a hash per id (`migrate --to git`)
 
 Nothing is ever checked out. Reads are `git ls-tree` plus one `git cat-file --batch` over the
 remote-tracking ref, with the clone's unsent writes laid over it. A write builds ONE local pending
@@ -68,6 +69,7 @@ ARTIFACTS_DIR = "specs/artifacts"
 LOG_DIRS = {kind: f"{ARTIFACTS_DIR}/_{kind}" for kind in ("notes", "reads")}
 COUNTER_PATH = "specs/.next-id"
 CONFIG_PATH = "quenching.json"
+RECORD_PATH = ".migration.json"
 # In a pending commit only, never on the branch: what the last push of it sent, `+/<path>` with the
 # blob or `-/<path>` for a removal, kept until a sync learns whether that push landed.
 SENT_DIR = "specs/.sent"
@@ -627,9 +629,7 @@ class GitBackend(SpecBackend):
         while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
-            probe = self._git("ls-remote", "--exit-code", "--heads", source,
-                              f"refs/heads/{self.branch}",
-                              **({"timeout": timeout} if timeout else {}))[0]
+            probe = self._ask_branch(source, timeout)[0]
             absent, answered = probe == 2, probe == 0
             if probe != 0:
                 break
@@ -693,6 +693,28 @@ class GitBackend(SpecBackend):
         if not self.read_only:
             self._seen_pending, self.pending_unread = (found.get(self.pending_ref),), None
         return found.get(self.tracking_ref)
+
+    def _ask_branch(self, source: str, timeout: int | None = None) -> tuple[int, bytes, str]:
+        """The one question to the remote about the store branch by name, fetching nothing."""
+        return self._git("ls-remote", "--exit-code", "--heads", source, f"refs/heads/{self.branch}",
+                         **({"timeout": timeout} if timeout else {}))
+
+    def tracked_tip(self) -> str | None:
+        """The commit of the branch this clone holds, as the last fetch or push left it."""
+        return self._local_tip()
+
+    def remote_tip(self) -> str | None:
+        """The commit the remote says the branch is at now, or None when it has no such branch.
+        Asked by name and never fetched, so it is not this clone's own copy answering."""
+        ref = f"refs/heads/{self.branch}"
+        code, out, err = self._ask_branch(self._fetch_source())
+        if code == 2:
+            return None
+        if code != 0:
+            raise _refusal("sp-git-fetch-failed", f"'{self.remote}' did not say where branch "
+                           f"'{self.branch}' is: {err.strip() or code}", remote=self.remote)
+        return next((line.split("\t")[0] for line in out.decode().splitlines()
+                     if line.endswith("\t" + ref)), None)
 
     def has_local_ref(self) -> bool:
         return self._local_tip() is not None or self._pending_for_read() is not None
@@ -1076,13 +1098,13 @@ class GitBackend(SpecBackend):
 
     # -- the read model -------------------------------------------------------- #
     def _snapshot(self, tip: str | None) -> "_Tree":
-        """Everything under `specs/`, and `quenching.json`, at `tip`: one `ls-tree`, texts loaded
-        on demand."""
+        """Everything under `specs/`, `quenching.json` and the migration record, at `tip`: one
+        `ls-tree`, texts loaded on demand."""
         if tip is None:
             return _Tree(self, {})
         if tip not in self._snapshots:
             code, listing, err = self._git("ls-tree", "-r", "-z", "--full-tree", tip, "--",
-                                           SPECS_DIR, CONFIG_PATH)
+                                           SPECS_DIR, CONFIG_PATH, RECORD_PATH)
             if code != 0:
                 what = f"git failed while listing the store tree: {err.strip() or code}"
                 if code == GIT_NO_ANSWER:
@@ -1640,14 +1662,16 @@ class GitBackend(SpecBackend):
         return self._taken(self._view(), items)
 
     def import_specs(self, items: list[tuple[int, str, str]],
-                     config: dict | None = None) -> list[str]:
+                     config: dict | None = None, record: dict | None = None) -> list[str]:
         """Write N documents under THEIR OWN IDs in ONE commit — the migration batch.
 
         `items` is `[(id, phase, text)]`. A document already on the branch with the same text
         and phase is left alone, so a re-run is a no-op; one that differs refuses the whole
         batch, because a migration must never overwrite what the branch already holds.
         `config`, when given, is the `specs` namespace written to the branch's
-        `quenching.json` in the SAME commit; the file's other keys stay. Returns the paths written."""
+        `quenching.json` in the SAME commit; the file's other keys stay. `record`, when given, is
+        what `migration_record` answers from then on, joined to the hashes already there; one that
+        adds nothing leaves the date it has. Returns the paths written."""
         items = [(spec_id, phase, guard_store_write(text, self.repo_root, None, BackendRefusal))
                  for spec_id, phase, text in items]
 
@@ -1674,10 +1698,17 @@ class GitBackend(SpecBackend):
                     counter = 0
                 top = max([int(i) for i, _, _ in items] + list(index) + [0])
                 changes[COUNTER_PATH] = f"{max(counter, top + 1)}\n"
+            if record is not None:
+                held = self._record(snapshot) or {}
+                hashes = {**held.get("specs", {}), **record["specs"]}
+                if any(held.get(k) != v for k, v in {**record, "specs": hashes}.items()
+                       if k != "date"):
+                    changes[RECORD_PATH] = json.dumps({**record, "specs": hashes}, indent=2,
+                                                      ensure_ascii=False) + "\n"
             return changes, None
 
         written = self._store(apply, f"import {len(items)} specs")
-        return sorted(path for path in written if path not in (COUNTER_PATH, CONFIG_PATH))
+        return sorted(path for path in written if _spec_id(path) is not None)
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
         spec_id = int(info["id"])
@@ -1697,13 +1728,30 @@ class GitBackend(SpecBackend):
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
 
+    def migration_record(self) -> dict | None:
+        """What `migrate --to git` left on the branch about the specs it moved: `{provider,
+        source, date, specs: {id: hash}}`. None: no migration was made here. A record that cannot
+        be read still says that one was, with no hash to compare."""
+        return self._record(self._view())
+
+    @staticmethod
+    def _record(snapshot: "_Tree") -> dict | None:
+        if RECORD_PATH not in snapshot:
+            return None
+        try:
+            held = json.loads(snapshot[RECORD_PATH][1])
+        except (ValueError, RecursionError):
+            held = {}
+        held = held if isinstance(held, dict) else {}
+        return {**held, "specs": held["specs"] if isinstance(held.get("specs"), dict) else {}}
+
     def store_files(self) -> dict[str, str]:
         """`{path: text}` of everything the store holds beside the spec documents, the id
-        counter and the configuration: what a migration to a tracker has to account for. Bytes
+        counter, the configuration and the migration record: what a migration to a tracker has to account for. Bytes
         that are not UTF-8 come as surrogates."""
         snapshot = self._view()
         paths = sorted(p for p in snapshot if _spec_id(p) is None
-                       and p not in (COUNTER_PATH, CONFIG_PATH))
+                       and p not in (COUNTER_PATH, CONFIG_PATH, RECORD_PATH))
         texts = self._log_texts([snapshot.blobs[p] for p in paths])
         return {path: texts[snapshot.blobs[path]] for path in paths}
 
@@ -3523,7 +3571,8 @@ class GitBackend(SpecBackend):
         # The new tree is the base's plus `changes`: its `specs/` listing and the texts hashed
         # here are known, so the next read of this commit spawns no `ls-tree` nor `cat-file`.
         self._snapshots[commit] = {path: entry[1] for path, entry in listing.items()
-                                   if (path.startswith(SPECS_DIR + "/") or path == CONFIG_PATH)
+                                   if (path.startswith(SPECS_DIR + "/")
+                                       or path in (CONFIG_PATH, RECORD_PATH))
                                    and entry[0] != "160000"}
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]

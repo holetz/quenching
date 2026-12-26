@@ -1078,6 +1078,8 @@ def _add_inspection(sub) -> None:
     sp.add_argument("new_version", metavar="version", help="the new version, X.Y.Z")
 
     add_json(sub.add_parser("doctor", help="workspace shape; remedies declared"))
+    add_json(sub.add_parser("tracker-store", help="whether the specs are still kept in a tracker: "
+                                                  "exit 1 yes, 0 no, 2 unknown"))
 
 
 def _add_migrate_export_serve(sub) -> None:
@@ -1088,11 +1090,11 @@ def _add_migrate_export_serve(sub) -> None:
                                                  "unless --write"))
     sp.add_argument("--to", choices=["git", "azure", "github"], help="the destination store")
     sp.add_argument("--write", action="store_true",
-                    help="commit the batch to the branch, or create the work items "
-                         "(default: report only)")
-    sp.add_argument("--thin-open-cards", action="store_true", dest="thin_open_cards",
-                    help="with --write: rewrite every OPEN source issue / work item to the "
-                         "thin card; closed ones are never touched")
+                    help="commit the batch to the branch and name the git store in the "
+                         "configuration, or create the work items (default: report only)")
+    sp.add_argument("--from", choices=["github", "azure-boards"], dest="from_",
+                    help="with --to git: read this tracker, whatever the configuration names; "
+                         "for a git store whose tracker still holds specs")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
                     help="write although something is not carried: what a tracker cannot hold "
                          "(notes, artifacts, activity), or a value the branch holds differently")
@@ -1300,6 +1302,7 @@ DISPATCH: dict = _LazyDispatch({
     "context": "quenching.specs.commands.context:cmd_context",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
+    "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
@@ -1360,6 +1363,9 @@ def main(argv: list[str]) -> int:
     # the verb, and dropped when the call returns, so a process that dispatches more than once
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
+    if args.cmd == "tracker-store":
+        # Its exit 1 is an answer: what the other verbs open first must not be able to end it so.
+        return DISPATCH[args.cmd](args, root, out)
     overridden = False
     # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
     limit = contextlib.nullcontext()

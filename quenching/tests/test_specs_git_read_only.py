@@ -102,7 +102,8 @@ READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
     ["validate"], ["config"], ["parallel", "1"], ["estimate", "1"], ["schedule"],
     ["artifact", "list", "1"], ["artifact", "read", "1", "--name", "note.md"],
-    ["milestones"], ["okrs"], ["projects"], ["steps"], ["findings"], ["findings-backlog"], ["notes"], ["rank"], ["waiting"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
+    ["milestones"], ["okrs"], ["projects"], ["steps"], ["findings"], ["findings-backlog"], ["notes"], ["rank"], ["waiting"], ["activity"], ["context"], ["doctor"], ["tracker-store"],
+    ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
 ]

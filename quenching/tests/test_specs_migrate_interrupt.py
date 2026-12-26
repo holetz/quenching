@@ -68,8 +68,7 @@ def send(number):
 
 class Stopped(unittest.TestCase):
     def run_migrate(self, target, as_json=True):
-        args = argparse.Namespace(json=as_json, to="github", write=True, thin_open_cards=False,
-                                  accept_loss=False)
+        args = argparse.Namespace(json=as_json, to="github", write=True, accept_loss=False)
         out, err = io.StringIO(), io.StringIO()
         held = [signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM)]
         with mock.patch.object(migrate_mod, "load_config", lambda _r: {"backend": "git"}), \
