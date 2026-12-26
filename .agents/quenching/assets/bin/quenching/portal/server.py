@@ -23,8 +23,16 @@ The frame, the shell and every panel read carry `denied` while the role policy r
 `{"<panel>/<write>": "<who may>"}`, asked of the same guard the write asks, so a screen offers no button the server
 would answer 403 to. The refusal stays the server's.
 
+A host may mount this core with panels of its own (`extension.py`), served outside the lock and under a deadline, and
+may answer for the person of each request in place of the loopback gates (`host.py`). `cq portal serve` does neither.
+`GET /screens/<id>.css` and `GET /extensions/<name>/<file>` serve what an extension declared, by its exact path.
+
 SECURITY (`docs/standards/architecture/specs-portal.md` §Security guarantees, the same codes as
 `cq specs serve`)
+* One of two ways in, never neither: the token with the three loopback gates below, or `caller`, the function an
+  embedding host gives, asked on every request, assets included. With no `Caller` the answer is a 401.
+* Under a host the work screens only read, refused here and again under the store (`store_loan.acting`); a write of an
+  extension needs its action in `Caller.actions`. What is kept between requests is kept per caller.
 * Loopback only: a non-loopback `--host` is refused before a socket opens.
 * A random per-run token is required on every `/api/` call and for the page, carried by the
   `qtoken` cookie (`HttpOnly; SameSite=Strict; Path=/`) or the `X-Quenching-Token` header; never
@@ -50,6 +58,10 @@ import re
 import secrets
 import sys
 import threading
+import time
+from collections.abc import Callable, Iterable
+from concurrent.futures import Future, TimeoutError as Late
+from contextvars import ContextVar, copy_context
 from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -59,7 +71,9 @@ from quenching.common import brand
 from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, refuse
-from quenching.portal.panel import SECTIONS, Panel, PortalContext, Refused, check, weight
+from quenching.portal.extension import Extension, Guest, HostRefused, mount, plain, tell
+from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, check,
+                                    weight)
 from quenching.portal.panels import all_panels
 
 STORE = "portal.store"  # the capability name `cq` lends under
@@ -70,9 +84,15 @@ MAX_BODY = 1_000_000
 MAX_KEYS = 256
 MAX_DEPTH = 32                  # no write sends a body nested deeper
 MAX_DRAIN = 4_000_000           # read off a refused body before the connection closes
+#: How long the shell waits for what the extensions' panels say of themselves, all together (seconds).
+GUEST_WAIT = 5.0
+#: The core panels that change the installation: never served by a host that answers for other people.
+INSTALLS = ("configuracao", "deploy")
 MAX_TODAY = 7  # the newest events of the day the home screen lists
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+#: The person of the request being answered, where a host answers for people.
+_CALLER: ContextVar[Caller | None] = ContextVar("quenching_portal_caller", default=None)
 _NAME = re.compile(r"^[a-z0-9-]+$")
 # Browsers ask for `/favicon.ico` on their own; a 404 there is the one error in every screen's console.
 FAVICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
@@ -137,23 +157,52 @@ def _unusable(data: object) -> str:
 
 
 class Portal:
-    """One portal over one project root. Every panel call happens under `self.lock`."""
+    """One portal over one project root. Every call to a core panel happens under `self.lock`; an extension's panel
+    never holds it, so one that is slow delays no other screen."""
 
-    def __init__(self, root: str, token: str, *, store=None, lender=None, read_only: bool = False,
-                 host: str = "127.0.0.1", port: int = 0, nonce: str | None = None,
+    def __init__(self, root: str, token: str | None = None, *, caller: Callable[[Request], Caller | None] | None = None,
+                 extensions: Iterable[Extension] = (), core: Iterable[str] | None = None, store=None, lender=None,
+                 read_only: bool = False, host: str = "127.0.0.1", port: int = 0, nonce: str | None = None,
                  panels: list[Panel] | None = None, assets: Path | None = None) -> None:
-        self.root, self.token, self.read_only = root, token, read_only
+        if bool(token) == (caller is not None) or not (caller is None or callable(caller)):
+            raise HostRefused("sp-portal-no-gate", "a portal needs one way in: the token of a loopback server, or a "
+                                                   "host's function that says who is calling")
+        if caller is None and not is_loopback(host):
+            raise HostRefused("sp-serve-host", f"a portal with a token binds loopback only; '{host}' is refused")
+        if caller is not None and lender is not None and not hasattr(lender, "acting"):
+            raise HostRefused("sp-portal-no-gate", "this store cannot answer for the person of a request")
+        self.root, self.token, self.read_only = root, token or "", read_only
+        self.caller_of = caller
         self.store, self.lender = store, lender
         self.host, self.port = host, port
         self.nonce: str | None = nonce if nonce is not None else secrets.token_urlsafe(18)
-        self.panels = list(all_panels() if panels is None else panels)
-        for panel in self.panels:
+        extensions = tuple(extensions)
+        self.mounted = mount(extensions, {p.id for p in all_panels()} if extensions else set())
+        self.panels = [*self._core(panels, core), *self.mounted.panels]
+        self.assets = assets if assets is not None else assets_dir()
+        self.lock = threading.RLock()
+        self._answered: dict = {}       # (caller, route, key) -> (body sent, answer)
+        self._asking: dict = {}         # (extension's panel, caller) -> what it says of itself, while it is asked
+        self._keeping = threading.Lock()    # held only to change the two above
+
+    def _core(self, panels: list[Panel] | None, core: Iterable[str] | None) -> list[Panel]:
+        """The core's panels: the ones the host chose, or every one it may have."""
+        found = list(all_panels() if panels is None else panels)
+        for panel in found:
             broken = check(panel)
             if broken:
                 raise ValueError(broken)
-        self.assets = assets if assets is not None else assets_dir()
-        self.lock = threading.RLock()
-        self._answered: dict = {}       # (route, key) -> (body sent, answer)
+        barred = INSTALLS if self.caller_of is not None else ()
+        if core is None:
+            return [p for p in found if p.id not in barred]
+        wanted = {core} if isinstance(core, str) else set(core)
+        if unknown := wanted - {p.id for p in found}:
+            raise HostRefused("sp-portal-core", f"no core panel is called {', '.join(sorted(map(str, unknown)))}",
+                              f"choose from {', '.join(p.id for p in found)}")
+        if refused := wanted.intersection(barred):
+            raise HostRefused("sp-portal-core", f"{', '.join(sorted(refused))} changes the installation, and a host "
+                                                "that answers for other people does not serve it")
+        return [p for p in found if p.id in wanted]
 
     # ── gates ────────────────────────────────────────────────────────────────────────────
     def allowed_hosts(self) -> set[str]:
@@ -182,6 +231,10 @@ class Portal:
             given = morsel.value if morsel else None
         return bool(given) and hmac.compare_digest(str(given), self.token)
 
+    def admitted(self, headers: dict) -> bool:
+        """Whether this request may see the project: the token, or the person the host answered for."""
+        return self.check_token(headers) if self.caller_of is None else _CALLER.get() is not None
+
     def redeem_nonce(self, given: str | None) -> bool:
         """The one-use nonce of the printed URL: true once, then never again."""
         with self.lock:
@@ -190,17 +243,34 @@ class Portal:
             self.nonce = None
             return True
 
-    def writes_blocked(self) -> str:
+    def writes_blocked(self, guest: bool = False) -> str:
+        """Why no write runs, "" when they do; `guest` asks for the panels of an extension."""
+        if self.caller_of is not None:
+            return "the host opened the portal to read only" if self.read_only else \
+                "" if guest else "the work screens only read under a host that answers for other people"
         if self.read_only:
             return "the portal was started with --read-only"
         return self.lender.writes_blocked() if self.lender is not None else ""
 
+    def _ungranted(self, write: Action) -> tuple[str, str] | None:
+        """`(code, why)` when the host did not give this person what an extension's write takes. A write that names no
+        action is given to nobody, and one of the role policy writes to the store, which only reads here."""
+        if self.caller_of is None:
+            return None
+        caller, needed = _CALLER.get(), {write.action, *write.also}
+        if needed.intersection(ACTIONS):
+            return "sp-read-only", "writes to the store are disabled under a host that answers for other people"
+        if caller is None or not write.action or not needed <= caller.actions:
+            return "sp-portal-not-allowed", "the host of this portal does not allow you to do this"
+        return None
+
     def cookie(self) -> str:
         return f"{COOKIE_NAME}={self.token}; HttpOnly; SameSite=Strict; Path=/"
 
-    def context(self) -> PortalContext:
+    def context(self, guest: bool = False) -> PortalContext:
         return PortalContext(self.root, os.path.basename(os.path.normpath(self.root)) or self.root,
-                             store=self.store, read_only=bool(self.writes_blocked()))
+                             store=None if guest else self.store, read_only=bool(self.writes_blocked(guest)),
+                             caller=_CALLER.get())
 
     def panel(self, panel_id: str) -> Panel | None:
         return next((p for p in self.panels if p.id == panel_id), None)
@@ -209,16 +279,40 @@ class Portal:
     def handle(self, method: str, target: str, headers: dict[str, str],
                body: bytes = b"") -> tuple[int, dict, bytes]:
         # Every request, so no route can forget it: a push or fetch made while answering asks nobody.
+        headers = {k.lower(): v for k, v in headers.items()}
         with unattended():
-            return self._handle(method, target, headers, body)
+            if self.caller_of is None:
+                return self._handle(method, target, headers, body)
+            return self._handle_for(method, target, headers, body)
+
+    def _handle_for(self, method: str, target: str, headers: dict[str, str],
+                    body: bytes) -> tuple[int, dict, bytes]:
+        """The request of the person the host names. Whatever fails is answered here without its message, which may be
+        about somebody else, and never reaches the host's own server."""
+        try:
+            caller = self.caller_of(Request(method, target, dict(headers)))
+            if not isinstance(caller, Caller):
+                return _error(401, "sp-portal-no-caller", "the host of this portal did not say who is calling")
+            held = _CALLER.set(caller)
+            try:
+                with (self.lender.acting(caller.id, caller.person) if self.lender is not None
+                      else contextlib.nullcontext()):
+                    return self._handle(method, target, headers, body)
+            finally:
+                _CALLER.reset(held)
+        except Refused as refused:
+            return _error(refused.status, refused.code, refused.message, refused.extra)
+        except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
+            tell(f"{method} {urlsplit(target).path}", exc)
+            return _error(500, "sp-portal-failure", f"the portal failed: {type(exc).__name__}")
 
     def _handle(self, method: str, target: str, headers: dict[str, str],
                 body: bytes) -> tuple[int, dict, bytes]:
-        headers = {k.lower(): v for k, v in headers.items()}
-        if not self.check_host(headers):
-            return _error(403, "sp-portal-bad-host", "Host header is not this server")
-        if not self.check_origin(headers, required=method == "POST"):
-            return _error(403, "sp-portal-bad-origin", "Origin is not this server")
+        if self.caller_of is None:      # a host that answers for the person makes these checks itself
+            if not self.check_host(headers):
+                return _error(403, "sp-portal-bad-host", "Host header is not this server")
+            if not self.check_origin(headers, required=method == "POST"):
+                return _error(403, "sp-portal-bad-origin", "Origin is not this server")
         parts = urlsplit(target)
         path, query = parts.path, parse_qs(parts.query)
         if path.startswith("/api/"):
@@ -226,7 +320,7 @@ class Portal:
         if method not in ("GET", "HEAD"):
             return _error(405, "sp-portal-method", "static files are read-only")
         if path in ("/", "/index.html"):
-            if self.check_token(headers):
+            if self.admitted(headers):
                 return self._file("index.html")
             if method == "GET" and self.redeem_nonce((query.get("nonce") or [None])[0]):
                 # 200 + meta refresh, not a 303: WebKitGTK drops the Strict cookie on the request
@@ -243,6 +337,9 @@ class Portal:
             return self._file(unquote(path[len("/static/"):]))
         if path in ("/brand/logo", "/brand/brand.css"):
             return self._brand(path, headers)
+        declared = self.mounted.files.get(path)
+        if declared is not None:
+            return self._declared(declared, headers)
         match = re.fullmatch(r"/screens/([a-z0-9-]+)\.js", path)
         if match:
             found = self.panel(match.group(1))
@@ -250,8 +347,19 @@ class Portal:
                 return self._file(f"screens/{found.id}.js")
         return _error(404, "sp-portal-not-found", f"no such asset: {path}")
 
+    def _declared(self, file: Path, headers: dict) -> tuple[int, dict, bytes]:
+        """A file an extension declared. It is the project's code, so it needs what the project's data needs."""
+        if not self.admitted(headers):
+            return _error(401, "sp-portal-token", "a valid token is required for the files of an extension")
+        try:
+            content = file.read_bytes()
+        except OSError:
+            return _error(404, "sp-portal-not-found", "a file the extension declared cannot be read")
+        kind = "text/css" if file.suffix == ".css" else "text/javascript"
+        return 200, {"Content-Type": f"{kind}; charset=utf-8", "Content-Security-Policy": CSP, **_HEADERS}, content
+
     def _brand(self, path: str, headers: dict) -> tuple[int, dict, bytes]:
-        if not self.check_token(headers):
+        if not self.admitted(headers):
             return _error(401, "sp-portal-token", "a valid token is required for the brand")
         found = brand.read(self.root)
         if path == "/brand/brand.css":
@@ -278,11 +386,11 @@ class Portal:
     def _api(self, method, path, query, headers, body):
         if method not in ("GET", "POST"):
             return _error(405, "sp-portal-method", "GET or POST only")
-        if not self.check_token(headers):
+        if not self.admitted(headers):
             return _error(401, "sp-portal-token", "a valid token is required on every API call")
         if not os.path.isdir(self.root):
-            return _error(410, "sp-portal-root-missing",
-                          f"the project at {self.root} is gone: put it back, or stop this server")
+            return _error(410, "sp-portal-root-missing", f"the project{self._place(' at ')} is gone: put it back, or "
+                                                         "stop this server")
         route = path[len("/api/"):].strip("/").split("/")
         if method == "GET" and route == ["frame"]:
             return _json(200, self.frame())
@@ -300,7 +408,7 @@ class Portal:
         panel_id, name = ("", "") if resend else (route[1], route[2])
         if method == "GET":
             return self._read(panel_id, name, {k: v[-1] for k, v in query.items()}, headers)
-        why = self.writes_blocked()
+        why = self.writes_blocked(isinstance(self.panel(panel_id), Guest))
         if why:
             return _error(403, "sp-read-only", f"writes are disabled: {why}")
         if "application/json" not in headers.get("content-type", ""):
@@ -328,7 +436,10 @@ class Portal:
             send(self.root, delay)
 
     def refresh(self) -> dict:
-        """Bring the store up to date, waiting for the network; `storeRead` when it did not answer."""
+        """Bring the store up to date, waiting for the network; `storeRead` when it did not answer. The extensions'
+        panels first drop what they keep, so what the page reads next is new too."""
+        for panel in self.mounted.panels:
+            panel.renew(self.context(guest=True))
         renew = getattr(self.lender, "refresh", None)
         if renew is not None:
             renew(self.root)
@@ -356,6 +467,39 @@ class Portal:
         notice = getattr(self.store, "read_notice", lambda: None)()
         return {"storeRead": notice} if notice else {}
 
+    def _place(self, before: str = "") -> str:
+        """Where the project is on disk, for the person at this machine only."""
+        return before + self.root if self.caller_of is None else ""
+
+    def _ask(self, guest: Guest) -> Future:
+        """What `guest` says of itself to this person, on a thread of its own. One question at a time for each: while
+        a panel does not answer, who asks again waits for the same one."""
+        key = (guest.id, caller.id if (caller := _CALLER.get()) else "")
+        with self._keeping:
+            if (asked := self._asking.get(key)) is not None:
+                return asked
+            asked = self._asking[key] = Future()
+        ctx, held = self.context(guest=True), copy_context()
+
+        def work() -> None:
+            try:
+                with unattended():
+                    said = held.run(guest.answers, ctx)
+            except BaseException as exc:  # noqa: BLE001 — a panel that ends its thread is one that failed
+                said = guest.unknown(f"o resumo falhou: {type(exc).__name__}"), [], []
+            with self._keeping:
+                del self._asking[key]
+            asked.set_result(said)
+        threading.Thread(target=work, daemon=True, name=f"quenching-panel-{guest.id}").start()
+        return asked
+
+    def _answer_of(self, guest: Guest, asked: Future, until: float) -> tuple[dict, list[dict], list[dict]]:
+        """What `guest` answered by `until`. One that did not still opens: its screen says how its own reads go."""
+        try:
+            return asked.result(max(0.0, until - time.monotonic()))
+        except Late:
+            return guest.unknown(text=f"não respondeu em {GUEST_WAIT:g} s", partial=True), [], []
+
     def frame(self) -> dict:
         """The shell with nothing counted yet: no verb and no lock, so the page draws its navigation at
         once while `shell` reads the store."""
@@ -363,12 +507,15 @@ class Portal:
         rows = [{**panel.describe(), "summary": {"state": "unknown", "waiting": 0, "text": "",
                                                  "source": panel.source, "reason": ""}}
                 for panel in self.panels]
-        return {**self._frame(ctx, rows), "inbox": [], "today": [], **self._denied(ctx)}
+        return {**self._frame(ctx, rows), "inbox": [], "today": [], **self._denied()}
 
     def _frame(self, ctx: PortalContext, rows: list[dict]) -> dict:
         found = brand.read(self.root)
-        rows.sort(key=lambda p: (SECTIONS.index(p["section"]), p["order"], p["id"]))
-        return {"project": ctx.project, "root": self.root, "sections": list(SECTIONS),
+        sections, titles = self.mounted.sections, self.mounted.titles
+        # the core's panels come first in a section an extension shares
+        rows.sort(key=lambda p: (sections.index(p["section"]), "extension" in p, p["order"], p["id"]))
+        return {"project": ctx.project, "root": self._place(), "sections": list(sections),
+                **({"section_titles": dict(titles)} if titles else {}),
                 "read_only": ctx.read_only, **self._refresh_state(),
                 "brand": {"name": found.name, "logo": "/brand/logo" if found.logo else ""},
                 "store": getattr(self.store, "name", "") or "", "panels": rows}
@@ -376,8 +523,12 @@ class Portal:
     def shell(self) -> dict:
         ctx = self.context()
         rows, inbox, today = [], [], []
+        until = time.monotonic() + GUEST_WAIT
+        asked = [(guest, self._ask(guest)) for guest in self.mounted.panels]
         with self.lock, self._one_read():
             for panel in self.panels:
+                if isinstance(panel, Guest):
+                    continue
                 summary = self._summary(panel, ctx)
                 rows.append({**panel.describe(), "summary": summary})
                 if summary["state"] != "unknown":
@@ -386,22 +537,26 @@ class Portal:
                             kept.extend(item.payload() for item in answer(ctx))
                         except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
                             pass
+        for guest, question in asked:
+            summary, items, events = self._answer_of(guest, question, until)
+            rows.append({**guest.describe(), "summary": summary})
+            inbox.extend(items)
+            today.extend(events)
         # the single queue: heaviest state first, then oldest
         inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
         today.sort(key=lambda e: e["at"], reverse=True)
-        denied = self._denied(ctx)
+        denied = self._denied()
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
         return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
                 **self._unsent(ctx), **denied}
 
-    def _denied(self, ctx: PortalContext) -> dict:
-        """`{"denied": …}` while the role policy refuses the person one of the panels' writes, else {}. The answer is
-        the write's own `guard`, asked once per action; a read-only portal offers no write, so it asks nothing."""
+    def _denied(self) -> dict:
+        """`{"denied": …}` while the person is refused one of the panels' writes, else {}. The answer is the write's own
+        `guard`, asked once per action, or the host's; a read-only portal offers no write of the core, so it asks
+        nothing. An extension's writes are always judged, because they may run where the core only reads."""
         guard = getattr(self.lender, "guard", None)
-        if guard is None or ctx.read_only:
-            return {}
         asked: dict[str, str] = {}
 
         def who(action: str) -> str:
@@ -412,10 +567,16 @@ class Portal:
                     "nenhum papel" if "allowed" in refusal else "ninguém enquanto a configuração não é lida")
             return asked[action]
 
-        denied = {}
+        denied, closed = {}, {guest: self.writes_blocked(guest) for guest in (False, True)}
         for panel in self.panels:
+            guest = isinstance(panel, Guest)
+            if closed[guest] and not guest:
+                continue
             for name, write in panel.writes().items():
-                missing = [who(a) for a in (write.action, *write.also) if a and who(a)]
+                if closed[guest] or guest and self._ungranted(write):
+                    missing = ["ninguém: este portal só lê" if closed[guest] else "quem o anfitrião do portal autorizar"]
+                else:
+                    missing = [who(a) for a in (write.action, *write.also) if guard and a in ACTIONS and who(a)]
                 if missing:
                     denied[f"{panel.id}/{name}"] = " e ".join(dict.fromkeys(missing))
         return {"denied": denied} if denied else {}
@@ -436,60 +597,79 @@ class Portal:
         if read is None:
             return _error(404, "sp-portal-not-found", f"no read {name} on panel {panel_id}")
         try:
+            if isinstance(panel, Guest):
+                answer = plain(read(self.context(guest=True), query))
+                return _validated(headers, {**answer, **self._denied()} if isinstance(answer, dict) else answer)
             with self.lock, self._one_read():
                 answer = read(self.context(), query)
                 if isinstance(answer, dict):
-                    answer = {**answer, **self._store_read(), **self._denied(self.context())}
+                    answer = {**answer, **self._store_read(), **self._denied()}
                 return _validated(headers, answer)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
 
-    def _once(self, route: tuple[str, str], action, data: dict):
-        """`action` run once per `form_key`, the one a creation form carries: the same key with the same body answers
-        what the first write answered, so sending again after a lost response creates nothing. Kept in memory and
-        called under the lock. A refusal that wrote nothing is not kept."""
+    def _once(self, route: tuple[str, str], run: Callable[[], object], data: dict):
+        """`run` run once per `form_key`, the one a creation form carries: the same key with the same body answers
+        what the first write answered, so sending again after a lost response creates nothing. Kept in memory, apart for
+        each caller, and called under the lock of the panel. A refusal that wrote nothing is not kept."""
         key = data.get("form_key")
         if not isinstance(key, str) or not 0 < len(key) <= 100:
-            return action.run(self.context(), data)
-        if (held := self._answered.get((route, key))) is not None:
+            return run()
+        caller = _CALLER.get()
+        kept = (caller.id if caller else None, route, key)
+        if (held := self._answered.get(kept)) is not None:
             sent, answer = held
             if sent != data:
-                made = answer.extra["created"] if isinstance(answer, Refused) else [answer.get("spec")]
+                made = answer.extra["created"] if isinstance(answer, Refused) else \
+                    [answer["spec"]] if isinstance(answer, dict) and answer.get("spec") else []
+                what = f"já criou a #{', #'.join(map(str, made))}" if made else "já foi gravado"
                 raise Refused(409, "sp-portal-key-reused",
-                              f"este formulário já criou a #{', #'.join(map(str, made))} com outro texto, e nada "
+                              f"este formulário {what} com outro texto, e nada "
                               "mais foi gravado: abra-a para editar, ou feche o formulário e abra de novo para "
                               "criar outra", {"created": made})
             if isinstance(answer, Refused):
                 raise answer
             return answer
         try:
-            answer = action.run(self.context(), data)
+            answer = run()
         except Refused as refused:
             if refused.extra.get("created"):
-                self._answered[(route, key)] = (data, refused)
+                self._keep(kept, (data, refused))
             raise
-        self._answered[(route, key)] = (data, answer)
-        if len(self._answered) > MAX_KEYS:
-            del self._answered[next(iter(self._answered))]
+        self._keep(kept, (data, answer))
         return answer
+
+    def _keep(self, key: tuple, answered: tuple) -> None:
+        with self._keeping:
+            self._answered[key] = answered
+            if len(self._answered) > MAX_KEYS:
+                del self._answered[next(iter(self._answered))]
 
     def _write(self, panel_id: str, name: str, data: dict):
         panel = self.panel(panel_id)
         action = None if panel is None else panel.writes().get(name)
         if action is None:
             return _error(404, "sp-portal-not-found", f"no write {name} on panel {panel_id}")
+        guest = isinstance(panel, Guest)
+        if refused := guest and self._ungranted(action):
+            return _error(403, *refused)
         warning = None
-        if self.lender is not None and action.action:
-            warning, refusal = self.lender.guard(action.action, self.root)
+        # a core write checks its further actions itself; an extension's has them checked here
+        for named in (action.action, *(action.also if guest else ())):
+            if self.lender is None or named not in ACTIONS:
+                continue
+            said, refusal = self.lender.guard(named, self.root)
+            warning = warning or said
             if refusal:
                 return _json(403, {"ok": False, **{k: v for k, v in refusal.items() if k != "exit"}})
         try:
-            with self.lock:
-                result = self._once((panel_id, name), action, data)
+            with panel.writing if guest else self.lock:
+                result = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data)
         except Refused as refused:
             return _error(refused.status, refused.code, refused.message, refused.extra)
         finally:
-            self._send()            # a refused write may have written part of it
+            if self.caller_of is None:
+                self._send()        # a refused write may have written part of it
         payload = result if isinstance(result, dict) else {"result": result}
         return _json(200, {"ok": True, **payload, **({"roles": warning} if warning else {})})
 
@@ -546,12 +726,13 @@ def _drain(request, unread: int) -> None:
 
 
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False, *,
-                store=None, lender=None, token: str | None = None):
-    """A bound, not yet serving `ThreadingHTTPServer` carrying its `Portal` as `.portal`."""
+                store=None, lender=None, token: str | None = None, extensions: Iterable[Extension] = (),
+                core: Iterable[str] | None = None):
+    """A bound, not yet serving `ThreadingHTTPServer` carrying its `Portal` as `.portal`: loopback, one reader."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     portal = Portal(root, token or secrets.token_urlsafe(24), store=store, lender=lender,
-                    read_only=read_only, host=host)
+                    read_only=read_only, host=host, extensions=extensions, core=core)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "quenching-portal"

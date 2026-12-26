@@ -29,6 +29,7 @@ import os
 import re
 import shlex
 import sys
+import threading
 
 OK, FINDINGS, REFUSAL, USAGE = 0, 1, 2, 3
 
@@ -79,6 +80,28 @@ def mcp_call(tool: str, **args: object) -> str:
     args = {**args, **caller_root()} if "root" not in args else args
     said = ", ".join(f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
     return f"{tool}({said})"
+
+
+class OwnThread:
+    """A stdout or stderr for one thread. `redirect_stdout` swaps the stream of the whole process, so in a server
+    what another thread prints meanwhile would land in the answer being captured: here only the thread that made it
+    writes to `mine`, and every other one goes on to `others`, the stream that was replaced."""
+
+    def __init__(self, mine, others) -> None:
+        self._mine, self._others, self._owner = mine, others, threading.get_ident()
+
+    def __getattr__(self, name: str):
+        return getattr(self._mine if threading.get_ident() == self._owner else self._others, name)
+
+    def write(self, text: str) -> int:
+        if threading.get_ident() == self._owner:
+            return self._mine.write(text)
+        return self._others.write(text) if self._others is not None else len(text)
+
+    def flush(self) -> None:
+        stream = self._mine if threading.get_ident() == self._owner else self._others
+        if stream is not None:
+            stream.flush()
 
 
 def printable(name: str) -> str:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+from contextvars import ContextVar
 
 
 class SpecBackend:
@@ -177,9 +178,13 @@ READ_ONLY_ENV = "QUENCHING_SPECS_READ_ONLY"
 RETRY_AFTER_CAP_S = 30.0
 
 
+#: On while this request may only read (`store_loan.acting`); another thread or request is not touched.
+READING_ONLY: ContextVar[bool] = ContextVar("quenching_reading_only", default=False)
+
+
 def transport_read_only() -> bool:
     """Whether the transport must refuse every call that is not a read."""
-    return bool(SpecBackend.read_only) or os.environ.get(READ_ONLY_ENV, "") not in ("", "0")
+    return bool(SpecBackend.read_only) or READING_ONLY.get() or os.environ.get(READ_ONLY_ENV, "") not in ("", "0")
 
 
 def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:

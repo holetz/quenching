@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import sys
+import threading
 
 from quenching.specs.config import load_config
 from quenching.common.leak import take_masked
@@ -37,17 +38,21 @@ def front_fields(root: str) -> dict:
 
 class _HeldStdout:
     """stdout kept back until the verb returns OR first flushes it: a verb that serves or streams
-    must flush to be read through a pipe, so it is never held and no list of them is kept."""
+    must flush to be read through a pipe, so it is never held and no list of them is kept. What another
+    thread prints is no part of the verb's answer: it passes on."""
 
     def __init__(self, out, root: str) -> None:
         self.out, self.root, self.released = out, root, False
-        self.held = io.StringIO()
+        self.held, self.owner = io.StringIO(), threading.get_ident()
+
+    def _passes(self) -> bool:
+        return self.released or threading.get_ident() != self.owner
 
     def write(self, text: str) -> int:
-        return (self.out if self.released else self.held).write(text)
+        return (self.out if self._passes() else self.held).write(text)
 
     def flush(self) -> None:
-        if not self.released and self.held.tell():
+        if not self._passes() and self.held.tell():
             self.release()
         self.out.flush()
 

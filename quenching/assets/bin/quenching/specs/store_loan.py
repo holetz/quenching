@@ -12,18 +12,21 @@ import os
 import sys
 import threading
 import time
+from contextvars import ContextVar
 
 from quenching.common.config import find_repo_root, repository_document
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
+from quenching.common.output import OwnThread
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
-from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
+from quenching.specs.backends.base import READING_ONLY, BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.backends.git import GitBackend, origin_url
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
 from quenching.specs.commands.notes import _reader
 from quenching.specs.commands.plan import fetch_first
 from quenching.specs.config import load_config
+from quenching.specs.directory import ACTING
 from quenching.specs.parse import edit
 from quenching.specs.parse.sections import OMITTED_LINE
 
@@ -32,10 +35,25 @@ _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "steps", "waiting"})
-# (root, argv, reader) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
+# (root, argv, reader or caller) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
 _ANSWERS: dict = {}
+#: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
+_CALLER: ContextVar[str | None] = ContextVar("quenching_loan_caller", default=None)
 _PAGE: tuple[str, tuple | None] | None = None      # (root, signature) while a page is read, `one_read`
 MAX_ANSWERS = 512
+
+
+@contextlib.contextmanager
+def acting(caller: str, person: str = ""):
+    """The verbs run inside answer for `caller`, whom an embedding host vouches for: `person` is their id in
+    `specs.people`, or "" when the directory does not know them, and the identity of the process answers nothing. No
+    kept answer passes between callers, whichever verb gave it, and nothing inside writes to the store."""
+    held = [(var, var.set(value)) for var, value in ((_CALLER, caller), (ACTING, person), (READING_ONLY, True))]
+    try:
+        yield
+    finally:
+        for var, token in reversed(held):
+            var.reset(token)
 
 
 def _signature(root: str) -> tuple | None:
@@ -109,8 +127,11 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         signature = None if not reading else _PAGE[1] if paged else _signature(root)
         lookups = deferred_lookups()
         answers, asked = (lookups.answers, lookups.reads) if lookups else (0, 0)
-        # `notes` answers for one person: another identity never gets the kept answer
-        who = _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
+        # `notes` answers for one person: another identity never gets the kept answer. Under a host no verb's
+        # answer is shared, so none has to be proved free of who asked.
+        caller = _CALLER.get()
+        who = ("caller", caller) if caller is not None else \
+            _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
         key = (root, tuple(argv), who)
         if signature is not None:
             kept = _ANSWERS.get(key)
@@ -124,7 +145,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
                 store.keep_derived = True
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+            with contextlib.redirect_stdout(OwnThread(out, sys.stdout)), \
+                    contextlib.redirect_stderr(OwnThread(err, sys.stderr)), \
                     muted(), members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text

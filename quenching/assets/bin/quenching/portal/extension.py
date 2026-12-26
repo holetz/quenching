@@ -87,7 +87,7 @@ def _servable(path: object, suffix: str) -> str:
     return "" if path.suffix == suffix else f"must be a {suffix} file, not {path.name}"
 
 
-def _plain(value: Any) -> Any:
+def plain(value: Any) -> Any:
     """`value` as the page will read it. Raises on what is not JSON, so it is one panel's failure, not the page's."""
     return json.loads(json.dumps(value, allow_nan=False))
 
@@ -150,7 +150,7 @@ class Guest(Panel):
                     raise _Breach(f"the write {name} names the action {action}, of another extension")
         self.title, self.section, self.order = panel.title, panel.section, panel.order
         self.source, self.cli, self.icon, self.links = panel.source, panel.cli, panel.icon, panel.links
-        self._declared = _plain(super().describe())
+        self._declared = plain(super().describe())
         for kind, path in (("js", panel.screen), ("css", panel.style)):
             if not path and kind == "js" or path is None:
                 continue
@@ -200,7 +200,7 @@ class Guest(Panel):
                         raise TypeError("Metric.bar must be (state, count) pairs")
             if not isinstance(found.waiting, int) or not isinstance(found.overlap, int):
                 raise TypeError("the counts must be whole numbers")
-            return _plain(found.payload())
+            return plain(found.payload())
         except Exception as exc:  # noqa: BLE001 — one panel's failure is its own state
             tell(f"panel {self.id}: summary", exc)
             return self.unknown(f"o resumo falhou: {type(exc).__name__}")
@@ -211,7 +211,7 @@ class Guest(Panel):
             if not isinstance(item, kind) or getattr(item, "panel", self.id) != self.id:
                 raise TypeError(f"not {kind.__name__}s of this panel")
             _texts(item, *texts)
-            items.append(_plain(item.payload()))
+            items.append(plain(item.payload()))
         return items
 
     def answers(self, ctx: PortalContext) -> tuple[dict[str, Any], list[dict], list[dict]]:
@@ -309,4 +309,4 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
     return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files)
 
 
-__all__ = ["CONTRACT", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "tell"]
+__all__ = ["CONTRACT", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "plain", "tell"]
