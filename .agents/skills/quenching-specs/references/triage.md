@@ -192,7 +192,7 @@ spec the approved ranking put first — the first thing the `priority` this just
 - Writes cover the `priority` record, the `classOfService` key and the `costOfDelay`
   record, with a class or a cost of delay the sweep had grounds for. This command ranks;
   develop, execute and conclude are other flows.
-- Specs stay in place, checkboxes stay as they are, and `## Discoveries` lines stay unresolved.
+- Specs stay in place, checkboxes stay as they are, and no finding changes.
 - Completion and abandonment are the human's to declare; staleness is no evidence of either.
 - **An observation's `Recommended action` is runnable as printed**: a bare
   command name, or a literal `<id>` reaching the output, is a defect.

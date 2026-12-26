@@ -490,7 +490,7 @@ class PullRequestPayload(unittest.TestCase):
             "specs_write(verb=\"task\", spec=",
             'action="uncheck"',
             "reason=",
-            "## discoveries",
+            "## execution",
         ):
             self.assertIn(phrase.lower(), lower)
 

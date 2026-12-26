@@ -238,7 +238,7 @@ and is refused with `409`, nothing written, when the store says something else. 
 verb that writes, on the document it writes, never on an earlier read.
 
 - **Approval.** The reads answer `version`: the spec id, the title and one `section_version` per filled section,
-  without `## Discoveries`. One function (`approval_version`) makes it on every side, from the STORED bodies the
+  without `## Execution` and without `## Discoveries`, where the `blocked:` lines are. One function (`approval_version`) makes it on every side, from the STORED bodies the
   answer was built from, never from a text trimmed for the screen. `spec` answers it, and so does each approval
   of `decide` and of the home queue (`waiting --versions`). `approve` takes `{spec, version}` and runs
   `record <id> approved --expect=<version>`: `409 sp-approve-changed` names what changed in `changed`,
@@ -329,8 +329,8 @@ detail; absent on a store with no feed and under a filter). Each card carries it
 age and whether it waits for a person; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
 stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
 from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
-pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
-`decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
+pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, old notes of a `blocked` or older spec,
+`decision:` lines of `## Design` and `## Discoveries` (blocked or older specs), the count of open findings with `cq specs findings --spec <id>`, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
@@ -346,7 +346,7 @@ nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, the problem on its stdin and keeping its indentation: one write, so a refused text
 creates nothing), `note` (`capture`;
-`discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
+a `decision:` text is `discover <id> -- <text>`, any other one is a PO note, `note --subject=risk|decision`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
 `403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
 home queue offers no action and the screen says how a person approves: the portal they open themselves, or
@@ -542,7 +542,10 @@ the verb's text.
   `409 sp-portal-place-conflict` with `conflicts`, and the selection stays on screen.
 - A write of this screen or of a notes card dispatches `portal:changed`, and the shell reads `/api/shell` again at
   once.
-- The write `note` of the Tarefas panel is a technical discovery (`discover`); the screens call it "Descoberta".
+- The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec
+  (`note --subject=risk`, 600 characters). The same form with `decision: ` calls `discover`, which writes to
+  `## Design`; with "mudança pedida: " it is a note with subject `decision`. A store without notes shows its
+  refusal. The count of open findings is computed by `show` on each read, never stored.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in

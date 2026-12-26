@@ -23,7 +23,7 @@ body blocks:
    stands in for `verified`.
 3. **§The residual sheet** — optional, the body's last block. Every residual that asks the human
    for an action or a decision is one `D<n>` with option A recommended, its reasoning and the exact
-   next command: an unresolved `## Discoveries` line (easiest to lose at exactly this moment), a
+   next command: a
    residual `## Open Decisions` entry, the PR waiting for `/quenching-git pr-create` or
    `/quenching-git merge`, a spec the sweep captured that waits for a go, a target acceptance
    `not performed`, and after the merge a `needs-human` row of step 8 or the owed

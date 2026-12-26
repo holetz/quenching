@@ -11,7 +11,7 @@ until the spec is `ready`. **Refine** argues with the composed spec and may rewr
 
 | # | Stage | Runs when | What it asks |
 | --- | --- | --- | --- |
-| 0 | [discoveries](#discoveries) | `## Discoveries` holds a line nobody resolved | what did execution find that this spec has not absorbed? |
+| 0 | [findings](#findings) | a finding of this spec is `waiting`, or an old `## Discoveries` line is unresolved | what did execution find that this spec has not absorbed? |
 | 1 | [compose](#compose) | the spec is not yet `ready` | what is this, and what has nobody answered yet? |
 | 2 | [refine](#refine) | a signal fired, the human asked, or the spec was already `ready` | is this the right thing to build at all? |
 | 3 | [approval](#approval--the-close-and-its-recommendation) | always | does this spec get a go, and what happens to it next? |
@@ -70,7 +70,7 @@ human.
 
 | Stage | Shape | Why |
 | --- | --- | --- |
-| [discoveries](#discoveries) | grouped | every line is independent and takes the same three resolutions |
+| [findings](#findings) | grouped | every finding is independent and takes the same three answers |
 | [compose](#compose) | sequential to shape, grouped to close | what is wrong decides which shapes are worth tabling; after that the headings do not move one another |
 | [refine](#refine) | grouped, unless dependent | independent criticisms (and premortem stories) share one sheet; only one whose answer rewrites the next waits for the following sheet |
 | [end of a spec](#the-residual-sheet) | grouped | what a run leaves behind is a set of independent items, each with its own next command |
@@ -116,8 +116,8 @@ reaches them as the §1 decision sheet.** The end of a flow is any terminal repo
 `/quenching-specs execute` (finished or paused), `/quenching-specs conclude`, `orchestrate`,
 `autopilot` and the router's §Declared autonomy. The residuals are:
 
-- an open `tension:` in `## Discoveries`, a `decision:` that changed scope or a contract and asks to
-  be ratified, a `declined:` that leaves a cost behind;
+- an open tension registered as a finding, a `decision:` that changed scope or a contract and asks to
+  be ratified, a declined candidate that leaves a cost behind;
 - a blocked task, a residual `## Open Decisions` entry, a `## Outcome` still missing;
 - a PR waiting for its merge, a post-merge step still owed (`/quenching-git cleanup`, a `needs-human`
   row of the reconcile), a target acceptance `not performed`;
@@ -304,7 +304,7 @@ alongside the objective") or passes `--with-surface`.
 
 List every process-surface opportunity found while forming the objective: a workflow, a skill, a
 reference, their structure or an automation. Each becomes a task of the group or one
-`## Discoveries` line.
+finding in the registry (`finding-new`, `stage="session"`).
 
 | Contract | Required shape |
 | --- | --- |
@@ -326,33 +326,39 @@ source supports an alternative or a rationale; a binding rule needs more than th
 `specs_read(verb="parallel", spec=<id>)` exits 0, and nothing outside the spec was
 written.
 
-## Discoveries
+## Findings
 
 **Park the process surface, always.** When a reading shows that the workflow, a skill, a reference,
-the structure or an automation around the spec is the constraint, add ONE `## Discoveries` line with
-`path:line` and the consequence, on every track. A cost finding also carries a counted figure
+the structure or an automation around the spec is the constraint, register ONE finding
+(`specs_write(verb="finding_new")`, `finding-new`, `stage="session"`) with `path:line` in `where` and
+the consequence in `effect`, on every track. A cost finding also carries a counted figure
 (tokens, round trips or whole-file reads) read from `components_read(verb="session_context")` or
 `components_read(verb="session_cost")` with this session's id as `transcript=`; without the id, leave
 the figure out.
 
-**The stage runs when** a line has no resolution. Ask about every such line on one decision sheet, one
-`Dn` per line, and resolve it **in place**:
+**The stage runs when** `specs_read(verb="findings", spec=<id>)` (`findings --spec`) answers one in `waiting`,
+or an old `## Discoveries` line has no resolution. Ask about all of them on one decision sheet, one
+`Dn` each. A finding is answered with `specs_write(verb="finding_set")` (`finding-set`), giving back the
+`from` of its row (without it, `sp-finding-moved`), with `answer=<what was said>` and
+`by="human-in-context"`:
+
+| Answer | When | What it takes |
+| --- | --- | --- |
+| a spec | it is work no open spec holds (`specs_read(verb="list", limit=200)`, all pages), or one already does | the human's yes, one `specs_write(verb="create")` when none holds it, then `spec=<id>` |
+| this spec | it changes THIS spec | the answer lands in that section in the same edit, and the finding is resolved |
+| dismissed | it is real but not worth acting on, or another spec covers it (`already covered by {id}`) | a specific reason |
+
+A line of an old `## Discoveries` is resolved **in place** with a section write:
 
 ```markdown
 - the rate limiter double-counts retries -> promoted: fix-retry-accounting
 - the config loader is slow on cold start -> dismissed: acceptable, runs once
 ```
 
-| Resolution | When | What it takes |
-| --- | --- | --- |
-| `promoted: <id>` | it is work no open spec holds (`specs_read(verb="list", limit=200)`, all pages) | the human's yes, one `specs_write(verb="create")`, and the ID written back |
-| `folded: <section>` | it changes THIS spec | the answer lands in that section in the same edit |
-| `dismissed: <reason>` | it is real but not worth acting on, or another spec covers it (`already covered by {id}`) | a specific reason |
+On the simple track and on declared autonomy, nobody answers a `waiting` finding: it stays, and the
+report says so.
 
-On the simple track and on declared autonomy, evidence supports `folded:` and `dismissed:` only. A
-line that needs `promoted:` stays open, and the report says so.
-
-**Stop when** every line carries a resolution, or is reported as waiting for the human.
+**Stop when** every finding asked about has an answer, or is reported as waiting for the human.
 
 ## Approval — the close, and its recommendation
 
@@ -387,7 +393,7 @@ Read code and `docs/` per
 [align/evidence-doctrine.md](.agents/quenching/references/align/evidence-doctrine.md): the aggregate
 a `grep`, `gh` or `cq` call produces, and `components_read(verb="read", path=<path>,
 sections=["§X"])` for a markdown file. A reading that exposes a constraint of the process surface is
-parked on the spot (§Discoveries).
+parked on the spot (§Findings).
 
 **The dependency sweep** runs **once per spec, at the pass's open**, whatever its size: a spec looks
 small while nobody has read its dependencies. It returns **one table**: every file the proposal's
@@ -426,7 +432,7 @@ restamps it:
 | compose, on any track: answering from evidence is an interrogation | `compose` |
 | refine | `refine` |
 
-Discoveries and approval stamp nothing here.
+Findings and approval stamp nothing here.
 
 **`approved` always carries `by`**, and it says whose word it was. A record without `by` reads as
 `human`:

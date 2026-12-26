@@ -905,7 +905,7 @@ def _add_inspection(sub) -> None:
     add_delegate_parser(sub, add_json)
     add_handoff_parser(sub, add_json)
 
-    sp = add_json(sub.add_parser("discover", help="append a line to ## Discoveries"))
+    sp = add_json(sub.add_parser("discover", help="append a block line, a `decision:` or a `claim:` to the spec"))
     sp.add_argument("spec")
     sp.add_argument("text", help="one line with no e-mail")
 

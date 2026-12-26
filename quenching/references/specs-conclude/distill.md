@@ -32,7 +32,7 @@ when the doc has to exist:
 
 | Moment | What it catches | Where it lands |
 | --- | --- | --- |
-| **emergent** — right after the branch review | a rule the work *revealed*: a `## Discoveries` line worth a doc, something the branch review surfaced | `done` — the **work branch**, in its own commit, so the rule ships with the code that proved it. `abandoned` — the checkout holding `<base>`, since there is no merge left to carry it there |
+| **emergent** — right after the branch review | a rule the work *revealed*: a finding of the spec worth a doc, something the branch review surfaced | `done` — the **work branch**, in its own commit, so the rule ships with the code that proved it. `abandoned` — the checkout holding `<base>`, since there is no merge left to carry it there |
 | **distillation** — once `## Outcome` is written | the by-products that outlive the spec: a decision still in `## Design`, an understanding, a term, a follow-up | `done` — the **work branch** too, still before the merge. `abandoned` — the same checkout holding `<base>` as the row above |
 
 **Both moments land in the same place: the work branch for `done`, so one merge carries everything;
@@ -47,10 +47,10 @@ A task writes the binding rule straight into `docs/standards/` while it is built
 Runs **after** `## Outcome` is written, as the command's distillation step:
 
 1. **Harvest candidates.** Read the spec's sections (`## Problem`, `## Proposal`,
-   `## Design`, `## Discoveries`, `## Outcome`) and the conversation's own context, and check what
+   `## Design`, `## Outcome`, and `findings --spec <id>`) and the conversation's own context, and check what
    `/docs/` already received — during execution, and at the emergent moment above. For each
-   `## Discoveries` line and each branch-review finding, search the `## Discoveries` and
-   `## Outcome` of the archived specs for the same finding code or correction: a second occurrence makes it a
+   finding of the spec and each branch-review finding, search the closed findings (`findings --closed`)
+   and the `## Outcome` of the archived specs for the same finding code or correction: a second occurrence makes it a
    **recurring finding**, listed as *promover a check* with its owner command. A rule born of an incident follows the order of `components-command-new/doctrine.md` §The destination of a directive: code that refuses first, then an edit of the rule that already exists, then a higher effort, and a new line last; each candidate names which of the four it takes. List each
    **remaining** candidate as *one line*: what it is → proposed home + `type` + path (per the table
    above). Zero candidates is normal: say so and skip to done.

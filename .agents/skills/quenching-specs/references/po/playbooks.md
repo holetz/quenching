@@ -51,7 +51,7 @@ shown before anything is written:
 | `specs_write(verb="assignees", spec=…, value=…)` | who works on it | `assign` |
 | `specs_write(verb="milestone", spec=…, value=…)` | the delivery date it serves | `plan` |
 | `specs_write(verb="link_add", epic=…, spec=…, after=…, group=…)` | a member of a composite | — (the flow only: outside the chat's tool contract) |
-| `specs_write(verb="discover", spec=…, text=…)` | a finding parked on the spec | — |
+| `specs_write(verb="finding_new", …, stage="session", spec=…)` | a finding about the spec, kept in the registry (`finding-new`) | — (the flow only: outside the chat's tool contract) |
 | `specs_write(verb="place", batch=…)` | the milestones and projects of several specs, one commit, all or none | `plan` |
 | `specs_write(verb="note", target=<id>, subject="<subject>", reply=<id>, by="human-in-context", text=<text>)` | the person's own answer to a question, as §What is new for you rules it | `capture` |
 | `specs_write(verb="note_read", ids=["<id>"])` | the shown notes, read for the current person | — |
@@ -78,7 +78,7 @@ conversation and hands the draft to that flow.
 - **Write after the human's confirmation in this conversation**, given for this table after it was shown. A declared autonomy
   covers the build flows, and this flow's writes still wait for the OK.
 - **Store no e-mail.** People are named by directory id, handle or name; an e-mail the human
-  types is not written into a spec, a reason or a discovery line.
+  types is not written into a spec, a reason or a finding.
 - **An override is the human's.** The agent acts as the actor `resolve_actor` resolves (the
   snapshot's `actor`). `as_role` and `reason` ride on a write only when the human stated both, in
   their own words, for that write; `sp-role-forbidden` is shown with its `allowed` roles and its

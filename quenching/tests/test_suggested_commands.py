@@ -182,6 +182,7 @@ _WHY = {
          'cq specs due {sid} <YYYY-MM-DD>',
         ],
         'specs/commands/granular.py': [
+         'cq specs findings --spec {spec}',
          'cq specs section {obj[\'id\']} "<Heading>,<Heading>"',
          "cq specs show --spec {obj['id']} --task <id>   (--full for the whole document)",
         ],
@@ -205,6 +206,7 @@ _WHY = {
          "cq specs validate --spec {obj['id']}",
         ],
         'specs/commands/task.py': [
+         "cq specs finding-new --stage build --spec {info['id']}",
          "cq specs status --spec {info['id']}",
         ],
         'specs/commands/validate.py': [
