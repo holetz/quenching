@@ -64,8 +64,13 @@ class CopilotAgentTools(unittest.TestCase):
     def test_every_agent_can_fall_back_to_the_cq_command_line(self):
         # Without the MCP tools an agent calls the same verb through `cq`: its grant must carry a
         # shell entry the fallback runs under. The rule itself is a behavior, carried by an eval.
+        # `session-scout` calls no verb: it holds `Read` alone.
         for path in AGENTS:
-            fields, _ = translate.split_frontmatter(path.read_text(encoding="utf-8"))
+            fields, body = translate.split_frontmatter(path.read_text(encoding="utf-8"))
+            if fields.get("tools") == "Read":
+                self.assertEqual(set(), cited(body, None), path.stem)
+                self.assertNotRegex(body, r"\bcq ")
+                continue
             grants = translate._grant_names(fields.get("tools", ""))
             with self.subTest(agent=path.stem):
                 self.assertTrue(any(name == "Bash" or name.startswith("Bash(cq ")

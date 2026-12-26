@@ -209,11 +209,11 @@ class TheClientProjection(unittest.TestCase):
         return {line.split(":", 1)[0]: line.split(":", 1)[1].strip()
                 for line in body.splitlines() if ":" in line}
 
-    def test_the_five_agents_carry_the_native_format(self):
+    def test_the_six_agents_carry_the_native_format(self):
         code, payload, target = self.deploy(["github"])
         self.assertEqual(0, code, payload)
         agents = sorted((target / ".github/agents").glob("quenching-*.agent.md"))
-        self.assertEqual(5, len(agents), agents)
+        self.assertEqual(6, len(agents), agents)
         self.assertFalse((target / ".github/instructions").exists())
         setup = target / ".github/workflows/copilot-setup-steps.yml"
         self.assertTrue(setup.is_file(), setup)

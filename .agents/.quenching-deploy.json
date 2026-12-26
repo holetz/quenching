@@ -30,6 +30,8 @@
 
     ".agents/quenching/VERSION": "source",
 
+    ".agents/quenching/agents/session-scout.md": "source",
+
     ".agents/quenching/agents/spec-orchestrator.md": "source",
 
     ".agents/quenching/agents/spec-reviewer.md": "source",
@@ -1206,6 +1208,8 @@
 
     ".agents/skills/quenching-specs/references/triage.md": "source",
 
+    ".claude/agents/quenching-session-scout.md": "source",
+
     ".claude/agents/quenching-spec-orchestrator.md": "source",
 
     ".claude/agents/quenching-spec-reviewer.md": "source",
@@ -1434,6 +1438,8 @@
 
     ".claude/skills/surface-tighten/SKILL.md": "source",
 
+    ".github/agents/quenching-session-scout.agent.md": "source",
+
     ".github/agents/quenching-spec-orchestrator.agent.md": "source",
 
     ".github/agents/quenching-spec-reviewer.agent.md": "source",
@@ -1445,6 +1451,8 @@
     ".github/agents/quenching-spec-verifier.agent.md": "source",
 
     ".github/workflows/copilot-setup-steps.yml": "source",
+
+    ".opencode/agents/quenching-session-scout.md": "source",
 
     ".opencode/agents/quenching-spec-orchestrator.md": "source",
 

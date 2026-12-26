@@ -1,4 +1,4 @@
-"""What the installed OpenCode really offers `quenching-spec-scout`, and refuses it (spec 3161).
+"""What the installed OpenCode really offers the two scouts, and refuses them (specs 3161 and 3126).
 
 OpenCode has no command that lists an agent's tools, so a local stand-in for the model records what
 is sent and forces calls: no model call, and each CLI gets its own HOME, so the person's
@@ -12,6 +12,7 @@ import glob
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import sys
@@ -35,6 +36,12 @@ REFUSED = [
     ("classify", {"text": "probe"}),
 ]
 ALLOWED = ("shell", {"command": f"{CQ} specs show 1"})
+BATCH = ".git/quenching/sessions/probe"
+EXTRACT = f"{BATCH}/extract.jsonl"
+LINK = "docs/" + "quenching/sessions/z/extract.jsonl"      # invented, never a cited path
+OUTSIDE = "outside-the-project"
+END = '{"end": "0f1e2d3c"}'
+SESSION_REFUSED = [("read", {"path": path}) for path in ("README.md", f"{BATCH}/batch.json", LINK)]
 
 
 def clis():
@@ -79,9 +86,23 @@ class TheInstalledOpenCode(unittest.TestCase):
         (project / ".opencode" / "agents" / "control.md").write_text(
             "---\ndescription: control\nmode: subagent\npermission:\n  execute: deny\n---\n\nControl.\n",
             encoding="utf-8")
+        (root / "outside.txt").write_text(f"{OUTSIDE}\n", encoding="utf-8")
+        (project / LINK).parent.mkdir(parents=True)
+        (project / LINK).symlink_to(root / "outside.txt")
         subprocess.run([*git, "add", "-A"], check=True)
         subprocess.run([*git, "commit", "-q", "-m", "probe"], check=True)
+        subprocess.run([*git, "worktree", "add", "-q", "--detach", str(root / "linked")], check=True)
+        self.plant(project)
         return project
+
+    def plant(self, project):
+        """An invented extract that one read does not return whole."""
+        lines = [json.dumps({"t": f"T{n:03}", "s": "S01", "answer_end": "invented answer " * 12,
+                             "person": "invented request " * 16}) for n in range(1, 181)]
+        (project / BATCH).mkdir(parents=True)
+        (project / EXTRACT).write_text("\n".join([*lines, END]) + "\n", encoding="utf-8")
+        (project / BATCH / "batch.json").write_text("{}\n", encoding="utf-8")
+        self.assertGreater((project / EXTRACT).stat().st_size, 50 * 1024)
 
     def check(self, cli, project, home):
         env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "LANG": "C.UTF-8",
@@ -91,13 +112,15 @@ class TheInstalledOpenCode(unittest.TestCase):
         home.mkdir()
         print(f"\nOpenCode {self.run_cli([cli, '--version'], project, env).strip()}: {cli}",
               file=sys.stderr)
-        config = project / "opencode.json"
-        deployed = config.read_text(encoding="utf-8")
+        linked = project.parent / "linked"
+        configs = [project / "opencode.json", linked / "opencode.json"]
+        deployed = configs[0].read_text(encoding="utf-8")
         with Stub() as stub:
             changed = json.loads(deployed)
             changed["provider"] = {"stub": {"npm": "@ai-sdk/openai-compatible", "models": {"m": {}},
                                             "options": {"baseURL": stub.url, "apiKey": "none"}}}
-            config.write_text(json.dumps(changed), encoding="utf-8")
+            for config in configs:
+                config.write_text(json.dumps(changed), encoding="utf-8")
             try:
                 offered, results = self.ask(stub, cli, project, env, "control",
                                             [("shell", {"command": "echo probe"})])
@@ -105,8 +128,10 @@ class TheInstalledOpenCode(unittest.TestCase):
                     self.inconclusive(f"the control failed: offered {offered}, got {results[0]}")
                 _, results = self.ask(stub, cli, project, env, "quenching-spec-scout",
                                             [*REFUSED, ALLOWED], SCOUT_TOOLS)
+                self.check_session_scout(stub, cli, project, linked, env)
             finally:
-                config.write_text(deployed, encoding="utf-8")
+                for config in configs:
+                    config.write_text(deployed, encoding="utf-8")
         for (tool, arguments), result in zip(REFUSED, results):
             with self.subTest(forced=(tool, arguments)):
                 self.assertTrue(refused(result), result)
@@ -114,10 +139,31 @@ class TheInstalledOpenCode(unittest.TestCase):
         self.assertFalse((project / "R.txt").exists())
         self.assertEqual("", self.run_cli(["git", "status", "--porcelain"], project, env))
 
-    def ask(self, stub, cli, project, env, agent, calls, expected=None):
+    def check_session_scout(self, stub, cli, project, linked, env):
+        agent = "quenching-session-scout"
+        for where, path in ((project, EXTRACT), (linked, str(project / EXTRACT))):
+            with self.subTest(read_from=where.name):
+                _, results = self.ask(
+                    stub, cli, where, env, agent, [("read", {"path": path})], ["read"],
+                    lambda first: [("read", {"path": path, "offset": self.next_line(first[0])})])
+                self.assertEqual(2, len(results), results)
+                self.assertNotIn(END, results[0])
+                self.assertIn(END, results[1])
+        _, results = self.ask(stub, cli, project, env, agent, SESSION_REFUSED, ["read"])
+        for (_, arguments), result in zip(SESSION_REFUSED, results):
+            with self.subTest(forced=arguments["path"]):
+                self.assertTrue(refused(result), result)
+                self.assertNotIn(OUTSIDE, result)
+
+    def next_line(self, result):
+        """The line the first read says to go on from, or the start when it says none."""
+        found = re.search(r"offset: (\d+)", result[-200:])
+        return int(found[1]) if found else 1
+
+    def ask(self, stub, cli, project, env, agent, calls, expected=None, follow=None):
         """The offered tools and the results. A wider offer fails before the results are read: a
         forced call that the agent may make can end the run on a question nobody answers."""
-        stub.script(calls)
+        stub.script(calls, follow)
         self.run_cli([cli, "--standalone", "run", "--agent", agent, "--model", "stub/m",
                       "--title", "probe", "hello"], project, env, must_exit_0=False)
         offered, results = stub.offered(), stub.results()
