@@ -26,8 +26,9 @@ from quenching.specs.commands.output import Emitter, display_locator
 
 # The artifacts one verb alone writes, since a generic write would skip its rules, and that verb:
 # what `okrs.ARTIFACT` and `repair.ARTIFACT` hold, restated so this module imports neither.
-RESERVED = {"okr.json": ("the spec's contributions to key results", "okr-link", "okr_link"),
-            "repair.json": ("the cases and the reviews of a repair", "repair-set", "repair_set")}
+RESERVED = {"okr.json": ("the spec's contributions to key results", "cq specs okr-link", "okr_link"),
+            "repair.json": ("the cases and the reviews of a repair", "cq specs repair-set",
+                            "repair_set")}
 
 STDIN = "-"
 
@@ -108,7 +109,7 @@ def cmd_artifact(args, root: str, out: Emitter) -> int:
         what, writer, tool = RESERVED[args.name]
         return out.emit_err(args.json, {
             "ok": False, "code": "sp-artifact-reserved", "exit": 2, "name": args.name,
-            "message": f"`{args.name}` holds {what} and is written only by `cq specs {writer}` "
+            "message": f"`{args.name}` holds {what} and is written only by `{writer}` "
                        f"(MCP `{tool}`); nothing was written"})
     if verb == "list":
         listed = _listed(root, backend, spec)
