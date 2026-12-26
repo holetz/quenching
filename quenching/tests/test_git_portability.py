@@ -135,6 +135,20 @@ class Portability(unittest.TestCase):
         self.git(self.main, "push", "-q", "origin", "main")
 
 
+class NothingBehindACommand(Portability):
+    """A process that outlives its command writes in the test's folder while it is removed."""
+
+    def test_git_starts_no_maintenance(self):
+        trace = os.path.join(self.base, "trace.log")
+        with mock.patch.dict(os.environ, {"GIT_TRACE2": trace}):
+            self.git(self.main, "commit", "-q", "--allow-empty", "-m", "more")
+            self.git(self.main, "push", "-q", "origin", "main")
+            self.git(self.main, "fetch", "-q", "origin")
+        said = pathlib.Path(trace).read_text(encoding="utf-8", errors="replace")
+        self.assertIn(" commit -q ", said)
+        self.assertNotIn("maintenance run", said)
+
+
 class SlotsOnAnOldGit(Portability):
     def test_a_slot_is_taken_listed_reused_and_released(self):
         self.fake(GIT_2_30)
