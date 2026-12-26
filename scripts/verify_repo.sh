@@ -428,6 +428,26 @@ else
   fi
 fi
 
+# The OpenCode prompt-cache band: its checks hold the state machine, the opt-in compaction and the same
+# contour (no network, one process, nothing for the model but a handoff the person asks for).
+if [ "$RUN_INTEGRATIONS" = 0 ]; then
+  skip_step "opencode-cache typecheck" "$INTEGRATIONS_SKIP_REASON"
+  skip_step "opencode-cache checks" "$INTEGRATIONS_SKIP_REASON"
+else
+  if [ -d integrations/opencode-cache/node_modules ] && command -v npm >/dev/null 2>&1; then
+    run_check "opencode-cache typecheck" \
+      npm --prefix integrations/opencode-cache run build
+  else
+    skip_step "opencode-cache typecheck" "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the cache band was not typechecked."
+  fi
+  if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then
+    run_check "opencode-cache checks" \
+      npm --prefix integrations/opencode-cache test
+  else
+    skip_step "opencode-cache checks" "no \`node\` with --experimental-strip-types (22.6+) on PATH; the cache band was not exercised."
+  fi
+fi
+
 # quenching-guard applies the hook rules inside OpenCode and answers the same conformance corpus as
 # the Python hooks (quenching/tests/fixtures/hooks/cases.json), so a rule that drifts between the two
 # engines fails here. Its typecheck and vitest need the local `npm ci`: the CI, which has no

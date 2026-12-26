@@ -4,7 +4,7 @@
 // a hostile repository could plant it.
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process"
 import { existsSync, readFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { isAbsolute } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const ARGV = ["config", "show", "--effective", "--json"] as const
@@ -68,9 +68,14 @@ function pluginCq(): string | undefined {
   return existsSync(file) ? file : undefined
 }
 
-function launchFor(directory: string): Launch {
-  const env = process.env.QUENCHING_CQ?.trim()
-  for (const file of [env && existsSync(env) ? env : undefined, pluginCq()]) {
+/** Absolute only: a relative path would be checked in the service's folder and run from the open project's. */
+function envCq(): string | undefined {
+  const file = process.env.QUENCHING_CQ?.trim()
+  return file && isAbsolute(file) && existsSync(file) ? file : undefined
+}
+
+function launchFor(): Launch {
+  for (const file of [envCq(), pluginCq()]) {
     const launch = file ? launchFile(file) : undefined
     if (launch) return launch
   }
@@ -79,7 +84,7 @@ function launchFor(directory: string): Launch {
 
 /** `cq config show --effective --json` in `directory`: its stdout on exit 0, else `undefined`. */
 export async function configShow(directory: string): Promise<string | undefined> {
-  const launch = launchFor(directory)
+  const launch = launchFor()
   const args = [...ARGV]
   const result = launch.verbatim
     ? await run(launch.command, [...launch.prefix, `"${[launch.file ?? "", ...args].map(cmdQuote).join(" ")}"`], directory, { windowsVerbatimArguments: true })

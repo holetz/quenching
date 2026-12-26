@@ -99,7 +99,7 @@ git through `.git/info/exclude`. Each key carries a **scope** in the registry
 
 | Scope | The local layer | Keys |
 | --- | --- | --- |
-| `machine` | wins over every file | `shared.worktreeSlots` (but `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.cache.autoCompactMinutes`, `shared.quota.intervalSeconds` |
+| `machine` | wins over every file | `shared.worktreeSlots` (but `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.quota.intervalSeconds` |
 | `either` | fills a key the project leaves out; the project wins | `shared.autonomy`, `shared.components`, the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`, `shared.evalGrader`, `shared.evalHostFallback` |
 | `private` | the first of: the local layer, the primary checkout's local layer (from a linked worktree), the user layer; the versioned file is refused | `shared.denylistFile` |
 | `project` | ignored and named in `localConfig.ignored` | everything else — the team's contract |
