@@ -100,7 +100,7 @@ Where a local value lands depends on the key's **scope**, declared once in the k
   `localConfig.ignored`, and `show --effective` names it in `warnings`; an editor shows the key
   locked to the project layer.
 - `machine` — a property of the machine the checkout runs on: `shared.worktreeSlots` (all but
-  `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.cache.autoCompactMinutes`, `shared.quota.intervalSeconds`. The
+  `setupIdempotent`), `shared.workHost`, `shared.contextBudgets`, `shared.cache.ttlMinutes`, `shared.quota.intervalSeconds`. The
   local value wins over every file.
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
@@ -164,8 +164,9 @@ and writes nothing. The document is built from the owning modules' own default c
 
 `init` refuses an existing file (exit 2, `cq-config-present`) and never merges into a file a human
 edited. `cq config check` flattens the file to dotted leaves and lists the seeded leaves it lacks
-(`missing`) and the leaves inside a known namespace that nothing reads (`unknown`) — exit 1 when
-either list is non-empty, exit 2 when the file is absent or not an object — and reads only the
+(`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
+`malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
+— exit 1 when any list is non-empty, exit 2 when the file is absent or not an object — and reads only the
 repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
@@ -559,7 +560,7 @@ explicit flag wins over the key.
 | `shared.okfValidate` | `{warnAsError: boolean, ignoreGlobs: list of strings}` | `false`, `[]` | `cq knowledge validate`; wins key by key over `.claude/hooks/hooks-config.local.json` and `hooks-config.json` |
 | `shared.contextBudgets` | `{main, worker, conductor}`, positive integers | `200000` / `200000` / `150000` | `cq components session context` per role: the worker number is a **size estimate**, measured and never a stop, the conductor's is a stop checked between waves, and the main number is an offer; `cq specs estimate --worker-budget` uses `worker` |
 | `shared.components` | `{usageWindowDays}`, a positive integer | `60` | `cq components status`: a skill no session invoked in that many days and no other body cites is listed as `sk-unused` (info) — a candidate to retire, never deleted; it is emitted by `status` alone, never by the doctor, because it reads the machine's transcripts |
-| `shared.cache` | `{rebuildLimitUsd, warnMinutes, ttlMinutes: auto \| 5 \| 60, costStyle: dollars \| times, autoCompactMinutes, autoCompactMinTokens}` | `0.5` / `15` / `auto` / `dollars` / `0` / `100000` | the `quenching-cache` plugin's bar, through `cq config show --effective`; its long-chat line is `shared.contextBudgets.main`. `autoCompactMinutes` > 0 makes the OpenCode port compact an idle chat that many minutes before its 1-hour cache expires, when the prefix holds at least `autoCompactMinTokens` (spec 2349) |
+| `shared.cache` | `{rebuildLimitUsd, warnMinutes, ttlMinutes: auto \| 5 \| 60, costStyle: dollars \| times, autoCompactMinutes, autoCompactMinTokens}` | `0.5` / `15` / `auto` / `dollars` / `0` / `100000` | the `quenching-cache` plugin's bar, through `cq config show --effective`; its long-chat line is `shared.contextBudgets.main`. `autoCompactMinutes` > 0 makes the `quenching-cache` OpenCode plugin compact an idle chat that many minutes before its 1-hour cache expires, when the prefix holds at least `autoCompactMinTokens` (spec 2349) |
 | `shared.quota` | `{warnPercent, dangerPercent: integers 1–100, intervalSeconds: integer ≥ 60, showSonnet: boolean}` | `70` / `90` / `300` / `true` | the `quenching-quota` OpenCode plugin's 5-hour and weekly band, through `cq config show --effective`; one usage reading is reused for `intervalSeconds`, never under 60 s |
 | `shared.autonomy.maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot` (see the autonomy block); the launch ceiling lives only there |
 | `shared.workHost` | `{target, dockerContext, runner, remoteRoot, syncFlags, syncExclude, pullBack, protectedPaths, minFreeGb}` | disabled | `cq config host --plan`; see [work-host.md](work-host.md) |

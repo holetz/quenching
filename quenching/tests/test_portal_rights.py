@@ -136,6 +136,9 @@ class Rights(unittest.TestCase):
                              ("person", {"people": ["bruno"]}),
                              ("roles", {"people": [{**PEOPLE[1], "roles": "dev"}]}),
                              ("role", {"people": [{**PEOPLE[1], "roles": [1]}]}),
+                             ("id", {"people": [{**PEOPLE[1], "id": 7}]}),
+                             ("one id of two", {"people": [PEOPLE[0], {**PEOPLE[1], "id": 7}]}),
+                             ("name", {"people": [{**PEOPLE[1], "name": ["Bruno"]}]}),
                              ("policy", {"people": PEOPLE, "rolePolicy": "enforce"}),
                              ("mode", {"people": PEOPLE, "rolePolicy": {"mode": False}}),
                              ("agents", {"people": PEOPLE, "rolePolicy": {"agents": 1}}),
@@ -144,6 +147,37 @@ class Rights(unittest.TestCase):
             with self.subTest(label):
                 self.configure(specs)
                 self.assert_every_write_refused(".agents/quenching.json")
+
+    def personal(self, specs):
+        path = os.path.join(self.root, "user.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"specs": specs}, handle)
+        env = mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": path})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_a_mistyped_personal_file_does_not_stop_a_repository_with_no_policy(self):
+        self.configure({})
+        for number, specs in enumerate(({"people": "x"}, {"people": [{"id": 7}]}, {"rolePolicy": "x"},
+                                        {"rolePolicy": {"actions": []}})):
+            with self.subTest(specs):
+                self.personal(specs)
+                self.assertNotIn("denied", self.get("/api/frame"))
+                self.assertEqual(0, self.cli("new", f"by-cli-{number}")[0])
+                payload, failed = specs_mcp.call_tool("specs_create", {"name": f"by-mcp-{number}"}, self.root)
+                self.assertFalse(failed, payload)
+
+    def test_a_mistyped_personal_file_neither_lifts_the_policy_nor_takes_its_blame(self):
+        for specs in ({"rolePolicy": "x"}, {"rolePolicy": {"mode": 1}}, {"people": "x"}):
+            with self.subTest(specs):
+                self.personal(specs)
+                self.assertEqual(FOR_PO, set(self.get("/api/frame")["denied"]))
+        with self.subTest("people under shared"):
+            self.write_text(json.dumps({"shared": {"people": PEOPLE}}))
+            self.assertEqual(FOR_PO, set(self.get("/api/frame")["denied"]))
+        with self.subTest("both files wrong"):
+            self.configure({"people": "y"})
+            self.assert_every_write_refused(".agents/quenching.json")
 
     def test_no_file_or_no_declared_roles_behaves_as_before(self):
         path = os.path.join(self.root, ".agents", "quenching.json")

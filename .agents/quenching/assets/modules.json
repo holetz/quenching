@@ -7,6 +7,11 @@
       "name": "quenching-quota",
       "path": "integrations/opencode-quota",
       "marketplace": false
+    },
+    {
+      "name": "quenching-cache",
+      "path": "integrations/opencode-cache",
+      "marketplace": false
     }
   ],
   "modules": [
