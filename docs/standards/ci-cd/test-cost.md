@@ -226,11 +226,16 @@ gate is whole, on every machine.
   placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
   commit.
 - **The weight of a slow file is its stored duration** (`scripts/toolchain/shard_weights.json`: the
-  files of 10 s or more, summed from the junit reports of one CI run); any other file counts its `def test_`
-  functions at the average stored there, and part 1 starts with the cost of the steps that are not
-  pytest. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
+  files of 10 s or more); any other file counts its `def test_` functions at the average stored
+  there, and part 1 starts with the cost of the steps that are not pytest, in the same summed test
+  seconds. Counting tests alone left the parts 4 minutes apart. The figures move the balance only, so
   a stale or missing one never drops or repeats a test; refresh them when the parts drift more than
   2 minutes apart.
+- **The figures come from CI logs, never from a developer machine.** On GitHub Actions the root
+  `conftest.py` ends a run with one `file durations:` line. `python -m scripts.toolchain.shard weigh
+  --runs <id[:attempt]>... --write` reads the logs of `ci-develop.yml` runs that ran the whole suite,
+  takes the median per file and stores the runs and the command under `source`. It prints for each
+  run the parts as they ran and as the new figures split that run's own durations.
 - **Part 1 also runs the steps that are not pytest**; the others stop after pytest. A part with no
   file of the selection says so and passes; a part with files keeps every pytest exit, 5 included.
 - **A measured run is not split**: the coverage floor cannot be proved on a piece, so part 1 runs
