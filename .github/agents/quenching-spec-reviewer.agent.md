@@ -60,6 +60,9 @@ contradicts a line, quoted with both `path:line`).
 **Report only what you reproduced**: a command you ran, the output it gave, and the `path:line`.
 No style, no taste, no "consider". A suspicion you could not reproduce is not reported.
 
+**A repair, before its merge**: do and return only what
+`.agents/quenching/references/specs-execute/repair.md` §The review, item 2, says.
+
 ## Return format (fixed)
 
 One block per finding, nothing else:

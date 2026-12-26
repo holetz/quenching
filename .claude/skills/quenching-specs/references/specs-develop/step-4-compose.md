@@ -1,5 +1,7 @@
 ### 4. Compose
-Skip where the spec is already `ready`. Otherwise load the mechanics every stage shares, before the
+Skip where the spec is already `ready`. A repair is composed as [repair.md](.agents/quenching/references/specs-execute/repair.md)
+§The entry says (one task for each finding, its id in the title, `per-task`) and skips step 5.
+Otherwise load the mechanics every stage shares, before the
 first question:
 
 ```text

@@ -290,6 +290,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/repair_head.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slugs.py": "source",
@@ -570,6 +572,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/repair.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
@@ -659,6 +663,8 @@
     ".agents/quenching/assets/bin/quenching/specs/projects.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/repair.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 
@@ -997,6 +1003,8 @@
     ".agents/quenching/references/specs-execute/execution-tooling.md": "source",
 
     ".agents/quenching/references/specs-execute/execution.md": "source",
+
+    ".agents/quenching/references/specs-execute/repair.md": "source",
 
     ".agents/skills/quenching-align/SKILL.md": "source",
 
