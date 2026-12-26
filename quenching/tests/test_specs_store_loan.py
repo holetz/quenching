@@ -185,6 +185,94 @@ class Signed(StoreCase):
         self.addCleanup(store_loan._ANSWERS.clear)
 
 
+class OpenPrBehindAKeptRead(Signed):
+    """A kept read that saw an open PR is asked again after the retry interval (spec 3039).
+    `RETRY_S = 0` stands for an interval that passed, so no test waits on the clock."""
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(claims, "snapshot", self.snap),
+                      mock.patch.object(epic_mod, "_DEFERRED", None),
+                      mock.patch.object(epic_mod, "_pr_view", self._provider)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.lookups = epic_mod.defer_lookups()
+        self.answer, self.asked = ("OPEN", "", ""), 0
+
+    def _provider(self, *_):
+        self.asked += 1
+        return self.answer
+
+    def _state(self):
+        code, payload = store_loan.verb(self.root, ["status", self.epic])
+        self.assertEqual(code, 0)
+        return payload["composition"]["items"][0]["status"]
+
+    def _idle(self):
+        deadline = time.monotonic() + 10
+        while self.lookups._asking and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    def _first_answer(self):
+        """The state once the background answered the first question, the read kept."""
+        self.backend.create_spec("archive", MEMBER.format(n=7, extra=""))
+        member = self.backend.list_specs("archive")[-1]["id"]
+        self.backend.create_spec("plans", SPEC.format(title="Epic")
+                                 + f"\n## Tasks\n\n- [ ] S1 a — spec: #{member}\n")
+        self.epic = str(self.backend.list_specs("plans")[-1]["id"])
+        self._state()
+        self._idle()
+        return self._state()
+
+    def _merged_after_the_interval(self, before):
+        self.answer = ("MERGED", "", "")
+        self.lookups.RETRY_S = 0
+        self.assertEqual(before, self._state())     # the held answer, while asked in the background
+        self._idle()
+        self.assertEqual(("done", 2), (self._state(), self.asked))
+
+    def test_an_open_pr_is_asked_again_after_the_interval_and_the_next_read_shows_the_merge(self):
+        self.assertEqual("unmerged", self._first_answer())
+        self._merged_after_the_interval("unmerged")
+
+    def test_a_failed_lookup_is_asked_again_after_the_interval(self):
+        self.answer = None
+        self.assertEqual("unverified", self._first_answer())
+        self._merged_after_the_interval("unverified")
+
+    def test_nothing_is_asked_before_the_interval(self):
+        self._first_answer()
+        self.answer = ("MERGED", "", "")
+        self.assertEqual(("unmerged", 1), (self._state(), self.asked))
+
+    def test_the_same_open_answer_is_kept_until_the_next_interval(self):
+        from quenching.specs.commands import cli
+        self._first_answer()
+        self.lookups.RETRY_S = 0
+        self._state()
+        self._idle()
+        self.lookups.RETRY_S = 600.0
+        self._state()
+        with mock.patch.object(cli, "main", wraps=cli.main) as ran:
+            self._state()
+        self.assertEqual((0, 2), (ran.call_count, self.asked))
+
+    def _stands(self, answer, state):
+        from quenching.specs.commands import cli
+        self.answer = answer
+        self.assertEqual(state, self._first_answer())
+        self.lookups.RETRY_S = 0
+        with mock.patch.object(cli, "main", wraps=cli.main) as ran:
+            self.assertEqual(state, self._state())
+        self.assertEqual((0, 1), (ran.call_count, self.asked))
+
+    def test_a_read_of_a_merged_pr_does_not_fall_by_time(self):
+        self._stands(("MERGED", "", ""), "done")
+
+    def test_a_read_of_a_closed_pr_does_not_fall_by_time(self):
+        self._stands(("CLOSED", "", ""), "unmerged")
+
+
 class ReadCache(Signed):
     def setUp(self):
         super().setUp()
