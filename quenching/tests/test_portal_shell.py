@@ -11,6 +11,7 @@ import tempfile
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _portal_words import alone
 from quenching.common import brand
 from quenching.portal import server as srv
 
@@ -135,7 +136,7 @@ class Page(unittest.TestCase):
     def test_a_question_listed_in_decidir_is_answered_not_turned_into_a_discovery(self):
         screen = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
         row = screen.split("const row = (d, item, group)")[1].split("return html`<${Page}")[0]
-        self.assertIn('item.note ? "Nota" : "Descoberta"', row)
+        self.assertIn('item.note ? tr("Nota") : tr("Descoberta")', row)
         self.assertIn("wait=${item}", row)
 
     def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):
@@ -150,7 +151,7 @@ class Page(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_numbers_are_pt_br_and_a_missing_bar_says_its_true_reason(self):
-        script = (SHELL / "js" / "numbers.js").read_text("utf-8") + """
+        script = alone("js/numbers.js") + """
         const out = {
           parsed: ["1.000", "1.500", "1.500,25", "1,5", "-0,5", "1000", "1.5", "1.00", "1,5,0", "abc", ""].map(parseNumber),
           shown: [0.5, 1.5, 1000, 1234567.89, -2.5, 1e15, 1e-7].map(formatNumber),
@@ -276,7 +277,7 @@ class Page(unittest.TestCase):
 
     def test_the_waiting_view_is_split_by_person_with_the_minutes_of_attention(self):
         detail = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
-        for said in ('title="Esperando"', "withNoted(d.people ? d.groups : ", "atenção: ${minutesText(item.minutes)}"):
+        for said in ('title=${tr("Esperando")}', "withNoted(d.people ? d.groups : ", 'tr("atenção: {minutes}", { minutes: minutesText(item.minutes) })'):
             self.assertIn(said, detail)
 
     def test_an_address_names_one_milestone(self):
@@ -286,7 +287,7 @@ class Page(unittest.TestCase):
 
     def test_the_board_opens_on_the_queue_and_keeps_the_choice(self):
         board = (SHELL / "screens" / "tarefas.js").read_text("utf-8")
-        self.assertIn('["fila", "Fila"], ["step", "Etapa"]', board)
+        self.assertIn('["fila", tr("Fila")], ["step", tr("Etapa")]', board)
         self.assertIn('return GROUPS.some(([id]) => id === found) ? found : "fila";', board)
         self.assertIn('const GROUP_KEY = "portal-board-group";', board)
 

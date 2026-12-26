@@ -33,6 +33,13 @@ await search("jobs");
 assert.match(tagged("li").filter((n) => n.attrs.role === "option")[0].text, /Jobs[^]*Engineering/);
 """)
 
+    def test_the_page_says_that_the_portal_changed_its_language_or_does_not_speak_the_declared_one(self):
+        for language, said in (("{ code: 'pt-BR', refused: false }", "doesNotMatch(said(), /idioma|Recarregar/)"),
+                               ("{ code: 'en', refused: false }", "match(said(), /O idioma do portal mudou para en\\.[^]*Recarregar a página/)"),
+                               ("{ code: 'pt-BR', refused: true }", "match(said(), /não é um dos que o portal fala, e ele usa pt-BR/)")):
+            with self.subTest(language=language):
+                self.shell(f"await open({{ ...host(guest('jobs', 'Jobs')), language: {language} }});\nassert.{said};")
+
     def test_its_stylesheet_holds_only_while_its_screen_is_open_and_a_missing_one_stops_nothing(self):
         self.shell("""
 await open(host(guest("jobs", "Jobs", { style: "/screens/jobs.css" }), guest("runs", "Runs")));
