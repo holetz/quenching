@@ -430,6 +430,15 @@ layer. A pattern that does not compile, or a value that is not a non-empty list 
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
 
+## The `shared.git.leakCheck` key
+
+`shared.git.leakCheck` is `warn` (the default) or `block`: what the shipped `pre-commit` and `pre-push`
+do when what is being committed or pushed looks like a leaked secret. It is a project key, read from
+the repository file only, so no user or local layer relaxes a declared `block`, and it takes effect
+with no new deploy. Another value, or a file that cannot be read, warns and says so. `cq doctor`
+reports a declared `block` whose hooks do not run in the clone. What the hooks judge is owned by
+[hooks.md](../automation/hooks.md) §The leak check of the shipped githooks.
+
 ## The `shared.git.testRequired` key
 
 `shared.git.testRequired` is an object, opt-in and a project key like `subjectPatterns`: `code` and

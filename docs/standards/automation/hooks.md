@@ -176,6 +176,18 @@ It judges only where `shared.git.testRequired` is declared
 It runs no test and judges no coverage or quality. A malformed value warns and judges nothing, and
 the hook fails open like its neighbours.
 
+## The leak check of the shipped githooks
+
+<!-- rules -->
+
+**What is being committed or pushed is searched for leaked secrets.** The shipped `pre-commit` and
+`pre-push` call `cq git leak` after the identity check. It judges the staged version of each staged
+file, or the added lines, messages and emails of the commits the push publishes, and never the whole
+tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed and the operation goes
+on; at `block` it is refused. The hook refuses on exit 1 alone: a check that is missing or fails is one
+line on stderr. What counts as a leak is owned by
+[security-pillar.md](../architecture/security-pillar.md) §The leak gate.
+
 ## The branch protection githooks
 
 <!-- rules -->
@@ -183,7 +195,7 @@ the hook fails open like its neighbours.
 **A long-lived branch is guarded where every client writes it.** `/quenching-git push` refuses one,
 but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
 `assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
-identity check. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
+identity and leak checks. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
 the leak scan and then the shipped ones.
 
 It judges only where `shared.git.protectBranches` is `true`
