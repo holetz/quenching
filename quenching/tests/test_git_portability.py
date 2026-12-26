@@ -181,6 +181,20 @@ class NothingBehindACommand(Portability):
         self.assertIn("left in the folder: ['late']", str(caught.exception))
 
 
+class TheMachinesToolsAreOutOfReach(unittest.TestCase):
+    def test_gh_and_az_are_the_suites_failing_stand_ins(self):
+        self.assertEqual(os.environ.get("GH_TELEMETRY"), "0")
+        for tool in ("gh", "az"):
+            found = shutil.which(tool)
+            # Asserted before the call: the machine's own tool is never run by this test.
+            self.assertEqual(os.path.dirname(found or ""), os.environ.get("QUENCHING_TEST_STAND_INS"), tool)
+            with mock.patch.dict(os.environ, {"PYTEST_CURRENT_TEST": "the::caller"}):
+                done = subprocess.run([found, "pr", "list"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 1, tool)
+            self.assertIn(f"machine's {tool} is out of reach", done.stderr)
+            self.assertIn("the::caller", done.stderr)
+
+
 class SlotsOnAnOldGit(Portability):
     def test_a_slot_is_taken_listed_reused_and_released(self):
         self.fake(GIT_2_30)
