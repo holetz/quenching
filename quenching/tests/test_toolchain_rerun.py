@@ -1,4 +1,5 @@
 """A red suite leaves the command that reruns its failures; running it names the intermittent ones."""
+import importlib.util
 import os
 import pathlib
 import subprocess
@@ -10,7 +11,9 @@ import _paths  # noqa: F401
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-from scripts.toolchain import rerun  # noqa: E402
+HAS_PYTEST = importlib.util.find_spec("pytest") is not None
+if HAS_PYTEST:    # the module under test is a pytest plugin
+    from scripts.toolchain import rerun  # noqa: E402
 
 SUITE = """import pathlib
 
@@ -25,6 +28,7 @@ def test_fine():
 """
 
 
+@unittest.skipUnless(HAS_PYTEST, "the module under test is a pytest plugin")
 class RedThenRerun(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

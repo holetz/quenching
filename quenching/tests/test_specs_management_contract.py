@@ -150,7 +150,7 @@ class Validator(unittest.TestCase):
         self.assertEqual("default", view["human"]["origin"])
         declared = contract.load_contract()
         self.assertIn("default", declared["$defs"]["effort"]["description"])
-        self.assertEqual("1.27.0", declared["x-version"])
+        self.assertEqual("1.28.0", declared["x-version"])
 
     def test_an_entity_is_validated_by_name(self):
         self.assertEqual([], contract.validate(

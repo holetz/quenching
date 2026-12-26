@@ -20,8 +20,12 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
+from quenching.common import lent
+from quenching.mcp import catalog
+from quenching.portal import server as srv
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, roles, store_loan
+from quenching.specs import claims, contract, roles, store_loan
+from quenching.specs import mcp as specs_mcp
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli
@@ -122,12 +126,160 @@ class Unread(GitStoreFixture):
                 self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out).get("code")), out)
 
     def test_a_corrupt_config_on_the_store_branch_refuses_the_write(self):
-        for text in ("{ruim", "[]", '{"specs": "x"}', '{"specs": []}', '{"specs": {"people": "x"}}'):
+        for text in ("{ruim", "[]", '{"specs": "x"}', '{"specs": []}', '{"specs": {"people": "x"}}',
+                     '{"specs": {"people": [{"id": 7, "name": "Bruno", "roles": ["dev"]}]}}'):
             with self.subTest(text):
                 backends_mod._BACKEND_CACHE.clear()
                 self.publish_config(text)
                 code, out, _ = self.approve()
                 self.assertEqual((2, "sp-role-policy-unread"), (code, json.loads(out).get("code")), out)
+
+    def held(self, *argv):
+        """One verb of a process that keeps the store it opened, as the portal and the MCP server do."""
+        out = io.StringIO()
+        with mock.patch.object(sys, "stdin", io.StringIO()), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = cli.main(["--root", self.path, *argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def open_portal(self):
+        """`post(write, body)` of a portal that opened the store while the file was there."""
+        lent_store = mock.patch.dict(lent._LENT, {"portal.store": "quenching.specs.store_loan"})
+        lent_store.start()
+        self.addCleanup(lent_store.stop)
+        backend, refusal = store_loan.open_store(self.path)
+        self.assertEqual({}, refusal)
+        portal = srv.Portal(self.path, "t0ken", store=backend, lender=store_loan, read_only=False,
+                            port=4321, nonce="n0nce")
+        headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
+                   "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
+
+        def post(write, body):
+            with contextlib.redirect_stderr(None):
+                status, _, raw = portal.handle("POST", f"/api/panels/{write}", headers,
+                                               json.dumps(body).encode())
+            return status, json.loads(raw)
+        return post
+
+    def rewrite_file(self, text):
+        path = os.path.join(self.path, ".agents", "quenching.json")
+        if text is None:
+            os.remove(path)
+        else:
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+    #: The file no longer names the git store, and declares no policy of its own.
+    LEFT = {"gone": None, "no backend": "{}", "another backend": '{"backend": "github"}',
+            "no people": '{"specs": {"people": []}}',
+            "null roles": '{"specs": {"people": null, "rolePolicy": null}}'}
+
+    def test_a_file_gone_under_an_open_store_keeps_the_policy_of_the_store(self):
+        post = self.open_portal()
+        milestone = {"id": "m1", "name": "M", "due": "2027-01-01"}
+        for name, text in {**self.LEFT, "policy alone":
+                           '{"specs": {"rolePolicy": {"mode": "enforce"}}}'}.items():
+            with self.subTest(name):
+                self.rewrite_file(text)
+                before = _sh(self.path, "for-each-ref", "refs/quenching")
+                status, answer = post("portfolio/milestone-new", milestone)
+                self.assertEqual((403, "sp-role-forbidden"), (status, answer.get("code")), answer)
+                code, answer = self.held("record", "1", "approved", "--by", "session")
+                self.assertEqual((2, "sp-role-forbidden"), (code, answer.get("code")), answer)
+                self.assertEqual(before, _sh(self.path, "for-each-ref", "refs/quenching"))
+
+    def test_who_the_policy_admits_still_writes_after_the_file_is_gone(self):
+        post = self.open_portal()
+        self.rewrite_file(None)
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            status, answer = post("portfolio/milestone-new", {"id": "m1", "name": "M", "due": "2027-01-01"})
+        self.assertEqual((200, True), (status, answer.get("ok")), answer)
+
+    def test_the_mcp_server_keeps_the_policy_after_the_file_is_gone(self):
+        self.publish_config(json.dumps({"specs": {"people": PEOPLE, "rolePolicy": {
+            "agents": "enforce", "actions": {"capture": ["po"]}}}}))
+        self.open_portal()
+        for name, text in self.LEFT.items():
+            with self.subTest(name):
+                self.rewrite_file(text)
+                payload, failed = specs_mcp.call_tool("specs_create", {"name": "x"}, self.path)
+                self.assertEqual((True, "sp-role-forbidden"), (failed, payload.get("code")), payload)
+
+    def test_a_broken_store_policy_refuses_after_the_file_is_gone(self):
+        self.publish_config('{"specs": {"people": "x"}}')
+        self.open_portal()
+        for name, text in self.LEFT.items():
+            with self.subTest(name):
+                self.rewrite_file(text)
+                code, answer = self.held("record", "1", "approved", "--by", "session")
+                self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), answer)
+                self.assertIn("quenching:quenching.json", answer["message"])
+
+    def test_a_store_with_no_enforced_policy_takes_the_write_after_the_file_is_gone(self):
+        for label, specs in (("none", {}), ("warn", {"people": PEOPLE, "rolePolicy": {"mode": "warn"}}),
+                             ("off", {"people": PEOPLE, "rolePolicy": {"mode": "off"}})):
+            with self.subTest(label):
+                self.rewrite_file('{"backend": "git"}')
+                self.publish_config(json.dumps({"specs": specs}))
+                git_mod._STORES.clear()
+                backends_mod._BACKEND_CACHE.clear()
+                post = self.open_portal()
+                self.rewrite_file(None)
+                status, answer = post("portfolio/milestone-new",
+                                      {"id": f"m-{label}", "name": label, "due": "2027-01-01"})
+                self.assertEqual((200, True), (status, answer.get("ok")), answer)
+
+    #: Each way the policy goes unread: where the text goes, the text, what the answer names.
+    BROKEN = (("branch", "{ruim", "quenching.json on branch"),
+              ("branch", '{"specs": {"people": [{"id": 7, "name": "Bruno", "roles": ["dev"]}]}}',
+               "people[0].id"),
+              ("file", "{ruim", ".agents/quenching.json"),
+              ("file", '{"backend": "git", "specs": "x"}', "`specs`"))
+
+    def break_policy(self, where, text):
+        self.rewrite_file(text if where == "file" else '{"backend": "git"}')
+        if where == "branch":
+            self.publish_config(text)
+
+    def test_doctor_reports_an_unread_policy_as_an_error(self):
+        code, out, _ = self.run_cli("doctor", "--json")
+        self.assertEqual((0, True), (code, json.loads(out)["ok"]), out)
+        for where, text, named in self.BROKEN:
+            with self.subTest(where=where, text=text):
+                self.break_policy(where, text)
+                code, out, _ = self.run_cli("doctor", "--json")
+                errors = [f for f in json.loads(out)["findings"] if f["severity"] == "error"]
+                self.assertEqual((1, ["sp-role-policy-unread"]), (code, [f["code"] for f in errors]), out)
+                self.assertIn(named, errors[0]["message"])
+                code, out, _ = self.run_cli("doctor")
+                self.assertEqual((1, False), (code, "OK — workspace conforms" in out), out)
+                payload, _ = catalog.call("specs_doctor", {}, self.path)
+                self.assertFalse(payload["ok"], payload)
+
+    def test_roles_says_the_policy_is_unread_instead_of_allowing(self):
+        code, out, _ = self.run_cli("roles", "--json")
+        healthy = json.loads(out)
+        self.assertNotIn("policyUnread", healthy)
+        self.assertTrue(any(row["allowed"] for row in healthy["actions"]), out)
+        for where, text, named in self.BROKEN:
+            with self.subTest(where=where, text=text):
+                self.break_policy(where, text)
+                code, out, _ = self.run_cli("roles", "--json", "--contract", contract.DEFAULT)
+                answer = json.loads(out)
+                self.assertEqual((0, []), (code, contract.validate(answer)), out)
+                self.assertEqual("sp-role-policy-unread", answer["policyUnread"]["code"])
+                self.assertIn(named, answer["policyUnread"]["message"])
+                self.assertEqual({(False, "policy-unread")},
+                                 {(row["allowed"], row["why"]) for row in answer["actions"]})
+                self.assertEqual({key: type(value) for key, value in healthy.items()},
+                                 {key: type(answer[key]) for key in healthy})
+                payload, failed = catalog.call("specs_roles", {}, self.path)
+                self.assertEqual((False, "sp-role-policy-unread"),
+                                 (failed, payload["policyUnread"]["code"]), payload)
+                code, out, _ = self.run_cli("roles")
+                self.assertIn("role policy: unread", out)
+                self.assertNotIn("you: yes", out)
+                self.assertNotIn("every write is allowed", out)
 
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)
