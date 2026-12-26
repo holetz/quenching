@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import _paths  # noqa: F401
 import contextlib
+import importlib.util
 import io
 import json
+import os
 import pathlib
 import sys
 import tempfile
+import types
 import unittest
+import unittest.mock
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
@@ -63,6 +67,31 @@ class TheSplitOfTheSuite(unittest.TestCase):
             for name in ("t/test_a.py", "t/deeper/b_test.py", "t/helper.py"):
                 (root / name).write_text("", encoding="utf-8")
             self.assertEqual(["t/deeper/b_test.py", "t/test_a.py"], shard.expand(["t"], root))
+
+
+class TheDurationsInTheLog(unittest.TestCase):
+    def lines(self, stats: dict, actions: str) -> list[str]:
+        spec = importlib.util.spec_from_file_location(
+            "root_conftest", pathlib.Path(__file__).with_name("conftest.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        written: list[str] = []
+        reporter = types.SimpleNamespace(stats=stats, write_line=written.append)
+        with unittest.mock.patch.dict(os.environ, {"GITHUB_ACTIONS": actions}):
+            module.pytest_terminal_summary(reporter)
+        return written
+
+    def test_each_file_sums_its_tests_and_leaves_the_subtests_out(self):
+        def report(kind: str, nodeid: str, duration: float):
+            return type(kind, (), {"nodeid": nodeid, "duration": duration})()
+
+        stats = {"": [report("TestReport", "t/test_a.py::A::test_x", 0.5),
+                      report("CollectReport", "t/test_c.py", 9.0)],
+                 "passed": [report("TestReport", "t/test_a.py::A::test_x", 2.0),
+                            report("SubtestReport", "t/test_a.py::A::test_x", 2.0),
+                            report("TestReport", "t/test_b.py::test_y", 1.0)]}
+        self.assertEqual(['file durations: {"test_a":2.5,"test_b":1.0}'], self.lines(stats, "true"))
+        self.assertEqual([], self.lines(stats, ""))
 
 
 class TheCheckOfTheParts(unittest.TestCase):
