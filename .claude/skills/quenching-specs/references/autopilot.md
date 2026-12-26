@@ -73,7 +73,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
   `Agent`/`Task` result returns. When an orchestrator (or, in economy mode, a `spec-runner`) returns
   `blocked` with `NOTE: needs-human: …` and the question is answered — by the human, or by this
   session as the delegated owner — write the answer as a dated bullet in the composite's `## Design`
-  first (step 4's read, append, write), then hand it back to the SAME agent with
+  first (step 4's append), then hand it back to the SAME agent with
   `SendMessage({to: <agentId>})`, naming the composite and the bullet: the transcript is still warm. **The
   window is a measurement:** read `components_read(verb="session_cache")` (`boundaries`, per harness
   and model) and compare it with the elapsed time (`docs/standards/automation/context-discipline.md`
@@ -166,8 +166,10 @@ the row's `from`:
 [repair.md](.agents/quenching/references/specs-execute/repair.md) §Where a repair stands, before any new
 spec; a `stopped` one takes §A stopped repair.
 
-An `open` row outside a scoped run is judged as step 6 judges a new one. A `waiting` row is the
-person's: name it in the report.
+An `open` row outside a scoped run is judged as step 6 judges a new one. Then use the person's
+answers: a `spec` row is in the queue as any spec; each name in `repair` that is not yet a spec is
+queued as one repair (`/quenching-specs develop repair <one finding id>`); a `waiting` row, and what
+depends on it, stays out. Never answer a finding, not even as the delegated owner.
 
 **A scoped run** (a declared epic or `milestone:<id>` in `$ARGUMENTS`) queues only the `order` of
 `specs_read(verb="next", epic=<id>|milestone=<id>, autonomous=true)`, in that order; its `leftOut`
@@ -205,10 +207,9 @@ then the composite and the members are created with the same `specs_write(verb="
 A composite this session creates (the round's, the human one) is born whole: one
 `specs_write(verb="create", name=<title>, complexity=<level>, sections=[{"heading": "Problem", …},
 {"heading": "Design", …}])`, since an empty `## Problem` fails `validate` with `sp-empty-section`.
-A reused one's `## Design` is a read, an append and one write, because `section_write` replaces
-the section: `specs_read(verb="section", spec=<epic>, headings="Design")`, the round's dated
-bullets appended, the body back through `specs_write(verb="section_write", spec=<epic>,
-heading="Design", body=<body>)`. Either way the `## Design` carries the **autonomy
+A reused one's `## Design` is added to, never rewritten:
+`specs_write(verb="section_write", spec=<epic>, heading="Design", append=true, body=<the dated
+bullets>)`, the body holding only this round's addition. Either way the `## Design` carries the **autonomy
 policy** (the step 1 `shared.guidance.autopilot` verbatim, when declared; forced execution, push, PR and merge of every member after a verifier PASS, authorized by
 this invocation, with its date) and **every decision this session took as the delegated owner**,
 each a dated bullet with the evidence it rests on — the step 1 dirty-checkout answer, an abandoned
@@ -316,6 +317,10 @@ record `closed` and the next step printed as the invocation to resume in a new s
 the flags asked for.
 
 ### 8. Final report
+End the report with the findings line of
+[questions.md](.agents/quenching/references/specs-develop/questions.md) §The findings line (after the
+next-step block, before the sheet's reply format), read with `specs_read(verb="findings", count=true)`.
+
 Print: in a scoped run, the `leftOut` rows with why; the launches used against `--max-launches` and the resumes it made; per composite, the merged
 specs with their PRs; the human composite and its members; every decision
 this session took as the delegated owner; specs in flight at the deadline, as `continue` with their

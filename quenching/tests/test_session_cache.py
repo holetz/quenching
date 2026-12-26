@@ -13,7 +13,9 @@ from datetime import datetime, timezone
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.session import spec_sessions
 from quenching.session.commands.cli import build_parser
+from test_session_context import several_repositories
 
 MINUTE = 60_000
 START = 1_790_000_000_000
@@ -892,6 +894,86 @@ class InflowTests(Fixture):
                 f"m{n}", n, json.dumps({"time": {"created": START + n}, "content": content})))
         db.commit()
         db.close()
+
+
+class SeveralRepositoriesTests(Fixture):
+    """Spec 3141: limiting the reads to a directory's sessions changes no answer. Every expected value
+    was captured from the reader that read the whole store."""
+
+    def setUp(self):
+        super().setUp()
+        several_repositories(self.db)
+        self.argv = ("--harness", "opencode", "--opencode-db", str(self.db), "--directory", REPO, "--json")
+
+    def answer(self, *extra):
+        code, out = run(*self.argv, *extra)
+        data = json.loads(out)
+        self.assertEqual((code, data.pop("scope")), (0, REPO))
+        return data
+
+    def test_the_cache_answer_of_a_directory(self):
+        def row(role, agent, sessions, requests, inp, read, output, gap, missed, equivalent, hit, first,
+                peak, prefix):
+            return {"harness": "opencode", "host": "opencode", "model": "deepseek", "role": role, "agent": agent,
+                    "sessions": sessions, "requests": requests, "input": inp, "cacheRead": read, "cacheWrite": 0,
+                    "write5m": 0, "write1h": 0, "output": output, "readAfterGap5m": gap,
+                    "missedAfterGap5to60": missed, "writeNew": 0, "writeRewriteExpired": 0,
+                    "writeRewritePrefix": 0, "equivalent": equivalent, "hitRate": hit,
+                    "ttl": {"writeNow": 0, "writeAll5m": 0, "writeAll1h": 0}, "firstRequestMedian": first,
+                    "peakMedian": peak, "prefixMedian": prefix}
+
+        def spec(spec, sessions, requests, inp, read, output, equivalent):
+            return {"spec": spec, "sessions": sessions, "requests": requests, "input": inp, "cacheRead": read,
+                    "cacheWrite": 0, "output": output, "equivalent": equivalent}
+
+        def gap(label, tokens):
+            return {"harness": "opencode", "model": "deepseek", "role": "main", "gap": label, "requests": 1,
+                    "cold": 1, "coldTokens": tokens, "coldRate": 1.0}
+
+        data = self.answer()
+        self.assertEqual(data.pop("sources"), {"opencode": str(self.db)})
+        self.assertEqual(data, {
+            "ok": True, "unavailable": {}, "dedup": {"sessions": 0, "requests": 0}, "anomalies": [],
+            "rows": [row("main", "main", 2, 5, 23050, 1700, 13, 1500, 13000, 23220, 0.0687, 5100, 7250, 5000),
+                     row("subagent", "explore", 1, 1, 7000, 400, 3, 0, 0, 7040, 0.0541, 7400, 7400, 7000),
+                     row("subagent", "spec-runner", 1, 2, 9500, 800, 6, 0, 0, 9580, 0.0777, 9100, 9100, 9000)],
+            "gaps": [gap("10-30m", 6000), gap("30-60m", 7000)],
+            "boundaries": [{"harness": "opencode", "model": "deepseek", "role": "main", "coldFromGap": None}],
+            "skillListing": [{"harness": "opencode", "role": "subagent", "agent": "spec-runner", "sessions": 1,
+                              "entriesMedian": 1, "charsMedian": 40, "tokensEstimate": 10}],
+            "bySpec": [spec("641", 2, 4, 22500, 1400, 12, 22640), spec("700", 1, 1, 7000, 400, 3, 7040)]})
+
+    def test_the_inflow_answer_of_a_directory(self):
+        def row(agent, sid, calls, tokens, reread):
+            return {"harness": "opencode", "agent": agent, "kind": "reference",
+                    "origin": f"references/{sid}.md", "calls": calls, "tokens": tokens, "reread": reread}
+
+        self.assertEqual(self.answer("--inflow"), {
+            "ok": True, "unit": "tokens, characters / 4", "unavailable": {}, "anomalies": [],
+            "inflow": [row("main", "ses_deep", 2, 1300, 300), row("spec-runner", "ses_kid", 2, 1000, 200),
+                       row("main", "ses_root", 2, 800, 100), row("explore", "ses_stray", 1, 500, 0)]})
+
+    def reads(self, *argv):
+        """The sessions each limited query asked for, and the ones attribution was given."""
+        with mock.patch.object(spec_sessions, "scoped", wraps=spec_sessions.scoped) as limit, \
+                mock.patch.object(spec_sessions, "opencode_specs", wraps=spec_sessions.opencode_specs) as specs:
+            self.assertEqual(run("--harness", "opencode", "--opencode-db", str(self.db), "--json", *argv)[0], 0)
+        return [c.args[1] for c in limit.call_args_list], [c.kwargs.get("only") for c in specs.call_args_list]
+
+    def test_a_directory_reads_only_its_sessions_and_their_trees(self):
+        here = {"ses_root", "ses_kid", "ses_deep", "ses_stray"}
+        trees = here | {"ses_other"}
+        limits, attributed = self.reads("--directory", REPO)
+        self.assertEqual(attributed, [trees])
+        self.assertIn(here, limits, "the request read")
+        for sids in limits:
+            self.assertLessEqual(sids, trees)
+        self.assertEqual(self.reads("--directory", REPO, "--inflow"), ([here], []))
+
+    def test_all_reads_the_whole_store(self):
+        limits, attributed = self.reads("--all")
+        self.assertEqual((set(limits), attributed), ({None}, [None]))
+        self.assertEqual(self.reads("--all", "--inflow"), ([None], []))
 
 
 if __name__ == "__main__":

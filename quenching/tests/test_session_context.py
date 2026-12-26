@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
+from quenching.session import spec_sessions
 from quenching.session.commands.cli import build_parser
 from quenching.session.model import bare_agent
 from quenching.session.transcript import encode_cwd
@@ -449,6 +450,97 @@ class OpenCodeContextTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"QUENCHING_OPENCODE_DB": str(self.db) + ".none"}):
             code, out = self.live("ses_root")
         self.assertEqual((code, out["code"]), (2, "se-no-transcript"))
+
+
+REPO, ELSEWHERE, OTHER = (str(Path(p).resolve()) for p in ("/repo", "/elsewhere", "/other"))
+
+
+def several_repositories(path):
+    """Sessions of several repositories: `deep` is inside REPO, `kid` ran elsewhere under a REPO root,
+    `stray` ran in REPO under a root of OTHER, and `far` shares no tree with REPO."""
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, directory TEXT);
+        CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INT, data TEXT);
+        CREATE TABLE instruction_state (session_id TEXT, current_values TEXT);
+        CREATE TABLE instruction_blob (hash TEXT, value TEXT);""")
+    db.executemany("INSERT INTO session_v2 VALUES (?,?,?,?)", [
+        ("ses_root", None, "build", REPO), ("ses_kid", "ses_root", "quenching-spec-runner", ELSEWHERE),
+        ("ses_deep", None, "build", str(Path(REPO) / "sub")), ("ses_other", None, "build", OTHER),
+        ("ses_stray", "ses_other", "explore", REPO), ("ses_far", None, "build", ELSEWHERE)])
+    prompts = {"ses_root": "Spec: 641.", "ses_other": "Spec: 700.", "ses_far": "Spec: 800."}
+    steps = [("ses_root", 0, 6000), ("ses_kid", 0, 9000), ("ses_deep", 0, 4000), ("ses_other", 0, 8000),
+             ("ses_stray", 1, 7000), ("ses_far", 0, 3000), ("ses_root", 40, 7000), ("ses_kid", 3, 500),
+             ("ses_far", 70, 9000), ("ses_deep", 12, 6000)]
+    for n, (sid, minute, inp) in enumerate(steps):
+        tool = {"type": "tool", "name": "read", "state": {
+            "status": "completed", "input": {"path": f"/r/references/{sid}.md"},
+            "content": [{"type": "text", "text": "z" * (400 * (n + 1))}]}}
+        db.execute("INSERT INTO session_message VALUES (?,?,'assistant',?,?)", (f"m{n}", sid, n, json.dumps({
+            "time": {"created": 1_790_000_000_000 + minute * 60_000}, "model": {"id": "deepseek"},
+            "content": [tool], "tokens": {"input": inp, "output": 2, "reasoning": 1,
+                                          "cache": {"read": 100 * n, "write": 0}}})))
+    db.execute("INSERT INTO session_message VALUES ('c', 'ses_deep', 'compaction', 50, ?)", (json.dumps({
+        "time": {"created": 1_790_000_000_000}, "model": {"id": "deepseek"},
+        "tokens": {"input": 50, "output": 1, "reasoning": 0, "cache": {"read": 0, "write": 0}}}),))
+    for sid, text in prompts.items():
+        db.execute("INSERT INTO session_message VALUES (?,?,'user',-1,?)", (f"u{sid}", sid, json.dumps({"text": text})))
+    db.execute("INSERT INTO instruction_blob VALUES ('h', ?)", (json.dumps([{"name": "a", "description": "x" * 39}]),))
+    db.executemany("INSERT INTO instruction_state VALUES (?, ?)", [
+        (sid, json.dumps({"core/skill-guidance": "h"})) for sid in ("ses_kid", "ses_far")])
+    db.commit()
+    db.close()
+
+
+class SeveralRepositoriesContextTests(unittest.TestCase):
+    """Spec 3141: limiting the read to the session measured changes no answer."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "opencode.db"
+        several_repositories(self.db)
+        patcher = mock.patch.dict(os.environ, {"QUENCHING_OPENCODE_DB": str(self.db)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def answers(self):
+        out = {}
+        for sid in ("ses_root", "ses_kid", "ses_deep", "ses_stray", "ses_far", "ses_none"):
+            code, data = run(sid)
+            data.pop("transcript", None)
+            out[sid] = (code, data)
+        return out
+
+    def test_the_answers_are_the_ones_of_the_whole_store_read(self):
+        """Every payload was captured from the reader that read the whole store."""
+        base = {"anomalies": [], "currentTurnIncluded": False, "measurement": "recorded-OpenCode-usage",
+                "limitations": ["The request currently in flight is absent from this snapshot."],
+                "resolvedBy": "OpenCode session id"}
+        inconclusive = {"ok": False, "code": "se-context-inconclusive", "message":
+                        "no reliable context verdict: inspect usage, iteration coverage and agent metadata"}
+
+        def measured(peak, turns, integral, role, agent):
+            budget = None if role == "unknown" else 200000
+            return {**base, "peakContext": peak, "peakUpperBound": peak, "observedIterationPeak": peak,
+                    "turns": turns, "measuredTurns": turns, "integral": integral, "role": role,
+                    "agentType": agent, "budget": budget, "remaining": budget - peak if budget else None,
+                    "exceeded": False if budget else None, **({"ok": True} if budget else inconclusive)}
+
+        self.assertEqual(self.answers(), {
+            "ses_root": (0, measured(7600, 2, 13600, "main", "main")),
+            "ses_kid": (0, measured(9100, 2, 10300, "worker", "spec-runner")),
+            "ses_deep": (0, measured(6900, 3, 11150, "main", "main")),
+            "ses_stray": (2, measured(7400, 1, 7400, "unknown", "explore")),
+            "ses_far": (0, measured(9800, 2, 13300, "main", "main")),
+            "ses_none": (2, measured(None, 0, None, "unknown", None))})
+
+    def test_only_the_session_measured_is_read_and_no_spec_is_derived(self):
+        with mock.patch.object(spec_sessions, "scoped", wraps=spec_sessions.scoped) as limit, \
+                mock.patch.object(spec_sessions, "opencode_specs") as attribution:
+            run("ses_kid")
+        self.assertEqual(limit.call_args_list, [mock.call("session_id", {"ses_kid"})])
+        attribution.assert_not_called()
 
 
 if __name__ == "__main__":
