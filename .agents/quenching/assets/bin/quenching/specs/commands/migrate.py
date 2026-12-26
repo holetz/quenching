@@ -340,7 +340,7 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
     open_ids = [i for i, phase, _ in items if phase == "plans"]
     ids = {i for i, _, _ in items}
     report = {"ok": True, "from": source.name, "to": "git", "dryRun": not write,
-              "count": len(items), "open": len(open_ids),
+              "count": len(items), "open": len(open_ids), "quoted": getattr(source, "quoting", []),
               "closed": len(items) - len(open_ids), "unreadable": unreadable,
               "problems": problems, "rewritten": rewritten,
               "ids": [i for i, _, _ in items], "keptOnBranch": kept,
@@ -531,6 +531,9 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
              f"archived) from {report['from']} to the `quenching` branch"]
     lines.append("  compare with the tracker, spec by spec: " + ", ".join(map(str, report["ids"])))
     lines += _spec_lines(report)
+    if report["quoted"]:
+        lines.append("  ordinary items that only quote the spec marker inside code, not moved: "
+                     + ", ".join(map(str, report["quoted"])))
     lines += [f"  diff: {d['id']} {d['kind']} {d.get('fields', '')}" for d in report["diffs"]]
     lines += [f"  spec {i}: edited on the branch since it moved; the branch's text stays"
               for i in report["keptOnBranch"]]

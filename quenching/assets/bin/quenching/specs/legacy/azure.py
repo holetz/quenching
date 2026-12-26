@@ -15,7 +15,8 @@ from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import AZ_DEFAULT_DISCOVERY_TAG
 from quenching.specs.legacy.hybrid import (MARKER_REMEDY, SPEC_LABEL, filled, hybrid_title_join,
-                                           hybrid_unwrap, marker_displaced, unreadable_fields)
+                                           hybrid_unwrap, marker_displaced,
+                                           marker_quoted, unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -144,6 +145,8 @@ class AzureReader:
         self.cwd = cwd
         self.area_path = area_path
         self.discovery_tag = discovery_tag
+        #: Ids of the ordinary items that only quote the spec marker, filled by the listing.
+        self.quoting: list[int] = []
         # descriptor, id, shell doc, native title, the four stored fields, and the RAW
         # System.Tags the tag reconciliation of a write diffs against — the last costs
         # no call of its own, and is the one place tags are seen before `declared_tags`.
@@ -314,6 +317,8 @@ class AzureReader:
         if displaced:
             raise _unread(f"work item(s) {', '.join(map(str, displaced))}: the text holds the hidden "
                           f"marker of a spec, and not at its start; {MARKER_REMEDY}", *displaced)
+        self.quoting = sorted(item["id"] for item in items if marker_quoted(
+            self._field(item, "System.Description"), item["id"] in tagged or self._by_tool(item)))
         return items
 
     def _by_tool(self, item: dict) -> bool:
