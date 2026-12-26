@@ -230,6 +230,84 @@ class Recording(GitStoreFixture):
 
 
 
+class DamagedFeed(GitStoreFixture):
+    """A byte that is not UTF-8 in a feed file: no reader ends in a traceback, and the store
+    keeps the bytes as they were (spec 3139)."""
+
+    BAD = b'{"at": "2026-01-01T00:00:00Z", "id": "bad-\xff", "kind": "field", "spec": 7}\n'
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("QUENCHING_ACTOR", None)
+        self.backend = GitBackend(self.clone("a"))
+        self.backend.create_spec("plans", DOC)
+        self.backend.push()
+        [self.path] = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "quenching", "--", activity.EVENTS_DIR],
+            cwd=self.remote, capture_output=True, text=True, check=True).stdout.split()
+
+    def held(self) -> bytes:
+        return subprocess.run(["git", "cat-file", "blob", f"quenching:{self.path}"],
+                              cwd=self.remote, capture_output=True, check=True).stdout
+
+    def damage(self) -> bytes:
+        """Append a damaged line to the feed file on the remote, as a hand edit would."""
+        data = self.held() + self.BAD
+        env = {**os.environ, "GIT_INDEX_FILE": os.path.join(self.tmp, "index")}
+
+        def git(*args, stdin=None):
+            return subprocess.run(["git", *args], cwd=self.remote, env=env, input=stdin,
+                                  capture_output=True, check=True).stdout.decode().strip()
+        git("read-tree", "quenching")
+        blob = git("hash-object", "-w", "--stdin", stdin=data)
+        git("update-index", "--add", "--cacheinfo", f"100644,{blob},{self.path}")
+        tree = git("write-tree")
+        git("update-ref", "refs/heads/quenching",
+            git("commit-tree", tree, "-p", self.remote_tip(), "-m", "damaged"))
+        return data
+
+    def add_section(self, backend: GitBackend, heading: str) -> None:
+        info, _ = backend.read_spec(1)
+        backend.write_spec(info, info["text"] + f"\n## {heading}\n\n- one\n")
+
+    def test_the_read_skips_and_counts_the_damaged_line_and_changes_nothing(self):
+        data = self.damage()
+        reader = GitBackend(self.clone("b"))
+        events, skipped = reader.list_events()
+        self.assertEqual((["create"], 1), ([e["kind"] for e in events], skipped))
+        with mock.patch("quenching.specs.backends.open_backend", return_value=(reader, {})):
+            code, raw = run_activity(reader.repo_root, since=None)
+        self.assertEqual((0, 1), (code, json.loads(raw)["skipped"]), raw)
+        self.assertEqual(data, self.held())
+
+    def test_the_merge_at_push_keeps_the_bytes_of_the_remote_file(self):
+        self.add_section(self.backend, "Risks")
+        data = self.damage()
+        self.backend.push()
+        self.assertTrue(self.held().startswith(data), self.held())
+        events, skipped = GitBackend(self.clone("b")).list_events()
+        self.assertEqual((["create", "section"], 1), ([e["kind"] for e in events], skipped))
+
+    def test_a_write_appends_to_a_damaged_file_and_keeps_its_bytes(self):
+        data = self.damage()
+        writer = GitBackend(self.backend.repo_root)
+        writer.fetch_now()
+        self.add_section(writer, "Risks")
+        writer.push()
+        self.assertTrue(self.held().startswith(data), self.held())
+        self.assertEqual(2, len(writer.list_events()[0]))
+
+    def test_a_write_put_back_on_a_damaged_file_leaves_nothing_to_send(self):
+        data = self.damage()
+        writer = GitBackend(self.backend.repo_root)
+        writer.fetch_now()
+        writer.write_artifact(1, "h.md", "text\n")
+        writer.remove_artifact(1, "h.md")
+        self.assertIsNone(writer.pending_state())
+        writer.push()
+        self.assertEqual(data, self.held())
+
+
 def run_activity(root: str, as_json: bool = True, **flags) -> tuple[int, str]:
     buf = io.StringIO()
     args = argparse.Namespace(**{"json": as_json, "contract": None, "since": "7d", "until": None,
