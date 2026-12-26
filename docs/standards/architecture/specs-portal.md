@@ -147,7 +147,8 @@ down (spec 3069).
   nobody approves a text the screen did not show.
   `epic` does the same with the sections it quotes. A feature that does not open has `unread`, why, and no stories; one of
   its sections is named in its `unread_sections`. The health names the feature, and each count of stories without it reads
-  "ao menos N". An epic whose own `status` is refused is still an error.
+  "ao menos N", in the label and the title of its bar too. An epic whose own `status` is refused is still an error.
+  The home number of the epics' progress is a floor over the epics read, names how many were not, and draws no bar.
 - **An epic that cannot be read is named on the board** (`epics_unread`: `id`, `title`, `reason`). The specs the store's
   index (`composites`) puts under it keep its name, without the wave. A board filtered by an epic not read whole
   (refused, or with a member line the grammar does not read) answers `partial`, and its counts read "ao menos N"; a
@@ -730,6 +731,12 @@ The kit exports what a screen is made of: `Page` (breadcrumb, title, actions), `
 `Progress`, `Pill` (a state), `Tag` (a type), `StepPill`, `Segmented`, `Select`, `SearchField`, `Icon` and the
 states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, `Stale`, `NotRead`, each naming the problem and the way out). A
 new screen composes these before it adds a class.
+
+**A bar says its counts as exact unless told otherwise.** `SegBar` writes the count of each part in its `aria-label` and
+`title`. Over a partial read the screen passes `label`, or `barLabel` to `Kpi` (optional), with the words the screen
+shows. `barLabel` is outside the listed contract, and so are three exports that came with spec 3069: `retryFailed`,
+`useKeptFocus` and `NoteReply`. `NoteItem`, not listed either, now needs `onReply(note)` where a note can be answered:
+who shows the list draws `NoteReply` outside it.
 
 **A narrow screen folds the menu.** Up to 720 px, where the navigation no longer fits beside the content, it is
 closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and opens in the flow, above the content.

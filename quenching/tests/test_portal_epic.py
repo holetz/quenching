@@ -391,6 +391,22 @@ assert.match(side, /Feature B.*Não foi lido. Motivo: o blob não abre.*Depende 
 assert.doesNotMatch(side, /Nada espera por ela/);
 """.replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[:2] == ["status", self.broken])
 
+    def test_the_bar_under_the_count_is_announced_with_the_floor_the_screen_shows(self):
+        look = """
+const kpi = by("progress")[0].all((n) => n.attrs["data-test"] === "kpi")[0];
+const shown = kpi.all((n) => (n.attrs.class || "") === "kpi-value")[0].text.trim();
+const bar = kpi.all((n) => (n.attrs.class || "").startsWith("segbar"))[0].attrs;
+assert.equal(bar.title, bar["aria-label"]);
+"""
+        self.draw(look + """
+assert.equal(shown, "? de ao menos 2");
+assert.equal(bar["aria-label"], shown + " concluídas, ao menos 2 em desenho e triagem · fora as de 1 feature não lida");
+""", lambda argv: argv[:2] == ["status", self.broken])
+        self.draw(look + """
+assert.equal(shown, "0 de 4");
+assert.equal(bar["aria-label"], "4 em desenho e triagem");
+""", lambda argv: False)
+
     def test_with_no_story_read_the_count_is_not_known(self):
         self.draw("""
 assert.match(said(), /2 features · stories: não se sabe/);

@@ -1,7 +1,7 @@
 // A vista de um épico: selos, título, os números dele, o objetivo e o critério de pronto nas palavras da própria spec,
 // as features que abrem as stories, o detalhe da feature escolhida ao lado e o grafo das dependências por onda.
 import {
-  html, useState, useRef, useLayoutEffect, useResource, ResourceView, Stale, NotRead, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, StepPill, STEP_WORD,
+  html, useState, useRef, useLayoutEffect, useResource, ResourceView, Stale, NotRead, Page, Card, Kpi, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Dialog, Progress, SegBar, SEGMENT_WORD, StepPill, STEP_WORD,
   ago, plural, shortDate, dayMonth, waveName, EffortTotals, may, RoleNote, HEALTH,
 } from "/static/js/kit.js";
 import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
@@ -304,6 +304,9 @@ export function EpicView({ id, tick }) {
   const goal = unread.Proposal || (!e.objective && unread.Problem);
   const outside = [unreadCount(stories) ? plural(unreadCount(stories), "não lida", "não lidas") : "",
     lost ? `fora as de ${plural(lost, "feature não lida", "features não lidas")}` : ""].filter(Boolean).join(" · ");
+  const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial);
+  const barLabel = partial ? [`${counted} concluídas`, ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
+    .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
   return html`<div class="page" data-test="epic-view"><${Page} crumbs=${crumbs} title=${e.title}
       badges=${html`<${Tag} tone="dark" data-test="epic-level">${(LEVEL_WORD[e.level] || "Épico").toUpperCase()}${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
         <${Pill} tone=${tone} class=${`pill tone-${tone} wrap`} data-test="epic-health" data-health=${e.health.key}>${health} · ${e.health.reason}<//>
@@ -317,7 +320,7 @@ export function EpicView({ id, tick }) {
     ${e.writable ? html`<${RoleNote} data=${e} writes=${[["tarefas/child-new", "criar feature ou story"]]} />` : null}
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
-      <${Kpi} label="Stories concluídas" value=${doneOf(stories.filter((s) => s.done).length, stories.length, partial)} bar=${parts(stories)} text=${outside} />
+      <${Kpi} label="Stories concluídas" value=${counted} bar=${parts(stories)} barLabel=${barLabel} text=${outside} />
       ${features.length ? html`<${Kpi} label="Features" value=${`${doneFeatures} de ${features.length}`} text=${doneFeatures === features.length ? "todas concluídas" : ["build", "review", "design", "triage", "blocked"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
         .filter(([, n]) => n).map(([step, n]) => `${n} em ${STEP_WORD[step].toLowerCase()}`).join(" · ")} />` : null}
       ${byDue ? html`<${Kpi} label="Próximo marco" value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}${partial ? " · entre as stories lidas" : ""}`} href="#/portfolio/marcos" />` : null}
