@@ -209,6 +209,13 @@ selected files over the weight of all, on the current tree, a whole-suite merge 
 failure leaves the count only when the same test also failed on the base commit or passed on a rerun
 of the same commit, and it is listed by name.
 
+**What the selector was missing, spec 3107, 2026-12-26.** A test that joins a folder constant and a
+file name, and whoever imports a deleted module, were not selected. Selecting both loses nothing:
+over the 32 latest merges into `develop` each new selection contains the old one, at the same total
+(13,717 test files, a whole-suite merge counting them all). One changed file at a time, over the 315
+those merges touched, it is 52,840 against 52,799, and 10 files select more. Deleting one module at
+a time, 218 of 316 select more than before.
+
 ## The light gate runs in parts
 
 `ci-develop.yml` runs the suite in 2 parallel jobs and sums them in one, named `Gate light`, the
