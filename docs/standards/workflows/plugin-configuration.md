@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093
 maintainer: quenching
 ---
 
@@ -581,7 +581,9 @@ The internal timeouts of `git` and `gh` stay in code; only the `git` one yields 
 `specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
 limits above, its keys are **project** keys read from the repository file only, and a
 wrong shape **refuses** rather than falling back: they name commands that run or that the flow
-announces, or dates a typo would silently move.
+announces, or dates a typo would silently move. A file that does not parse, whose `specs` is not an
+object, or that declares `specs`, `specs.release` or a key below it twice, refuses the same way (`sp-selective-config-invalid`, exit 2) in every reader of the block, so
+a broken file never reads as an undeclared key; `cq specs doctor` reports it as a finding.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |

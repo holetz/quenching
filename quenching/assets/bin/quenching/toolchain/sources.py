@@ -1,7 +1,8 @@
 """Ask each ecosystem's own source which versions exist and which are vulnerable.
 
 A request carries package names and versions, nothing else of the repository: npm runs over a
-throwaway lock rebuilt from them, and OSV gets them one by one. Nothing in the target is written.
+throwaway lock rebuilt from them, and OSV gets them one by one. A name another registry serves, or
+one whose registry cannot be told, is not sent and is named so. Nothing in the target is written.
 What a source could not answer comes back as a reason, never as an empty answer.
 """
 from __future__ import annotations
@@ -13,9 +14,13 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import cmp_to_key
+from itertools import groupby
 from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import quote
@@ -27,6 +32,7 @@ from quenching.specs.selective import SEVERITIES
 
 OSV = "https://api.osv.dev/v1"
 PYPI = "https://pypi.org/"
+NPMJS = "registry.npmjs.org/"
 TIMEOUT_S = 120
 OSV_BATCH = 1000
 PARALLEL = 8
@@ -52,10 +58,21 @@ class Answer:
             getattr(self, name).extend(getattr(other, name))
 
 
+def _not_asked(answer: Answer, lock: str, names: Iterable[str], why: str) -> None:
+    """Name the packages nothing was sent about: the ecosystem is not measured without them."""
+    if names := sorted(names):
+        answer.not_compared += [f"{lock}: {name} ({why})" for name in names]
+        answer.reasons.append(f"{len(names)} package(s) of {lock} not asked about, {why}: "
+                              f"{', '.join(names[:5])}{', ...' if names[5:] else ''}")
+
+
 # --- versions -----------------------------------------------------------------------------------
 
-_VERSION = re.compile(r"v?(\d+(?:\.\d+)*)([^!]*)", re.ASCII)
+_VERSION = re.compile(r"v?(\d{1,99}(?:\.\d{1,99})*)([^!]*)", re.ASCII)   # int() refuses thousands
 _PRERELEASE = re.compile(r"-|[._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)[.\d]*(?![a-z])", re.IGNORECASE)
+_SEMVER = re.compile(r"-[0-9a-z-]+(?:\.[0-9a-z-]+)*", re.ASCII | re.IGNORECASE)
+_SUFFIX = re.compile(rf"|{_SEMVER.pattern}|[._]?(?:a|b|c|rc|alpha|beta|pre|preview|dev)[.\d]*"
+                     r"|\.?post\d+", re.ASCII | re.IGNORECASE)
 _VERSION_TAG = re.compile(r"v?\d+(?:\.\d+)*", re.ASCII)
 Key = tuple[tuple[int, ...], bool, int]
 
@@ -70,6 +87,29 @@ def version_key(text: str) -> Key | None:
         numbers.pop()
     post = re.match(r"\.?post(\d+)", match.group(2))
     return tuple(numbers), not _PRERELEASE.match(match.group(2)), int(post.group(1)) if post else 0
+
+
+def _precedence(suffix: str) -> list[tuple]:
+    """A SemVer pre-release, by identifier: numbers by value, and below any word."""
+    return [(0, len(part.lstrip("0")), part.lstrip("0")) if part.isdigit() else (1, 0, part)
+            for part in suffix[1:].split(".")]
+
+
+def order(one: str, other: str) -> int | None:
+    """-1, 0 or 1 as `one` comes before, with or after `other`; None when this cannot tell."""
+    keys, suffixes = [], []
+    for text in (one, other):
+        match, key = _VERSION.fullmatch(text.strip()), version_key(text)
+        suffix = match.group(2).partition("+")[0] if match else ""   # build metadata has no order
+        if key is None or not _SUFFIX.fullmatch(suffix):
+            return None
+        keys.append(key)
+        suffixes.append(suffix)
+    if keys[0] == keys[1] and suffixes[0] != suffixes[1]:
+        if not all(map(_SEMVER.fullmatch, suffixes)):
+            return None
+        keys = [_precedence(suffix) for suffix in suffixes]
+    return (keys[0] > keys[1]) - (keys[0] < keys[1])
 
 
 def level(current: Key, target: Key) -> str:
@@ -122,21 +162,42 @@ def _said(text: str) -> str:
 def _json(text: str, source: str) -> Any:
     try:
         return json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise Unanswered(f"{source} answered something that is not JSON") from None
 
 
-def request(path: str, body: dict | None = None) -> Any:
-    """One OSV call."""
+def request(path: str, body: dict | None = None, *, deadline: float) -> Any:
+    """One OSV call, answered whole before `deadline`. A socket timeout starts again at every byte,
+    so the call runs in a thread that is left behind when the time is up."""
+    late = Unanswered(f"OSV gave no complete answer in {TIMEOUT_S} s")
+    left = deadline - time.monotonic()
+    if left <= 0:
+        raise late
     asked = urllib.request.Request(
         OSV + path, data=None if body is None else json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(asked, timeout=TIMEOUT_S) as answer:
-            text = answer.read().decode("utf-8", "replace")
-    except (OSError, http.client.HTTPException) as failed:
-        raise Unanswered(f"OSV did not answer: {failed}") from None
-    return _json(text, "OSV")
+    said: list[bytes | Exception] = []
+
+    def ask() -> None:
+        try:
+            with urllib.request.urlopen(asked, timeout=left) as answer:
+                text = b""
+                while part := answer.read1(1 << 16):
+                    if time.monotonic() > deadline:
+                        return
+                    text += part
+            said.append(text)
+        except (OSError, http.client.HTTPException, ValueError) as failed:
+            said.append(failed)
+
+    worker = threading.Thread(target=ask, daemon=True)
+    worker.start()
+    worker.join(left)
+    if not said:
+        raise late
+    if isinstance(said[0], Exception):
+        raise Unanswered(f"OSV did not answer: {said[0]}")
+    return _json(said[0].decode("utf-8", "replace"), "OSV")
 
 
 def _each(items: Iterable[Any], ask: Callable[[Any], Any], reasons: list[str]) -> list[Any]:
@@ -158,32 +219,82 @@ def _package_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _part(holder: dict, key: str, kind: type, items: type | None = None) -> Any:
+    """One field of an OSV answer in its documented type, empty when absent."""
+    value = holder.get(key, kind())
+    if not isinstance(value, kind) or (items and not all(isinstance(item, items) for item in value)):
+        raise Unanswered(f"OSV answered a `{key}` outside its documented shape")
+    return value
+
+
+def _checked(record: Any, name: str) -> dict:
+    """The record OSV was asked for, with every field this check reads in its documented type."""
+    if not isinstance(record, dict) or record.get("id") != name:
+        raise Unanswered(f"OSV did not answer with the record of {_said(name)}")
+    _part(record, "withdrawn", str)
+    _part(record, "aliases", list, str)
+    _part(record, "database_specific", dict)
+    for item in _part(record, "affected", list, dict):
+        for key in ("ecosystem", "name"):
+            _part(_part(item, "package", dict), key, str)
+        _part(item, "versions", list, str)
+        for span in _part(item, "ranges", list, dict):
+            events = _part(span, "events", list, dict)
+            if span.get("type") != "GIT" and (
+                    not any("introduced" in event for event in events)
+                    or not all([str] == [type(text) for text in event.values()] for event in events)):
+                raise Unanswered("OSV answered `events` outside their documented shape")
+    return record
+
+
+def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
+    """Whether one range holds `version`, and the version that ends it. The events come in any
+    order, and one that cannot be placed never clears it."""
+    marks = [(kind, text, order(version, text)) for event in events for kind, text in event.items()]
+    past = [(kind, text) for kind, text, place in marks
+            if (kind == "introduced" and (place != -1 or text == "0"))
+            or (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
+    unsure = any(kind == "introduced" and place is None for kind, _text, place in marks)
+
+    def compare(one: tuple[str, str], other: tuple[str, str]) -> int:
+        nonlocal unsure
+        if "0" in (one[1], other[1]):   # before every version
+            return (other[1] == "0") - (one[1] == "0")
+        place = order(one[1], other[1])
+        unsure = unsure or place is None
+        return place or 0
+
+    past.sort(key=cmp_to_key(compare))
+    held = 0
+    for _version, group in groupby(past, key=cmp_to_key(compare)):
+        # Events of one version are counted together: a range may close and reopen there.
+        held = min(held, 1) + (seen := [k == "introduced" for k, _ in group]).count(True) - (False in seen)
+        held = max(held, 0)
+    if not held and not (unsure and any(kind == "introduced" for kind, _text in past)):
+        return False, None
+    ahead = [(text, kind) for kind, text, place in marks
+             if (kind == "fixed" and place == -1) or (kind == "last_affected" and place in (-1, 0))]
+    text, kind = min(ahead, key=cmp_to_key(lambda one, other: order(one[0], other[0]) or 0),
+                     default=(None, ""))
+    return True, text if kind == "fixed" else None
+
+
 def _reach(record: dict, ecosystem: str, name: str, version: str) -> tuple[bool, str | None]:
-    """Whether the record's own ranges hold `version`, and the version that fixes it."""
-    now, hit = version_key(version), False
+    """Whether the record's own ranges hold `version`, and the version that fixes it. A record that
+    names the package in no way this reads holds every version."""
+    hit, fixed, named = False, None, False
     for item in record.get("affected") or []:
         package = item.get("package") or {}
         if (package.get("ecosystem") != ecosystem
                 or _package_name(str(package.get("name"))) != _package_name(name)):
             continue
-        hit = hit or bool({version, version.removeprefix("v")} & set(item.get("versions") or []))
-        for span in item.get("ranges") or []:
-            if span.get("type") == "GIT":
-                continue
-            since = None
-            for event in span.get("events") or []:
-                (kind, text), = list(event.items())[:1]
-                bound = version_key(str(text))
-                if kind == "introduced":
-                    since = bound
-                elif since is not None and now is not None and bound is not None and since <= now:
-                    if kind == "fixed" and now < bound:
-                        return True, str(text)
-                    if kind == "last_affected" and now <= bound:
-                        hit = True
-                    since = None
-            hit = hit or (since is not None and now is not None and since <= now)
-    return hit, None
+        named, listed = True, set(item.get("versions") or [])
+        spans = [span for span in item.get("ranges") or [] if span.get("type") != "GIT"]
+        hit = hit or not (listed or spans) or bool({version, version.removeprefix("v")} & listed)
+        for span in spans:
+            holds, ends = _span(version, span.get("events") or [])
+            hit, fixed = hit or holds, fixed or ends
+    return hit or not named, fixed
 
 
 def _severity(said: object) -> str:
@@ -217,26 +328,39 @@ def _osv_rows(name: str, version: str, records: list[dict], ecosystem: str) -> l
 
 
 def osv_records(queries: list[dict]) -> list[list[dict]]:
-    """The full records of each query, in order. Any call that fails leaves them all unanswered."""
+    """The full records of each query, in order. Any call that fails, or answers outside the
+    documented shape, leaves them all unanswered; so does the deadline they share."""
+    deadline = time.monotonic() + TIMEOUT_S
+    turned: set[tuple[int, str]] = set()
     found: list[list[str]] = [[] for _ in queries]
     pending = [(position, query) for position, query in enumerate(queries)]
     while pending:
         batch, pending = pending[:OSV_BATCH], pending[OSV_BATCH:]
-        results = request("/querybatch", {"queries": [query for _, query in batch]}).get("results")
-        if not isinstance(results, list) or len(results) != len(batch):
-            raise Unanswered("OSV answered fewer packages than it was asked about")
+        said = request("/querybatch", {"queries": [query for _, query in batch]}, deadline=deadline)
+        results = _part(said if isinstance(said, dict) else {}, "results", list, dict)
+        if len(results) != len(batch):
+            raise Unanswered("OSV did not answer about every package it was asked about")
         for (position, query), result in zip(batch, results):
-            found[position] += [item["id"] for item in (result or {}).get("vulns") or []]
-            if (result or {}).get("next_page_token"):
-                pending.append((position, {**query, "page_token": result["next_page_token"]}))
+            if set(result) - {"vulns", "next_page_token"}:   # an error in the place of an answer
+                raise Unanswered("OSV answered a package outside its documented shape")
+            for item in _part(result, "vulns", list, dict):
+                if not _part(item, "id", str):
+                    raise Unanswered("OSV named a vulnerability without its id")
+                found[position].append(item["id"])
+            if token := _part(result, "next_page_token", str):
+                if (position, token) in turned:
+                    raise Unanswered("OSV answered the same page twice")
+                turned.add((position, token))
+                pending.append((position, {**query, "page_token": token}))
     reasons: list[str] = []
     wanted = sorted({name for names in found for name in names})
     records = {item["id"]: item for item in
-               _each(wanted, lambda name: request(f"/vulns/{quote(name, safe='')}"), reasons)}
+               _each(wanted, lambda name: _checked(
+                   request(f"/vulns/{quote(name, safe='')}", deadline=deadline), name), reasons)}
     if reasons:
         raise Unanswered(reasons[0])
-    return [[records[name] for name in names
-             if name in records and not records[name].get("withdrawn")] for names in found]
+    return [[records[name] for name in names if not records[name].get("withdrawn")]
+            for names in found]
 
 
 # --- uv -----------------------------------------------------------------------------------------
@@ -309,12 +433,10 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
                 public.append((name, version))
             else:
                 elsewhere.add(name)
-    if elsewhere:
-        answer.reasons.append(f"{len(elsewhere)} package(s) of a registry other than PyPI were not "
-                              f"sent to OSV: {', '.join(sorted(elsewhere)[:5])}")
+    _not_asked(answer, lock, elsewhere, "from a registry other than PyPI")
 
     current = {name: max(versions[name], key=lambda text: version_key(text) or ((), False, 0))
-               for name in sorted(direct & set(versions))}
+               for name in sorted(direct & set(versions) - elsewhere)}
     python = re.search(r"\d+\.\d+", str(data.get("requires-python") or ""))
     ask = (str((root / lock).parent), python.group() if python else None, cutoff)
     newest = _uv_versions(*ask, {name: name for name in current}, answer.reasons)
@@ -347,29 +469,56 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
 # --- npm ----------------------------------------------------------------------------------------
 
 _COMPARATOR = re.compile(r"(>=|<=|>|<|=)?\s*(v?\d[\w.+-]*)", re.ASCII)
+_PARTIAL = re.compile(r"\d+(?:\.\d+)?", re.ASCII)   # npm reads `1.2` as every 1.2.x
 _NPM_ENV = {"npm_config_update_notifier": "false", "npm_config_fund": "false"}
 
 
 def npm_range(version: str, spec: str) -> tuple[bool, str | None]:
     """Whether an advisory's range holds `version`, and the version that ends it. A range this
-    does not read holds every version: a warning too many, never one too few."""
-    now = version_key(version)
+    does not read, or a bound it cannot order, holds: a warning too many, never one too few."""
     for part in spec.split("||"):
         rules = _COMPARATOR.findall(part)
-        if now is None or not rules or _COMPARATOR.sub("", part).strip(" ,"):
+        if not rules or _COMPARATOR.sub("", part).strip(" ,"):
             return True, None
         fixed, holds = None, True
         for operator, text in rules:
-            bound = version_key(text)
-            if bound is None:
-                return True, None
-            holds = holds and {">=": now >= bound, "<=": now <= bound, ">": now > bound,
-                               "<": now < bound}.get(operator, now == bound)
+            place, start = order(version, text), text.removeprefix("v")
+            if (operator not in ("<", ">") and _PARTIAL.fullmatch(start)
+                    and version.startswith(f"{start}.")):
+                place = 0
+            holds = holds and (place is None or {">=": place >= 0, "<=": place <= 0, ">": place > 0,
+                                                 "<": place < 0}.get(operator, place == 0))
             if operator == "<":
                 fixed = text
         if holds:
             return True, fixed
     return False, None
+
+
+def _npm_place(url: str) -> str:
+    """A registry or a tarball URL without scheme and credentials, ready to compare by prefix."""
+    return re.sub(r"^https?://(?:[^/@]*@)?", "", url, flags=re.IGNORECASE).rstrip("/") + "/"
+
+
+def _npm_registries(folder: str) -> tuple[str, dict[str, str]]:
+    """The registry npm asks by default and the one of each scope, as npm itself reads them: the
+    person's own file and the environment count too."""
+    code, out, err = run(["npm", "config", "list", "--json"], folder, env=_NPM_ENV)
+    said = _json(out, "npm config") if code == 0 else None
+    if not isinstance(said, dict) or not isinstance(said.get("registry"), str):
+        raise Unanswered(f"npm does not tell its registry, so nothing was asked: {_said(err)}")
+    return _npm_place(said["registry"]), {
+        key.removesuffix(":registry").lower(): _npm_place(str(value))
+        for key, value in said.items() if key.startswith("@") and key.endswith(":registry")}
+
+
+def _npm_source(packages: dict[str, Any], place: str) -> str:
+    """Where the lock says a package came from; a bundled one came inside the package above it."""
+    item = packages.get(place) or {}
+    while item.get("inBundle") and not item.get("resolved") and "/node_modules/" in place:
+        place = place.rpartition("/node_modules/")[0]
+        item = packages.get(place) or {}
+    return str(item.get("resolved") or "")
 
 
 def _audit_lock(locked: dict[str, set[str]]) -> dict:
@@ -432,6 +581,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
         answer.reasons.append(f"{lock} has no `packages`: npm 7 or later writes them")
         return answer
     locked: dict[str, set[str]] = {}
+    came: dict[str, set[str]] = {}
     at: dict[str, tuple[str, str]] = {}
     for place, item in packages.items():
         if "node_modules/" not in place or item.get("link"):
@@ -443,6 +593,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
             continue
         at[place] = (name, str(version))
         locked.setdefault(name, set()).add(str(version))
+        came.setdefault(name, set()).add(_npm_source(packages, place))
     direct: dict[str, set[str]] = {}
     for place, item in packages.items():
         if "node_modules/" in place:
@@ -458,16 +609,33 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
 
     with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
         Path(folder, "package.json").write_text("{}\n", encoding="utf-8")
-        Path(folder, "package-lock.json").write_text(json.dumps(_audit_lock(locked)),
-                                                     encoding="utf-8")
         settings = (root / lock).parent / ".npmrc"   # the target's registry
         if settings.is_file():
             shutil.copyfile(settings, Path(folder, ".npmrc"))
         try:
+            default, scopes = _npm_registries(folder)
+        except Unanswered as failed:
+            answer.reasons.append(str(failed))
+            return answer
+        # npm rewrites its public host to the default registry, so that host ties nothing.
+        elsewhere = {name for name, urls in came.items()
+                     if scopes.get(name.partition("/")[0].lower(), default) != default
+                     or any(url and not _npm_place(url).startswith((default, NPMJS)) for url in urls)}
+        unplaced = {name for name, urls in came.items() if not any(urls)} - elsewhere
+        _not_asked(answer, lock, elsewhere, f"tied to a registry other than {default.rstrip('/')}")
+        _not_asked(answer, lock, unplaced, "the lock omits `resolved` "
+                   "(npm's `omit-lockfile-registry-resolved`)")
+        locked = {name: held for name, held in locked.items() if name not in elsewhere | unplaced}
+        if not locked:
+            return answer
+        Path(folder, "package-lock.json").write_text(json.dumps(_audit_lock(locked)),
+                                                     encoding="utf-8")
+        try:
             answer.vulnerabilities += _npm_audit(folder, locked)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
-        for rows in _each(sorted(direct), lambda name: _npm_updates(folder, name, direct[name], cutoff),
+        for rows in _each(sorted(direct.keys() & locked.keys()),
+                          lambda name: _npm_updates(folder, name, direct[name], cutoff),
                           answer.reasons):
             answer.updates += rows
     for row in (*answer.updates, *answer.vulnerabilities):
@@ -508,11 +676,26 @@ def _action_releases(slug: str, cwd: str) -> list[dict]:
     if code != 0:
         raise Unanswered(f"{slug} releases: {_said(err)}")
     said = _json(out, "GitHub")
-    return [item for item in said if isinstance(item, dict)] if isinstance(said, list) else []
+    found = [item for item in said if isinstance(item, dict)] if isinstance(said, list) else []
+    if not all(isinstance(item.get("tag_name"), str) for item in found):
+        raise Unanswered(f"{slug} releases: GitHub answered one without its tag name")
+    return found
 
 
-def _action(slug: str, shas: set[str], cwd: str, cutoff: str) -> tuple[str, list[str], Answer]:
-    """The action's own spelling of its name, the pinned versions and the updates."""
+def _public_name(slug: str, cwd: str) -> str:
+    """The action's own spelling of its name, only when GitHub says its repository is public."""
+    code, out, err = run(["gh", "api", "--hostname", "github.com", f"repos/{slug}"], cwd)
+    said = _json(out, "GitHub") if code == 0 else {}
+    if not isinstance(said, dict) or said.get("private") is not False or not said.get("full_name"):
+        why = ("its repository is private" if isinstance(said, dict) and said.get("private")
+               else f"GitHub does not say its repository is public: {_said(err)}")
+        raise Unanswered(f"{slug} not asked about in OSV, {why}")
+    return str(said["full_name"])
+
+
+def _action(slug: str, shas: set[str], cwd: str,
+            cutoff: str) -> tuple[str | None, list[str], Answer]:
+    """The name OSV may be asked about, the pinned versions and the updates."""
     answer = Answer()
     tags = _action_tags(slug, cwd)
     pinned = {}
@@ -521,25 +704,32 @@ def _action(slug: str, shas: set[str], cwd: str, cutoff: str) -> tuple[str, list
             pinned[sha] = _pinned_version(slug, sha, tags)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
+    name = None
+    try:
+        name = _public_name(slug, cwd)
+    except Unanswered as failed:
+        answer.reasons.append(str(failed))
+        answer.not_compared.append(str(failed))
     try:
         releases = _action_releases(slug, cwd)
     except Unanswered as failed:
         answer.reasons.append(str(failed))
-        return slug, list(pinned.values()), answer
-    named = re.match(r"https://github\.com/([^/]+/[^/]+)/",
-                     str(releases[0].get("html_url")) if releases else "")
-    published = {item.get("tag_name") for item in releases}
+        return name, list(pinned.values()), answer
+    # A moving tag (`v1`, `v1.2`) has the date of the release on its commit.
+    dated = {tags.get(item.get("tag_name")) for item in releases if item.get("published_at")}
     aged = [item["tag_name"] for item in releases
             if item.get("tag_name") in tags and not item.get("draft") and not item.get("prerelease")
             and str(item.get("published_at") or "~") <= cutoff]
     for sha, version in pinned.items():
         now = version_key(version)
-        newer = [name for name in tags if "." in name and version_key(name) > now]
-        if newer and not published & set(newer):
-            answer.reasons.append(f"{slug} has tags after {version} and no dated release for them")
+        undated = sorted((tag for tag, commit in tags.items()
+                          if commit not in dated and version_key(tag) > now), key=version_key)
+        if undated:
+            answer.reasons.append(f"{slug} has {len(undated)} tag(s) after {version} with no dated "
+                                  f"release: {', '.join(undated[-5:])}")
         answer.updates += [{"name": slug, **row, "currentSha": sha, "targetSha": tags[row["target"]]}
                            for row in proposals(version, aged)]
-    return named.group(1) if named else slug, list(pinned.values()), answer
+    return name, list(pinned.values()), answer
 
 
 def actions_answer(root: Path, workflows: list[str], cutoff: str) -> Answer:
@@ -553,14 +743,15 @@ def actions_answer(root: Path, workflows: list[str], cutoff: str) -> Answer:
                   answer.reasons)
     for _name, _versions, part in found:
         answer.add(part)
+    asked = [(name, versions) for name, versions, _part in found if name]
     try:
         # Asked by name alone: OSV matches no version of an action, so the ranges are read here.
         records = osv_records([{"package": {"name": name, "ecosystem": "GitHub Actions"}}
-                               for name, _versions, _part in found])
+                               for name, _versions in asked])
     except Unanswered as failed:
         answer.reasons.append(str(failed))
         return answer
-    for (name, versions, _part), known in zip(found, records):
+    for (name, versions), known in zip(asked, records):
         for version in versions:
             reached = [item for item in known if _reach(item, "GitHub Actions", name, version)[0]]
             answer.vulnerabilities += _osv_rows(name, version, reached, "GitHub Actions")

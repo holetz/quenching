@@ -166,11 +166,19 @@ def resolve_executor_root(raw: Any) -> tuple[str | None, dict]:
 
 
 def _release_block(root: str) -> tuple[dict | None, dict]:
-    document, _info, refusal = repository_document(root)
+    document, info, refusal = repository_document(root)
     if refusal:
         return None, refusal
-    specs = (document or {}).get("specs")
-    block = specs.get("release") if isinstance(specs, dict) else None
+    if info.get("unparseable"):   # read as undeclared, it would turn every key here off in silence
+        return _refusal(f"{info['path']} cannot be read: {info['unparseable']}")
+    twice = [key for key in info.get("duplicateKeys") or []
+             if key == "specs" or re.match(r"specs\.release(?![^.\[])", key)]
+    if twice:   # the reader keeps the last one, which may be the one without the policy
+        return _refusal(f"`{twice[0]}` is declared twice in {info['path']}")
+    specs = (document or {}).get("specs", {})
+    if not isinstance(specs, dict):
+        return _refusal("`specs` must be an object when declared")
+    block = specs.get("release")
     if block is None:
         return {}, {}
     if not isinstance(block, dict):
