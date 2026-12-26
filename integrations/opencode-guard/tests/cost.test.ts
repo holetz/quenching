@@ -178,8 +178,10 @@ describe("2476: a entrada gigante da revisão de fim", () => {
       "git push --force origin x\n"
     const { probe } = counting()
     const env = { probe, rules: new RulesReader(probe), env: {} }
-    const began = Date.now()
+    const began = process.cpuUsage()
     expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
-    expect(Date.now() - began).toBeLessThan(20_000)
-  }, 30_000)
+    // CPU, não relógio: a carga de outra suíte não é custo da regra. O limite do teste é só a trava.
+    const spent = process.cpuUsage(began)
+    expect((spent.user + spent.system) / 1000).toBeLessThan(20_000)
+  }, 300_000)
 })

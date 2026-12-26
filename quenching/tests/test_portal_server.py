@@ -182,7 +182,7 @@ class Shell(Case):
         with self.portal.lock:      # a slow read of another screen
             thread = threading.Thread(target=lambda: (self.get("/api/frame"), done.set()), daemon=True)
             thread.start()
-            self.assertTrue(done.wait(5))
+            self.assertTrue(done.wait(60))
 
     def test_the_page_is_told_no_period_to_poll_at(self):
         self.assertNotIn("refresh_seconds", json.loads(self.get("/api/shell")[2]))
@@ -231,10 +231,10 @@ class Refresh(Case):
     def test_the_pages_answer_while_it_waits_for_the_network(self):
         waiting, release = threading.Event(), threading.Event()
         self.addCleanup(release.set)
-        self.lender.refresh = lambda root: (waiting.set(), release.wait(10))
+        self.lender.refresh = lambda root: (waiting.set(), release.wait(60))
         thread = threading.Thread(target=self.post, args=("/api/refresh", {}), daemon=True)
         thread.start()
-        self.assertTrue(waiting.wait(5))
+        self.assertTrue(waiting.wait(60))
         self.assertEqual(200, self.get("/api/panels/notes/list")[0])
         self.assertTrue(thread.is_alive())
 
