@@ -80,12 +80,15 @@ class Caller:
             raise ValueError("a caller needs an id")
         if not isinstance(self.person, str):
             raise ValueError("a caller's person must be text")
-        if isinstance(self.actions, str) or not all(isinstance(a, str) for a in self.actions):
+        if isinstance(self.actions, (str, bytes, Mapping)):
             raise ValueError("a caller's actions must be a set of names")
-        if core := sorted(set(self.actions).intersection(ACTIONS)):
+        actions = tuple(self.actions)       # read once: checking an iterator would use it up
+        if not all(isinstance(a, str) for a in actions):
+            raise ValueError("a caller's actions must be a set of names")
+        if core := sorted(set(actions).intersection(ACTIONS)):
             raise Refused(500, "sp-portal-core-action", f"the host names {', '.join(core)} in `Caller.actions`, and no "
                                                         "action of the core is granted there")
-        object.__setattr__(self, "actions", frozenset(self.actions))
+        object.__setattr__(self, "actions", frozenset(actions))
 
 
 def heaviest(states: list[str]) -> str:
@@ -214,6 +217,7 @@ class Action:
     also: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "also", tuple(self.also))      # judged again on every write
         for extra in self.also:
             if extra not in ACTIONS and not _OWN_ACTION.fullmatch(extra):
                 raise ValueError(f"a write's further action must be one of {', '.join(ACTIONS)}, not {extra!r}")

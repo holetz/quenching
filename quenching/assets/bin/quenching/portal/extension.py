@@ -13,21 +13,27 @@ import re
 import sys
 import threading
 import traceback
+from asyncio import CancelledError
 from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Event, InboxItem, Link, Metric, NotSetUp, Panel,
-                                    PortalContext, Summary, check)
+                                    PortalContext, Summary)
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
 #: break, the second when something is added. `js/kit.js` repeats it.
 CONTRACT = "1.0"
 _NAME = re.compile(r"[a-z0-9-]+")
 _FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
-#: What the code of a project may raise without taking the portal down: `sys.exit` too, which would end the event loop
-#: of the host. A `KeyboardInterrupt` is the person at the terminal, and goes on.
-FAILURES = (Exception, SystemExit)
+#: What ends the event loop or the task of a host when the code of a project raises it: a failure like any other here.
+ENDS = (SystemExit, CancelledError)
+#: What the code of a project may raise without taking the portal down. A `KeyboardInterrupt` is the person at the
+#: terminal, and goes on.
+FAILURES = (Exception, *ENDS)
+#: How many items of one list of a panel are read: one that never ends would grow until the process does.
+MAX_ITEMS = 200
 _VERSION = re.compile(r"([0-9]{1,4})\.([0-9]{1,4})")
 
 
@@ -40,7 +46,8 @@ class HostRefused(ValueError):
 
 
 class _Breach(Exception):
-    """What a panel's declaration breaks, in words the portal shows."""
+    """The rule of the contract a panel breaks, in fixed words: every caller reads them, so they never quote what the
+    panel declared, a path or the message of an error."""
 
 
 @dataclass(frozen=True)
@@ -86,14 +93,14 @@ def _agree(extension: Extension) -> None:
 def _servable(path: object, suffix: str) -> str:
     """Why `path` cannot be served as `suffix`, or ""."""
     if not isinstance(path, Path) or not path.is_absolute():
-        return f"must be an absolute path, not {path!r}"
+        return "must be an absolute path"
     if path.suffix != suffix:
-        return f"must be a {suffix} file, not {path.name}"
+        return f"must be a {suffix} file"
     try:        # a link is served by what it leads to
         led = path.resolve()
     except (OSError, RuntimeError):
-        return f"{path.name} leads nowhere"
-    return "" if led.suffix == suffix else f"{path.name} leads to a file that is not {suffix}"
+        return "leads nowhere"
+    return "" if led.suffix == suffix else f"leads to a file that is not {suffix}"
 
 
 def plain(value: Any) -> Any:
@@ -107,12 +114,24 @@ def _texts(item: object, *names: str) -> None:
             raise TypeError(f"{type(item).__name__}.{name} must be text")
 
 
-def tell(what: str, exc: BaseException) -> None:
-    """Say on the host's stderr what failed while answering a person, and where, never the message: it may quote a
-    credential or an address."""
+def _log(line: str) -> None:
+    """One line on the host's stderr, which may be closed, broken or missing: a log that fails fails no answer."""
+    try:
+        if sys.stderr is not None:
+            print(f"quenching portal: {line}", file=sys.stderr)
+    except Exception:  # noqa: BLE001 — there is nowhere left to say it
+        pass
+
+
+def _named(exc: BaseException) -> str:
+    """The type of a failure and the line that raised it, never its message: it may quote a credential or an address."""
     last = traceback.extract_tb(exc.__traceback__)[-1:]
-    where = f" at {last[0].filename}:{last[0].lineno}" if last else ""
-    print(f"quenching portal: {what} failed: {type(exc).__name__}{where}", file=sys.stderr)
+    return type(exc).__name__ + (f" at {last[0].filename}:{last[0].lineno}" if last else "")
+
+
+def tell(what: str, exc: BaseException) -> None:
+    """Say on the host's stderr what failed while answering a person, and where."""
+    _log(f"{what} failed: {_named(exc)}")
 
 
 class Guest(Panel):
@@ -134,36 +153,37 @@ class Guest(Panel):
         self._declared["extension"] = extension
 
     def _take(self, panel: Panel, sections: tuple[str, ...]) -> None:
-        """Read the declaration; raise `_Breach` with what breaks the contract."""
-        if broken := check(panel, sections):
-            raise _Breach(broken)
-        try:
-            _texts(panel, "title", "source", "cli", "icon")
-            for link in panel.links:
-                _texts(link, "view", "title", "icon")
-        except (AttributeError, TypeError) as exc:
-            raise _Breach(str(exc)) from None
+        """Read the declaration; raise `_Breach` with the rule it breaks."""
+        links = tuple(panel.links)
+        if not all(isinstance(link, Link) for link in links):
+            raise _Breach("an entry of `links` is not a Link")
+        for item, names in ((panel, ("title", "source", "cli", "icon")), *((ln, ("view", "title", "icon")) for ln in links)):
+            for name in names:
+                if not isinstance(getattr(item, name), str):
+                    raise _Breach(f"`{name}` must be text")
+        if not panel.title:
+            raise _Breach("it has no title")
+        if panel.section not in sections:
+            raise _Breach("its section is not one of the portal or of an extension")
         if not isinstance(panel.order, int):
             raise _Breach("the order must be a whole number")
-        if not all(isinstance(link, Link) for link in panel.links):
-            raise _Breach("an entry of `links` is not a Link")
         self._reads, self._writes = dict(panel.reads()), dict(panel.writes())
         for name in (*self._reads, *self._writes):
             if not isinstance(name, str) or not _NAME.fullmatch(name):
-                raise _Breach(f"the read or write name {name!r} must be lower-case letters, digits and dashes")
-        for name, write in self._writes.items():
+                raise _Breach("a read or write name must be lower-case letters, digits and dashes")
+        for write in self._writes.values():
             if not isinstance(write, Action):
-                raise _Breach(f"the write {name} is not an Action")
+                raise _Breach("a write is not an Action")
             for action in (write.action, *write.also):
                 if action and action not in ACTIONS and not action.startswith(f"{self.extension}:"):
-                    raise _Breach(f"the write {name} names the action {action}, of another extension")
+                    raise _Breach("a write names an action of another extension")
         self.title, self.section, self.order = panel.title, panel.section, panel.order
-        self.source, self.cli, self.icon, self.links = panel.source, panel.cli, panel.icon, panel.links
+        self.source, self.cli, self.icon, self.links = panel.source, panel.cli, panel.icon, links
         self._declared = plain(super().describe())
         for kind, path in (("js", panel.screen), ("css", panel.style)):
             if not path and kind == "js" or path is None:
                 continue
-            why = _servable(path, f".{kind}") or ("" if path.is_file() else f"{path.name} does not exist")
+            why = _servable(path, f".{kind}") or ("" if path.is_file() else "does not exist")
             if why:
                 raise _Breach(f"the {'screen' if kind == 'js' else 'stylesheet'} {why}")
             route = f"/screens/{self.id}.{kind}"
@@ -214,31 +234,36 @@ class Guest(Panel):
             tell(f"panel {self.id}: summary", exc)
             return self.unknown(f"o resumo falhou: {type(exc).__name__}")
 
-    def _items(self, found: Any, kind: type, *texts: str) -> list[dict[str, Any]]:
-        items = []
-        for item in found:
+    def _items(self, found: Any, kind: type, *texts: str) -> tuple[list[dict[str, Any]], bool]:
+        """The first `MAX_ITEMS` of `found`, and whether it held more."""
+        items, found, end = [], iter(found), object()
+        for item in islice(found, MAX_ITEMS):
             if not isinstance(item, kind) or getattr(item, "panel", self.id) != self.id:
                 raise TypeError(f"not {kind.__name__}s of this panel")
             _texts(item, *texts)
             items.append(plain(item.payload()))
-        return items
+        return items, len(items) == MAX_ITEMS and next(found, end) is not end
 
     def answers(self, ctx: PortalContext) -> tuple[dict[str, Any], list[dict], list[dict]]:
         """`(summary, inbox, today)` for the shell, as plain JSON. A list that fails leaves the summary `partial`:
-        what waits there is not known, and none shown is not "none waits"."""
+        what waits there is not known, and none shown is not "none waits". One that was cut says so in the reason."""
         summary = self._summary(ctx)
         if self.panel is None or summary["state"] == "unknown" and summary["reason"]:
             return summary, [], []
-        inbox, today = [], []
+        inbox, today, cut = [], [], False
         try:
-            inbox = self._items(self.panel.inbox(ctx), InboxItem, "id", "title", "state", "href", "since", "kind", "text")
+            inbox, cut = self._items(self.panel.inbox(ctx), InboxItem, "id", "title", "state", "href", "since", "kind", "text")
         except FAILURES as exc:  # noqa: BLE001 — said by `partial`
             tell(f"panel {self.id}: inbox", exc)
             summary["partial"] = True
+        summary["partial"] = summary["partial"] or cut
         try:
-            today = self._items(self.panel.today(ctx), Event, "at", "title", "text", "href", "state")
+            today, more = self._items(self.panel.today(ctx), Event, "at", "title", "text", "href", "state")
+            cut = cut or more
         except FAILURES as exc:  # noqa: BLE001 — the events of the day are lost, nothing waits on them
             tell(f"panel {self.id}: today", exc)
+        if cut and not summary["reason"]:
+            summary["reason"] = f"uma lista foi cortada em {MAX_ITEMS} itens"
         return summary, inbox, today
 
 
@@ -262,30 +287,22 @@ def _peek(item: Any, name: str) -> str:
         return ""
 
 
-def _message(exc: BaseException) -> str:
-    try:
-        return str(exc)
-    except FAILURES:
-        return "it cannot say why"
-
-
 def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, ...], taken: set[str]) -> Guest:
     """One entry of `panels` mounted, or its placeholder."""
     panel, reason = None, ""
     try:
         panel = entry if isinstance(entry, Panel) else entry()
         if not isinstance(panel, Panel):
-            raise _Breach(f"{type(panel).__name__} is not a quenching.portal.panel.Panel")
+            raise _Breach("it is not a Panel of quenching.portal.host")
         if not isinstance(panel.id, str) or not _NAME.fullmatch(panel.id):
-            raise _Breach(f"panel id {panel.id!r} must be lower-case letters, digits and dashes")
+            raise _Breach("its id must be lower-case letters, digits and dashes")
         if panel.id in taken:
-            raise _Breach(f"panel id {panel.id} is already used, by the core or by another panel")
+            raise _Breach("its id is already used, by the core or by another panel")
         return Guest(extension.name, panel.id, panel, sections=sections)
     except FAILURES as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
-        # the host is starting and nobody asked yet: its terminal gets the whole message, the page only a breach
-        print(f"quenching portal: extension {extension.name}: panel {number} was not mounted: "
-              f"{type(exc).__name__}: {_message(exc)}", file=sys.stderr)
-        reason = f"não foi montado: {_message(exc) if isinstance(exc, _Breach) else type(exc).__name__}"
+        rule = str(exc) if isinstance(exc, _Breach) else ""
+        _log(f"extension {extension.name}: panel {number} was not mounted: {rule or _named(exc)}")
+        reason = f"não foi montado: {rule or type(exc).__name__}"
     named = panel if panel is not None else entry
     own, title, section = (_peek(named, name) for name in ("id", "title", "section"))
     if not _NAME.fullmatch(own) or own in taken:
