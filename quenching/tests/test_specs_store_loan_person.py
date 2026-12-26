@@ -1,8 +1,10 @@
 """The verbs of a request a host answers for (`store_loan.acting`, spec 3078): they read as that person, keep nothing
 across people, write nothing, and take into their answer no output of another thread."""
+import ast
 import contextlib
 import io
 import os
+import pathlib
 import sys
 import threading
 import unittest
@@ -11,7 +13,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_specs_notes import Store
 from test_specs_store_loan import StoreCase
-from quenching.common.output import OwnThread
+from quenching.common.output import NoAbbrevParser, say
 from quenching.specs import directory, roles, store_loan
 from quenching.specs.backends import base
 from quenching.specs.commands import cli
@@ -63,7 +65,7 @@ class Notes(Kept, Store):
 class Answers(Kept, StoreCase):
     def test_no_verb_answers_one_caller_from_what_another_was_answered(self):
         with mock.patch.object(store_loan, "_signature", return_value=("same",)), \
-                mock.patch.object(cli, "main", side_effect=lambda argv: print('{"ok": true}') or 0) as ran:
+                mock.patch.object(cli, "main", side_effect=lambda argv: say('{"ok": true}') or 0) as ran:
             for caller, runs in (("a", 1), ("a", 1), ("b", 2), ("a", 2), (None, 3), ("a", 3)):
                 with store_loan.acting(caller) if caller else contextlib.nullcontext():
                     store_loan.verb(self.root, ["list"])
@@ -112,15 +114,70 @@ class Answers(Kept, StoreCase):
         self.assertEqual((0, True), (code, data["ok"]))
         self.assertEqual(("token of another request\n", "and its log\n"), (out.getvalue(), err.getvalue()))
 
-    def test_the_verbs_own_hold_on_stdout_passes_other_threads_on_too(self):
+    def test_a_thread_that_takes_the_streams_of_the_process_takes_no_answer(self):
+        """A host that captures its own output while a verb runs: `redirect_stdout` changes `sys` for every thread."""
+        real, inside, taken, done = cli.main, threading.Event(), threading.Event(), threading.Event()
+        before, mine, warned = (sys.stdin, sys.stdout, sys.stderr), io.StringIO(), io.StringIO()
+
+        def slow(argv):
+            inside.set()
+            taken.wait(5)
+            parser = NoAbbrevParser(prog="x")
+            with contextlib.suppress(SystemExit):
+                parser.error("a refusal of this person")
+            return real(argv)
+
+        def host():
+            inside.wait(5)
+            with contextlib.redirect_stdout(mine), contextlib.redirect_stderr(warned):
+                taken.set()
+                done.wait(5)
+        thread = threading.Thread(target=host)
+        with mock.patch.object(cli, "main", slow):
+            thread.start()
+            code, data = store_loan.verb(self.root, ["list"])
+            done.set()
+            thread.join()
+        self.assertEqual((0, True), (code, data["ok"]))
+        self.assertEqual(("", ""), (mine.getvalue(), warned.getvalue()))
+        self.assertEqual(before, (sys.stdin, sys.stdout, sys.stderr))
+
+    def test_a_verb_never_changes_the_streams_of_the_process(self):
+        before, seen, real = (sys.stdin, sys.stdout, sys.stderr), [], cli.main
+        with mock.patch.object(cli, "main", lambda argv: seen.append((sys.stdin, sys.stdout, sys.stderr)) or real(argv)), \
+                mock.patch.object(sys, "stdout", mock.Mock(wraps=sys.stdout)) as out:
+            store_loan.verb(self.root, ["list"])
+        self.assertEqual([(before[0], out, before[2])], seen)
+        out.reconfigure.assert_not_called()
+
+    def test_the_specs_pillar_writes_only_to_the_streams_of_its_verb(self):
+        """A `print` or a `sys.stdout` of the process would leave the answer of a server's verb out."""
+        root = pathlib.Path(store_loan.__file__).parent
+        broken = []
+        for file in sorted(root.rglob("*.py")):
+            if file.name in ("mcp.py", "store_loan.py"):        # the protocol's own process, and the refresh thread
+                continue
+            tree = ast.parse(file.read_text("utf-8"))
+            shim = any(isinstance(n, ast.ImportFrom) and n.module == "quenching.common.output"
+                       and any(a.name == "say" and a.asname == "print" for a in n.names) for n in tree.body)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "print" and not shim:
+                    broken.append(f"{file.relative_to(root)}:{node.lineno} print")
+                if isinstance(node, ast.Attribute) and node.attr in ("stdin", "stdout", "stderr", "redirect_stdout") \
+                        and getattr(node.value, "id", "") in ("sys", "contextlib") and file.name != "cli.py":
+                    broken.append(f"{file.relative_to(root)}:{node.lineno} {node.attr}")
+        self.assertEqual([], broken)
+
+    def test_the_hold_of_a_command_answers_what_any_stream_does_to_any_thread(self):
         from quenching.specs.commands.output import _HeldStdout
-        mine, others = io.StringIO(), io.StringIO()
-        held = _HeldStdout(OwnThread(mine, others), self.root)
+        others, seen = io.StringIO(), []
+        held = _HeldStdout(others, self.root)
         held.write("mine")
-        thread = threading.Thread(target=lambda: (held.write("theirs"), held.flush()))
+        thread = threading.Thread(target=lambda: (held.write("theirs"), held.flush(), seen.append(held.isatty())))
         thread.start()
         thread.join()
-        self.assertEqual(("", "theirs", "mine"), (mine.getvalue(), others.getvalue(), held.held.getvalue()))
+        self.assertEqual(("theirs", "mine", [False]), (others.getvalue(), held.held.getvalue(), seen))
+        self.assertFalse(held.isatty())
 
 
 if __name__ == "__main__":

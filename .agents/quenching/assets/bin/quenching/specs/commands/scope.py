@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 
+from quenching.common.output import say as print
 from quenching.specs.areas import (area_of_path, infer_area, resolve_person, spec_paths,
                                    spec_scope)
 from quenching.specs.backends import open_backend

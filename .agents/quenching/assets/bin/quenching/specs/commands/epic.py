@@ -10,11 +10,11 @@ import json
 import re
 import os
 import subprocess
-import sys
 import threading
 import time
 from queue import Queue
 
+from quenching.common.output import say as print, stdin
 from quenching.common.config import (azure_detect, declared_alias_provider, detect_provider,
                                       origin_remote)
 from quenching.common.tools import spawn_argv
@@ -460,7 +460,7 @@ def _batch_entries(args, out: Emitter):
     """`(entries, None)` read off stdin — a JSON list of `{spec, group?, after?, label?}` — or
     `(None, exit_code)` after a refusal. `after` is a list or a comma-separated string."""
     try:
-        raw = json.loads(sys.stdin.read() or "null")
+        raw = json.loads(stdin().read() or "null")
     except ValueError as exc:
         return None, _refuse(out, args, "sp-link-batch-bad", f"--batch reads a JSON list: {exc}")
     if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_BATCH:

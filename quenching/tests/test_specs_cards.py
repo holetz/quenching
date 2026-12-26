@@ -275,7 +275,7 @@ class CardCreation(GitStoreFixture):
                                   type=None, tags=None, complexity=None, card=5, json=True)
         buf = io.StringIO()
         with mock.patch.object(create_mod, "open_backend", lambda _r: (backend, {})), \
-                mock.patch.object(create_mod.sys, "stdin", io.StringIO("")), \
+                mock.patch("sys.stdin", io.StringIO("")), \
                 contextlib.redirect_stdout(buf):
             code = create_mod.cmd_new(args, path, Emitter())
         self.assertEqual(0, code, buf.getvalue())
@@ -290,7 +290,7 @@ class CardCreation(GitStoreFixture):
         buf = io.StringIO()
         with mock.patch.object(create_mod, "open_backend",
                                lambda _r: (MemoryBackend(), {})), \
-                mock.patch.object(create_mod.sys, "stdin", io.StringIO("")), \
+                mock.patch("sys.stdin", io.StringIO("")), \
                 contextlib.redirect_stdout(buf):
             code = create_mod.cmd_new(args, self.tmp, Emitter())
         self.assertEqual(2, code)
@@ -418,7 +418,7 @@ class CardTransitions(GitStoreFixture):
                                   type=None, tags=None, complexity=None, card=None, json=True)
         before = self.remote_tip()
         with mock.patch.object(create_mod, "open_backend", lambda _r: (backend, {})), \
-                mock.patch.object(create_mod.sys, "stdin", io.StringIO("")), \
+                mock.patch("sys.stdin", io.StringIO("")), \
                 contextlib.redirect_stdout(buf):
             code = create_mod.cmd_new(args, backend.repo_root, Emitter())
         got = json.loads(buf.getvalue())
@@ -437,7 +437,7 @@ class CardTransitions(GitStoreFixture):
         args = argparse.Namespace(name=title, title=None, verification=None, subject=None,
                                   type=None, tags=None, complexity=None, card=None, json=True)
         with mock.patch.object(create_mod, "open_backend", lambda _r: (backend, {})), \
-                mock.patch.object(create_mod.sys, "stdin", io.StringIO("")), \
+                mock.patch("sys.stdin", io.StringIO("")), \
                 contextlib.redirect_stdout(buf):
             code = create_mod.cmd_new(args, backend.repo_root, Emitter())
         self.assertEqual(0, code, buf.getvalue())

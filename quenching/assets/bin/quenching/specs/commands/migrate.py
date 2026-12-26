@@ -19,7 +19,6 @@ import json
 import os
 import re
 import signal
-import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import NamedTuple
@@ -29,7 +28,7 @@ from quenching.common.config import (config_path, declared_provider, detect_prov
                                      repository_document)
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.leak import guard_text
-from quenching.common.output import shell_line
+from quenching.common.output import say as print, shell_line, stderr
 from quenching.common.remote import without_credentials
 from quenching.specs import activity, claims, elements, notes, okrs
 from quenching.specs.backends import open_backend
@@ -1015,7 +1014,7 @@ def _interruptible():
 
 
 def _say_created(old: int, new: int) -> None:
-    print(f"created: {old} -> {new}", file=sys.stderr, flush=True)
+    print(f"created: {old} -> {new}", file=stderr(), flush=True)
 
 
 def _cmd_migrate_tracker(args, root: str, out: Emitter, cfg: dict, profile: TrackerProfile,

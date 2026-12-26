@@ -6,8 +6,8 @@ imports this module at its top, so a module-level edge would close a cycle."""
 from __future__ import annotations
 
 import os
-import sys
 
+from quenching.common.output import say as print, stderr
 from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
@@ -158,7 +158,7 @@ def announce_unproved(name: str) -> None:
           f"target — its writes have never seen a live response, so this one may fail, or "
           f"half-succeed and leave items behind. `tests/test_specs_backends.py`'s "
           f"`BackendEquivalence` proves the five primitives and their refusals for "
-          f"`files`/`memory`; nothing proves this call.", file=sys.stderr)
+          f"`files`/`memory`; nothing proves this call.", file=stderr())
 
 
 def find_repo_root(specs_root: str) -> str:

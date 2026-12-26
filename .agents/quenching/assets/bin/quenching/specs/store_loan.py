@@ -17,7 +17,7 @@ from contextvars import ContextVar
 from quenching.common.config import find_repo_root, repository_document
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
-from quenching.common.output import OwnThread
+from quenching.common.output import own_streams
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import READING_ONLY, BackendRefusal, SpecBackend, transport_read_only
@@ -30,7 +30,7 @@ from quenching.specs.directory import ACTING
 from quenching.specs.parse import edit
 from quenching.specs.parse.sections import OMITTED_LINE
 
-# stdin, stdout and stderr belong to the process: one verb at a time redirects them.
+# The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
@@ -140,14 +140,10 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 members.used(kept[1])
                 return 0, json.loads(kept[2])
         store = open_backend(root)[0] if reading else None
-        held = sys.stdin
-        sys.stdin = io.StringIO(stdin or "")
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
                 store.keep_derived = True
-            with contextlib.redirect_stdout(OwnThread(out, sys.stdout)), \
-                    contextlib.redirect_stderr(OwnThread(err, sys.stderr)), \
-                    muted(), members.recording() as foreign:
+            with own_streams(out, err, io.StringIO(stdin or "")), muted(), members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
@@ -155,7 +151,6 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
-            sys.stdin = held
             if hasattr(store, "keep_derived"):
                 store.keep_derived = False
         # an answer built on a read that failed is asked again, never reused as good

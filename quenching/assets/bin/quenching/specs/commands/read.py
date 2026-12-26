@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 
+from quenching.common.output import say as print
 from quenching.common.config import load_config
 from quenching.common.io import write_text
 from quenching.specs import claims
