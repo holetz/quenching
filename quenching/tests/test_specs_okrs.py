@@ -490,16 +490,21 @@ class MalformedResults(VerbFixture):
         # Every write stays in this clone: the pushes were about half of the cost, and what a push
         # does is the subject of other tests (spec 3075).
         self.enterContext(mock.patch.object(GitBackend, "_send_at_once", local))
+        def hand_edit(entry):
+            # The accepted writes leave an element, which wins over the entry: each write by hand
+            # removes it, in the same commit, so that the entry is what is read (spec 3102).
+            backend.update_element("okr", "o1", lambda *_: (None, {"okrs": [entry]}), sync=False)
+
         for field, value in [(f, v) for f in fields for v in VALUES.values()] + inner:
             if value == "\ud800" or "ud800" in json.dumps(value):
                 continue                     # no configuration file holds it
             with self.subTest((field, value if value != HUGE else "huge")):
-                backend.update_config(lambda _, entry={**stored, "id": "o1", field: value}: {"okrs": [entry]})
+                hand_edit({**stored, "id": "o1", field: value})
                 for argv in (["okrs"], ["okrs", "o1"], ["doctor"]):
                     self.assertIn(self.cli(*argv)[0], (0, 1, 2))
                 self.mcp("specs_read", "okrs")
                 self.mcp("specs_write", "okr_set", okr="o1", kr=json.dumps(SHARE))
-                backend.update_config(lambda _, entry={**stored, "id": "o1", field: value}: {"okrs": [entry]})
+                hand_edit({**stored, "id": "o1", field: value})
                 self.assertIn(self.cli("okr-set", "o1", "--start", "2027-02-01")[0], (0, 2))
 
 

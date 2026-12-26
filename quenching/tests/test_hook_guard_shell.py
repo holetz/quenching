@@ -12,7 +12,6 @@ from unittest import mock
 
 from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401  (temp root and git isolation)
-from _timing import best_cpu, children_cpu
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-shell.py"
@@ -1122,21 +1121,26 @@ class ReadingCost(Repository):
 
     def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
         """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
-        recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
-        against the same reading of a quarter of the input (spec 2616), on the CPU the guard spends (spec
-        2863): the runner's load scales neither, a blow-up does not. Linear growth is ~4x, 7.2x at worst
-        with 14 parallel runs on 12 cores (spec 2619); the guard with `TAIL_DEPTH` removed (each level
-        rereads the rest) is 10x-15x, so the bound sits between the two. Bodies under 200 lines hide
-        that removal, and so does a constant added to the bound (spec 3075)."""
+        recursion limit; the push after them is denied at a bounded cost. The cost is work done, the
+        characters handed to the tokenizer, and never time, which a loaded runner blurs (spec 3102).
+        The bound is a ratio against the same reading of a quarter of the input (spec 2616): with the
+        tails cut at `TAIL_DEPTH` it is ~6x, with each level rereading the rest it is ~16x."""
         def heredocs(count):
             return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 200 + "E-D\n") * count
                     + "git push --force origin x\n")
 
+        real, read = self.body.tokens_of, []
+
+        def counting(command, *args, **kwargs):  # it returns before the reading recurses: no frame added
+            read.append(len(command))
+            return real(command, *args, **kwargs)
+        self.body.tokens_of = counting
+
         costs = {}
-        for count, runs in ((85, 4), (340, 2)):  # the small one is the divisor: its noise moves the ratio most
-            text, answers = heredocs(count), []
-            costs[count] = best_cpu(lambda: answers.append(run(text, self.root)), runs, children_cpu)
-            self.assertEqual("deny", answers[-1]["hookSpecificOutput"]["permissionDecision"])
+        for count in (85, 340):
+            read.clear()
+            self.assertEqual("deny", self.out(heredocs(count))["hookSpecificOutput"]["permissionDecision"])
+            costs[count] = sum(read)
         self.assertLess(costs[340], 9 * costs[85])
 
 
