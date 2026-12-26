@@ -1,0 +1,312 @@
+"""What a project adds to the portal: an `Extension` of panels, sections and files, under a versioned contract.
+
+Only a host passes one (`host.py`); `cq portal serve` passes none and imports no code of the project. The core reads a
+declaration once, when it is mounted, and never trusts it to be right: a panel that does not load, breaks the contract or
+takes an id already used becomes a placeholder that says why, and whatever a mounted panel answers is checked before it
+joins the shell's page. The one thing that refuses the whole extension is a declaration the core cannot place: another
+contract, a section or a file it cannot serve.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+import threading
+import traceback
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Event, InboxItem, Link, Metric, NotSetUp, Panel,
+                                    PortalContext, Summary, check)
+
+#: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
+#: break, the second when something is added. `js/kit.js` repeats it.
+CONTRACT = "1.0"
+_NAME = re.compile(r"[a-z0-9-]+")
+_FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
+_VERSION = re.compile(r"([0-9]{1,4})\.([0-9]{1,4})")
+
+
+class HostRefused(ValueError):
+    """The portal does not start for this host: a stable `code`, the reason and the way out."""
+
+    def __init__(self, code: str, message: str, remedy: str = "") -> None:
+        super().__init__(f"{message}: {remedy}" if remedy else message)
+        self.code, self.message, self.remedy = code, message, remedy
+
+
+class _Breach(Exception):
+    """What a panel's declaration breaks, in words the portal shows."""
+
+
+@dataclass(frozen=True)
+class Section:
+    """A group of the navigation, between the core's Specs and Suporte; `order` places it among the extensions' own."""
+
+    id: str
+    title: str
+    order: int = 100
+
+
+@dataclass(frozen=True)
+class Extension:
+    """What a project adds. `contract` is the version it was written against.
+
+    An entry of `panels` is a `Panel`, or a function with no argument that returns one, so an import that fails takes
+    down that panel alone. `files` are the modules and stylesheets its screens share, by the name they are served under
+    (`/extensions/<name>/<file>`)."""
+
+    name: str
+    contract: str
+    panels: tuple[Panel | Callable[[], Panel], ...] = ()
+    sections: tuple[Section, ...] = ()
+    files: Mapping[str, Path] = field(default_factory=dict)
+
+
+def _agree(extension: Extension) -> None:
+    """Refuse an extension written for a contract this core does not offer."""
+    offered = tuple(map(int, CONTRACT.split(".")))
+    match = _VERSION.fullmatch(extension.contract) if isinstance(extension.contract, str) else None
+    if match is None:
+        raise HostRefused("sp-portal-contract", f"extension {extension.name} names no contract version",
+                          f'declare `contract="{CONTRACT}"`')
+    asked = int(match[1]), int(match[2])
+    if asked[0] == offered[0] and asked[1] <= offered[1]:
+        return
+    remedy = ("update quenching in this project (`cq deploy --target . --write`)" if asked > offered
+              else f"update the extension to contract {CONTRACT}, or keep the quenching it was written for")
+    raise HostRefused("sp-portal-contract", f"extension {extension.name} needs portal contract {extension.contract} "
+                                            f"and this quenching offers {CONTRACT}", remedy)
+
+
+def _servable(path: object, suffix: str) -> str:
+    """Why `path` cannot be served as `suffix`, or ""."""
+    if not isinstance(path, Path) or not path.is_absolute():
+        return f"must be an absolute path, not {path!r}"
+    return "" if path.suffix == suffix else f"must be a {suffix} file, not {path.name}"
+
+
+def _plain(value: Any) -> Any:
+    """`value` as the page will read it. Raises on what is not JSON, so it is one panel's failure, not the page's."""
+    return json.loads(json.dumps(value, allow_nan=False))
+
+
+def _texts(item: object, *names: str) -> None:
+    for name in names:
+        if not isinstance(getattr(item, name), str):
+            raise TypeError(f"{type(item).__name__}.{name} must be text")
+
+
+def tell(what: str, exc: BaseException) -> None:
+    """Say on the host's stderr what failed while answering a person, and where, never the message: it may quote a
+    credential or an address."""
+    last = traceback.extract_tb(exc.__traceback__)[-1:]
+    where = f" at {last[0].filename}:{last[0].lineno}" if last else ""
+    print(f"quenching portal: {what} failed: {type(exc).__name__}{where}", file=sys.stderr)
+
+
+class Guest(Panel):
+    """A panel of an extension as the server mounts it: its declaration read once, its answers checked every time.
+
+    With no `panel` it is the placeholder of one that could not be mounted, always `unknown` with the `reason`."""
+
+    def __init__(self, extension: str, panel_id: str, panel: Panel | None = None, *, title: str = "",
+                 section: str = "settings", reason: str = "", sections: tuple[str, ...] = SECTIONS) -> None:
+        self.extension, self.panel, self.reason = extension, panel, reason
+        self.id, self.title, self.section, self.order = panel_id, title or panel_id, section, 1000
+        #: One write of this panel at a time; the portal's own lock is never held for an extension.
+        self.writing = threading.RLock()
+        self.files: dict[str, Path] = {}
+        self._reads, self._writes = {}, {}
+        self._declared = super().describe()
+        if panel is not None:
+            self._take(panel, sections)
+        self._declared["extension"] = extension
+
+    def _take(self, panel: Panel, sections: tuple[str, ...]) -> None:
+        """Read the declaration; raise `_Breach` with what breaks the contract."""
+        if broken := check(panel, sections):
+            raise _Breach(broken)
+        try:
+            _texts(panel, "title", "source", "cli", "icon")
+            for link in panel.links:
+                _texts(link, "view", "title", "icon")
+        except (AttributeError, TypeError) as exc:
+            raise _Breach(str(exc)) from None
+        if not isinstance(panel.order, int):
+            raise _Breach("the order must be a whole number")
+        if not all(isinstance(link, Link) for link in panel.links):
+            raise _Breach("an entry of `links` is not a Link")
+        self._reads, self._writes = dict(panel.reads()), dict(panel.writes())
+        for name in (*self._reads, *self._writes):
+            if not isinstance(name, str) or not _NAME.fullmatch(name):
+                raise _Breach(f"the read or write name {name!r} must be lower-case letters, digits and dashes")
+        for name, write in self._writes.items():
+            if not isinstance(write, Action):
+                raise _Breach(f"the write {name} is not an Action")
+            for action in (write.action, *write.also):
+                if action and action not in ACTIONS and not action.startswith(f"{self.extension}:"):
+                    raise _Breach(f"the write {name} names the action {action}, of another extension")
+        self.title, self.section, self.order = panel.title, panel.section, panel.order
+        self.source, self.cli, self.icon, self.links = panel.source, panel.cli, panel.icon, panel.links
+        self._declared = _plain(super().describe())
+        for kind, path in (("js", panel.screen), ("css", panel.style)):
+            if not path and kind == "js" or path is None:
+                continue
+            why = _servable(path, f".{kind}") or ("" if path.is_file() else f"{path.name} does not exist")
+            if why:
+                raise _Breach(f"the {'screen' if kind == 'js' else 'stylesheet'} {why}")
+            route = f"/screens/{self.id}.{kind}"
+            self.files[route] = path
+            self._declared["screen" if kind == "js" else "style"] = route
+
+    def describe(self) -> dict[str, Any]:
+        return dict(self._declared)
+
+    def reads(self) -> Mapping[str, Any]:
+        return self._reads
+
+    def writes(self) -> Mapping[str, Action]:
+        return self._writes
+
+    def renew(self, ctx: PortalContext) -> None:
+        if self.panel is None:
+            return
+        try:
+            self.panel.renew(ctx)
+        except Exception as exc:  # noqa: BLE001 — it keeps what it had, and the others are asked
+            tell(f"panel {self.id}: renew", exc)
+
+    def unknown(self, reason: str = "", **more: Any) -> dict[str, Any]:
+        return Summary("unknown", source=self.source, reason=reason, **more).payload()
+
+    def _summary(self, ctx: PortalContext) -> dict[str, Any]:
+        if self.panel is None:
+            return self.unknown(self.reason)
+        try:
+            if why := self.panel.available(ctx):
+                return self.unknown(str(why), unset=isinstance(why, NotSetUp))
+            found = self.panel.summary(ctx)
+            if not isinstance(found, Summary):
+                raise TypeError("not a Summary")
+            _texts(found, "text", "source", "reason")
+            for metric in found.metrics:
+                if not isinstance(metric, Metric):
+                    raise TypeError("not a Metric")
+                _texts(metric, "label", "value", "unit", "text", "source", "href")
+                for state, count in metric.bar:
+                    if not isinstance(state, str) or not isinstance(count, int):
+                        raise TypeError("Metric.bar must be (state, count) pairs")
+            if not isinstance(found.waiting, int) or not isinstance(found.overlap, int):
+                raise TypeError("the counts must be whole numbers")
+            return _plain(found.payload())
+        except Exception as exc:  # noqa: BLE001 — one panel's failure is its own state
+            tell(f"panel {self.id}: summary", exc)
+            return self.unknown(f"o resumo falhou: {type(exc).__name__}")
+
+    def _items(self, found: Any, kind: type, *texts: str) -> list[dict[str, Any]]:
+        items = []
+        for item in found:
+            if not isinstance(item, kind) or getattr(item, "panel", self.id) != self.id:
+                raise TypeError(f"not {kind.__name__}s of this panel")
+            _texts(item, *texts)
+            items.append(_plain(item.payload()))
+        return items
+
+    def answers(self, ctx: PortalContext) -> tuple[dict[str, Any], list[dict], list[dict]]:
+        """`(summary, inbox, today)` for the shell, as plain JSON. A list that fails leaves the summary `partial`:
+        what waits there is not known, and none shown is not "none waits"."""
+        summary = self._summary(ctx)
+        if self.panel is None or summary["state"] == "unknown" and summary["reason"]:
+            return summary, [], []
+        inbox, today = [], []
+        try:
+            inbox = self._items(self.panel.inbox(ctx), InboxItem, "id", "title", "state", "href", "since", "kind", "text")
+        except Exception as exc:  # noqa: BLE001 — said by `partial`
+            tell(f"panel {self.id}: inbox", exc)
+            summary["partial"] = True
+        try:
+            today = self._items(self.panel.today(ctx), Event, "at", "title", "text", "href", "state")
+        except Exception as exc:  # noqa: BLE001 — the events of the day are lost, nothing waits on them
+            tell(f"panel {self.id}: today", exc)
+        return summary, inbox, today
+
+
+@dataclass(frozen=True)
+class Mounted:
+    """What the server serves of the extensions: every section in order (the core's among them), the titles of the
+    ones they add, the panels and the one table of files, by the exact path of the request."""
+
+    sections: tuple[str, ...] = SECTIONS
+    titles: Mapping[str, str] = field(default_factory=dict)
+    panels: tuple[Guest, ...] = ()
+    files: Mapping[str, Path] = field(default_factory=dict)
+
+
+def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, ...], taken: set[str]) -> Guest:
+    """One entry of `panels` mounted, or its placeholder."""
+    panel, reason = None, ""
+    try:
+        panel = entry if isinstance(entry, Panel) else entry()
+        if not isinstance(panel, Panel):
+            raise _Breach(f"{type(panel).__name__} is not a quenching.portal.panel.Panel")
+        if not isinstance(panel.id, str) or not _NAME.fullmatch(panel.id):
+            raise _Breach(f"panel id {panel.id!r} must be lower-case letters, digits and dashes")
+        if panel.id in taken:
+            raise _Breach(f"panel id {panel.id} is already used, by the core or by another panel")
+        return Guest(extension.name, panel.id, panel, sections=sections)
+    except Exception as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
+        # the host is starting and nobody asked yet: its terminal gets the whole message, the page only a breach
+        print(f"quenching portal: extension {extension.name}: panel {number} was not mounted: "
+              f"{type(exc).__name__}: {exc}", file=sys.stderr)
+        reason = f"não foi montado: {exc if isinstance(exc, _Breach) else type(exc).__name__}"
+    named = panel if panel is not None else entry
+    own, title, section = (getattr(named, name, None) for name in ("id", "title", "section"))
+    if not (isinstance(own, str) and _NAME.fullmatch(own) and own not in taken):
+        own = f"{extension.name}-panel-{number}"
+        while own in taken:
+            own += "-x"
+    title = title or getattr(entry, "__name__", "")
+    return Guest(extension.name, own, reason=reason, title=title if isinstance(title, str) else "",
+                 section=section if section in sections else "settings")
+
+
+def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
+    """Mount `extensions` beside the core, whose panel ids are `reserved`, those the host left out included."""
+    names: set[str] = set()
+    added: list[Section] = []
+    files: dict[str, Path] = {}
+    for extension in extensions:
+        if not isinstance(extension, Extension) or not isinstance(extension.name, str) \
+                or not _NAME.fullmatch(extension.name) or extension.name in names:
+            raise HostRefused("sp-portal-extension", "an extension needs a name of its own, in lower-case letters, "
+                                                     "digits and dashes")
+        names.add(extension.name)
+        _agree(extension)
+        for section in extension.sections:
+            if not isinstance(section, Section) or not isinstance(section.id, str) or not _NAME.fullmatch(section.id) \
+                    or section.id in (*SECTIONS, *(s.id for s in added)) or not isinstance(section.title, str) \
+                    or not section.title or not isinstance(section.order, int):
+                raise HostRefused("sp-portal-extension", f"extension {extension.name}: a section needs an id of its "
+                                                         f"own, a title and a whole-number order, not {section!r}")
+            added.append(section)
+        for name, path in extension.files.items():
+            why = "" if isinstance(name, str) and _FILE.fullmatch(name) else "is served under a name like `common.js`"
+            why = why or _servable(path, "." + name.rsplit(".", 1)[-1])
+            if why:
+                raise HostRefused("sp-portal-extension", f"extension {extension.name}: the file {name!r} {why}")
+            files[f"/extensions/{extension.name}/{name}"] = path
+    added.sort(key=lambda s: (s.order, s.id))
+    sections = (*SECTIONS[:-1], *(s.id for s in added), SECTIONS[-1])
+    taken, panels = set(reserved), []
+    for extension in extensions:
+        for number, entry in enumerate(extension.panels, 1):
+            guest = _guest(extension, number, entry, sections, taken)
+            taken.add(guest.id)
+            files.update(guest.files)
+            panels.append(guest)
+    return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files)
+
+
+__all__ = ["CONTRACT", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "tell"]

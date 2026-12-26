@@ -362,6 +362,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/deploy_data.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/extension.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",

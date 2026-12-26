@@ -3,11 +3,15 @@
 // e falha do mesmo jeito. Dado é escrito como texto (escapado pelo Preact), nunca como markup; um estado sempre leva
 // a sua palavra, nunca só a cor.
 import {
-  html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo,
+  html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary,
 } from "/static/vendor/htm-preact-standalone.module.js";
 
-export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo };
+export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary };
 export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
+
+// A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
+// mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
+export const CONTRACT = "1.0";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
