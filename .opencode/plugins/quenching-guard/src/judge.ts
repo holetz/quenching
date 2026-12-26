@@ -689,9 +689,42 @@ function fedScripts(command: string): string[] {
   return fed
 }
 
+// Os programas que se sabe não rodarem a entrada como comandos de shell.
+const TEXT_PROGRAMS = ["[", "az", "cat", "cd", "chmod", "cp", "cq", "echo", "gh", "git", "grep", "head", "jq", "ls",
+  "mkdir", "mv", "node", "printf", "python", "python3", "rm", "sed", "tail", "tee", "test", "touch", "true", "wc"]
+
+/** Se todo comando de `text` é um dos `TEXT_PROGRAMS`; falso onde não tokeniza. */
+function textOnly(text: string): boolean {
+  let tokens: string[]
+  try {
+    tokens = lex(text)
+  } catch {
+    return false
+  }
+  return segments(tokens).every((words) => {
+    const run = commandWords(withoutRedirects(words))
+    return !run.length || TEXT_PROGRAMS.includes(program(run[0]))
+  })
+}
+
+/** O comando sem os corpos fechados de heredoc com delimitador entre aspas, quando nenhum shell os lê: todo
+ *  comando dele, substituições incluídas, é um dos `TEXT_PROGRAMS`. O resto fica inteiro, como com `$'` e CR,
+ *  que aqui não se leem. */
+function withoutTextBodies(command: string): string {
+  if (!command.includes("<<") || command.includes("$'") || command.includes("\r")) return command
+  const spans: Array<[number, number]> = []
+  const visible = stripNoise(command, false, undefined, false, {}, spans)
+  const ran = [visible, ...quotedSubstitutions(visible), ...backtickSubstitutions(visible)]
+  // uma substituição de processo (`> >(bash)`) esconde o leitor numa palavra de redirecionamento
+  if (!spans.length || /[<>]\(/.test(visible) || !ran.every(textOnly)) return command
+  for (const [start, end] of spans.reverse()) command = command.slice(0, start) + command.slice(end)
+  return command
+}
+
 /** O que o comando roda além das próprias palavras: `$(...)` entre aspas, crases e o texto dado a um shell. */
 function indirectScripts(command: string, split: boolean, ansi: boolean, mode: Mode): string[] {
-  let found = quotedSubstitutions(command)
+  // só o comando inteiro diz quem lê um corpo: um texto tirado dele fica com os seus
+  let found = quotedSubstitutions(command === scope.command ? withoutTextBodies(command) : command)
   if (command.includes("`")) found = found.concat(backtickSubstitutions(stripNoise(command, split, undefined, ansi, mode)))
   return found.concat(fedScripts(command))
 }
@@ -929,8 +962,53 @@ function envCall(input: string[], start: string | null): { command: string[]; di
 
 /** What holds for the text being read: whether its parentheses scope a `cd` (`tidy`), the `GIT_DIR` and its like
  *  a `sh -c` inherits, its depth and the session's project directory. */
-const scope: { tidy: boolean; inherited: Array<[string, string]>; depth: number; project: string | null } = {
-  tidy: true, inherited: [], depth: 0, project: null,
+const scope: {
+  tidy: boolean; inherited: Array<[string, string]>; depth: number; project: string | null
+  /** Onde `reached` põe o switch do comando julgado. */
+  reached: string | null
+  /** Se esta passada segue um `cd` com opções; ela só acrescenta negativas. */
+  optioned: boolean
+  /** Se `$HOME` é o da sessão: o comando não atribui outro. */
+  home: boolean
+  /** O comando inteiro em julgamento. */
+  command: string
+} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, command: "" }
+
+const HOME_PREFIX = /^\$(?:HOME|\{HOME\})(?=\/|$)/
+const CD_OPTIONS = ["-P", "-L", "-e"]
+// A única forma cuja recusa cai, no começo do comando: `cd … && git …`.
+const REACHED = /^[ \t\n]*cd[ \t]+((?:-[PLe][ \t]+)*(?:--[ \t]+)?)("(?:\$HOME|\$\{HOME\})?[^"$`\\\n]*"|'[^'$`\n]*'|(?:\$HOME|\$\{HOME\})?[^\s"'$`\\;&|<>()*?[\]{}]+|\$HOME|\$\{HOME\})[ \t]*&&[ \t]*git[ \t]/
+
+const isPhysical = (options: string[]): boolean => options.filter((option) => option === "-P" || option === "-L").at(-1) === "-P"
+
+/** A pasta em que roda o processo aberto depois do `cd` do bash, links resolvidos, como o git a vê. O bash tira
+ *  o `..` do texto antes, salvo com `-P` (`physical`) ou quando esse caminho não é diretório. `written` é o caminho
+ *  como escrito; `directory`, null quando o texto não diz. */
+function landing(env: Env, directory: string | null, target: string, physical: boolean): { directory: string | null; written: string | null } {
+  if (moved(directory, target) === null) return { directory: null, written: null }
+  const written = asWritten(directory, target)!
+  const isDir = (path: string): boolean => env.probe.isDir?.(path) ?? env.probe.exists(path)
+  if (!isDir(written)) return { directory: written, written }
+  const lexical = resolve(written)
+  const path = realPath(physical || !isDir(lexical) ? written : lexical) ?? written
+  return { directory: path, written: path }
+}
+
+/** O diretório existente de um `cd <alvo> && git …` inicial cujo `cd` tem `--`, `-P`, `-L` ou `-e`, ou cujo
+ *  alvo começa com `$HOME`: ali o switch é julgado. Null em qualquer outra forma. */
+function reached(env: Env, command: string, directory: string | null): string | null {
+  const found = REACHED.exec(command)
+  if (!found) return null
+  const options = found[1].split(/[ \t]+/).filter(Boolean)
+  let target = found[2]
+  const single = target.startsWith("'")
+  if (single || target.startsWith('"')) target = target.slice(1, -1)
+  const home = single ? null : HOME_PREFIX.exec(target)
+  if (!options.length && !home) return null
+  if (home) target = "~" + target.slice(home[0].length)
+  if (!target || target.startsWith("-") || target.includes("$") || (target.startsWith("~") && target !== "~" && !target.startsWith("~/"))) return null
+  const path = landing(env, directory, target, isPhysical(options)).directory
+  return path !== null && (env.probe.isDir?.(path) ?? env.probe.exists(path)) ? path : null
 }
 const STAYS = 8 // how many directories a failed `cd` may leave the shell in
 const GIT_PLACE = /^(GIT_DIR|GIT_WORK_TREE)=([\s\S]*)$/
@@ -1088,6 +1166,7 @@ function judgePlaces(env: Env, tokens: string[], start: string | null, found: Fo
   let words: string[] = []
   const exported: Array<[string, string]> = []
   let undo: Array<string | null> | null = null
+  let count = 0
   for (const token of [...tokens, "\n"]) {
     const ends = isSeparator(token)
     const grouping = PUNCTUATION_ONLY.test(token) && /[()]/.test(token)
@@ -1100,13 +1179,15 @@ function judgePlaces(env: Env, tokens: string[], start: string | null, found: Fo
       const stripped = withoutRedirects(words)
       words = []
       const run = commandWords(stripped)
+      count += 1
       if (undo !== null && (run[0] === "exit" || run[0] === "return")) state = { ...state, stays: undo }
       undo = null
       if (stripped[0] === "export") exported.push(...placesIn(stripped))
-      const step = followedCd(stripped, state.directory)
+      const step = followedCd(env, stripped, state.directory)
       if (step.follows) {
         const next = step.directory
-        const written = next === null ? null : step.target === undefined ? state.written : asWritten(state.written, step.target)
+        const written = next === null ? null : step.written !== undefined ? step.written
+          : step.target === undefined ? state.written : asWritten(state.written, step.target)
         let { stays, pending } = state
         if (moves && written !== null && !(env.probe.isDir?.(written) ?? env.probe.exists(written))) {
           if (state.directory !== null && written !== state.written) pending = latest([...pending, state.directory])
@@ -1118,7 +1199,8 @@ function judgePlaces(env: Env, tokens: string[], start: string | null, found: Fo
       } else {
         const before = stripped.slice(0, stripped.length - run.length)
         const assigned = exported.map(([name, value]) => `${name}=${value}`)
-        for (const base of new Set([state.directory, ...state.stays])) {
+        const lifted = scope.reached !== null && scope.depth === 0 && count === 2 && stripped[0] === "git"
+        for (const base of lifted ? [scope.reached] : new Set([state.directory, ...state.stays])) {
           judgeMoving(env, [...assigned, ...before], run, base, state.known, found)
           judgeShellText(env, run, base, state.known, found, [...exported, ...placesIn(before)])
         }
@@ -1153,7 +1235,7 @@ function judgeEnv(env: Env, tokens: string[], start: string | null, found: Found
 /** Judges one segment for `judgeEnv` and returns the directory after it. */
 function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: string | null, found: Found): string | null {
   const stripped = withoutRedirects(raw)
-  const { follows, directory } = followedCd(stripped, from)
+  const { follows, directory } = followedCd(env, stripped, from)
   let run = follows ? null : envCall(stripped, directory)
   if (!run && !follows) { // `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
     const at = stripped.findIndex((word) => basename(word) === "git")
@@ -1170,9 +1252,19 @@ function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: st
 }
 
 /** Whether the segment is a `cd`, and the directory after it. */
-function followedCd(input: string[], directory: string | null): { follows: boolean; directory: string | null; target?: string } {
+function followedCd(env: Env, input: string[], directory: string | null): { follows: boolean; directory: string | null; target?: string; written?: string | null } {
   const words = commandWords(input, true, false)
   if (words[0] !== "cd" || words.length < 2 || commandWords(input, false, false)[0] !== "cd") return { follows: false, directory }
+  if (scope.optioned) {
+    let at = 1
+    while (at < words.length && CD_OPTIONS.includes(words[at])) at += 1
+    const options = words.slice(1, at)
+    if (words[at] === "--") at += 1
+    if (at > 1 && at === words.length - 1 && !words.some((word) => word.includes(CR_MARK))) {
+      const target = scope.home ? words[at].replace(HOME_PREFIX, "~") : words[at]
+      return { follows: true, ...landing(env, directory, target, isPhysical(options)) }
+    }
+  }
   const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
   // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
   const moves = operands.length < 2 && !words.some((word) => word.includes(CR_MARK))
@@ -1449,7 +1541,12 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), command })
+  try {
+    scope.reached = reached(env, command, directory)
+  } catch {
+    scope.reached = null // raised, it would leave the command unjudged
+  }
   try {
     for (const split of splits) merge(found, () => judgeParts.base(env, command, split, directory))
     if (found.deny.length) return found
@@ -1461,6 +1558,7 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
     }
   } finally {
     budget.deadline = null
+    scope.reached = null
   }
   return found
 }
@@ -1678,7 +1776,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     check()
     const stripped = withoutRedirects(raw)
     const words = commandWords(stripped)
-    const step = followedCd(stripped, where)
+    const step = followedCd(env, stripped, where)
     where = step.directory
     if (step.follows) continue
     copiesSecret(env, words, where, found)
@@ -1702,6 +1800,27 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     judgeEnv(env, tokens, directory, found)
   } catch {
     // raised, it would drop the denials this reading already has
+  }
+  try {
+    judgeOptioned(env, tokens, directory, found)
+  } catch (error) {
+    if (error instanceof Overrun || error instanceof RangeError) throw error
+    // raised, it would drop the denials this reading already has
+  }
+}
+
+/** O switch depois de um `cd` com opções, julgado de novo onde esse `cd` chega. */
+function judgeOptioned(env: Env, tokens: string[], directory: string | null, found: Found): void {
+  if (scope.optioned || !tokens.includes("cd") || !tokens.some((token) => CD_OPTIONS.includes(token) || token === "--")) return
+  scope.optioned = true
+  const extra: Found = { deny: [], ask: [], warn: [] }
+  try {
+    judgePlaces(env, tokens, directory, extra, true)
+    if (!scope.tidy) judgePlaces(env, tokens, directory, extra, false)
+    judgeEnv(env, tokens, directory, extra)
+  } finally {
+    scope.optioned = false
+    found.deny.push(...extra.deny.filter((reason) => !found.deny.includes(reason)))
   }
 }
 
