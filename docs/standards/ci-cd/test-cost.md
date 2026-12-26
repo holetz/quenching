@@ -284,6 +284,36 @@ Measured in spec 3102, best and median of 5 runs of each version, alternated, in
 | past the recursion limit | 25.9 / 31.3 | 8.0 / 14.0 | 20 of 20, without `TAIL_DEPTH` |
 | every JSON type stored | 18.1 / 19.4 | 13.1 / 13.3 | 20 of 20, without the list guard of `results_of` |
 
+### The walk that read the machine's sessions
+
+Spec 3145, 2026-12-26. `test_specs_agent_run.py::EveryWriteVerb` took minutes on a loaded developer
+machine (579 s and 175 s reported, not reproduced here) and 3 to 5 s per test on CI (run
+52005519733, junit of 3.11 and 3.13). The cause was not the 969 `git` processes of a walk, 2.7 s of
+them: `agent_time {"all": true}` read the whole session history of the machine, 17.1 of 20.5 s with
+a 3.3 GB OpenCode store and 5.2 GB of Claude Code transcripts. The fixture now points
+`QUENCHING_OPENCODE_DB` and `QUENCHING_TRANSCRIPTS_ROOT` at paths that do not exist. Every verb,
+case and assertion stays. Best of 3, one target at a time on a 12-thread machine at a load of 4-11,
+in seconds; CPU counts the processes started:
+
+| Target | Wall before | Wall after | CPU before | CPU after |
+| --- | --- | --- | --- | --- |
+| no agent variable | 20.6 | 4.4 | 20.6 | 4.5 |
+| the variable saying a person | 15.1 | 3.9 | 15.1 | 3.9 |
+| no role checked | 14.1 | 4.6 | 14.2 | 4.4 |
+| the class (4 tests) | 44.8 | 11.3 | 45.0 | 10.3 |
+
+With the role guard of `service` removed from `roles.action_of`, the walk and two tests of
+`NoNewLeniency` are red with the old file and with the new one. CI has no sessions to read, so its
+times and the shard weights do not change. **A test that calls a verb which reads this machine's
+state isolates that source.**
+
+**The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
+851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of
+`test_functional_checks_isolation.py` at 31-33 / 18 s each, 95 / 55 s together,
+`test_deploy_git_folder.py`, every way into the git folder, at 38 / 17 s and `test_suite.py`, every
+deployed combination, at 31 / 18 s. Halving the first, the largest of them, saves 48 / 27 summed
+seconds, about 13 / 7 s of wall at the run's 3.7 tests in parallel: under 2%.
+
 ### The release on the CI's proof
 
 [versioning-release.md](versioning-release.md) §The release takes the CI's proof. Release 12.2.0, on
