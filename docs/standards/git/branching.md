@@ -55,6 +55,21 @@ a spec's branch is `<type>/<id>-<handle>` and its commits and PR title `<type>(<
 `plan/<id>-…` branch cut before the switch keeps its name and its subjects until it closes, and the
 hooks and every reader accept both forms.
 
+## The nightly full gate on `develop`
+
+A spec merges on the affected scope, so `ci.yml` also runs the full gate on `develop` every night
+(its schedule runs on the default branch) and by a manual start (`gh workflow run ci.yml --ref
+develop`). While it is red, one issue titled "The nightly full gate on develop is red" is open, and
+the next green run closes it.
+
+- **Read the run the issue links.** It names the jobs, and the steps when the run could be read. A
+  step that is not a test (the coverage floor, a doctor) is fixed as any pre-existing red.
+- **Tests failed** → find the culprit by the recipe of
+  [test-cost.md](/docs/standards/ci-cd/test-cost.md) §Finding the culprit, then capture it with
+  `/quenching-specs create`: the merge, the failing tests and the reproduction.
+- **Do not promote a commit with a red full gate.** The nightly's checks attach to the commit it ran
+  on, so a promotion of that same commit shows them.
+
 ## The PR is the entry route
 
 All work enters its base through a pull request: `/quenching-git pr-create` opens it against the
