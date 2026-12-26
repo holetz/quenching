@@ -21,8 +21,9 @@ local `/.specs/` workspace.
 
 Three tiers, one gate — pick the narrowest that answers the question:
 
-- building a task: `python3 -m scripts.toolchain.test --affected` runs the diff's tests and defers
-  the `integration` layer;
+- building a task: `python3 -m scripts.toolchain.test <path>` runs the test file or directory the task
+  touched, its `integration` layer included; `python3 -m scripts.toolchain.affected <file>` names the
+  tests of a source file, and `--affected` runs the branch's selection, without that layer;
 - closing a spec: the `Gate light` check on the PR head is the gate (it runs on the tree merged with
   develop), with only the tasks' tests, Ruff, `cq deploy --check` and the citation check run locally
   ([task-execution.md](/docs/standards/workflows/task-execution.md) §The closing gate may be the PR's CI);
