@@ -1,6 +1,7 @@
 {
   "backend": "git",
   "shared": {
+    "artifactLanguage": "en",
     "ci": {
       "enforce": "when-present"
     },
