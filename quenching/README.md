@@ -171,6 +171,9 @@ motion, shadows, breakpoints, and snippets remain in the source and sidecar.
 | `/quenching-align toolchain` | Probes applicability, inventories the target's toolchain artifacts, applies only mechanical and bounded structural repairs, and reports target-owned build policy. |
 | `/quenching-align status toolchain` | Reports applicability, manifests, locks, language pins, tool configuration and `tc-*` findings without writing. |
 
+`cq toolchain outdated` lists the newer versions and known vulnerabilities of `uv`, npm and GitHub
+Actions pinned by SHA. A release shows it before the tests, and it runs on demand at any time.
+
 ### The delivery front — workflows, reachability and release shape
 
 | Command | Does |

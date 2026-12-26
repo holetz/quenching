@@ -40,7 +40,7 @@ These policy choices also stay outside the verifier until a target contract make
 statically decidable:
 
 - formatter and ruleset selection;
-- upgrade cadence and dependency policy;
+- upgrade cadence and dependency policy (the suggested default is `toolchain_read(verb="outdated")` at each release; Dependabot and Renovate stay valid);
 - adopting a lock where none is required by the target ecosystem;
 - selecting a language version, tool pin or build backend where no source is declared.
 

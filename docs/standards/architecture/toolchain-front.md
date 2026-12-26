@@ -2,12 +2,12 @@
 type: standard
 title: Toolchain front
 description: The target repository's toolchain surface — manifests, locks, language pins and tool configuration, with explicit ownership boundaries and stable tc-* findings
-resource: .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
+resource: quenching/assets/bin/quenching/toolchain/**, quenching/assets/bin/quenching/common/ecosystems.py, .agents/quenching.json, pyproject.toml, uv.lock, AGENTS.md, .github/workflows/**
 tags: [architecture, toolchain, dependencies, build, configuration]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository
+source: spec 1067 (task 1.1, 2026-08-31) — the admission evidence, cross-file surface and ownership boundaries were measured in the current repository; spec 3063 (the dependency check)
 maintainer: quenching
 ---
 
@@ -134,6 +134,36 @@ The complete one-band mapping is:
 The remedy named for a finding is capability-shaped. A future verifier must prove that the
 concrete regeneration, bounded repair or handoff exists before presenting the finding; "fix the
 lock" without an available action is not a complete closure.
+
+## The dependency check
+
+`cq toolchain outdated` (`toolchain_read(verb="outdated")`) lists the newer versions and the known
+vulnerabilities of what the repository depends on. It writes nothing, and it runs on demand and at
+the start of a release ([release-flow.md](../workflows/release-flow.md) §The dependency check). It is
+the suggested default for a target; Dependabot and Renovate stay valid choices.
+
+| Ecosystem | Read from | Newer versions | Vulnerabilities |
+| --- | --- | --- | --- |
+| `uv` | every tracked `uv.lock` | `uv pip compile --exclude-newer`, on the target's own index | OSV |
+| `npm` | every tracked `package-lock.json` with `packages` | `npm view`, on the target's own registry, never past the `latest` tag | `npm audit` |
+| `github-actions` | actions pinned by SHA, placed by the version tag on that commit | the action's GitHub releases (`gh`) | OSV |
+
+- **State.** `measured` means every question about the ecosystem was answered. Anything else is
+  `not-measured` with its `reasons`, and never reads as up to date; what was found is still listed. A
+  declared ecosystem outside the table is `not-measured`.
+- **`notCompared`** names what has no exact version to compare: a manifest without a lock, an action
+  pinned by tag or branch, a package from git or a local path. It does not change the state.
+- **Updates cover direct dependencies**: the newest within the current major, and the newest beyond
+  it (`level`: `patch`, `minor`, `major`). **Vulnerabilities cover every locked package.**
+- **The wait is 7 days**, a constant: a version published later is not proposed. A vulnerability's
+  `fixedIn` ignores the wait.
+- **A request carries package names and versions only.** `npm` runs over a throwaway lock rebuilt
+  from them; the names of the project and of its workspaces are never sent. A Python package from a
+  registry other than PyPI is not sent to OSV, and is a reason for `not-measured`.
+- **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
+  (`specs.release.blockVulnerabilityFrom`) blocks; 2 is an invalid policy.
+- Folders named `fixtures`, `testdata` or `node_modules`, and what `cq deploy` installed, declare
+  nothing.
 
 ## Mold and implementation boundary
 
