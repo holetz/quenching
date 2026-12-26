@@ -12,9 +12,11 @@ the last run ends, counted from the start of this gate. `CONDITIONS` alternate u
 `REPETITIONS` valid runs. A run is invalid, and is repeated, when a pytest that does not descend
 from this script is seen, when a run exits non-zero, or when it passes `RUN_TIMEOUT`.
 
-Beside the time: CPU seconds of the runs, bytes written to the physical disk (all, and the split
-between `user.slice` and the rest, from the cgroups' `io.stat`) and the I/O pressure. A counter the
-machine does not offer is reported as not measured. These figures do not enter the decision rules.
+Condition F is A with the temp root on the SSD; in A to E it is in RAM. Beside the time: the CPU
+seconds and the bytes the measured process tree wrote, orphans included, since this script adopts
+and reaps them. A run is also invalid when the rest of the machine used more than
+`MAX_OUTSIDE_CPUS` or `MAX_OUTSIDE_DISK_MB_S`, averaged over the run. I/O pressure is context. A
+counter the machine does not offer is reported as not measured.
 
 Linux only. State and logs go to `.quenching/measure/contention/`.
 """
@@ -22,23 +24,26 @@ Linux only. State and logs go to `.quenching/measure/contention/`.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import ctypes
 import json
 import os
 import pathlib
 import re
+import shutil
 import signal
 import statistics
 import subprocess
 import sys
 import time
 
-from scripts.toolchain import gate_lock, measure_io, slots, test
+from scripts.toolchain import gate_lock, measure_io, slots, test, tmproot
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT = ".quenching/measure/contention"
 COMMITTED = "scripts/toolchain/contention_report.json"
-# About one minute alone at five workers: 329 s of stored weight (`shard_weights.json`), git- and
-# file-heavy so the disk is exercised.
+# Git- and file-heavy, so the disk is exercised. Their length on this machine is unknown until the
+# calibration: the stored weights they were picked by (`shard_weights.json`) are stale.
 TESTS = [f"quenching/tests/{name}.py" for name in (
     "test_specs_okrs", "test_deploy_keep_format", "test_portal_tarefas",
     "test_specs_merge_record", "test_git_promotion_reverts")]
@@ -47,77 +52,58 @@ MAX_LOAD = 2.0
 MAX_INVALID_IN_A_ROW = 3
 RUN_TIMEOUT = 1800.0
 LATE_START = 5.0
-# `all_cores`: this gate declares every physical core; `neighbour`: None, "unbudgeted" or "slots".
+MAX_OUTSIDE_CPUS = 1.5
+MAX_OUTSIDE_DISK_MB_S = 10.0  # read and written, journal and metadata of the run included
+# `all_cores`: this gate declares every physical core; `neighbour`: None, "unbudgeted" or "slots";
+# `disk`: the temp root is on the SSD instead of in RAM.
 CONDITIONS = {
-    "A": {"all_cores": False, "neighbour": None, "delay": 0.0},
-    "B": {"all_cores": True, "neighbour": None, "delay": 0.0},
-    "C": {"all_cores": False, "neighbour": "unbudgeted", "delay": 0.0},
-    "D": {"all_cores": False, "neighbour": "slots", "delay": 0.0},
-    "E": {"all_cores": True, "neighbour": "slots", "delay": LATE_START},
-}
+    name: {"all_cores": all_cores, "neighbour": neighbour, "delay": delay, "disk": disk}
+    for name, all_cores, neighbour, delay, disk in (
+        ("A", False, None, 0.0, False), ("B", True, None, 0.0, False),
+        ("C", False, "unbudgeted", 0.0, False), ("D", False, "slots", 0.0, False),
+        ("E", True, "slots", LATE_START, False), ("F", False, None, 0.0, True))}
 # Guess of each condition's length, in calibration runs, until it has been measured once.
-GUESS = {"A": 1, "B": 1, "C": 3, "D": 2, "E": 2}
-FIGURES = ("seconds", "gate_seconds", "neighbour_seconds", "cpu_seconds", "tree_written_bytes",
-           "disk_written_bytes", "user_written_bytes", "other_written_bytes",
-           "io_some_percent", "io_full_percent")
+GUESS = {"A": 1, "B": 1, "C": 3, "D": 2, "E": 2, "F": 1}
+FIGURES = ("seconds", "gate_seconds", "neighbour_seconds", "cpu_seconds", "written_bytes",
+           "io_some_percent", "io_full_percent", "outside_cpus",
+           "outside_disk_mb_s")
 DROPPED_ENV = (slots.SLOTS_ENV, slots.ROOT_ENV, slots.TIMEOUT_ENV, slots.HELD_ENV,
                "PYTEST_XDIST_AUTO_NUM_WORKERS", "PYTEST_ADDOPTS", "QUENCHING_TEST_TMPROOT")
 
 
 # ----------------------------------------------------------------------------- the machine
-def read_io_stat(path: pathlib.Path, device: str | None) -> int | None:
-    """`wbytes` of one `maj:min` device in a cgroup's `io.stat`; None when it cannot be read."""
-    try:
-        text = path.read_text()
-    except OSError:
-        return None
-    for line in text.splitlines():
-        fields = line.split()
-        if fields and fields[0] == device:
-            values = dict(item.split("=", 1) for item in fields[1:] if "=" in item)
-            return int(values["wbytes"]) if "wbytes" in values else None
-    return None
+def tree_io(path=pathlib.Path("/proc/self/io")) -> dict[str, int]:
+    """Bytes read and dirtied by this process and the ones it reaped.
 
-
-def read_pressure(path: pathlib.Path) -> dict[str, int]:
-    """The stalled microseconds so far, by `some` and `full`; empty when unavailable."""
+    `cancelled_write_bytes` is left out: a reaped child's does not reach its parent here."""
     try:
-        text = path.read_text()
-    except OSError:
+        values = dict(line.split(": ") for line in path.read_text().splitlines())
+        return {"read": int(values["read_bytes"]), "written": int(values["write_bytes"])}
+    except (OSError, ValueError, KeyError):
         return {}
-    return {m[1]: int(m[2]) for m in re.finditer(r"^(some|full) .*total=(\d+)", text, re.M)}
 
 
-def physical_disk(root: pathlib.Path) -> str | None:
-    """`maj:min` of the physical disk under the checkout."""
-    name = measure_io._device_of(root)
-    try:
-        return pathlib.Path(f"/sys/class/block/{name}/dev").read_text().strip() if name else None
-    except OSError:
-        return None
-
-
-def read_counters(device: str | None, cgroups=pathlib.Path("/sys/fs/cgroup"),
-                  pressure=pathlib.Path("/proc/pressure/io")) -> dict:
-    stalled = read_pressure(pressure)
-    return {"disk": read_io_stat(cgroups / "io.stat", device),
-            "user": read_io_stat(cgroups / "user.slice" / "io.stat", device),
-            "some": stalled.get("some"), "full": stalled.get("full")}
-
-
-def io_figures(before: dict, after: dict, seconds: float) -> dict:
-    def delta(key):
-        if before.get(key) is None or after.get(key) is None:
-            return None
-        return after[key] - before[key]
-
-    disk, user = delta("disk"), delta("user")
-    out = {"disk_written_bytes": disk, "user_written_bytes": user,
-           "other_written_bytes": None if disk is None or user is None else max(0, disk - user)}
-    for kind in ("some", "full"):
-        stalled = delta(kind)
-        out[f"io_{kind}_percent"] = None if stalled is None else round(stalled / (seconds * 1e4), 1)
+def host_counters(device: str | None, proc=pathlib.Path("/proc")) -> dict:
+    """The machine's busy CPU seconds, bytes moved by `device` and stalled microseconds."""
+    out = {"cpu": None, "disk": None, "some": None, "full": None}
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        ticks = [int(n) for n in (proc / "stat").read_text().split("\n", 1)[0].split()[1:9]]
+        out["cpu"] = (sum(ticks) - ticks[3] - ticks[4]) / os.sysconf("SC_CLK_TCK")  # not idle/iowait
+    with contextlib.suppress(OSError, ValueError, IndexError):
+        for line in (proc / "diskstats").read_text().splitlines():
+            fields = line.split()
+            if fields[2] == device:
+                out["disk"] = (int(fields[5]) + int(fields[9])) * 512
+    with contextlib.suppress(OSError):
+        text = (proc / "pressure" / "io").read_text()
+        out.update({m[1]: int(m[2]) for m in re.finditer(r"^(some|full) .*total=(\d+)", text, re.M)})
     return out
+
+
+def filesystem(path: pathlib.Path) -> str:
+    target = os.path.realpath(path)
+    return next((fstype for mount, fstype in tmproot._mounts()
+                 if target == mount or target.startswith(mount.rstrip("/") + "/")), "unknown")
 
 
 def is_pytest(argv: list[str]) -> bool:
@@ -133,29 +119,57 @@ def is_pytest(argv: list[str]) -> bool:
         flag == "-m" and module == "pytest" for flag, module in zip(argv, argv[1:]))
 
 
-def foreign_pytests(own: int, proc=pathlib.Path("/proc")) -> list[str]:
-    """`pid: command` of each pytest that does not descend from `own`."""
-    parents, found = {}, {}
+def process_table(proc=pathlib.Path("/proc")) -> dict[int, tuple[int, list[str]]]:
+    """Each process's parent and command line."""
+    table = {}
     for entry in proc.glob("[0-9]*"):
         try:
             stat = (entry / "stat").read_text(errors="replace")
             raw = (entry / "cmdline").read_bytes()
         except OSError:
             continue
-        pid = int(entry.name)
-        parents[pid] = int(stat.rsplit(")", 1)[1].split()[1])
         argv = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
-        if is_pytest(argv):
-            found[pid] = " ".join(argv)[:160]
-    foreign = []
-    for pid, command in sorted(found.items()):
-        node, seen = pid, set()
-        while node in parents and node != own and node not in seen:
-            seen.add(node)
-            node = parents[node]
-        if node != own:
-            foreign.append(f"{pid}: {command}")
-    return foreign
+        table[int(entry.name)] = (int(stat.rsplit(")", 1)[1].split()[1]), argv)
+    return table
+
+
+def descends(table: dict, pid: int, own: int) -> bool:
+    seen = set()
+    while pid in table and pid not in seen:
+        seen.add(pid)
+        pid = table[pid][0]
+        if pid == own:
+            return True
+    return False
+
+
+def foreign_pytests(own: int, proc=pathlib.Path("/proc")) -> list[str]:
+    """`pid: command` of each pytest that does not descend from `own`."""
+    table = process_table(proc)
+    return [f"{pid}: {' '.join(argv)[:160]}" for pid, (_, argv) in sorted(table.items())
+            if is_pytest(argv) and pid != own and not descends(table, pid, own)]
+
+
+def adopt_orphans(on: bool) -> None:
+    """Orphaned descendants become this process's children, so reaping them counts their use."""
+    with contextlib.suppress(OSError, AttributeError):
+        ctypes.CDLL(None).prctl(36, int(on), 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+
+
+def end_descendants() -> None:
+    """Kill and reap everything this process started, whatever group or session it moved to."""
+    while True:
+        table = process_table()
+        for pid in table:
+            if descends(table, pid, os.getpid()):
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            return
+        time.sleep(0.02)
 
 
 class Bench:
@@ -165,7 +179,10 @@ class Bench:
         self.root, self.out = root, out
         self.neighbour_root = out / "neighbour"
         self.cores = slots.physical_cores()
-        self.device = physical_disk(root)
+        self.device = measure_io._device_of(root)
+        folder = f"quenching-contention-{os.getuid()}"
+        self.temp_ram = tmproot.resolve().path / folder
+        self.temp_disk = pathlib.Path("/var/tmp") / folder
         self.python = ""
         self.delay_scale = 1.0
 
@@ -188,9 +205,9 @@ class Bench:
     def foreign(self) -> list[str]:
         return foreign_pytests(os.getpid())
 
-    def counters(self) -> dict:
-        os.sync()  # written pages still in memory would be charged to the next run
-        return read_counters(self.device)
+    def host(self) -> dict:
+        os.sync()  # what the run left in memory belongs to it, not to the next one
+        return host_counters(self.device)
 
     def git(self, *args: str, cwd: pathlib.Path | None = None) -> str:
         done = subprocess.run(["git", *args], cwd=cwd or self.root, capture_output=True,
@@ -209,7 +226,11 @@ class Bench:
             self.git("clone", "--quiet", "--local", str(self.root), str(self.neighbour_root))
         if self.git("rev-parse", "HEAD", cwd=self.neighbour_root) != head:
             self.git("switch", "--quiet", "--detach", head, cwd=self.neighbour_root)
-        return {"head": head, "tests": TESTS, "cores": self.cores}
+        roots = {name: {"path": str(path), "filesystem": filesystem(path.parent)}
+                 for name, path in (("A-E", self.temp_ram), ("F", self.temp_disk))}
+        if roots["F"]["filesystem"] == "tmpfs":
+            raise Refusal(f"{self.temp_disk.parent} is a tmpfs: condition F needs the disk")
+        return {"head": head, "tests": TESTS, "cores": self.cores, "temp_roots": roots}
 
     def command(self, condition: str, role: str) -> tuple[list[str], dict, pathlib.Path]:
         spec = CONDITIONS[condition]
@@ -229,19 +250,46 @@ class Refusal(Exception):
 
 
 # ----------------------------------------------------------------------------- one run
-def _cpu_and_blocks() -> tuple[float, int]:
+def _cpu() -> tuple[float, float]:
+    """CPU seconds of the reaped tree and of this script."""
     import resource
 
-    used = resource.getrusage(resource.RUSAGE_CHILDREN)
-    return used.ru_utime + used.ru_stime, used.ru_oublock
+    return tuple(used.ru_utime + used.ru_stime for used in map(
+        resource.getrusage, (resource.RUSAGE_CHILDREN, resource.RUSAGE_SELF)))
+
+
+def usage(before: dict, after: dict, seconds: float) -> dict:
+    """One run's figures from two readings; None wherever a counter is missing."""
+    def delta(part, key):
+        first, last = before[part].get(key), after[part].get(key)
+        return None if first is None or last is None else last - first
+
+    tree = {key: delta("io", key) for key in ("read", "written")}
+    cpu, host, disk = before["cpu"], delta("host", "cpu"), delta("host", "disk")
+    tree_cpu, own_cpu = after["cpu"][0] - cpu[0], after["cpu"][1] - cpu[1]
+    out = {"cpu_seconds": round(tree_cpu, 1), "written_bytes": tree["written"],
+           "outside_cpus": None if host is None
+           else round(max(0.0, host - tree_cpu - own_cpu) / seconds, 2),
+           "outside_disk_mb_s": None if disk is None or None in tree.values() else round(max(
+               0, disk - tree["read"] - tree["written"]) / seconds / 2**20, 2)}
+    for kind in ("some", "full"):
+        stalled = delta("host", kind)
+        out[f"io_{kind}_percent"] = None if stalled is None else round(stalled / (seconds * 1e4), 1)
+    return out
 
 
 def run_condition(bench: Bench, condition: str, label: str, poll: float = 0.5) -> dict:
     spec = CONDITIONS[condition]
     logs = bench.out / "logs"
     logs.mkdir(parents=True, exist_ok=True)
-    before = bench.counters()
-    cpu0, blocks0 = _cpu_and_blocks()
+    base = bench.temp_disk if spec["disk"] else bench.temp_ram
+    shutil.rmtree(base, ignore_errors=True)  # what a killed measurement left
+    temp = base / label
+    temp.mkdir(parents=True, mode=0o700)
+
+    def reading() -> dict:
+        return {"host": bench.host(), "cpu": _cpu(), "io": tree_io()}
+
     running: dict[str, subprocess.Popen] = {}
     ended: dict[str, float] = {}
     started: dict[str, float] = {}
@@ -252,14 +300,17 @@ def run_condition(bench: Bench, condition: str, label: str, poll: float = 0.5) -
 
     def start(role: str) -> None:
         argv, env, cwd = bench.command(condition, role)
+        env.update(dict.fromkeys((*tmproot.ENV_KEYS, tmproot.OVERRIDE), str(temp)))
         with (logs / f"{label}-{role}.log").open("w") as log:
             running[role] = subprocess.Popen(argv, cwd=cwd, env=env, stdout=log,
-                                             stderr=subprocess.STDOUT, start_new_session=True)
+                                             stderr=subprocess.STDOUT)
         started[role] = time.monotonic()
         pending.remove(role)
 
-    t0 = time.monotonic()
+    adopt_orphans(True)
     try:
+        before = reading()
+        t0 = time.monotonic()
         start("gate")
         next_scan = 0.0
         while pending or len(codes) < len(running):
@@ -277,23 +328,24 @@ def run_condition(bench: Bench, condition: str, label: str, poll: float = 0.5) -
                 break
             time.sleep(poll if not pending else min(poll, 0.1))
     finally:
-        for process in running.values():
-            if process.poll() is None:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait()
+        end_descendants()
+        adopt_orphans(False)
+        shutil.rmtree(base, ignore_errors=True)
     seconds = max(ended.values(), default=time.monotonic()) - t0
-    cpu1, blocks1 = _cpu_and_blocks()
-    after = bench.counters()
+    after = reading()
+    figures = usage(before, after, max(time.monotonic() - t0, 0.001))
     reasons = [f"foreign pytest {line}" for line in sorted(foreign)]
     reasons += [f"{role} exited {code}" for role, code in codes.items() if code != 0]
     if timed_out:
         reasons.append(f"no end within {RUN_TIMEOUT:.0f} s")
+    for key, limit, unit in (("outside_cpus", MAX_OUTSIDE_CPUS, "CPUs busy"),
+                             ("outside_disk_mb_s", MAX_OUTSIDE_DISK_MB_S, "MB/s of disk")):
+        if figures[key] is not None and figures[key] > limit:
+            reasons.append(f"{figures[key]} {unit} outside the measured tree, limit {limit}")
     length = {role: round(ended[role] - started[role], 1) for role in ended}
     return {"condition": condition, "label": label, "valid": not reasons, "reasons": reasons,
             "seconds": round(seconds, 1), "gate_seconds": length.get("gate"),
-            "neighbour_seconds": length.get("neighbour"), "cpu_seconds": round(cpu1 - cpu0, 1),
-            "tree_written_bytes": (blocks1 - blocks0) * 512,
-            **io_figures(before, after, max(time.monotonic() - t0, 0.001))}
+            "neighbour_seconds": length.get("neighbour"), **figures}
 
 
 # ----------------------------------------------------------------------------- plan and report
@@ -318,11 +370,14 @@ def estimate(runs: list[dict], calibration: float, repetitions: int = REPETITION
 
 
 def _beats(fast: dict, slow: dict) -> bool:
-    """At least 20% less on the medians, with ranges that do not overlap."""
-    return fast["median"] <= 0.8 * slow["median"] and fast["max"] < slow["min"]
+    """At least 20% less, on the medians: one slow run moves a median no further than the next one."""
+    return fast["median"] <= 0.8 * slow["median"]
 
 
 def verdicts(seconds: dict[str, dict]) -> dict:
+    """Simulated with 5 runs each, 5-15% noise and each run 1.6x slow with a chance of 1 in 5:
+    `share_budget` says yes to no gain 5-9% of the time and no to a real 43% gain 3-5%;
+    `lone_gate_all_cores`, 5-7% and 12-30%. With no slow runs, all four are under 1%."""
     return {"share_budget": _beats(seconds["D"], seconds["C"]),
             "lone_gate_all_cores": _beats(seconds["B"], seconds["A"])
             and seconds["E"]["median"] <= 1.1 * seconds["D"]["median"]}
@@ -347,28 +402,42 @@ def summarize(state: dict, repetitions: int = REPETITIONS) -> dict:
             "fingerprint": state.get("fingerprint"), "conditions": conditions,
             "verdicts": verdicts({n: r["seconds"] for n, r in conditions.items()})
             if complete else None,
-            "limits": "The neighbour asks for `-n auto`; a fixed `-n N` ignores "
-                      "PYTEST_XDIST_AUTO_NUM_WORKERS."}
+            "limits": LIMITS}
+
+
+LIMITS = [
+    "The neighbour asks for `-n auto`; a fixed `-n N` ignores PYTEST_XDIST_AUTO_NUM_WORKERS.",
+    "Tree writes are pages the run's processes dirtied, files deleted before writeback included: "
+    "an upper bound of what reaches the disk.",
+    "Not in them: the filesystem journal and metadata written by kernel threads, and the work of "
+    "daemons outside the tree, an antivirus scanning the run's files included.",
+    "Outside disk use is the device total less the tree's reads and writes, so dropped writes "
+    "hide some of it. Outside figures are run averages: a short burst is diluted.",
+]
 
 
 def markdown(report: dict) -> str:
-    def cell(row, figure, scale=1.0, spread=False):
+    def cell(row, figure, scale=1.0, spread=False, digits=0):
         value = row[figure]
         if value is None:
             return "not measured"
-        text = f"{value['median'] / scale:.0f}"
+        text = f"{value['median'] / scale:.{digits}f}"
         return f"{text} ({value['min'] / scale:.0f}-{value['max'] / scale:.0f})" if spread else text
 
     lines = ["| condition | valid | invalid | until the last ends, s (min-max) | CPU s | "
-             "disk MB | user.slice MB | rest MB | I/O some % | I/O full % |",
+             "tree wrote MB | outside CPUs | outside disk MB/s | "
+             "context: I/O some % | full % |",
              "|---|---|---|---|---|---|---|---|---|---|"]
     for name, row in report["conditions"].items():
         lines.append("| " + " | ".join([
             name, str(row["valid"]), str(row["invalid"]), cell(row, "seconds", spread=True),
-            cell(row, "cpu_seconds"), cell(row, "disk_written_bytes", 2**20),
-            cell(row, "user_written_bytes", 2**20), cell(row, "other_written_bytes", 2**20),
-            cell(row, "io_some_percent"), cell(row, "io_full_percent")]) + " |")
-    lines.append("")
+            cell(row, "cpu_seconds"), cell(row, "written_bytes", 2**20),
+            cell(row, "outside_cpus", digits=1),
+            cell(row, "outside_disk_mb_s", digits=1), cell(row, "io_some_percent"),
+            cell(row, "io_full_percent")]) + " |")
+    for name, root in ((report["fingerprint"] or {}).get("temp_roots") or {}).items():
+        lines.append(f"\nTemp root of {name}: {root['path']} ({root['filesystem']})")
+    lines += ["", *(f"Limit: {limit}" for limit in report["limits"]), ""]
     if report["verdicts"] is None:
         lines.append("Verdicts: not yet, the measurement is incomplete.")
     else:
@@ -438,6 +507,7 @@ def measure(bench: Bench, repetitions: int = REPETITIONS, say=print) -> int:
                 f"{bench.out} away to start over")
             return 2
         state["fingerprint"] = fingerprint
+        say(f"to stop everything: kill -TERM -- -{os.getpgrp()}")
         if state["calibration"] is None:
             say("calibration: one run of condition A, and one in the clone to warm it (not counted)")
             first = run_condition(bench, "A", "calibration")
@@ -510,8 +580,17 @@ def main(argv: list[str] | None = None) -> int:
     if not pathlib.Path("/proc/self/stat").exists():
         print("refused: this measurement reads /proc and runs on Linux only", file=sys.stderr)
         return 2
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    signal.signal(signal.SIGHUP, signal.default_int_handler)
+    if os.getpgrp() != os.getpid():
+        os.setpgrp()  # one group for this script and its children
+    stops = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+    def stop(*_) -> None:
+        for number in stops:
+            signal.signal(number, signal.SIG_IGN)  # a second signal must not cut the cleanup
+        raise KeyboardInterrupt
+
+    for number in stops:
+        signal.signal(number, stop)
     try:
         return measure(Bench(ROOT, args.out.resolve()))
     except KeyboardInterrupt:
