@@ -226,6 +226,7 @@ class ShippedHooks(Repository):
         shutil.copytree(ASSETS / "bin", assets / "bin", ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy(ASSETS / "modules.json", assets)
         shutil.copy(ASSETS.parent / "VERSION", assets.parent)       # what `cq` knows its source by
+        del self.env["PYTHONDONTWRITEBYTECODE"]     # the copy is this test's, and compiled once
         broken = assets / "bin" / "quenching" / "common" / "governance.py"
         self.launcher(f'exec {shlex.quote(sys.executable)} {shlex.quote(str(assets / "bin" / "cq"))} "$@"')
         for mode, body in (("warn", None), ("warn", "raise SystemExit(1)"),
