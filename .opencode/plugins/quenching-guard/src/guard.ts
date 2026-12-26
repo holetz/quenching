@@ -406,7 +406,8 @@ export function guard(
 
   // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
 
-  const judge = (command: string, cwd: string): Found => merge(judgeShell(env, command, cwd, base), judgeCoauthor(env, command, cwd))
+  const judge = (command: string, cwd: string, piece = false): Found =>
+    merge(judgeShell(env, command, cwd, base, piece), judgeCoauthor(env, command, cwd))
   // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
   const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
     decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
@@ -457,7 +458,7 @@ export function guard(
         const commands = commandsOf(event)
         if (!commands.length || judged(event)) return
         const cwd = directoryOf(event, base)
-        found = merge(...commands.map((each) => judge(each, cwd)))
+        found = merge(...commands.map((each) => judge(each, cwd, true))) // a request shows the pieces, never the chain
         command = commands.join("\n")
       } else if (EDIT_ACTIONS.has(action) && event.resources.length) {
         edited.push(...event.resources)

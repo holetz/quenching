@@ -1308,3 +1308,42 @@ describe("a permission request is skipped only for a command already judged", ()
     }
   })
 })
+
+describe("the two switches let through are read only from the raw command", () => {
+  const primary = join(scratch, "closed-primary")
+  const clone = join(primary, "tmp", "v")
+  for (const place of [primary, clone]) {
+    for (const dir of ["objects", "refs/heads"]) mkdirSync(join(place, ".git", dir), { recursive: true })
+    writeFileSync(join(place, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
+    writeFileSync(join(place, ".git", "config"), "[core]\n\tbare = false\n")
+    writeFileSync(join(place, ".git", "refs", "heads", "feature"), "0123456789012345678901234567890123456789\n")
+  }
+  mkdirSync(join(primary, RELATIVE, ".."), { recursive: true })
+  writeFileSync(join(primary, RELATIVE), JSON.stringify({ ...shipped, git: { worktreeGuard: true } }))
+  const CLONE = "git -C tmp/v switch feature"
+  const NEW = "git worktree add .worktrees/closed-primary-slot-5 && git -C .worktrees/closed-primary-slot-5 switch feature"
+  const open = (env: Record<string, string> = {}, probe: Probe = disk, directory = primary) =>
+    entry({ probe, rules: new RulesReader(probe), env } as any, directory)
+
+  it("a whole call passes both hooks", async () => {
+    for (const command of [CLONE, NEW]) expect((await (await open()).shell(command)).decision, command).toBe("allow")
+    expect((await (await open()).shell("git -C v switch feature", { workdir: "tmp" })).decision).toBe("allow")
+  })
+
+  it("a permission request alone hides the chain around the command, and is refused", async () => {
+    const real = await open()
+    for (const resources of [[CLONE], ["rm -rf tmp/v", "mkdir tmp/v", CLONE]]) {
+      expect((await real.permission(resources)).decision).toBe("deny")
+    }
+    expect((await real.permission([CLONE], { metadata: { command: CLONE } })).decision).toBe("deny")
+  })
+
+  it("an environment that points git elsewhere, another project or a probe that cannot tell is refused", async () => {
+    const { isLink: _, identity: __, ...blind } = disk
+    for (const command of [CLONE, NEW]) {
+      expect((await (await open({ GIT_DIR: "x" })).shell(command)).decision, command).toBe("deny")
+      expect((await (await open({}, blind)).shell(command)).decision, command).toBe("deny")
+    }
+    expect((await (await open({}, disk, scratch)).shell(CLONE, { workdir: primary })).decision).toBe("deny")
+  })
+})

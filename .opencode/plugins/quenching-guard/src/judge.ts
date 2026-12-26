@@ -409,7 +409,78 @@ function movesHead(env: Env, subcommand: string, name: string, directory: string
   return refExists(env, gitDir(env, root), base)
 }
 
-/** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch. */
+// --- the two switches spared: a separate clone, and a worktree the same command creates ---------
+
+const WORD = "[A-Za-z0-9_./][A-Za-z0-9_./@+-]*" // nothing a shell expands, and never an option
+const CLONE_SWITCH = new RegExp(`^git -C (${WORD}) (?:switch|checkout) ${WORD}$`)
+const NEW_WORKTREE_SWITCH = new RegExp(`^git worktree add (${WORD})(?: -b ${WORD})?(?: ${WORD})? && git -C \\1 switch ${WORD}$`)
+const GIT_HEAD = /^(?:ref: refs\/\S+|[0-9a-f]{40,64})\s*$/
+/** What `git rev-parse --local-env-vars` lists: any of them may take `git -C <dir>` elsewhere. */
+const GIT_ELSEWHERE = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+  "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE", "GIT_INDEX_FILE",
+  "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_COMMON_DIR"]
+
+/** Whether the whole command is one of the two closed forms, read from the directory of the call, that cannot
+ *  move the primary checkout. Anything unsure, a probe that cannot answer included, is not. */
+function spared(env: Env): boolean {
+  const { command, start } = scope
+  const clone = CLONE_SWITCH.exec(command)
+  const created = NEW_WORKTREE_SWITCH.exec(command)
+  if (!(clone || created) || !start || GIT_ELSEWHERE.some((name) => env.env[name] !== undefined)) return false
+  if (created) { // git makes the folder a worktree, or the `&&` stops
+    const place = asWritten(start, created[1].replace(/\/+$/, "") || "/")!
+    return !created[1].split("/").includes("..") && env.probe.isLink?.(place) === null
+  }
+  const place = asWritten(start, clone![1])!
+  const home = realPath(place)
+  return home !== null && same(env, place, home) && standsAlone(env, home) && setApart(env, home)
+}
+
+/** Whether the two paths are the same file to the kernel. */
+function same(env: Env, one: string, other: string): boolean {
+  const id = env.probe.identity?.(one) ?? null
+  return id !== null && id === env.probe.identity?.(other)
+}
+
+/** Whether git takes `home` for a repository whose git directory is all its own: a `.git` folder with no link
+ *  in it and no work tree declared elsewhere. */
+function standsAlone(env: Env, home: string): boolean {
+  const git = join(home, ".git")
+  const names = env.probe.list?.(git)
+  if (!names || names.includes("commondir")) return false
+  if ([git, ...names.map((name) => join(git, name))].some((path) => env.probe.isLink?.(path) !== false)) return false
+  if (!["objects", "refs"].every((name) => env.probe.enters?.(join(git, name)))) return false
+  const config = env.probe.read(join(git, "config"))
+  return GIT_HEAD.test(env.probe.read(join(git, "HEAD")) ?? "") && config !== null && !config.toLowerCase().includes("worktree")
+}
+
+/** Whether `home` has no `rules.json` of its own and is not the repository of the call, of the session's project
+ *  or of the `rules.json` above it, which must be one and the same. */
+function setApart(env: Env, home: string): boolean {
+  if (env.probe.isLink?.(join(home, RELATIVE)) !== null) return false
+  let above = dirname(home)
+  while (!env.probe.isFile(join(above, RELATIVE)) && dirname(above) !== above) above = dirname(above)
+  const owner = env.probe.isFile(join(above, RELATIVE)) ? above : null
+  const stores = [scope.start, scope.project, owner].filter((place) => !!place).map((place) => commonStore(env, place!))
+  const call = stores[0]
+  if (!call || env.probe.identity?.(join(home, ".git")) === env.probe.identity?.(call)) return false
+  return stores.every((store) => store !== null && same(env, call, store))
+}
+
+/** The git directory shared by every worktree of the repository holding `place`, links followed; null where
+ *  there is none or git would not take it for one. */
+function commonStore(env: Env, place: string): string | null {
+  const root = repository(env, realPath(place))
+  if (root === null) return null
+  let git: string | null = join(root, ".git")
+  if (env.probe.isFile(git)) git = realPath(asWritten(root, (env.probe.read(git) ?? "").split("gitdir:")[1]?.trim() ?? "")!)
+  const shared = git === null ? null : env.probe.read(join(git, "commondir"))
+  if (git !== null && shared !== null) git = realPath(asWritten(git, shared.trim())!)
+  return git !== null && ["HEAD", "objects", "refs"].every((name) => env.probe.exists(join(git!, name))) ? git : null
+}
+
+/** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch, salvo numa das duas
+ *  formas que `spared` responde. */
 function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found): void {
   const target = switchTarget(subcommand, args)
   const root = repository(env, directory)
@@ -431,6 +502,7 @@ function judgeSwitch(env: Env, subcommand: string, args: string[], directory: st
       if (!refExists(env, gitDir(env, root), `refs/heads/${name}`)) return
     } else if (!movesHead(env, subcommand, name, directory, root)) return
   }
+  if (spared(env)) return
   found.deny.push(
     `\`git ${subcommand}\` here changes what the primary checkout has checked out, under every session working in it: take a worktree with \`/quenching-git branch\` (\`cq git worktree acquire\`) and switch there (\`shared.git.worktreeGuard\`).`,
   )
@@ -928,10 +1000,11 @@ function envCall(input: string[], start: string | null): { command: string[]; di
 // --- where a branch switch runs -----------------------------------------------------------------
 
 /** What holds for the text being read: whether its parentheses scope a `cd` (`tidy`), the `GIT_DIR` and its like
- *  a `sh -c` inherits, its depth and the session's project directory. */
-const scope: { tidy: boolean; inherited: Array<[string, string]>; depth: number; project: string | null } = {
-  tidy: true, inherited: [], depth: 0, project: null,
-}
+ *  a `sh -c` inherits, its depth, the session's project directory, and the whole command with the directory it
+ *  is called from. */
+const scope: {
+  tidy: boolean; inherited: Array<[string, string]>; depth: number; project: string | null; command: string; start: string | null
+} = { tidy: true, inherited: [], depth: 0, project: null, command: "", start: null }
 const STAYS = 8 // how many directories a failed `cd` may leave the shell in
 const GIT_PLACE = /^(GIT_DIR|GIT_WORK_TREE)=([\s\S]*)$/
 const CASE_WORD = /(?<![\w-])case(?![\w-])/
@@ -1442,14 +1515,16 @@ function judgeAz(env: Env, args: string[], directory: string | null, found: Foun
  * orçamento. As leituras extras rodam depois dela numa ordem fixa, cada uma com a regex e com cada outra
  * leitura do delimitador que lê algum `<<` de outro jeito (`otherDelimiters`); param na primeira negação e quando `EXTRAS_BUDGET` acaba, então estourar só descarta leituras
  * extras e o veredito nunca é mais frouxo que o da leitura da base.
+ *
+ * `piece`: the command may be part of a larger one, so neither form of `spared` holds for it.
  */
-export function judgeShell(env: Env, command: string, directory: string | null, project: string | null = null): Found {
+export function judgeShell(env: Env, command: string, directory: string | null, project: string | null = null, piece = false): Found {
   const found: Found = { deny: [], ask: [], warn: [] }
   if (!FAST.test(command.replace(CONTINUATION, "")) && !FAST.test(command) && !FAST.test(command.replaceAll("\r", ""))) return found
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, command: piece ? "" : command, start: directory })
   try {
     for (const split of splits) merge(found, () => judgeParts.base(env, command, split, directory))
     if (found.deny.length) return found

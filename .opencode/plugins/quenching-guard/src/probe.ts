@@ -1,4 +1,4 @@
-import { lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs"
+import { accessSync, constants, lstatSync, readdirSync, readFileSync, readlinkSync, statSync } from "node:fs"
 import { dirname, isAbsolute, join, parse, resolve, sep } from "node:path"
 
 /** O teto de links de um caminho: o kernel para em 40; o Python segue até o fim. */
@@ -65,6 +65,12 @@ export interface Probe {
   isDir?(path: string): boolean
   /** Os nomes de um diretório, ou null quando não há como listar. Ausente: nenhuma listagem. */
   list?(path: string): string[] | null
+  /** Whether the path itself is a link; null when nothing is there. */
+  isLink?(path: string): boolean | null
+  /** The device and inode the kernel finds at the path as written, or null. */
+  identity?(path: string): string | null
+  /** Whether the path is a directory this process may enter. */
+  enters?(path: string): boolean
 }
 
 export const disk: Probe = {
@@ -109,6 +115,30 @@ export const disk: Probe = {
       return readdirSync(path)
     } catch {
       return null
+    }
+  },
+  isLink(path) {
+    try {
+      return lstatSync(path).isSymbolicLink()
+    } catch (error) {
+      // only a missing path is "nothing there"; one that cannot be read may be anything
+      return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : true
+    }
+  },
+  identity(path) {
+    try {
+      const { dev, ino } = statSync(path, { bigint: true })
+      return `${dev}:${ino}`
+    } catch {
+      return null
+    }
+  },
+  enters(path) {
+    try {
+      accessSync(path, constants.X_OK)
+      return statSync(path).isDirectory()
+    } catch {
+      return false
     }
   },
 }
