@@ -198,6 +198,7 @@ align. The specs front hands off to it rather than executing git itself.
 | Command | Does |
 | --- | --- |
 | `/quenching-align` | The one align spanning the eight local fronts on ONE confirmation — conducting each front's own align, never reimplementing any. |
+| `/quenching-align sessions` | Looks in what you wrote in past sessions for what keeps coming back, on your OK, and registers as findings the texts you approve. |
 
 **Next:** this repository's own local automation surface (four development commands) is the
 [automation registry](automation.md); every term used above resolves in the
