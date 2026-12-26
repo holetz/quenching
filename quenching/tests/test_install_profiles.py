@@ -41,6 +41,11 @@ class InstallProfileContract(unittest.TestCase):
         assert_tool_call(self, align, "specs_read", verb="config")
         self.assertIn("`shared.profiles.installed`", align)
 
+    def test_a_profile_made_before_flows_keeps_it_in(self):
+        # Structure: the three entries of the rule, in the conductor and in the standard.
+        for text in (ALIGN.read_text(encoding="utf-8"), STANDARD.read_text(encoding="utf-8")):
+            self.assertRegex(" ".join(text.split()), r"`flows` is in when [^.]*`flows`, `specs` or `git`")
+
     def test_manifest_v3_is_one_module_per_vertical_and_front(self):
         from quenching.common import modules
         manifest = modules.load_manifest(REPO_ROOT)

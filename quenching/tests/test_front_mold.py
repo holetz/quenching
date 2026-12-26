@@ -74,6 +74,7 @@ class FrontMoldContract(unittest.TestCase):
             "proof": ("proofRoot", "layers", "fixtures", "pf-*"),
             "toolchain": ("toolchain", "manifests", "locks", "tc-*"),
             "delivery": ("workflow", "provider", "publication", "delivery-*"),
+            "flows": ("route", "flow-*", "authorization"),
             "security": ("read-only", "permissions", "advisory", "owner"),
         }.items():
             with self.subTest(front=front):
@@ -88,7 +89,7 @@ class FrontMoldContract(unittest.TestCase):
             self.assertIn(band, bands)
         self.assertIn("maps every finding exactly once", bands)
 
-    def test_the_conductor_declares_all_seven_aligned_fronts(self):
+    def test_the_conductor_declares_the_aligned_fronts(self):
         order = CONDUCTOR.read_text(encoding="utf-8")
         execution = order.split("## Execution order", 1)[1].split("## Workflow", 1)[0]
         expected = {
@@ -99,6 +100,7 @@ class FrontMoldContract(unittest.TestCase):
             "proof": ".agents/quenching/references/proof-align/align.md",
             "toolchain": ".agents/quenching/references/toolchain-align/align.md",
             "delivery": ".agents/quenching/references/delivery-align/align.md",
+            "flows": ".agents/quenching/references/flows-align/align.md",
         }
         for front, route in expected.items():
             with self.subTest(front=front):
@@ -116,7 +118,7 @@ class FrontMoldContract(unittest.TestCase):
 
         projection = (SOURCE_REFS / "front-align" / "mold.md").read_text(encoding="utf-8")
         deltas = projection.split("## Domain deltas", 1)[1]
-        for front in ("design", "ops", "proof", "toolchain", "delivery", "security"):
+        for front in ("design", "ops", "proof", "toolchain", "delivery", "flows", "security"):
             with self.subTest(projection=front):
                 self.assertRegex(deltas, rf"(?m)^- {front} ")
 
