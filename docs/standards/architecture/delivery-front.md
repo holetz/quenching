@@ -98,6 +98,18 @@ What Azure gives by default is not a finding:
   unless it is [disabled in its settings](https://learn.microsoft.com/en-us/azure/devops/pipelines/customize-pipeline),
   which no file says. A pipeline with no job is still reported.
 
+## Waste and unseen results
+
+Three findings say what a workflow file alone shows: the run of an old pull request commit is not
+cancelled, a job has no time limit, and a GitHub Actions job that sums others can be skipped, which
+a required check reads as passed. All three are Judgement: each changes how a run behaves, so the
+front hands the owner the block to paste
+(`quenching/references/delivery-align/bands.md` §Remedies to paste) and edits nothing. Each platform
+reports only what its default leaves open: Azure Pipelines cancels old pull request runs, stops a
+job at 60 minutes and fails a run whose job failed, so only `autoCancel: false` and
+`timeoutInMinutes: 0` are reported there. Who reads a red nightly run is not in a file; the `proof`
+front asks it.
+
 ## Admission test
 
 The front is admitted only when its pipeline tree has statically verifiable drift and repairable
