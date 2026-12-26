@@ -27,6 +27,7 @@ import os
 import random
 import re
 import secrets
+import stat
 import subprocess
 import sys
 import tempfile
@@ -278,6 +279,65 @@ def _cache_path(key: str) -> str:
     return cache_path("git", f"{digest}.json")
 
 
+# The user cache kept one stamp per clone and nothing removed it. Only what is a stamp by name and
+# by content goes, a few per call, until a whole pass finds none and leaves `_SWEPT`.
+_OLD_STAMP = re.compile(r"[0-9a-f]{32}\.json\Z")
+_SWEPT = ".swept"
+SWEEP_AGE_S = 24 * 3600
+SWEEP_MAX = 200
+SWEEP_BUDGET_S = 0.05
+STAMP_MAX_BYTES = 128
+_sweep_ran = False
+
+
+def _old_stamp(path: str, before: float) -> bool:
+    """Whether the file at `path` holds a stamp older than `before`; a link is never opened."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(path, flags), "rb") as handle:
+        raw = handle.read(STAMP_MAX_BYTES + 1)
+    if len(raw) > STAMP_MAX_BYTES:
+        return False
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return False
+    return (isinstance(value, dict) and set(value) == {"version", "fetchedAt"}
+            and type(value["version"]) is int and type(value["fetchedAt"]) in (int, float)
+            and value["fetchedAt"] <= before)
+
+
+def sweep_old_stamps(folder: str) -> None:
+    """Remove up to `SWEEP_MAX` stamps older than a day from `folder`; every failure is ignored."""
+    marker = os.path.join(folder, _SWEPT)
+    before, deadline = time.time() - SWEEP_AGE_S, time.monotonic() + SWEEP_BUDGET_S
+    removed = left = 0
+    try:
+        if os.path.islink(folder) or os.path.lexists(marker):
+            return
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if removed >= SWEEP_MAX or time.monotonic() >= deadline:
+                    return
+                if not _OLD_STAMP.match(entry.name):
+                    continue
+                try:
+                    found = entry.stat(follow_symlinks=False)
+                    if not stat.S_ISREG(found.st_mode):
+                        continue
+                    if found.st_mtime > before:
+                        left += 1
+                    elif _old_stamp(entry.path, before):
+                        os.unlink(entry.path)
+                        removed += 1
+                except OSError:
+                    left += 1
+        if not left:
+            with open(marker, "x", encoding="utf-8"):
+                pass
+    except OSError:
+        pass
+
+
 _UNSET = object()
 
 # Every derived field of a lean row: derived, demanded of a cached row and read from this one table,
@@ -312,6 +372,7 @@ class GitBackend(SpecBackend):
         self.pending_ref = f"{PENDING_PREFIX}{branch}"
         self._fetched_at: float | None = None
         self._refused_at: float | None = None   # wall clock of the last fetch that failed
+        self._refused_mark: str | None = None   # a file of the git directory seen then, `_mark_clone`
         self._saw_branch = False                # this process's last fetch or push left a ref
         self._absent_at: float | None = None    # its last fetch answered "no store", and when
         self._snapshots: dict[str, dict[str, str]] = {}
@@ -331,8 +392,7 @@ class GitBackend(SpecBackend):
         self._shown: dict[tuple[str, str], bytes] = {}
         self._idents: dict[str, tuple[int, str]] = {}
         self._seen_pending: tuple[str | None] | None = None
-        cache_key = f"{self.mirror_dir or self.repo_root}\0{remote}\0{branch}"
-        self._cache_file = _cache_path(cache_key)
+        self._git_dir: str | None = None        # `_lean_cache_dir`, once it names one
         # The card client: `_UNSET` resolves it from the configuration on first use, `None`
         # means "no card", and a client object is used as given (tests, migration).
         self._card_client = card
@@ -566,6 +626,7 @@ class GitBackend(SpecBackend):
                 self.read_refusal = None
                 return None
             self._refused_at = time.time()
+            self._refused_mark = self._mark_clone()
             # Only a failure on this side can be a lock's: the remote answered and has the branch.
             said, held = self._ref_lock(self.tracking_ref) if answered else ("", {})
             raise _refusal("sp-git-fetch-failed",
@@ -796,10 +857,31 @@ class GitBackend(SpecBackend):
         found = _WRITES.search(body)
         return int(found[1]) if found else 1
 
+    def _stamp_file(self) -> str:
+        """Where this clone records its last fetch: its git directory, shared by the worktrees and
+        gone with the clone; the user cache where there is none to write in."""
+        folder = self._lean_cache_dir()
+        if folder is None or not os.access(folder, os.W_OK):
+            return _cache_path(f"{self.mirror_dir or self.repo_root}\0{self.remote}\0{self.branch}")
+        digest = hashlib.sha256(f"{self.remote}\0{self.branch}".encode()).hexdigest()[:32]
+        return os.path.join(folder, f"quenching-specs-fetched-{digest}.json")
+
+    def _mark_clone(self) -> str | None:
+        """The stamp file in the git directory, made empty where absent (an empty one is no
+        stamp): should it vanish, this clone was replaced. None when it stays in the user cache."""
+        path = self._stamp_file()
+        if os.path.dirname(path) != self._lean_cache_dir():
+            return None
+        try:
+            with open(path, "a", encoding="utf-8"):
+                return path
+        except OSError:
+            return None
+
     def _cache_stamp(self) -> float | None:
         """When a process of this clone last fetched or pushed with success, or None."""
         try:
-            with open(self._cache_file, encoding="utf-8") as handle:
+            with open(self._stamp_file(), encoding="utf-8") as handle:
                 value = json.load(handle)
         except (OSError, ValueError):
             return None
@@ -814,23 +896,29 @@ class GitBackend(SpecBackend):
 
     def _lift_refusal(self, pushed: bool = False) -> None:
         """Drop a fetch refusal once the remote answered after it: a push of this process
-        (`pushed`), or a fetch or push of any process, which the shared cache records. Reading
-        the local refs proves nothing, and neither does an older cache entry."""
+        (`pushed`), or a fetch or push of any process, which the clone's stamp records. Reading
+        the local refs proves nothing, and neither does an older stamp. A clone replaced since
+        the refusal drops it too: what failed was the other one."""
         if not self.read_refusal or self.read_refusal.get("code") != "sp-git-fetch-failed":
             return
-        if not pushed:
+        if not pushed and not (self._refused_mark and not os.path.exists(self._refused_mark)):
             stamp = self._cache_stamp()
             if stamp is None or self._refused_at is None or stamp <= self._refused_at:
                 return
         self.read_refusal = None
 
     def _touch_cache(self) -> None:
+        global _sweep_ran
+        path = self._stamp_file()
         try:
-            os.makedirs(os.path.dirname(self._cache_file), exist_ok=True)
-            with open(self._cache_file, "w", encoding="utf-8") as handle:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
                 json.dump({"version": CACHE_VERSION, "fetchedAt": time.time()}, handle)
         except OSError:
             pass
+        if not _sweep_ran:
+            _sweep_ran = True
+            sweep_old_stamps(cache_path("git"))
 
     # A long-lived reader (the portal) sets this False and fetches when a person asks, so no
     # read ever waits on the network.
@@ -1140,7 +1228,8 @@ class GitBackend(SpecBackend):
             cache = LeanCache(self._lean_cache_dir())
             # Only blobs the cache has not derived yet are read: a warm listing loads no text.
             cold = [snapshot.blobs[path] for spec_phase, path in index.values()
-                    if cache.get(lean_key(spec_phase, snapshot.blobs[path]), _LEAN_FIELDS) is None]
+                    if phase in (None, spec_phase)
+                    and cache.get(lean_key(spec_phase, snapshot.blobs[path]), _LEAN_FIELDS) is None]
             if cold:
                 self._texts(cold)
         rows = []
@@ -1166,12 +1255,16 @@ class GitBackend(SpecBackend):
         return sorted(rows, key=lambda r: (PHASES.index(r["phase"]), r["id"]))
 
     def _lean_cache_dir(self) -> str | None:
-        """The git directory the `list --lean` cache sits in: untracked, shared by worktrees."""
+        """The git directory the `list --lean` cache and the fetch stamp sit in: untracked, shared
+        by worktrees."""
         if self.mirror_dir:
             return self.mirror_dir if os.path.isdir(self.mirror_dir) else None
-        code, out, _ = self._git("rev-parse", "--git-common-dir")
-        path = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
-        return path if code == 0 and os.path.isdir(path) else None
+        if self._git_dir is None:
+            code, out, _ = self._git("rev-parse", "--git-common-dir")
+            path = real_git_path(self.repo_root, out.decode("utf-8", "replace").strip())
+            if code == 0 and os.path.isdir(path):
+                self._git_dir = path
+        return self._git_dir
 
     def read_spec(self, spec_id: str | int) -> tuple[dict | None, dict]:
         snapshot = self._view()

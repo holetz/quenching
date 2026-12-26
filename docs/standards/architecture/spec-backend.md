@@ -189,8 +189,9 @@ and the GitHub and Azure Boards backends keep working unchanged beside it.
   `artifactLanguage`, `card`, `cardAt`) replaces the same key from `.agents/quenching.json`.
   Everything that describes the code tree stays in `.agents/quenching.json`.
 - **Reads never check out.** A process fetches the branch into its remote-tracking ref at most
-  once, and not at all while the per-repository fetch stamp under
-  `${XDG_CACHE_HOME:-~/.cache}/quenching/git/` is fresh. With no local ref of the store the stamp is
+  once, and not at all while the clone's fetch stamp is fresh. The stamp is a file of the clone's
+  common git directory, shared by its worktrees; it stays under `${XDG_CACHE_HOME:-~/.cache}/quenching/git/`
+  only where that directory is absent or not writable. With no local ref of the store the stamp is
   not trusted and the read fetches: a clone made again at the same path holds no policy. It then reads with `git ls-tree` and one
   `git cat-file --batch`. A read is therefore as fresh as the last fetch. A reader that must not
   touch the target's `.git` fetches into a bare mirror of its own and cannot write.

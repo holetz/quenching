@@ -556,6 +556,9 @@ class Reads(store.GitStoreFixture):
             for flags in ([], ["--json"]):
                 git_mod._STORES.clear()
                 cold = tempfile.mkdtemp(dir=self.tmp)       # a fresh cache: the verb fetches
+                for name in os.listdir(os.path.join(path, ".git")):     # and no stamp of the clone
+                    if name.startswith("quenching-specs-fetched-"):
+                        os.unlink(os.path.join(path, ".git", name))
                 with mock.patch.dict(os.environ, {**home, "XDG_CACHE_HOME": cold}), \
                         contextlib.redirect_stdout(io.StringIO()) as out, \
                         contextlib.redirect_stderr(io.StringIO()) as err:
