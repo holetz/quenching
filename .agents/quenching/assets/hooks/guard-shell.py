@@ -45,7 +45,8 @@ Warns on:
 
 The command is tokenized after a quote-aware pass drops comments and heredoc bodies, so text that
 only mentions a flag (an echo, a quoted message) stays silent. The checked-out branch is read from
-`HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`. It is not
+`HEAD` without a process, in the event's `cwd` as moved by a preceding `cd` or `git -C`, and for the
+branch switch also by `env -C`/`--chdir` (`judge_env`). It is not
 a security boundary: it reads the command text, so an alias or a variable goes unseen. A command
 that does not tokenize is read once more line by line, its unpaired quotes as plain characters, and
 only that reading's denials count. Fails open: an unreadable configuration or any crash prints `{}`.
@@ -1484,6 +1485,142 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
             judge_wrapped(part, directory, found, depth + 1)
 
 
+def scoped_segments(tokens: list[str], directory):
+    """`(segments, directory)` walked as bash scopes them: what `( … )`, `$( … )` and `<( … )` run is
+    read apart and its `cd` ends with it, and the segment around a `$( … )` is left whole, ending in
+    the `$` it began as. The caller sends back the directory after each segment."""
+    words: list[str] = []
+    outer: list[tuple[list[str], str | None]] = []
+    for token in [*tokens, ";"]:
+        punctuation = set(token) <= set(SEPARATORS + "<>")
+        if not (is_separator(token) or (punctuation and set(token) & set("()"))):
+            words.append(token)
+            continue
+        for mark in token:
+            if mark in "<>":
+                continue
+            if mark == "(" and words and words[-1].endswith("$"):
+                outer.append((words, directory))
+                words = []
+                continue
+            if words:
+                directory = yield words, directory
+            words = []
+            if mark == "(":
+                outer.append(([], directory))
+            elif mark == ")" and outer:
+                words, directory = outer.pop()
+    for words, directory in reversed(outer):  # a `(` that never closes
+        if words:
+            yield words, directory
+
+
+def env_options(args: list[str]) -> tuple[list[str], str | None] | None:
+    """`(command, directory)` of the words after `env`: its options and assignments skipped, and the
+    value of the last `-C`/`--chdir`, None without one. None under `-S`, whose command is not read."""
+    target, index = None, 0
+    while index < len(args) and args[index].startswith("-"):
+        word = args[index]
+        index += 1
+        if word == "--":
+            break
+        if word.startswith("--"):
+            name, equals, value = word.partition("=")
+            long = next((option for option in ("--chdir", "--unset", "--argv0", "--split-string")
+                         if option.startswith(name)), None)
+            if long == "--split-string":
+                return None
+            if long is None:
+                continue
+            if not equals:
+                value = args[index] if index < len(args) else ""
+                index += 1
+            if long == "--chdir":
+                target = value
+            continue
+        for at, letter in enumerate(word[1:], 1):
+            if letter == "S":
+                return None
+            if letter in "uCa":  # the options that take a value, attached or in the next word
+                value = word[at + 1:]
+                if not value:
+                    value = args[index] if index < len(args) else ""
+                    index += 1
+                if letter == "C":
+                    target = value
+                break
+    while index < len(args) and "=" in args[index]:
+        index += 1
+    return args[index:], target
+
+
+def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None:
+    """`(command, directory)` of a segment that `env -C` or `--chdir` runs from another directory, the
+    directory None where the text does not fix it; else None."""
+    moves = False
+    while True:
+        at = next((index for index, word in enumerate(words)
+                   if program(word) == "env" and not ASSIGNMENT.match(word)), None)
+        if at is None or command_words(words[:at]):
+            break
+        options = env_options(words[at + 1:])
+        if options is None:
+            return None
+        words, target = options
+        if target is None:
+            continue
+        moves = True
+        if target.endswith("$") or target.count("`") % 2:  # a substitution cut apart: what is left of it goes
+            words = words[next((index for index, word in enumerate(words)
+                                if os.path.basename(word) == "git"), len(words)):]
+        unread = set(target) & set("*?[{" + CR_MARK) or target.startswith(("~+", "~-"))
+        directory = None if unread else moved(directory, target)
+    return (command_words(words), directory) if moves else None
+
+
+def judge_env(tokens: list[str], directory, found: dict) -> None:
+    """The branch switch run by `env -C`, judged in the directory it moves to; where the text does not
+    fix it, in the primary checkout of the directory `env` is called from. Both the segments as the
+    other rules cut them and the scoped ones are read: it only adds denials."""
+    current = directory
+    for raw in segments(tokens):
+        current = judge_env_segment(raw, current, directory, found)
+    walk = scoped_segments(tokens, directory)
+    try:
+        step = next(walk)
+        while True:
+            step = walk.send(judge_env_segment(*step, directory, found))
+    except StopIteration:
+        pass
+
+
+def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | None:
+    """Judges one segment for `judge_env` and returns the directory after it."""
+    stripped = without_redirects(raw)
+    follows, directory = followed_cd(stripped, directory)
+    run = None if follows else env_call(stripped, directory)
+    call = git_call(*run) if run else None
+    if call and call[0] in ("switch", "checkout"):
+        subcommand, args, where = call
+        if where is None:
+            literal, resolved = primaries_of(directory or start)
+            where = resolved or literal
+        judge_switch(subcommand, args, where, found)
+    return directory
+
+
+def followed_cd(words: list[str], directory) -> tuple[bool, str | None]:
+    """`(is a cd, directory after the segment)`."""
+    inner = command_words(words)
+    if inner[:1] != ["cd"] or len(inner) < 2 or command_words(words, by_path=False) != inner:
+        return False, directory
+    operands = [word for word in inner[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
+    # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
+    if len(operands) < 2 and not any(CR_MARK in word for word in inner):
+        directory = moved(directory, inner[1])
+    return True, directory
+
+
 def judge_git(call, found: dict) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
@@ -2196,17 +2333,15 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     # a text read apart from its command (`judge_extra`) does not know what runs before it
     following = _depth == 0
+    start = directory
     for raw in segments(tokens):
         check()
         settled = following and in_place(raw)
         following = following and plain_push(raw)
         stripped = without_redirects(raw)
         words = command_words(stripped)
-        if words[:1] == ["cd"] and len(words) > 1 and command_words(stripped, by_path=False) == words:
-            operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
-            # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
-            if len(operands) < 2 and not any(CR_MARK in word for word in words):
-                directory = moved(directory, words[1])
+        follows, directory = followed_cd(stripped, directory)
+        if follows:
             continue
         copies_secret(words, directory, found)
         call = git_call(words, directory)
@@ -2221,6 +2356,10 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         az = az_call(words)
         if az:
             judge_az(az, directory, found, settled)
+    try:
+        judge_env(tokens, start, found)
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
 
 
 def event_of(raw: str) -> tuple[str | None, str | None]:
