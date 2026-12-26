@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Callable
 
 from quenching.common import access as client_access
-from quenching.common import brand as portal_brand, language as portal_language
+from quenching.common import brand as portal_brand
 from quenching.common import workspace as workspace_settings
 from quenching.common.cache import cache_root
 from quenching.common.git import COMMAND_TIMEOUT_S, _git, real_git_path
@@ -653,6 +653,7 @@ def run(as_json: bool, root: str, *, setup: bool = False, write: bool = False,
     if brand.declared:
         report = {**report, "portalBrand": {"ok": not brand.problems, "problems": brand.problems}}
         human += f"\n  {portal_brand.line(brand)}"
+    from quenching.common import language as portal_language    # every `cq` call loads this module
     language = portal_language.read(find_repo_root(resolved_root))
     if language.declared:
         report = {**report, "portalLanguage": {"ok": not language.problem, "language": language.code,

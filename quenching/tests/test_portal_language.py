@@ -15,6 +15,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 import test_portal_brand as branded
 from _portal_words import SHELL, WORDS
 from quenching.common import doctor, language
+from quenching.config.schema import REGISTRY
 from quenching.portal import host, words
 from quenching.portal import server as srv
 from quenching.portal.extension import HostRefused
@@ -192,6 +193,10 @@ class Chosen(branded.Case):
 
     def frame(self, portal=None, **headers):
         return json.loads((portal or self.portal).handle("GET", "/api/frame", branded.AUTH | headers)[2])
+
+    def test_the_key_offers_the_languages_the_portal_speaks(self):
+        entry = REGISTRY[language.KEY]
+        self.assertEqual((language.DEFAULT, list(language.LANGUAGES)), (entry["default"], entry["choices"]))
 
     def test_a_project_that_declares_nothing_is_answered_in_pt_br(self):
         self.assertEqual((SHELL / "index.html").read_text("utf-8"), self.page())
