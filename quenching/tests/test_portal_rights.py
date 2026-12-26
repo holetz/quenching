@@ -139,6 +139,9 @@ class Rights(unittest.TestCase):
                              ("id", {"people": [{**PEOPLE[1], "id": 7}]}),
                              ("one id of two", {"people": [PEOPLE[0], {**PEOPLE[1], "id": 7}]}),
                              ("name", {"people": [{**PEOPLE[1], "name": ["Bruno"]}]}),
+                             ("handles list", {"people": [{**PEOPLE[1], "handles": ["login"]}]}),
+                             ("handles text", {"people": [{**PEOPLE[1], "handles": "login"}]}),
+                             ("one handle", {"people": [{**PEOPLE[1], "handles": {"github": 7}}]}),
                              ("policy", {"people": PEOPLE, "rolePolicy": "enforce"}),
                              ("mode", {"people": PEOPLE, "rolePolicy": {"mode": False}}),
                              ("agents", {"people": PEOPLE, "rolePolicy": {"agents": 1}}),
@@ -147,6 +150,13 @@ class Rights(unittest.TestCase):
             with self.subTest(label):
                 self.configure(specs)
                 self.assert_every_write_refused(".agents/quenching.json")
+
+    def test_handles_of_the_right_type_or_absent_change_nothing(self):
+        for label, handles in (("none", None), ("empty", {}), ("null handle", {"github": None}),
+                               ("blank handle", {"github": ""}), ("login", {"github": "bruno-gh", "azure": "Bruno"})):
+            with self.subTest(label):
+                self.configure({"people": [PEOPLE[0], {**PEOPLE[1], "handles": handles}]})
+                self.assertEqual(FOR_PO, set(self.get("/api/frame")["denied"]))
 
     def personal(self, specs):
         path = os.path.join(self.root, "user.json")

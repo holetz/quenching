@@ -91,6 +91,9 @@ BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement
                       "flow", "rolePolicy", "okrs", "projects")
 # The two that make the role policy: who holds which role, and what each role may do.
 ROLE_KEYS = ("people", "rolePolicy")
+# root -> what its file declared of them when this process last read it naming the git store: on
+# opening the store and on each load after.
+_FILE_ROLES: dict[str, dict] = {}
 # Specs-axis keys quenching removed and no longer reads (spec 2613: `iterations`). Copied from the
 # store branch like the keys above so `doctor` can warn `sp-iterations-removed`; nothing else
 # reads them, and `unknown_leaves` leaves them to that warning.
@@ -401,9 +404,24 @@ def _repository_values(document: dict) -> dict:
     return values
 
 
+def remember_file_roles(root: str, document: dict | None) -> None:
+    """Keep the role declarations of a file that names the git store, for when it is lost."""
+    own = _repository_values(document or {})
+    _FILE_ROLES[root] = {key: own[key] for key in ROLE_KEYS if own.get(key) is not None}
+
+
 def _holds_git_store(root: str) -> bool:
     from quenching.specs.backends import holds_git_store   # deferred: backends imports config
     return holds_git_store(root)
+
+
+def _kept_roles(own: dict) -> tuple[str, ...]:
+    """The role declarations of a file that stopped naming the open store that still count: both
+    with a person the directory can read, or with people of the wrong type (an unread policy); else
+    its `rolePolicy` alone, when it has one."""
+    if _mistyped_role_key({"people": own.get("people")}) or read_directory(own)[0]:
+        return ROLE_KEYS
+    return ("rolePolicy",) if own.get("rolePolicy") is not None else ()
 
 
 def _something_at(path: str) -> bool:
@@ -437,6 +455,12 @@ def _mistyped_role_key(values: dict) -> str | None:
                     return f"people[{index}].{key}"
             if person.get("roles") is not None and not _strings_only(person["roles"]):
                 return f"people[{index}].roles"
+            handles = person.get("handles")
+            if handles is not None and not isinstance(handles, dict):
+                return f"people[{index}].handles"
+            for key, handle in (handles or {}).items():
+                if handle is not None and not isinstance(handle, str):
+                    return f"people[{index}].handles.{key}"
     policy = values.get("rolePolicy")
     if policy is None:
         return None
@@ -454,7 +478,7 @@ def _mistyped_role_key(values: dict) -> str | None:
                  if roles is not None and not _strings_only(roles)), None)
 
 
-def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
+def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict | None = None) -> dict:
     """`.agents/quenching.json` — the plugin's declared parameters, read as data and never
     as a refusal.
 
@@ -476,8 +500,11 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
 
     Whether `worktreeSetup` actually resolves is deliberately NOT answered here: it is judged
     relative to the freshly created worktree, whose path this tool never learns.
-    `/quenching-specs execute`'s inline isolation offer runs it there and reports the exit code."""
-    envelope = load_envelope(root, detect_provider_info=detect_provider_info)
+    `/quenching-specs execute`'s inline isolation offer runs it there and reports the exit code.
+
+    `envelope` is the file already read, for a caller that must judge that same read."""
+    if envelope is None:
+        envelope = load_envelope(root, detect_provider_info=detect_provider_info)
     path = envelope["path"]
     raw = envelope["data"]
     values: dict = {}
@@ -538,15 +565,23 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     own = _repository_values(envelope["document"] or {})
     # A personal layer fills what the repository leaves out and never replaces a role declaration.
     values.update({key: own[key] for key in ROLE_KEYS if key in own})
-    branch = _read_backend(out, obj, values, root)
-    out["backendDeclared"] = out["backendDeclared"] and out["present"]
-    if out["backend"] != "git" and own.get("people") in (None, []) and _holds_git_store(root):
-        # The file stopped naming the store and says nobody's role, and the writes still go to the
-        # store this process holds open: its policy fills what the file leaves out.
-        held = _store_values(out, root)
-        branch = {key: held[key] for key in ROLE_KEYS if key in held
-                  and (key == "people" or own.get(key) is None)}
-        values.update(branch)
+    # The file is gone or stopped naming the store, and the writes still go to the store this
+    # process holds open: its configuration stays in effect, with the roles the file goes on
+    # declaring, or the ones it declared when it last named the store.
+    names = isinstance(obj.get("backend"), str) and obj["backend"].strip() == "git"
+    lost = not out["present"] or (not names and _holds_git_store(root))
+    kept = {key: values.get(key) for key in _kept_roles(own)} if lost else {}
+    branch = _read_backend(out, {**obj, "backend": "git"} if lost else obj, values, root)
+    values.update(kept)
+    branch = {key: value for key, value in branch.items() if key not in kept}
+    if lost:
+        last = {key: value for key, value in _FILE_ROLES.get(root, {}).items()
+                if key not in kept and key not in branch}
+        values.update(last)
+        own.update(last)
+    elif names:
+        remember_file_roles(root, envelope["document"])
+    out["backendDeclared"] = out["backendDeclared"] and not lost
     # A malformed branch value counts as undeclared, so the file's `specs` key still answers.
     language = (language_in(namespace(envelope, "shared")) or language_in(values)
                 or language_in(namespace(envelope, "specs")))
