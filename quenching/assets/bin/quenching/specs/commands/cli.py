@@ -1224,6 +1224,9 @@ def main(argv: list[str]) -> int:
     # the verb, and dropped when the call returns, so a process that dispatches more than once
     # cannot let one command's receipt ride out on the next one's payload.
     out = Emitter()
+    if args.cmd == "tracker-store":
+        # Its exit 1 is an answer: what the other verbs open first must not be able to end it so.
+        return DISPATCH[args.cmd](args, root, out)
     overridden = False
     # the MCP server speaks on stdout for as long as it runs: nothing is held back from it
     limit = contextlib.nullcontext()

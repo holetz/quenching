@@ -1296,14 +1296,16 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     change = report["configChange"]
     change.update(file=_config_file(root),
                   applied=named_backend(repository_document(root)[0]) == "git")
-    if args.write:
-        _finish_key(root, report)
     if report["branchConfig"].get("card") == {"provider": "none"}:
         change["cards"] = CARDS_OFF % report["from"]
     held = {key: {e["id"]: e for e in held_elements(target, kind)} for key, kind in ELEMENT_LISTS}
     personal = personal_only(root, target.read_config(), held)
     if personal:
         report["personalLayer"] = personal
+    mine, theirs = (side.get("artifactLanguage")
+                    for side in (repository_specs(root), target.read_config()))
+    if args.write:
+        _finish_key(root, report)       # after every read: an error in one never leaves the key set
     if args.json:
         out.emit(True, report, "")
         return 0 if report["ok"] else 1
@@ -1330,8 +1332,6 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     lines += _personal_lines(report)
     lines += [f"  {word}: {', '.join(report['configChange'][word])}"
               for word in ("remove", "keep") if report["configChange"][word]]
-    mine, theirs = (side.get("artifactLanguage")
-                    for side in (repository_specs(root), target.read_config()))
     if mine and theirs and mine != theirs:
         lines.append(f"  artifactLanguage: the branch says {json.dumps(_masked(theirs))} and the "
                      f"file {json.dumps(_masked(mine))}; the branch's wins")
