@@ -84,7 +84,7 @@ class Revisao(Panel):
         text = trn("{n} nota não lida", "{n} notas não lidas", count)
         return Summary("attention" if count else "ok", waiting=count, text=text, source=self.source,
                        metrics=(Metric(tr("Notas não lidas"), str(count), href="#/revisao", waits=bool(count),
-                                       source=self.source),),
+                                       source=tr(self.source)),),
                        overlap=len(self._counted_elsewhere(ctx, unread)))
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
@@ -157,7 +157,7 @@ class Revisao(Panel):
             flags.append(f"--since={query['since']}")
         if query.get("subject"):
             if query["subject"] not in SUBJECTS:
-                raise Refused(422, "sp-portal-bad-input", "assunto desconhecido")
+                raise Refused(422, "sp-portal-bad-input", tr("assunto desconhecido"))
             flags.append(f"--subject={query['subject']}")
         if query.get("author"):
             flags.append(f"--author={query['author']}")
@@ -189,7 +189,7 @@ class Revisao(Panel):
                        "name": names["people"].get(who, who) if who and not reader["single"] else None},
             "agent": bool(self.loan().agent_run()), "writable": not ctx.read_only,
             "skipped": answer.get("skipped") or 0,
-            "subjects": list(SUBJECTS.items()),
+            "subjects": [(k, tr(word)) for k, word in SUBJECTS.items()],
             "authors": [[a, names["people"].get(a, a)] for a in authors],
             "milestones": [[i, str(m.get("name") or i)] for i, m in names["milestone"].items()],
             "projects": [[i, str(p.get("name") or i)] for i, p in names["project"].items()],
@@ -281,7 +281,7 @@ class Revisao(Panel):
         ident = spec_ref(ident) if kind == "spec" else marcos.element_id(ident)
         subject = body.get("subject")
         if subject not in SUBJECTS:
-            raise Refused(422, "sp-portal-bad-input", "assunto desconhecido")
+            raise Refused(422, "sp-portal-bad-input", tr("assunto desconhecido"))
         text = body.get("text")
         if not isinstance(text, str) or not text.strip():
             raise Refused(422, "sp-portal-bad-input", tr("escreva o texto"))

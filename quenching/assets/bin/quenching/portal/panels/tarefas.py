@@ -615,7 +615,7 @@ class Tarefas(Panel):
             self._name(card, titles, team_of, people, milestones)
             card["reason"], card["place"] = _why(row["placed"], names), places[card["id"]]
         columns = [{"stage": stage, "cards": [c for c in cards if c["stage"] == stage]} for stage in stages]
-        lanes = [{"lane": name, "title": title, "cards": [c["id"] for c in cards if c["lane"] == name]}
+        lanes = [{"lane": name, "title": tr(title), "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(project or epic or tag or kind or wanted or team or person or text)
         closed = None if filtered else self._delivered_since(ctx, DONE_DAYS)
@@ -828,7 +828,7 @@ class Tarefas(Panel):
                  "build": tr("{done} de {total} tasks", done=tasks['done'], total=tasks['total']) if tasks["total"]
                  else "",
                  "review": day("reviewed", "pr"), "done": day("run", "swept") if at == "done" else ""}
-        found = [{"step": "capture", "title": "Captura", "state": "done", "note": str(status.get("date") or "")}]
+        found = [{"step": "capture", "title": tr("Captura"), "state": "done", "note": str(status.get("date") or "")}]
         for name, title in LANES:
             here = order.index(name) - order.index(at)
             state = "done" if here < 0 or at == "done" else "current" if here == 0 else "todo"

@@ -65,8 +65,7 @@ def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: 
 def serve(root: str, *, host: str = "127.0.0.1", port: int = 0, extensions: Iterable[Extension] = (),
           core: Iterable[str] | None = None, read_only: bool = False, language: str | None = None):
     """A bound loopback server over the project at `root`, for the person at this machine: call `serve_forever()` on it
-    and open `url_of(server.portal)`, whose link works once. `language` as in
-    `embed`."""
+    and open `url_of(server.portal)`, whose link works once. `language` is `embed`'s."""
     root, store, lender = _open(root)
     server = make_server(root, host, port, read_only, store=store, lender=lender, extensions=extensions, core=core,
                          language=language)

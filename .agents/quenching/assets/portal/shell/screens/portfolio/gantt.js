@@ -14,6 +14,9 @@ const PER_DAY = { week: 46 / 7, month: 22 / 7 };
 const LEFT = globalThis.matchMedia?.("(max-width: 600px)").matches ? 190 : 320;
 const SOON = 28;
 const MONTH = [tr("jan"), tr("fev"), tr("mar"), tr("abr"), tr("mai"), tr("jun"), tr("jul"), tr("ago"), tr("set"), tr("out"), tr("nov"), tr("dez")];
+// Em inglês o ano vai inteiro: "Dec 26" seria um dia.
+const monthYear = (d) => `${MONTH[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(LANGUAGE === "en" ? 0 : 2)}`;
+const weekStart = (d) => (LANGUAGE === "en" ? `${MONTH[d.getUTCMonth()]} ${d.getUTCDate()}` : `${iso(d).slice(8)}.${iso(d).slice(5, 7)}`);
 export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), dropped: tr("Abandonada") };
 const FILL = { done: "ok", build: "running", design: "", blocked: "critical", dropped: "" };
 const MODES = [["marcos", tr("Marcos")], ["epicos", tr("Épicos")], ["times", tr("Times")], ["carga", tr("Carga")]];
@@ -207,8 +210,8 @@ export function Frame({ data, axis, head, sub, children }) {
     <div class="gantt-inner" style=${{ minWidth: LEFT + axis.width + "px" }}>
       <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: LEFT + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
       <div class="gantt-head"><div class="gantt-left">${head}<span class="sub">${sub}</span></div>
-        <div class="gantt-lane">${axis.months.map((t) => html`<span class="gantt-month" style=${{ left: axis.x(t) + "px" }}>${MONTH[new Date(t).getUTCMonth()]} ${String(new Date(t).getUTCFullYear()).slice(2)}</span>`)}
-          ${axis.weeks.map((t) => html`<span class="gantt-week" data-tick=${iso(t)} style=${{ left: axis.x(t) + "px" }}>${data.zoom === "week" ? `${iso(t).slice(8)}.${iso(t).slice(5, 7)}` : ""}</span>`)}</div></div>
+        <div class="gantt-lane">${axis.months.map((t) => html`<span class="gantt-month" style=${{ left: axis.x(t) + "px" }}>${monthYear(new Date(t))}</span>`)}
+          ${axis.weeks.map((t) => html`<span class="gantt-week" data-tick=${iso(t)} style=${{ left: axis.x(t) + "px" }}>${data.zoom === "week" ? weekStart(new Date(t)) : ""}</span>`)}</div></div>
       ${children}
     </div></div>`;
 }

@@ -16,7 +16,7 @@ from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, 
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import abandoned, lane, marked, spec_ref
 from quenching.portal.panels.tarefas import CONFLICT_MARKERS
-from quenching.portal.words import language, noted, tr
+from quenching.portal.words import language, noted, tr, trn
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -128,7 +128,7 @@ class Okrs(Panel):
 
     def summary(self, ctx: PortalContext) -> Summary:
         count = self._verb(ctx, "okrs").get("count", 0)
-        return Summary("ok", text=f"{count} {'objetivo' if count == 1 else 'objetivos'}", source=self.source)
+        return Summary("ok", text=trn("{n} objetivo", "{n} objetivos", count), source=self.source)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):

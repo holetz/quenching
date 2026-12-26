@@ -25,11 +25,13 @@ EN = json.loads((SHELL / "lang" / "en.json").read_text("utf-8"))
 PLACES = re.compile(r"\{\w+\}")
 
 #: What tells a Portuguese text from a name, a class or a command: an accent, or a word English does not have.
-PT = re.compile(r"[À-ÖØ-öø-ÿ]|\b(?:da|das|de|dos|em|nas?|sem|com|por|para|que|uma?|dias?|marcos?|nenhuma?|abrir)\b", re.I)
+PT = re.compile(r"[À-ÖØ-öø-ÿ]|\b(?:da|das|de|dos|em|nas?|sem|com|por|para|que|uma?|dias?|marcos?|nenhuma?|abrir|objetivos?|assunto|captura)\b", re.I)
 #: A text in Portuguese the portal does not say: what it reads in a document, or keeps in a file.
 UNSAID = {
     r"(?:Onda|Wave)\s+\d+",
 }
+#: An id, a route or a flag: written alike in both languages.
+IDENT = re.compile(r"[a-z0-9_:/#=.-]*")
 #: Text drawn as it is in both languages: names, commands and keys of the keyboard.
 SAME = {"CTRL + K", "cq deploy", "cq specs doctor", "cq specs project-set", "okr.json"}
 
@@ -137,8 +139,8 @@ class Catalogue(unittest.TestCase):
 
     def test_python_says_nothing_outside_the_catalogue(self):
         self.assertEqual([], [f"{where}: {text}" for where, text in python_texts()
-                              if re.search("[À-ÖØ-öø-ÿ]", text) and text not in EN
-                              and not any(part in text for part in UNSAID) and "[À" not in text])
+                              if PT.search(text) and text not in EN and not IDENT.fullmatch(text)
+                              and not any(part in text for part in UNSAID)])
 
     def test_the_shell_says_nothing_outside_the_catalogue(self):
         loose = []
