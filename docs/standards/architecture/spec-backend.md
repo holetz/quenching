@@ -359,11 +359,18 @@ and discuss under. The spec on the branch stays the source of truth.
   and one of the whole area, whose items are all read. An ordinary item with
   no text stops nothing: it is a lost spec only when the other listing holds its text or a tag says a
   spec was there.
+  **A marker out of its place refuses.** An item whose text holds the hidden marker of a spec and does
+  not start with it (a blank line, a BOM or a note above it) is `sp-gh-item-unreadable` or
+  `sp-az-item-unreadable`, naming every such item and what to do. A quotation stops nothing when it is
+  code (a fenced or indented block, or a span between backticks) and the item has no `spec:` label and
+  no discovery tag. An item that starts with the card's marker is a card.
   **What the hosts cannot tell is not caught**, and the last lines of the report say it, beside the
   count and the IDs that moved. On Azure: an assignee or a date that was lost, because a field with no
   value is left out of the answer; an ID that both queries omit. On GitHub: a spec whose text a person
   emptied and that has no `spec:` label, which reads as an ordinary empty issue; a closed spec that
-  both listings omit, because the count covers open issues only. The parts of a split body are matched by index and total (`sp-gh-parts-missing`).
+  both listings omit, because the count covers open issues only. On both: a spec put whole in a code
+  block, with no label and no tag, which reads as a quotation.
+  The parts of a split body are matched by index and total (`sp-gh-parts-missing`).
   A tracker where no spec is found refuses (`sp-migrate-empty-source`): a person who knows it is empty
   sets `backend` to `git` by hand.
   **The key is set last.** After the proof, the remote is asked for the tip of the branch again; when
@@ -371,6 +378,9 @@ and discuss under. The spec on the branch stays the source of truth.
   stays. Then `--write` sets `backend` to `git` in the repository file,
   when that key names the tracker just read, and changes nothing else in it. A file it cannot write
   is exit 1, `sp-migrate-config-not-set`. A key nobody declared stays undeclared.
+  Once the key is set, the move is finished. Only the printing comes after it: a printout that fails (a
+  full disk, a closed pipe) does not undo the move, its code is not 0, and `cq specs tracker-store`
+  confirms the move with exit 0.
   **The same commit carries `.migration.json`**: the provider, the repository or project, the date and
   a hash per spec. A run that stopped is run again: before the push nothing exists on either side,
   after it the rerun only finishes the key. A rerun compares each spec by that record: the same text
@@ -384,7 +394,8 @@ and discuss under. The spec on the branch stays the source of truth.
   transition would rewrite. The report prints what turns it on.
   **`cq specs tracker-store` says whether specs are still in a tracker**: exit 1 yes, 0 no, 2 when
   nobody can say, and `{inUse, provider, reason, count}` under `--json`. Any error nobody foresaw is
-  exit 2 too (`sp-tracker-store-failed`), so exit 1 always means yes. It opens no spec store. A
+  exit 2 too (`sp-tracker-store-failed`), by a guard at the entry point that covers imports, arguments
+  and printing, so exit 1 always means yes. It opens no spec store. A
   declared key answers alone (`declared`, `git`). With no key, the record on the branch answers no
   (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
   (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
