@@ -243,6 +243,33 @@ class SecurityQuestions(unittest.TestCase):
             self.assertEqual("present", advisory_dependency_configuration(root).state)
             self.assertEqual("present", access_ownership(root).state)
 
+    def test_a_declared_ecosystem_nothing_watches_is_named(self):
+        """Spec 3063: the check of `cq toolchain outdated` counts for what it can compare."""
+        dependabot = "updates:\n  - package-ecosystem: npm\n  - package-ecosystem: 'docker'\n"
+        pinned = f"steps:\n  - uses: a/b@{'a' * 40}\n"
+        for files, installed, state, uncovered in (
+                ({"uv.lock": ""}, True, "present", None),
+                ({"uv.lock": ""}, False, "missing", ["uv"]),
+                ({"uv.lock": "", "Cargo.toml": ""}, True, "missing", ["cargo"]),
+                ({"package.json": '{"dependencies": {"x": "1"}}'}, True, "missing", ["npm"]),
+                ({"yarn.lock": "", "Dockerfile": "", ".github/dependabot.yml": dependabot},
+                 False, "present", None),
+                ({"Cargo.toml": "", ".github/dependabot.yml": dependabot}, True, "missing", ["cargo"]),
+                ({"Cargo.toml": "", "renovate.json": "{}"}, False, "present", None),
+                ({".github/workflows/ci.yml": pinned}, True, "present", None),
+                ({".github/workflows/ci.yml": "steps:\n  - uses: a/b@v1\n"}, True, "missing",
+                 ["github-actions"])):
+            with self.subTest(files=sorted(files), installed=installed), \
+                    tempfile.TemporaryDirectory() as raw, \
+                    mock.patch("quenching.security.probe._check_installed", return_value=installed):
+                for name, text in files.items():
+                    path = pathlib.Path(raw, name)
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(text, encoding="utf-8")
+                result = advisory_dependency_configuration(pathlib.Path(raw)).as_dict()
+                self.assertEqual((state, uncovered),
+                                 (result["state"], result.get("details", {}).get("uncovered")))
+
     def test_agent_grants_is_not_measured_without_committed_configuration(self):
         with tempfile.TemporaryDirectory() as raw:
             result = agent_grants(pathlib.Path(raw))
