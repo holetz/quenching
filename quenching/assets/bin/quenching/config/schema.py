@@ -286,10 +286,10 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
 _k("shared.git.agentRelease", "boolean", False, "git", "project", "cq git release push",
    ("Agents publish releases", "An agent's `cq git release push` publishes without asking a person. "
-    "Read only from `.agents/quenching.json` of the commit the remote already holds at the primary "
+    "Read only from the `.agents` configuration committed at the head the remote holds for the primary "
     "branch, so it takes effect after it lands there. Off: a person confirms."),
    ("Agentes publicam releases", "O `cq git release push` de um agente publica sem perguntar a uma "
-    "pessoa. Lida só do `.agents/quenching.json` do commit que o remoto já tem na branch primária: "
+    "pessoa. Lida só da configuração em `.agents` do commit que o remoto já tem na branch primária: "
     "vale depois de chegar lá. Desligada: uma pessoa confirma."))
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "

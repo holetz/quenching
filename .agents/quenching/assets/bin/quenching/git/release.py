@@ -33,7 +33,8 @@ import sys
 from urllib.parse import quote
 
 from quenching.common.changelog import entry_body, has_entry, insert_entry, tag_message, unreleased_body
-from quenching.common.config import artifact_language, infer_release_branch, load_config, repeated_key
+from quenching.common.config import (CONFIG_FILE, artifact_language, config_name, infer_release_branch,
+                                     load_config, posix_path, repeated_key)
 from quenching.common.git import _git, _git_run, origin_head_branch, status_records
 from quenching.common.io import loads_noting_duplicates, read_text, write_text
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err, shell_line
@@ -313,7 +314,7 @@ def _repository_authorizes(repo: str, commit: str) -> bool:
     remote, holds a literal `true` at `AGENT_RELEASE`, declared once. Never the working tree or a
     configuration layer, and no `refs/replace`: an agent could write any of those for itself."""
     code, out, _ = _git_run(repo, "--no-replace-objects", "cat-file", "blob",
-                            f"{commit}:.agents/quenching.json", raw=True)
+                            f"{commit}:{posix_path(CONFIG_FILE)}", raw=True)
     if code != 0:
         return False
     try:
@@ -397,7 +398,7 @@ def cmd_push(args) -> int:
                            f"nothing was pushed: publishing ({what}) takes a person's confirmation, "
                            f"and none was given. A person runs `{command}` in their own terminal. "
                            f"A repository authorizes its agents with `{AGENT_RELEASE}: true` in "
-                           f".agents/quenching.json, already on {args.remote}'s {primary}.",
+                           f"{config_name(None)}, already on {args.remote}'s {primary}.",
                            version=version, tag=version, branch=primary, commits=commits,
                            remote=args.remote, url=shown, remedy=command)
     if _push_target(repo, args.remote)[0] != url:
