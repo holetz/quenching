@@ -345,7 +345,7 @@ and discuss under. The spec on the branch stays the source of truth.
   file, and a person takes them out. It then proves that every spec that moved equals its source modulo locator and
   reports every difference; a spec only the branch holds is listed and stops nothing. The tracker
   backends stay supported, and `cq specs doctor` flags them as deprecated.
-  **The old store is read whole, or nothing moves.** An answer that is empty where JSON is expected,
+  **The old store is read whole, or nothing moves.** An answer that is empty where JSON is expected
   is exit 2 (`sp-gh-empty-listing`, `sp-az-empty-listing`). **One rule reads every field**: it is
   absent in the way the host documents, or well formed; anything else is exit 2, naming the item and
   the field (`sp-gh-item-unreadable`, `sp-az-item-unreadable`). An item the Azure tag query named
@@ -353,8 +353,9 @@ and discuss under. The spec on the branch stays the source of truth.
   (`sp-gh-listing-mismatch`, `sp-az-listing-mismatch`). On GitHub they are the REST and the GraphQL
   one, by number and state, closed issues included. What both leave out is held against the open count
   of the repository, read just before them: fewer open issues than it says is `sp-gh-short-listing`,
-  and no count is `sp-gh-count-unread`. That count has no pull request in it, an issue opened after it
-  is no fault, and one closed in the last 5 minutes explains one that is missing. On Azure they are the query of the discovery tag
+  and no count is `sp-gh-count-unread`. That count has no pull request in it, and an issue opened after it
+  is no fault. GitHub's counter lags a close by some minutes, so one closed just now refuses too, and
+  the message says to run again in a few minutes. On Azure they are the query of the discovery tag
   and one of the whole area, whose items are all read. An ordinary item with
   no text stops nothing: it is a lost spec only when the other listing holds its text or a tag says a
   spec was there.
@@ -382,7 +383,8 @@ and discuss under. The spec on the branch stays the source of truth.
   `card.provider: "none"`, because the card of a moved spec is its old item, which the next
   transition would rewrite. The report prints what turns it on.
   **`cq specs tracker-store` says whether specs are still in a tracker**: exit 1 yes, 0 no, 2 when
-  nobody can say, and `{inUse, provider, reason, count}` under `--json`. It opens no spec store. A
+  nobody can say, and `{inUse, provider, reason, count}` under `--json`. Any error nobody foresaw is
+  exit 2 too (`sp-tracker-store-failed`), so exit 1 always means yes. It opens no spec store. A
   declared key answers alone (`declared`, `git`). With no key, the record on the branch answers no
   (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
   (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
