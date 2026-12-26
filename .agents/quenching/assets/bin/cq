@@ -47,7 +47,7 @@ import importlib.util
 import json
 import os
 import sys
-from typing import NamedTuple
+from collections import namedtuple   # not `typing`: this is loaded by every call
 
 
 PYTHON_FLOOR = (3, 11)
@@ -120,10 +120,9 @@ from quenching.common.version import VERSION
 from quenching.common.lent import lend
 
 
-class Pillar(NamedTuple):
-    module: str  # the module whose `main(argv) -> int` IS the pillar
-    takes_root: bool  # whether the pillar's own parser declares `--root`
-    help: str
+# module: the module whose `main(argv) -> int` IS the pillar
+# takes_root: whether the pillar's own parser declares `--root`
+Pillar = namedtuple("Pillar", "module takes_root help")
 
 
 PILLARS: dict[str, Pillar] = {

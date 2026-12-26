@@ -10,7 +10,6 @@ import json
 import os
 import re
 import stat
-from typing import Protocol
 
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
@@ -141,7 +140,7 @@ def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
     return None
 
 
-class ConfigProvider(Protocol):
+class ConfigProvider:
     """Where the repository layer of the configuration comes from.
 
     `read` returns `(document, info)`: the parsed repository envelope, or `None` when there is
