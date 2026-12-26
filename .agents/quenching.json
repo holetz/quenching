@@ -26,9 +26,7 @@
           "event": "PreToolUse",
           "matcher": "Bash|PowerShell|bash|powershell",
           "if": [
-            "Bash(*verify_repo.sh*)",
             "Bash(*pytest*)",
-            "PowerShell(*verify_repo.sh*)",
             "PowerShell(*pytest*)"
           ]
         },
@@ -42,9 +40,7 @@
           "event": "PostToolUse",
           "matcher": "Bash",
           "if": [
-            "Bash(*cq*deploy*--write*)",
-            "Bash(*scripts.toolchain.test*)",
-            "Bash(*verify_repo.sh*)"
+            "Bash(*cq*deploy*--write*)"
           ]
         },
         {
