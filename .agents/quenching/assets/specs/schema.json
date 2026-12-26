@@ -62,11 +62,12 @@
         "why": "a PR opened before it is merged — distinct from `merge.pr`, which is stamped only once the merge already happened. `git:pr:create` stamps this when the provider returns the PR; the review and merge remain separate actions, so this is the record of the open PR until a later run or a human merges it and `merge` is stamped. `specs:conclude` does not open a PR or write this record itself — it reviews and archives the work, then hands off to `git:pr:create`. Restamped if the PR is recreated — closed and reopened, or force-pushed to a fresh number — which is why it carries its own `date` rather than being writeOnce"
       },
       "reviewed": {
-        "fields": ["date"],
+        "fields": ["date", "by", "commit", "fixed", "open", "repair", "spec", "question", "dismissed"],
+        "by": {"levels": ["session", "reviewer", "human", "human-in-context"]},
         "writtenBy": "conclude",
         "writeOnce": false,
         "label": "spec:reviewed",
-        "why": "that a human read the whole branch diff — restamped if the diff changes and is read again"
+        "why": "that the whole branch diff was read — restamped if the diff changes and is read again. `date` alone is the old form and stays valid, the only one on a store that keeps no findings. The full form says who read it (`by`), the head read (`commit`, 7 to 40 hex digits) and how many findings came of it (spec 3122): `fixed` corrected on the spot, with no file; `open` registered with no destination yet; `repair`, `spec`, `question` and `dismissed` registered with that one. The counts are the word of whoever stamps, compared with nothing: the registry is the source. Any field besides `date` requires all of them (`sp-reviewed-partial`), and each stamp replaces the last whole, so no count of an earlier review survives"
       },
       "merge": {
         "fields": ["strategy", "subject", "pr"],
