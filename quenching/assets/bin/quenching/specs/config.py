@@ -177,6 +177,26 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
     return host_provider(host), host
 
 
+def _language_in(values: dict) -> str | None:
+    value = values.get("artifactLanguage")
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def artifact_language(root: str) -> str | None:
+    """The declared artifact language: `shared.artifactLanguage`, else `specs.artifactLanguage`
+    (the store branch's over the file's), else None. The branch is read only without the shared
+    key."""
+    envelope = load_envelope(root, detect_provider_info=False)
+    shared = _language_in(namespace(envelope, "shared"))
+    if shared:
+        return shared
+    values = namespace(envelope, "specs")
+    if (envelope["data"] or {}).get("backend") == "git":
+        from quenching.specs.backends.git import branch_config
+        values = {**values, **branch_config(root)}
+    return _language_in(values)
+
+
 def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
     backend = obj.get("backend")
     # What the file DECLARES, apart from `out["backend"]`, which is inferred from the remote
@@ -196,9 +216,6 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
         for key in BRANCH_CONFIG_KEYS + REMOVED_KEYS:
             if key in branch_values:
                 values[key] = branch_values[key]
-        value = values.get("artifactLanguage")
-        if isinstance(value, str) and value.strip():
-            out["artifactLanguage"] = value.strip()
         # `card` is `{"provider": github|azure-boards|none, "at": "capture"}`; the bare string
         # (`"card": "github"`) and the sibling `cardAt` are read as the same declaration. An
         # absent provider is left out, so the card layer can default it from the remote.
@@ -442,6 +459,9 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     # write may fall back on, since a list read from the branch may be stale by then.
     out["fileDeclared"] = {key: values.get(key) for key in ("milestones", "okrs", "projects")}
     _read_backend(out, obj, values, root)
+    language = _language_in(namespace(envelope, "shared")) or _language_in(values)
+    if language:
+        out["artifactLanguage"] = language
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")

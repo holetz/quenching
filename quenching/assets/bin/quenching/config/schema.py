@@ -369,9 +369,16 @@ _k("specs.card", "object", None, "specs", "project", "the card layer",
 _k("specs.cardAt", "enum", None, "specs", "project", "the card layer",
    ("Card created at", "When the card is created."), ("Card criado em", "Quando o card é criado."),
    choices=["capture"])
+_k("shared.artifactLanguage", "string", None, "specs", "project",
+   "cq git conventions, cq git release draft, cq specs new",
+   ("Artifact language", "The BCP-47 tag every written artifact uses: docs, specs, commits, PRs, "
+                         "changelog and release notes."),
+   ("Idioma dos artefatos", "A tag BCP-47 de todo artefato escrito: docs, specs, commits, PRs, "
+                            "changelog e notas de release."))
 _k("specs.artifactLanguage", "string", None, "specs", "project", "cq specs",
-   ("Artifact language", "The language spec documents are written in."),
-   ("Idioma dos artefatos", "O idioma em que as specs são escritas."))
+   ("Spec language (old key)", "Read only when shared.artifactLanguage is absent."),
+   ("Idioma das specs (chave antiga)", "Lida só quando shared.artifactLanguage não está "
+                                       "declarada."))
 _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estimate",
    ("Write-only paths", "Generated or tool-edited paths the estimate lists but never counts."),
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
