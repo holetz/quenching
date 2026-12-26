@@ -12,30 +12,49 @@ import os
 import sys
 import threading
 import time
+from contextvars import ContextVar
 
 from quenching.common.config import find_repo_root, repository_document
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
+from quenching.common.output import own_streams
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import forget_replaced_tracker, open_backend, reset_listing_cache
-from quenching.specs.backends.base import BackendRefusal, SpecBackend, transport_read_only
+from quenching.specs.backends.base import READING_ONLY, BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.backends.git import GitBackend, origin_url
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
 from quenching.specs.commands.notes import _reader
 from quenching.specs.commands.plan import fetch_first
 from quenching.specs.config import load_config
+from quenching.specs.directory import ACTING
 from quenching.specs.parse import edit
 from quenching.specs.parse.sections import OMITTED_LINE
 
-# stdin, stdout and stderr belong to the process: one verb at a time redirects them.
+# The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "steps", "waiting"})
-# (root, argv, reader) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
+# (root, argv, reader or caller) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
 _ANSWERS: dict = {}
+#: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
+_CALLER: ContextVar[str | None] = ContextVar("quenching_loan_caller", default=None)
 _PAGE: tuple[str, tuple | None] | None = None      # (root, signature) while a page is read, `one_read`
-MAX_ANSWERS = 512
+#: How many answers are kept, and how many bytes of them: the oldest goes first.
+MAX_ANSWERS, MAX_ANSWERS_BYTES = 512, 64_000_000
+
+
+@contextlib.contextmanager
+def acting(caller: str, person: str = ""):
+    """The verbs run inside answer for `caller`, whom an embedding host vouches for: `person` is their id in
+    `specs.people`, or "" when the directory does not know them, and the identity of the process answers nothing. No
+    kept answer passes between callers, whichever verb gave it, and nothing inside writes to the store."""
+    held = [(var, var.set(value)) for var, value in ((_CALLER, caller), (ACTING, person), (READING_ONLY, True))]
+    try:
+        yield
+    finally:
+        for var, token in reversed(held):
+            var.reset(token)
 
 
 def _signature(root: str) -> tuple | None:
@@ -87,6 +106,17 @@ def one_read(root: str):
                 store.hold_heads = False
 
 
+def _keep(key: tuple, answer: tuple) -> None:
+    """Keep `answer`, whose third part is its text, and let the oldest go while they are too many or too large."""
+    _ANSWERS.pop(key, None)
+    if sys.getsizeof(answer[2]) > MAX_ANSWERS_BYTES:
+        return
+    _ANSWERS[key] = answer
+    held = sum(sys.getsizeof(kept[2]) for kept in _ANSWERS.values())
+    while len(_ANSWERS) > MAX_ANSWERS or held > MAX_ANSWERS_BYTES:
+        held -= sys.getsizeof(_ANSWERS.pop(next(iter(_ANSWERS)))[2])
+
+
 def _reads(argv: list[str]) -> bool:
     """`effort` reads with the spec alone and writes with any flag beside it."""
     if not argv or argv[0] not in _READS or "--write" in argv:
@@ -109,8 +139,11 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         signature = None if not reading else _PAGE[1] if paged else _signature(root)
         lookups = deferred_lookups()
         answers, asked = (lookups.answers, lookups.reads) if lookups else (0, 0)
-        # `notes` answers for one person: another identity never gets the kept answer
-        who = _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
+        # `notes` answers for one person: another identity never gets the kept answer. Under a host no verb's
+        # answer is shared, so none has to be proved free of who asked.
+        caller = _CALLER.get()
+        who = ("caller", caller, ACTING.get()) if caller is not None else \
+            _reader(root, load_config(root)) if argv[:1] == ["notes"] else None
         key = (root, tuple(argv), who)
         if signature is not None:
             kept = _ANSWERS.get(key)
@@ -119,13 +152,10 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 members.used(kept[1])
                 return 0, json.loads(kept[2])
         store = open_backend(root)[0] if reading else None
-        held = sys.stdin
-        sys.stdin = io.StringIO(stdin or "")
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
                 store.keep_derived = True
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                    muted(), members.recording() as foreign:
+            with own_streams(out, err, io.StringIO(stdin or "")), muted(), members.recording() as foreign:
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
@@ -133,15 +163,11 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
-            sys.stdin = held
             if hasattr(store, "keep_derived"):
                 store.keep_derived = False
         # an answer built on a read that failed is asked again, never reused as good
         if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
-            if len(_ANSWERS) >= MAX_ANSWERS:
-                _ANSWERS.clear()
-            _ANSWERS[key] = (signature, foreign, out.getvalue(),
-                             answers if lookups and lookups.reads != asked else None)
+            _keep(key, (signature, foreign, out.getvalue(), answers if lookups and lookups.reads != asked else None))
     try:
         payload = json.loads(out.getvalue())
     except ValueError:

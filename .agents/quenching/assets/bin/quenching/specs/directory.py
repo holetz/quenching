@@ -13,9 +13,13 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from contextvars import ContextVar
 
 ROLES = ("po", "agilist", "dev", "reviewer")
 ACTOR_ENV = "QUENCHING_ACTOR"
+#: The person a host answers for in the request being served, "" when the host knows no person of the directory; None
+#: outside such a request, where the identity is the process's own.
+ACTING: ContextVar[str | None] = ContextVar("quenching_acting", default=None)
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 _NOREPLY = re.compile(r"^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$", re.IGNORECASE)
 _IDENT = re.compile(r"^(.*?)\s*<([^>]*)>")
@@ -198,10 +202,16 @@ def git_identity(root: str) -> tuple[str | None, str | None]:
 def resolve_actor(root: str, cfg: dict | None = None) -> dict:
     """The current actor against the directory: `{actor, via, ambiguous}` — `actor` is the
     person or None, `via` names the step that matched (`env`, `github-noreply`, `git-name`).
-    `QUENCHING_ACTOR` wins over the git identity."""
+    `QUENCHING_ACTOR` wins over the git identity. A request a host answers for (`ACTING`) is that person's
+    (`host`) or nobody's, never the process's."""
     if cfg is None:
         from quenching.specs.config import load_config   # config imports this module
         cfg = load_config(root)
+    acting = ACTING.get()
+    if acting is not None:
+        # an id and nothing else: a handle may be another person's name for themselves
+        actor, _ = _one(cfg.get("people") or [], lambda p: p["id"] == acting)
+        return {"actor": actor, "via": "host" if actor else None, "ambiguous": []}
     name, email = git_identity(root)
     return match_actor(cfg.get("people") or [], override=os.environ.get(ACTOR_ENV),
                        name=name, email=email)

@@ -3,11 +3,15 @@
 // e falha do mesmo jeito. Dado é escrito como texto (escapado pelo Preact), nunca como markup; um estado sempre leva
 // a sua palavra, nunca só a cor.
 import {
-  html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo,
+  html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary,
 } from "/static/vendor/htm-preact-standalone.module.js";
 
-export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo };
+export { html, render, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useErrorBoundary };
 export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numbers.js";
+
+// A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
+// mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
+export const CONTRACT = "1.0";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -82,6 +86,8 @@ export const REFUSALS = {
   "sp-git-push-transport-retried": "A conexão com o remoto caiu durante o envio.",
   "sp-portal-auth": "O remoto pede uma credencial, e o envio em segundo plano não pergunta: guarde-a num credential helper ou no agente ssh, ou envie com `cq specs push`.",
   "sp-portal-refused": "Um hook do remoto recusou o envio.",
+  "sp-portal-no-caller": "A sua sessão terminou: abra o portal de novo pelo endereço de onde ele é servido.",
+  "sp-portal-not-allowed": "Quem serve este portal não autorizou você a fazer isto.",
 };
 export const refusalText = (code, message) => (Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
 
@@ -144,7 +150,7 @@ async function request(path, method, body, quiet) {
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
-    const message = reply.status === 401 ? "A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu."
+    const message = reply.status === 401 && !(data && data.code === "sp-portal-no-caller") ? "A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu."
       : (data && data.created ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
         || `O servidor respondeu ${reply.status}.`;
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);

@@ -16,6 +16,7 @@ from __future__ import annotations
 import datetime
 import json
 
+from quenching.common.output import say as print
 from quenching.common.dates import today
 from quenching.common.git import _git
 from quenching.specs.backends import open_backend

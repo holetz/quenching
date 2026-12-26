@@ -11,7 +11,7 @@ import subprocess
 
 from quenching.common.config import load_config, namespace
 from quenching.common.frontmatter import frontmatter_anomalies
-from quenching.common.output import exit_for, shell_line
+from quenching.common.output import exit_for, say as print, shell_line
 from quenching.common.paths import repo_path
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import SpecBackend

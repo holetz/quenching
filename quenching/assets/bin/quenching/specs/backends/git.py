@@ -29,7 +29,6 @@ import re
 import secrets
 import stat
 import subprocess
-import sys
 import tempfile
 import time
 import zlib
@@ -39,7 +38,7 @@ from urllib.parse import unquote, urlsplit
 from quenching.common import identity
 from quenching.common import git as common_git
 from quenching.common.git import network_command, time_left, unattended_env
-from quenching.common.output import flag_value, mcp_call, printable, root_arg, shell_line
+from quenching.common.output import flag_value, mcp_call, printable, root_arg, say as print, shell_line, stderr
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.common.io import loads_noting_duplicates
@@ -699,7 +698,7 @@ class GitBackend(SpecBackend):
             return self._pending()
         except BackendRefusal as refused:
             self.pending_unread = refused.err["message"]
-            print(f"warning: {self.pending_unread}", file=sys.stderr)
+            print(f"warning: {self.pending_unread}", file=stderr())
             return None
 
     def _remote_sign(self) -> str | None:
@@ -1957,7 +1956,7 @@ class GitBackend(SpecBackend):
             if not self._config_warned:             # one command asks several times
                 self._config_warned = True
                 print("warning: the store's quenching.json could not be read, so what it sets is "
-                      f"not applied: {refused.err['message']}", file=sys.stderr)
+                      f"not applied: {refused.err['message']}", file=stderr())
             raise
 
     def _config_text(self, _snapshot=None) -> str | None:
@@ -2696,7 +2695,7 @@ class GitBackend(SpecBackend):
             return
         self.last_sync["elementConflicts"] = conflicts
         for c in conflicts:
-            print(f"warning: {said_element_conflict(c)}", file=sys.stderr)
+            print(f"warning: {said_element_conflict(c)}", file=stderr())
 
     def _push(self, lease: str | None, commit: str,
               timeout: int | None = None) -> tuple[int, str]:
@@ -2790,7 +2789,7 @@ class GitBackend(SpecBackend):
                 said.append(f"delete `{normalize_paths(path, self.repo_root)}` once no git is "
                             "running in this repository")
         message = "; ".join(said)
-        print(f"warning: {message}", file=sys.stderr)
+        print(f"warning: {message}", file=stderr())
         return {"code": "sp-git-pending-unclosed", "ref": self.pending_ref, "message": message}
 
     def _late(self, sent: str, current: str, pushed: str | None) -> tuple[dict, dict]:
@@ -2933,7 +2932,7 @@ class GitBackend(SpecBackend):
             except BackendRefusal as refused:      # the first push landed: a warning, no error
                 message = ("the remote has what was sent first; the writes made meanwhile stayed "
                            f"pending: {refused.err['message']}")
-                print(f"warning: {message}", file=sys.stderr)
+                print(f"warning: {message}", file=stderr())
                 self.unclosed = {"code": refused.err["code"], "ref": self.pending_ref,
                                  "message": message}
                 break
@@ -2948,7 +2947,7 @@ class GitBackend(SpecBackend):
                                     *(w for d in dropped for w in ("--drop", str(d)))])
                 self.unclosed["message"] += (f"; the ref may still hold the dropped writes, which "
                                              f"a plain push would send: run `{again}` again")
-                print(f"warning: run `{again}` again", file=sys.stderr)
+                print(f"warning: run `{again}` again", file=stderr())
             result = {**result, "unclosed": self.unclosed}
         return {**result, "discarded": discarded} if drop else result
 
