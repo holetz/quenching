@@ -663,7 +663,7 @@ def _add_findings(sub) -> None:
 
 
 def _add_findings_import(sub) -> None:
-    sp = add_json(sub.add_parser("findings-backlog", help="the old lines of `## Discoveries` not "
+    sp = add_json(sub.add_parser("findings-backlog", help="the lines of old `## Discoveries` not "
                                                           "yet extracted into the registry"))
     sp.add_argument("--batch", type=int, metavar="N",
                     help="also the next N lines to judge")

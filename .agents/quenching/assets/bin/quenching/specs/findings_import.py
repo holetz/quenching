@@ -1,4 +1,4 @@
-"""The old lines of `## Discoveries`, sorted with no model before one is asked whether they hold.
+"""The lines of old `## Discoveries`, sorted with no model before one is asked whether they hold.
 
 Every function here is pure: the verbs (`commands.findings_import`) read the store and write. A line
 is an *item*, a top-level bullet with its continuation lines. `blocked:` and `unblocked:` items are
@@ -10,6 +10,7 @@ import datetime
 import hashlib
 import re
 
+from quenching.specs.parse.execution import OLD_SECTION
 from quenching.specs.parse.sections import parse_sections
 
 WINDOW_DAYS = 90
@@ -86,9 +87,9 @@ def is_block_line(text: str) -> bool:
 
 
 def old_items(text: str) -> list[str]:
-    """The old lines of a whole spec document, in order: every item of `## Discoveries` that is no
-    block line."""
-    section = parse_sections(text, compute_filled=False).get("Discoveries")
+    """The old lines of a whole spec document, in order: every item of old `## Discoveries` that
+    is no block line."""
+    section = parse_sections(text, compute_filled=False).get(OLD_SECTION)
     chunks = split(section["body"]) if section else []
     return [held for item, block in chunks
             if item and (held := text_of(block)) and not is_block_line(held)]

@@ -1,5 +1,5 @@
-"""`findings-backlog`, `findings-mark` and `findings-move` — the old lines of `## Discoveries` the registry does not
-hold yet (`quenching.specs.findings_import`). The first reads; the second remembers the lines judged
+"""`findings-backlog`, `findings-mark` and `findings-move` — the lines of old `## Discoveries` that the
+registry does not hold yet (`quenching.specs.findings_import`). The first reads; the second remembers the lines judged
 to be no finding and what a run cost, and the third moves one open spec whose lines were all judged
 to the new form, each as local pending writes. An archived document is never written. The texts of those lines were written by agents, so they are
 data wherever they are shown."""
@@ -35,7 +35,7 @@ def _old_specs(backend) -> list[dict]:
     """Every spec that holds old lines: `{spec, phase, date, texts}`."""
     open_specs = backend.read_specs([row["id"] for row in backend.list_specs("plans")])
     out = []
-    for info in [*open_specs.values(), *backend.read_archived_marked("## Discoveries")]:
+    for info in [*open_specs.values(), *backend.read_archived_marked(f"## {execution.OLD_SECTION}")]:
         texts = model.old_items(info["text"]) if info else []
         if texts:
             out.append({"spec": int(info["id"]), "phase": info["phase"],
@@ -241,7 +241,7 @@ def _with_section(info: dict, heading: str, body: str) -> str:
 def _moved(info: dict, gone: set[str]) -> tuple[str, dict]:
     """`(document, counts)`: the decision lines in `## Design`, the lines `gone` removed, every
     other old line kept as it was in `## Execution`, and the block lines where they are."""
-    chunks = model.split(info["sections"]["Discoveries"]["body"])
+    chunks = model.split(info["sections"][execution.OLD_SECTION]["body"])
     kept, decisions, execution_lines = [], [], []
     removed = 0
     for item, chunk in chunks:
@@ -264,7 +264,7 @@ def _moved(info: dict, gone: set[str]) -> tuple[str, dict]:
         text = _with_section(document, "Execution", held + "\n".join(execution_lines))
     for entry in decisions:
         text = execution.append(_document(text), "Design", entry)
-    text = _with_section(_document(text), "Discoveries", "\n".join(kept))
+    text = _with_section(_document(text), execution.OLD_SECTION, "\n".join(kept))
     return text, {"decisions": len(decisions), "removed": removed, "blocks": len(kept),
                   "execution": sum(line.startswith("- ") for line in execution_lines)}
 

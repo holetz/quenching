@@ -4,6 +4,8 @@ the rows of the surface table."""
 import pathlib
 import unittest
 
+import _paths  # noqa: F401
+
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 FLOW = PLUGIN / "skills/quenching-specs/references/specs-findings/import.md"
 FINDINGS = PLUGIN / "skills/quenching-specs/references/findings.md"
