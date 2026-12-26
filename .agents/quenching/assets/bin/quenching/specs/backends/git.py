@@ -1798,7 +1798,11 @@ class GitBackend(SpecBackend):
         and whether it is closed, the folder of each spec, and the frontmatter of the spec `proof`
         names when it is archived (None when it is not, or nobody can read it), all from the view
         the write lands on. It returns `(finding, closed)`, or None to write nothing, and runs
-        again on a lost push, over the newer view. A write leaves one file."""
+        again on a lost push, over the newer view. A write leaves one file. An answer that writes
+        nothing has no push to prove its view, so one judged on a cached view is judged again
+        after a fetch."""
+        written: list[bool] = []
+
         def apply(snapshot):
             paths = elements.finding_paths(ident)
             path = next((p for p in reversed(paths) if p in snapshot), None)
@@ -1818,13 +1822,33 @@ class GitBackend(SpecBackend):
             if wrote is None:
                 return {}, None
             finding, closed = wrote
+            written.append(True)
             changes: dict[str, str | None] = {p: None for p in paths if p in snapshot}
             changes.pop(paths[closed], None)
             self._element_change(changes, paths[closed], ident, previous,
                                  current if path == paths[closed] else None, finding)
             return changes, None
 
-        self._send_at_once(apply, f"element finding {ident}", "a change of a finding")
+        def send() -> BackendRefusal | None:
+            try:
+                self._send_at_once(apply, f"element finding {ident}", "a change of a finding")
+            except BackendRefusal as exc:
+                if not str(exc.err.get("code")).startswith(("sp-finding-", "sp-unknown-")):
+                    raise
+                return exc
+            return None
+
+        fetched = self._fetched_at
+        refused = send()
+        if (refused or not written) and self._fetched_at == fetched:
+            try:
+                self._fetch()
+            except BackendRefusal as exc:
+                raise refused or exc
+            self._tip_memo = None
+            refused = send()
+        if refused:
+            raise refused
 
     # -- one artifact across the specs ------------------------------------------ #
     def _spec_artifacts(self, snapshot, name: str) -> dict[int, str]:

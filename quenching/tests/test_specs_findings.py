@@ -376,6 +376,18 @@ class TwoClones(Verbs):
         self.assertEqual((True, "repair:1"), (said["already"], said["finding"]["from"]))
         self.refused("sp-finding-moved", "finding-set", ident, "--repair", "2", "--from", "open")
 
+    def test_an_answer_that_writes_nothing_is_judged_on_what_the_remote_holds_now(self):
+        ident = self.new()
+        self.ok("finding-set", ident, "--repair", "1")
+        other = self._repo("b", {})
+        self.ok("finding-set", ident, "--reopen", "given back", "--from", "repair:1", root=other)
+        with mock.patch.object(git_mod, "FETCH_TTL_S", 3600):
+            said = self.ok("finding-set", ident, "--repair", "1", "--from", "open")
+        self.assertEqual((False, "repair:1"), (said["already"], said["finding"]["from"]))
+        self.ok("finding-set", ident, "--reopen", "given back", "--from", "repair:1", root=other)
+        with mock.patch.object(git_mod, "FETCH_TTL_S", 3600):
+            self.ok("finding-set", ident, "--spec", "2", "--from", "open")
+
     def test_offline_a_change_is_refused_and_a_creation_is_kept(self):
         ident = self.new()
         self.ok("push")
