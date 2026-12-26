@@ -32,11 +32,14 @@ writeFileSync(join(directory, "AGENTS.md"), "Language: pt-BR\n")
 const log = join(scratch, "cq.log")
 const config = join(scratch, "config.json")
 const cq = join(scratch, "cq")
+// The person deletes the chat while the settings are being read: with `deleting` there, the read itself does it.
+const deleting = join(scratch, "delete-on-read")
+const deleted = join(scratch, "deleted")
 writeFileSync(cq, `#!/bin/sh
 echo "start $*" >> '${log}'
 case "$*" in
   slow) sleep 0.05 ;;
-  "config show"*) cat '${config}' ;;
+  "config show"*) [ -e '${deleting}' ] && : > '${deleted}'; cat '${config}' ;;
   "specs handoff facts"*) echo '{"ok":true,"branch":"plan/1-x","spec":1,"filesModified":["a.ts"],"commits":[],"lastUserMessage":"go"}' ;;
   "specs handoff write"*) echo '{"ok":true,"locator":"quenching:specs/1/h.md","prompt":"Read the handoff"}' ;;
   "components session cache"*) echo '{"pricing":{"sourceDate":"2026-11-01"},"rows":[{"model":"claude-opus-5-5","role":"main","requests":3,"hitRate":0.9,"cacheWrite":1000,"usd":1.5}]}' ;;
@@ -86,7 +89,7 @@ async function host({ list = listed({}), kept = new Map() } = {}) {
       compact: async () => { heard.push("compact") },
       get: async ({ sessionID }) => {
         await hold.get?.()
-        if (gone.has(sessionID)) throw new Error("Session not found")
+        if (gone.has(sessionID) || existsSync(deleted)) throw new Error("Session not found")
         return { id: sessionID }
       },
       context: async () => [{ type: "user", text: "go" }, { type: "assistant", content: [{ type: "text", text: "ok" }] }],
@@ -282,6 +285,20 @@ for (const [name, expected, options] of [
 ]) {
   const seen = await play(one, options)
   ok(seen.heard === expected, `${name}: ${says(seen)}`)
+}
+
+// Deleted during the settings re-read, so after anything asked before it.
+const deleteOnRead = () => writeFileSync(deleting, "")
+for (const [name, expected, options] of [
+  ["at the notice", "", { before: deleteOnRead }],
+  // a lead of 15 leaves time for the settings to go stale between the notice and the compaction
+  ["at the compaction", "compacting", { values: { "shared.cache.autoCompactMinutes": 15 }, during: async (h, clock) => { if (await pending(h)) { clock.sleep(6); deleteOnRead() } } }],
+]) {
+  const seen = await play(one, options)
+  ok(existsSync(deleted), `deleted during the re-read ${name}: the settings were not read again`)
+  ok(seen.heard === expected, `deleted during the re-read ${name}: ${says(seen)}`)
+  rmSync(deleting, { force: true })
+  rmSync(deleted, { force: true })
 }
 
 // Work in flight when the plugin closes arms nothing.

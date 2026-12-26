@@ -248,19 +248,22 @@ export default Plugin.define({
      * The one check of every scheduled action, asked when its timer fires and again right before it
      * acts: the plugin is open, the chat still exists, its band is shown and no reply came since.
      * An action on the cache also says how long it must still live by the wall clock (`alive`, in ms),
-     * and then the chat must be idle, not cancelled, and still qualify under today's settings. What has
-     * to be read is read first, so nothing moves between the answer and the action.
+     * and then the chat must be idle, not cancelled, and still qualify under today's settings. The
+     * settings are read first and the host is asked last: everything after its answer is one
+     * synchronous step, so nothing moves between the answer and the action.
      */
     async function stillApplies(sessionID: string, rec: Rec, alive?: number): Promise<boolean> {
       const directory = directories.get(sessionID)
       if (closed || !directory) return false
+      // the due read can run `cq`: whatever happens meanwhile is judged below
+      if (alive !== undefined) await checkoutOf(directory, true)
       // A host that cannot tell reads as a chat that is gone: the next reply arms again.
       const exists = await ctx.session.get({ sessionID } as never).then(() => true, () => false)
-      const auto = alive === undefined ? undefined : (await checkoutOf(directory, true)).auto
       const session = sessions.get(sessionID)
       if (closed || !exists || !session?.rec || session.hidden || session.rec.at !== rec.at) return false
-      if (!auto) return true
-      return !session.busy && session.cancelledAt !== rec.at && expiresIn(session.rec, Date.now())! > alive!
+      if (alive === undefined) return true
+      const { auto } = checkouts.get(directory)! // not the read above: a newer one may have landed
+      return !session.busy && session.cancelledAt !== rec.at && expiresIn(session.rec, Date.now())! > alive
         // planned from the reply's own instant: only whether it qualifies, not when
         && planAutoCompact(session.rec, modelOf(session), auto, session.rec.at) !== null
     }
