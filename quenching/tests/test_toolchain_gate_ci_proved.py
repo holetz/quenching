@@ -117,6 +117,16 @@ class TheReleaseRunsWhatTheCiDoesNot(unittest.TestCase):
             self.assertIn(f"{name}=1", local[0])
             self.assertNotIn(name + ":", workflow)
 
+    def test_the_skill_and_the_standard_say_the_rule_in_the_same_words(self):
+        rules = []
+        for path in (".agents/skills/release/SKILL.md",
+                     "docs/standards/ci-cd/versioning-release.md"):
+            text = (REPO_ROOT / path).read_text(encoding="utf-8")
+            found = re.search(r"(?m)^\*\*The CI's proof stands.*(?:\n.+)*", text)
+            self.assertIsNotNone(found, path)
+            rules.append(found.group(0))
+        self.assertEqual(rules[0], rules[1])
+
 
 if __name__ == "__main__":
     unittest.main()
