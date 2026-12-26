@@ -37,7 +37,7 @@ def _merge_problem(cwd: str, sha: str, parents: list[str], base: str, guarded: s
     code, out, err = _git_run(cwd, "merge-tree", "--write-tree", *parents)
     tree = out.split("\n", 1)[0].strip()
     if code not in (0, 1) or not tree:
-        return f"git could not repeat the merge {sha[:9]}: {(err or 'no answer').strip()[:200]}"
+        return f"the merge {sha[:9]} could not be repeated: {(err or 'no answer').strip()[:200]}"
     names = _names(cwd, tree, sha)
     if names is None:
         return f"the files of {sha[:9]} could not be read"
