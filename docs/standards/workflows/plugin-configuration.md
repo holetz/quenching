@@ -580,8 +580,8 @@ The internal timeouts of `git` and `gh` stay in code; only the `git` one yields 
 `specs.release` holds the keys of the staged release `/quenching-git release` conducts. Unlike the
 limits above, its keys are **project** keys read from the repository file only, and a
 wrong shape **refuses** rather than falling back: they name commands that run or that the flow
-announces, or dates a typo would silently move. A file that does not parse, or whose `specs` is not an
-object, refuses the same way (`sp-selective-config-invalid`, exit 2) in every reader of the block, so
+announces, or dates a typo would silently move. A file that does not parse, whose `specs` is not an
+object, or that declares `specs`, `specs.release` or a key below it twice, refuses the same way (`sp-selective-config-invalid`, exit 2) in every reader of the block, so
 a broken file never reads as an undeclared key; `cq specs doctor` reports it as a finding.
 
 | Key | Values | Default | Read by |

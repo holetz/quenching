@@ -171,6 +171,10 @@ def _release_block(root: str) -> tuple[dict | None, dict]:
         return None, refusal
     if info.get("unparseable"):   # read as undeclared, it would turn every key here off in silence
         return _refusal(f"{info['path']} cannot be read: {info['unparseable']}")
+    twice = [key for key in info.get("duplicateKeys") or []
+             if key == "specs" or re.match(r"specs\.release(?![^.\[])", key)]
+    if twice:   # the reader keeps the last one, which may be the one without the policy
+        return _refusal(f"`{twice[0]}` is declared twice in {info['path']}")
     specs = (document or {}).get("specs", {})
     if not isinstance(specs, dict):
         return _refusal("`specs` must be an object when declared")

@@ -128,6 +128,25 @@ class TheCalendarKeys(unittest.TestCase):
         path.unlink()
         self.assertEqual((None, {}), load_vulnerability_policy(root))
 
+    def test_a_release_key_declared_twice_is_refused(self):
+        """Spec 3093: the reader keeps the last one, so the policy went off in silence."""
+        root = write_repo(self, None)
+        path = pathlib.Path(root, ".agents", "quenching.json")
+        policy = '"release": {"blockVulnerabilityFrom": "low"}'
+        for text in (f'{{"specs": {{{policy}}}, "specs": {{}}}}',
+                     f'{{"specs": {{{policy}, "release": {{}}}}}}',
+                     '{"specs": {"release": {"blockVulnerabilityFrom": "low", '
+                     '"blockVulnerabilityFrom": null}}}',
+                     '{"specs": {"release": {"window": {"open": "a", "open": "b"}}}}'):
+            path.write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                value, error = load_vulnerability_policy(root)
+                self.assertEqual((None, CODE_INVALID, 2),
+                                 (value, error.get("code"), error.get("exit")))
+        path.write_text(f'{{"specs": {{{policy}, "releaseNotes": 1, "releaseNotes": 2}}, '
+                        '"shared": {}, "shared": {}}', encoding="utf-8")
+        self.assertEqual(("low", {}), load_vulnerability_policy(root))
+
     def test_each_reader_judges_its_own_keys(self):
         root = write_repo(self, {"maxAgeDays": 0, "testIndex": "t/{id}.txt"})
         self.assertEqual({}, load_release_test_config(root)[1])
