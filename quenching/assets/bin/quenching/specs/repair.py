@@ -439,3 +439,15 @@ def problems(held: dict, doc: dict | None) -> list[str]:
         out.append(f"the record says {held.get('state')}, round {held.get('round')}, and "
                    f"`{ARTIFACT}` gives {state}, round {count}")
     return out
+
+
+def shown(held: dict, doc: dict | None) -> dict:
+    """The `repair` block of `status`: the record, the cases by finding and side, their tests, the
+    commit last reviewed and what is wrong."""
+    cases = doc["cases"] if doc else []
+    return {"review": held.get("review"), "findings": held["findings"], "state": held.get("state"),
+            "round": int(held["round"]) if str(held.get("round")).isdigit() else None,
+            "cases": {one: {side: sum(c["finding"] == one and c["side"] == side for c in cases)
+                            for side in SIDES} for one in held["findings"]},
+            "tests": sorted({c["test"] for c in cases}),
+            "reviewed": reviewed_head(doc) if doc else None, "problems": problems(held, doc)}
