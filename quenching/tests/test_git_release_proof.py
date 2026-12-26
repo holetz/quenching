@@ -1,0 +1,269 @@
+"""`cq git release proof` (spec 3149): which runs judged the content of a commit, whether they prove it,
+and which workflow judged it twice, over throwaway repositories and a host that never leaves the test."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.git import main as git_main, release_proof
+from test_git_inventory import Flow, git
+
+CI = ".github/workflows/ci.yml"
+AZURE_URL = "https://dev.azure.com/acme-org/widget/_git/widget-repo"
+
+
+class Host:
+    """The answers of `gh` and `az`, by the piece of the path each call names."""
+
+    def __init__(self) -> None:
+        self.answers: dict[str, object] = {}
+        self.calls: list[str] = []
+
+    def __call__(self, _cwd: str, *argv: str) -> tuple[int, str, str]:
+        asked = next((a for a in argv if a.startswith(("repos/", "--url="))), "")
+        self.calls.append(asked)
+        for piece, answer in self.answers.items():
+            if piece in asked:
+                return answer if isinstance(answer, tuple) else (0, json.dumps(answer), "")
+        return 1, "", f"HTTP 404: {asked}"
+
+
+class Proof(unittest.TestCase):
+    provider = "github"
+
+    def setUp(self):
+        self.flow = Flow(self)
+        self.repo = self.flow.repo
+        self.flow.declare({"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}})
+        self.host = Host()
+        real = release_proof.load_config
+        for patcher in (
+                mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": os.path.join(self.flow.root, "none.json")}),
+                mock.patch.object(release_proof, "load_config",
+                                  lambda root: {**real(root), "provider": self.provider}),
+                mock.patch.object(release_proof, "origin_remote", lambda _root: AZURE_URL),
+                mock.patch.object(release_proof, "_tool", self.host)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def promote(self, subject: str = "Merge pull request #7 from acme/develop", *, behind: bool = False) -> None:
+        """`develop` gets a commit and enters `main` by PR 7; `behind`: main had one `develop` lacks."""
+        git(self.repo, "checkout", "-q", "develop")
+        self.flow.write("feature.txt", "new\n")
+        self.head = self.flow.commit("feature")
+        git(self.repo, "checkout", "-q", "main")
+        if behind:
+            self.flow.write("hotfix.txt", "fix\n")
+            self.flow.commit("hotfix")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", subject, "develop")
+        self.merge = self.flow.head()
+        self.flow.push()
+
+    def proof(self, *argv: str, code: int = 0) -> dict:
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo)
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            got = git_main(["release", "proof", *argv, "--json"])
+        payload = json.loads(out.getvalue())
+        self.assertEqual(code, got, payload)
+        return payload
+
+
+def run(rid: int, event: str, conclusion: str | None = "success", path: str = CI, status: str = "completed") -> dict:
+    return {"id": rid, "path": path, "event": event, "status": status, "conclusion": conclusion,
+            "run_started_at": "2026-01-01T10:00:00Z", "updated_at": "2026-01-01T10:15:00Z"}
+
+
+def runs(*rows: dict, total: int | None = None) -> dict:
+    return {"total_count": len(rows) if total is None else total, "workflow_runs": list(rows)}
+
+
+def jobs(**named: str) -> dict:
+    return {"jobs": [{"name": name, "conclusion": conclusion} for name, conclusion in named.items()]}
+
+
+class OnGitHub(Proof):
+    def answer(self, *, merge: dict | None = None, head: dict | None = None, required=("Gate",),
+               bases: tuple[str, ...] = ("main",), **more) -> None:
+        source = {"sha": self.head, "ref": "develop", "repo": {"owner": {"login": "acme"}}}
+        self.host.answers = {
+            **more,
+            f"head_sha={self.merge}": merge or runs(),
+            f"head_sha={self.head}": head or runs(),
+            "/pulls/7": {"head": source, "base": {"ref": "main"}},
+            "/pulls?": [{"head": source, "base": {"ref": base}} for base in bases],
+            "/rules/branches/main": [{"type": "required_status_checks", "parameters": {
+                "required_status_checks": [{"context": c} for c in required]}}] if required else [],
+            "/branches/main": {"protected": False},
+            "/jobs": jobs(Gate="success"),
+        }
+
+    def test_the_pr_and_the_push_judged_one_tree_twice(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push")), head=runs(run(1, "pull_request")))
+        got = self.proof()
+        self.assertEqual(("proved", self.merge, self.head), (got["state"], got["commit"], got["head"]))
+        self.assertEqual([(CI, [(2, "push", 15.0), (1, "pull_request", 15.0)])],
+                         [(r["workflow"], [(x["id"], x["event"], x["minutes"]) for x in r["runs"]])
+                          for r in got["repeated"]])
+
+    def test_the_pr_alone_proves_the_merge_before_the_push_run_ends(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push", None, status="in_progress")), head=runs(run(1, "pull_request")))
+        got = self.proof("--commit", self.merge)
+        self.assertEqual(("proved", []), (got["state"], got["repeated"]))
+
+    def test_a_merge_with_new_content_takes_nothing_from_the_pr(self):
+        self.promote(behind=True)
+        self.answer(head=runs(run(1, "pull_request")))
+        got = self.proof(code=1)
+        self.assertEqual((None, [], "not-proved"), (got["head"], got["runs"], got["state"]))
+
+    def test_the_primary_ahead_of_the_head_keeps_the_pr_out_though_the_trees_match(self):
+        """The PR run may have merged an older base, so its tree is not known to be this one."""
+        self.promote()
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "empty")
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "commit", "-q", "--allow-empty", "--no-verify", "-m", "empty too")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m", "Merge pull request #8 from acme/develop", "develop")
+        self.assertIsNone(release_proof.content_of(self.repo, self.flow.head())["head"])
+
+    def test_a_red_run_on_the_content_is_never_proved(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push", "failure")), head=runs(run(1, "pull_request")))
+        got = self.proof(code=1)
+        self.assertEqual(("not-proved", [2]), (got["state"], [r["id"] for r in got["red"]]))
+
+    def test_only_the_required_check_proves(self):
+        self.promote()
+        cases = {"another job": jobs(Lint="success"), "skipped": jobs(Gate="skipped"), "red": jobs(Gate="failure")}
+        for name, answer in cases.items():
+            with self.subTest(name=name):
+                self.answer(merge=runs(run(2, "push")))
+                self.host.answers["/jobs"] = answer
+                got = self.proof(code=1)
+                self.assertEqual("not-proved", got["state"])
+                self.assertIn("Gate", got["reasons"][0])
+
+    def test_with_no_required_check_nothing_says_which_run_is_the_gate(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push")), head=runs(run(1, "pull_request")), required=())
+        self.host.answers["/branches/main"] = {"protected": False, "protection": {}}
+        got = self.proof(code=1)
+        self.assertEqual(("unknown", 1), (got["state"], len(got["repeated"])))
+
+    def test_a_head_with_a_pr_into_another_base_leaves_its_pr_runs_out(self):
+        self.promote()
+        self.answer(head=runs(run(1, "pull_request"), run(3, "push")), bases=("main", "other"))
+        self.assertEqual([3], [r["id"] for r in self.proof()["runs"]])
+
+    def test_an_event_that_may_check_out_something_else_is_not_counted(self):
+        self.promote()
+        self.answer(merge=runs(*(run(n, e) for n, e in enumerate(("pull_request_target", "workflow_run", "pull_request")))))
+        self.assertEqual([], self.proof(code=1)["runs"])
+
+    def test_a_manual_run_proves_and_is_no_repetition(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push"), run(4, "workflow_dispatch")))
+        self.assertEqual([], self.proof()["repeated"])
+
+    def test_what_the_host_does_not_answer_is_unknown_with_its_words(self):
+        self.promote()
+        refused = (1, "", "gh: Bad credentials (HTTP 401)")
+        for piece in (f"head_sha={self.merge}", "/pulls/7", "/rules/branches/main", "/jobs"):
+            with self.subTest(piece=piece):
+                self.answer(merge=runs(run(2, "push")), head=runs(run(1, "pull_request")), required=())
+                self.host.answers[piece] = refused
+                if piece == "/jobs":
+                    self.answer(merge=runs(run(2, "push")))
+                    self.host.answers["/jobs"] = refused
+                got = self.proof(code=1)
+                self.assertEqual("unknown", got["state"])
+                self.assertIn("Bad credentials", got["reasons"][0])
+
+    def test_more_runs_than_a_page_is_unknown(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push"), total=101))
+        self.assertEqual("unknown", self.proof(code=1)["state"])
+
+    def test_refusals(self):
+        self.assertEqual("git-release-commit-unknown", self.proof("--commit", "nope", code=2)["code"])
+        self.assertEqual("git-release-commit-unknown", self.proof("--commit=--all", code=2)["code"])
+        self.assertEqual("git-release-remote-unknown", self.proof("--remote", "nowhere", code=2)["code"])
+        self.assertEqual([], self.host.calls)
+
+
+class OnNeitherHost(Proof):
+    provider = None
+
+    def test_no_ci_is_asked_and_the_answer_is_unknown(self):
+        self.promote()
+        got = self.proof(code=1)
+        self.assertEqual(("unknown", []), (got["state"], self.host.calls))
+
+
+class OnAzure(Proof):
+    provider = "azure-boards"
+
+    def build(self, bid: int, reason: str, commit: str, *, result: str = "succeeded", definition: int = 5,
+              source: str | None = None, branch: str = "refs/heads/main") -> dict:
+        return {"id": bid, "reason": reason, "sourceVersion": commit, "status": "completed", "result": result,
+                "definition": {"id": definition, "name": "ci"}, "sourceBranch": branch,
+                "startTime": "2026-01-01T10:00:00.123Z", "finishTime": "2026-01-01T10:10:00.5Z",
+                "triggerInfo": {"pr.sourceSha": source} if source else {}}
+
+    def answer(self, *builds: dict, policies: list | None = None) -> None:
+        policy = {"id": 1, "isEnabled": True, "isBlocking": True, "type": {"id": release_proof.build_policy.BUILD_POLICY},
+                  "settings": {"buildDefinitionId": 5, "scope": [
+                      {"repositoryId": "r-1", "refName": "refs/heads/main", "matchKind": "Exact"}]}}
+        listed = [policy] if policies is None else policies
+        self.host.answers = {"/policy/configurations?": {"count": len(listed), "value": listed},
+                             "/build/builds?": {"value": list(builds)},
+                             "/_apis/git/repositories/": {"id": "r-1", "defaultBranch": "refs/heads/main"}}
+
+    def setUp(self):
+        super().setUp()
+        self.promote("Merged PR 7: feature")
+        self.pr = {"branch": "refs/pull/7/merge", "source": self.head}
+
+    def test_the_pr_build_and_the_push_build_repeat_the_proof(self):
+        self.answer(self.build(1, "pullRequest", "f" * 40, **self.pr), self.build(2, "individualCI", self.merge))
+        got = self.proof()
+        self.assertEqual(("proved", ["5"]), (got["state"], got["required"]))
+        self.assertEqual([1, 2], [r["id"] for r in got["repeated"][0]["runs"]])
+
+    def test_only_the_pipeline_of_the_policy_proves(self):
+        self.answer(self.build(2, "individualCI", self.merge, definition=9))
+        self.assertEqual("not-proved", self.proof(code=1)["state"])
+
+    def test_a_failed_build_is_red_and_a_partial_one_is_no_proof(self):
+        self.answer(self.build(2, "individualCI", self.merge, result="failed"))
+        self.assertEqual([2], [r["id"] for r in self.proof(code=1)["red"]])
+        self.answer(self.build(2, "individualCI", self.merge, result="partiallySucceeded"))
+        self.assertEqual(("not-proved", []), (lambda g: (g["state"], g["red"]))(self.proof(code=1)))
+
+    def test_another_pr_or_an_older_push_of_this_one_is_left_out(self):
+        self.answer(self.build(1, "pullRequest", "f" * 40, branch="refs/pull/8/merge", source=self.head),
+                    self.build(3, "pullRequest", "f" * 40, branch="refs/pull/7/merge", source="a" * 40))
+        self.assertEqual([], self.proof(code=1)["runs"])
+
+    def test_a_build_that_names_no_source_and_a_full_list_are_unknown(self):
+        self.answer(self.build(1, "pullRequest", "f" * 40, branch="refs/pull/7/merge"))
+        self.assertEqual("unknown", self.proof(code=1)["state"])
+        self.answer(*(self.build(n, "individualCI", self.merge) for n in range(release_proof.AZURE_TOP)))
+        self.assertEqual("unknown", self.proof(code=1)["state"])
+
+    def test_no_policy_is_unknown(self):
+        self.answer(self.build(2, "individualCI", self.merge), policies=[])
+        self.assertEqual("unknown", self.proof(code=1)["state"])
+
+
+if __name__ == "__main__":
+    unittest.main()

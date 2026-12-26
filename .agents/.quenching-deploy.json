@@ -288,6 +288,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_proof.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/required_checks.py": "source",

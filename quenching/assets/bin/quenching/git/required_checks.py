@@ -25,7 +25,7 @@ def _get(tool: Tool, cwd: str, gh: str, path: str) -> tuple[object, str]:
     code, out, err = tool(cwd, gh, "api", f"repos/{{owner}}/{{repo}}/{path}")
     if code != 0:
         said = (err or out).strip().splitlines()
-        return None, said[-1] if said else f"gh api exited {code}"
+        return None, said[-1] if said else f"no message, exit {code}"
     try:
         return json.loads(out), ""
     except json.JSONDecodeError:
