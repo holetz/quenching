@@ -1,0 +1,161 @@
+"""The shipped `pre-commit` and `pre-push` look for leaked secrets in what is being committed or
+pushed (`cq git leak`): they warn by default, refuse under `shared.git.leakCheck: block`, and let
+the operation through, in one line, when the check itself cannot run (spec 3166).
+
+No secret here is real: each is assembled at run time from pieces no scanner reads as a token."""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+import _paths  # noqa: F401
+
+ASSETS = pathlib.Path(__file__).resolve().parent.parent / "assets"
+CQ = ASSETS / "bin" / "cq"
+ZERO = "0" * 40
+INVENTED = "AKIA" + "INVENTED" * 2      # the shape of a key id, spelling out that it is none
+
+
+class Repository(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = pathlib.Path(tmp.name)
+        self.root = base / "repo"
+        self.root.mkdir()
+        (base / "home").mkdir()
+        self.denylist = base / "denylist.txt"
+        clean = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "QUENCHING_"))}
+        self.env = {**clean, "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(base / "home"),
+                    "XDG_CONFIG_HOME": str(base / "home"), "PYTHONDONTWRITEBYTECODE": "1",
+                    "QUENCHING_DENYLIST_FILE": str(self.denylist)}
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "user.email", "dev@example.org")
+        self.git("config", "user.name", "Dev")
+        self.git("config", "commit.gpgsign", "false")
+
+    def run_in(self, *argv, stdin: str = "") -> subprocess.CompletedProcess:
+        return subprocess.run([str(a) for a in argv], cwd=self.root, env=self.env, input=stdin,
+                              capture_output=True, text=True, encoding="utf-8")
+
+    def git(self, *args: str) -> subprocess.CompletedProcess:
+        return self.run_in("git", *args)
+
+    def leak(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
+        return self.run_in(sys.executable, CQ, "git", "leak", *args, stdin=stdin)
+
+    def declare(self, text: str):
+        path = self.root / ".agents" / "quenching.json"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def mode(self, value):
+        self.declare(json.dumps({"shared": {"git": {"leakCheck": value}}}))
+
+    def stage(self, name: str, text: str):
+        (self.root / name).write_text(text, encoding="utf-8")
+        self.git("add", name)
+
+    def head(self) -> str:
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+
+class LeakVerb(Repository):
+    def test_a_finding_warns_by_default_naming_the_place_and_never_the_value(self):
+        self.stage("a.txt", f"one\nkey {INVENTED}\n")
+        done = self.leak("--staged")
+        self.assertEqual((0, ""), (done.returncode, done.stdout))
+        self.assertIn("a.txt:2: [aws-access-key-id]", done.stderr)
+        self.assertIn("shared.git.leakCheck", done.stderr)
+        self.assertNotIn(INVENTED, done.stderr)
+
+    def test_a_declared_block_refuses(self):
+        self.mode("block")
+        self.stage("a.txt", INVENTED)
+        done = self.leak("--staged")
+        self.assertEqual(1, done.returncode)
+        self.assertIn("refused", done.stderr)
+        self.assertNotIn(INVENTED, done.stderr)
+        payload = json.loads(self.leak("--staged", "--json").stdout)
+        self.assertEqual((False, "block", True, 1), (payload["ok"], payload["leakCheck"],
+                                                     payload["judged"], len(payload["findings"])))
+
+    def test_clean_content_is_silent(self):
+        self.mode("block")
+        self.stage("a.txt", "clean\n")
+        done = self.leak("--staged")
+        self.assertEqual((0, "", ""), (done.returncode, done.stdout, done.stderr))
+
+    def test_only_what_is_staged_is_judged(self):
+        self.mode("block")
+        self.stage("old.txt", INVENTED)
+        self.git("commit", "-q", "-m", "old")
+        (self.root / "loose.txt").write_text(INVENTED, encoding="utf-8")
+        self.stage("a.txt", "clean\n")
+        self.assertEqual((0, ""), (self.leak("--staged").returncode, self.leak("--staged").stderr))
+
+    def test_only_what_the_push_publishes_is_judged(self):
+        self.mode("block")
+        self.stage("old.txt", INVENTED)
+        self.git("commit", "-q", "-m", "old")
+        old = self.head()
+        self.stage("a.txt", "clean\n")
+        self.git("commit", "-q", "-m", "new")
+        ref = f"refs/heads/main {self.head()} refs/heads/main "
+        self.assertEqual(0, self.leak("--pre-push", stdin=ref + old + "\n").returncode)
+        self.assertEqual(1, self.leak("--pre-push", stdin=ref + ZERO + "\n").returncode)
+
+    def test_a_check_that_fails_is_one_line_and_never_refuses(self):
+        self.mode("block")
+        self.stage("a.txt", INVENTED)
+        blob = self.git("rev-parse", ":a.txt").stdout.strip()
+        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        done = self.leak("--staged")
+        self.assertEqual((0, 1), (done.returncode, len(done.stderr.splitlines())), done.stderr)
+        self.assertIn("not judged", done.stderr)
+
+    def test_a_denylist_that_cannot_be_read_is_one_line(self):
+        self.denylist.write_text("(\n", encoding="utf-8")
+        self.stage("a.txt", "clean\n")
+        done = self.leak("--staged")
+        self.assertEqual((0, 1), (done.returncode, len(done.stderr.splitlines())), done.stderr)
+        self.assertIn("not judged", done.stderr)
+
+    def test_the_private_denylist_counts_when_it_exists(self):
+        self.denylist.write_text("acme-corp\n", encoding="utf-8")
+        self.stage("a.txt", "for acme-corp\n")
+        done = self.leak("--staged")
+        self.assertIn("[denylist:1]", done.stderr)
+        self.assertNotIn("acme-corp", done.stderr)
+
+    def test_a_declaration_that_cannot_judge_is_said_and_only_warns(self):
+        self.stage("a.txt", INVENTED)
+        for text in ('{"shared": {"git": {"leakCheck": "off"}}}',
+                     '{"shared": {"git": {"leakCheck": ["block"]}}}', "{"):
+            with self.subTest(text=text):
+                self.declare(text)
+                done = self.leak("--staged")
+                self.assertEqual(0, done.returncode)
+                self.assertIn("shared.git.leakCheck", done.stderr.splitlines()[0])
+                self.assertIn("a.txt:1:", done.stderr)
+
+    def test_a_repeated_declaration_is_said(self):
+        self.stage("a.txt", "clean\n")
+        self.declare('{"shared": {"git": {"leakCheck": "block", "leakCheck": "warn"}}}')
+        self.assertIn("more than once", self.leak("--staged").stderr)
+
+    def test_a_local_layer_never_relaxes_the_block(self):
+        self.mode("block")
+        (self.root / ".agents" / "quenching.local.json").write_text(
+            json.dumps({"shared": {"git": {"leakCheck": "warn"}}}), encoding="utf-8")
+        self.stage("a.txt", INVENTED)
+        self.assertEqual(1, self.leak("--staged").returncode)
+
+
+if __name__ == "__main__":
+    unittest.main()
