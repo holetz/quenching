@@ -118,10 +118,12 @@ class CIInvocation:
     command: str
     runs_gate: bool
     randomizes_order: bool
+    other_language: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {"path": self.path, "provider": self.provider, "command": self.command,
-                "runsGate": self.runs_gate, "randomizesOrder": self.randomizes_order}
+                "runsGate": self.runs_gate, "randomizesOrder": self.randomizes_order,
+                "otherLanguage": self.other_language}
 
 
 @dataclass(frozen=True)

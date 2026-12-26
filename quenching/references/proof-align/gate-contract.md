@@ -51,8 +51,9 @@ CI invokes the same proof command and preserves the measured roots, layers, floo
 settings. When the repository declares an operations front, every active entry point that is part
 of the presented interface has a test or a recorded not-applicable reason.
 
-The gate invocation is a CI line that runs the declared `cost.scopes.ci` command or a known test
-runner. `pf-no-ci` is raised when the repository holds no CI definition. With definitions and no
+The gate invocation is a CI line that runs the declared `cost.scopes.ci` The gate invocation is a CI line that runs the declared `cost.scopes.ci` command or a known test
+runner of the project's language: in a `pytest` or `unittest` project another language's runner or
+order flag is noted and never counts. `pf-no-ci` is raised when the repository holds no CI definition. With definitions and no
 recognised line, the doctor's `conditional` says `undetermined`: declaring `cost.scopes.ci` with the
 command CI runs settles it. `pf-untested-entrypoint` is conditional: it is raised only when an operations
 front is declared and an active entry point has neither a test nor an explicit not-applicable

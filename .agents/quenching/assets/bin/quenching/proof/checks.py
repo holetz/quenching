@@ -266,9 +266,12 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
         for code in ("pf-empty-layer", "pf-unmarked", "pf-untested-entrypoint"):
             result[code] = reason
     if inventory.ci and not any(item.runs_gate for item in inventory.ci):
+        known = "known test runner" if inventory.runner == "other" else "Python test runner"
         result["pf-no-ci"] = (
             f"undetermined — could not tell: no line of the {len(inventory.ci)} CI definition(s) "
-            "runs the declared `ci` scope or a known test runner")
+            f"runs the declared `ci` scope or a {known}")
+        if any(item.other_language for item in inventory.ci):
+            result["pf-no-ci"] += "; a runner of another language was seen and does not count"
     return result
 
 

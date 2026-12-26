@@ -107,6 +107,36 @@ class PythonProjects(unittest.TestCase):
             self.assertEqual("pf-config-invalid", build_inventory(directory)[1]["code"])
 
 
+class AnotherLanguagesRunnerInAPythonProject(unittest.TestCase):
+    """A JavaScript suite in CI says nothing about the Python one."""
+
+    PYTHON = {"tests/unit/test_a.py": "import pytest\n"}
+
+    def test_it_is_neither_the_gate_nor_the_order_proof(self):
+        for command in ("cd web && npx jest --randomize", "npm test",
+                        "go test -shuffle=on ./..."):
+            with self.subTest(command=command):
+                inventory, codes, conditional = _read("pyproject.toml", command, files=self.PYTHON)
+                self.assertFalse(any(row.runs_gate for row in inventory.ci))
+                self.assertIn("pf-order-unproven", codes)
+                self.assertIn("another language", conditional["pf-no-ci"])
+
+    def test_its_order_flag_does_not_prove_the_python_gate(self):
+        codes = _read("pyproject.toml", "pytest && npx jest --randomize", files=self.PYTHON)[1]
+        self.assertIn("pf-order-unproven", codes)
+
+    def test_python_tests_outside_the_proof_root_keep_the_project_python(self):
+        for files in ({"src/app/test_a.py": "import pytest\n"}, {"src/conftest.py": ""}):
+            with self.subTest(files=files):
+                inventory, codes, _ = _read("package.json", "npm test", files=files)
+                self.assertEqual("pytest", inventory.runner)
+                self.assertIn("pf-order-unproven", codes)
+
+    def test_a_dependency_folder_is_no_evidence_of_python(self):
+        files = {"node_modules/x/conftest.py": "", ".tools/test_a.py": "import pytest\n"}
+        self.assertEqual("other", _read("package.json", "npm test", files=files)[0].runner)
+
+
 class OtherProviders(unittest.TestCase):
     def test_jenkins_is_read_and_its_comments_are_not(self):
         with tempfile.TemporaryDirectory() as directory:

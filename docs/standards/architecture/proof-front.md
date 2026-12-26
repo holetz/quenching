@@ -194,13 +194,16 @@ which of those candidates the gate measures, and coverage configuration is check
 
 A project that does not use pytest is read, not refused. The inventory names its `runner`:
 `pytest`, `unittest`, or `other` when there is no pytest configuration, no Python test under the
-proof root and a manifest of another language at the repository root. A check that reads something
+proof root, a manifest of another language at the repository root and no pytest file elsewhere (a
+`conftest.py`, or a test module importing pytest). A check that reads something
 only Python or pytest has answers `not-applicable` once, under `conditional`, and raises no finding:
 `pf-unmarked` outside pytest, and `pf-empty-layer` and `pf-untested-entrypoint` for `other`, whose
 tests the front does not inventory.
 
 A CI line is the gate when it runs the declared `cost.scopes.ci` command or a known test runner of
-any language. With CI definitions and no such line, the front cannot tell: `conditional` says
+the project's language. Where the `runner` is `pytest` or `unittest`, only Python runners count, and
+only Python flags prove order: another language's runner is noted and is never the gate. Where it is
+`other`, every known runner and flag counts. With CI definitions and no such line, the front cannot tell: `conditional` says
 `undetermined` and no `pf-no-ci` is raised. `pf-no-ci` is an error when no CI definition exists.
 
 Order proof is read from a randomizing flag in a CI definition that runs the gate. Where no flag can
