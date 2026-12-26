@@ -86,9 +86,9 @@ def _places(rows: list[dict]) -> dict[str, int]:
     return {r["id"]: n for n, r in enumerate(ranked, 1)}
 
 
-_OPTIONS = {"repair": "reparar", "spec": "criar uma spec", "resolve": "encerrar como resolvido",
-            "dismiss": "descartar", "reopen": "reabrir"}
-_SEVERITY = {"high": "alta", "medium": "média", "low": "baixa"}
+_OPTIONS = {"repair": noted("reparar"), "spec": noted("criar uma spec"),
+            "resolve": noted("encerrar como resolvido"), "dismiss": noted("descartar"), "reopen": noted("reabrir")}
+_SEVERITY = {"high": noted("alta"), "medium": noted("média"), "low": noted("baixa")}
 
 
 def _finding_wait(item: Mapping[str, Any]) -> dict:
@@ -96,20 +96,21 @@ def _finding_wait(item: Mapping[str, Any]) -> dict:
     said, status, days = item["reported"], item["status"], item["ageDays"]
     asks, ref = said["question"], status.get("ref")
     if asks.get("computed"):
-        asked = f"a spec {ref} já foi arquivada: falta dizer o que houve" if item["settle"] else \
-            f"nenhuma spec assumiu o reparo {_quoted(ref)} há {days} dias" if ref else \
-            f"sem destino há {days} dias: o que fazer com ele?"
-        options = [_OPTIONS.get(o, o) for o in asks["options"]]
+        asked = tr("a spec {id} já foi arquivada: falta dizer o que houve", id=ref) if item["settle"] else \
+            tr("nenhuma spec assumiu o reparo {name} há {n} dias", name=_quoted(ref), n=days) if ref else \
+            tr("sem destino há {n} dias: o que fazer com ele?", n=days)
+        options = [tr(_OPTIONS[o]) for o in asks["options"]]
     else:
-        asked = f"pergunta sem resposta: {_quoted(asks['text'])}"
-        options = [_quoted(o) + (" (recomendada)" if n == asks["recommended"] else "")
+        asked = tr("pergunta sem resposta: {reason}", reason=_quoted(asks["text"]))
+        options = [tr("{option} (recomendada)", option=_quoted(o)) if n == asks["recommended"] else _quoted(o)
                    for n, o in enumerate(asks["options"], 1)]
     source = item["source"]["spec"]
     return {"finding": str(item["finding"]), "source": None if source is None else str(source),
             "id": f"finding-{item['finding']}", "title": _quoted(said["title"]), "kind": "finding",
             "since": str(item.get("since") or ""), "minutes": None,
-            "reason": f"severidade {_SEVERITY[item['severity']]}, {asked} — opções: {'; '.join(options)} — "
-                      f"recomendação: {_quoted(said['recommendation'])}"}
+            "reason": tr("severidade {severity}, {asked} — opções: {options} — recomendação: {advice}",
+                         severity=tr(_SEVERITY[item["severity"]]), asked=asked, options="; ".join(options),
+                         advice=_quoted(said["recommendation"]))}
 
 
 def _quoted(text: Any) -> str:
@@ -194,7 +195,8 @@ def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
     if wait.get("finding"):     # it has no screen: the spec it was seen in, else the list
         source = wait.get("source")
-        return (f"achado da #{source}", f"#/tarefas/spec:{source}") if source else ("achado", "#/tarefas/decide")
+        return (tr("achado da #{id}", id=source), f"#/tarefas/spec:{source}") if source \
+            else (tr("achado"), "#/tarefas/decide")
     if wait.get("milestone"):
         return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
     return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
