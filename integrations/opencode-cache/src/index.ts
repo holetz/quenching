@@ -250,15 +250,19 @@ export default Plugin.define({
      * The one check of every scheduled action, asked when its timer fires and again right before it
      * acts: the plugin is open, the chat still exists, its band is shown and no reply came since.
      * An action on the cache also says how long it must still live by the wall clock (`alive`, in ms),
-     * and then the chat must be idle, not cancelled, and still qualify under today's settings. The
-     * settings are read first and the host is asked last: everything after its answer is one
-     * synchronous step, so nothing moves between the answer and the action.
+     * and then the chat must be idle, not cancelled, and still qualify under today's settings, with a
+     * subagent at work unless they compact any chat: one that finished is about to wake it. The settings
+     * and the subagents' parents are read first and the host is asked for the chat last: everything after
+     * its answer is one synchronous step, so nothing moves between the answer and the action.
      */
     async function stillApplies(sessionID: string, rec: Rec, alive?: number): Promise<boolean> {
       const directory = directories.get(sessionID)
       if (closed || !directory) return false
       // the due read can run `cq`: whatever happens meanwhile is judged below
-      if (alive !== undefined) await checkoutOf(directory, true)
+      if (alive !== undefined) {
+        await checkoutOf(directory, true)
+        await subagents.learn()
+      }
       // A host that cannot tell reads as a chat that is gone: the next reply arms again.
       const exists = await ctx.session.get({ sessionID } as never).then(() => true, () => false)
       const session = sessions.get(sessionID)
@@ -268,10 +272,11 @@ export default Plugin.define({
       return !session.busy && session.cancelledAt !== rec.at && expiresIn(session.rec, Date.now())! > alive
         // planned from the reply's own instant: only whether it qualifies, not when
         && planAutoCompact(session.rec, modelOf(session), auto, session.rec.at) !== null
+        && (compactsAnyChat(auto) || subagents.activeUnder(sessionID))
     }
 
     /**
-     * The opt-in auto-compaction: a notice `autoCompactMinutes` before the 1-hour cache runs out, and
+     * The opt-in auto-compaction: a notice some minutes (`leadOf`) before the 1-hour cache runs out, and
      * the compaction a minute later, each only while `stillApplies`. `arm` disarms it first, so it is
      * re-armed with every reply, like the expiry timer.
      */
@@ -291,17 +296,16 @@ export default Plugin.define({
         armed.push(timer)
       }
       autoTimers.set(sessionID, armed)
-      const wanted = async () => compactsAnyChat(checkout.auto) || await subagents.activeUnder(sessionID)
       later(plan.noticeIn, async () => {
         // the cache has to outlive the window to cancel, or the notice would announce nothing
-        if (!await stillApplies(sessionID, rec, CANCEL_WINDOW_MS) || !await wanted() || !current()) return
+        if (!await stillApplies(sessionID, rec, CANCEL_WINDOW_MS) || !current()) return
         session.auto = "pending"
         announce(sessionID)
         const { auto, lang } = checkouts.get(directory)!
         const minutes = Math.round(expiresIn(session.rec, Date.now())! / 60_000) || auto.minutes
         void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(lang).notice(minutes) })).catch(() => undefined)
         later(plan.compactIn - plan.noticeIn, async () => {
-          const go = await stillApplies(sessionID, rec, 0) && await wanted()
+          const go = await stillApplies(sessionID, rec, 0)
           if (!current() || session.auto !== "pending") return
           session.auto = go ? "compacting" : undefined
           if (!go) return announce(sessionID)

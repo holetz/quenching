@@ -43,18 +43,24 @@ export function trackSubagents(parentOf: ParentOf) {
     }
   }
 
-  /** The session's ancestors, nearest first; one the host cannot answer for ends the chain, and is asked again next time. */
-  async function ancestors(sessionID: string): Promise<string[]> {
+  /** The session's known ancestors, nearest first. */
+  function ancestors(sessionID: string): string[] {
     const chain: string[] = []
-    for (let at = sessionID; ;) {
-      let parent = parents.get(at)
-      if (parent === undefined) {
-        parent = await parentOf(at).catch(() => undefined)
+    for (let at = parents.get(sessionID); at; at = parents.get(at)) chain.push(at)
+    return chain
+  }
+
+  /**
+   * Asks the host for the parents no event told, so that `activeUnder` answers at once afterwards. One
+   * the host cannot answer for ends its chain, and is asked again next time.
+   */
+  async function learn(): Promise<void> {
+    for (const sessionID of [...running, ...waiting.keys()]) {
+      for (let at: string | null | undefined = sessionID; at; at = parents.get(at)) {
+        if (parents.has(at)) continue
+        const parent = await parentOf(at).catch(() => undefined)
         if (parent !== undefined) parents.set(at, parent)
       }
-      if (!parent) return chain
-      chain.push(parent)
-      at = parent
     }
   }
 
@@ -62,14 +68,10 @@ export function trackSubagents(parentOf: ParentOf) {
    * True while a descendant of the chat is working. One that waits for a person is not, and neither are
    * the subagents above it: they run only because they are blocked on it.
    */
-  async function activeUnder(chatID: string): Promise<boolean> {
-    const blocked = new Set<string>()
-    for (const sessionID of [...waiting.keys()]) for (const held of [sessionID, ...await ancestors(sessionID)]) blocked.add(held)
-    for (const sessionID of [...running]) {
-      if (!blocked.has(sessionID) && (await ancestors(sessionID)).includes(chatID)) return true
-    }
-    return false
+  function activeUnder(chatID: string): boolean {
+    const blocked = new Set([...waiting.keys()].flatMap((sessionID) => [sessionID, ...ancestors(sessionID)]))
+    return [...running].some((sessionID) => !blocked.has(sessionID) && ancestors(sessionID).includes(chatID))
   }
 
-  return { follow, activeUnder }
+  return { follow, learn, activeUnder }
 }

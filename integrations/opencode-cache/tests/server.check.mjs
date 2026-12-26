@@ -88,7 +88,7 @@ async function host({ list = listed({}), kept = new Map(), parents = {} } = {}) 
       hook: async (name, callback) => { hooks[name] = callback },
       compact: async () => { heard.push("compact") },
       get: async ({ sessionID }) => {
-        await hold.get?.()
+        await hold.get?.(sessionID)
         if (gone.has(sessionID) || existsSync(deleted)) throw new Error("Session not found")
         return { id: sessionID, parentID: parents[sessionID] }
       },
@@ -366,6 +366,23 @@ const nocompact = await play((h) => { one(h); child(h) }, { values: WATCH, durin
 ok(nocompact.heard === "compacting expired", `the notice can be cancelled here too: ${says(nocompact)}`)
 const rearmed = await play((h) => { one(h); child(h) }, { values: WATCH, minutes: 120, during: atNotice((h) => { h.start("m2", A); h.end("m2") }) })
 ok(rearmed.heard === `compacting ${ACTS}`, `a reply in between re-arms, and it acts once: ${says(rearmed)}`)
+
+// Whether a subagent is needed, and whether one is at work, is judged by the check itself, on what it knows last.
+const unknown = (h) => { one(h); h.send("session.step.started", { sessionID: "ses_c", assistantMessageID: "x", model: A }) }
+/** Runs `act` while the host is asked who the subagent's parent is. */
+const atLookup = (act) => (h) => { h.hold.get = async (id) => { if (id !== "ses_c") return; h.hold.get = undefined; act(h); await settle() } }
+for (const [name, expected, events, options] of [
+  ["autoCompactMinutes turned off and a subagent now needed", "expired", one, { values: { "shared.cache.autoCompactMinutes": 5 }, before: () => configure(WATCH) }],
+  ["autoCompactMinutes turned on, so none is needed any more", ACTS, one, { before: () => configure({ "shared.cache.autoCompactMinutes": 5 }) }],
+  ["whileSubagentsRun turned off", "expired", (h) => { one(h); child(h) }, { before: () => configure({}) }],
+  ["the chat deleted while the subagent's parent is looked up", "", unknown, { before: atLookup((h) => h.gone.add(sessionID)) }],
+  ["the chat busy by then", "expired", unknown, { before: atLookup((h) => h.send("session.execution.started")) }],
+  ["the subagent finished by then", "expired", unknown, { before: atLookup((h) => h.send("session.execution.succeeded", { sessionID: "ses_c" })) }],
+  ["the plugin closed by then", "", unknown, { before: atLookup((h) => h.stop()) }],
+]) {
+  const seen = await play(events, { values: WATCH, parents: { ses_c: sessionID }, ...options })
+  ok(seen.heard === expected, `${name}: ${says(seen)}`)
+}
 
 // OpenCode publishes a pick at once and uses it on the next call: the reply under way is the old model's.
 for (const [name, events] of [
