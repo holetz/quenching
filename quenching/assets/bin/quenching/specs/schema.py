@@ -67,7 +67,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -142,6 +142,9 @@ DEFAULT_SCHEMA: dict = {
                             "size": {"levels": ["xs", "s", "m", "l", "xl"]}},
             "okr": {"fields": ["linked", "measured", "estimated", "pending", "date"],
                     "writtenBy": "okr-link", "writeOnce": False, "verb": "okr-link"},
+            "repair": {"fields": ["review", "findings", "round", "state", "date"],
+                       "state": {"levels": ["open", "defect", "clean", "stopped"]},
+                       "writtenBy": "repair-set", "writeOnce": False, "verb": "repair-set"},
             "outcome": {"valuesFrom": "frontmatter.outcome",
                         "writtenBy": "conclude", "writeOnce": True},
         },
