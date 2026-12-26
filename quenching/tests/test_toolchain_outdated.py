@@ -4,8 +4,12 @@ from __future__ import annotations
 import contextlib
 import http.server
 import io
+import itertools
 import json
+import os
 import pathlib
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -259,11 +263,14 @@ class Outdated(unittest.TestCase):
         self.assertEqual(["OSV did not answer: refused"], part["reasons"])
 
     def osv(self, answer) -> None:
-        """A local OSV: `answer(path, body)` is the JSON it sends, or the bytes it sends one by one."""
+        """A local OSV: `answer(path, body)` is the JSON it sends, the bytes it sends one by one,
+        or the address it redirects to."""
         class Handler(http.server.BaseHTTPRequestHandler):
             def reply(self, body=None):
                 said = answer(self.path, body)
-                self.send_response(200)
+                self.send_response(302 if isinstance(said, str) else 200)
+                if isinstance(said, str):
+                    self.send_header("Location", said)
                 self.end_headers()
                 with contextlib.suppress(OSError):   # the caller may be gone
                     if isinstance(said, bytes):
@@ -333,6 +340,21 @@ class Outdated(unittest.TestCase):
                 part = self.part()
                 self.assertEqual(("not-measured", []), (part["state"], part["vulnerabilities"]))
 
+    def test_osv_is_asked_at_its_own_host_only(self):
+        """Spec 3098: a redirect to another host was followed, and its clean answer trusted."""
+        self.write("uv.lock")
+        clean = {"results": [{}, {}, {}]}
+        asked = []
+        self.osv(lambda path, _body: asked.append(path) or clean)
+        elsewhere = sources.OSV
+        self.osv(lambda path, _body: f"{elsewhere}/taken" if path == "/querybatch" else clean)
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("redirects to another host", part["reasons"][0])
+        self.assertEqual([], asked)
+        self.osv(lambda path, _body: "/moved" if path == "/querybatch" else clean)
+        self.assertEqual("measured", self.part()["state"])
+
     def test_an_osv_that_drips_its_answer_is_given_up(self):
         """Defect 5 of spec 3093: every byte started the wait again."""
         self.write("uv.lock")
@@ -392,6 +414,76 @@ class Outdated(unittest.TestCase):
                 ("corp-bundle", tied), ("unplaced", "the lock omits `resolved` "
                                           "(npm's `omit-lockfile-registry-resolved`)"))},
             set(part["notCompared"]))
+
+    def npmrc_seen(self) -> list[pathlib.Path]:
+        """Run the check over an `.npmrc` with a fake token; the file npm found in its folder."""
+        self.write("package-lock.json")
+        settings = self.root / ".npmrc"
+        settings.write_text("//r.example/:_authToken=not-a-token\n", encoding="utf-8")
+        settings.chmod(0o600)
+        seen: list[pathlib.Path] = []
+        run = self.world.run
+
+        def spy(argv, cwd, **more):
+            if argv[0] == "npm":
+                lent = pathlib.Path(cwd, ".npmrc")
+                seen.append(lent)
+                self.assertEqual(settings.read_bytes(), lent.read_bytes())
+                self.look(lent)
+            return run(argv, cwd, **more)
+        with mock.patch.object(sources, "run", spy):
+            self.assertEqual("measured", self.part()["state"])
+        self.assertTrue(seen)
+        self.assertFalse(seen[0].parent.exists())
+        self.assertTrue(settings.is_file(), "the original stays")
+        return seen
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_npm_reads_the_token_in_place(self):
+        """Spec 3098: a killed check left a copy of the token in the temporary folder."""
+        self.look = lambda lent: self.assertTrue(lent.is_symlink())
+        self.npmrc_seen()
+
+    def test_a_copy_has_the_mode_of_the_source(self):
+        """Spec 3098: `600` became `664`."""
+        def look(lent):
+            self.assertFalse(lent.is_symlink())
+            self.assertEqual((self.root / ".npmrc").stat().st_mode, lent.stat().st_mode)
+        self.look = look
+        with mock.patch.object(pathlib.Path, "symlink_to", side_effect=OSError("no privilege")):
+            self.npmrc_seen()
+
+    @unittest.skipIf(os.name == "nt", "Windows ends a process with no signal to catch")
+    def test_a_terminated_check_leaves_no_folder_behind(self):
+        """Spec 3098: SIGTERM skipped the cleanup, and the copy of the token stayed."""
+        self.write("package-lock.json")
+        (self.root / ".npmrc").write_text("//r.example/:_authToken=not-a-token\n", encoding="utf-8")
+        place = self.root / "tmp"
+        place.mkdir()
+        script = (
+            "import pathlib, sys, tempfile, time\n"
+            "sys.path.insert(0, sys.argv[1])\n"
+            "from quenching.toolchain import sources\n"
+            "tempfile.tempdir = sys.argv[3]\n"
+            "def no_link(*_): raise OSError('no privilege')\n"
+            "pathlib.Path.symlink_to = no_link\n"
+            "def run(argv, cwd, **_):\n"
+            "    print('asked', flush=True)\n"
+            "    time.sleep(60)\n"
+            "sources.run = run\n"
+            "sources.npm_answer(pathlib.Path(sys.argv[2]), 'package-lock.json', '2026')\n")
+        source = str(pathlib.Path(sources.__file__).resolve().parents[2])
+        with subprocess.Popen([sys.executable, "-c", script, source, str(self.root), str(place)],
+                              stdout=subprocess.PIPE, text=True) as process:
+            try:
+                assert process.stdout is not None
+                self.assertEqual("asked", process.stdout.readline().strip())
+                self.assertEqual(1, len(list(place.rglob(".npmrc"))))
+                process.terminate()
+                self.assertEqual(-signal.SIGTERM, process.wait(30))
+            finally:
+                process.kill()
+        self.assertEqual([], list(place.iterdir()))
 
     def test_a_lock_whose_root_is_marked_as_bundled_is_read_to_its_end(self):
         """Spec 3093: above the root there is only the root, so the walk never ended."""
@@ -501,6 +593,45 @@ class Outdated(unittest.TestCase):
                 part = self.part()
                 self.assertEqual("not-measured", part["state"])
                 self.assertTrue(part["reasons"][0].endswith("with no dated release: v5"))
+
+    def test_a_date_or_a_build_number_is_no_newer_version(self):
+        """Spec 3098: `20240101` read as a version after `v1.0.0`, and the action as not measured."""
+        self.write(".github/workflows/ci.yml")
+        tags = dict(self.world.tags)
+        for pinned, odd in (("v1.0.0", ("20240101", "v20240101", "4711")), ("1.0.0", ("20240101",))):
+            for tag in odd:
+                with self.subTest(pinned=pinned, tag=tag):
+                    self.world.tags = {pinned: PIN, "v1.1.0": NEXT, "v2.0.0": TAG, tag: "d" * 40}
+                    self.assertEqual("measured", self.part()["state"])
+        self.world.tags = {"2024.1.0": PIN, "20250101": "d" * 40}
+        self.world.releases = [{"tag_name": "2024.1.0", "published_at": OLD}]
+        with self.subTest("an action whose versions are dates"):
+            self.assertIn("20250101", self.part()["reasons"][0])
+        self.world.tags = {**tags, "v3": "d" * 40}
+        with self.subTest("a version of the action"):
+            self.assertIn("v3", self.part()["reasons"][0])
+
+    def test_a_tag_that_drops_or_adopts_the_v_is_still_a_newer_version(self):
+        """Spec 3098: an undated `5.0.0` after `v4.1.0` gave no reason."""
+        self.write(".github/workflows/ci.yml")
+        for pinned, newer, state in (("v4.1.0", "5.0.0", "not-measured"),
+                                     ("4.1.0", "v5.0.0", "not-measured"),
+                                     ("v4.1.0", "v2024.1.0", "measured")):
+            with self.subTest(pinned=pinned, newer=newer):
+                self.world.tags = {pinned: PIN, newer: "d" * 40}
+                self.world.releases = [{"tag_name": pinned, "published_at": OLD}]
+                part = self.part()
+                self.assertEqual(state, part["state"])
+                self.assertEqual(state != "measured", any(newer in said for said in part["reasons"]))
+
+    def test_a_pinned_commit_is_read_by_its_version_not_by_its_date(self):
+        """Spec 3098: a commit tagged `v5` and `20240101` was asked about as `20240101`, past any fix."""
+        self.write(".github/workflows/ci.yml")
+        self.world.tags = {"v5": PIN, "20240101": PIN}
+        self.world.releases = [{"tag_name": "v5", "published_at": OLD}]
+        self.world.records["own/act"] = [
+            advisory("own/act", "GitHub Actions", {"introduced": "0"}, {"fixed": "5.1"})]
+        self.assertEqual(["v5"], [row["current"] for row in self.part()["vulnerabilities"]])
 
     def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
         self.write(".github/workflows/ci.yml")
@@ -636,6 +767,30 @@ class Versions(unittest.TestCase):
             with self.subTest(ends=ends):
                 self.assertEqual((True, "6"),
                                  sources._reach(record, "GitHub Actions", "own/act", "v5.1.0"))
+
+    def test_a_range_that_contradicts_itself_holds_what_the_contradiction_is_about(self):
+        """Spec 3098: an end met with nothing open closed the interval that starts at its version."""
+        def held(events, *versions):
+            record = advisory("own/act", "GitHub Actions", *events)
+            return [sources._reach(record, "GitHub Actions", "own/act", version)[0]
+                    for version in versions]
+        zero, end = {"introduced": "0"}, "last_affected"
+        for name, events, expected in (
+                ("a second fix where the next interval starts",
+                 (zero, {"fixed": "3"}, {"fixed": "5"}, {"introduced": "5"}, {"fixed": "6"}),
+                 {"v2": True, "v4": True, "v5": True, "v5.1": True, "v6": False}),
+                ("fixed and last affected at one version", (zero, {"fixed": "5"}, {end: "5"}),
+                 {"v4": True, "v5": True, "v5.1": False}),
+                ("a valid interval of one version",
+                 (zero, {"fixed": "5"}, {"introduced": "5"}, {end: "5"}),
+                 {"v4": True, "v5": True, "v5.1": False, "v6": False}),
+                ("several last affected, as PYSEC-2021-892 lists them",
+                 (zero, {end: "0.8.0"}, {end: "0.8.1"}), {"v0.8.0": True, "v0.8.1": True, "v0.9": False}),
+                ("a fix with no start at all", (zero, {"fixed": "1"}, {"fixed": "2"}),
+                 {"v1.5": True, "v2": False})):
+            for listed in itertools.permutations(events):
+                with self.subTest(name, listed=listed):
+                    self.assertEqual(list(expected.values()), held(listed, *expected))
 
     def test_one_vulnerability_named_by_two_databases_is_one_row(self):
         records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,
