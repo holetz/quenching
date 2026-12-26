@@ -342,6 +342,8 @@ def osv_records(queries: list[dict]) -> list[list[dict]]:
         if len(results) != len(batch):
             raise Unanswered("OSV did not answer about every package it was asked about")
         for (position, query), result in zip(batch, results):
+            if set(result) - {"vulns", "next_page_token"}:   # an error in the place of an answer
+                raise Unanswered("OSV answered a package outside its documented shape")
             for item in _part(result, "vulns", list, dict):
                 if not _part(item, "id", str):
                     raise Unanswered("OSV named a vulnerability without its id")
@@ -674,7 +676,10 @@ def _action_releases(slug: str, cwd: str) -> list[dict]:
     if code != 0:
         raise Unanswered(f"{slug} releases: {_said(err)}")
     said = _json(out, "GitHub")
-    return [item for item in said if isinstance(item, dict)] if isinstance(said, list) else []
+    found = [item for item in said if isinstance(item, dict)] if isinstance(said, list) else []
+    if not all(isinstance(item.get("tag_name"), str) for item in found):
+        raise Unanswered(f"{slug} releases: GitHub answered one without its tag name")
+    return found
 
 
 def _public_name(slug: str, cwd: str) -> str:

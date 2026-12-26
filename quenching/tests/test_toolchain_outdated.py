@@ -465,6 +465,22 @@ class Outdated(unittest.TestCase):
         self.assertEqual("not-measured", part["state"])
         self.assertIn("2 tag(s) after v1.0.0 with no dated release: v1.9.0, v1.10.0", part["reasons"][0])
 
+    def test_an_error_in_the_place_of_an_answer_is_a_reason(self):
+        """Spec 3093: an OSV error item read as clean, and a list for a tag name was a traceback."""
+        self.write("uv.lock")
+        with mock.patch.object(sources, "request", lambda _path, body=None, **_deadline: {
+                "results": [{"code": 13, "message": "x"} for _ in body["queries"]]}):
+            part = self.part()
+        self.assertEqual(("not-measured", ["OSV answered a package outside its documented shape"]),
+                         (part["state"], part["reasons"]))
+
+    def test_a_release_without_a_tag_name_is_a_reason(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.releases = [{"tag_name": ["v1.1.0"], "published_at": OLD}]
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("without its tag name", part["reasons"][0])
+
     def test_an_undated_major_tag_is_named(self):
         """Spec 3093: a tag without a dot was skipped, so `v5` read as up to date."""
         self.write(".github/workflows/ci.yml")
