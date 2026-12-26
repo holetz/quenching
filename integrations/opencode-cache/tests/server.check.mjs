@@ -64,7 +64,7 @@ const sessionID = "ses_w"
 const at = { sessionID, directory }
 const listed = (limits) => async () => ({ data: Object.entries(limits).map(([id, context]) => ({ id, providerID: "fake", cost: [{ input: 99, output: 99, cache: { read: 99, write: 99 } }], limit: { context } })) })
 
-async function host({ list = listed({}), kept = new Map(), parents = {} } = {}) {
+async function host({ list = listed({}), kept = new Map(), parents = {}, generate } = {}) {
   const gone = new Set() // chats the person deleted
   const hold = {} // what the next call to the host waits on
   const queue = []
@@ -87,6 +87,11 @@ async function host({ list = listed({}), kept = new Map(), parents = {} } = {}) 
     session: only("ctx.session", {
       hook: async (name, callback) => { hooks[name] = callback },
       compact: async () => { heard.push("compact") },
+      generate: async (input) => {
+        heard.push("generate")
+        flying += 1
+        try { return await generate(input) } finally { flying -= 1 }
+      },
       get: async ({ sessionID }) => {
         await hold.get?.(sessionID)
         if (gone.has(sessionID) || existsSync(deleted)) throw new Error("Session not found")
@@ -199,9 +204,11 @@ const C = { id: "claude-fable-5-2", providerID: "fake" }
 
 /** The settings' read is a real file and a real process: nothing is decided while either is under way. */
 const busy = () => process.getActiveResourcesInfo().some((kind) => /Req|ProcessWrap/.test(kind))
+let flying = 0 // re-reads the host has not answered yet
 const quiet = async () => {
-  do await settle()
-  while (busy())
+  while (busy() || flying > 0) await settle()
+  await settle()
+  if (busy() || flying > 0) await quiet()
 }
 
 /**
@@ -242,9 +249,9 @@ function clocks() {
 }
 
 /** Plays `events`, then `minutes` of timers; `before` and `during` change the world in between. */
-async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, parents, before, during, minutes = 61 } = {}) {
+async function play(events, { values = { "shared.cache.autoCompactMinutes": 5 }, kept, parents, generate, before, during, minutes = 61 } = {}) {
   configure(values)
-  const h = await host({ kept, parents })
+  const h = await host({ kept, parents, generate })
   const clock = clocks()
   try {
     events(h)
@@ -382,6 +389,77 @@ for (const [name, expected, events, options] of [
 ]) {
   const seen = await play(events, { values: WATCH, parents: { ses_c: sessionID }, ...options })
   ok(seen.heard === expected, `${name}: ${says(seen)}`)
+}
+
+// ── keep-warm ────────────────────────────────────────────────────────────────
+
+const WARM = { "shared.cache.whileSubagentsRun": "keep-warm" }
+const asks = []
+const reads = (read) => async (input) => { asks.push(input); return { text: "OK", tokens: { input: 5, output: 1, reasoning: 0, cache: { read, write: 0 } }, cost: 0 } }
+const HIT = reads(140_000) // a reply wrote 140K
+const MISS = reads(0)
+const working = (h) => { one(h); child(h) }
+const warm = (options, events = working) => play(events, { values: WARM, generate: HIT, ...options })
+
+const twice = await warm({ minutes: 300 })
+ok(twice.heard === `generate generate ${ACTS}`, `two silent re-reads, then the compaction: ${says(twice)}`)
+ok(asks.length === 2 && asks.every((ask) => ask.sessionID === sessionID && Object.keys(ask).sort().join() === "prompt,sessionID"), `the re-read is this chat's, a prompt and nothing else: ${JSON.stringify(asks)}`)
+let replied = false
+const between = await warm({ minutes: 300, during: async (h) => { if (replied || !h.heard.includes("generate")) return; replied = true; h.start("m2", A); h.end("m2"); await quiet() } })
+ok(between.heard === `generate generate generate ${ACTS}`, `a reply in between gives both re-reads back: ${says(between)}`)
+
+/** Answers with `reply` once `act` changed the world: something happens while the re-read is in flight. */
+const inFlight = (reply, act) => {
+  let world
+  return {
+    before: (h, clock) => { world = [h, clock] },
+    generate: async (input) => { await act(...world); await settle(); return await reply(input) },
+  }
+}
+const finish = (h) => h.send("session.execution.succeeded", { sessionID: "ses_c" })
+for (const [name, expected, options, events] of [
+  ["a renewed cache does not expire at the first hour", "generate", {}],
+  ["a call that missed the cache is not repeated", `generate ${ACTS}`, { generate: MISS, minutes: 300 }],
+  ["nor is one that failed", `generate ${ACTS}`, { generate: async () => { throw new Error("provider") }, minutes: 300 }],
+  ["no subagent", "expired", {}, one],
+  ["a subagent waiting for a person", "expired", {}, (h) => { working(h); asked(h) }],
+  ["a busy chat", "expired", {}, (h) => { working(h); h.send("session.execution.started") }],
+  ["autoCompactMinutes on as well, with no subagent", ACTS, { values: { ...WARM, "shared.cache.autoCompactMinutes": 5 } }, one],
+  // the four defects of the compaction, on the re-read
+  ["the machine slept past the cache", "expired", { before: (_h, clock) => clock.sleep(10) }],
+  ["it slept to under a minute of the end: still time to re-read", "generate", { before: (_h, clock) => clock.sleep(4.5) }],
+  ["the option was turned off", "expired", { before: () => configure({}) }],
+  ["the option was turned to compact", ACTS, { before: () => configure(WATCH) }],
+  ["the option was turned to keep-warm", "generate", { values: WATCH, before: () => configure(WARM) }],
+  ["the chat was deleted", "", { before: (h) => h.gone.add(sessionID) }],
+  ["the band was hidden", "", { before: (h) => h.rpc.toggle(at) }],
+  // the world moves while the call is in flight
+  ["a miss, with the machine asleep past the cache meanwhile", "generate expired", inFlight(MISS, (_h, clock) => clock.sleep(10))],
+  ["a miss, with the subagent finished meanwhile", "generate expired", inFlight(MISS, finish)],
+  ["a miss, with the option turned off meanwhile", "generate expired", { values: { ...WARM, "shared.cache.autoCompactMinutes": 15 }, ...inFlight(MISS, (_h, clock) => { clock.sleep(6); configure({}) }) }],
+  ["a miss, with the chat deleted meanwhile", "generate", inFlight(MISS, (h) => h.gone.add(sessionID))],
+  ["a miss, with a reply meanwhile", "generate", inFlight(MISS, (h) => { h.start("m2", A); h.end("m2") })],
+]) {
+  const seen = await warm(options, events)
+  ok(seen.heard === expected, `keep-warm, ${name}: ${says(seen)}`)
+}
+{
+  const seen = await warm({ before: deleteOnRead })
+  ok(existsSync(deleted) && seen.heard === "", `keep-warm, the chat deleted during the settings re-read: ${says(seen)}`)
+  rmSync(deleting, { force: true })
+  rmSync(deleted, { force: true })
+}
+// A renewal the chat did not live to see is not written down, nor is anything scheduled for it.
+for (const [name, act] of [["the plugin closed", (h) => h.stop()], ["the chat deleted", (h) => h.gone.add(sessionID)]]) {
+  for (const [answer, reply] of [["hit", HIT], ["miss", MISS]]) {
+    let armed
+    let stored
+    const flight = inFlight(reply, (h) => { stored = JSON.stringify(h.kept.get("quenching-cache.ses_w")); return act(h) })
+    const seen = await warm({ ...flight, minutes: 56, during: (_h, clock) => { armed = clock.armed() } })
+    // a deleted chat keeps the timer of its expiry, which asks for itself
+    ok(seen.heard === "generate" && armed === (name === "the plugin closed" ? 0 : 1), `keep-warm, ${name} during a re-read that ${answer}: ${armed} timer(s), ${says(seen)}`)
+    ok(JSON.stringify(seen.kept.get("quenching-cache.ses_w")) === stored, `keep-warm, ${name} during a re-read that ${answer}: the record changed`)
+  }
 }
 
 // OpenCode publishes a pick at once and uses it on the next call: the reply under way is the old model's.
