@@ -406,7 +406,7 @@ Write verbs (`specs_write`) run the same CLI verbs, in the same process, and add
 | Verb (`specs_write`) | Arguments | Does |
 |---|---|---|
 | `create` | `name`, `title`, `type`, `tags`, `complexity`, `verification`, `level`, `sections` | captures a spec into `plans/`, its first bodies (`## Problem` among them) in the same write |
-| `section_write` | `spec`, `heading`, `body`, `scope`, `sections` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call) |
+| `section_write` | `spec`, `heading`, `body`, `scope`, `sections`, `append` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call); `append` adds to the section instead, and a replacement that drops lines answers the way back |
 | `record` | `spec`, `name`, `fields` | merges fields into a record; only `approved` is gated |
 | `task` | `spec`, `action` (check, uncheck, block, descope), `task`, `reason`, `subject`, `commit` | moves one checkbox |
 | `epic_add` | `epic`, `spec`, `after`, `group`, `label`, `move` | lists a spec as an epic item |
