@@ -496,7 +496,7 @@ class RealRepoLockstep(unittest.TestCase):
         manifest = load_manifest(Path(REPO))
         self.assertNotIn("marketplace", manifest)
         # The only plugin declared is opt-in by path: it goes to no marketplace and carries no version.
-        self.assertEqual([("quenching-quota", False)], [(p["name"], p["marketplace"]) for p in manifest["plugins"]])
+        self.assertEqual([("quenching-quota", False), ("quenching-cache", False)], [(p["name"], p["marketplace"]) for p in manifest["plugins"]])
         self.assertFalse(os.path.exists(os.path.join(REPO, ".claude-plugin/marketplace.json")))
         self.assertEqual([], distribution_findings(Path(REPO), manifest))
 
