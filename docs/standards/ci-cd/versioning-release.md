@@ -41,6 +41,12 @@ released version into every action of `quenching/assets/upgrades/` still at `nex
 that does not hold the format refuses the release (`sp-release-upgrade-failed`) and undoes what the
 run wrote.
 
+**A release refuses an unanswered breaking change** (`sp-release-breaking`, exit 2, nothing
+released). A changelog fragment added since the previous tag with a line starting `Breaking:` needs
+an upgrade action of the same spec number in this release, or a line `No upgrade action: <reason>`.
+A major bump with neither a `Breaking:` fragment nor an action is refused too, which catches a change
+nobody marked; in a minor bump an unmarked one passes.
+
 ## The version set
 
 `quenching/assets/modules.json` is the declarative source, and `release_artifacts` in
