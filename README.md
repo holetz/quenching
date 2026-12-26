@@ -115,7 +115,7 @@ bash scripts/verify_repo.sh
 uv run pytest quenching/tests -q
 ```
 
-The `CI` workflow (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests. It installs the locked
+The `CI` workflow (`.github/workflows/ci.yml`) runs on pushes to `main`, on pull requests into `main`, and nightly on `develop` (or by a manual start). It installs the locked
 toolchain, runs the repository gate (coverage floor included) on Python 3.13 and the whole suite on 3.11, lints with ruff and reports the functional checks (exit 2 is inconclusive).
 
 ### Install

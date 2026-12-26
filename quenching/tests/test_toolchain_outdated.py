@@ -1,0 +1,343 @@
+"""`cq toolchain outdated` (spec 3063): what it asks, what it proposes and what it never claims."""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from unittest import mock
+
+try:
+    import _paths  # noqa: F401 — must precede the `quenching` import
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
+from quenching.config.schema import REGISTRY
+from quenching.specs.selective import SEVERITIES
+from quenching.toolchain import sources
+from quenching.toolchain.cli import main
+from quenching.toolchain.outdated import POLICY_KEY, check, human
+
+NOW = datetime(2026, 1, 20, tzinfo=timezone.utc)   # the wait ends at 2026-01-13
+OLD, FRESH = "2026-01-01T00:00:00Z", "2026-01-19T00:00:00Z"
+PIN, NEXT, TAG = "a" * 40, "b" * 40, "c" * 40
+LOCK = '''requires-python = ">=3.11"
+[[package]]
+name = "private-app"
+version = "9.9.9"
+source = { virtual = "." }
+dependencies = [{ name = "web" }]
+[package.dev-dependencies]
+dev = [{ name = "lint" }]
+[[package]]
+name = "web"
+version = "1.2.0"
+source = { registry = "https://pypi.org/simple" }
+[[package]]
+name = "lint"
+version = "3.0"
+source = { registry = "https://pypi.org/simple" }
+[[package]]
+name = "deep"
+version = "0.1"
+source = { registry = "https://pypi.org/simple" }
+'''
+NPM_LOCK = {"name": "private-site", "lockfileVersion": 3, "packages": {
+    "": {"name": "private-site", "version": "9.9.9", "dependencies": {"ui": "^1.0.0"}},
+    "packages/private-lib": {"name": "private-lib", "version": "9.9.9",
+                             "devDependencies": {"ui": "2.0.0"}},
+    "node_modules/private-lib": {"resolved": "packages/private-lib", "link": True},
+    "node_modules/ui": {"version": "1.0.0", "resolved": "https://r.example/ui/-/ui-1.0.0.tgz"},
+    "packages/private-lib/node_modules/ui": {"version": "2.0.0"},
+    "node_modules/forked": {"version": "1.0.0", "resolved": "git+ssh://git@h.example/x.git#1"}}}
+WORKFLOW = f"steps:\n  - uses: Own/act@{PIN} # v1.0.0\n"
+
+
+def advisory(name: str, ecosystem: str, *events: dict, severity: str | None = "HIGH",
+             code: str = "GHSA-1", aliases: tuple = ()) -> dict:
+    record = {"id": code, "aliases": list(aliases), "affected": [
+        {"package": {"name": name, "ecosystem": ecosystem},
+         "ranges": [{"type": "ECOSYSTEM", "events": list(events)}]}]}
+    return record | ({"database_specific": {"severity": severity}} if severity else {})
+
+
+class World:
+    """The tools and OSV, answering from tables and remembering what they were told."""
+
+    def __init__(self) -> None:
+        self.missing: set[str] = set()
+        self.records: dict[str, list[dict]] = {}
+        self.uv = {"web": "1.4.0", "lint": "4.1", "lint<4": "3.2"}
+        self.audit: dict = {"vulnerabilities": {}}
+        self.views = {"ui": {"versions": ["1.0.0", "1.1.0", "1.2.0", "2.0.0", "3.0.0-rc.1", "9.0.0"],
+                             "dist-tags": {"latest": "2.0.0"},
+                             "time": {"1.0.0": OLD, "1.1.0": OLD, "1.2.0": FRESH, "2.0.0": OLD,
+                                      "3.0.0-rc.1": OLD, "9.0.0": OLD}}}
+        self.tags = {"v1.0.0": PIN, "v1": PIN, "v1.1.0": NEXT, "v2.0.0": TAG}
+        self.releases = [{"tag_name": "v2.0.0", "published_at": FRESH},
+                         {"tag_name": "v1.1.0", "published_at": OLD}]
+        self.osv_down = False
+        self.told: list[str] = []
+
+    def run(self, argv, cwd, *, stdin="", env=None):
+        self.told.append(" ".join(argv) + "\n" + stdin)
+        if argv[0] in self.missing:
+            raise sources.Unanswered(f"`{argv[0]}` is not installed")
+        if argv[0] == "uv":
+            wanted = stdin.split()
+            if any(name not in self.uv for name in wanted):
+                return 1, "", "not found in the package registry"
+            return 0, "".join(f"{n.split('<')[0]}=={self.uv[n]}\n" for n in wanted), ""
+        if argv[:2] == ["npm", "audit"]:
+            self.told += [path.read_text(encoding="utf-8")
+                          for path in sorted(pathlib.Path(cwd).glob("package*.json"))]
+            return 1, json.dumps(self.audit), ""
+        if argv[:2] == ["npm", "view"]:
+            return 0, json.dumps(self.views[argv[2]]), ""
+        if argv[0] == "git":
+            return 0, "".join(f"{sha}\trefs/tags/{tag}\n" for tag, sha in self.tags.items()), ""
+        return 0, json.dumps([{"html_url": "https://github.com/own/act/releases/tag/x", **item}
+                              for item in self.releases]), ""
+
+    def request(self, path, body=None):
+        if self.osv_down:
+            raise sources.Unanswered("OSV did not answer: refused")
+        if body is None:
+            code = path.rpartition("/")[2]
+            return next(r for found in self.records.values() for r in found if r["id"] == code)
+        self.told.append(json.dumps(body))
+        return {"results": [{"vulns": [{"id": r["id"]} for r in
+                                       self.records.get(query["package"]["name"], [])]}
+                            for query in body["queries"]]}
+
+
+class Outdated(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.world = World()
+        for name in ("run", "request"):
+            patch = mock.patch.object(sources, name, getattr(self.world, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def write(self, *names: str, policy: str | None = None) -> None:
+        texts = {"uv.lock": LOCK, "package-lock.json": json.dumps(NPM_LOCK),
+                 ".github/workflows/ci.yml": WORKFLOW}
+        if policy:
+            texts[".agents/quenching.json"] = json.dumps(
+                {"specs": {"release": {"blockVulnerabilityFrom": policy}}})
+            names = (*names, ".agents/quenching.json")
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(texts[name], encoding="utf-8")
+
+    def check(self) -> dict:
+        payload, refusal = check(str(self.root), NOW)
+        self.assertEqual({}, refusal)
+        assert payload is not None
+        return payload
+
+    def part(self) -> dict:
+        (only,) = self.check()["ecosystems"]
+        return only
+
+    @staticmethod
+    def moves(part: dict) -> list[tuple]:
+        return [(r["name"], r["current"], r["target"], r["level"]) for r in part["updates"]]
+
+    def test_uv_proposes_for_direct_dependencies_and_judges_every_package(self):
+        self.write("uv.lock")
+        self.world.records["deep"] = [advisory("deep", "PyPI", {"introduced": "0"}, {"fixed": "0.2"})]
+        part = self.part()
+        self.assertEqual("measured", part["state"])
+        self.assertEqual([("lint", "3.0", "3.2", "minor"), ("lint", "3.0", "4.1", "major"),
+                          ("web", "1.2.0", "1.4.0", "minor")], self.moves(part))
+        self.assertEqual([("GHSA-1", "deep", "high", "0.2", "uv.lock")],
+                         [(r["id"], r["name"], r["severity"], r["fixedIn"], r["path"])
+                          for r in part["vulnerabilities"]])
+        self.assertIn("--exclude-newer 2026-01-13T00:00:00Z", self.world.told[0])
+
+    def test_npm_waits_and_stops_at_latest_and_reads_each_version_in_its_range(self):
+        self.write("package-lock.json")
+        self.world.audit = {"vulnerabilities": {"ui": {"via": [
+            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+             "range": ">=2.0.0 <2.0.1"}, "reached-through-another"]}}}
+        part = self.part()
+        self.assertEqual([("ui", "1.0.0", "1.1.0", "minor"), ("ui", "1.0.0", "2.0.0", "major")],
+                         self.moves(part))
+        self.assertEqual([("GHSA-9", "2.0.0", "critical", "2.0.1")],
+                         [(r["id"], r["current"], r["severity"], r["fixedIn"])
+                          for r in part["vulnerabilities"]])
+        self.assertEqual(["package-lock.json: forked (no registry version)"], part["notCompared"])
+
+    def test_an_action_is_placed_by_its_commit_and_asked_by_its_own_name(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.records["own/act"] = [
+            advisory("own/act", "GitHub Actions", {"introduced": "0"}, {"fixed": "1.0.1"}),
+            advisory("own/act", "GitHub Actions", {"introduced": "0"}, {"fixed": "1.0.0"},
+                     code="GHSA-2")]
+        part = self.part()
+        self.assertEqual([("Own/act", "v1.0.0", "v1.1.0", "minor")], self.moves(part))
+        self.assertEqual((PIN, NEXT), (part["updates"][0]["currentSha"],
+                                       part["updates"][0]["targetSha"]))
+        self.assertEqual(["GHSA-1"], [r["id"] for r in part["vulnerabilities"]])
+
+    def test_a_request_carries_names_and_versions_only(self):
+        self.write("uv.lock", "package-lock.json")
+        self.check()
+        said = "\n".join(self.world.told)
+        self.assertIn("web", said)
+        self.assertNotIn("private", said)
+        self.assertNotIn("9.9.9", said)
+
+    def test_what_was_not_answered_is_never_measured(self):
+        everything = ("uv.lock", "package-lock.json", ".github/workflows/ci.yml")
+        self.write(*everything)
+        self.world.missing = {"uv", "npm", "git", "gh"}
+        self.world.osv_down = True
+        payload = self.check()
+        self.assertEqual({"uv": "not-measured", "npm": "not-measured",
+                          "github-actions": "not-measured"},
+                         {p["ecosystem"]: p["state"] for p in payload["ecosystems"]})
+        self.assertTrue(payload["ok"])
+        self.assertIn("not measured: `npm` is not installed", human(payload))
+
+    def test_the_text_names_the_lock_only_where_there_are_two(self):
+        self.write("package-lock.json")
+        self.assertNotIn("[package-lock.json]", human(self.check()))
+        (self.root / "site").mkdir()
+        (self.root / "site" / "package-lock.json").write_text(json.dumps(NPM_LOCK), encoding="utf-8")
+        text = human(self.check())
+        self.assertIn("ui 1.0.0 -> 1.1.0 [package-lock.json]", text)
+        self.assertIn("ui 1.0.0 -> 1.1.0 [site/package-lock.json]", text)
+
+    def test_one_half_unanswered_keeps_the_other_and_says_so(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        part = self.part()
+        self.assertEqual(("not-measured", 3), (part["state"], len(part["updates"])))
+        self.assertEqual(["OSV did not answer: refused"], part["reasons"])
+
+    def test_one_package_uv_cannot_find_does_not_hide_the_others(self):
+        self.write("uv.lock")
+        del self.world.uv["web"]
+        part = self.part()
+        self.assertEqual(["lint", "lint"], [r["name"] for r in part["updates"]])
+        self.assertEqual("not-measured", part["state"])
+
+    def test_a_private_registry_is_not_sent_to_osv(self):
+        self.write("uv.lock")
+        lock = self.root / "uv.lock"
+        lock.write_text(LOCK.replace('"0.1"\nsource = { registry = "https://pypi.org/simple" }',
+                                     '"0.1"\nsource = { registry = "https://r.example/simple" }'),
+                        encoding="utf-8")
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("deep", part["reasons"][0])
+        self.assertNotIn("deep", self.world.told[-1])
+
+    def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.releases = []
+        self.assertIn("no dated release", self.part()["reasons"][0])
+        self.world.tags = {"v2.0.0": TAG}
+        self.assertIn("carries no version tag", self.part()["reasons"][0])
+
+    def test_an_ecosystem_no_reader_covers_is_named(self):
+        (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        self.assertEqual({"cargo": "not-measured", "npm": "not-measured"},
+                         {p["ecosystem"]: p["state"] for p in self.check()["ecosystems"]})
+
+    def test_only_a_declared_policy_blocks(self):
+        self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity="MODERATE")]
+        self.write("uv.lock")
+        self.assertTrue(self.check()["ok"])
+        for policy, ok in (("high", True), ("moderate", False), ("low", False)):
+            with self.subTest(policy=policy):
+                self.write(policy=policy)
+                payload = self.check()
+                self.assertEqual((ok, [] if ok else ["web 1.2.0: GHSA-1"]),
+                                 (payload["ok"], payload["blocking"]))
+        self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity=None)]
+        self.write(policy="critical")
+        self.assertFalse(self.check()["ok"], "an unknown severity is not below the declared one")
+
+    def test_the_exit_code_and_a_refused_policy(self):
+        self.write("uv.lock", policy="low")
+        self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"})]
+        for policy, code in (("low", 1), ("severe", 2)):
+            self.write(policy=policy)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                self.assertEqual(code, main(["--root", str(self.root), "outdated", "--json"]))
+
+    def test_the_repository_is_left_as_it_was(self):
+        self.write("uv.lock", "package-lock.json", ".github/workflows/ci.yml")
+
+        def seen():
+            return {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        before = seen()
+        self.check()
+        self.assertEqual(before, seen())
+
+    def test_the_policy_key_is_registered_with_the_severities_the_verb_knows(self):
+        self.assertEqual((list(SEVERITIES), None, "project"),
+                         tuple(REGISTRY[POLICY_KEY][k] for k in ("choices", "default", "scope")))
+
+
+class Versions(unittest.TestCase):
+    def test_order(self):
+        ordered = ["1.0.dev1", "1.0", "1.0.post1", "1.0.1", "v1.2", "1.10", "2.0.0-rc.1", "2.0.0"]
+        keys = [sources.version_key(text) for text in ordered]
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(sources.version_key("1.0"), sources.version_key("v1.0.0"))
+        for text in ("main", "", "1!2.0"):
+            self.assertIsNone(sources.version_key(text))
+
+    def test_level(self):
+        for current, target, expected in (("1.0", "1.0.1", "patch"), ("1", "1.1", "minor"),
+                                          ("0.9", "1.0", "major"), ("0.1", "0.2", "minor")):
+            self.assertEqual(expected, sources.level(sources.version_key(current),
+                                                     sources.version_key(target)))
+
+    def test_npm_ranges(self):
+        for version, spec, expected in (
+                ("1.2.0", ">=1.0.0 <1.2.3", (True, "1.2.3")), ("1.2.3", ">=1.0.0 <1.2.3", (False, None)),
+                ("0.1.0", ">=1.0.0 <1.2.3 || <0.2.1", (True, "0.2.1")), ("1.0.0", "<=1.0.0", (True, None)),
+                ("1.0.0", "*", (True, None)), ("1.0.0", "^2.0.0", (True, None)),
+                ("1.0.0", "2.0.0", (False, None))):
+            with self.subTest(version=version, spec=spec):
+                self.assertEqual(expected, sources.npm_range(version, spec))
+
+    def test_one_vulnerability_named_by_two_databases_is_one_row(self):
+        records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,
+                            code="PYSEC-1", aliases=("CVE-1",)),
+                   advisory("web", "PyPI", {"introduced": "0"}, {"last_affected": "3"},
+                            aliases=("CVE-1",))]
+        (row,) = sources._osv_rows("web", "1.0", records, "PyPI")
+        self.assertEqual(("GHSA-1", ["CVE-1", "PYSEC-1"], "high", "2"),
+                         (row["id"], row["aliases"], row["severity"], row["fixedIn"]))
+
+    def test_osv_pages_are_followed_and_a_withdrawn_record_is_dropped(self):
+        pages = [{"results": [{"vulns": [{"id": "A"}], "next_page_token": "t"}]},
+                 {"results": [{"vulns": [{"id": "B"}]}]}]
+
+        def request(path, body=None):
+            if body is None:
+                code = path.rpartition("/")[2]
+                return {"id": code} | ({"withdrawn": "x"} if code == "A" else {})
+            return pages.pop(0)
+        with mock.patch.object(sources, "request", request):
+            self.assertEqual([[{"id": "B"}]], sources.osv_records([{"package": {"name": "x"}}]))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -47,6 +47,7 @@ Report one compact table:
 | Fixtures | fixture-library count and health, loose copies, and conftest ownership |
 | Measurement | measured roots, their floor and last achieved value when the payload has one; absent or stale artifacts remain explicit |
 | CI and order | each discovered provider and invocation, whether it runs the gate, whether order is randomized, and the closing check as answered by `gate-contract.md` §The closing check, with its evidence |
+| Batch run | the last green full suite on the integration branch, or why there is none, as answered by `gate-contract.md` §The batch run, with its evidence |
 | Mechanical | `pf-readme-stale` |
 | Structural | `pf-unmarked`, `pf-stop-first`, `pf-loose-fixture`, `pf-fat-conftest`, `pf-no-floor`, and applicable `pf-order-unproven` findings |
 | Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, and non-structural `pf-order-unproven` |

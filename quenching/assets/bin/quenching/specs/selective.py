@@ -8,7 +8,9 @@ path, with `{id}`, of one spec's test index in the target's repository.
 around the release window: the flow announces both commands and nothing here runs them; its `ignore`
 globs (spec 2739) are the shared files `git/window.py` leaves out of the comparison.
 `executorRoot`, `run`, `publish` and `workItemType` (`load_release_stages`) feed
-`cq git release status`, which turns the stages of `/quenching-git release` on. All are
+`cq git release status`, which turns the stages of `/quenching-git release` on.
+`blockVulnerabilityFrom` (spec 3063) is the severity from which `cq toolchain outdated` stops a
+release. All are
 `project` keys, read from the repository document alone and never from the user or local layer: the
 commands run code of the target, and the calendar is the target's delivery process. Each reader
 judges its own keys only.
@@ -31,6 +33,8 @@ CADENCE_KEYS = ("days", "anchor")
 WINDOW_COMMANDS = ("open", "close")
 WINDOW_KEYS = (*WINDOW_COMMANDS, "ignore")
 DEFAULT_TIMEOUT_SECONDS = 600
+# From the least to the most serious, in the words of the GitHub advisories.
+SEVERITIES = ("low", "moderate", "high", "critical")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 # `{id}` alone: `${id}` is the shell's and `{{id}}` another template's
 _PLACEHOLDER = re.compile(r"(?<!\$)(?!(?<=\{)\{id\}\})\{id\}")
@@ -214,6 +218,19 @@ def load_release_stages(root: str) -> tuple[dict | None, dict]:
     if publish is not None and not isinstance(publish, bool):
         return _refusal("`specs.release.publish` must be true or false when declared")
     return {**config, "executorRoot": executor, "publish": publish}, {}
+
+
+def load_vulnerability_policy(root: str) -> tuple[str | None, dict]:
+    """The severity from which a known vulnerability stops a release, None when undeclared (nothing
+    stops it), or a refusal."""
+    block, error = _release_block(root)
+    if block is None:
+        return None, error
+    severity = block.get("blockVulnerabilityFrom")
+    if severity is not None and severity not in SEVERITIES:
+        return _refusal("`specs.release.blockVulnerabilityFrom` must be one of "
+                        f"{', '.join(SEVERITIES)}")
+    return severity, {}
 
 
 def load_release_calendar(root: str) -> tuple[dict | None, dict]:

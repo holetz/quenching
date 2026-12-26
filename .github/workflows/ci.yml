@@ -1,18 +1,24 @@
 name: CI
 
-# The full repository gate guards the primary only: pushes to main and pull requests into main
-# (the promote from develop, a back-merge's source, a spec cut before the integration flow). A PR
-# into develop runs `ci-develop.yml`, the light gate, instead; the `quenching` specs-store branch
-# (a data branch, never code) matches neither filter.
+# The full repository gate guards the primary (pushes to main and pull requests into main: the
+# promote from develop, a back-merge's source, a spec cut before the integration flow) and runs
+# nightly on develop, the default branch and so the one a schedule runs on. A PR into develop runs
+# `ci-develop.yml`, the light gate, instead; the `quenching` specs-store branch (a data branch,
+# never code) matches no filter.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '37 6 * * *'
+  workflow_dispatch:
 
+# The nightly and the manual run have a group of their own and are never cancelled: a cancelled
+# run is not a green one.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'nightly-' || '' }}${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -48,10 +54,21 @@ jobs:
         if: matrix.python-version == '3.13'
         env:
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
       - name: Unit suite on the floor Python
         if: matrix.python-version == '3.11'
+        env:
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
         run: uv run pytest quenching/tests -q -p randomly -n auto --randomly-seed=${{ github.run_id }}
+      # The report names the failing tests and the time of each file, so it matters most on a red run.
+      - name: Keep the junit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-${{ matrix.python-version }}
+          path: ${{ runner.temp }}/junit.xml
+          if-no-files-found: ignore
 
   windows:
     name: Windows (focused tests, no administrator rights)
@@ -107,3 +124,49 @@ jobs:
         run: bash quenching/assets/checks/functional-checks.sh --selftest
       - name: Where the surface-load measurement runs
         run: echo "CI measures no surface load (no claude CLI here). Run QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh locally; /release requires it before the bump."
+
+  # A red run of the nightly reaches a queue: one issue, opened or commented on while red and closed
+  # by the next green run. Anything but success in another job is red, a timeout included. Only the
+  # schedule and a manual run on develop report: a run of another branch says nothing about develop.
+  notice:
+    name: Nightly notice
+    needs: [gate, windows, lint, functional]
+    if: >-
+      always() && github.ref == 'refs/heads/develop'
+      && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, comment on or close the issue of the nightly gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          title='The nightly full gate on develop is red'
+          # Only an issue this workflow opened: anyone can open one with the same title.
+          open="$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")"
+          open="${open%%$'\n'*}"
+          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "- \(.key): \(.value.result)"' <<<"$NEEDS")"
+          if [ -z "$failed" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Green again: $RUN"; fi
+            exit 0
+          fi
+          # The failed steps, when the run's jobs can be read; the jobs above are the answer without. A
+          # refused read prints its error body on stdout, so a failure drops all that was read.
+          steps="$(gh api --paginate "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '.jobs[] | select(.conclusion != null and .conclusion != "success" and .conclusion != "skipped")
+                  | "- \(.name): \([.steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name] | join(", "))"')" || steps=""
+          body="$(printf 'Run: %s\n\nJobs not green:\n%s\n' "$RUN" "$failed")"
+          if [ -n "$steps" ]; then body="$(printf '%s\n\nFailed steps:\n%s\n' "$body" "$steps")"; fi
+          body="$(printf '%s\n\nSearch for the culprit only when tests failed: docs/standards/ci-cd/test-cost.md.\n' "$body")"
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
