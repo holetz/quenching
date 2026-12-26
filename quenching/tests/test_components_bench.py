@@ -231,6 +231,13 @@ class Direcionamento(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(sorted(f["code"] for f in payload["findings"] if f["severity"] == "error"),
                          ["ct-bench-directives-chars", "ct-bench-directives-prohibitions"])
+        over = bench.directives_findings({"total": {"chars": 1_201_840, "prohibitions": 980}},
+                                         {"direcionamento": {"chars": 1_200_000, "prohibitions": 979}})
+        self.assertEqual([f["message"] for f in over], [
+            "direcionamento: 1201840 chars, budget 1200000 (+1840): cut the text, "
+            "or set the budget to 1225877 and give the reason in the PR text",
+            "direcionamento: 980 prohibitions, budget 979 (+1): cut the text, "
+            "or set the budget to 1000 and give the reason in the PR text"])
         status, payload = run(layers=("direcionamento",), target=str(self.surface()),
                               budget=str(self.write_budget({"direcionamento": {"chars": 10_000}})))
         self.assertEqual(payload["findings"], [])
@@ -302,6 +309,10 @@ class Verb(unittest.TestCase):
     def test_bench_refuses_a_missing_target_and_an_unreadable_budget(self):
         self.assertEqual(run(target="/nonexistent-bench-target")[0], 2)
         self.assertEqual(run(target=str(target()), budget="/nonexistent.json")[0], 2)
+
+    def test_bench_repository_gate_reads_both_layers(self):
+        gate = (REPO / "scripts/verify_repo.sh").read_text(encoding="utf-8")
+        self.assertIn("cq components bench --layers superficie,direcionamento\n", gate)
 
     def test_bench_default_budget_holds_on_this_repository(self):
         status, payload = run(target=str(REPO))

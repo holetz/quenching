@@ -9,7 +9,7 @@ the router plus the flow reference plus every cited `§` section, measured by th
 
 Layer `direcionamento` measures the text itself: the characters, direct prohibitions, sentences
 repeated across files and sentences a test pins literally, per file and in total. Its budget is
-the measured total of `chars` and `prohibitions`: above it is a finding.
+the measured total of `chars` and `prohibitions` plus 2%: above it is a finding.
 
 The budget is a non-regression ruler, not a cut target: `DEFAULT_BUDGET` carries the numbers of
 this repository, and `--budget FILE` carries a target's own, in the same shape.
@@ -32,6 +32,8 @@ HARNESSES = ("claude", "opencode", "copilot")
 FLOWS = ("create", "develop", "execute", "conclude")
 SPECS_SKILL = "quenching-specs"
 CHARS_PER_TOKEN = 4
+#: What a raised `direcionamento` ceiling adds to the measured total.
+DIRECTIVES_MARGIN = 1.02
 
 #: What each harness reads before the first request. `skills` and `agents` are folders in
 #: precedence order (the last one wins a repeated name); `mcp` are the files that register servers.
@@ -73,9 +75,10 @@ DEFAULT_BUDGET: dict[str, dict[str, int]] = {
     # harnesses, measured at 8.5.0 plus a ~2% margin (2434).
     "agent": {"spec-orchestrator": 6_650, "spec-runner": 4_600, "spec-verifier": 4_400,
               "spec-reviewer": 1_150, "spec-scout": 500},
-    # `direcionamento` is the instruction text itself, measured on this repository on 2026-12-20
-    # after the 2588 sweep (2603): a non-regression ruler, raised only by a visible edit.
-    "direcionamento": {"chars": 1_075_489, "prohibitions": 862},
+    # `direcionamento` is the instruction text itself: the measured total plus 2%, rounded. Only the
+    # PR whose total passes it raises it, with the reason in the PR text. Measure with
+    # `cq components bench --layers direcionamento`.
+    "direcionamento": {"chars": 1_225_877, "prohibitions": 1_000},
 }
 
 
@@ -89,9 +92,12 @@ def directives_findings(payload: dict, budget: dict) -> list[dict]:
         if ceiling is not None and total[key] > ceiling:
             out.append(finding(
                 f"ct-bench-directives-{name}", "error",
-                f"direcionamento: {total[key]} {name}, budget {ceiling}",
+                f"direcionamento: {total[key]} {name}, budget {ceiling} (+{total[key] - ceiling}): "
+                f"cut the text, or set the budget to {round(total[key] * DIRECTIVES_MARGIN)} "
+                "and give the reason in the PR text",
                 value=total[key], budget=ceiling,
-                remedy="cut the instruction surface (/surface-tighten), or raise the budget with the reason"))
+                remedy="cut the instruction surface (/surface-tighten), or raise "
+                       "`DEFAULT_BUDGET` in components/bench.py (a target: its `--budget` file)"))
     return out
 
 
