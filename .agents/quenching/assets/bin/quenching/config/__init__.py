@@ -16,7 +16,8 @@ from quenching.common.front import resolve_root
 from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
                                       DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV,
                                       active_provider, denylist_declaration, find_repo_root, layer_warnings,
-                                      local_config_path, posix_path, repository_document)
+                                      local_config_path, posix_path, repository_document,
+                                      language_in)
 from quenching.common.git import _git, real_git_path
 from quenching.common.io import duplicate_keys_message, keep_eol, loads_noting_duplicates, write_text
 from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable,
@@ -199,7 +200,14 @@ def cmd_check(args) -> int:
     if unknown:
         human += ("\nkeys nothing reads (a typo yields the default):\n"
                   + "\n".join(f"  {k}" for k in unknown))
-    found = bool(missing or unknown)
+    malformed = [f"{name}.artifactLanguage" for name in ("shared", "specs")
+                 if isinstance(block := document.get(name), dict)
+                 and block.get("artifactLanguage") is not None and language_in(block) is None]
+    if malformed:
+        human += ("\nnot a BCP-47 tag, read as undeclared:\n"
+                  + "\n".join(f"  {k}" for k in malformed))
+        named["malformed"] = malformed
+    found = bool(missing or unknown or malformed)
     emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing,
                      "unknown": unknown, **named}, human)
     return FINDINGS if found else OK

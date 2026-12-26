@@ -21,14 +21,14 @@ ANSWERS = {
 
 
 class ArtifactLanguage(unittest.TestCase):
-    def repo(self, shared: str | None = None, specs: str | None = None) -> str:
+    def repo(self, shared: object = None, specs: str | None = None) -> str:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = os.path.join(tmp.name, "repo")
         origin = os.path.join(tmp.name, "origin.git")
         subprocess.run(["git", "init", "-q", "--bare", origin], check=True)
         document = {"backend": "git"}
-        if shared:
+        if shared is not None:
             document["shared"] = {"artifactLanguage": shared}
         if specs:
             document["specs"] = {"artifactLanguage": specs}
@@ -48,6 +48,12 @@ class ArtifactLanguage(unittest.TestCase):
                               encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout
+
+    def check(self, root: str) -> dict:
+        done = subprocess.run([sys.executable, CQ, "config", "check", "--json"], cwd=root,
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        return json.loads(done.stdout)
 
     def tags(self, root: str) -> dict:
         return {name: json.loads(self.cq(root, argv, "--json")).get("artifactLanguage")
@@ -80,6 +86,25 @@ class ArtifactLanguage(unittest.TestCase):
         backend.write_config({**backend.read_config(), "artifactLanguage": "ja"})
         self.assertEqual("ja", json.loads(self.cq(root, ANSWERS["conventions"], "--json"))
                          ["artifactLanguage"])
+
+    def test_a_malformed_value_counts_as_undeclared_and_config_check_names_it(self):
+        for value in ("not a tag!!", 5, ["en"], "", "english", "pt_BR"):
+            with self.subTest(value=value):
+                root = self.repo(shared=value)
+                for name, argv in ANSWERS.items():
+                    self.assertNotIn("artifactLanguage", self.cq(root, argv, "--json"), name)
+                self.assertNotIn("artifactLanguage",
+                                 json.loads(self.cq(root, ["specs", "config"], "--json")))
+                self.assertEqual(["shared.artifactLanguage"], self.check(root).get("malformed"))
+
+    def test_a_malformed_shared_key_leaves_the_specs_key_in_force(self):
+        root = self.repo(shared=["en"], specs="pt-BR")
+        self.assertEqual(dict.fromkeys(ANSWERS, "pt-BR"), self.tags(root))
+
+    def test_config_check_is_silent_about_a_tag_and_about_nothing_declared(self):
+        for value in (None, "en", "pt-BR", "zh-Hant-TW", "es-419", "x-house"):
+            with self.subTest(value=value):
+                self.assertNotIn("malformed", self.check(self.repo(shared=value)))
 
 
 if __name__ == "__main__":

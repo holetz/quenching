@@ -1161,7 +1161,7 @@ def git_folder(root: str) -> str:
 
 
 def ref_exists(git: str, name: str) -> bool:
-    """Whether `name` is a local branch, a tag or a remote's branch, read from the files."""
+    """Whether `name` is a ref, read from the files: the names git tries for it, and a remote's branch."""
     if ".." in name or name.startswith("/"):
         return False
     try:
@@ -1174,7 +1174,8 @@ def ref_exists(git: str, name: str) -> bool:
     except OSError:
         remotes = set()
     remotes |= {ref.split("/")[2] for ref in packed if ref.startswith("refs/remotes/")}
-    candidates = [f"refs/heads/{name}", f"refs/tags/{name}", f"refs/remotes/{name}",
+    candidates = [f"refs/{name}", f"refs/heads/{name}", f"refs/tags/{name}", f"refs/remotes/{name}",
+                  f"refs/remotes/{name}/HEAD",
                   *(f"refs/remotes/{remote}/{name}" for remote in remotes)]
     if name.startswith("refs/"):
         candidates.append(name)

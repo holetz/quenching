@@ -164,8 +164,9 @@ and writes nothing. The document is built from the owning modules' own default c
 
 `init` refuses an existing file (exit 2, `cq-config-present`) and never merges into a file a human
 edited. `cq config check` flattens the file to dotted leaves and lists the seeded leaves it lacks
-(`missing`) and the leaves inside a known namespace that nothing reads (`unknown`) — exit 1 when
-either list is non-empty, exit 2 when the file is absent or not an object — and reads only the
+(`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
+`malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
+— exit 1 when any list is non-empty, exit 2 when the file is absent or not an object — and reads only the
 repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
