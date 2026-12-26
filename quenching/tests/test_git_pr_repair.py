@@ -181,6 +181,13 @@ class WhatMayFollow(Heads):
                 (129, "", "unknown option") if argv[0] == "merge-tree" else real(cwd, *argv, **kw))):
             self.assertIn("unknown option", self.problem())
 
+    def test_a_spec_that_cannot_be_read_any_more_is_refused(self):
+        with mock.patch.object(pull, "open_backend", return_value=(self.store, {})), \
+                mock.patch.object(pull, "read_one", return_value=(None, {"message": "gone"})):
+            said = pull.unreviewed(self.spec, self.reviewed, "main", WORK)
+        self.assertEqual("git-pr-spec-unknown", said["code"])
+        self.assertIn("gone", said["message"])
+
     def test_a_spec_that_is_no_repair_reads_nothing(self):
         self.review(record=False)
         self.commit("anything", {GUARD: "x\n"})

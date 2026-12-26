@@ -409,8 +409,13 @@ def unreviewed(spec: str | None, head: str | None, base: str, branch: str) -> di
     if not spec:
         return None
     backend, _ = open_backend(find_repo_root(os.getcwd()))
-    info, _ = read_one(backend, spec, _Quiet())
-    if not (info or {}).get("frontmatter", {}).get("repair"):
+    if backend is None:    # no store, no repair: `_spec_vs_head` is what refuses it
+        return None
+    info, err = read_one(backend, spec, _Quiet())
+    if not info:    # read a moment ago: a repair nobody can read now is not let through
+        return {"code": "git-pr-spec-unknown", "message": f"--spec {spec} does not resolve: "
+                f"{(err or {}).get('message', 'no such spec')}"}
+    if not info["frontmatter"].get("repair"):
         return None
     from quenching.git.repair_head import refusal    # deferred: only a repair asks
     return refusal(backend, info, head, base, branch)
