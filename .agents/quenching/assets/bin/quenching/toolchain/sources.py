@@ -513,8 +513,10 @@ def _npm_registries(folder: str) -> tuple[str, dict[str, str]]:
 
 def _npm_source(packages: dict[str, Any], place: str) -> str:
     """Where the lock says a package came from; a bundled one came inside the package above it."""
-    while (item := packages.get(place) or {}).get("inBundle") and not item.get("resolved"):
+    item = packages.get(place) or {}
+    while item.get("inBundle") and not item.get("resolved") and "/node_modules/" in place:
         place = place.rpartition("/node_modules/")[0]
+        item = packages.get(place) or {}
     return str(item.get("resolved") or "")
 
 

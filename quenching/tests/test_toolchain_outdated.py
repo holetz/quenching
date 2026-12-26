@@ -392,6 +392,26 @@ class Outdated(unittest.TestCase):
                 ("corp-bundle", tied), ("unplaced", "from no registry the lock names"))},
             set(part["notCompared"]))
 
+    def test_a_lock_whose_root_is_marked_as_bundled_is_read_to_its_end(self):
+        """Spec 3093: above the root there is only the root, so the walk never ended."""
+        class Lock(dict):
+            reads = 0
+
+            def get(self, *args):
+                self.reads += 1
+                assert self.reads < 100, "the walk does not end"
+                return super().get(*args)
+        inside = {"inBundle": True, "version": "1.0.0"}
+        packages = {"": {"inBundle": True}, "node_modules/ui": inside,
+                    "node_modules/ui/node_modules/deep": inside}
+        for place in packages:
+            with self.subTest(place=place):
+                self.assertEqual("", sources._npm_source(Lock(packages), place))
+        self.write("package-lock.json")
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": packages}),
+                                                     encoding="utf-8")
+        self.assertEqual(("not-measured", set()), (self.part()["state"], self.world.public))
+
     def test_a_mirror_is_asked_about_what_the_lock_takes_from_it_or_from_npm(self):
         self.write("package-lock.json")
         lock = json.loads(json.dumps(NPM_LOCK).replace("https://r.example/ui/",
