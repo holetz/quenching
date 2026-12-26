@@ -12,7 +12,7 @@ import type { Rec } from "./core/types.ts"
 import { runHandoff } from "./handoff.ts"
 import { applyStep, clearReset, expiresIn, explicitCache, normModel, reset, view } from "./track.ts"
 import type { ModelRef, Usage } from "./track.ts"
-import { AUTO_DEFAULTS, autoSettingsFrom, autoWords, planAutoCompact } from "./autocompact.ts"
+import { AUTO_DEFAULTS, CANCEL_WINDOW_MS, autoSettingsFrom, autoWords, planAutoCompact } from "./autocompact.ts"
 import type { AutoCompact } from "./autocompact.ts"
 
 // `busy`, `auto` and `cancelledAt` live in memory only: a restart forgets a pending compaction.
@@ -67,6 +67,7 @@ export default Plugin.define({
     let modelsFresh = false
     let modelsReading: Promise<boolean> | undefined
     const stop = new AbortController()
+    let closed = false
 
     const rpc = await ctx.rpc.register(Cache, {
       state: async (input) => {
@@ -152,8 +153,11 @@ export default Plugin.define({
       return session
     }
 
-    /** The checkout's words and `shared.cache` settings, read once in a while, never awaited by a hook. */
-    async function checkoutOf(directory: string): Promise<Checkout> {
+    /**
+     * The checkout's words and `shared.cache` settings, read once in a while, never awaited by a hook.
+     * `wait` is for who acts on them: the read that is due, not the last answer.
+     */
+    async function checkoutOf(directory: string, wait = false): Promise<Checkout> {
       const hit = checkouts.get(directory)
       if (hit && Date.now() - hit.at < CHECKOUT_TTL_MS) return hit
       // One read in flight per directory: a burst of events asks once, and everyone gets the same answer.
@@ -175,6 +179,7 @@ export default Plugin.define({
         return fresh
       })().finally(() => { loading.delete(directory) })
       loading.set(directory, work)
+      if (wait) return work
       // The first answer is the defaults, not a wait: the band draws now and redraws when `cq` answers.
       return hit ? hit : Promise.race([work, new Promise<Checkout>((done) => setTimeout(() => done(fallback), 1_500).unref?.())])
     }
@@ -205,6 +210,7 @@ export default Plugin.define({
 
     /** One timer per session, at the instant its cache runs out; the toast fires once per reply. */
     function arm(sessionID: string): void {
+      if (closed) return
       const old = timers.get(sessionID)
       if (old) clearTimeout(old)
       timers.delete(sessionID)
@@ -213,17 +219,20 @@ export default Plugin.define({
       if (session?.auto === "pending") session.auto = undefined
       const left = expiresIn(session?.rec ?? null, Date.now())
       if (!session || left === null || !explicitCache(modelOf(session))) return
+      const rec = session.rec!
       const timer = setTimeout(() => {
         timers.delete(sessionID)
         announce(sessionID)
         const directory = directories.get(sessionID)
         if (!directory || session.rec?.warned) return
-        void bandOf(sessionID, directory).then((band) => {
-          if (!band.shouldPopup || session.hidden || !session.rec) return
-          session.rec = { ...session.rec, warned: true }
+        detach(async () => {
+          if (!await stillApplies(sessionID, rec)) return
+          const band = await bandOf(sessionID, directory)
+          if (!band.shouldPopup || !await stillApplies(sessionID, rec)) return
+          session.rec = { ...session.rec!, warned: true }
           remember(sessionID, session)
-          void Promise.resolve(rpc.events.emit("expired", { sessionID, text: band.text })).catch(() => undefined)
-        }).catch(() => undefined)
+          await rpc.events.emit("expired", { sessionID, text: band.text })
+        })
       }, Math.min(left + 250, 2 ** 31 - 1))
       timer.unref?.()
       timers.set(sessionID, timer)
@@ -236,40 +245,66 @@ export default Plugin.define({
     }
 
     /**
+     * The one check of every scheduled action, asked when its timer fires and again right before it
+     * acts: the plugin is open, the chat still exists, its band is shown and no reply came since.
+     * An action on the cache also says how long it must still live by the wall clock (`alive`, in ms),
+     * and then the chat must be idle, not cancelled, and still qualify under today's settings. What has
+     * to be read is read first, so nothing moves between the answer and the action.
+     */
+    async function stillApplies(sessionID: string, rec: Rec, alive?: number): Promise<boolean> {
+      const directory = directories.get(sessionID)
+      if (closed || !directory) return false
+      // A host that cannot tell reads as a chat that is gone: the next reply arms again.
+      const exists = await ctx.session.get({ sessionID } as never).then(() => true, () => false)
+      const auto = alive === undefined ? undefined : (await checkoutOf(directory, true)).auto
+      const session = sessions.get(sessionID)
+      if (closed || !exists || !session?.rec || session.hidden || session.rec.at !== rec.at) return false
+      if (!auto) return true
+      return !session.busy && session.cancelledAt !== rec.at && expiresIn(session.rec, Date.now())! > alive!
+        // planned from the reply's own instant: only whether it qualifies, not when
+        && planAutoCompact(session.rec, modelOf(session), auto, session.rec.at) !== null
+    }
+
+    /**
      * The opt-in auto-compaction: a notice `autoCompactMinutes` before the 1-hour cache runs out, and
-     * the compaction a minute later unless the person cancelled, a reply moved the record, or the
-     * chat is busy. `arm` disarms it first, so it is re-armed with every reply, like the expiry timer.
+     * the compaction a minute later, each only while `stillApplies`. `arm` disarms it first, so it is
+     * re-armed with every reply, like the expiry timer.
      */
     function armAuto(sessionID: string, session: Session): void {
       const directory = directories.get(sessionID)
       const checkout = directory ? checkouts.get(directory) : undefined
       const rec = session.rec
-      if (!checkout || !rec || !session.known || session.hidden || session.cancelledAt === rec.at) return
+      if (!directory || !checkout || !rec || !session.known || session.hidden || session.cancelledAt === rec.at) return
       const plan = planAutoCompact(rec, modelOf(session), checkout.auto, Date.now())
       if (!plan) return
-      const notice = setTimeout(() => {
-        if (session.busy || session.rec?.at !== rec.at) return
+      // The list is also this schedule's token: an action disarmed while its check ran does not act.
+      const armed: ReturnType<typeof setTimeout>[] = []
+      const current = () => autoTimers.get(sessionID) === armed
+      const later = (ms: number, act: () => Promise<unknown>) => {
+        const timer = setTimeout(() => detach(act), Math.min(ms, 2 ** 31 - 1))
+        timer.unref?.()
+        armed.push(timer)
+      }
+      autoTimers.set(sessionID, armed)
+      later(plan.noticeIn, async () => {
+        // the cache has to outlive the window to cancel, or the notice would announce nothing
+        if (!await stillApplies(sessionID, rec, CANCEL_WINDOW_MS) || !current()) return
         session.auto = "pending"
         announce(sessionID)
-        void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(checkout.lang).notice(checkout.auto.minutes) })).catch(() => undefined)
-      }, plan.noticeIn)
-      const compact = setTimeout(() => {
-        autoTimers.delete(sessionID)
-        if (session.auto !== "pending") return
-        if (session.busy || session.rec?.at !== rec.at) {
-          session.auto = undefined
-          announce(sessionID)
-          return
-        }
-        session.auto = "compacting"
-        void Promise.resolve(ctx.session.compact({ sessionID } as never)).catch(() => {
-          session.auto = undefined
-          announce(sessionID)
+        const { auto, lang } = checkouts.get(directory)!
+        const minutes = Math.round(expiresIn(session.rec, Date.now())! / 60_000) || auto.minutes
+        void Promise.resolve(rpc.events.emit("compacting", { sessionID, text: autoWords(lang).notice(minutes) })).catch(() => undefined)
+        later(plan.compactIn - plan.noticeIn, async () => {
+          const go = await stillApplies(sessionID, rec, 0)
+          if (!current() || session.auto !== "pending") return
+          session.auto = go ? "compacting" : undefined
+          if (!go) return announce(sessionID)
+          await Promise.resolve(ctx.session.compact({ sessionID } as never)).catch(() => {
+            session.auto = undefined
+            announce(sessionID)
+          })
         })
-      }, Math.min(plan.compactIn, 2 ** 31 - 1))
-      notice.unref?.()
-      compact.unref?.()
-      autoTimers.set(sessionID, [notice, compact])
+      })
     }
 
     /** Off the service's path: the event returns at once and the work goes on in the background. */
@@ -382,6 +417,7 @@ export default Plugin.define({
     })
 
     return () => {
+      closed = true
       stop.abort()
       for (const timer of timers.values()) clearTimeout(timer)
       timers.clear()
