@@ -94,8 +94,8 @@ const GATE_PATHS = [join("scripts", "verify_repo.sh"), join("scripts", "toolchai
 const BOUNDARY = "[\\s;&|()<>'\"]"
 /** O lugar do alvo num escopo declarado, `<nome>` ou `{nome}`; a mesma regra do `pf-task-wide` do `cq proof`. */
 const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/u
-/** Um argumento no lugar do alvo, entre aspas ou não. */
-const ARGUMENT = "['\"]?[^\\s;&|()<>'\"]"
+/** Um argumento no lugar do alvo, entre aspas ou não; o que começa por `-` é uma opção e não o ocupa. */
+const ARGUMENT = "(?:'(?![-\\s'])[^']*'|\"(?![-\\s\"])[^\"]*\"|(?!-)[^\\s;&|()<>'\"]+)"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
   gate: "files changed since the last test run: run your repository's tests",
@@ -289,9 +289,10 @@ export function guard(
     if (TESTED.test(command)) return true
     const line = command.replace(/\s+/g, " ")
     return testScopes(sessionRoot()).some((scope) => {
-      const slot = scope.search(SLOT)
-      const literal = (slot < 0 ? scope : scope.slice(0, slot)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-      return new RegExp(`(?:^|${BOUNDARY})${literal}${slot < 0 ? `(?:$|${BOUNDARY})` : ARGUMENT}`).test(line)
+      // O texto fixo vale dos dois lados de cada lugar; um lugar no fim não pede mais nada depois.
+      const parts = scope.split(SLOT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      const end = parts.length > 1 && parts.at(-1) === "" ? "" : `(?:$|${BOUNDARY})`
+      return new RegExp(`(?:^|${BOUNDARY})${parts.join(ARGUMENT)}${end}`).test(line)
     })
   }
 

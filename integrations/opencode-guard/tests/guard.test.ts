@@ -573,7 +573,11 @@ describe("a sessão", () => {
     const cases: Array<[string, string[], string[]]> = [
       ["npm test -- <path>", ["npm test -- a.test.ts", "cd app && npm  test -- 'a b.test.ts' -u"],
         ["npm test", "npm test -- ", "npm test -- && ls", "sh -c 'npm test -- '", "xnpm test -- a"]],
-      ["pytest tests/{módulo}.py -q", ["pytest tests/a.py"], ["pytest tests/", "pytest"]],
+      ["pytest tests/{módulo}.py -q", ["pytest tests/a.py -q", "sh -c 'pytest tests/a.py -q'"],
+        ["pytest tests/", "pytest", "pytest tests/a.py", "pytest tests/a.py -qx"]],
+      ["pytest {target}", ["pytest a.py", "pytest \"a b.py\""], ["pytest --version", "pytest '-x'", "pytest -q"]],
+      ["cd {pkg} && npm test", ["cd app && npm test"], ["cd x", "cd x && ls", "cd - && npm test"]],
+      ["run <a> then <b>", ["run x then y"], ["run x then", "run x then -y"]],
       // Nenhum destes é um lugar: o escopo inteiro continua sendo comparado.
       ["run ${VAR}", ["run ${VAR}"], ["run a"]],
       ["awk '{print $1}'", ["awk '{print $1}'"], ["awk 'x"]],
@@ -589,6 +593,21 @@ describe("a sessão", () => {
         await run(command)
         expect(entries.has(PENDING_KEY), `${task}: ${command}`).toBe(false)
       }
+    }
+  })
+
+  it("limpa o teste pendente com os escopos declarados neste repositório", async () => {
+    const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
+    const commands = [
+      "python3 -m scripts.toolchain.test quenching/tests/test_proof.py",
+      "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+      "bash scripts/verify_repo.sh",
+    ]
+    for (const [index, command] of commands.entries()) {
+      const { entries, run } = await edited(`declared-${index}`, { ".agents/quenching.json": declared })
+      expect(entries.has(PENDING_KEY)).toBe(true)
+      await run(command)
+      expect(entries.has(PENDING_KEY), command).toBe(false)
     }
   })
 
