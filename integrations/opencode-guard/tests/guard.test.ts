@@ -568,11 +568,35 @@ describe("a sessão", () => {
     }
   })
 
+  it("limpa o teste pendente com um escopo que tem o lugar do alvo", async () => {
+    const cases: Array<[string, string[], string[]]> = [
+      ["npm test -- <path>", ["npm test -- a.test.ts", "cd app && npm  test -- 'a b.test.ts' -u"],
+        ["npm test", "npm test -- ", "npm test -- && ls", "sh -c 'npm test -- '", "xnpm test -- a"]],
+      ["pytest tests/{módulo}.py -q", ["pytest tests/a.py"], ["pytest tests/", "pytest"]],
+      // Nenhum destes é um lugar: o escopo inteiro continua sendo comparado.
+      ["run ${VAR}", ["run ${VAR}"], ["run a"]],
+      ["awk '{print $1}'", ["awk '{print $1}'"], ["awk 'x"]],
+      ["pytest tests/{unit,int}", ["pytest tests/{unit,int}"], ["pytest tests/a"]],
+      ["cmd < in > out", ["cmd < in > out"], ["cmd a"]],
+    ]
+    for (const [index, [task, clears, keeps]] of cases.entries()) {
+      const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
+      for (const [position, command] of clears.entries()) {
+        const { entries, run } = await edited(`slot-${index}-${position}`, { ".agents/quenching.json": config })
+        for (const other of keeps) await run(other)
+        expect(entries.has(PENDING_KEY), `${task}: ${keeps}`).toBe(true)
+        await run(command)
+        expect(entries.has(PENDING_KEY), `${task}: ${command}`).toBe(false)
+      }
+    }
+  })
+
   it("não marca teste pendente num alvo sem gate conhecido", async () => {
     const targets: Array<Record<string, string>> = [
       {},
       { ".agents/quenching.json": "{" },
       { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: " ", close: 7 } } } }) },
+      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: "<command>" } } } }) },
       { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: "npm test" } } }) },
       { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: ["npm test"] } } }) },
     ]
