@@ -94,6 +94,39 @@ class TheDurationsInTheLog(unittest.TestCase):
         self.assertEqual([], self.lines(stats, ""))
 
 
+class TheFiguresFromTheLogs(unittest.TestCase):
+    LOG = "\n".join(
+        f"Light suite (part {part} of 2)\tgate\t2026-12-26T08:00:00.0000000Z {said}"
+        for part, said in (
+            (1, 'file durations: {"test_slow":40.0,"test_a":3.0}'),
+            (1, "2 passed, 1 skipped in 10.00s"),
+            (1, "slowest steps (total 16s):"),
+            (2, 'file durations: {"test_b":1.0}'),
+            (2, "1 passed in 1.00s (0:00:01)"),
+            (2, "slowest steps (total 3s):"),
+        ))
+
+    def test_a_log_gives_the_files_the_pytest_wall_and_the_steps_of_each_part(self):
+        run = shard.read_log(self.LOG)
+        self.assertEqual({"files": {"test_b": 1.0}, "pytest": 1.0, "total": 3}, run[2])
+        # 4 s of part 1 outside pytest beyond part 2, at 44 test seconds over 11 of wall.
+        self.assertEqual(16.0, shard.other_steps(run))
+
+    def test_only_slow_files_are_stored_and_the_others_set_the_cost_of_a_test(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            for name, count in (("test_slow", 1), ("test_a", 2), ("test_b", 2), ("test_new", 1)):
+                (root / f"{name}.py").write_text("def test_x():\n    pass\n" * count,
+                                                 encoding="utf-8")
+            files = ["test_a.py", "test_b.py", "test_new.py", "test_slow.py"]
+            figures = shard.weigh([shard.read_log(self.LOG)], files, root)
+        self.assertEqual({"per_test": 1.0, "part_one": 16, "files": {"test_slow": 40}}, figures)
+
+    def test_a_log_without_the_durations_of_a_part_is_refused(self):
+        with self.assertRaises(ValueError):
+            shard.read_log(self.LOG.replace("file durations", "durations", 1))
+
+
 class TheCheckOfTheParts(unittest.TestCase):
     def manifests(self, *targets: str, whole: bool = False) -> list[dict]:
         docs = []
