@@ -555,14 +555,17 @@ lists; the rest may change in any version.
 | `Summary.partial`, `Summary.unset`, `NotSetUp` | the count is a floor ("3+", "?"); nobody set the panel up here, which is no fault |
 
 **Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
-every asset. They are the project's code, so on loopback they need the token, as the brand does.
+every asset. A path is judged by the file it leads to, at the start and at each request, so a link cannot serve
+something else under a `.js` name. They are the project's code, so on loopback they need the token, as the brand does.
 
 **One panel never breaks the portal.** A declaration is read once, at the start. A panel that does not load, breaks the
 contract or repeats an id is mounted as a placeholder with its reason. What a panel answers is checked before it joins
 the page. Its calls run outside the portal's lock, on several threads, and its summaries share one deadline
 (`GUEST_WAIT`, 5 s): one that hangs is said not to have answered, and is not asked again until it does. The page and
-stderr name the type of a runtime error and never its message, which may quote a credential. A screen that throws is
-replaced by its reason; the menu and the others stand.
+stderr name the type of a runtime error and never its message, which may quote a credential. `sys.exit` is a failure
+like any other, or it would end the host's event loop; a `KeyboardInterrupt` goes on to the host. A `Refused` that cannot
+be sent, by its status or by what it carries, is a 500. A screen that throws is replaced by its reason; the menu and the
+others stand.
 
 **This contains failures, not malice.** An extension's Python has the power of the host's process, and its modules the
 power of the page. Who passes an extension answers for its code.
@@ -579,24 +582,45 @@ There are two ways in, and a portal with neither, or with both, refuses to run (
   still needs `application/json` and keeps the size, shape and CSP rules. The host owns the socket and calls
   `Portal.handle`, a function of the request, on a worker thread, beside routes of its own.
 
+**A repeated header is the host's to settle.** `Portal.handle` takes one value for each name and refuses a name given in
+two spellings (`400 sp-portal-repeated-header`). `host.respond` joins the values of a repeated header, so a name that a
+proxy added after the browser's own matches nobody. A host with a server of its own joins or refuses them too, before it
+trusts one.
+
 **The default is deny.** No `Caller` is a 401 (`sp-portal-no-caller`); a function that raises is a 500 and lets nobody in.
 A `Caller` has an `id`, `actions` (none by default), `person` (the id in `specs.people`, given only by a host that knows
-it: a login that equals somebody's handle is never taken for them) and `credential`, for the host's own panels, which the
-core neither reads nor shows. An extension's write needs all its actions in `Caller.actions`
+it: it matches that id exactly, and never a handle, so a login that equals somebody's handle is not taken for them) and
+`credential`, for the host's own panels, which the core never shows, logs or keeps. An extension's write needs all its actions in `Caller.actions`
 (`403 sp-portal-not-allowed`), so one that names none is given to nobody; `denied` tells the screens.
+
+**An action of the core in `Caller.actions` is refused** (`500 sp-portal-core-action`), for every request of that caller.
+Ignored, a host that already sent `approve` would gain writes on the day the core takes them. Writes on the core will
+need a choice of their own that a host makes in `embed`, which does not exist yet: `Caller.actions` alone never turns
+them on, in this contract or in a later one.
 
 **The work screens only read** (`403 sp-read-only`), whatever the host allows, until spec 3080 writes as the caller. The
 refusal is made twice: by the server, for every write of a core panel, every role-policy action and `POST /api/send`, and
 under the store, where `store_loan.acting` turns on the transport's read-only guard for that request. No request of a
 caller pushes. Configuração and Deploy change the installation and are never served (`sp-portal-core`); `core` chooses
-among the others. No answer names where the project is on disk.
+among the others; the files of a screen that is not mounted are not served either. No answer names where the project is
+on disk.
 
-**Nothing kept between requests passes from one person to another.** Every kept answer of a verb is keyed by the caller
-(`store_loan.acting`), so none has to be proved free of who asked; so are the answered forms and the summaries being
-computed. The reader of the notes is the caller's `person`, and with none nobody: the identity of the process answers
-nothing. With no `specs.people` the reading of the notes is shared, as it is on every surface. A verb captures only what
-its own thread prints (`common.output.OwnThread`), or the output of another request could enter its answer. New state of
+**Nothing kept between requests passes from one person to another.** What an extension's panel answered (the answered
+forms, the summaries being computed) passes only between requests whose id, person, actions and credential are all the
+same (`Portal._who`), because the panel saw them all. Of a credential in text only a digest under a key of this process is
+kept; an object is the same only as itself, and one that cannot be told apart (a mapping) is never the same twice, so a
+host that gives one loses the protection of a form sent twice. Each person keeps the last 32 forms and all of them
+together 1024. Every kept answer of a verb is keyed by the id and the person (`store_loan.acting`): a verb sees neither
+the actions nor the credential, and none has to be proved free of who asked. The reader of the notes is the caller's `person`, and with none nobody: the identity of the process answers
+nothing. With no `specs.people` the reading of the notes is shared, as it is on every surface. New state of
 the portal or of the loan that depends on who asks is keyed the same way.
+
+**A verb answers on streams of its own.** The specs pillar prints through `common.output` (`say`, `stdout`, `stderr`,
+`stdin`), which the loan points at its own buffers for the thread of the request (`own_streams`). It never changes `sys`,
+so a thread of the host that calls `redirect_stdout` meanwhile takes no answer and breaks none; a test refuses a bare
+`print` or `sys.stdout` in the pillar. Only the Configuração and Deploy panels still redirect the streams of the process,
+under one lock: a loopback host that redirects them too, in another thread, can lose or mix the text of those two
+panels. They are never served to other people.
 
 ## Effort on the screens
 
@@ -701,8 +725,8 @@ These are the gates of a portal with a token. §A host that answers for other pe
 - `cq specs serve` sets `GIT_TERMINAL_PROMPT=0` before it starts the server, so a write that
   reaches git never waits behind a credential prompt.
 
-Every page, asset and screen carries the CSP of §The project portal, plus `no-store`, `nosniff` and
-`no-referrer`. No inline script or style, no CDN, no build.
+Every page, asset, screen and JSON answer, a refusal included, carries the CSP of §The project portal, plus `no-store`,
+`nosniff` and `no-referrer`. No inline script or style, no CDN, no build.
 
 ## No innerHTML
 
