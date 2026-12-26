@@ -518,9 +518,6 @@ class AzureDeclaredBranchOnDisk(unittest.TestCase):
         self.assertIn("unknown", warnings[0])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def _rule(*contexts, kind="required_status_checks"):
     return {"type": kind, "parameters": {"required_status_checks": [{"context": c} for c in contexts]}}
@@ -613,3 +610,7 @@ class RequiredChecksInTheAnswer(unittest.TestCase):
         self.assertEqual((0, "ok", []), (code, ci["status"], out["warnings"]), out)
         self.assertEqual([("develop", "unreadable"), ("main", "unreadable")],
                          [(r["branch"], r["state"]) for r in ci["requiredChecks"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
