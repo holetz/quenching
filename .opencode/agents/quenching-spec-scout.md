@@ -3,15 +3,21 @@ description: "Maps the code and standards a set of specs will touch once, as fil
 mode: subagent
 model: "claude-agent/sonnet"
 permission:
+  "*_*": deny
   edit: deny
   webfetch: deny
+  websearch: deny
+  browser: deny
+  execute: deny
+  skill: deny
+  question: deny
+  subagent: deny
+  classify: deny
   bash:
-    "*": ask
+    "*": deny
     ".agents/quenching/bin/cq specs show *": allow
-    ".agents/quenching/bin/cq components read *": allow
-  "quenching_*": deny
+    "*>*": deny
   quenching_specs_read: allow
-  quenching_components_read: allow
 tools:
   task: false
 ---

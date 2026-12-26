@@ -509,6 +509,9 @@ _k("proof.ratchetPath", "string", None, "proof", "project", "cq proof",
 _k("proof.layers", "object", None, "proof", "project", "cq proof",
    ("Proof layers", "The declared test layers; edit in the file."),
    ("Camadas de prova", "As camadas de teste declaradas; edite no arquivo."))
+_k("proof.orderProof", "string", None, "proof", "project", "cq proof",
+   ("Order proof", "How test order independence is proven where no CI flag can be read."),
+   ("Prova de ordem", "Como a independência de ordem dos testes é provada quando não há flag legível no CI."))
 _k("proof.cost", "object", None, "proof", "project", "cq proof",
    ("Test cost contract", "The test suite's cost budget; edit in the file."),
    ("Contrato de custo dos testes", "O orçamento de custo da suíte; edite no arquivo."))
