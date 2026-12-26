@@ -4,7 +4,7 @@ import { hostname, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
-  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
+  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, WIDE_KEY, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
 import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../src/judge.ts"
@@ -18,15 +18,16 @@ const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
 const shipped = JSON.parse(readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
-function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown> } = {}): string {
+function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown>; scopes?: unknown } = {}): string {
   const root = join(scratch, name)
   mkdirSync(join(root, ".git"), { recursive: true })
   writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
   writeFileSync(join(root, ".git", "config"), options.config ?? "[core]\n\tbare = false\n")
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
-    constants: { agents: "claude|copilot", noreply: "anthropic|openai", optOuts: ["QUENCHING_ALLOW_AGENT_COAUTHOR"] },
+    constants: { agents: "claude|copilot", noreply: "anthropic|openai", optOuts: ["QUENCHING_ALLOW_AGENT_COAUTHOR"], testDocs: [".md", ".mdx", ".txt", ".rst"] },
     edits: shipped.edits, git: options.git ?? {}, generated: { prefixes: [".agents/quenching/"], files: [".claude/rules/x.md"] },
+    tests: { scopes: options.scopes ?? {} },
   }))
   if (options.githooks) mkdirSync(join(root, GITHOOKS), { recursive: true })
   return root
@@ -527,41 +528,33 @@ describe("a sessão", () => {
   })
 
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
-    const root = repo("pending")
-    mkdirSync(join(root, "scripts"), { recursive: true })
-    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const root = repo("pending", { scopes: { ci: "bash scripts/verify_repo.sh" } })
     const { host, entries } = recorder()
     const wired = guard(environment(), root, undefined, host)
-    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "skills", "a.md")] }))
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "assets", "a.py")] }))
     expect(entries.get(PENDING_KEY)).toContain("cq deploy --target . --write")
-    expect(entries.get(PENDING_KEY)).toContain("run your repository's tests")
-    expect(entries.get(PENDING_KEY)).not.toContain("toolchain.test")
+    expect(entries.get(PENDING_KEY)).toContain("run `bash scripts/verify_repo.sh`")
     await wired.evaluate(evaluation("bash", { metadata: { command: "python3 quenching/assets/bin/cq deploy --target . --write", cwd: root } }))
     expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
     await wired.evaluate(evaluation("bash", { metadata: { command: "bash scripts/verify_repo.sh", cwd: root } }))
     expect(entries.has(PENDING_KEY)).toBe(false)
   })
 
-  /** Uma edição num alvo com os arquivos `files`, e os comandos rodados depois dela. */
-  const edited = async (name: string, files: Record<string, string>) => {
-    const root = repo(name)
-    rmSync(join(root, "scripts"), { recursive: true, force: true })
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, path)), { recursive: true })
-      writeFileSync(join(root, path), text)
-    }
+  /** Uma edição num alvo com os escopos `scopes`, e os comandos rodados depois dela. */
+  const edited = async (name: string, scopes: unknown, file = join("src", "a.ts"), git?: Record<string, unknown>) => {
+    const root = repo(name, { scopes, git })
     const { host, entries } = recorder()
     const wired = guard(environment(), root, undefined, host)
-    await wired.evaluate(evaluation("edit", { resources: [join(root, "src", "a.ts")] }))
+    await wired.evaluate(evaluation("edit", { resources: [join(root, file)] }))
     const run = (command: string) => wired.evaluate(evaluation("bash", { metadata: { command, cwd: root } }))
-    return { entries, run }
+    return { entries, run, wired }
   }
 
   it("limpa o teste pendente com o comando declarado em `proof.cost.scopes`", async () => {
-    const config = JSON.stringify({ proof: { cost: { scopes: { task: "npm test", ci: "make  check" } } } })
+    const scopes = { task: "npm test", ci: "make  check" }
     for (const [index, command] of ["npm test", "cd app && npm test -- a", "sh -c 'make check'", "npm test>log", "npm test<input"].entries()) {
-      const { entries, run } = await edited(`scopes-${index}`, { ".agents/quenching.json": config })
-      expect(entries.get(PENDING_KEY)).toContain("run your repository's tests")
+      const { entries, run } = await edited(`scopes-${index}`, scopes)
+      expect(entries.get(PENDING_KEY)).toContain("run `npm test`")
       for (const other of ["npm testx", "npm test:unit", "make checks", "ls"]) await run(other)
       expect(entries.has(PENDING_KEY), command).toBe(true)
       await run(command)
@@ -585,9 +578,8 @@ describe("a sessão", () => {
       ["cmd < in > out", ["cmd < in > out"], ["cmd a"]],
     ]
     for (const [index, [task, clears, keeps]] of cases.entries()) {
-      const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
       for (const [position, command] of clears.entries()) {
-        const { entries, run } = await edited(`slot-${index}-${position}`, { ".agents/quenching.json": config })
+        const { entries, run } = await edited(`slot-${index}-${position}`, { task })
         for (const other of keeps) await run(other)
         expect(entries.has(PENDING_KEY), `${task}: ${keeps}`).toBe(true)
         await run(command)
@@ -613,8 +605,7 @@ describe("a sessão", () => {
     ]
     for (const [index, [task, command, clears]] of forms.entries()) {
       it(`${command} ${clears ? "clears" : "keeps"} the reminder of ${task}`, async () => {
-        const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
-        const { entries, run } = await edited(`option-${index}`, { ".agents/quenching.json": config })
+        const { entries, run } = await edited(`option-${index}`, { task })
         await run(command)
         expect(entries.has(PENDING_KEY)).toBe(!clears)
       })
@@ -623,41 +614,56 @@ describe("a sessão", () => {
 
   it("the scopes this repository declares still clear the pending test", async () => {
     const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
+    const scopes = JSON.parse(declared).proof.cost.scopes
     const commands = [
+      "python3 -m scripts.toolchain.test --affected",
       "python3 -m scripts.toolchain.test quenching/tests/test_proof.py",
       "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
       "bash scripts/verify_repo.sh",
     ]
     for (const [index, command] of commands.entries()) {
-      const { entries, run } = await edited(`declared-${index}`, { ".agents/quenching.json": declared })
+      const { entries, run } = await edited(`declared-${index}`, scopes)
       expect(entries.has(PENDING_KEY)).toBe(true)
       await run(command)
       expect(entries.has(PENDING_KEY), command).toBe(false)
     }
   })
 
-  it("não marca teste pendente num alvo sem gate conhecido", async () => {
-    const targets: Array<Record<string, string>> = [
-      {},
-      { ".agents/quenching.json": "{" },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: " ", close: 7 } } } }) },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: "<command>" } } } }) },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: "npm test" } } }) },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: ["npm test"] } } }) },
-    ]
-    for (const [index, files] of targets.entries()) {
-      const { entries } = await edited(`no-gate-${index}`, files)
-      expect(entries.has(PENDING_KEY), JSON.stringify(files)).toBe(false)
+  it("não marca teste pendente sem escopo declarado, haja ou não um gate no checkout", async () => {
+    for (const [index, scopes] of [{}, "npm test", ["npm test"], { task: 7 }].entries()) {
+      const { entries } = await edited(`no-gate-${index}`, scopes)
+      expect(entries.has(PENDING_KEY), JSON.stringify(scopes)).toBe(false)
     }
+    const root = repo("gate-on-disk")
+    mkdirSync(join(root, "scripts"), { recursive: true })
+    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const { host, entries } = recorder()
+    await guard(environment(), root, undefined, host).evaluate(evaluation("edit", { resources: [join(root, "a.ts")] }))
+    expect(entries.has(PENDING_KEY)).toBe(false)
   })
 
-  it("marca teste pendente com `scripts/verify_repo.sh` ou `scripts/toolchain`", async () => {
-    for (const [name, path] of [["by-verify", "scripts/verify_repo.sh"], ["by-toolchain", "scripts/toolchain/test.py"]]) {
-      const { entries, run } = await edited(name, { [path]: "" })
-      expect(entries.get(PENDING_KEY), path).toContain("run your repository's tests")
-      await run("python3 -m scripts.toolchain.test --affected")
-      expect(entries.has(PENDING_KEY), path).toBe(false)
-    }
+  it("só código deixa o teste pendente: documentação não, salvo se os globs declarados disserem", async () => {
+    const scopes = { ci: "npm test" }
+    expect((await edited("docs-edit", scopes, "README.md")).entries.has(PENDING_KEY)).toBe(false)
+    expect((await edited("work-area", scopes, join(".quenching", "a.py"))).entries.has(PENDING_KEY)).toBe(false)
+    const git = { testRequired: { code: ["skills/**/*.md"], tests: ["tests/**"] } }
+    expect((await edited("glob-out", scopes, join("src", "a.py"), git)).entries.has(PENDING_KEY)).toBe(false)
+    expect((await edited("glob-in", scopes, join("skills", "a", "SKILL.md"), git)).entries.has(PENDING_KEY)).toBe(true)
+  })
+
+  it("avisa a rodada mais larga que a task sem negar, e retira o aviso na rodada seguinte", async () => {
+    const { entries, run } = await edited("wide", { task: "npm test -- <path>", ci: "npm test" })
+    await run("npm test -- a")
+    expect(entries.has(WIDE_KEY)).toBe(false)
+    const event = evaluation("bash", { metadata: { command: "npm test", cwd: join(scratch, "wide") } })
+    const { host, entries: seen } = recorder()
+    await guard(environment(), join(scratch, "wide"), undefined, host).evaluate(event)
+    expect(event.effect).toBe("allow")
+    expect(seen.get(WIDE_KEY)).toContain("wider than one task")
+    await run("npm test")
+    expect(entries.get(WIDE_KEY)).toContain("wider than one task")
+    await run("npm test -- a")
+    expect(entries.has(WIDE_KEY)).toBe(false)
   })
 })
 
@@ -937,12 +943,10 @@ describe("a chamada de shell pela entrada do plugin", () => {
   })
 
   it("o ponteiro, o aviso e as pendências seguem a chamada, uma vez", async () => {
-    const root = repo("raw-reminders")
-    mkdirSync(join(root, "scripts"), { recursive: true })
-    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const root = repo("raw-reminders", { scopes: { ci: "bash scripts/verify_repo.sh" } })
     const { host, entries } = recorder(root)
     const wired = guard(environment(), root, undefined, host)
-    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "skills", "a.md")] }))
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "assets", "a.py")] }))
     const call = (command: string): ToolCall => ({ tool: "shell", sessionID: "ses_1", messageID: "msg_1", input: { command } })
     await wired.tool(call("ls && python3 quenching/assets/bin/cq deploy --target . --write"))
     expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")

@@ -9,7 +9,8 @@ answer is read from git and from the run itself, through `gh`:
   which is its head's tree only when the base was already in the head;
 - its log is a whole, measured gate that passed, and every step and test it skipped is named.
 
-No red may stand: a failed check on the commit, or a failed run of the same tree.
+No red may stand: a failed check on the commit, a failed run of the same tree, or a failed job of a
+cancelled one. A list the API cuts short of its `total_count` proves nothing.
 
     python3 -m scripts.toolchain.ci_proof [--commit REV] [--write DIR]
 
@@ -91,6 +92,17 @@ class Reader:
         if code != 0 or not out:
             raise Refused(UNKNOWN, f"the log of job {job} cannot be read")
         return out
+
+
+def refuse_red(reader: Reader, path: str, key: str, red, where: str) -> None:
+    """No row of the list may be red, and every row it counts must be on the page read."""
+    document = reader.api(path)
+    rows = document[key]
+    names = sorted(row["name"] for row in rows if red(row))
+    if names:
+        raise Refused(NOT_PROVED, f"red {where}: {', '.join(names)}")
+    if len(rows) < document["total_count"]:
+        raise Refused(UNKNOWN, f"{len(rows)} of {document['total_count']} {key} read {where}")
 
 
 def expected_jobs(workflow: str) -> list[tuple[str, bool, str | None]]:
@@ -244,11 +256,9 @@ def prove(reader: Reader, revision: str) -> dict:
         if not sha:
             raise Refused(UNKNOWN, f"git cannot resolve {revision!r}")
         proof["commit"], proof["tree"] = sha, reader.git("rev-parse", f"{sha}^{{tree}}")
-        checks = reader.api(f"/commits/{sha}/check-runs?per_page=100", "check_runs")
-        red = [c["name"] for c in checks
-               if c["status"] == "completed" and c["conclusion"] not in GREEN]
-        if red:
-            raise Refused(NOT_PROVED, f"red on the commit: {', '.join(sorted(red))}")
+        refuse_red(reader, f"/commits/{sha}/check-runs?per_page=100", "check_runs",
+                   lambda c: c["status"] == "completed" and c["conclusion"] not in GREEN,
+                   "on the commit")
         repository = reader.api("")["full_name"]
         listed = reader.api(f"/actions/workflows/{pathlib.PurePosixPath(WORKFLOW).name}"
                             "/runs?status=completed&per_page=100", "workflow_runs")
@@ -260,6 +270,11 @@ def prove(reader: Reader, revision: str) -> dict:
         for r in same:
             if r["conclusion"] in RED:
                 raise Refused(NOT_PROVED, f"run {r['id']} of the same tree ended {r['conclusion']}")
+            if r["conclusion"] == "cancelled":
+                # `filter=all`: a cancelled re-run must not hide the red attempt before it.
+                refuse_red(reader, f"/actions/runs/{r['id']}/jobs?filter=all&per_page=100", "jobs",
+                           lambda j: j["conclusion"] in RED,
+                           f"in cancelled run {r['id']} of the same tree")
         green = sorted((r for r in same if r["conclusion"] == "success"),
                        key=lambda r: r["run_started_at"])
         if not green:
