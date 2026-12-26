@@ -4,6 +4,8 @@ from __future__ import annotations
 import pathlib
 import unittest
 
+import _paths  # noqa: F401  — the suite's isolation; see its docstring
+
 PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 ASK = "cq config machine --wait"
 

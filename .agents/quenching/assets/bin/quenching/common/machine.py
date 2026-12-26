@@ -126,7 +126,8 @@ def _memory_mb() -> tuple[float, float]:
         return (int(fields["MemAvailable"].split()[0]) / 1024,
                 int(fields["MemTotal"].split()[0]) / 1024)
     if PLATFORM == "darwin":
-        out = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=5, check=True).stdout
+        out = subprocess.run(["vm_stat"], capture_output=True, text=True, encoding="utf-8",
+                             timeout=5, check=True).stdout
         head, *lines = out.splitlines()
         page = int(head.split("page size of")[1].split()[0])
         pages = dict(line.split(":", 1) for line in lines if ":" in line)
@@ -221,7 +222,7 @@ def _gpu_percents() -> list[float]:
         raise OSError("the GPU is not read on darwin")
     out = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
                           "--format=csv,noheader,nounits"],
-                         capture_output=True, text=True, timeout=5, check=True).stdout
+                         capture_output=True, text=True, encoding="utf-8", timeout=5, check=True).stdout
     for line in out.strip().splitlines():
         use, used, total = (float(part) for part in line.split(","))
         found += [use, used * 100 / total]
