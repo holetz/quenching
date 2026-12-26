@@ -25,7 +25,7 @@ import socket
 import sys
 import time
 
-from quenching.common.config import declared_flow, load_config, namespace
+from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
@@ -1308,32 +1308,10 @@ def _unpushed(cwd: str, branch: str, base_sha: str, remote: str) -> int | None:
     return int(out.strip()) if code == 0 else None
 
 
-def _kept_branches(cwd: str, primary: str, remote: str) -> dict[str, str]:
-    """`{branch: why}` of the branches a release never deletes: `remote`'s default, as the remote
-    answers now and as this clone recorded it, and the declared integration and release branches.
-    Without a remote default, `init.defaultBranch` stands in."""
-    from quenching.git.base import _init_default_branch, _remote_head_branch  # deferred, as above
-
-    live = None
-    code, out, _err = _git_run(cwd, *SAFE, "ls-remote", "--symref", "--", remote, "HEAD")
-    if code == 0:
-        live = next((line[len("ref: refs/heads/"):].split("\t")[0] for line in out.splitlines()
-                     if line.startswith("ref: refs/heads/")), None)
-    defaults = [b for b in (live, _remote_head_branch(cwd, remote)) if b]
-    kept = {b: "the remote's default branch"
-            for b in defaults or [_init_default_branch(cwd)] if b}
-    integration, release_branch = declared_flow(load_config(primary))
-    if integration:
-        kept[integration] = "the integration branch"
-    if release_branch:
-        kept[release_branch] = "the release branch"
-    return kept
-
-
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
     when merged. A slot the caller shows no claim to is refused (`_judge_release`);
-    the branch of a holder that only went silent, and a branch of `_kept_branches`, is kept and
+    the branch of a holder that only went silent, and a branch of `never_deleted`, is kept and
     reported (`branchKept`).
 
     A dirty tree, or ignored content no `shared.regenerablePaths` entry covers, keeps the slot
@@ -1423,7 +1401,9 @@ def release(args) -> int:
                        "message": f"{exc} — retry the release"}, args.json)
     payload.update(ok=True, released=True, base=start)
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
-    why = _kept_branches(cwd, view["primary"], args.remote).get(branch) if tip else None
+    from quenching.git.base import never_deleted   # deferred, as above
+
+    why = never_deleted(cwd, view["primary"], args.remote).get(branch) if tip else None
     if why:
         payload["branchKept"] = {"branch": branch, "reason": why}
     elif tip and silent:

@@ -21,6 +21,7 @@ from quenching.common.paths import native_path
 from quenching.common.remote import without_credentials
 from quenching.common.workarea import declared as declared_area
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run, _strip_remote
+from quenching.git.base import never_deleted
 from quenching.git.ignored import declared_regenerable, ignored_entries, undeclared
 from quenching.common.links import (_ignore_warning, _is_link, _link_path, _linked_part, _make_link,  # noqa: F401
                                  _materialise, _remove_link, _store_names)
@@ -477,6 +478,11 @@ def _retire(args) -> int:
         return refuse({"code": "git-worktree-retire-mismatch",
                        "message": f"{args.path} holds {registered_branch or 'a detached HEAD'}, "
                                   f"not {args.branch}"}, args.json)
+    why = never_deleted(cwd, registered[0][0], args.remote).get(args.branch)
+    if why:
+        return refuse({"code": "git-worktree-retire-protected",
+                       "message": f"{args.branch} is {why} and is never retired; nothing was removed"},
+                      args.json)
     has_remote = remote_probe(cwd, args.remote)
     if has_remote is None:
         return refuse({"code": "git-worktree-remote-unreadable",
