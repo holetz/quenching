@@ -202,7 +202,7 @@ class Validation(unittest.TestCase):
         key = "shared.cache.whileSubagentsRun"
         self.assertEqual(("enum", "either", "off"), tuple(REGISTRY[key][k] for k in ("type", "scope", "default")))
         self.assertEqual("off", DEFAULT_BLOCKS[("shared", "cache")]["whileSubagentsRun"])
-        for value in ("off", "compact"):
+        for value in ("off", "compact", "keep-warm"):
             self.assertEqual(validate(key, value), (value, None))
         self.assertIsNotNone(validate(key, "always")[1])
 

@@ -53,7 +53,7 @@ defaults below without `cq`):
 | `shared.cache.costStyle` | `dollars` | `times` shows how many times more instead |
 | `shared.cache.autoCompactMinutes` | `0` | the lead of the automatic compaction; `0` is off |
 | `shared.cache.autoCompactMinTokens` | `100000` | a smaller chat is never compacted |
-| `shared.cache.whileSubagentsRun` | `off` | `compact`: act only while a subagent of the chat is at work |
+| `shared.cache.whileSubagentsRun` | `off` | `compact` or `keep-warm`: act only while a subagent of the chat is at work |
 
 For every key but `ttlMinutes` the project's value wins and the machine's fills what it leaves out. A
 long chat is `shared.contextBudgets.main`.
@@ -80,6 +80,13 @@ the notice and again a minute later: a subagent that finished in between stops t
 its result is about to wake the chat. A chat that waits for a subagent in the foreground is busy, and a
 busy chat is left alone.
 
+At `keep-warm`, the plugin first re-reads the chat instead: one `session.generate` call with a
+one-line prompt, which adds nothing to the chat and shows no notice. When at least 90% of what the last
+reply left in cache was read back, the countdown starts again; after two such calls with no reply in
+between, the chat is compacted as above. A call that read less, or failed, is not repeated in that chat
+until the service restarts, and the compaction follows. Each re-read costs about a tenth of the chat's
+size in input tokens. Hiding the band stops it.
+
 ## What it reaches
 
 - **One process, `cq`**, by fixed verbs and no shell, at most two at a time: `config show --effective`,
@@ -87,7 +94,7 @@ busy chat is left alone.
   `QUENCHING_CQ` (an absolute path; a relative one is refused), then this checkout's
   `quenching/assets/bin/cq`, then `cq` on `PATH` — never the open project's
   `.agents/quenching/bin/cq`, which a hostile repository could plant.
-- **No network of its own.** A handoff, which only a person starts, makes one Haiku call through
+- **No network of its own.** `keep-warm`, off by default, calls the chat's own model. A handoff, which only a person starts, makes one Haiku call through
   OpenCode's `experimental.generate.text` (the `anthropic` provider; without it the handoff carries the
   facts only and says so), then opens a new chat whose first message is the line that reads it.
 - **On disk**, the handoff's draft under the project's `.quenching/handoff/`. In OpenCode's storage, per

@@ -334,9 +334,9 @@ _k("shared.cache.autoCompactMinTokens", "integer", CACHE_BAR["autoCompactMinToke
 _k("shared.cache.whileSubagentsRun", "enum", CACHE_BAR["whileSubagentsRun"], "cache", "either",
    "quenching-cache plugin (OpenCode)",
    ("While subagents run", "What to do with an idle chat whose 1-hour cache is about to expire while a subagent "
-    "is still active: nothing, or compact it."),
+    "is still active: nothing, compact it, or re-read it to keep the cache warm (twice at most) and then compact it."),
    ("Com subagentes ativos", "O que fazer com um chat ocioso cujo cache de 1 hora está para expirar enquanto um "
-    "subagente ainda trabalha: nada, ou compactar."),
+    "subagente ainda trabalha: nada, compactar, ou reler para manter o cache (no máximo duas vezes) e então compactar."),
    choices=list(WHILE_SUBAGENTS_RUN))
 # — Subscription quota (the quenching-quota band) —
 _k("shared.quota.warnPercent", "integer", QUOTA_BAR["warnPercent"], "quota", "either",
