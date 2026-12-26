@@ -154,6 +154,93 @@ class Move:
         self.assertEqual({str(n) for n in (*DOCS, 15)},
                          set(json.loads(self.stored(".migration.json"))["specs"]))
 
+    # -- a clone that already holds an unsent write (spec 3135) ------------------------ #
+    MINE = "---\ntitle: Mine\ndate: 2026-01-02\n---\n\n# Mine\n\n## Problem\n\nWhy.\n"
+
+    def pending_write(self, number=20, stop=None):
+        """A repository where the branch has only spec `number`, this clone holds an unsent line
+        over it, and `stop` says how a push of that line ended with no answer."""
+        if self.commits():
+            self.git("update-ref", "-d", "refs/heads/quenching", cwd=self.bare)
+            self.git("update-ref", "-d", "refs/remotes/origin/quenching")
+        tracker = json.dumps({"backend": self.BACKEND, "specs": self.SPECS}).encode()
+        seed = self.base / f"seed-{len(list(self.base.iterdir()))}"
+        (seed / "specs").mkdir(parents=True)
+        self.git("init", "-q", "-b", "quenching", cwd=seed)
+        (seed / "specs" / f"{number}.md").write_text(self.MINE, encoding="utf-8")
+        self.git("add", "-A", cwd=seed)
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-qm", "seed", cwd=seed)
+        self.git("push", "-q", str(self.bare), "quenching", cwd=seed)
+        self.configure({"backend": "git"})
+        code, said = self.cq("specs", "discover", str(number), "unsent")
+        self.assertEqual(0, code, said)
+        self.assertTrue(self.pending())
+        if stop:
+            self.assertLess(self.cq("specs", "push", LEGACY_STOP=stop)[0], 0)
+            self.assertTrue(self.marks())
+        self.config.write_bytes(tracker)
+        return tracker
+
+    def pending(self):
+        return self.git("for-each-ref", "--format=%(objectname)", "refs/quenching").decode().split()
+
+    def marks(self):
+        return [path for commit in self.pending() for path in self.git(
+            "ls-tree", "-r", "--name-only", commit, "specs/.sent/").decode().split()]
+
+    def all_arrived(self):
+        """Every spec of the tracker and the unsent write are on the remote, and no note of a push."""
+        docs = self.branch_docs()
+        self.assertIn("unsent", docs.pop(20)[1])
+        self.assertEqual(DOCS, docs)
+        listing = self.git("ls-tree", "-r", "--name-only", "quenching", cwd=self.bare).decode()
+        self.assertNotIn(".sent", listing)
+        record = self.stored(".migration.json").decode()
+        self.assertEqual({str(i) for i in DOCS}, set(json.loads(record)["specs"]))
+        rows = [json.loads(row)["id"] for path in listing.split() if path.startswith("specs/events/")
+                for row in self.stored(path).decode().splitlines()]
+        self.assertEqual(len(set(rows)), len(rows), "an event was sent twice")
+        self.assertEqual([], self.pending())
+
+    def test_a_write_waiting_in_the_clone_goes_with_the_move(self):
+        for stop in (None, "before-push", "after-push"):
+            with self.subTest(stop=stop):
+                self.pending_write(stop=stop)
+                held = self.pending()
+                code, dry = self.migrate()
+                self.assertEqual((0, held), (code, self.pending()), dry)
+                self.assertNotIn(".sent", json.dumps(dry))
+                self.assertNotIn(".sent", json.dumps(self.moved()))
+                self.all_arrived()
+                self.assertEqual(0, self.in_use())
+
+    def test_a_move_with_no_answer_keeps_the_waiting_write_too(self):
+        for stop in ("before-push", "after-push"):
+            with self.subTest(stop=stop):
+                tracker = self.pending_write()
+                self.assertLess(self.migrate("--write", LEGACY_STOP=stop)[0], 0)
+                self.assertTrue(self.marks())
+                self.assertEqual(tracker, self.config.read_bytes())
+                self.assertNotIn(".sent", json.dumps(self.moved()))
+                self.all_arrived()
+
+    def test_a_waiting_write_another_clone_disputes_stops_the_move_and_stays(self):
+        tracker = self.pending_write()
+        self.edit_on_the_branch(20, self.MINE + "\n## Discoveries\n\n- theirs\n")
+        there = self.commits()
+        code, refusal = self.migrate("--write")
+        self.assertEqual((2, "sp-git-stale-write"), (code, refusal["code"]), refusal)
+        self.assertEqual((there, tracker), (self.commits(), self.config.read_bytes()))
+        self.assertIn(b"unsent", self.git("cat-file", "blob", f"{self.pending()[0]}:specs/20.md"))
+
+    def test_a_waiting_write_under_the_id_of_an_old_spec_is_refused_and_stays(self):
+        tracker = self.pending_write(12)
+        there, held = self.commits(), self.pending()
+        code, refusal = self.migrate("--write")
+        self.assertEqual((2, "sp-git-id-taken"), (code, refusal["code"]), refusal)
+        self.assertEqual((there, held, tracker),
+                         (self.commits(), self.pending(), self.config.read_bytes()))
+
     def test_the_record_names_the_tracker_and_the_card_is_off(self):
         report = self.moved()
         record = json.loads(self.stored(".migration.json"))

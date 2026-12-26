@@ -627,9 +627,7 @@ class GitBackend(SpecBackend):
         while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
-            probe = self._git("ls-remote", "--exit-code", "--heads", source,
-                              f"refs/heads/{self.branch}",
-                              **({"timeout": timeout} if timeout else {}))[0]
+            probe = self._ask_branch(source, timeout)[0]
             absent, answered = probe == 2, probe == 0
             if probe != 0:
                 break
@@ -694,6 +692,11 @@ class GitBackend(SpecBackend):
             self._seen_pending, self.pending_unread = (found.get(self.pending_ref),), None
         return found.get(self.tracking_ref)
 
+    def _ask_branch(self, source: str, timeout: int | None = None) -> tuple[int, bytes, str]:
+        """The one question to the remote about the store branch by name, fetching nothing."""
+        return self._git("ls-remote", "--exit-code", "--heads", source, f"refs/heads/{self.branch}",
+                         **({"timeout": timeout} if timeout else {}))
+
     def tracked_tip(self) -> str | None:
         """The commit of the branch this clone holds, as the last fetch or push left it."""
         return self._local_tip()
@@ -702,7 +705,7 @@ class GitBackend(SpecBackend):
         """The commit the remote says the branch is at now, or None when it has no such branch.
         Asked by name and never fetched, so it is not this clone's own copy answering."""
         ref = f"refs/heads/{self.branch}"
-        code, out, err = self._git("ls-remote", "--exit-code", "--heads", self._fetch_source(), ref)
+        code, out, err = self._ask_branch(self._fetch_source())
         if code == 2:
             return None
         if code != 0:
