@@ -806,8 +806,8 @@ the steps that make a cloud session usable — checkout, the Python the target d
 the deploy runtime is `uvx` (its launcher needs it) or the declared setup calls `uv` or `uvx` (the
 runner carries neither), and the declared `shared.worktreeSetup` verbatim. A setup that calls `uv`
 gets the action pinned by commit SHA, the one this repository's CI runs; the call is read in command
-position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of declarations, not a harness: the path and the job name are dated
-client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
+position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of
+declarations, not a harness: the path and the job name are dated client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
 deletes it on the next `--write`. The client only runs it from the default branch.
 
 The key also **seeds** `REVIEW.md` at the root when the target carries the OKF bundle

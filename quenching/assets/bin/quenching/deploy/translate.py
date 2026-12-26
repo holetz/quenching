@@ -637,8 +637,8 @@ def copilot_setup_document(python_file: str | None, worktree_setup: str | None,
     One job named `copilot-setup-steps`, which is the whole contract the client documents: the
     Python the target already declares (`.python-version`, else the `requires-python` the deploy
     found in `pyproject.toml`, else the plugin's floor), `uv` when the deploy chose the `uvx`
-    runtime (its launcher needs it) or the setup calls it (then pinned by commit), and the declared `shared.worktreeSetup` verbatim.  The
-    command is a JSON string, a valid YAML double-quoted scalar, so a colon, an accent or a
+    runtime (its launcher needs it) or the setup calls it (then pinned by commit), and the
+    declared `shared.worktreeSetup` verbatim.  The command is a JSON string, a valid YAML double-quoted scalar, so a colon, an accent or a
     newline in the target's declaration never breaks the document."""
     pin = (f'          python-version-file: "{python_file}"\n'
            if python_file else f'          python-version: "{COPILOT_PYTHON_FLOOR}"\n')
