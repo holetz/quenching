@@ -98,7 +98,11 @@ def _flags(value) -> list:
 class Fixture(store.GitStoreFixture):
     def setUp(self):
         super().setUp()
-        env = mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "eva"})
+        # `agent_time` reads every session of the machine: the walk gets none, as on a CI runner.
+        env = mock.patch.dict(os.environ, {
+            "QUENCHING_ACTOR": "eva",
+            "QUENCHING_OPENCODE_DB": os.path.join(self.tmp, "no-opencode.db"),
+            "QUENCHING_TRANSCRIPTS_ROOT": os.path.join(self.tmp, "no-transcripts")})
         env.start()
         self.addCleanup(env.stop)
         for name in (roles.AGENT_ENV, *roles.AGENT_ENVS):
