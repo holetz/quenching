@@ -390,6 +390,56 @@ def _property(lines: list[str], key: str) -> str | None:
     return None
 
 
+# Step keys that run nothing beside `run:`; a step with any other (`uses`, `shell`) is work.
+_PRINTING_KEYS = frozenset({"run", "name", "id", "if", "env", "timeout-minutes", "continue-on-error"})
+
+
+def _plain_print(line: str) -> bool:
+    """``echo``, ``exit``, ``true`` or ``false`` with nothing that could reach another command. No
+    shell is read: the characters are refused wherever they stand."""
+    return (line.split()[0] in ("echo", "exit", "true", "false")
+            and not re.search(r"[&|;\\<>`]|\$\(|\$\{\{", line))
+
+
+def _only_prints(lines: list[str]) -> bool:
+    """Whether every step of a GitHub job is a ``run:`` whose every non-empty line is a plain print.
+    A shape this does not read answers no."""
+    indent = min((len(line) - len(line.lstrip()) for line in lines[1:] if _MAPPING.match(line)),
+                 default=None)
+    start = next((index for index, line in enumerate(lines[1:], 1)
+                  if (found := _key_value(line, "steps")) and found == (indent, "")), None)
+    if start is None:
+        return False
+    steps: list[dict[str, list[str]]] = []
+    column = key = None
+    for line in lines[start + 1:]:
+        text = line.strip()
+        if not text:
+            continue
+        width = len(line) - len(line.lstrip())
+        if key is not None and width > column:
+            steps[-1][key].append(text)
+            continue
+        if text.startswith("#"):
+            continue
+        item = re.match(r"^\s*-\s+", line)
+        if width < indent or width == indent and not item:
+            break
+        if item:
+            steps.append({})
+            column = item.end()
+        found = column is not None and (item or width == column) and re.match(
+            r"([\w-]+):(?:\s+(.*))?$", line[column:])
+        if not found or found.group(1) not in _PRINTING_KEYS:
+            return False
+        key, value = found.group(1), (found.group(2) or "").strip()
+        if re.fullmatch(r"[|>][-+1-9]*(\s+#.*)?", value):
+            value = ""
+        steps[-1][key] = [value] if value else []
+    return bool(steps) and all(step.get("run") and all(map(_plain_print, step["run"]))
+                               for step in steps)
+
+
 def _cancels(value: str | None) -> bool:
     """Whether a ``concurrency`` value cancels the run in progress. An expression that may say so
     counts: what the file cannot say is not reported."""
@@ -494,7 +544,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         for line in job_conditions if (found := _key_value(line, "if")) is not None
     )
     condition = time_limit = None
-    runner = cancels_older = has_concurrency = reads_results = outputs = False
+    runner = cancels_older = has_concurrency = reads_results = outputs = only_prints = False
     if kind == "github-actions":
         condition = _property(lines, "if")
         time_limit = _property(lines, "timeout-minutes")
@@ -502,6 +552,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         concurrency = _property(lines, "concurrency")
         cancels_older, has_concurrency = _cancels(concurrency), concurrency is not None
         outputs = _property(lines, "outputs") is not None
+        only_prints = _only_prints(lines)
         # The job's own `if` gates it; only what its steps read makes it a summary of the results.
         steps = _property(lines, "steps") or ""
         reads_results = bool(re.search(r"needs\.(\*|[\w-]+)\.result|toJSON\(\s*needs\s*\)", steps))
@@ -517,6 +568,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         time_limit=time_limit,
         condition=condition,
         reads_results=reads_results,
+        only_prints=only_prints,
         outputs=outputs,
         name=name,
         needs=needs,

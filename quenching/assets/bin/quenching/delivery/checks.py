@@ -55,8 +55,7 @@ def _logical(commands: tuple[str, ...]) -> list[str]:
 
 
 def _split(command: str) -> list[str]:
-    """Split on ``&&``, ``||``, ``;``, ``|`` and ``&`` outside quotes; the ``&`` of a redirect
-    (``2>&1``, ``&>``, ``<&``) and an escaped one split nothing."""
+    """Split on ``&&``, ``||``, ``;`` and ``|`` outside quotes."""
     parts: list[str] = []
     current: list[str] = []
     quote = ""
@@ -67,8 +66,7 @@ def _split(command: str) -> list[str]:
             quote = "" if char == quote else quote
         elif char in "'\"":
             quote = char
-        elif char in ";|&" and not (char == "&" and (command[index - 1:index] in (">", "<", "\\")
-                                                      or command[index + 1:index + 2] == ">")):
+        elif char in ";|&" and (char != "&" or command[index + 1:index + 2] == "&"):
             parts.append("".join(current))
             current = []
             index += 2 if command[index + 1:index + 2] == char else 1
@@ -227,15 +225,7 @@ def _gh_is_repo_independent(command: str, downloads: tuple[str, ...]) -> bool:
 
 def _reads_repo(commands: tuple[str, ...], downloads: tuple[str, ...]) -> bool:
     """False only when every command is provably independent of the checked-out repository."""
-    return not all(_is_no_op(part) or _gh_is_repo_independent(part, downloads)
-                   for part in _parts(commands) if part.strip())
-
-
-def _is_no_op(command: str) -> bool:
-    """``echo``, ``true``, ``false`` or ``exit``, with no redirect or substitution."""
-    words = command.split()
-    return bool(words) and words[0] in ("echo", "true", "false", "exit") and not any(
-        mark in command for mark in (">", "<", "`", "$("))
+    return not all(_gh_is_repo_independent(part, downloads) for part in _parts(commands) if part.strip())
 
 
 def _reachable(workflow: Workflow) -> set[str]:
@@ -309,7 +299,7 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 f"release job `{job.name}` is disabled by its condition",
                 workflow.path,
             ))
-        if job.active and job.commands and not job.checkout and (
+        if job.active and job.commands and not job.checkout and not job.only_prints and (
                 _reads_repo(job.commands, job.downloads)
                 or any(action.startswith("./") for action in job.actions)):
             findings.append(_finding(
@@ -364,8 +354,7 @@ def _sums_results(job: Job) -> bool:
     """A job that only reports on the jobs it needs: its steps read their results, or do nothing."""
     if job.release or job.environment or job.outputs or not job.runner:
         return False
-    parts = [part for part in _parts(job.commands) if part.strip()]
-    return job.reads_results or bool(parts) and not job.actions and all(map(_is_no_op, parts))
+    return job.reads_results or job.only_prints
 
 
 def check_ci_waste(inventory: DeliveryInventory) -> list[Finding]:

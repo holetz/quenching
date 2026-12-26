@@ -14,7 +14,6 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
-from quenching.delivery.checks import _split
 from quenching.delivery.cli import main
 from quenching.delivery.doctor import doctor
 
@@ -883,22 +882,35 @@ class CiWasteReads(unittest.TestCase):
         codes, findings = self._read(".github/workflows/ci.yml", self._sum("    if: always()\n", steps))
         self.assertEqual([], findings)
 
-    def test_a_single_ampersand_does_not_hide_a_command(self):
-        def missing(run: str) -> bool:
-            _, findings = self._read(".github/workflows/ci.yml",
-                                     "on: push\njobs:\n  t:\n    runs-on: x\n    timeout-minutes: 5\n"
-                                     "    steps:\n      - run: " + run + "\n")
-            return "delivery-checkout-missing" in {item["code"] for item in findings}
+    def _checkout_missing(self, steps: str) -> bool:
+        _, findings = self._read(".github/workflows/ci.yml",
+                                 "on: push\njobs:\n  t:\n    runs-on: x\n    timeout-minutes: 5\n"
+                                 "    steps:\n" + steps)
+        return "delivery-checkout-missing" in {item["code"] for item in findings}
 
-        for run in ("echo start & make test", "true & ./build.sh", "echo a |& ./build.sh"):
-            with self.subTest(run=run):
-                self.assertTrue(missing(run))
-        for run in ("echo a && exit 1", "echo 'a & b'", "true &", "echo a\\&b"):
-            with self.subTest(run=run):
-                self.assertFalse(missing(run))
-        for command in ("make 2>&1", "make &> log", "make >& log", "read x <&3"):
-            with self.subTest(command=command):
-                self.assertEqual([command], _split(command))
+    def test_any_other_line_or_step_is_judged_as_any_job(self):
+        commands = (r"echo Don\'t stop; make", r'echo 5\" disk && make', r"echo a\\& make",
+                    "echo start & make test", "echo ${{ x }}", "echo $(make)", "echo a > f",
+                    "echo a && exit 1", "make")
+        steps = [f"      - run: {command}\n" for command in commands] + [
+            "      - run: |\n          echo start\n          make test\n",
+            "      - run: |\n          # make\n          echo start\n",
+            "      - run: echo start\n          make test\n",
+            "      - uses: actions/setup-python@v5\n      - run: echo done\n",
+            "      - run: echo done\n        shell: python\n",
+        ]
+        for text in steps:
+            with self.subTest(steps=text):
+                self.assertTrue(self._checkout_missing(text))
+
+    def test_a_job_that_only_prints_or_exits_needs_no_checkout(self):
+        for text in ("      - run: echo 'all green' $HOME\n",
+                     "      - run: true\n      - run: false\n",
+                     "      - run: |\n          echo start\n\n          exit 1\n",
+                     "      # why\n      - name: gate\n        if: |\n          a || b\n"
+                     "        run: exit 1\n"):
+            with self.subTest(steps=text):
+                self.assertFalse(self._checkout_missing(text))
 
     def test_azure_reads_only_what_the_platform_does_not_already_cover(self):
         job = ("jobs:\n- job: test\n{limit}  steps:\n  - checkout: self\n  - script: make test\n"
