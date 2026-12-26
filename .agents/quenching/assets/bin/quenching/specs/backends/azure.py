@@ -19,7 +19,7 @@ from quenching.common.output import shell_line
 from quenching.common.remote import azure_org, azure_target, host_provider, remote_host, without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
-                                           read_only_refusal, transport_read_only)
+                                           refuse_write)
 from quenching.specs.backends.hybrid import (hybrid_project, hybrid_split, hybrid_title_join,
                                              hybrid_unwrap, hybrid_wrap)
 from quenching.specs import store
@@ -199,8 +199,8 @@ def _az_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
             "message": "a title opening with `@` is read by `az` as a file path; "
                        f"start it with another character — got {title[:40]!r}"})
     reads = _az_is_read(argv)
-    if not reads and transport_read_only():
-        raise read_only_refusal("az", argv)
+    if not reads:
+        refuse_write("az", argv, cwd)
     if not os.path.isdir(cwd):
         return 1, "", f"not a directory: {cwd}"
     # ONLY READS ARE REPEATED, exactly as in `_gh_run`: a timeout can fire after Azure

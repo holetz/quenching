@@ -20,7 +20,7 @@ from quenching.common.leak import guard_store_write, shown_error
 from quenching.common.output import shell_line
 from quenching.specs.backends.azure import azure_predecessor_ids
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, parse_retry_after,
-                                           read_only_refusal, transport_read_only)
+                                           refuse_write)
 from quenching.specs.backends.hybrid import (GH_BODY_MAX, GH_PART_MAX, hybrid_join,
                                              hybrid_project, hybrid_split, hybrid_title_join,
                                              hybrid_unwrap, hybrid_unwrap_part, hybrid_wrap,
@@ -184,8 +184,8 @@ def _gh_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
     lookup, and a paginated listing of a busy repository legitimately takes seconds."""
     import subprocess
     reads = _gh_is_read(argv)
-    if not reads and transport_read_only():
-        raise read_only_refusal("gh", argv)
+    if not reads:
+        refuse_write("gh", argv, cwd)
     if not os.path.isdir(cwd):
         return 1, "", f"not a directory: {cwd}"
     # ONLY IDEMPOTENT CALLS ARE REPEATED: reads and whole-value PATCH/PUT/DELETE. A timeout can

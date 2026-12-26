@@ -169,9 +169,17 @@ after the merge — detached at the remote base and re-locked as free under `que
   the slot carries. A `spec` the lock does not name, or a slot that changed while the release ran, is
   refused `git-worktree-release-holder-changed`; the check and the detach run under the same pool
   mutex `acquire` claims under.
-- A release never deletes the remote's default branch, `shared.git.integrationBranch` or
-  `releaseBranch` (`init.defaultBranch` when no remote default is readable): the branch is kept and
-  reported (`branchKept`, with the `reason`).
+- `git_read(verb="stale")` does not list, and a release, `worktree retire` and
+  `git_external(verb="prune")` never delete: `shared.git.integrationBranch`, `releaseBranch`, and the
+  default branch each configured remote has recorded on this machine (`init.defaultBranch` when the
+  named remote's default is not known). A release keeps the branch and reports it (`branchKept`, with
+  the `reason`); `retire` and `prune` refuse it by name.
+- A release, `retire` and `prune --remote-branch` also ask the named remote, so its default is kept
+  when it is not recorded or has moved. No other remote is asked: only its recorded default is
+  protected. `stale` and `prune --branch` ask nothing. When the named remote does not answer,
+  `prune --remote-branch` refuses (`git-prune-remote-silent`) and deletes nothing; a release and
+  `retire` go on with what is recorded. The question goes to the fetch URL: where `pushurl` differs,
+  the default of the repository the delete reaches is not asked.
 - With neither `spec` nor `branch`, a slot another live session holds is refused
   `git-worktree-release-held`, naming the holder. The caller's own session (`session`), a dead one, a
   lock naming no session and a lock quenching did not write are released as asked. A session ended

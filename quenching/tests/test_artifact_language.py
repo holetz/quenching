@@ -76,9 +76,11 @@ class ArtifactLanguage(unittest.TestCase):
     def test_the_users_file_is_read_with_no_repository_file(self):
         root = self.repo()
         os.remove(os.path.join(root, ".agents", "quenching.json"))
-        subprocess.run(["git", "remote", "set-url", "origin", "https://github.com/o/r.git"],
-                       cwd=root, check=True)
         tmp = Path(root).parent
+        # Before a write, git is asked whether that remote holds the store branch: the bare folder answers.
+        for key, value in (("remote.origin.url", "git@github.com:o/r.git"), ("ssh.variant", "simple"),
+                           ("core.sshCommand", f"git upload-pack '{tmp / 'origin.git'}' #")):
+            subprocess.run(["git", "config", key, value], cwd=root, check=True)
         user = tmp / "user.json"
         user.write_text(json.dumps({"shared": {"artifactLanguage": "de"}}), encoding="utf-8")
         # With no file the specs live on GitHub: a `gh` that only names the repository, and an
