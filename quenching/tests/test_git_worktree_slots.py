@@ -210,6 +210,29 @@ class AcquireAndRelease(SlotRepo):
         self.assertFalse(out["branchDeleted"])
         self.assertTrue(_git(self.main, "branch", "--list", "plan/1-a").strip())
 
+    def test_the_default_integration_and_release_branches_survive_their_release(self):
+        # None of the three names is one the code could assume.
+        for branch in ("trunk", "next", "stable"):
+            _git(self.main, "branch", branch, "main")
+            _git(self.main, "push", "-q", "origin", branch)
+        _git(self.origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+        with open(os.path.join(self.main, ".agents", "quenching.json"), "w") as fh:
+            json.dump({"shared": {"git": {"integrationBranch": "next", "releaseBranch": "stable"},
+                                  "worktreeSlots": {"max": 3}}}, fh)
+        for branch, why in (("trunk", "default"), ("next", "integration"), ("stable", "release")):
+            with self.subTest(branch=branch):
+                _code, got = self.run_verb("acquire", branch=branch)
+                code, out = self.run_verb("release", path=got["path"])
+                self.assertEqual((0, True, False), (code, out["released"], out["branchDeleted"]), out)
+                self.assertIn(why, out["branchKept"]["reason"])
+                self.assertTrue(_git(self.main, "branch", "--list", branch).strip())
+        _code, got = self.run_verb("acquire", branch="plan/1-a")
+        _git(got["path"], "commit", "-q", "--allow-empty", "-m", "work")
+        _git(self.main, "merge", "-q", "--ff-only", "plan/1-a")
+        _git(self.main, "push", "-q", "origin", "main")
+        _code, out = self.run_verb("release", path=got["path"], base="main")
+        self.assertTrue(out["branchDeleted"], out)
+
     def test_acquiring_a_branch_already_in_a_slot_returns_that_slot(self):
         _code, first = self.run_verb("acquire", branch="plan/1-a")
         code, again = self.run_verb("acquire", branch="plan/1-a")
