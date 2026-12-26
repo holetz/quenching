@@ -1485,21 +1485,34 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
             judge_wrapped(part, directory, found, depth + 1)
 
 
-def without_substitutions(tokens: list[str]) -> list[str]:
-    """`$( … )`, which the lexer cuts at its parentheses, left as the word ending in `$` it began as."""
-    kept: list[str] = []
-    depth = 0
-    for token in tokens:
-        if not depth and not (token.startswith("(") and kept and kept[-1].endswith("$")):
-            kept.append(token)
+def scoped_segments(tokens: list[str], directory):
+    """`(segments, directory)` walked as bash scopes them: what `( … )`, `$( … )` and `<( … )` run is
+    read apart and its `cd` ends with it, and the segment around a `$( … )` is left whole, ending in
+    the `$` it began as. The caller sends back the directory after each segment."""
+    words: list[str] = []
+    outer: list[tuple[list[str], str | None]] = []
+    for token in [*tokens, ";"]:
+        punctuation = set(token) <= set(SEPARATORS + "<>")
+        if not (is_separator(token) or (punctuation and set(token) & set("()"))):
+            words.append(token)
             continue
-        for index, char in enumerate(token):
-            depth += {"(": 1, ")": -1}.get(char, 0)
-            if not depth:
-                if token[index + 1:]:
-                    kept.append(token[index + 1:])
-                break
-    return kept
+        for mark in token:
+            if mark in "<>":
+                continue
+            if mark == "(" and words and words[-1].endswith("$"):
+                outer.append((words, directory))
+                words = []
+                continue
+            if words:
+                directory = yield words, directory
+            words = []
+            if mark == "(":
+                outer.append(([], directory))
+            elif mark == ")" and outer:
+                words, directory = outer.pop()
+    for words, directory in reversed(outer):  # a `(` that never closes
+        if words:
+            yield words, directory
 
 
 def env_options(args: list[str]) -> tuple[list[str], str | None] | None:
@@ -1567,20 +1580,33 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
 
 def judge_env(tokens: list[str], directory, found: dict) -> None:
     """The branch switch run by `env -C`, judged in the directory it moves to; where the text does not
-    fix it, in the primary checkout of the directory `env` is called from. It only adds denials."""
-    start = directory
-    for raw in segments(without_substitutions(tokens)):
-        stripped = without_redirects(raw)
-        follows, directory = followed_cd(stripped, directory)
-        run = None if follows else env_call(stripped, directory)
-        call = git_call(*run) if run else None
-        if not call or call[0] not in ("switch", "checkout"):
-            continue
+    fix it, in the primary checkout of the directory `env` is called from. Both the segments as the
+    other rules cut them and the scoped ones are read: it only adds denials."""
+    current = directory
+    for raw in segments(tokens):
+        current = judge_env_segment(raw, current, directory, found)
+    walk = scoped_segments(tokens, directory)
+    try:
+        step = next(walk)
+        while True:
+            step = walk.send(judge_env_segment(*step, directory, found))
+    except StopIteration:
+        pass
+
+
+def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | None:
+    """Judges one segment for `judge_env` and returns the directory after it."""
+    stripped = without_redirects(raw)
+    follows, directory = followed_cd(stripped, directory)
+    run = None if follows else env_call(stripped, directory)
+    call = git_call(*run) if run else None
+    if call and call[0] in ("switch", "checkout"):
         subcommand, args, where = call
         if where is None:
             literal, resolved = primaries_of(directory or start)
             where = resolved or literal
         judge_switch(subcommand, args, where, found)
+    return directory
 
 
 def followed_cd(words: list[str], directory) -> tuple[bool, str | None]:

@@ -827,24 +827,34 @@ function judgeWrappedText(env: Env, text: string, start: string | null, found: F
   }
 }
 
-/** `$( … )`, which the lexer cuts at its parentheses, left as the word ending in `$` it began as. */
-function withoutSubstitutions(tokens: string[]): string[] {
-  const kept: string[] = []
-  let depth = 0
-  for (const token of tokens) {
-    if (!depth && !(token.startsWith("(") && kept.at(-1)?.endsWith("$"))) {
-      kept.push(token)
+type Segment = [words: string[], directory: string | null]
+
+/** The segments walked as bash scopes them: what `( … )`, `$( … )` and `<( … )` run is read apart and
+ *  its `cd` ends with it, and the segment around a `$( … )` is left whole, ending in the `$` it began
+ *  as. The caller sends back the directory after each segment. */
+function* scopedSegments(tokens: string[], start: string | null): Generator<Segment, void, string | null> {
+  let directory = start
+  let words: string[] = []
+  const outer: Segment[] = []
+  for (const token of [...tokens, ";"]) {
+    if (!(isSeparator(token) || (/^[;&|()\n<>]+$/.test(token) && /[()]/.test(token)))) {
+      words.push(token)
       continue
     }
-    for (let index = 0; index < token.length; index++) {
-      depth += token[index] === "(" ? 1 : token[index] === ")" ? -1 : 0
-      if (!depth) {
-        if (token.slice(index + 1)) kept.push(token.slice(index + 1))
-        break
+    for (const mark of token) {
+      if (mark === "<" || mark === ">") continue
+      if (mark === "(" && words.at(-1)?.endsWith("$")) {
+        outer.push([words, directory])
+        words = []
+        continue
       }
+      if (words.length) directory = yield [words, directory]
+      words = []
+      if (mark === "(") outer.push([[], directory])
+      else if (mark === ")" && outer.length) [words, directory] = outer.pop()!
     }
   }
-  return kept
+  for (const [left, where] of outer.reverse()) if (left.length) yield [left, where] // a `(` that never closes
 }
 
 /** The command and the last `-C`/`--chdir` of the words after `env`; null under `-S`, whose command is not read. */
@@ -904,16 +914,22 @@ function envCall(input: string[], start: string | null): { command: string[]; di
 }
 
 /** The branch switch run by `env -C`, judged in the directory it moves to; where the text does not
- *  fix it, in the primary checkout of the directory `env` is called from. It only adds denials. */
+ *  fix it, in the primary checkout of the directory `env` is called from. Both the segments as the
+ *  other rules cut them and the scoped ones are read: it only adds denials. */
 function judgeEnv(env: Env, tokens: string[], start: string | null, found: Found): void {
-  let directory = start
-  for (const raw of segments(withoutSubstitutions(tokens))) {
-    const stripped = withoutRedirects(raw)
-    const step = followedCd(stripped, directory)
-    directory = step.directory
-    const run = step.follows ? null : envCall(stripped, directory)
-    const call = run && gitCall(run.command, run.directory)
-    if (!call || (call.subcommand !== "switch" && call.subcommand !== "checkout")) continue
+  let current = start
+  for (const raw of segments(tokens)) current = judgeEnvSegment(env, raw, current, start, found)
+  const walk = scopedSegments(tokens, start)
+  for (let step = walk.next(); !step.done;) step = walk.next(judgeEnvSegment(env, ...step.value, start, found))
+}
+
+/** Judges one segment for `judgeEnv` and returns the directory after it. */
+function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: string | null, found: Found): string | null {
+  const stripped = withoutRedirects(raw)
+  const { follows, directory } = followedCd(stripped, from)
+  const run = follows ? null : envCall(stripped, directory)
+  const call = run && gitCall(run.command, run.directory)
+  if (call && (call.subcommand === "switch" || call.subcommand === "checkout")) {
     let where = call.directory
     if (where === null) {
       const { literal, real } = primariesOf(env, directory ?? start)
@@ -921,6 +937,7 @@ function judgeEnv(env: Env, tokens: string[], start: string | null, found: Found
     }
     judgeSwitch(env, call.subcommand, call.args, where, found)
   }
+  return directory
 }
 
 /** Whether the segment is a `cd`, and the directory after it. */
