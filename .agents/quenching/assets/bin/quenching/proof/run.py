@@ -216,7 +216,7 @@ def _settle(scope: str, code: int, before: tuple, after: tuple, left: tuple) -> 
         recorded = recorded if own["scope"] == "full" else own["scope"]
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {"schema": GATE_RECORD_SCHEMA, "head": before[0], "exit": code, "scope": recorded,
-            "dirty": False, "date": now, "by": f"cq proof run {scope}"}, ""
+            "dirty": False, "date": now, "by": "cq proof run"}, ""
 
 
 def _write(path: str, record: dict) -> None:

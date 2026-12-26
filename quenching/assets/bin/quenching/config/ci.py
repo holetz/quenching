@@ -133,6 +133,7 @@ def proof_message(enforce: str, state: str, scopes: tuple[str, ...], root: str) 
 
     from quenching.common import scopes as declared_scopes
     from quenching.common.config import find_repo_root
+    from quenching.common.output import shell_line
 
     key = "integrationEnforce" if "affected" in scopes else "enforce"
     where = " into the integration branch" if "affected" in scopes else ""
@@ -145,7 +146,7 @@ def proof_message(enforce: str, state: str, scopes: tuple[str, ...], root: str) 
         said += ("declare the command it runs as `proof.cost.scopes.ci` in the repository's configuration, "
                  "then run `cq proof run ci` on this PR's head")
     else:
-        said += "run " + " or ".join(f"`cq proof run {name}`" for name in usable) + " on this PR's head"
+        said += "run " + " or ".join(f"`{shell_line(['cq', 'proof', 'run', name])}`" for name in usable) + " on this PR's head"
     if find_spec("quenching.proof") is None:
         said += " (the proof module is not installed here: add `quenching-proof` to the deploy's modules)"
     return f"{said}; the merge reads its record ({GATE_RECORD}), never a declared --gate-exit"
