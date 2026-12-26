@@ -25,7 +25,7 @@ import socket
 import sys
 import time
 
-from quenching.common.config import load_config, namespace
+from quenching.common.config import declared_flow, load_config, namespace
 from quenching.common.git import _git_run, real_git_path
 from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
@@ -1308,10 +1308,33 @@ def _unpushed(cwd: str, branch: str, base_sha: str, remote: str) -> int | None:
     return int(out.strip()) if code == 0 else None
 
 
+def _kept_branches(cwd: str, primary: str, remote: str) -> dict[str, str]:
+    """`{branch: why}` of the branches a release never deletes: `remote`'s default, as the remote
+    answers now and as this clone recorded it, and the declared integration and release branches.
+    Without a remote default, `init.defaultBranch` stands in."""
+    from quenching.git.base import _init_default_branch, _remote_head_branch  # deferred, as above
+
+    live = None
+    code, out, _err = _git_run(cwd, *SAFE, "ls-remote", "--symref", "--", remote, "HEAD")
+    if code == 0:
+        live = next((line[len("ref: refs/heads/"):].split("\t")[0] for line in out.splitlines()
+                     if line.startswith("ref: refs/heads/")), None)
+    defaults = [b for b in (live, _remote_head_branch(cwd, remote)) if b]
+    kept = {b: "the remote's default branch"
+            for b in defaults or [_init_default_branch(cwd)] if b}
+    integration, release_branch = declared_flow(load_config(primary))
+    if integration:
+        kept[integration] = "the integration branch"
+    if release_branch:
+        kept[release_branch] = "the release branch"
+    return kept
+
+
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
     when merged. A slot the caller shows no claim to is refused (`_judge_release`);
-    the branch of a holder that only went silent is kept and reported (`branchKept`).
+    the branch of a holder that only went silent, and a branch of `_kept_branches`, is kept and
+    reported (`branchKept`).
 
     A dirty tree, or ignored content no `shared.regenerablePaths` entry covers, keeps the slot
     held (exit 1): nothing of one spec may leak into the next, and nothing is committed or
@@ -1400,17 +1423,21 @@ def release(args) -> int:
                        "message": f"{exc} — retry the release"}, args.json)
     payload.update(ok=True, released=True, base=start)
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
-    if tip and silent:
+    why = _kept_branches(cwd, view["primary"], args.remote).get(branch) if tip else None
+    if why:
+        payload["branchKept"] = {"branch": branch, "reason": why}
+    elif tip and silent:
         payload["branchKept"] = {"branch": branch,
                                  "unpushed": _unpushed(cwd, branch, base_sha, args.remote)}
     elif tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
         payload["branchDeleted"] = _git_run(cwd, *SAFE, "branch", "-d", "--", branch)[0] == 0
     moved = payload.get("workarea") or []
     kept = payload.get("branchKept")
-    if kept:
+    if kept and not why:
         where = args.remote if remote_probe(cwd, args.remote) else start
         count = ("an unknown number of" if kept["unpushed"] is None else kept["unpushed"])
     fate = (f"; branch {branch} deleted" if payload["branchDeleted"] else
+            f"; branch {branch} kept: it is {why}" if why else
             f"; branch {branch} kept, {count} commit(s) not on {where}: its "
             "holder was judged dead by silence" if kept else
             f"; branch {branch} kept (not merged)" if branch else "")

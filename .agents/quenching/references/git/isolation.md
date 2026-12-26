@@ -169,6 +169,9 @@ after the merge — detached at the remote base and re-locked as free under `que
   the slot carries. A `spec` the lock does not name, or a slot that changed while the release ran, is
   refused `git-worktree-release-holder-changed`; the check and the detach run under the same pool
   mutex `acquire` claims under.
+- A release never deletes the remote's default branch, `shared.git.integrationBranch` or
+  `releaseBranch` (`init.defaultBranch` when no remote default is readable): the branch is kept and
+  reported (`branchKept`, with the `reason`).
 - With neither `spec` nor `branch`, a slot another live session holds is refused
   `git-worktree-release-held`, naming the holder. The caller's own session (`session`), a dead one, a
   lock naming no session and a lock quenching did not write are released as asked. A session ended
