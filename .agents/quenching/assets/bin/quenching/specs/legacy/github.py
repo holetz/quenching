@@ -12,8 +12,9 @@ import time
 from quenching.common.output import say as print, stderr
 from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.legacy.hybrid import (SPEC_LABEL, hybrid_join, hybrid_part_total,
-                                           hybrid_title_join, hybrid_unwrap, hybrid_unwrap_part)
+from quenching.specs.legacy.hybrid import (SPEC_LABEL, filled, hybrid_join, hybrid_part_total,
+                                           hybrid_title_join, hybrid_unwrap, hybrid_unwrap_part,
+                                           unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -200,6 +201,33 @@ def announce_listing_suspect(repo: str, open_issues: int | None) -> None:
 GH_EVERY_ISSUE = 1_000_000
 
 
+def _person(value) -> bool:
+    return isinstance(value, dict) and filled(value.get("login"))
+
+
+#: The fields of an issue as GitHub's REST description gives them (schema `issue`): `body` and
+#: `assignees` are not in its `required` list, `body` and `assignee` may be null, a label is an
+#: object or its bare name. `assignee` is the older form of `assignees`, and one of the two is enough.
+GH_FORMS = {
+    "title": (False, filled),
+    "body": (True, lambda value: value is None or isinstance(value, str)),
+    "labels": (False, lambda value: isinstance(value, list) and all(
+        filled(label.get("name") if isinstance(label, dict) else label) for label in value)),
+    "assignees": (True, lambda value: isinstance(value, list) and all(map(_person, value))),
+    "assignee": (True, lambda value: value is None or _person(value)),
+}
+
+
+def _unreadable(issue: dict) -> list[str]:
+    """The fields of one issue that cannot be read. The two forms of the assignee also have to be
+    there in one form at least, and must not contradict each other."""
+    wrong = unreadable_fields(issue, GH_FORMS)
+    if not wrong and not issue.get("assignees") and (
+            issue.get("assignee") or not {"assignee", "assignees"} & set(issue)):
+        wrong.append("assignees")
+    return wrong
+
+
 def _unread(message: str, **extra) -> BackendRefusal:
     return BackendRefusal({"code": "sp-gh-item-unreadable", "exit": 2, **extra,
                            "message": message + "; nothing was read and nothing was written"})
@@ -235,6 +263,12 @@ class GitHubReader:
     there are none, and a spec that was not read would be left behind in silence."""
 
     name = "github"
+    #: What GitHub's answers cannot prove, for whoever moves the specs to say.
+    unchecked = (
+        "a closed spec that both listings of GitHub leave out, because the open count covers open "
+        "issues only",
+        "a spec whose text a person emptied and that has no `spec:` label, which reads as an "
+        "ordinary empty issue")
     #: Off in the write class, whose verbs keep the reading they always had.
     _whole = True
 
@@ -280,6 +314,9 @@ class GitHubReader:
         # is not a JSON document. state=all: `archive` is the closed half of the tracker,
         # so a default (open-only) listing would report every archived spec as missing.
         action = "listing the repository's issues"
+        if self._whole:
+            # Read now and before the listing: an issue opened later only makes the listing longer.
+            self.open_issues = self._counted_open()
         pages = self._api(action, "--paginate", "--slurp",
                           f"repos/{self.repo}/issues?state=all&per_page=100")
         # THE SHAPE IS ASSERTED HERE and nowhere else: this is the one caller that knows it
@@ -291,7 +328,7 @@ class GitHubReader:
         refusal = None if self._whole else empty_listing_refusal(action, pages, self.open_issues)
         if refusal:
             raise BackendRefusal(refusal)
-        short = None if self._whole else short_listing_refusal(action, pages, self.open_issues)
+        short = short_listing_refusal(action, pages, self.open_issues)
         if short:
             # The count may be the stale half (an issue closed since it was read): read it
             # again ONCE and refuse only if the listing is still below the new number.
@@ -339,7 +376,8 @@ class GitHubReader:
 
         The second answer is `gh issue list`, another API (GraphQL), which names every issue with
         its state, closed ones included. A null or blank text is an ordinary issue's only when that
-        answer says it is blank too and no `spec:` label says a spec was there."""
+        answer says it is blank too and no `spec:` label says a spec was there. What both leave out
+        is for the open count to catch, in `_load`."""
         if pages is None or pages == []:
             raise _nothing_listed(action, "nothing" if pages is None else "zero pages")
         if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
@@ -349,14 +387,13 @@ class GitHubReader:
                   if not (isinstance(issue, dict) and "pull_request" in issue)]
         blank = {}
         for number, issue in issues:
-            body = issue.get("body", False)
-            if body is not None and not isinstance(body, str):
-                raise _unread(f"the listing brought issue #{number} with no readable text",
-                              issue=number)
-            if not (body or "").strip():
+            wrong, body = _unreadable(issue), issue.get("body")
+            if "body" not in wrong and not filled(body):
                 blank[number] = issue
-            elif hybrid_unwrap(body)[1]:
-                self._whole_row(number, issue)
+            # An ordinary issue is not read any further than its text and never moves.
+            if "body" in wrong or wrong and (number in blank or hybrid_unwrap(body)[1]):
+                raise _unread(f"the listing brought issue #{number} with no readable "
+                              f"{', '.join(wrong)}", issue=number)
         seen = [(number, issue.get("state")) for number, issue in issues]
         said = self._every_issue(bool(blank))
         differ = {n for n, _ in set(seen) ^ {(n, state) for n, (state, _) in said.items()}}
@@ -371,22 +408,24 @@ class GitHubReader:
                            "was written",
                 "remedy": "run it again; if it disagrees again, look at the issues named"})
         for number, issue in blank.items():
-            labels = issue.get("labels")
-            if said[number][1].strip() or not isinstance(labels, list) \
-                    or any(name.startswith(SPEC_LABEL) for name in self._issue_labels(issue)):
+            if said[number][1].strip() or any(name.startswith(SPEC_LABEL)
+                                                  for name in self._issue_labels(issue)):
                 raise _unread(f"issue #{number} holds a spec, and its text came back empty",
                               issue=number)
 
-    def _whole_row(self, number: int, issue: dict) -> None:
-        """Refuse a spec's row that lost what the document is put back together from."""
-        title = issue.get("title")
-        wrong = [name for name, ok in (
-            ("title", isinstance(title, str) and title.strip()),
-            ("labels", isinstance(issue.get("labels"), list)),
-            ("assignees", isinstance(issue.get("assignees"), list))) if not ok]
-        if wrong:
-            raise _unread(f"the listing brought spec #{number} with no readable {', '.join(wrong)}",
-                          issue=number)
+    def _counted_open(self) -> int:
+        """How many issues the repository says it has open, or the refusal when it does not say.
+        GitHub counts issues there and no pull request, as the listing does once those are out."""
+        count = self._reread_open_issues()
+        if count is None:
+            raise BackendRefusal({
+                "code": "sp-gh-count-unread", "exit": 2,
+                "message": f"`gh repo view` did not say how many issues {self.repo} has open, so "
+                           "nobody can say that a listing of them is whole; nothing was read and "
+                           "nothing was written",
+                "remedy": f"run `gh repo view {self.repo} --json issues` by hand, repair what it "
+                          "says and run this again"})
+        return count
 
     def _every_issue(self, with_text: bool) -> dict[int, tuple[str, str]]:
         """`{number: (state, text)}` of every issue, open and closed, from the second API; the text
@@ -435,8 +474,9 @@ class GitHubReader:
     def _issue_labels(self, issue: dict) -> list[str]:
         """Every label name on `issue`, RAW — the `spec:` rendering included. Only the write
         path wants them this way; readers want `declared_tags` over the result."""
-        return [str(lbl.get("name")) for lbl in (issue.get("labels") or [])
-                if isinstance(lbl, dict) and lbl.get("name")]
+        names = [lbl.get("name") if isinstance(lbl, dict) else lbl
+                 for lbl in (issue.get("labels") or [])]
+        return [str(name) for name in names if name]
 
     def _lean_rows(self) -> list[dict]:
         """The provider's cheap spec index: title, state and the visible `spec:` labels.
@@ -512,7 +552,7 @@ class GitHubReader:
         labels = declared_tags(self._issue_labels(issue))
         if labels:
             out["tags"] = labels
-        assignees = [a.get("login") for a in (issue.get("assignees") or [])
+        assignees = [a.get("login") for a in (issue.get("assignees") or [issue.get("assignee")])
                     if isinstance(a, dict) and a.get("login")]
         if assignees:
             out["assignee"] = assignees[0]

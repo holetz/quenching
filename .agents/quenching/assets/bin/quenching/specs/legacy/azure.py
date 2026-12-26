@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 
 from quenching.common.config import config_name
 from quenching.specs.backends import azure as az_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.config import AZ_DEFAULT_DISCOVERY_TAG
-from quenching.specs.legacy.hybrid import SPEC_LABEL, hybrid_title_join, hybrid_unwrap
+from quenching.specs.legacy.hybrid import (SPEC_LABEL, filled, hybrid_title_join, hybrid_unwrap,
+                                           unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -94,6 +96,31 @@ def azure_restore_trailing_newline(doc: str) -> str:
     return doc
 
 
+def _person(value) -> bool:
+    if isinstance(value, dict):
+        value = value.get("uniqueName") or value.get("displayName")
+    return filled(value)
+
+
+def _date(value) -> bool:
+    return isinstance(value, str) and bool(re.match(r"\d{4}-\d\d-\d\dT", value))
+
+
+def _text(value) -> bool:
+    return isinstance(value, str)
+
+
+#: The fields of a work item as Azure's REST reference gives them. A field with no value is not in
+#: the answer, even when it was asked for, so all but the two every item has may be absent. A person
+#: is an identity object, or a `Name <mail>` string.
+AZ_FORMS = {"System.Title": (False, filled), "System.State": (False, filled),
+            "System.Description": (True, _text), "System.Tags": (True, _text)}
+#: What is read of a spec only.
+AZ_SPEC_FORMS = {"System.AssignedTo": (True, _person),
+                 "Microsoft.VSTS.Scheduling.StartDate": (True, _date),
+                 "Microsoft.VSTS.Scheduling.TargetDate": (True, _date)}
+
+
 def _unread(message: str, *ids: int) -> BackendRefusal:
     return BackendRefusal({"code": "sp-az-item-unreadable", "exit": 2, "items": list(ids),
                            "message": message + "; nothing was read and nothing was written"})
@@ -116,6 +143,11 @@ class AzureReader:
     says there are none, and a spec that was not read would be left behind in silence."""
 
     name = "azure-boards"
+    #: What Azure's answers cannot prove, for whoever moves the specs to say.
+    unchecked = (
+        "an assignee or a date that Azure lost on the way, because it leaves an empty field out: "
+        "compare the specs that came with none",
+        "a spec that both queries of Azure leave out: compare the count and the ids")
     #: Off in the write class, whose verbs keep the reading they always had.
     _whole = True
 
@@ -318,15 +350,15 @@ class AzureReader:
         number, fields = item["id"], item.get("fields")
         if not isinstance(fields, dict):
             raise _unread(f"work item {number} came back with no fields", number)
-        text = fields.get("System.Description", "")
-        wrong = [name for name in ("System.Title", "System.State")
-                 if not isinstance(fields.get(name), str) or not fields[name].strip()]
-        wrong += [name for name in ("System.Description", "System.Tags")
-                  if not isinstance(fields.get(name, ""), str)]
-        person = fields.get("System.AssignedTo", "")
-        if not isinstance(person, str) and not (isinstance(person, dict) and (
-                person.get("uniqueName") or person.get("displayName"))):
-            wrong.append("System.AssignedTo")
+        wrong = unreadable_fields(fields, AZ_FORMS)
+        text = "" if wrong else fields.get("System.Description", "")
+        marked = bool(hybrid_unwrap(text)[1])
+        if marked:
+            wrong = unreadable_fields(fields, AZ_SPEC_FORMS)
+        # The query found the item by its tag, so the tag is among what the item brings.
+        if not wrong and tagged and (self.discovery_tag or "").lower() not in fields.get(
+                "System.Tags", "").lower():
+            wrong = ["System.Tags"]
         if wrong:
             raise _unread(f"work item {number} came back with no readable {', '.join(wrong)}",
                           number)
@@ -334,7 +366,7 @@ class AzureReader:
                 tag.startswith(SPEC_LABEL) for tag in self._raw_tags(item))):
             raise _unread(f"work item {number} is tagged as a spec, and its text came back empty",
                           number)
-        return bool(hybrid_unwrap(text)[1])
+        return marked
 
     def _row_of(self, item: dict) -> tuple[dict, int, str, str, dict, list[str]] | None:
         """One work item as a listing row, or None where the marker says it is not a spec.

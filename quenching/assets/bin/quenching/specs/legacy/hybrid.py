@@ -114,6 +114,21 @@ def hybrid_unwrap_part(body: str) -> tuple[int, str, bool]:
     return int(m.group(1)), body[m.end():], m.group(3) == "1"
 
 
+def filled(value) -> bool:
+    """Whether `value` is a text that says something."""
+    return isinstance(value, str) and bool(value.strip())
+
+
+def unreadable_fields(held: dict, forms: dict) -> list[str]:
+    """The names of `forms` whose value in `held` cannot be read, by the one rule of the readers: a
+    field is either absent in the way its host documents, or well formed.
+
+    `forms` maps a name to `(may be absent, is well formed)`. Whatever is neither was lost or
+    changed on the way, and reading on would drop it from the document in silence."""
+    return [name for name, (may_lack, well_formed) in forms.items()
+            if not (well_formed(held[name]) if name in held else may_lack)]
+
+
 def hybrid_part_total(body: str) -> int:
     """How many parts a continuation comment says its document has; 0 for a person's comment."""
     m = HYBRID_PART_MARKER_RE.match((body or "").replace("\r\n", "\n"))

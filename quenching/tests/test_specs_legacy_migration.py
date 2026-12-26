@@ -191,7 +191,7 @@ class Readers(unittest.TestCase):
         for reader in (GitHubReader, AzureReader):
             with self.subTest(reader.__name__):
                 self.assertEqual((object,), reader.__bases__)
-                self.assertEqual(["list_specs", "name", "read_spec"],
+                self.assertEqual(["list_specs", "name", "read_spec", "unchecked"],
                                  [n for n in dir(reader) if not n.startswith("_")])
 
 

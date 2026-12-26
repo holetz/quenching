@@ -30,6 +30,7 @@ def add_issue(state, number, title, body, *, closed=False, labels=(), assignee=N
              "closed_at": STAMP if closed else None,
              "html_url": f"https://github.com/{REPO}/issues/{number}",
              "labels": [{"name": name} for name in sorted(labels)],
+             "assignee": {"login": assignee} if assignee else None,
              "assignees": [{"login": assignee}] if assignee else []}
     if pull_request:
         issue["pull_request"] = {"url": f"https://api.github.com/repos/{REPO}/pulls/{number}"}

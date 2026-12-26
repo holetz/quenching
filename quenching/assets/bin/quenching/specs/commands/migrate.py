@@ -375,6 +375,7 @@ def migrate(source, target, source_namespace: dict, *, write: bool,
               "closed": len(items) - len(open_ids), "unreadable": unreadable,
               "problems": problems, "rewritten": rewritten,
               "ids": [i for i, _, _ in items], "keptOnBranch": kept,
+              "notChecked": list(getattr(source, "unchecked", ())),
               "onlyOnBranch": [int(row["id"]) for row in target.list_specs()
                                if int(row["id"]) not in ids],
               "branchConfig": config,
@@ -1334,6 +1335,7 @@ def cmd_migrate(args, root: str, out: Emitter) -> int:
     if mine and theirs and mine != theirs:
         lines.append(f"  artifactLanguage: the branch says {json.dumps(_masked(theirs))} and the "
                      f"file {json.dumps(_masked(mine))}; the branch's wins")
+    lines += [f"  not checked: {limit}" for limit in report["notChecked"]]
     if not args.write:
         lines.append("nothing was written — pass --write to commit the batch")
     out.emit(False, report, "\n".join(lines))

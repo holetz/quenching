@@ -1,8 +1,12 @@
 """An old store that was not read whole moves nothing: each answer that lost something, with exit 0,
 refuses the migration by name and is never "not in use" for `tracker-store`."""
+import datetime
+import json
+import subprocess
+import sys
 import unittest
 
-from _legacy_store import DOCS, AzureStore, GitHubStore, hybrid_split, hybrid_wrap_part
+from _legacy_store import CQ, DOCS, AzureStore, GitHubStore, hybrid_split, hybrid_wrap_part
 from quenching.specs.backends.hybrid import GH_PART_MAX
 
 #: The branch as a server that rewrites it leaves it: another tree, or nothing.
@@ -86,6 +90,36 @@ class Whole:
         self.assertEqual(DOCS, self.branch_docs())
 
 
+    def last_lines(self):
+        """The end of what a dry run prints for a person."""
+        done = subprocess.run(
+            [sys.executable, CQ, "specs", "migrate", "--to", "git", "--from", self.BACKEND],
+            cwd=self.repo, env=self.env, capture_output=True, text=True, encoding="utf-8",
+            stdin=subprocess.DEVNULL)
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        return done.stdout.splitlines()[-4:]
+
+    def moves_whole(self):
+        code, said = self.migrate("--write")
+        self.assertEqual((0, True), (code, said["ok"]), said)
+        self.assertEqual(DOCS, self.branch_docs())
+        self.assertEqual(said["notChecked"], [line.split("not checked: ")[1] for line in
+                                              self.last_lines() if "not checked: " in line])
+        return " ".join(said["notChecked"])
+
+
+def opened(count):
+    """The answer of `gh repo view` in a repository with `count` open issues."""
+    return {"raw": json.dumps({"nameWithOwner": "org/repo", "url": "https://github.com/org/repo",
+                               "issues": {"totalCount": count}})}
+
+
+def malformed(kind, prefix, code, fields):
+    """One fault per `(field, value)`: spec 11 comes back with that value, which no host documents."""
+    return {f"{field}: {held}": ({kind: {"set": {"11": {prefix + field: held}}}}, code, ("11", field))
+            for field, held in fields}
+
+
 class OnGitHub(Whole, GitHubStore):
     LISTING, ITEM = "sp-gh-listing-mismatch", "sp-gh-item-unreadable"
     FAULTS = {
@@ -110,7 +144,42 @@ class OnGitHub(Whole, GitHubStore):
         "the second listing prints nothing": ({"index": {"raw": ""}}, "sp-gh-empty-listing", ()),
         "the second listing omits one": ({"index": {"omit": [14]}}, LISTING, ("#14",)),
         "the second listing holds a null": ({"index": {"null": [14]}}, ITEM, ()),
+        "both listings omit an open spec": (
+            {"list": {"omit": [12]}, "index": {"omit": [12]}}, "sp-gh-short-listing", ()),
+        "both listings empty": (
+            {"list": {"raw": "[[]]"}, "index": {"raw": "[]"}}, "sp-gh-short-listing", ()),
+        "no open count": ({"view": {"raw": ""}}, "sp-gh-count-unread", ()),
+        **malformed("list", "", ITEM, (("labels", [{}]), ("labels", [None]), ("labels", [{"name": ""}]),
+                                       ("labels", {}), ("assignees", [{}]), ("assignees", [None]),
+                                       ("assignees", [{"login": 1}]), ("assignees", []))),
+        "no labels": ({"list": {"drop": {"11": ["labels"]}}}, ITEM, ("#11", "labels")),
+        "no assignees": ({"list": {"drop": {"11": ["assignees"]}}}, ITEM, ("#11", "assignees")),
+        "neither form of the assignee": (
+            {"list": {"drop": {"12": ["assignees", "assignee"]}}}, ITEM, ("#12", "assignees")),
     }
+
+    def test_fields_absent_as_github_documents_them_are_no_fault(self):
+        self.spoil(list={"drop": {"4": ["body", "assignees"], "12": ["assignees"], "14": ["assignee"]},
+                         "set": {"11": {"labels": ["alpha", "front:specs", "spec:approved"]}}})
+        self.assertIn("emptied", self.moves_whole())
+
+    def test_a_busy_repository_still_moves_whole(self):
+        held = 4        # issues 1, 2 and the open specs are 5; pull request 3 is in no count
+        self.assertEqual(held + 1, json.loads(self.FAKE.run(self.state, ["repo", "view"])[1])
+                         ["issues"]["totalCount"])
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for name, count, closed in (("one opened after the count", held, None),
+                                    ("one closed after the count", held + 2, now)):
+            with self.subTest(name):
+                self.change(lambda state: state["issues"]["4"].update(
+                    closed_at=closed or state["issues"]["4"]["closed_at"]))
+                self.spoil(view=opened(count))
+                self.assertEqual(0, self.migrate()[0])
+        self.moves_whole()
+
+    def test_a_count_that_was_only_old_is_read_again(self):
+        self.spoil(**{"view:1": opened(9), "view:2": opened(9)})
+        self.moves_whole()
 
     def test_a_spec_emptied_in_both_answers_is_named_by_its_label(self):
         self.change(lambda state: state["issues"]["12"].update(body=None))
@@ -171,6 +240,15 @@ class OnAzure(Whole, AzureStore):
         "an item with no title": ({"batch": {"drop": {"12": ["fields/System.Title"]}}}, ITEM, ("12",)),
         "an item with no state": ({"batch": {"drop": {"14": ["fields/System.State"]}}}, ITEM, ("14",)),
         "an item with null fields": ({"batch": {"set": {"12": {"fields": None}}}}, ITEM, ("12",)),
+        "a tagged item with no tags": (
+            {"batch": {"drop": {"12": ["fields/System.Tags"]}}}, ITEM, ("12", "System.Tags")),
+        "a tagged item with other tags": (
+            {"batch": {"set": {"12": {"fields/System.Tags": "alpha"}}}}, ITEM, ("12", "System.Tags")),
+        **malformed("batch", "fields/", ITEM, (
+            ("System.AssignedTo", {}), ("System.AssignedTo", {"uniqueName": 1}),
+            ("System.AssignedTo", ""), ("System.Tags", ["quenching-spec"]),
+            ("Microsoft.VSTS.Scheduling.StartDate", "soon"),
+            ("Microsoft.VSTS.Scheduling.TargetDate", 1))),
     }
 
     def test_a_field_of_another_type_is_unreadable(self):
@@ -179,6 +257,11 @@ class OnAzure(Whole, AzureStore):
                 self.assertIn(name, self.FAKE.load(self.state)["items"]["11"]["fields"])
                 self.spoil(batch={"set": {"11": {"fields/" + name: None}}})
                 self.refuses(self.ITEM, "11", name)
+
+    def test_fields_absent_as_azure_documents_them_are_no_fault(self):
+        self.assertNotIn("System.AssignedTo", self.FAKE.load(self.state)["items"]["12"]["fields"])
+        self.spoil(batch={"set": {"11": {"fields/System.AssignedTo": "ana"}}})
+        self.assertIn("assignee", self.moves_whole())
 
     def test_a_spec_whose_tag_a_person_removed_is_named(self):
         self.change(lambda state: state["items"]["12"]["fields"].pop("System.Tags"))
