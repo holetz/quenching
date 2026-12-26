@@ -2,7 +2,7 @@
  * A fiação do plugin: o que cada hook da API de plugin V2 decide com o motor de `judge.ts`. A
  * superfície que o plugin usa vem como tipo estrutural, para o teste rodar sem o OpenCode.
  */
-import { hostname } from "node:os"
+import { homedir, hostname } from "node:os"
 import { basename, dirname, join } from "node:path"
 import {
   changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
@@ -24,6 +24,8 @@ export interface PermissionEvaluation {
   readonly action: string
   readonly resources: ReadonlyArray<string>
   readonly metadata?: Record<string, unknown>
+  /** De que chamada vem o pedido. No Code Mode o `id` é o do `execute` externo; o `messageID` é o mesmo. */
+  readonly source?: { readonly type?: string; readonly messageID?: string }
   effect: "allow" | "deny" | "ask"
   message?: string
 }
@@ -32,6 +34,7 @@ export interface PermissionEvaluation {
 export interface ToolCall {
   readonly tool: string
   readonly sessionID: string
+  readonly messageID?: string
   readonly codemode?: boolean
   input: unknown
 }
@@ -76,6 +79,8 @@ const LEGACY_WORK_AREA = ".quenching"
 const WORKTREE_TOOL = /(?:^|[._])worktree_create$/
 /** As ferramentas de edição, com ou sem o espaço de nomes: o `input` delas é o que o arquivo recebe. */
 const EDIT_TOOL = /(?:^|[._])(?:edit|write|multiedit|patch|apply_patch)$/i
+/** A shell nativa, com ou sem o espaço de nomes: a de outro servidor (`ssh_shell`) roda em outro lugar. */
+const SHELL_TOOL = /^(?:opencode[._])?(?:bash|shell|pwsh|powershell)$/i
 const WORKTREE_REFUSAL =
   "quenching: the native `worktree_create` makes a worktree outside the slot pool, with no lock, no `branch:` record and " +
   "no `worktreeSetup`. Take a slot with `/quenching-git branch` (`cq git worktree acquire`)."
@@ -108,8 +113,17 @@ const EDIT_ACTIONS = new Set(["edit", "write", "patch", "apply_patch", "multiedi
 
 const asText = (value: unknown): string | null => (typeof value === "string" && value ? value : null)
 
-function commandOf(event: PermissionEvaluation): string | null {
-  return asText(event.metadata?.command) ?? (event.resources.length ? event.resources.join(" ") : null)
+/** Os comandos que um pedido de permissão mostra: o cru, se vier, ou cada recurso como um comando próprio. */
+function commandsOf(event: PermissionEvaluation): string[] {
+  const raw = asText(event.metadata?.command)
+  return raw ? [raw] : event.resources.filter((resource) => !!resource)
+}
+
+/** O diretório de uma chamada de shell, resolvido como o OpenCode resolve o `workdir` dela. */
+function workdirOf(input: { workdir?: unknown }, base: string): string {
+  const workdir = asText(input.workdir)
+  if (!workdir) return base
+  return resolve(base, /^~(?:\/|$)/.test(workdir) ? join(homedir(), workdir.slice(1)) : workdir)
 }
 
 function directoryOf(event: PermissionEvaluation, fallback: string): string {
@@ -130,9 +144,10 @@ export interface Guard {
   shell(event: ShellCreate): void
   /**
    * Recusa a ferramenta nativa `worktree_create` com `shared.git.worktreeGuard` (sem ela, só avisa) e
-   * uma edição cujo conteúdo o `guard-edits` recusa.
+   * uma edição cujo conteúdo o `guard-edits` recusa. O comando de uma chamada de shell é julgado aqui,
+   * cru, como o modelo o escreveu.
    */
-  tool(event: ToolCall): void
+  tool(event: ToolCall): Promise<void> | void
   /** Regrava o ponteiro da spec de uma sessão, como a compactação pede. */
   pointer(sessionID: string): Promise<void>
 }
@@ -336,6 +351,47 @@ export function guard(
     await host.instruction(sessionID, PENDING_KEY, reasons.length ? reasons.join("; ") : null)
   }
 
+  // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
+
+  const judge = (command: string, cwd: string): Found => merge(judgeShell(env, command, cwd), judgeCoauthor(env, command, cwd))
+  // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
+  const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
+    decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
+
+  /** O que se segue a uma chamada que passa: o aviso guardado, o ponteiro e as pendências. */
+  const passed = (sessionID: string, warns: string[], paths: string[], command: string | null): Promise<void> | void => {
+    note(sessionID, warns)
+    if (host) return begin(sessionID).then(() => track(sessionID, paths, command))
+  }
+
+  /** Por sessão, a última mensagem com chamada de shell e os comandos crus que passaram nela. */
+  const cleared = new Map<string, { messageID: string; commands: string[] }>()
+
+  /** Se `execute.before` já deixou passar, na mesma mensagem, um comando com todos os recursos do pedido. */
+  const judged = (event: PermissionEvaluation): boolean => {
+    const held = cleared.get(event.sessionID)
+    return event.source?.type === "tool" && held !== undefined && held.messageID === event.source.messageID &&
+      held.commands.some((command) => event.resources.every((resource) => command.includes(resource)))
+  }
+
+  const shellCall = (event: ToolCall): Promise<void> | void => {
+    const input = (event.input ?? {}) as { command?: unknown; workdir?: unknown }
+    const command = asText(input.command)
+    if (!command) return
+    const found = judge(command, workdirOf(input, base))
+    const refused = refusal(verdict(found))
+    if (refused !== null) {
+      void begin(event.sessionID)
+      throw new Error(refused)
+    }
+    if (event.messageID) {
+      const held = cleared.get(event.sessionID)
+      if (held?.messageID === event.messageID) held.commands.push(command)
+      else cleared.set(event.sessionID, { messageID: event.messageID, commands: [command] })
+    }
+    return passed(event.sessionID, found.warn, [], command)
+  }
+
   return {
     pending,
     pointer: writePointer,
@@ -345,10 +401,11 @@ export function guard(
       let command: string | null = null
       const edited: string[] = []
       if (SHELL_ACTIONS.has(action)) {
-        command = commandOf(event)
-        if (!command) return
+        const commands = commandsOf(event)
+        if (!commands.length || judged(event)) return
         const cwd = directoryOf(event, base)
-        found = merge(judgeShell(env, command, cwd), judgeCoauthor(env, command, cwd))
+        found = merge(...commands.map((each) => judge(each, cwd)))
+        command = commands.join("\n")
       } else if (EDIT_ACTIONS.has(action) && event.resources.length) {
         edited.push(...event.resources)
         found = judgeEdit(env, edited, directoryOf(event, base))
@@ -357,16 +414,13 @@ export function guard(
         }
       }
       if (!found) return
-      const { decision, text } = verdict(found)
-      // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
-      if (decision === "deny" || decision === "ask") {
+      const refused = refusal(verdict(found))
+      if (refused !== null) {
         event.effect = "deny"
-        event.message = decision === "ask" ? `${text} ${NOBODY}` : text
+        event.message = refused
         return host ? begin(event.sessionID) : undefined
       }
-      if (decision === "warn") note(event.sessionID, found.warn)
-      if (!host) return
-      return begin(event.sessionID).then(() => track(event.sessionID, edited, command))
+      return passed(event.sessionID, found.warn, edited, command)
     },
     tool(event) {
       if (WORKTREE_TOOL.test(event.tool)) {
@@ -374,6 +428,7 @@ export function guard(
         note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
         return
       }
+      if (SHELL_TOOL.test(event.tool)) return shellCall(event)
       if (!EDIT_TOOL.test(event.tool)) return
       const changes = changesOf(event.input)
       if (!changes.length) return
