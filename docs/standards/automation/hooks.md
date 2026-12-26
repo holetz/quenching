@@ -516,9 +516,13 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 common one, `cd` and `git -C` followed) off what it has checked out, because every session working
 there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). The key is read
 from the `rules.json` at the root of the repository the command acts on, never from one above it, so a
-separate clone kept inside the checkout follows its own configuration; a directory that a
-`git worktree` addition earlier in the same command creates, with only `&&` in between, is not judged
-as the primary. Free: the branch
+separate clone kept inside the checkout follows its own configuration. A switch in the folder that
+`git worktree add` creates earlier in the same command is free only when the addition surely created
+it and the switch surely runs there: the folder did not exist, the addition is not after `||` and has
+only options known to create, nothing but a plain `cd` sits between the two, joined by `&&`, the
+switch is that folder itself (not one below it) through `git -C` or `cd` only (no `--git-dir`,
+`--work-tree`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` anywhere in the command), and neither
+segment holds a substitution. Any doubt is refused. Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
 `master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
 `--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a

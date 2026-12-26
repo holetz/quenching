@@ -274,12 +274,11 @@ function worktreeAdd(args: string[]): { destination: string | null; detached: bo
   return { destination, detached }
 }
 
-function judgeWorktree(env: Env, args: string[], directory: string | null, found: Found, created: string[]): void {
+function judgeWorktree(env: Env, args: string[], directory: string | null, found: Found): void {
   if (args[0] !== "add") return
   const { destination, detached } = worktreeAdd(args.slice(1))
   const root = repository(env, directory)
   const target = destination ? moved(directory, destination) : null
-  if (target !== null && !env.probe.exists(target)) created.push(resolve(target))
   // The base worktree the RED proof of a regression test is measured in.
   if (root !== null && target !== null && resolve(target) === resolve(root, RED)) return
   const problems: string[] = []
@@ -410,13 +409,12 @@ function movesHead(env: Env, subcommand: string, name: string, directory: string
 }
 
 /** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch. */
-function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found, created: string[]): void {
+function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found, created: string | null): void {
   const target = switchTarget(subcommand, args)
   const root = repository(env, directory)
   if (target === null || directory === null || root === null) return
-  const here = resolve(directory)
-  // Numa worktree que este comando cria antes, e que ainda não existe.
-  if (created.some((path) => here === path || here.startsWith(path + sep))) return
+  // Na worktree que este comando acabou de criar.
+  if (resolve(directory) === created) return
   // As chaves do próprio repositório, nunca as de um acima dele: um clone dentro do checkout não as herda.
   const rules = env.rules.at(root)
   const settings: Section = rules?.path === join(root, RELATIVE) ? rules.git : {}
@@ -833,9 +831,45 @@ function judgeWrappedText(env: Env, text: string, start: string | null, found: F
   }
 }
 
-function judgeGit(env: Env, call: GitCall, found: Found, created: string[]): void {
+const ADD_FLAGS = new Set(["-f", "--force", "-d", "--detach", "--checkout", "--no-checkout", "--lock", "-q",
+  "--quiet", "--track", "--no-track", "--guess-remote", "--no-guess-remote", "--relative-paths", "--orphan"])
+const ADD_VALUES = new Set(["-b", "-B", "--reason"])
+const REPOINTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"]
+
+/** Se o shell pode fazer de uma palavra outra coisa que não o que ela diz. */
+const mayExpand = (words: string[]): boolean => words.some((word) => /[$`(*?[{]/.test(word))
+
+/** O `gitCall` de um `git` sem prefixo, sem opção global além de `-C` e sem nada que o shell expanda,
+ *  senão null: o resto pode apontá-lo para outro repositório ou não criar nada. */
+function plainGit(words: string[], directory: string | null): GitCall | null {
+  if (words[0] !== "git" || mayExpand(words)) return null
+  let index = 1
+  while (words[index] === "-C") index += 2
+  if (words[index]?.startsWith("-")) return null
+  return gitCall(words, directory)
+}
+
+/** A pasta que existe como worktree nova sempre que o que vem depois do `&&` roda, senão null. */
+function createdFolder(env: Env, link: string, words: string[], directory: string | null): string | null {
+  // Depois de `||` a criação pode ser pulada.
+  if (!(["", "&&", ";"].includes(link) || /^\n+$/.test(link))) return null
+  const call = plainGit(words, directory)
+  if (!call || call.subcommand !== "worktree" || call.args[0] !== "add") return null
+  const operands: string[] = []
+  for (let index = 1; index < call.args.length; index++) {
+    const arg = call.args[index]
+    if (ADD_VALUES.has(arg)) index++
+    else if (!arg.startsWith("-")) operands.push(arg)
+    // `--help` e qualquer grafia que não se sabe criar.
+    else if (!ADD_FLAGS.has(arg)) return null
+  }
+  const target = operands.length === 1 || operands.length === 2 ? moved(call.directory, operands[0]) : null
+  return target === null || env.probe.exists(target) ? null : resolve(target)
+}
+
+function judgeGit(env: Env, call: GitCall, found: Found, created: string | null = null): void {
   const { subcommand, args, directory } = call
-  if (subcommand === "worktree") judgeWorktree(env, args, directory, found, created)
+  if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
   if (subcommand === "clean") judgeClean(env, args, directory, found)
   if (subcommand === "switch" || subcommand === "checkout") judgeSwitch(env, subcommand, args, directory, found, created)
   if (subcommand === "push" && forcesPush(args)) {
@@ -1339,12 +1373,15 @@ function linkedSegments(tokens: string[]): [string, string[]][] {
 function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
   let where = directory
-  const created: string[] = [] // worktrees criadas até aqui, enquanto só `&&` veio depois
+  let created: string | null = null // a worktree recém-criada, enquanto só `cd` ligado por `&&` veio depois
+  const repointed = tokens.some((token) => REPOINTS.some((name) => token.includes(name)))
   for (const [link, raw] of linkedSegments(tokens)) {
     check()
-    if (link !== "&&") created.length = 0
+    const added: string | null = link === "&&" ? created : null
+    created = null
     const stripped = withoutRedirects(raw)
     const words = commandWords(stripped)
+    if (raw[0] === "cd" && raw.length === 2 && !raw[1].startsWith("-") && !mayExpand(raw)) created = added
     if (words[0] === "cd" && words.length > 1 && commandWords(stripped, false)[0] === "cd") {
       const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
       // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
@@ -1353,7 +1390,12 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     }
     copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
-    if (call) judgeGit(env, call, found, created)
+    if (call) {
+      // uma substituição no segmento, o alvo de um redirecionamento ou `<(` inclusive, pode rodar antes do git
+      const bare = added !== null && plainGit(stripped, where) !== null && !raw.some((word) => /[$`(]/.test(word))
+      judgeGit(env, call, found, bare ? added : null)
+    }
+    if (!repointed && !raw.some((word) => /[$`(]/.test(word))) created ??= createdFolder(env, link, stripped, where)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
     const args = ghCall(words)

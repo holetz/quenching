@@ -1044,14 +1044,12 @@ def worktree_add(args: list[str]) -> tuple[str | None, bool]:
     return destination, detached
 
 
-def judge_worktree(args: list[str], directory, found: dict, created: list) -> None:
+def judge_worktree(args: list[str], directory, found: dict) -> None:
     if args[:1] != ["add"]:
         return
     destination, detached = worktree_add(args[1:])
     root = repository(directory)
     target = moved(directory, destination) if destination else None
-    if target and not os.path.exists(target):
-        created.append(os.path.abspath(target))
     if root and target and os.path.realpath(target) == os.path.realpath(os.path.join(root, RED)):
         return  # the base worktree the RED proof of a regression test is measured in
     problems = []
@@ -1069,6 +1067,52 @@ def judge_worktree(args: list[str], directory, found: dict, created: list) -> No
             " and ".join(problems) + ": take a slot with `/quenching-git branch` "
             "(`cq git worktree acquire`), which links, sets up and records it"
             + ("" if guard else " (`shared.git.worktreeGuard` denies this)") + ".")
+
+
+ADD_FLAGS = frozenset(("-f", "--force", "-d", "--detach", "--checkout", "--no-checkout", "--lock", "-q",
+                       "--quiet", "--track", "--no-track", "--guess-remote", "--no-guess-remote",
+                       "--relative-paths", "--orphan"))
+ADD_VALUES = frozenset(("-b", "-B", "--reason"))
+REPOINTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+
+
+def may_expand(words: list[str], marks: str = "$`(*?[{") -> bool:
+    """Whether the shell may make something else of a word than what it reads."""
+    return any(set(word) & set(marks) for word in words)
+
+
+def plain_git(words: list[str], directory):
+    """`git_call` of a bare `git` with no global option but `-C` and nothing the shell expands, else
+    None: whatever else could point it at another repository or create nothing."""
+    if words[:1] != ["git"] or may_expand(words):
+        return None
+    index = 1
+    while words[index:index + 1] == ["-C"]:
+        index += 2
+    if words[index:index + 1] and words[index].startswith("-"):
+        return None
+    return git_call(words, directory)
+
+
+def created_folder(link: str, words: list[str], directory) -> str | None:
+    """The folder that exists as a new worktree whenever what follows `&&` runs, else None."""
+    if not (link in ("", "&&", ";") or set(link) == {"\n"}):
+        return None  # after `||` the addition may be skipped
+    call = plain_git(words, directory)
+    if not call or call[0] != "worktree" or call[1][:1] != ["add"]:
+        return None
+    operands, rest = [], call[1][1:]
+    while rest:
+        if rest[0] in ADD_VALUES:
+            rest = rest[2:]
+            continue
+        if not rest[0].startswith("-"):
+            operands.append(rest[0])
+        elif rest[0] not in ADD_FLAGS:
+            return None  # `--help` and any spelling not known to create
+        rest = rest[1:]
+    target = moved(call[2], operands[0]) if len(operands) in (1, 2) else None
+    return None if target is None or os.path.lexists(target) else os.path.abspath(target)
 
 
 def copies_secret(words: list[str], directory, found: dict) -> None:
@@ -1210,15 +1254,14 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
-def judge_switch(subcommand: str, args: list[str], directory, found: dict, created=()) -> None:
+def judge_switch(subcommand: str, args: list[str], directory, found: dict, created=None) -> None:
     """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
     target = switch_target(subcommand, args)
     root = repository(directory)
     if target is None or root is None:
         return
-    here = os.path.abspath(directory)
-    if any(here == path or here.startswith(path + os.sep) for path in created):
-        return  # in a worktree this command creates first, which does not exist yet
+    if os.path.abspath(directory) == created:
+        return  # in the worktree this command has just created
     settings = _rules().git_at(root)
     if settings.get("worktreeGuard") is not True:
         return
@@ -1500,10 +1543,10 @@ def judge_wrapped_text(text: str, directory, found: dict, depth: int) -> None:
             judge_wrapped(part, directory, found, depth + 1)
 
 
-def judge_git(call, found: dict, created: list) -> None:
+def judge_git(call, found: dict, created=None) -> None:
     subcommand, args, directory = call
     if subcommand == "worktree":
-        judge_worktree(args, directory, found, created)
+        judge_worktree(args, directory, found)
     if subcommand == "clean":
         judge_clean(args, directory, found)
     if subcommand in ("switch", "checkout"):
@@ -2212,15 +2255,17 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     # a text read apart from its command (`judge_extra`) does not know what runs before it
     following = _depth == 0
-    created: list = []  # worktrees added so far, while only `&&` has followed
+    created = None  # the worktree just added, while only `cd` joined by `&&` has followed
+    repointed = any(name in token for token in tokens for name in REPOINTS)
     for link, raw in linked_segments(tokens):
         check()
-        if link != "&&":
-            created.clear()
+        added, created = created if link == "&&" else None, None
         settled = following and in_place(raw)
         following = following and plain_push(raw)
         stripped = without_redirects(raw)
         words = command_words(stripped)
+        if raw[:1] == ["cd"] and len(raw) == 2 and not raw[1].startswith("-") and not may_expand(raw):
+            created = added
         if words[:1] == ["cd"] and len(words) > 1 and command_words(stripped, by_path=False) == words:
             operands = [word for word in words[1:] if word != "--" and not (len(word) > 1 and word[0] == "-")]
             # an escaped CR in any word, or more than one operand ("too many arguments"): the `cd` fails, the cwd stays
@@ -2230,7 +2275,11 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         copies_secret(words, directory, found)
         call = git_call(words, directory)
         if call:
-            judge_git(call, found, created)
+            # a substitution in the segment, a redirect target or `<(` included, may run before git does
+            bare = added and plain_git(stripped, directory) and not may_expand(raw, "$`(")
+            judge_git(call, found, added if bare else None)
+        if not repointed and not may_expand(raw, "$`("):
+            created = created or created_folder(link, stripped, directory)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
         judge_braces(words, directory, found)

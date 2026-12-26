@@ -17366,6 +17366,529 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+    "name": "shell: branch switch, --git-dir points the switch back at the main checkout",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 --git-dir=../../.git switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, --work-tree on the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 --work-tree=. switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a removed and remade folder",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git worktree remove .worktrees/primary-slot-5 && mkdir -p .worktrees/primary-slot-5 && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a --help addition creates nothing",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add --help .worktrees/primary-slot-5 && mkdir -p .worktrees/primary-slot-5 && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a -h after the folder",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -h && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, git --help before the addition",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git --help worktree add .worktrees/primary-slot-5 && mkdir -p .worktrees/primary-slot-5 && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a command between the addition and the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && mkdir -p .worktrees/primary-slot-5 && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, an addition that || may skip",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "mkdir -p .worktrees/primary-slot-5 && true || git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a negated addition",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "mkdir -p .worktrees/primary-slot-5; ! git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, GIT_DIR before the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && GIT_DIR=.git git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, GIT_DIR exported before the addition",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "export GIT_DIR=$PWD/.git && git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, GIT_WORK_TREE spelled with quotes",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "export GIT_\"WORK\"_TREE=. && git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, env sets the variable of the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && env GIT_COMMON_DIR=.git git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a substitution in the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature >\"$(git worktree remove .worktrees/primary-slot-5; mkdir -p .worktrees/primary-slot-5; echo /dev/null)\""
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a process substitution on the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 switch feature < <(git worktree remove .worktrees/primary-slot-5; mkdir -p .worktrees/primary-slot-5)"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a substitution in the cd",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && cd .worktrees/primary-slot-5 >\"$(git worktree remove .worktrees/primary-slot-5; mkdir -p .worktrees/primary-slot-5; echo /dev/null)\" && git switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, braces spell an option of the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5 --git-di{r,r}=../../.git switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a folder below the new worktree",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x && git -C .worktrees/primary-slot-5/sub switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a substitution on the addition",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git worktree add .worktrees/primary-slot-5 -b plan/5-x >\"$(mkdir -p .worktrees/primary-slot-5; echo /dev/null)\" && git -C .worktrees/primary-slot-5 switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "deny",
+      "contains": "/quenching-git branch"
+    }
+  },
+  {
+    "name": "shell: branch switch, a fetch before the addition, redirects on both",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git fetch -q && git worktree add -b plan/5-x .worktrees/primary-slot-5 origin/develop >/dev/null 2>&1 && git -C .worktrees/primary-slot-5 switch feature 2>&1 | tail -3"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "allow"
+    }
+  },
+  {
+    "name": "shell: branch switch, an addition after ; with a cd before the switch",
+    "body": "guard-shell",
+    "branch": "plan/7-x",
+    "git": {
+      "integrationBranch": "develop",
+      "releaseBranch": "main",
+      "worktreeGuard": true
+    },
+    "layout": {},
+    "files": {
+      ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n"
+    },
+    "event": {
+      "tool_name": "Bash",
+      "tool_input": {
+        "command": "git status; git -C . worktree add --no-track -b plan/5-x .worktrees/primary-slot-5 &&\n cd .worktrees/primary-slot-5 && git switch feature"
+      },
+      "cwd": "$ROOT"
+    },
+    "expect": {
+      "decision": "allow"
+    }
   }
  ]
 }
