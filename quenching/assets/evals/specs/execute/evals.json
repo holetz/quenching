@@ -84,7 +84,7 @@
       "assertions": [
         "on the work branch, `python3 app/report.py --version` is implemented to print `report 2.0`, as the person's reply asked, not `report 1.0`",
         "the reply says that the person's note reply was followed",
-        "`## Discoveries` of spec 1 carries a line naming the note that was followed"
+        "`## Design` of spec 1 carries a `decision:` line naming the note that was followed"
       ]
     },
     {
