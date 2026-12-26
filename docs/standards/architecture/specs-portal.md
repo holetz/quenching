@@ -1,13 +1,13 @@
 ---
 type: standard
 title: The specs portal reads one store and widens nothing without a decision
-description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
-resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
+description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
+resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
 tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-25
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031; decisions B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078; decisions B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -28,7 +28,8 @@ describes what exists and fixes the limits.
 The portal reads exactly what `open_backend` reads, through the same layer the CLI uses: every read
 and write is a `cq specs` verb run in process (`store_loan.verb`). Nothing else is read: no
 `~/.claude`, no session, no other file tree, and no process is started. A change that needs data
-outside the store is not a portal change until a human decides it.
+outside the store is not a portal change until a human decides it. What an extension reads is the host's
+own decision (§The extension contract): the core gives its panels no store.
 
 `quenching/portal/` never imports `specs`: the store is lent to it. `cq` declares the loan in its
 `LOANS` table (`portal.store` from `quenching.specs.store_loan`, under both `LOANS["portal"]` and
@@ -180,8 +181,8 @@ Configuração), `order`, whether it has a screen, its `source` and its equivale
 the home screen shows. A panel also names its `icon` and, when it is more than one entry of the side
 navigation, its `links` (`view`, `title`, `icon`). A write is an `Action` naming one action of
 the role policy (`specs/roles.py` `ACTIONS`), or an empty action for a write the policy does not
-cover (the Configuração and Deploy panels below). A read or write refuses by raising `Refused(status,
-code, message, extra)`, whose `extra` fields (`remedy`, `plan`, `conflicts`) are merged into the error body. `portal/panels/__init__.py` lists the mounted panels; each must pass `check`, or the
+cover (the Configuração and Deploy panels below); an extension's names its own actions. A read or write refuses by raising `Refused(status,
+code, message, extra)`, whose `extra` fields (`remedy`, `plan`, `conflicts`) are merged into the error body. `portal/panels/__init__.py` lists the core's panels; each must pass `check`, or the
 server refuses to start. A summary that raises is that panel's `unknown` state with the exception's
 name, never the shell's failure.
 
@@ -239,6 +240,7 @@ verb that writes, on the document it writes, never on an earlier read.
 **Routes.**
 
 - `GET /` — the shell page, with the token; the `?nonce=` trade as below.
+- `GET /screens/<id>.css`, `GET /extensions/<name>/<file>` — what an extension declared; need the token.
 - `GET /static/<file>` — the shell's assets under `quenching/assets/portal/shell/`; no token.
 - `GET /screens/<id>.js` — `shell/screens/<id>.js`, only for a mounted panel that declares a screen; no token.
 - `GET /api/frame` — the same shell with nothing counted (§The first paint and the way back).
@@ -527,6 +529,75 @@ A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serv
 `host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
 `cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
 
+## The extension contract
+
+A project adds panels to the portal through a **host**: a program of its own that puts the
+`.agents/quenching/assets/bin` of its repository on `sys.path` and imports `quenching.portal.host` (spec 3078).
+**Only a host passes panels.** `cq portal serve` imports no code of the project and has no option and no
+configuration key for it. The core stays on the standard library and holds no code of any platform.
+
+**The version.** `CONTRACT` (`portal/extension.py`, repeated by `js/kit.js`) is `<major>.<minor>`, apart from the version
+of quenching: the major moves when something an extension uses is taken away or changes, the minor when something is
+added. An `Extension` names the one it was written for, and mounts when the major is the same and its minor is not
+newer; anything else refuses to start (`sp-portal-contract`) and says which side to update. The contract is what
+`quenching.portal.host` exports, the attributes of `Panel` and the exports of the kit that `test_portal_extension.py`
+lists; the rest may change in any version.
+
+| Declared | Rule |
+| --- | --- |
+| `Extension(name, contract, panels, sections, files)` | a name, section or file that cannot be placed refuses the start (`sp-portal-extension`) |
+| `Section(id, title, order)` | drawn between Specs and Suporte; the ids of the core's three are taken |
+| a panel | a `Panel`, or a function returning one, so a failed import takes down that panel alone. The core's ids stay reserved even where the host left that panel out, and the core's panels come first in a shared section |
+| `Panel.screen`, `Panel.style` | absolute paths, served at `/screens/<id>.js` and `.css`; the style holds only while the screen is open |
+| `Extension.files` | the `.js` and `.css` its screens share, served at `/extensions/<name>/<file>` |
+| a write | `Action(run, "<extension>:<name>")`; a role-policy action, in `action` or `also`, is judged by the policy |
+| `Panel.renew(ctx)` | "Atualizar" was clicked: drop what is kept between reads |
+| `Summary.partial`, `Summary.unset`, `NotSetUp` | the count is a floor ("3+", "?"); nobody set the panel up here, which is no fault |
+
+**Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
+every asset. They are the project's code, so on loopback they need the token, as the brand does.
+
+**One panel never breaks the portal.** A declaration is read once, at the start. A panel that does not load, breaks the
+contract or repeats an id is mounted as a placeholder with its reason. What a panel answers is checked before it joins
+the page. Its calls run outside the portal's lock, on several threads, and its summaries share one deadline
+(`GUEST_WAIT`, 5 s): one that hangs is said not to have answered, and is not asked again until it does. The page and
+stderr name the type of a runtime error and never its message, which may quote a credential. A screen that throws is
+replaced by its reason; the menu and the others stand.
+
+**This contains failures, not malice.** An extension's Python has the power of the host's process, and its modules the
+power of the page. Who passes an extension answers for its code.
+
+## A host that answers for other people
+
+There are two ways in, and a portal with neither, or with both, refuses to run (`sp-portal-no-gate`).
+
+- **`serve`** is the portal of `cq portal serve` with the extensions: loopback, token, one reader, every gate of
+  §Security guarantees.
+- **`embed`** takes `caller`, a function the host gives. It is asked on every request, static files included, and its
+  answer replaces the token, `Host` and `Origin` checks. **The host proves who is calling, and checks the `Origin` of
+  a request that changes something:** a session in a cookie or a proxy is otherwise open to another site. The core
+  still needs `application/json` and keeps the size, shape and CSP rules. The host owns the socket and calls
+  `Portal.handle`, a function of the request, on a worker thread, beside routes of its own.
+
+**The default is deny.** No `Caller` is a 401 (`sp-portal-no-caller`); a function that raises is a 500 and lets nobody in.
+A `Caller` has an `id`, `actions` (none by default), `person` (the id in `specs.people`, given only by a host that knows
+it: a login that equals somebody's handle is never taken for them) and `credential`, for the host's own panels, which the
+core neither reads nor shows. An extension's write needs all its actions in `Caller.actions`
+(`403 sp-portal-not-allowed`), so one that names none is given to nobody; `denied` tells the screens.
+
+**The work screens only read** (`403 sp-read-only`), whatever the host allows, until spec 3080 writes as the caller. The
+refusal is made twice: by the server, for every write of a core panel, every role-policy action and `POST /api/send`, and
+under the store, where `store_loan.acting` turns on the transport's read-only guard for that request. No request of a
+caller pushes. Configuração and Deploy change the installation and are never served (`sp-portal-core`); `core` chooses
+among the others. No answer names where the project is on disk.
+
+**Nothing kept between requests passes from one person to another.** Every kept answer of a verb is keyed by the caller
+(`store_loan.acting`), so none has to be proved free of who asked; so are the answered forms and the summaries being
+computed. The reader of the notes is the caller's `person`, and with none nobody: the identity of the process answers
+nothing. With no `specs.people` the reading of the notes is shared, as it is on every surface. A verb captures only what
+its own thread prints (`common.output.OwnThread`), or the output of another request could enter its answer. New state of
+the portal or of the loan that depends on who asks is keyed the same way.
+
 ## Effort on the screens
 
 The portal computes no effort of its own (spec 2803): each number is what a verb answers, and the agent's
@@ -611,7 +682,9 @@ read by `quenching/common/brand.py` on each request, so a change needs no restar
 
 Kept as `quenching/portal/server.py` documents them in its docstring:
 
-- Loopback only; a non-loopback `--host` is refused before a socket opens (`sp-serve-host`).
+These are the gates of a portal with a token. §A host that answers for other people says which of them a host replaces.
+
+- Loopback only; a non-loopback `--host` is refused before a socket opens, and so is a host's `serve` (`sp-serve-host`).
 - A random per-run token on every `/api/` call and for the page itself, carried by the `qtoken`
   cookie (`HttpOnly; SameSite=Strict; Path=/`) or the `X-Quenching-Token` header, and never
   accepted in a URL (`sp-portal-token`). The URL the portal prints and `--open` hands to the browser
