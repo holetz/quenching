@@ -89,6 +89,8 @@ BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
                       "people", "teams", "areas", "milestones", "classesOfService",
                       "flow", "rolePolicy", "okrs", "projects")
+# The two that make the role policy: who holds which role, and what each role may do.
+ROLE_KEYS = ("people", "rolePolicy")
 # Specs-axis keys quenching removed and no longer reads (spec 2613: `iterations`). Copied from the
 # store branch like the keys above so `doctor` can warn `sp-iterations-removed`; nothing else
 # reads them, and `unknown_leaves` leaves them to that warning.
@@ -178,7 +180,10 @@ def detect_provider(root: str) -> tuple[str | None, str | None]:
     return host_provider(host), host
 
 
-def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
+def _read_backend(out: dict, obj: dict, values: dict, root: str) -> dict:
+    """Read the declared backend and lay the store branch's keys over `values`; returns what the
+    branch declares, {} for another backend."""
+    branch_values: dict = {}
     backend = obj.get("backend")
     # What the file DECLARES, apart from `out["backend"]`, which is inferred from the remote
     # whenever the file is silent: `doctor` reads this to tell a chosen store from a default.
@@ -207,6 +212,7 @@ def _read_backend(out: dict, obj: dict, values: dict, root: str) -> None:
             card["at"] = values["cardAt"]
         out["card"] = {k: str(v).strip() for k, v in card.items()
                        if k in ("provider", "at") and isinstance(v, str) and v.strip()}
+    return branch_values
 
 
 def _read_scalars(out: dict, values: dict) -> None:
@@ -381,6 +387,15 @@ def _unread_policy(source: str, why: str) -> dict:
                        "written — fix the file and run it again"}
 
 
+def _repository_values(document: dict) -> dict:
+    """What the repository's own file declares, `specs` over `shared`, with no personal layer."""
+    values: dict = {}
+    for name in ("shared", "specs"):
+        if isinstance(document.get(name), dict):
+            values.update(document[name])
+    return values
+
+
 def _something_at(path: str) -> bool:
     """Whether `path` holds something that did not count as a configuration file: a directory, a
     dangling link, or a file a permission hides."""
@@ -407,6 +422,9 @@ def _mistyped_role_key(values: dict) -> str | None:
         for index, person in enumerate(people):
             if not isinstance(person, dict):
                 return f"people[{index}]"
+            for key in ("id", "name"):
+                if person.get(key) is not None and not isinstance(person[key], str):
+                    return f"people[{index}].{key}"
             if person.get("roles") is not None and not _strings_only(person["roles"]):
                 return f"people[{index}].roles"
     policy = values.get("rolePolicy")
@@ -502,18 +520,19 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     # What the repository file declares, before the store branch is laid over it: the only list a
     # write may fall back on, since a list read from the branch may be stale by then.
     out["fileDeclared"] = {key: values.get(key) for key in ("milestones", "okrs", "projects")}
-    declared = dict(values)
-    _read_backend(out, obj, values, root)
+    own = _repository_values(envelope["document"] or {})
+    # A personal layer fills what the repository leaves out and never replaces a role declaration.
+    values.update({key: own[key] for key in ROLE_KEYS if key in own})
+    branch = _read_backend(out, obj, values, root)
     language = language_in(namespace(envelope, "shared")) or language_in(values)
     if language:
         out["artifactLanguage"] = language
     specs = obj.get("specs")
     mistyped = "specs" if specs is not None and not isinstance(specs, dict) \
-        else _mistyped_role_key(values)
+        else _mistyped_role_key({**own, **branch})
     if mistyped:
         top = mistyped.split(".")[0].split("[")[0]
-        # the store branch lays its own object over the file's, so identity says which was read
-        source = name if values.get(top) is declared.get(top) else "quenching:quenching.json"
+        source = "quenching:quenching.json" if top in branch else name
         out["policyUnread"] = _unread_policy(source, f"`{mistyped}` has the wrong type")
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
