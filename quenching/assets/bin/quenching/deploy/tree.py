@@ -81,7 +81,7 @@ FRONT_BY_MODULE = {
     "quenching-opensource": ("opensource",),
 }
 ASSETS_BY_MODULE = {
-    "quenching-specs": ("assets/specs", "assets/portal"),
+    "quenching-specs": ("assets/specs", "assets/portal", "assets/upgrades"),
     "quenching-knowledge": ("assets/knowledge",),
     "quenching-design": ("assets/design",),
     "quenching-opensource": ("assets/opensource",),

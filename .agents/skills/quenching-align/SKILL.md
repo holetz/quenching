@@ -75,6 +75,21 @@ this conductor run: it does not remove commands or change a command's own invoca
 
 The **align** flow, and the default.
 
+### Upgrade actions
+
+Before anything else, scoped to one front or not:
+`.agents/quenching/bin/cq deploy --actions --json` <!-- cli: no MCP tool for deploy -->
+lists what the deployed version still asks of this repository (exit 0 nothing, 1 pending). On exit 2
+report its `remedy` and go on. Take what to do from this output alone, never from the pending file.
+
+- A pending `command` or `agent` action enters the Authorization plan, with its `command` line or its
+  `do` steps. After the OK, and before the first front, run that line as printed, under its own grant,
+  or follow those steps. A refusal leaves the action pending: report it, adding no flag.
+- A `person` action, an `unknown` one and an id the deploy does not ship go to the report and stop
+  nothing. An `unknown` one is named with its check and exit.
+- Then `.agents/quenching/bin/cq deploy --settle-actions --json` <!-- cli: no MCP tool for deploy -->
+  drops what is done; report what stays.
+
 ### Applicability
 
 Probe every declared front in the table before inventory. If `$ARGUMENTS` names a front or a path
@@ -116,7 +131,8 @@ inside one, probe only that front and mark the others skipped by scope.
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
 findings is **conformant**.
 
-If all applicable fronts are conformant and the configuration probe is exit 0, report *"all applicable fronts conformant — nothing to
+If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
+listed, report *"all applicable fronts conformant — nothing to
 align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An applicable but undeclared front is adoption work,
 not drift, until its own align is run.
 
@@ -213,7 +229,7 @@ a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front pass
 
 ### Report
 
-Report passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
+Report the upgrade actions settled and still pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
 `sk-unused` skill among them, left to the human. Each front owns its writes, and its report is the
 account of its run.
@@ -224,6 +240,9 @@ Read-only; writes nothing and asks nothing. For each front in scope (all of them
 follow `.agents/quenching/references/<front>-align/status.md` and report its result in the front's
 own shape; a front not installed or skipped by profile is named with its reason. A named front that
 is not a front of the table is an error: list the fronts and stop.
+
+**Upgrade actions are only listed here:** `.agents/quenching/bin/cq deploy --actions` <!-- cli: no MCP tool for deploy -->
+in the report, with nothing run and nothing settled.
 
 **The security question is fixed.** The status of every run, scoped or not, ends with the security
 audit: follow `.agents/quenching/references/security-align/status.md` (it runs

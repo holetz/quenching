@@ -159,6 +159,18 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # than intercepting Skill calls. This assertion therefore proves declaration/stage order,
         # not runtime invocation order.
 
+    def test_conductor_handles_upgrade_actions_before_the_first_front(self):
+        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        step = align[align.index("### Upgrade actions"):align.index("### Applicability")]
+        self.assertLess(step.index("deploy --actions"), step.index("deploy --settle-actions"))
+        self.assertNotIn("--run-action", align)
+        self.assertIn("never from the pending file", step)
+        self.assertIn("`person` action", step)
+        self.assertIn("stop\n  nothing", step)
+        self.assertIn("no upgrade action is\nlisted", align)
+        self.assertIn("allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Task, Skill, "
+                      "AskUserQuestion\n", align)
+
     def test_conductor_lists_unused_skills_for_the_human(self):
         # Structure: the `sk-unused` finding code is read by the components probe and carried to
         # the authorization and the report. Leaving the skill to the human is behavior, moved to
