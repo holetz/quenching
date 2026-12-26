@@ -4,7 +4,7 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-25
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
@@ -63,7 +63,7 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
-`openBlock` of `specStatus` and `specRow`).
+`openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -975,10 +975,20 @@ stamping an approval.
   (exit 2), naming the file, when `.agents/quenching.json` (or `.claude/quenching.json`) is there
   and is not a readable JSON object (syntax, a BOM, no read permission, a directory or a dangling
   link in its place), or when it or the store branch's `quenching.json` declares `specs`,
-  `people`, a person's `roles`, `rolePolicy`, its `mode`, `agents`, `actions` or one action's
+  `people`, a person's `id`, `name` or `roles`, `rolePolicy`, its `mode`, `agents`, `actions` or one action's
   list with the wrong JSON type. A branch `quenching.json` that is not a JSON object with an object
   `specs` refuses the same way. An absent file, an absent or `null` key and an unknown role or
-  mode name behave as described here. The user and local layers are not judged.
+  mode name behave as described here. Only those two are judged: a personal file (the user or the
+  local layer) with a wrong type never refuses a write, and never replaces a `people` or
+  `rolePolicy` the repository declares.
+- **An open store keeps its policy.** A process that holds the git store open (the portal, the MCP
+  server) goes on writing to it after the configuration file is gone, so the store's own
+  configuration stays in effect. When the file is there and no longer names the git store, the
+  store's `people` apply if the file declares none (or an empty list), and its `rolePolicy` too unless the file has one.
+- **An unread policy is said by the reads.** `cq specs doctor` answers the error
+  `sp-role-policy-unread` (exit 1), and `cq specs roles` carries `policyUnread`
+  (`{code, message, config?}`) with every action `allowed: false`, `why: policy-unread`; its `mode`,
+  `agents` and role lists are then the defaults. The key is absent while the policy is read.
 - **The decision degrades to allow.** In order: `mode: off` checks nothing; with no person in
   `specs.people` the write passes untouched — a repository without a directory sees no change;
   an actor `resolve_actor` leaves ambiguous, unknown, or matched to a person with no roles
@@ -1202,7 +1212,7 @@ and its rule in this standard. The shapes declared now, minimal and open:
 | `milestone` | `{id, name, due, team?, owner?, doneWhen?, delivered?, state, handles}`; `milestoneList`, `milestoneDetail`; `specRow.milestone`; the plan on `specStatus` | spec 753 (built) |
 | `okr` | `{id, name, period?, owner?, state, text?, keyResults?, history?}`; `okrList`, `okrDetail` | spec 2796 (built) |
 | `event` | `{id, at, kind, spec?, actor?, via?, fields?, team?, area?, override?, data?}` — append-only feed; `activity`; `override` is `{role, reason}` (spec 756) | spec 755 (built) |
-| `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues}` — the role policy and what the current actor may do | spec 756 (built) |
+| `rolePolicy` | `{mode, agents, directory, actor, actions:[{action, roles, verbs, allowed, why}], issues, policyUnread?}` — the role policy and what the current actor may do | spec 756 (built) |
 | `service` | `{classOfService, classVia, due, dueVia, dueMilestone, dueState, daysToDue, business, time, risk, costOfDelay, size, jobSize, jobSizeVia, wsjf, missing, ageDays, attention?, agentMinutes?, agentOrigin?}` on `specStatus` and `rankList` rows; `specRow.classOfService`, `due`, `dueVia`; `rankList` | spec 758 (built) |
 | `effort` | `{agent: {minutes, origin, by, why, date}, human: {decide, review, act, total, origin, by, why, date}}` on `specStatus` — the two fields are never summed; `origin` null is no basis | spec 2800 (built) |
 | `effortTotals` | `{specs, agent, human}` as `effort` of `milestoneDetail`, `projectDetail` and `epic` | spec 2802 (built) |

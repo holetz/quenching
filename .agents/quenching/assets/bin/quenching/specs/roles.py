@@ -305,7 +305,8 @@ def role_line(verdict: dict) -> str:
 
 
 def role_report(root: str, action: str | None = None, cfg: dict | None = None) -> dict:
-    """The `roles` read: the policy, the current actor and what it may do, per action."""
+    """The `roles` read: the policy, the current actor and what it may do, per action. While the
+    policy is unread no action is allowed, as `guard_action` answers, and `policyUnread` says so."""
     if cfg is None:
         from quenching.specs.config import load_config
         cfg = load_config(root)
@@ -316,10 +317,13 @@ def role_report(root: str, action: str | None = None, cfg: dict | None = None) -
         from quenching.specs.directory import resolve_actor
         found = resolve_actor(root, cfg)
     agent = is_agent_run()
+    unread = cfg.get("configUnread") or cfg.get("policyUnread")
     person = found.get("actor") or {}
     rows = []
     for name in (ACTIONS if action is None else (action,)):
-        if policy["mode"] == "off":
+        if unread:
+            verdict = {"decision": "refuse", "why": "policy-unread"}
+        elif policy["mode"] == "off":
             verdict = {"decision": "allow", "why": "off"}
         else:
             verdict = decide(name, policy, people, found, agent=agent,
@@ -332,4 +336,6 @@ def role_report(root: str, action: str | None = None, cfg: dict | None = None) -
             "actor": {"id": person.get("id"), "via": found.get("via") if person else None,
                       "roles": list(person.get("roles") or []),
                       "ambiguous": list(found.get("ambiguous") or []), "agent": agent},
-            "count": len(rows), "actions": rows, "issues": list(cfg.get("roleIssues") or [])}
+            "count": len(rows), "actions": rows, "issues": list(cfg.get("roleIssues") or []),
+            **({"policyUnread": {k: unread[k] for k in ("code", "message", "config") if k in unread}}
+               if unread else {})}

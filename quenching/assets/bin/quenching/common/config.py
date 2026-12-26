@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Protocol
 
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
@@ -692,6 +693,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         "providerHost": provider_host,
         "unknownProvider": provider_host if provider is None else None,
         "data": {},
+        "document": None,      # the repository's own declaration, before any merge
         "namespaces": {name: {} for name in NAMESPACES},
         "shared": {},
         "specs": {},
@@ -734,7 +736,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
             _apply_local_layer(out, local["namespaces"], {})
         return out
 
-    out["data"] = obj
+    out["data"] = out["document"] = obj
     if out["unknownProvider"]:
         out["provider"] = declared_provider(origin_remote(root), obj.get("backend"))
         if out["provider"]:
@@ -778,9 +780,18 @@ def _apply_user_layer(out: dict, layer: dict, repo: dict) -> None:
             out["data"] = {**out["data"], name: merged}
 
 
+# The BCP-47 shape. A primary subtag longer than three letters is grammatical and registered to
+# nothing, so `english` is not taken for a tag.
+_LANGUAGE_TAG = re.compile(
+    r"([a-z]{2,3}(-[a-z]{3}){0,3}(-[a-z]{4})?(-([a-z]{2}|\d{3}))?(-([a-z0-9]{5,8}|\d[a-z0-9]{3}))*"
+    r"(-[0-9a-wyz](-[a-z0-9]{2,8})+)*(-x(-[a-z0-9]{1,8})+)?|x(-[a-z0-9]{1,8})+)",
+    re.IGNORECASE | re.ASCII)
+
+
 def language_in(values: dict) -> str | None:
     value = values.get("artifactLanguage")
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    tag = value.strip() if isinstance(value, str) else ""
+    return tag if _LANGUAGE_TAG.fullmatch(tag) else None
 
 
 def artifact_language(root: str) -> str | None:
@@ -794,7 +805,7 @@ def artifact_language(root: str) -> str | None:
     values = namespace(envelope, "specs")
     if (envelope["data"] or {}).get("backend") == "git":
         from quenching.specs.backends.git import branch_config   # deferred: specs imports this
-        values = {**values, **branch_config(root)}
+        return language_in(branch_config(root)) or language_in(values)
     return language_in(values)
 
 
