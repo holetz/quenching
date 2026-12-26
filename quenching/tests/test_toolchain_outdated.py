@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import contextlib
+import http.server
 import io
 import json
 import pathlib
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -22,6 +25,7 @@ from quenching.toolchain import sources
 from quenching.toolchain.cli import main
 from quenching.toolchain.outdated import POLICY_KEY, check, human
 
+ASK_OSV = sources.request   # the tests replace it, except the ones about the request itself
 NOW = datetime(2026, 1, 20, tzinfo=timezone.utc)   # the wait ends at 2026-01-13
 OLD, FRESH = "2026-01-01T00:00:00Z", "2026-01-19T00:00:00Z"
 PIN, NEXT, TAG = "a" * 40, "b" * 40, "c" * 40
@@ -72,6 +76,7 @@ class World:
         self.missing: set[str] = set()
         self.records: dict[str, list[dict]] = {}
         self.uv = {"web": "1.4.0", "lint": "4.1", "lint<4": "3.2"}
+        self.registry = "https://r.example/"   # npm's default, before what `.npmrc` says
         self.audit: dict = {"vulnerabilities": {}}
         self.views = {"ui": {"versions": ["1.0.0", "1.1.0", "1.2.0", "2.0.0", "3.0.0-rc.1", "9.0.0"],
                              "dist-tags": {"latest": "2.0.0"},
@@ -80,8 +85,10 @@ class World:
         self.tags = {"v1.0.0": PIN, "v1": PIN, "v1.1.0": NEXT, "v2.0.0": TAG}
         self.releases = [{"tag_name": "v2.0.0", "published_at": FRESH},
                          {"tag_name": "v1.1.0", "published_at": OLD}]
+        self.repository = {"full_name": "own/act", "private": False}
         self.osv_down = False
         self.told: list[str] = []
+        self.public: set[str] = set()   # each name that reached a public registry or OSV
 
     def run(self, argv, cwd, *, stdin="", env=None):
         self.told.append(" ".join(argv) + "\n" + stdin)
@@ -89,27 +96,40 @@ class World:
             raise sources.Unanswered(f"`{argv[0]}` is not installed")
         if argv[0] == "uv":
             wanted = stdin.split()
+            self.public |= {name.split("<")[0] for name in wanted}
             if any(name not in self.uv for name in wanted):
                 return 1, "", "not found in the package registry"
             return 0, "".join(f"{n.split('<')[0]}=={self.uv[n]}\n" for n in wanted), ""
+        if argv[:2] == ["npm", "config"]:
+            settings = pathlib.Path(cwd, ".npmrc")
+            lines = settings.read_text(encoding="utf-8").split() if settings.is_file() else []
+            return 0, json.dumps({"registry": self.registry,
+                                  **dict(line.split("=", 1) for line in lines)}), ""
         if argv[:2] == ["npm", "audit"]:
+            asked = json.loads(pathlib.Path(cwd, "package-lock.json").read_text(encoding="utf-8"))
+            self.public |= {place.rpartition("node_modules/")[2] for place, item
+                            in asked["packages"].items() if "version" in item}
             self.told += [path.read_text(encoding="utf-8")
                           for path in sorted(pathlib.Path(cwd).glob("package*.json"))]
             return 1, json.dumps(self.audit), ""
         if argv[:2] == ["npm", "view"]:
-            return 0, json.dumps(self.views[argv[2]]), ""
+            self.public.add(argv[2])
+            return 0, json.dumps(self.views.get(argv[2], {"time": {}})), ""
         if argv[0] == "git":
             return 0, "".join(f"{sha}\trefs/tags/{tag}\n" for tag, sha in self.tags.items()), ""
+        if not argv[-1].endswith("/releases?per_page=100"):
+            return (0, json.dumps(self.repository), "") if self.repository else (1, "", "Not Found")
         return 0, json.dumps([{"html_url": "https://github.com/own/act/releases/tag/x", **item}
                               for item in self.releases]), ""
 
-    def request(self, path, body=None):
+    def request(self, path, body=None, **_deadline):
         if self.osv_down:
             raise sources.Unanswered("OSV did not answer: refused")
         if body is None:
             code = path.rpartition("/")[2]
             return next(r for found in self.records.values() for r in found if r["id"] == code)
         self.told.append(json.dumps(body))
+        self.public |= {query["package"]["name"] for query in body["queries"]}
         return {"results": [{"vulns": [{"id": r["id"]} for r in
                                        self.records.get(query["package"]["name"], [])]}
                             for query in body["queries"]]}
@@ -177,6 +197,19 @@ class Outdated(unittest.TestCase):
                           for r in part["vulnerabilities"]])
         self.assertEqual(["package-lock.json: forked (no registry version)"], part["notCompared"])
 
+    def test_a_vulnerable_pre_release_blocks(self):
+        """Defect 2 of spec 3093: npm returned the advisory and the range dropped it."""
+        lock = {"packages": {"": {"dependencies": {"next-auth": "beta"}}, "node_modules/next-auth": {
+            "version": "5.0.0-beta.1", "resolved": "https://r.example/next-auth/-/n.tgz"}}}
+        self.write("package-lock.json", policy="critical")
+        (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        self.world.audit = {"vulnerabilities": {"next-auth": {"via": [
+            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+             "range": "<5.0.0-beta.30"}]}}}
+        payload = self.check()
+        self.assertEqual((False, ["next-auth 5.0.0-beta.1: GHSA-9"]),
+                         (payload["ok"], payload["blocking"]))
+
     def test_an_action_is_placed_by_its_commit_and_asked_by_its_own_name(self):
         self.write(".github/workflows/ci.yml")
         self.world.records["own/act"] = [
@@ -225,12 +258,184 @@ class Outdated(unittest.TestCase):
         self.assertEqual(("not-measured", 3), (part["state"], len(part["updates"])))
         self.assertEqual(["OSV did not answer: refused"], part["reasons"])
 
+    def osv(self, answer) -> None:
+        """A local OSV: `answer(path, body)` is the JSON it sends, or the bytes it sends one by one."""
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def reply(self, body=None):
+                said = answer(self.path, body)
+                self.send_response(200)
+                self.end_headers()
+                with contextlib.suppress(OSError):   # the caller may be gone
+                    if isinstance(said, bytes):
+                        for byte in said:
+                            self.wfile.write(bytes([byte]))
+                            time.sleep(0.02)
+                    else:
+                        self.wfile.write(json.dumps(said).encode())
+
+            def do_GET(self):
+                self.reply()
+
+            def do_POST(self):
+                self.reply(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+
+            def log_message(self, *_args):
+                pass
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for patch in (mock.patch.object(sources, "request", ASK_OSV),
+                      mock.patch.object(sources, "OSV", f"http://127.0.0.1:{server.server_port}"),
+                      mock.patch.dict("os.environ", {"no_proxy": "127.0.0.1"})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_an_osv_answer_outside_its_shape_is_never_clean(self):
+        """Defect 5 of spec 3093: a traceback, an id dropped in silence, or pages without end."""
+        self.write("uv.lock")
+        good = advisory("web", "PyPI", {"introduced": "0"})
+        batch: dict = {}
+        record: object = good
+        pages = iter(range(20))   # a reader that follows a repeated page ends clean, not never
+
+        def answer(path, body):
+            if body is None:
+                return record
+            if "next_page_token" in (batch.get("each") or {}) and next(pages, None) is None:
+                return {"results": [{} for _ in body["queries"]]}
+            return batch.get("said") or {"results": [
+                batch.get("each", {"vulns": [{"id": "GHSA-1"}]}) for _ in body["queries"]]}
+        self.osv(answer)
+        self.assertEqual("measured", self.part()["state"])
+        self.assertEqual(3, len(self.part()["vulnerabilities"]))
+
+        def ranges(*events):
+            return {**good, "affected": [{"ranges": [{"type": "ECOSYSTEM", "events": list(events)}]}]}
+        for said in ([1], {"results": None}, {"results": []}):
+            batch = {"said": said}
+            with self.subTest(batch=said):
+                self.assertEqual("not-measured", self.part()["state"])
+        for each in (None, [], {"vulns": None}, {"vulns": ["GHSA-1"]}, {"vulns": [{}]},
+                     {"vulns": [{"id": 1}]}, {"next_page_token": 1}):
+            batch = {"each": each}
+            with self.subTest(each=each):
+                self.assertEqual("not-measured", self.part()["state"])
+        batch = {"each": {"next_page_token": "same"}}
+        with self.subTest("the same page again"):
+            self.assertEqual("not-measured", self.part()["state"])
+        batch = {}
+        for record in ([], {}, {**good, "id": "GHSA-2"}, {**good, "affected": ["web"]},
+                       {**good, "withdrawn": True}, {**good, "aliases": [1]}, ranges({}),
+                       ranges({"introduced": 0}), ranges({"fixed": "1"}),
+                       ranges({"introduced": "0", "fixed": "1"})):
+            with self.subTest(record=record):
+                part = self.part()
+                self.assertEqual(("not-measured", []), (part["state"], part["vulnerabilities"]))
+
+    def test_an_osv_that_drips_its_answer_is_given_up(self):
+        """Defect 5 of spec 3093: every byte started the wait again."""
+        self.write("uv.lock")
+        self.osv(lambda _path, _body: b'{"results": [{}, {}, {}]}')
+        self.assertEqual("measured", self.part()["state"])
+        with mock.patch.object(sources, "TIMEOUT_S", 0.2):
+            part = self.part()
+        self.assertEqual(("not-measured", ["OSV gave no complete answer in 0.2 s"]),
+                         (part["state"], part["reasons"]))
+
     def test_one_package_uv_cannot_find_does_not_hide_the_others(self):
         self.write("uv.lock")
         del self.world.uv["web"]
         part = self.part()
         self.assertEqual(["lint", "lint"], [r["name"] for r in part["updates"]])
         self.assertEqual("not-measured", part["state"])
+
+    def test_a_private_python_package_reaches_no_public_registry(self):
+        """Defect 1 of spec 3093: `web` is private, and PyPI has a 99.0.0 of the same name."""
+        self.write("uv.lock")
+        (self.root / "uv.lock").write_text(LOCK.replace(
+            '"1.2.0"\nsource = { registry = "https://pypi.org/simple" }',
+            '"1.2.0"\nsource = { registry = "https://r.example/simple" }'), encoding="utf-8")
+        self.world.uv["web"] = "99.0.0"
+        part = self.part()
+        self.assertEqual({"lint", "deep"}, self.world.public)
+        self.assertEqual({"lint"}, {row["name"] for row in part["updates"]})
+        self.assertEqual("not-measured", part["state"])
+        self.assertEqual(["uv.lock: web (from a registry other than PyPI)"], part["notCompared"])
+
+    def test_a_private_npm_package_reaches_no_public_registry(self):
+        """Defect 6 of spec 3093: the advisory endpoint got the name of every locked package."""
+        npmjs, corp = "https://registry.npmjs.org", "https://npm.corp.example"
+        def locked(place, url=None, **more):
+            return {f"node_modules/{place}": {"version": "1.0.0", **({"resolved": url} if url else {}),
+                                              **more}}
+        packages = {
+            **locked("ui", f"{npmjs}/ui/-/ui-1.0.0.tgz"), **locked("by-lock", f"{corp}/by-lock.tgz"),
+            **locked("@corp/by-scope", f"{npmjs}/@corp/by-scope.tgz"), **locked("unplaced"),
+            **locked("look-alike", f"{npmjs}.evil.example/x.tgz"),
+            **locked("ui/node_modules/public-bundle", inBundle=True),
+            **locked("by-lock/node_modules/corp-bundle", inBundle=True)}
+        packages[""] = {"dependencies": dict.fromkeys(
+            ("ui", "by-lock", "@corp/by-scope", "unplaced", "look-alike"), "1")}
+        self.write("package-lock.json")
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": packages}),
+                                                     encoding="utf-8")
+        (self.root / ".npmrc").write_text(f"@corp:registry={corp}/\n", encoding="utf-8")
+        self.world.registry = f"{npmjs}/"
+        part = self.part()
+        self.assertEqual({"ui", "public-bundle"}, self.world.public)
+        self.assertEqual("not-measured", part["state"])
+        tied = "tied to a registry other than registry.npmjs.org"
+        self.assertEqual(
+            {f"package-lock.json: {name} ({why})" for name, why in (
+                ("by-lock", tied), ("@corp/by-scope", tied), ("look-alike", tied),
+                ("corp-bundle", tied), ("unplaced", "the lock omits `resolved` "
+                                          "(npm's `omit-lockfile-registry-resolved`)"))},
+            set(part["notCompared"]))
+
+    def test_a_lock_whose_root_is_marked_as_bundled_is_read_to_its_end(self):
+        """Spec 3093: above the root there is only the root, so the walk never ended."""
+        class Lock(dict):
+            reads = 0
+
+            def get(self, *args):
+                self.reads += 1
+                assert self.reads < 100, "the walk does not end"
+                return super().get(*args)
+        inside = {"inBundle": True, "version": "1.0.0"}
+        packages = {"": {"inBundle": True}, "node_modules/ui": inside,
+                    "node_modules/ui/node_modules/deep": inside}
+        for place in packages:   # no subTest: past a failure here, the check below never returns
+            self.assertEqual("", sources._npm_source(Lock(packages), place))
+        self.write("package-lock.json")
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": packages}),
+                                                     encoding="utf-8")
+        self.assertEqual(("not-measured", set()), (self.part()["state"], self.world.public))
+
+    def test_the_reason_names_the_npm_option_that_drops_resolved(self):
+        """Spec 3093: the reason has to say what to change."""
+        self.write("package-lock.json")
+        lock = json.dumps(NPM_LOCK).replace("https://r.example/ui/-/ui-1.0.0.tgz", "")
+        (self.root / "package-lock.json").write_text(lock, encoding="utf-8")
+        (reason,) = self.part()["reasons"]
+        for said in ("the lock omits `resolved`", "omit-lockfile-registry-resolved", ": ui"):
+            self.assertIn(said, reason)
+
+    def test_a_mirror_is_asked_about_what_the_lock_takes_from_it_or_from_npm(self):
+        self.write("package-lock.json")
+        lock = json.loads(json.dumps(NPM_LOCK).replace("https://r.example/ui/",
+                                                       "https://registry.npmjs.org/ui/"))
+        (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        for registry in ("https://person:word@r.example/npm", "https://registry.npmjs.org"):
+            self.world.registry = registry
+            self.assertEqual("measured", self.part()["state"])
+
+    def test_npm_is_asked_nothing_when_it_does_not_tell_its_registry(self):
+        self.write("package-lock.json")
+        self.world.registry = None
+        part = self.part()
+        self.assertEqual((set(), "not-measured"), (self.world.public, part["state"]))
+        self.assertIn("does not tell its registry", part["reasons"][0])
 
     def test_a_private_registry_is_not_sent_to_osv(self):
         self.write("uv.lock")
@@ -242,6 +447,60 @@ class Outdated(unittest.TestCase):
         self.assertEqual("not-measured", part["state"])
         self.assertIn("deep", part["reasons"][0])
         self.assertNotIn("deep", self.world.told[-1])
+
+    def test_a_private_action_is_not_named_to_osv(self):
+        """Defect 6 of spec 3093: OSV got the name of every action."""
+        self.write(".github/workflows/ci.yml")
+        for repository, why in (({"full_name": "own/act", "private": True}, "is private"),
+                                ({"full_name": "own/act"}, "does not say"), (None, "Not Found")):
+            with self.subTest(repository=repository):
+                self.world.repository = repository
+                part = self.part()
+                self.assertEqual(set(), self.world.public)
+                self.assertEqual("not-measured", part["state"])
+                self.assertIn(why, part["reasons"][0])
+                self.assertIn("Own/act not asked about in OSV", part["notCompared"][0])
+                self.assertEqual(1, len(part["updates"]))
+
+    def test_a_newer_tag_without_a_date_is_named(self):
+        """Defect 4 of spec 3093: one dated release hid every tag without a date."""
+        self.write(".github/workflows/ci.yml")
+        self.assertEqual("measured", self.part()["state"])
+        self.world.tags["v1.1"] = NEXT   # moves with v1.1.0, so it has its date
+        self.assertEqual("measured", self.part()["state"])
+        self.world.tags |= {"v1.9.0": "d" * 40, "v1.10.0": "e" * 40}
+        self.world.releases.append({"tag_name": "v1.9.0", "published_at": None})
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("2 tag(s) after v1.0.0 with no dated release: v1.9.0, v1.10.0", part["reasons"][0])
+
+    def test_an_error_in_the_place_of_an_answer_is_a_reason(self):
+        """Spec 3093: an OSV error item read as clean, and a list for a tag name was a traceback."""
+        self.write("uv.lock")
+        with mock.patch.object(sources, "request", lambda _path, body=None, **_deadline: {
+                "results": [{"code": 13, "message": "x"} for _ in body["queries"]]}):
+            part = self.part()
+        self.assertEqual(("not-measured", ["OSV answered a package outside its documented shape"]),
+                         (part["state"], part["reasons"]))
+
+    def test_a_release_without_a_tag_name_is_a_reason(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.releases = [{"tag_name": ["v1.1.0"], "published_at": OLD}]
+        part = self.part()
+        self.assertEqual("not-measured", part["state"])
+        self.assertIn("without its tag name", part["reasons"][0])
+
+    def test_an_undated_major_tag_is_named(self):
+        """Spec 3093: a tag without a dot was skipped, so `v5` read as up to date."""
+        self.write(".github/workflows/ci.yml")
+        dated = {"tag_name": "v4.1.0", "published_at": OLD}
+        for tags, releases in (({"v4": PIN, "v5": NEXT}, []),
+                               ({"v4.0.0": PIN, "v4": TAG, "v4.1.0": TAG, "v5": NEXT}, [dated])):
+            with self.subTest(tags=tags):
+                self.world.tags, self.world.releases = tags, releases
+                part = self.part()
+                self.assertEqual("not-measured", part["state"])
+                self.assertTrue(part["reasons"][0].endswith("with no dated release: v5"))
 
     def test_an_action_commit_without_a_tag_or_a_dated_release_is_not_measured(self):
         self.write(".github/workflows/ci.yml")
@@ -317,6 +576,67 @@ class Versions(unittest.TestCase):
             with self.subTest(version=version, spec=spec):
                 self.assertEqual(expected, sources.npm_range(version, spec))
 
+    def test_a_pre_release_is_ordered_as_semver_or_the_advisory_counts(self):
+        for version, spec, expected in (
+                ("5.0.0-beta.1", "<5.0.0-beta.30", (True, "5.0.0-beta.30")),
+                ("5.0.0-beta.30", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0-beta.31", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0-rc.1", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0-beta", "<=5.0.0-beta.0", (True, None)),
+                ("5.0.0-1", "<5.0.0-alpha", (True, "5.0.0-alpha")),
+                ("5.0.0", "<5.0.0-beta.30", (False, None)),
+                ("5.0.0b1", "<5.0.0-beta.30", (True, "5.0.0-beta.30")),
+                ("1.5.0", "1.x", (True, None)), ("1.2.5", "<=1.2", (True, None)),
+                ("1.3.0", "<=1.2", (False, None)), ("1.2.5", "<v1.2", (False, None))):
+            with self.subTest(version=version, spec=spec):
+                self.assertEqual(expected, sources.npm_range(version, spec))
+
+    def test_a_record_clears_a_version_only_where_its_ranges_are_read(self):
+        def reach(version, *events, **entry):
+            record = advisory("own/act", "GitHub Actions", *events)
+            record["affected"][0].update(entry)
+            return sources._reach(record, "GitHub Actions", "own/act", version)
+        two = ({"introduced": "0"}, {"introduced": "5"}, {"fixed": "2"}, {"fixed": "6"})
+        for version, expected in (("1", (True, "2")), ("2", (False, None)), ("5.1", (True, "6")),
+                                  ("6", (False, None))):
+            with self.subTest(version=version):
+                self.assertEqual(expected, reach(version, *two))
+        self.assertEqual((True, "1.0.0-rc.2"),
+                         reach("1.0.0-rc.1", {"introduced": "1.0.0-alpha"}, {"fixed": "1.0.0-rc.2"}))
+        self.assertEqual((True, None), reach("3", {"introduced": "0"}, {"last_affected": "3"}))
+        self.assertEqual((True, None), reach("3", {"introduced": "0"}, {"fixed": "main"}))
+        self.assertEqual((True, None), reach("3", ranges=[{"type": "GIT", "events": []}]))
+        self.assertEqual((True, None), reach("3", package={"name": "other/act"}))
+
+    def test_a_range_that_closes_and_reopens_at_one_version_holds_what_follows(self):
+        """Spec 3093: the end of the first interval also closed the second one."""
+        def reach(version, *events):
+            record = advisory("own/act", "GitHub Actions", *events)
+            return sources._reach(record, "GitHub Actions", "own/act", version)
+        for end in ("fixed", "last_affected"):
+            events = [{"introduced": "0"}, {end: "5"}, {"introduced": "5"}, {"fixed": "6"}]
+            for listed in (events, events[::-1], events[2:] + events[:2]):
+                with self.subTest(listed=listed):
+                    self.assertEqual((True, "6"), reach("v5.1", *listed))
+                    self.assertTrue(reach("v5", *listed)[0])
+                    self.assertEqual((False, None), reach("v6", *listed))
+        self.assertTrue(reach("v1", {"introduced": "0"}, {"last_affected": "0"},
+                              {"introduced": "0"}, {"fixed": "4"})[0])
+        one = ({"introduced": "0"}, {"fixed": "3"}, {"introduced": "5"}, {"last_affected": "5"})
+        for version, expected in (("v2", True), ("v4", False), ("v5", True), ("v5.1", False)):
+            with self.subTest(version=version):
+                self.assertEqual(expected, reach(version, *one)[0])
+
+    def test_two_ends_of_one_version_do_not_close_what_starts_there(self):
+        """Spec 3093: the second end was counted against the interval that starts at 5."""
+        for ends in (({"fixed": "5"}, {"fixed": "5"}), ({"fixed": "5"}, {"last_affected": "5"}),
+                     ({"fixed": "5"}, {"fixed": "5.0.0"})):
+            record = advisory("own/act", "GitHub Actions", {"introduced": "0"}, *ends,
+                              {"introduced": "5"}, {"fixed": "6"})
+            with self.subTest(ends=ends):
+                self.assertEqual((True, "6"),
+                                 sources._reach(record, "GitHub Actions", "own/act", "v5.1.0"))
+
     def test_one_vulnerability_named_by_two_databases_is_one_row(self):
         records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,
                             code="PYSEC-1", aliases=("CVE-1",)),
@@ -330,7 +650,7 @@ class Versions(unittest.TestCase):
         pages = [{"results": [{"vulns": [{"id": "A"}], "next_page_token": "t"}]},
                  {"results": [{"vulns": [{"id": "B"}]}]}]
 
-        def request(path, body=None):
+        def request(path, body=None, **_deadline):
             if body is None:
                 code = path.rpartition("/")[2]
                 return {"id": code} | ({"withdrawn": "x"} if code == "A" else {})
