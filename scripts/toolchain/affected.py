@@ -341,7 +341,7 @@ def _shipped_modules(root: pathlib.Path) -> dict[str, pathlib.Path]:
     return found
 
 
-def _edges_of(module: str, path: pathlib.Path, known: dict[str, pathlib.Path]) -> set[str]:
+def _edges_of(module: str, path: pathlib.Path, known: set[str]) -> set[str]:
     """The known modules `path` imports, absolute and relative, `from pkg import sub` included."""
     package = module.split(".") if path.name == "__init__.py" else module.split(".")[:-1]
     try:
@@ -385,12 +385,14 @@ def _import_targets(text: str, package: tuple[str, ...]) -> frozenset[str]:
 def _dependents(root: pathlib.Path, modules: set[str]) -> set[str]:
     """`modules` plus every shipped module that reaches one of them through imports."""
     known = _shipped_modules(root)
+    # A deleted module has no file to read, and whoever still imports it depends on it.
+    names = known.keys() | modules
     reverse: dict[str, set[str]] = {}
     for module, path in known.items():
-        for target in _edges_of(module, path, known):
+        for target in _edges_of(module, path, names):
             reverse.setdefault(target, set()).add(module)
     closure = set(modules)
-    pending = [module for module in modules if module in known]
+    pending = list(modules)
     while pending:
         for parent in reverse.get(pending.pop(), ()):
             if parent not in closure:
@@ -565,6 +567,92 @@ def _tests_citing_paths(tests: _Tests, wanted: dict[str, tuple[str, ...]]) -> se
     return found
 
 
+_PATH_CALLS = frozenset({"Path", "PurePath", "PurePosixPath", "join", "joinpath"})
+
+
+def _is_path_join(node: ast.AST) -> bool:
+    if isinstance(node, ast.BinOp):
+        return isinstance(node.op, ast.Div)
+    if not isinstance(node, ast.Call) or not isinstance(node.func, (ast.Name, ast.Attribute)):
+        return False
+    name = node.func.id if isinstance(node.func, ast.Name) else node.func.attr
+    # `", ".join(names)` is text, not a path: `os.path.join` takes more than one argument.
+    return name in _PATH_CALLS and (name != "join" or len(node.args) > 1)
+
+
+def _operands(node: ast.AST) -> list[ast.AST]:
+    """The parts a path join is made of, left to right."""
+    if isinstance(node, ast.BinOp):
+        return [node.left, node.right]
+    attribute = isinstance(node.func, ast.Attribute) and node.func.attr == "joinpath"
+    return [*([node.func.value] if attribute else []), *node.args]
+
+
+def _spellings(node: ast.AST, assigned: dict[str, list[ast.AST]],
+               seen: frozenset[str] = frozenset()) -> list[list[str | None]]:
+    """What `node` may spell as segments, through the names the module assigns; None is unknown."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [[node.value]]
+    if isinstance(node, ast.Name) and node.id in assigned and node.id not in seen:
+        found = [spelling for value in assigned[node.id]
+                 for spelling in _spellings(value, assigned, seen | {node.id})]
+        return found[:16]
+    if _is_path_join(node):
+        found = [[]]
+        for operand in _operands(node):
+            found = [head + tail for head in found
+                     for tail in _spellings(operand, assigned, seen)][:16]
+        return found
+    return [[None]]
+
+
+def _file_names(tree: ast.AST) -> frozenset[str]:
+    """What a module's literals say about the files it names: after a folder that resolves, the
+    folder and the name; where the folder does not resolve, the name alone."""
+    assigned: dict[str, list[ast.AST]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    assigned.setdefault(target.id, []).append(node.value)
+    found: set[str] = set()
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        joined = _is_path_join(node)
+        if joined or isinstance(node, ast.Constant):
+            for spelling in _spellings(node, assigned):
+                known: list[str] = []
+                for segment in spelling:
+                    known = [] if segment is None else [*known, segment.strip("/")]
+                name = "/".join(part for part in known if part not in ("", "."))
+                if _PATH_TOKEN.fullmatch(name):
+                    found.add(name)
+        if joined:
+            # A literal the join consumed says no more than the join does.
+            pending.extend(part for part in _operands(node) if not isinstance(part, ast.Constant))
+        else:
+            pending.extend(ast.iter_child_nodes(node))
+    return frozenset(found)
+
+
+def _tests_naming(tests: _Tests, paths: set[str]) -> set[str]:
+    """Every test that names one of `paths` as a file: joined to its folder, or by its own name
+    when the folder cannot be told."""
+    if not paths:
+        return set()
+    leaves = {path.rsplit("/", 1)[-1] for path in paths}
+    found: set[str] = set()
+    for path in tests.paths:
+        tests.fact(path, _imports_of)     # raises for a test that does not parse
+        if not any(leaf in tests.text(path) for leaf in leaves):
+            continue
+        names = tests.fact(path, _file_names)
+        if any(target == name or target.endswith("/" + name) for target in paths for name in names):
+            found.add(tests.name(path))
+    return found
+
+
 def _rule_for(path: str) -> Rule | None:
     for rule in RULES:
         if any(_covers(path, prefix) for prefix in rule.prefixes):
@@ -643,6 +731,7 @@ def select(root: pathlib.Path, base: str | None = None,
     needles: set[str] = set()
     targets: set[str] = set()
     wanted: dict[str, tuple[str, ...]] = {}
+    files_changed: set[str] = set()
     for path in changed:
         if any(_covers(path, prefix) for prefix in GLOBAL):
             return Selection(base, changed, (), (f"fail-open: {path} is global",), True)
@@ -675,6 +764,7 @@ def select(root: pathlib.Path, base: str | None = None,
         if module:
             modules.add(module)
         needles.update(_prose_needles(path))
+        files_changed.add(path)
         targets.update(_source_targets(path))
         if _is_cited_path(path):
             wanted[path] = _path_targets(path)
@@ -691,7 +781,7 @@ def select(root: pathlib.Path, base: str | None = None,
     try:
         cited = _tests_citing(tests, needles)
         reading = _tests_citing_source(tests, targets)
-        named = _tests_citing_paths(tests, wanted)
+        named = _tests_citing_paths(tests, wanted) | _tests_naming(tests, files_changed)
     except _TestUnreadable as exc:
         return Selection(base, changed, (), (f"fail-open: {exc}",), True)
     selected.update(cited, reading)

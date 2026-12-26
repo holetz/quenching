@@ -116,7 +116,23 @@ class _Pairs(list):
     """One object as read, so a list of the document is never mistaken for an object."""
 
 
-def loads_noting_duplicates(text: str) -> tuple[object, list[str]]:
+class Duplicates(list):
+    """The path of each repeated key, beside the document as read: every pair, dropped ones too."""
+
+    def __init__(self, paths, raw):
+        super().__init__(paths)
+        self._raw = raw
+
+    def declares(self, key: str) -> bool:
+        """Whether any declaration, the dropped ones included, holds the dotted `key`."""
+        nodes = [self._raw]
+        for part in key.split("."):
+            nodes = [value for node in nodes if isinstance(node, _Pairs)
+                     for name, value in node if name == part]
+        return bool(nodes)
+
+
+def loads_noting_duplicates(text: str) -> tuple[object, Duplicates]:
     """`(document, duplicates)`: what `json.loads(text)` returns, and each repeated key as a full
     path (`shared.dispatch`, `shared.dispatch.bodies[1].path`), its control characters escaped.
     Raises `json.JSONDecodeError` for every document the parser cannot read: one nested too deeply
@@ -152,7 +168,7 @@ def loads_noting_duplicates(text: str) -> tuple[object, list[str]]:
             built = node
         into[slot] = built
         pending.extend(reversed(children))
-    return holder[0], list(found)
+    return holder[0], Duplicates(found, raw)
 
 
 def _path(link) -> str:

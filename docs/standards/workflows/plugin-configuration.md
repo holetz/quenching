@@ -115,6 +115,26 @@ The local layer merges **leaf by leaf** at the registry's granularity — a loca
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
 layer, whose key the repository replaces whole.
 
+## A repeated, emptied or unreadable key
+
+JSON keeps the last of two equal keys, so a repeated key drops a declaration. `cq config check`,
+`cq doctor` and `cq specs doctor` (`sp-config-layer`) name every repeated key of the repository, user
+and local files. **Only the reader of a protection refuses over one**; every other command goes on
+with the last declaration. The repetition counts when it is of the key, of one below it, or of one
+above it when some declaration, a dropped one included, holds the key. The parsed keys decide, so a
+key written with an escape (`\u0064enylistFile`) counts, and a repeated `shared` that never holds the
+denylist stops no write.
+
+| Protection | Repeated | Emptied, or not a readable file |
+| --- | --- | --- |
+| `shared.denylistFile`, in any layer | the store write, the sync and the leak gate refuse `leak-denylist-invalid` | a user or local layer that is there and is not a readable file refuses the same way |
+| `people` and `rolePolicy`, in the store branch, the repository file or the user layer | the guarded writes refuse `sp-role-policy-unread`; reads go on. A declaration the store branch makes does not depend on the file | the repository file and the store branch refuse the same way |
+| the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
+| `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
+
+"There and not a readable file" is a directory, a broken link (of the file or of its
+folder), or a path a permission hides. A device (`/dev/null`) reads as a file left empty.
+
 ## Writing a key
 
 `cq config set <key> <value> --layer project|local` and `cq config unset <key> --layer …` are the
@@ -582,8 +602,14 @@ The internal timeouts of `git` and `gh` stay in code; only the `git` one yields 
 limits above, its keys are **project** keys read from the repository file only, and a
 wrong shape **refuses** rather than falling back: they name commands that run or that the flow
 announces, or dates a typo would silently move. A file that does not parse, whose `specs` is not an
-object, or that declares `specs`, `specs.release` or a key below it twice, refuses the same way (`sp-selective-config-invalid`, exit 2) in every reader of the block, so
+object, that is there and is not a readable file, or that declares `specs`, `specs.release` or a key
+below it twice, refuses the same way (`sp-selective-config-invalid`, exit 2) in every reader of the block, so
 a broken file never reads as an undeclared key; `cq specs doctor` reports it as a finding.
+
+The reader of `blockVulnerabilityFrom` alone also refuses what would leave it off with no word: a null
+`specs.release` or key, a key anywhere in the file that looks like it and is read by nothing, and a
+`.claude/quenching.json` without it over an `.agents/quenching.json` that has any of these, declares it,
+repeats it or cannot be read.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |

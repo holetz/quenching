@@ -7,11 +7,13 @@ What a source could not answer comes back as a reason, never as an empty answer.
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -23,7 +25,7 @@ from functools import cmp_to_key
 from itertools import groupby
 from pathlib import Path
 from typing import Any, Callable, Iterable
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from quenching.common.ecosystems import action_uses, is_sha, read_json, read_toml
 from quenching.common.git import run_network
@@ -166,6 +168,16 @@ def _json(text: str, source: str) -> Any:
         raise Unanswered(f"{source} answered something that is not JSON") from None
 
 
+class _OwnHost(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect inside the host that was asked, and no other: its answer is trusted."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        asked, to = urlsplit(req.full_url), urlsplit(newurl)
+        if (asked.scheme, asked.netloc.lower()) != (to.scheme, to.netloc.lower()):
+            raise OSError(f"it redirects to another host, {_said(to.netloc)}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def request(path: str, body: dict | None = None, *, deadline: float) -> Any:
     """One OSV call, answered whole before `deadline`. A socket timeout starts again at every byte,
     so the call runs in a thread that is left behind when the time is up."""
@@ -180,7 +192,7 @@ def request(path: str, body: dict | None = None, *, deadline: float) -> Any:
 
     def ask() -> None:
         try:
-            with urllib.request.urlopen(asked, timeout=left) as answer:
+            with urllib.request.build_opener(_OwnHost).open(asked, timeout=left) as answer:
                 text = b""
                 while part := answer.read1(1 << 16):
                     if time.monotonic() > deadline:
@@ -249,11 +261,15 @@ def _checked(record: Any, name: str) -> dict:
 
 def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
     """Whether one range holds `version`, and the version that ends it. The events come in any
-    order, and one that cannot be placed never clears it."""
+    order, and one that cannot be placed never clears it.
+
+    An end closes the interval that is open where it is met. One that meets none open contradicts the
+    events before it, and what lies between it and the end before it counts as held."""
     marks = [(kind, text, order(version, text)) for event in events for kind, text in event.items()]
     past = [(kind, text) for kind, text, place in marks
             if (kind == "introduced" and (place != -1 or text == "0"))
             or (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
+    beyond = [(kind, text) for kind, text, place in marks if place == -1 and (kind, text) not in past]
     unsure = any(kind == "introduced" and place is None for kind, _text, place in marks)
 
     def compare(one: tuple[str, str], other: tuple[str, str]) -> int:
@@ -265,11 +281,18 @@ def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
         return place or 0
 
     past.sort(key=cmp_to_key(compare))
-    held = 0
+    held = False
     for _version, group in groupby(past, key=cmp_to_key(compare)):
-        # Events of one version are counted together: a range may close and reopen there.
-        held = min(held, 1) + (seen := [k == "introduced" for k, _ in group]).count(True) - (False in seen)
-        held = max(held, 0)
+        # At one version `fixed` comes first, then the start, then a `last_affected` that closes that
+        # start, unless there was an earlier interval for it to close.
+        kinds = {kind for kind, _text in group}
+        held = "introduced" in kinds and not (
+            "last_affected" in kinds and ("fixed" in kinds or not held))
+    if beyond and not held:
+        near = min(beyond, key=cmp_to_key(lambda one, other: order(one[1], other[1]) or 0))[1]
+        kinds = {kind for kind, text in beyond if text == near or order(text, near) == 0}
+        held = "fixed" in kinds or kinds == {"last_affected"}
+    held = held or any(kind == "last_affected" and place == 0 for kind, _text, place in marks)
     if not held and not (unsure and any(kind == "introduced" for kind, _text in past)):
         return False, None
     ahead = [(text, kind) for kind, text, place in marks
@@ -574,6 +597,39 @@ def _npm_updates(folder: str, name: str, versions: set[str], cutoff: str) -> lis
             for row in proposals(version, aged)]
 
 
+@contextlib.contextmanager
+def _throwaway_folder():
+    """A temporary folder that a SIGTERM removes too: the default action skips every `finally`. Only
+    the main thread may set a handler, and one the process already has is left alone."""
+    with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
+        ours = (threading.current_thread() is threading.main_thread()
+                and signal.getsignal(signal.SIGTERM) == signal.SIG_DFL)
+
+        def remove(number, _frame):
+            shutil.rmtree(folder, ignore_errors=True)
+            signal.signal(number, signal.SIG_DFL)
+            signal.raise_signal(number)
+        if ours:
+            signal.signal(signal.SIGTERM, remove)
+        try:
+            yield folder
+        finally:
+            if ours:
+                signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+def _lend_settings(settings: Path, folder: str) -> None:
+    """Let npm read the target's `.npmrc` from `folder`: in place, through a link, so that no copy of
+    its token exists. Where a link cannot be made, a copy nobody else could read at any moment."""
+    lent = Path(folder, ".npmrc")
+    try:
+        lent.symlink_to(settings.resolve())
+    except OSError:
+        with open(os.open(lent, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as copy:
+            copy.write(settings.read_bytes())
+        shutil.copymode(settings, lent)
+
+
 def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
     answer = Answer()
     packages = read_json(root / lock).get("packages")
@@ -607,11 +663,11 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
     if not locked:
         return answer
 
-    with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
+    with _throwaway_folder() as folder:
         Path(folder, "package.json").write_text("{}\n", encoding="utf-8")
         settings = (root / lock).parent / ".npmrc"   # the target's registry
         if settings.is_file():
-            shutil.copyfile(settings, Path(folder, ".npmrc"))
+            _lend_settings(settings, folder)
         try:
             default, scopes = _npm_registries(folder)
         except Unanswered as failed:
@@ -662,12 +718,19 @@ def _action_tags(slug: str, cwd: str) -> dict[str, str]:
     return tags
 
 
+def _long_major(tag: str) -> bool:
+    """What tells a date or a build number from a version: a major of four digits or more. The `v`
+    does not, since an action may drop or adopt it, nor the number of parts: `v5` moves over `v5.0.0`."""
+    return len(tag.removeprefix("v").partition(".")[0]) > 3
+
+
 def _pinned_version(slug: str, sha: str, tags: dict[str, str]) -> str:
-    """The most specific version tag on the commit: `v4.2.1` rather than the moving `v4`."""
+    """The most specific version tag on the commit: `v4.2.1` rather than the moving `v4`, and either
+    rather than a date or a build number, which no advisory is written about."""
     named = [name for name, commit in tags.items() if commit == sha]
     if not named:
         raise Unanswered(f"{slug}@{sha[:12]} carries no version tag")
-    return max(named, key=lambda name: (name.count("."), version_key(name)))
+    return max(named, key=lambda name: (not _long_major(name), name.count("."), version_key(name)))
 
 
 def _action_releases(slug: str, cwd: str) -> list[dict]:
@@ -720,10 +783,13 @@ def _action(slug: str, shas: set[str], cwd: str,
     aged = [item["tag_name"] for item in releases
             if item.get("tag_name") in tags and not item.get("draft") and not item.get("prerelease")
             and str(item.get("published_at") or "~") <= cutoff]
+    shapes = {_long_major(tag) for tag in (*pinned.values(), *(
+        item["tag_name"] for item in releases if item.get("published_at") and item["tag_name"] in tags))}
     for sha, version in pinned.items():
         now = version_key(version)
         undated = sorted((tag for tag, commit in tags.items()
-                          if commit not in dated and version_key(tag) > now), key=version_key)
+                          if commit not in dated and version_key(tag) > now
+                          and _long_major(tag) in shapes), key=version_key)
         if undated:
             answer.reasons.append(f"{slug} has {len(undated)} tag(s) after {version} with no dated "
                                   f"release: {', '.join(undated[-5:])}")
