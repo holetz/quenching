@@ -186,6 +186,38 @@ class TheCalendarKeys(unittest.TestCase):
         pathlib.Path(root, ".agents", "quenching.json").write_text("{}", encoding="utf-8")
         self.assertEqual((None, {}), load_vulnerability_policy(root))
 
+    def test_a_leftover_file_hides_no_policy_however_it_is_written(self):
+        """Spec 3098: only the exact text of the key was searched in the file the leftover hides."""
+        root = write_repo(self, None)
+        pathlib.Path(root, ".git").mkdir()
+        home, legacy = (pathlib.Path(root, name, "quenching.json") for name in (".agents", ".claude"))
+        legacy.parent.mkdir()
+        legacy.write_text("{}", encoding="utf-8")
+
+        def refused():
+            value, error = load_vulnerability_policy(root)
+            self.assertEqual((None, CODE_INVALID), (value, error.get("code")))
+            self.assertIn(".claude", error["message"])
+        for text in ('{"specs": {"release": {"blockVulnerabiltyFrom": "low"}}}',
+                     '{"specs": {"release": {"\\u0062lockVulnerabilityFrom": "low"}}}',
+                     '{"specs": {"release": {"\\u0062lockVulnerabilityFrom": "low"}, "release": {}}}',
+                     '{"specs": {"release": null}}', "{"):
+            with self.subTest(text=text):
+                home.write_text(text, encoding="utf-8")
+                refused()
+        home.write_text('{"specs": {"release": {}, "release": {}}}', encoding="utf-8")
+        self.assertEqual((None, {}), load_vulnerability_policy(root))
+        if os.name != "nt":     # a symbolic link needs a privilege on Windows
+            home.unlink()
+            home.parent.rmdir()
+            self.assertEqual((None, {}), load_vulnerability_policy(root))
+            home.parent.symlink_to("gone")
+            with self.subTest("the folder is a broken link"):
+                refused()
+            legacy.unlink()
+            with self.subTest("the folder is a broken link and there is no leftover"):
+                self.assertIn("cannot be read", load_vulnerability_policy(root)[1].get("message", ""))
+
     def test_something_in_the_place_of_the_file_is_not_an_absent_file(self):
         """Spec 3098: a directory, or a broken link, read as a repository with no policy."""
         root = write_repo(self, None)

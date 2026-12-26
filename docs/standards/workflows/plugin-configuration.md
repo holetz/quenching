@@ -132,8 +132,8 @@ denylist stops no write.
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
-"There and not a readable file" is a directory, a broken link, or a path a permission hides. A
-device (`/dev/null`) reads as a file left empty.
+"There and not a readable file" is a directory, a broken link (of the file or of its
+folder), or a path a permission hides. A device (`/dev/null`) reads as a file left empty.
 
 ## Writing a key
 
@@ -608,7 +608,8 @@ a broken file never reads as an undeclared key; `cq specs doctor` reports it as 
 
 The reader of `blockVulnerabilityFrom` alone also refuses what would leave it off with no word: a null
 `specs.release` or key, a key anywhere in the file that looks like it and is read by nothing, and a
-`.claude/quenching.json` without it that hides the one `.agents/quenching.json` declares.
+`.claude/quenching.json` without it over an `.agents/quenching.json` that has any of these, declares it,
+repeats it or cannot be read.
 
 | Key | Values | Default | Read by |
 | --- | --- | --- | --- |

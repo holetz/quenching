@@ -109,11 +109,13 @@ UNREADABLE = "it is there and cannot be read as a file"
 
 def something_at(path: str) -> bool:
     """Whether `path` holds something that did not count as a configuration file: a directory, a
-    dangling link, or a file a permission hides. A device (`/dev/null`) is a file left empty."""
+    dangling link (its folder's included), or a file a permission hides. A device (`/dev/null`) is a
+    file left empty."""
+    folder = os.path.dirname(path)
     try:
         return not stat.S_ISCHR(os.stat(path).st_mode)
     except (FileNotFoundError, NotADirectoryError):
-        return os.path.islink(path)
+        return os.path.islink(path) or os.path.islink(folder) and not os.path.exists(folder)
     except OSError:
         return True
 

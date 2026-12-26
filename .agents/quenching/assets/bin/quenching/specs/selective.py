@@ -21,13 +21,15 @@ honest declaration.
 """
 from __future__ import annotations
 
+import os
 import re
 from difflib import SequenceMatcher
 from typing import Any
 
 from quenching.common.config import (CONFIG_FILE, DEFAULT_PROVIDER, UNREADABLE, config_name,
-                                     find_repo_root, hidden_config, repository_document)
-from quenching.common.io import read_text
+                                     find_repo_root, hidden_config, repeated_key,
+                                     repository_document, something_at)
+from quenching.common.io import loads_noting_duplicates, read_text
 from quenching.common.output import printable
 from quenching.specs.iterations import _day
 
@@ -236,22 +238,39 @@ def load_release_stages(root: str) -> tuple[dict | None, dict]:
     return {**config, "executorRoot": executor, "publish": publish}, {}
 
 
-def _lost_policy(root: str) -> str | None:
-    """Why a policy that reads as undeclared was declared, or emptied, all the same."""
+def _policy_like(document: dict) -> str | None:
+    """The path of a null release block, or of a key that is the policy's or looks like it."""
     from quenching.config.schema import registry_leaves   # deferred: the registry is heavy to import
-    document, info, _refusal = repository_document(root)
-    if "release" in (specs := (document or {}).get("specs", {})) and specs["release"] is None:
-        return "`specs.release` is null, which is not the same as absent; remove it, or declare the block"
-    for path, _value in registry_leaves(document or {}):
+    for path, value in registry_leaves(document):
+        if path == "specs.release" and value is None:
+            return path
         for name in path.split("."):
             alike = SequenceMatcher(None, re.sub(r"[\W_]", "", name).lower(), _POLICY.lower())
             if alike.real_quick_ratio() >= 0.75 and alike.ratio() >= 0.75:
-                return f"`{printable(path)}` is read by nothing; the key is `specs.release.{_POLICY}`"
-    shadowed = info.get("shadowedPath")
-    if shadowed and f'"{_POLICY}"' in (read_text(shadowed) or ""):
-        return (f"`{_POLICY}` is declared in {shadowed}, which is not read while "
-                f"{config_name(info['path'])} exists; join the two files")
+                return printable(path)
     return None
+
+
+def _lost_policy(root: str) -> str | None:
+    """Why a policy that reads as undeclared was declared, or emptied, all the same."""
+    document, info, _refusal = repository_document(root)
+    if found := _policy_like(document or {}):
+        if found == "specs.release":
+            return f"`{found}` is null, which is not the same as absent; remove it, or declare the block"
+        return f"`{found}` is read by nothing; the key is `specs.release.{_POLICY}`"
+    home = os.path.join(find_repo_root(root), CONFIG_FILE)
+    if info["name"] != DEFAULT_PROVIDER or info["path"] == home or not something_at(home):
+        return None
+    # The legacy file is the one read, and it hides whatever the home declares.
+    unread = f"is not read while {config_name(info['path'])} exists; join the two files"
+    try:
+        hidden, twice = loads_noting_duplicates(read_text(home) or "")
+    except ValueError:
+        hidden, twice = None, None
+    if not isinstance(hidden, dict):
+        return f"{home} cannot be read, and {unread}"
+    found = repeated_key(twice, f"specs.release.{_POLICY}") or _policy_like(hidden)
+    return f"`{found}` is declared in {home}, which {unread}" if found else None
 
 
 def load_vulnerability_policy(root: str) -> tuple[str | None, dict]:
