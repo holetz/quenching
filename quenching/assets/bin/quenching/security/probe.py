@@ -6,8 +6,10 @@ import os
 import re
 import subprocess
 import tempfile
+from importlib.util import find_spec
 from pathlib import Path
 
+from quenching.common.ecosystems import ACTIONS, NPM, UV, declared
 from quenching.security.model import QuestionResult, SecurityReport
 
 
@@ -267,28 +269,61 @@ def secret_ignore_coverage(root: Path) -> QuestionResult:
     )
 
 
+_PACKAGE_ECOSYSTEM = re.compile(
+    r"""^\s*(?:-\s+)?["']?package-ecosystem["']?\s*:\s*["']?([\w-]+)""", re.MULTILINE)
+_PYTHON = frozenset({"uv", "pip", "poetry", "pipenv"})
+# What each Dependabot name covers, where it covers more than its own name.
+_DEPENDABOT = {"pip": _PYTHON - {"uv"}, "npm": frozenset({"npm", "yarn", "pnpm"})}
+_AUDITORS = {"pip-audit": _PYTHON, "safety": _PYTHON, "cargo-audit": frozenset({"cargo"})}
+_CHECK = "cq toolchain outdated"
+
+
+def _check_installed() -> bool:
+    """Whether this `cq` carries the dependency check: its module is one a deploy may leave out."""
+    try:
+        return find_spec("quenching.toolchain.outdated") is not None
+    except ModuleNotFoundError:
+        return False
+
+
 def advisory_dependency_configuration(root: Path) -> QuestionResult:
-    """Report known static dependency-advisory configuration files."""
-    candidates = [root / relative for relative in _ADVISORY_FILES]
-    present = [_relative(root, path) for path in candidates if path.is_file()]
-    pyproject = root / "pyproject.toml"
-    text, error = _read(pyproject)
+    """Report what watches the dependencies, and each declared ecosystem that nothing watches.
+
+    A Dependabot file covers the ecosystems it lists and Renovate covers all. `cq toolchain
+    outdated` covers those it can compare: a lock it reads, or an action pinned by SHA."""
+    key, question = ("advisory-dependency-configuration",
+                     "Is advisory dependency configuration present?")
+    text, error = _read(root / "pyproject.toml")
     if error == "unreadable":
-        return QuestionResult(
-            "advisory-dependency-configuration",
-            "Is advisory dependency configuration present?",
-            "refused",
-            ({"path": "pyproject.toml", "reason": error},),
-        )
-    if text and any(marker in text.lower() for marker in ("pip-audit", "safety", "cargo-audit")):
-        present.append("pyproject.toml")
-    present = sorted(set(present))
+        return QuestionResult(key, question, "refused",
+                              ({"path": "pyproject.toml", "reason": error},))
+    ecosystems = declared(root)
+    evidence: list[dict[str, object]] = []
+    covered: set[str] = set()
+    for relative in _ADVISORY_FILES:
+        if not (root / relative).is_file():
+            continue
+        evidence.append({"path": relative})
+        if "renovate" in relative:
+            covered |= set(ecosystems)
+        else:
+            for name in _PACKAGE_ECOSYSTEM.findall(_read(root / relative)[0] or ""):
+                covered |= _DEPENDABOT.get(name, {name})
+    auditors = [name for name in _AUDITORS if name in (text or "").lower()]
+    if auditors:
+        evidence.append({"path": "pyproject.toml"})
+        covered = covered.union(*(_AUDITORS[name] for name in auditors))
+    if _check_installed():
+        for name in (UV, NPM, ACTIONS):
+            if name in ecosystems and ecosystems[name].exact:
+                covered.add(name)
+                evidence += [{"path": path, "check": _CHECK} for path in ecosystems[name].exact]
+    uncovered = [name for name in ecosystems if name not in covered]
     return QuestionResult(
-        "advisory-dependency-configuration",
-        "Is advisory dependency configuration present?",
-        "present" if present else "missing",
-        tuple({"path": path} for path in present)
+        key, question, "present" if evidence and not uncovered else "missing",
+        tuple(evidence)
         or ({"path": ".github/dependabot.yml", "reason": "no known advisory configuration"},),
+        {"uncovered": uncovered} if uncovered else {},
     )
 
 

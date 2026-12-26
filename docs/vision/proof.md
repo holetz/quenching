@@ -32,8 +32,8 @@ remedy.
   string.
 - Honest gaps — a step that did not run reports `SKIPPED` or `not measured`, never a
   silent pass.
-- A gate that fits the task — the affected selection while building, the full gate at the
-  close and at the release.
+- A gate that fits the task — the affected selection while building, the branch at the close,
+  the whole suite nightly on the integration branch and at the release.
 
 ## Non-goals
 

@@ -104,6 +104,36 @@ pipeline.
 
 The align edits neither `AGENTS.md` nor the CI: the owner decides.
 
+## The batch run
+
+A second question of the same kind, also with findings or without and with no `pf-*` code: **when
+did the full suite last end green on the integration branch (the primary, without one)?** Specs
+merge there on less than the whole suite, so only a run of the `ci` scope on that branch, nightly or
+after a number of merges, finds what the selection missed.
+
+The evidence is the trigger in the CI file that runs that scope on that branch (a schedule, or a
+push or merge trigger), and then the last runs, read from the provider with the tool the session
+already has. A schedule in a file proves no run: a schedule can be disabled, and on GitHub it runs
+on the default branch only.
+
+- **GitHub:** `gh api repos/{owner}/{repo}/actions/workflows/<file> --jq '.state, .updated_at'` (a
+  state other than `active` is disabled, since that date), then `gh run list --workflow <file>
+  --branch <branch> --limit 20 --json event,conclusion,createdAt,headSha`.
+- **Azure:** `az pipelines show --name <pipeline> --query queueStatus` and `az pipelines runs list
+  --branch <branch> --pipeline-ids <id> --top 20`.
+- **GitLab:** the schedule lives in the provider: `glab schedule list` and `glab ci list --ref
+  <branch>`.
+
+| Answer | Report |
+| --- | --- |
+| green in the last 3 days, or nothing merged since the last green | its date and commit; nothing to do |
+| it runs, and the last green is older or there is none | the date of the last green and how the runs since ended |
+| it is disabled | that it is disabled, since when, and the last green run |
+| no full run reaches the branch | say so: a regression the selection missed waits for the release |
+| no access to the provider, or no tool for it | `not measured`, and the command to run |
+
+The align reports and changes nothing: no CI file, no schedule state and no grant.
+
 ## Finding codes
 
 The gate contract defines these codes:

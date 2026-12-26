@@ -123,6 +123,8 @@ CATALOG: dict[str, Row] = {
     **_rows("proof", "write", "ratchet"),
     **_rows("delivery", "read", "doctor", "status"),
     **_rows("toolchain", "read", "doctor", "status"),
+    # Asks the registries, OSV and GitHub (spec 3063); writes nothing.
+    "toolchain_outdated": Row("toolchain", ("outdated",), "read", open_world=True),
     **_rows("design", "read", "doctor", "status"),
     **_rows("design", "write", "build"),
     **_rows("security", "read", "audit", "status"),

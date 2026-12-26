@@ -4,10 +4,10 @@ title: Release flow — the conductor and the specs side
 description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
 resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
-timestamp: 2026-12-22
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), decisions D1–D6 of 2026-12-21; spec 2772; spec 2808; spec 2815
+source: spec 2697 (epic 2702), decisions D1–D6 taken with the human on 2026-12-21; spec 2700 (age and cadence), D1–D6 of the same day; spec 2698 (the window); spec 2701 (the conductor), D1–D6; spec 2772; spec 2808; spec 2815; spec 3063
 maintainer: quenching
 ---
 
@@ -87,6 +87,21 @@ A cost verdict of `stop` or `unknown` is always the human's.
 
 This repository's own `/release` is the same flow under its configuration (promote everything, version
 lockstep, publish, return), kept as a skill of its own.
+
+## The dependency check
+
+The `select` stage runs `cq toolchain outdated`
+([toolchain-front.md](../architecture/toolchain-front.md) §The dependency check) and shows its answer
+on the decision sheet, before the tests. It is no stage of its own.
+
+- **What the human approves becomes one maintenance spec and one PR** into the integration branch:
+  patch and minor updates together, each major decided on its own. The spec owns the commits, so
+  `selective` promotes them; an update merged without one stays `unowned`.
+- **Nothing blocks by default.** `specs.release.blockVulnerabilityFrom` declares from which severity a
+  known vulnerability stops the release; one of unknown severity stops it too. An ecosystem that is
+  `not-measured` is reported and does not stop it.
+- **Where `select` is off** no sheet exists, and the target runs the verb on demand. So does one that
+  releases rarely: nothing schedules it.
 
 ## The test index
 
