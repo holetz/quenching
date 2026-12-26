@@ -55,6 +55,7 @@ WRITES = {
     ("finding-new",): ["finding-new", "--title", "One", "--severity", "low", "--effect", "it breaks",
                        "--recommendation", "repair it", "--stage", "session"],
     ("finding-set",): ["finding-set", "20261226-00000001", "--reopen", "again"],
+    ("repair-set",): ["repair-set", "1", "--open", "20261226-00000001"],
     ("place",): ["place", "--batch", '[{"spec": 1, "project": "p1"}]'],
     ("effort",): ["effort", "1", "--agent", "5", "--why", "w", "--by", "human-in-context"],
     ("type",): ["type", "1", "incidente"],
@@ -99,7 +100,8 @@ READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
     ["validate"], ["config"], ["parallel", "1"], ["estimate", "1"], ["schedule"],
     ["artifact", "list", "1"], ["artifact", "read", "1", "--name", "note.md"],
-    ["milestones"], ["okrs"], ["projects"], ["steps"], ["findings"], ["notes"], ["rank"], ["waiting"], ["activity"], ["context"], ["doctor"], ["find", "--branch", "x"],
+    ["milestones"], ["okrs"], ["projects"], ["steps"], ["findings"], ["notes"], ["rank"], ["waiting"], ["activity"], ["context"], ["doctor"], ["tracker-store"],
+    ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
 ]

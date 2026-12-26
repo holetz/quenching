@@ -1,8 +1,9 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: f64689a9f6c3ba0288cd7cf250a1c413c3039f19baa9836ab90c865d7a9ead66 -->
+<!-- source_sha256: 45c713f093832dddea3f1c94a0bf1ccbcaed20cc91f6ea6dccb47aabee83dd68 -->
 
 <!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->
+<!-- explicit glossary abbr fallback: [Repair](standards/workflows/repair.md) (reparo) -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[Agent-choice catalogue]: the shared shape subjects, tagCatalog and workItemTypes all follow in .agents/quenching.json: an abstract key mapping to a description an agent reads to PROPOSE a choice, which a human then CONFIRMS — never silently picked.

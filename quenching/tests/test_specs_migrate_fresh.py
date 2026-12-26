@@ -52,8 +52,7 @@ class Fixture(GitStoreFixture):
 
     def run_migrate(self, *, write=True, target=None, provider=("github", "github.com"),
                     to="github", as_json=True):
-        args = argparse.Namespace(json=as_json, to=to, write=write, thin_open_cards=False,
-                                  accept_loss=True)
+        args = argparse.Namespace(json=as_json, to=to, write=write, accept_loss=True)
         self.target = target or GitHubDouble()
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(migrate_mod, "load_config", lambda _r: {"backend": "git"}), \

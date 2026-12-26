@@ -266,7 +266,9 @@ class Store(store.GitStoreFixture):
     def test_the_move_to_git_does_not_copy_back_an_objective_held_as_an_element(self):
         target = GitBackend(self.clone("a"))
         _write(target, name="Atender mais rápido")
-        report = migrate(MemoryBackend(), target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
+        source = MemoryBackend()
+        source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
+        report = migrate(source, target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
                          write=False)
         self.assertEqual([{"id": "o2"}], report["branchConfig"]["okrs"])
 
