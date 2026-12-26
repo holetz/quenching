@@ -15,6 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / 
 
 from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
+from quenching.session import spec_sessions  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
@@ -282,6 +283,28 @@ class AgentTimeTests(unittest.TestCase):
         code, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual((code, got["written"]), (1, 0), got)
         self.assertEqual(got["unmeasured"], {"unreadable-source": [self.ids[0]]})
+
+    def test_only_the_session_trees_of_the_repository_are_read(self):
+        """A tree of another repository is left alone; a child launched elsewhere is still read."""
+        db = sqlite3.connect(self.db)
+        for sid, parent, where in (("other", None, "/elsewhere"), ("child", "s0", "/elsewhere")):
+            db.execute("INSERT INTO session_v2 VALUES (?, ?, 'build', ?, 'q', '')", (sid, parent, where))
+            db.execute("INSERT INTO session_message VALUES (?, 'user', 1, ?)",
+                       (sid, json.dumps({"text": f"Spec: {self.ids[1]}"})))
+        db.commit()
+        db.close()
+        read = []
+        real = spec_sessions.opencode_specs
+
+        def spy(db, tables, parents, root, only):
+            read.append(only)
+            return real(db, tables, parents, root, only)
+
+        with mock.patch.object(spec_sessions, "opencode_specs", spy):
+            _, got = self.run_verb(self.ids[0])
+        self.assertEqual(read, [{"s0", "s1", "child"}])
+        # The child works another spec, so its parent is a conductor: the scope keeps that.
+        self.assertEqual((got["measured"][0]["total"], got["measured"][0]["sessions"]), (10.0, 1))
 
     def test_one_id_or_all_is_required(self):
         for argv in ((), (self.ids[0], "--all")):

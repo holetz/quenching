@@ -45,16 +45,18 @@ def _opencode(path: Path, root: Path, seen: dict) -> list:
     """`(spec, session, intervals, unseen, before)` of every attributed OpenCode session of this
     repository. The store says nothing about approvals, so any call of work leaves `unseen` true.
     `before` is what a record with no `bySession` counted: aborted calls left in their messages.
-    `seen` takes every session of the repository, attributed or not, and the rows passed over."""
+    `seen` takes every session of the repository, attributed or not, the trees that were read and the
+    rows passed over."""
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
         tables = cache._tables(db)
         if "session_message" not in tables:
             raise sqlite3.DatabaseError("no session_message table this reader knows")
         parents = {sid: row[0] for sid, row in cache._sessions(db, tables).items()}
-        specs = spec_sessions.opencode_specs(db, tables, parents, root)
-        found = []
         here = spec_sessions.opencode_repository(db, tables, root)
+        trees = seen["trees"] = spec_sessions.session_trees(parents, here)
+        specs = spec_sessions.opencode_specs(db, tables, parents, root, trees)
+        found = []
         seen["skipped"] = malformed_rows(db, tables, here)
         for sid in here:
             seen["sessions"][session_key("opencode", sid)] = [("opencode", sid)]
@@ -138,7 +140,8 @@ def measure(root: Path, database: Path, seen: dict | None = None) -> tuple[dict,
         if opencode and claude:
             # One harness running through the other writes both stores: count the session once.
             anomalies: list = []
-            requests = cache.opencode_requests(database, None, anomalies, attributed=False)[0]
+            requests = cache.opencode_requests(database, None, anomalies, attributed=False,
+                                               only=seen.get("trees"))[0]
             for _, path, role, agent, _, _ in claude:
                 requests += [req for req, _ in cache._claude_file(path, role, agent, anomalies, attributed=False)]
             kept = {r.session for r in cache.dedupe(requests)[0] if r.harness == "claude"}
