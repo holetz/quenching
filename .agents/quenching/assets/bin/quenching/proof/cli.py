@@ -70,6 +70,7 @@ def _human_doctor(payload: dict) -> str:
     for finding in payload["findings"]:
         lines.append(f"  [{finding['severity']:<5}] {finding.get('path', '-')} — "
                      f"{finding['message']} ({finding['code']})")
+    lines += [f"  [note ] {code} — {text}" for code, text in sorted(payload["conditional"].items())]
     if not payload["findings"]:
         lines.append("  OK — no findings; the suite was not run.")
     return "\n".join(lines)
@@ -143,6 +144,7 @@ def _status_payload(payload: dict) -> dict:
         "ci": {"definitions": len(payload["ci"]),
                "runsGate": any(item["runsGate"] for item in payload["ci"])},
         "findings": dict(sorted(Counter(item["code"] for item in payload["findings"]).items())),
+        "conditional": payload["conditional"],
         "suiteRun": False,
         "ok": payload["ok"],
     }
