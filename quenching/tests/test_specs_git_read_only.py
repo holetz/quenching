@@ -62,7 +62,7 @@ WRITES = {
     ("note",): ["note", "1", "--subject", "risk", "a note"],
     ("note-read",): ["note-read", "{note}"],
     ("depends",): ["depends", "1", "--add", "2"],
-    ("discover",): ["discover", "1", "a finding"],
+    ("discover",): ["discover", "1", "decision: a choice"],
     ("task",): ["task", "1", "--check", "1.1"],
     ("promote",): ["promote", "1", "--to", "archive", "--outcome", "abandoned", "--force"],
     ("epic", "add"): ["epic", "add", "2", "1"],

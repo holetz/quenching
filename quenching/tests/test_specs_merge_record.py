@@ -742,7 +742,8 @@ class MergeRecord(unittest.TestCase):
         phase, text = self.backend.docs[spec_id]
         self.assertEqual("plans", phase)
         self.assertEqual({"title", "date"}, set(self.front(spec_id)))
-        self.assertIn("- an old line\n- reopened from the archive; records of the previous delivery: "
+        self.assertIn("## Discoveries\n\n- an old line\n", text)
+        self.assertIn("- reopened from the archive; records of the previous delivery: "
                       f"outcome: done; branch: {{base: main, work: {WORK}}}; pr: {{number: 42}}; "
                       f"merge: {{strategy: squash, subject: {SUBJECT}}}\n", text)
         self.assertEqual(before[before.index("## Outcome"):], text[text.index("## Outcome"):])

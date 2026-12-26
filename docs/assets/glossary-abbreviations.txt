@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 15506e22f0dd214018485e7bc716ff46e99ad5407295faf6534756ff1708c839 -->
+<!-- source_sha256: f64689a9f6c3ba0288cd7cf250a1c413c3039f19baa9836ab90c865d7a9ead66 -->
 
 <!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->
@@ -152,8 +152,8 @@
 <!-- explicit glossary abbr fallback: Origin key (sourceuri) -->
 *[Package]: the Python package under quenching/assets/bin/quenching/, the directory that replaced the four self-contained scripts the plugin used to ship. Split into common/, specs/, knowledge/ and components/, with no file too large to be read whole in one tool call; cq is the only entry point that exposes it.
 *[package]: the Python package under quenching/assets/bin/quenching/, the directory that replaced the four self-contained scripts the plugin used to ship. Split into common/, specs/, knowledge/ and components/, with no file too large to be read whole in one tool call; cq is the only entry point that exposes it.
-*[Parked follow-up]: an out-of-scope finding a definition pass records as ONE line of ## Discoveries on the spec it is developing, instead of minting a spec for it.
-*[parked follow-up]: an out-of-scope finding a definition pass records as ONE line of ## Discoveries on the spec it is developing, instead of minting a spec for it.
+*[Parked follow-up]: an out-of-scope finding a definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of minting a spec for it.
+*[parked follow-up]: an out-of-scope finding a definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of minting a spec for it.
 *[Parse honesty]: the obligation that a verifier names its own parse failure rather than reporting it as a content gap.
 *[parse honesty]: the obligation that a verifier names its own parse failure rather than reporting it as a content gap.
 *[Payload]: everything the plugin carries for use inside a target repo, as opposed to a fact about this repo.

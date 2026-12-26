@@ -62,7 +62,7 @@ class SuggestedRoot(Store):
 
     def test_the_note_hint_writes_into_the_repository_the_call_named(self):
         self.milestone_at_stake()
-        got = self.tool("specs_write", verb="discover", spec="1", text="a finding", root=self.a)
+        got = self.tool("specs_write", verb="discover", spec="1", text="decision: a choice", root=self.a)
         calls = self.suggested(got["noteHint"])
         self.assertEqual(["specs_write", "specs_external"], [name for name, _ in calls], got)
         for name, args in calls:
@@ -75,7 +75,7 @@ class SuggestedRoot(Store):
     def test_without_a_root_the_hint_stays_as_it_was(self):
         self.milestone_at_stake()
         self.d = self.a
-        got = self.tool("specs_write", verb="discover", spec="1", text="a finding")
+        got = self.tool("specs_write", verb="discover", spec="1", text="decision: a choice")
         self.assertNotIn("root=", got["noteHint"])
         self.assertIn('specs_external(verb="push").', got["noteHint"].replace(";", "."))
 
