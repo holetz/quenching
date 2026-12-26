@@ -569,7 +569,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
-           "legacyPath": envelope["legacyPath"]}
+           "legacyPath": envelope["legacyPath"], "card": {}}
     name = config_name(path)
     if envelope["unparseable"]:
         out["unparseable"] = envelope["unparseable"]

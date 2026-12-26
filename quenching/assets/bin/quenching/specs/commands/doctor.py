@@ -187,14 +187,17 @@ def _integration_findings(root: str, cfg: dict) -> list[dict]:
     return findings
 
 
+def _element_store(root: str):
+    """The open store when it holds elements, or None."""
+    backend, err = open_backend(root)
+    return backend if not err and hasattr(backend, "read_elements") else None
+
+
 def _okr_findings(root: str, cfg: dict) -> list[dict]:
     """What is wrong with the objectives (`quenching.specs.okrs`): the configured list, and the
     store's elements where the store holds them."""
-    held, unreadable = [], []
-    if cfg["backend"] == "git":
-        backend, err = open_backend(root)
-        if not err:                   # what is left out is said by `read_notice`
-            held, unreadable = backend.read_elements("okr")
+    backend = _element_store(root)      # what is left out is said by `read_notice`
+    held, unreadable = backend.read_elements("okr") if backend else ([], [])
     return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
                      remedy=f"`{_element_command('okr-set', issue['id'])}` (git store), or edit "
                             "`specs.okrs` / the file under `specs/artifacts/_okrs/`")
@@ -203,11 +206,8 @@ def _okr_findings(root: str, cfg: dict) -> list[dict]:
 
 def _project_findings(root: str, cfg: dict) -> list[dict]:
     """The same for the projects (`quenching.specs.projects`)."""
-    held, unreadable = [], []
-    if cfg["backend"] == "git":
-        backend, err = open_backend(root)
-        if not err:
-            held, unreadable = backend.read_elements("project")
+    backend = _element_store(root)
+    held, unreadable = backend.read_elements("project") if backend else ([], [])
     return [_finding(issue["code"], "warn", issue["message"], id=issue["id"],
                      remedy=f"`{_element_command('project-set', issue['id'])}` (git store), or edit "
                             "`specs.projects` / the file under `specs/artifacts/_projects/`")
@@ -216,10 +216,8 @@ def _project_findings(root: str, cfg: dict) -> list[dict]:
 
 def _step_findings(root: str, cfg: dict) -> list[dict]:
     """The same for the human steps (`quenching.specs.steps`), and the links to nothing."""
-    if cfg["backend"] != "git":
-        return []
-    backend, err = open_backend(root)
-    if err:
+    backend = _element_store(root)
+    if backend is None:
         return []
     held, unreadable = backend.read_elements("step")
     if not held and not unreadable:
@@ -238,13 +236,11 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
             for issue in found]
 
 
-def _finding_findings(root: str, cfg: dict) -> list[dict]:
+def _finding_findings(root: str) -> list[dict]:
     """The findings of the registry (`quenching.specs.findings`) nobody can read, and the ids held
     open and closed at once. Of a closed one only the path is read."""
-    if cfg["backend"] != "git":
-        return []
-    backend, err = open_backend(root)
-    if err:
+    backend = _element_store(root)
+    if backend is None:
         return []
     held = backend.list_findings()
     if not held["ids"]:
@@ -574,7 +570,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     findings.extend(_okr_findings(root, cfg))
     findings.extend(_project_findings(root, cfg))
     findings.extend(_step_findings(root, cfg))
-    findings.extend(_finding_findings(root, cfg))
+    findings.extend(_finding_findings(root))
     return _emit_doctor(args, root, findings)
 
 

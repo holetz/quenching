@@ -13,18 +13,14 @@ import time
 
 from quenching.common.config import (CONFIG_FILE, TRACKER_STORES, alias_remedy, config_name,
                                      enclosing_repository, load_config, posix_path,
-                                     repository_document, store_declaration)
+                                     store_declaration)
 from quenching.common.git import deadline, unattended
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends.git import (STORE_BRANCH, GitBackend, has_store_branch,
-                                          open_git_backend)
+from quenching.specs.backends.git import STORE_BRANCH, GitBackend, open_git_backend
 
 
 _BACKEND_CACHE: dict[str, SpecBackend] = {}
-#: Root -> the backend the file named when this process opened a tracker for it; None when the
-#: tracker was inferred from the remote. It outlives the cached object, which a reset may drop.
-_TRACKERS: dict[str, str | None] = {}
 #: The refusal of a store that did not open for the guarded command now running, by root.
 _SHUT: dict[str, dict] = {}
 
@@ -41,8 +37,6 @@ def reset_listing_cache() -> None:
     A one-shot CLI process lists once per command; a long-lived server dispatches many commands
     in one process, and what another process wrote (the CLI, another worktree) would never
     show. The server calls this before each verb, so the listing lives within one command."""
-    for root in list(_TRACKERS):
-        forget_replaced_tracker(root)
     for root, backend in list(_BACKEND_CACHE.items()):
         if getattr(backend, "undecided", None):
             backend.undecided = None
@@ -58,43 +52,10 @@ def named_backend(document: dict | None) -> str | None:
     return name.strip() or None if isinstance(name, str) else None
 
 
-def forget_replaced_tracker(root: str) -> None:
-    """Drop the tracker this process holds for `root` when the file names another store now, so the
-    next command opens the one it names."""
-    if root in _TRACKERS:
-        named = named_backend(repository_document(root)[0])
-        if named and named != _TRACKERS[root]:
-            del _TRACKERS[root]
-            _BACKEND_CACHE.pop(root, None)
-
-
 def held_store(root: str) -> bool:
     """Whether this process holds the git store of `root` open: its verbs go on writing there
     whatever the file says now."""
     return isinstance(_BACKEND_CACHE.get(root), GitBackend)
-
-
-def undeclared_tracker(root: str, cfg: dict) -> dict | None:
-    """The refusal of a write to a tracker nobody declared, inferred from the remote of a repository
-    that has the store branch: its specs and its policy are there, and the file that says so is
-    missing or names no backend. `cfg` is the configuration the caller judges."""
-    if root in _BACKEND_CACHE and root not in _TRACKERS:
-        return None
-    named = _TRACKERS[root] if root in _TRACKERS else cfg.get("backendDeclared")
-    if named or cfg.get("provider") not in ("github", "azure-boards") or cfg.get("configProviderRefusal"):
-        return None
-    found = has_store_branch(root)
-    if found is False or found is None and cfg.get("present"):   # the policy of that file was read
-        return None
-    name = posix_path(config_name(cfg.get("path")))
-    lacks = f"{name} names no `backend`" if cfg.get("present") else f"{name} is missing"
-    has = f"this repository has a `{STORE_BRANCH}` branch, where the specs store keeps it" if found \
-        else f"the remote did not say whether this repository has a `{STORE_BRANCH}` store branch"
-    return {"code": "sp-role-policy-unread", "exit": 2, "config": name,
-            "message": f"the role policy was not read: {lacks}, and {has}; nothing was written to "
-                       "the tracker inferred from the remote — restore the file, or declare in it "
-                       f'`"backend": "git"` for the store branch or `"backend": "{cfg["provider"]}"` '
-                       "for the tracker"}
 
 
 @contextlib.contextmanager

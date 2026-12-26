@@ -19,7 +19,7 @@ from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import own_streams
 from quenching.specs import claims, members, roles
-from quenching.specs.backends import forget_replaced_tracker, open_backend, reset_listing_cache
+from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import READING_ONLY, BackendRefusal, SpecBackend, transport_read_only
 from quenching.specs.backends.git import GitBackend, origin_url
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
@@ -416,5 +416,4 @@ def writes_blocked() -> str:
 def guard(action: str, root: str) -> tuple[dict | None, dict | None]:
     """`(warning, refusal)` of the role policy for `action`: a person clicking, never an agent run,
     and no override from the browser."""
-    forget_replaced_tracker(root)       # as the verb that writes does before it opens the store
     return roles.guard_action(action, root, agent=False)

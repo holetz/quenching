@@ -200,7 +200,7 @@ def _az_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
                        f"start it with another character — got {title[:40]!r}"})
     reads = _az_is_read(argv)
     if not reads:
-        refuse_write("az", argv, cwd)
+        refuse_write("az", argv)
     if not os.path.isdir(cwd):
         return 1, "", f"not a directory: {cwd}"
     # ONLY READS ARE REPEATED, exactly as in `_gh_run`: a timeout can fire after Azure

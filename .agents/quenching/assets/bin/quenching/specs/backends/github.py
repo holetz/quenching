@@ -183,7 +183,7 @@ def _gh_run(cwd: str, *argv: str, stdin: str | None = None) -> tuple[int, str, s
     import subprocess
     reads = _gh_is_read(argv)
     if not reads:
-        refuse_write("gh", argv, cwd)
+        refuse_write("gh", argv)
     if not os.path.isdir(cwd):
         return 1, "", f"not a directory: {cwd}"
     # ONLY IDEMPOTENT CALLS ARE REPEATED: reads and whole-value PATCH/PUT/DELETE. A timeout can

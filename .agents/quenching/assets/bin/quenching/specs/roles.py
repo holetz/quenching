@@ -263,9 +263,7 @@ def refusal_of(verdict: dict) -> dict:
 
 def unread_policy(root: str, cfg: dict) -> dict | None:
     """The refusal of every guarded write at `root` while its policy is not read, or None."""
-    from quenching.specs.backends import undeclared_tracker
-    return (cfg.get("configUnread") or cfg.get("policyUnread") or undeclared_tracker(root, cfg)
-            or _unrecognised_actor(root, cfg))
+    return cfg.get("configUnread") or cfg.get("policyUnread") or _unrecognised_actor(root, cfg)
 
 
 def _unrecognised_actor(root: str, cfg: dict) -> dict | None:
