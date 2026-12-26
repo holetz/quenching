@@ -54,6 +54,7 @@ export function Confirm({ text, action, onConfirm, onClose }) {
 // com o texto: `onDone` é só do sucesso, e `onStale` relê a tela quando o store mudou (409) sem fechar nada.
 export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onStale, onDraft }) {
   const note = wait && wait.note;
+  const toSpec = prefix === "decision: ";
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(null);
@@ -71,7 +72,8 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onSta
         const sent = await writeNote("message", { kind, id: wait[kind], subject: wait.subject, text, reply: note });
         said = sent.agent ? tr("Resposta gravada como nota de agente: nada foi encerrado.") : tr("Resposta gravada.");
       } else {
-        await write("note", { spec, text: prefix + text });
+        // uma `decision: ` vai para a spec; o resto vira nota do PO, sobre uma decisão quando pede mudança
+        await write("note", { spec, text: prefix + text, ...(prefix && !toSpec ? { subject: "decision" } : {}) });
       }
       type("");
       onDone({ kind: "ok", text: said });
@@ -84,7 +86,7 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onSta
   };
   return html`<form class="form" onSubmit=${save} data-test="note-form">
     <label>${label || (note ? tr("Resposta") : tr("Descoberta da #{spec}", { spec }))}<textarea rows="3" value=${text} ref=${field} onInput=${(e) => type(e.target.value)}
-      data-test="note-text" maxlength=${note ? 600 : undefined} required></textarea></label>
+      data-test="note-text" maxlength=${note ? 600 : toSpec ? undefined : 600 - prefix.length} required></textarea></label>
     ${refused ? html`<p class="notice notice-error" role="alert" data-test=${refused.test}>${refused.text}</p>` : null}
     <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action || (note ? tr("Responder") : tr("Registrar descoberta"))}</button></div></form>`;
 }
@@ -110,16 +112,18 @@ export function Malformed({ lines }) {
 const HEADING = {
   Problem: tr("Problema"), Proposal: tr("Proposta"), "Out of Scope": tr("Fora do escopo"), Impact: tr("Impacto"), Validation: tr("Critérios de aceite"),
   Design: tr("Desenho"), "Alternatives Considered": tr("Alternativas consideradas"), "Open Decisions": tr("Decisões em aberto"), Risks: tr("Riscos"),
-  Handoff: tr("Passagem"), Outcome: tr("Resultado"),
+  Handoff: tr("Passagem"), Execution: tr("Execução"), Outcome: tr("Resultado"),
 };
 // As seções de cada aba; uma seção que nenhuma aba nomeia cai em "Desenho".
-const TAB_SECTIONS = { impact: ["Impact"], proof: ["Validation", "Outcome", "Handoff"] };
+const TAB_SECTIONS = { impact: ["Impact"], proof: ["Validation", "Outcome", "Handoff", "Execution"] };
 const OVERVIEW = ["Problem", "Proposal", "Tasks"];
 const FIRST_TASKS = 8;
 const FIRST_FINDINGS = 6;
 
 // O motivo de uma parte da spec não ter sido lida, ou nada.
 const unreadOf = (spec, heading) => (spec.unread || {})[heading];
+// As decisões vêm de duas seções: com uma delas sem ler, a lista não está inteira.
+const unreadNotes = (spec) => unreadOf(spec, "Discoveries") || unreadOf(spec, "Design");
 
 function Sections({ spec, sections, empty, retry }) {
   const filled = sections.filter((s) => s.body || unreadOf(spec, s.heading));
@@ -167,8 +171,15 @@ function Links({ title, items, none }) {
     : html`<p class="note">${none}</p>`}</div>`;
 }
 
+// Quantos achados do registro, abertos, foram vistos nesta spec, e o comando que os lista; um store sem registro não diz nada.
+function OpenFindings({ findings }) {
+  if (!findings) return null;
+  return html`<p class="note" data-test="open-findings">${findings.open === undefined ? tr("Achados em aberto: não lidos")
+    : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code></p>`;
+}
+
 function Findings({ spec, limit, retry }) {
-  if (unreadOf(spec, "Discoveries")) return html`<${NotRead} reason=${unreadOf(spec, "Discoveries")} retry=${retry} />`;
+  if (unreadNotes(spec)) return html`<${NotRead} reason=${unreadNotes(spec)} retry=${retry} />`;
   const all = [...spec.decisions.map((text) => ["decision", text]), ...spec.discoveries.map((text) => ["discovery", text])];
   if (!all.length) return html`<p class="muted">${tr("Nenhuma registrada.")}</p>`;
   return all.slice(0, limit || all.length).map(([kind, text]) => html`<div class="finding" data-test=${kind}><strong>${kind === "decision" ? tr("Decisão") : tr("Descoberta")}</strong> · ${inline(text)}</div>`);
@@ -346,11 +357,12 @@ function Overview({ spec, onDone, onStale, open, onLink, tick }) {
       <${EffortCard} spec=${spec} tick=${tick} />
       ${claim ? html`<${Card} title=${tr("Sessão do agente")} note=${html`<${Pill} tone="accent">${tr("Ativa")}<//>`}><p data-test="claimed">${tr("Reservada por {who}.", { who: html`<strong>${claim}</strong>` })}</p><//>` : null}
       <${Card} title=${tr("Decisões e descobertas")} data-test="findings"><${Findings} spec=${spec} limit=${FIRST_FINDINGS} retry=${onStale} />
+        <${OpenFindings} findings=${spec.findings} />
         ${spec.decisions.length + spec.discoveries.length > FIRST_FINDINGS ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${() => open("decisions")}>${tr("Ver todas")}</button></p>` : null}<//>
       <${Card}><div class="numbers">
         <div><span>${tr("Idade")}</span><strong>${spec.age_days === null ? "—" : tr("{n} d", { n: spec.age_days })}</strong></div>
         <div><span>${tr("Tasks")}</span><strong>${unreadOf(spec, "Tasks") ? "—" : `${spec.tasks.filter((t) => t.checked).length}/${spec.tasks.length}`}</strong></div>
-        <div><span>${tr("Decisões")}</span><strong>${unreadOf(spec, "Discoveries") ? "—" : spec.decisions.length}</strong></div>
+        <div><span>${tr("Decisões")}</span><strong>${unreadNotes(spec) ? "—" : spec.decisions.length}</strong></div>
         ${spec.commits ? html`<div><span>${tr("Commits")}</span><strong>${spec.commits}</strong></div>` : null}
         <div><span>${tr("Complexidade")}</span><strong>${spec.complexity || "—"}</strong></div></div><//>
       ${spec.writable && may(spec, "tarefas/note") ? html`<${NoteCard} spec=${spec} onDone=${onDone} onStale=${onStale} />` : null}
@@ -447,7 +459,7 @@ export function SpecView({ id, tick }) {
       const named = [...OVERVIEW, ...Object.values(TAB_SECTIONS).flat()];
       const of = (key) => s.sections.filter((x) => (key === "design" ? !named.includes(x.heading) : TAB_SECTIONS[key].includes(x.heading)));
       const tabs = [["overview", tr("Visão geral")], ["tasks", tr("Tasks ({n})", { n: unreadOf(s, "Tasks") ? "?" : s.tasks.length })], ["impact", tr("Impacto")], ["design", tr("Desenho")],
-        ["decisions", tr("Decisões ({n})", { n: unreadOf(s, "Discoveries") ? "?" : s.decisions.length + s.discoveries.length })], ["proof", tr("Evidências")], ["history", tr("Histórico")]];
+        ["decisions", tr("Decisões ({n})", { n: unreadNotes(s) ? "?" : s.decisions.length + s.discoveries.length })], ["proof", tr("Evidências")], ["history", tr("Histórico")]];
       return html`
       <${Card} class="card spec-head">
         <div class="badges"><${Tag} tone="dark" data-test="spec-level">${(LEVEL_WORD[s.level] || tr("Spec")).toUpperCase()}<//><${TypeTag} id=${s.type_id} name=${s.type} />${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}<code class="muted">${s.id}</code>
@@ -477,7 +489,7 @@ export function SpecView({ id, tick }) {
         ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${spec.reload} />` : null}
         ${tab === "impact" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("impact")} empty=${tr("O impacto ainda não foi escrito.")} />` : null}
         ${tab === "design" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("design")} empty=${tr("O desenho ainda não foi escrito.")} />` : null}
-        ${tab === "decisions" ? html`<${Card} title=${tr("Decisões e descobertas")}><${Findings} spec=${s} retry=${spec.reload} /><//>` : null}
+        ${tab === "decisions" ? html`<${Card} title=${tr("Decisões e descobertas")}><${Findings} spec=${s} retry=${spec.reload} /><${OpenFindings} findings=${s.findings} /><//>` : null}
         ${tab === "proof" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("proof")} empty=${tr("Nenhuma evidência registrada ainda.")} />` : null}
         ${tab === "history" ? html`<${History} records=${s.records} />` : null}
       </div>

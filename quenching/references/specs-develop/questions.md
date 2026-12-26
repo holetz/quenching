@@ -11,7 +11,7 @@ until the spec is `ready`. **Refine** argues with the composed spec and may rewr
 
 | # | Stage | Runs when | What it asks |
 | --- | --- | --- | --- |
-| 0 | [findings](#findings) | a finding of this spec is `waiting`, or an old line of `## Discoveries` is unresolved | what did execution find that this spec has not absorbed? |
+| 0 | [findings](#findings) | a finding of this spec is `waiting`, or an old `## Discoveries` line is unresolved | what did execution find that this spec has not absorbed? |
 | 1 | [compose](#compose) | the spec is not yet `ready` | what is this, and what has nobody answered yet? |
 | 2 | [refine](#refine) | a signal fired, the human asked, or the spec was already `ready` | is this the right thing to build at all? |
 | 3 | [approval](#approval--the-close-and-its-recommendation) | always | does this spec get a go, and what happens to it next? |
@@ -348,7 +348,7 @@ or an old `## Discoveries` line has no resolution. Ask about all of them on one 
 | this spec | it changes THIS spec | the answer lands in that section in the same edit, and the finding is resolved |
 | dismissed | it is real but not worth acting on, or another spec covers it (`already covered by {id}`) | a specific reason |
 
-An old line of `## Discoveries` is resolved **in place** with a section write:
+A line of an old `## Discoveries` is resolved **in place** with a section write:
 
 ```markdown
 - the rate limiter double-counts retries -> promoted: fix-retry-accounting

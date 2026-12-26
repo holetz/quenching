@@ -56,8 +56,9 @@ specs_read(verb="status", spec=<id>)
 merged spec of the front that passes `promote`'s gate, this one included. A row
 for this spec with `action: archived` → report it closed and run only step 8's worktree release; a
 `needs-human` row is carried to the report (an open block waits for the person's `cq specs discover <id> 'unblocked: <answer>'`). Then read task progress, the `## Outcome` state, and the <!-- cli: the person types it -->
-records — `branch`, `reviewed`, `merge`, `pr`, `outcome` — from that payload. Then the record of the build and what
-it found: `specs_read(verb="section", spec=<id>, headings=["## Execution", "## Discoveries"])` and
+records — `branch`, `reviewed`, `merge`, `pr`, `outcome` — from that payload. Then the record of the build
+(`## Execution`, and the `blocked:` lines) and what it found:
+`specs_read(verb="section", spec=<id>, headings=["Execution", "Discoveries"])`, which also reads the `blocked:` lines, and
 `specs_read(verb="findings", spec=<id>)` (`findings --spec`). Then read git: the
 current branch, whether the work branch exists, and whether it is already merged. Announce the
 outcome and, per the Resuming signals, which stages this run will actually perform.

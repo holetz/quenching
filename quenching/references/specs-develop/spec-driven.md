@@ -108,12 +108,12 @@ flags any other. The language of the body is declared in `docs/standards/agents/
 | 10 | `## Handoff` | execution | build |
 | 11 | `## Tasks` | execution | build |
 | 12 | `## Execution` | execution | — |
-| 13 | `## Discoveries` | execution | — |
+| 13 | `## Discoveries` (`blocked:` lines) | execution | — |
 | 14 | `## Outcome` | archive | close |
 
 The moment says who loads a section: `build` is what `/quenching-specs execute` reads
 (`specs_read(verb="section", spec=<id>, moment="build")`), `decision` is what the human weighs before
-building, and `close` belongs to `/quenching-specs conclude`. `## Execution` and `## Discoveries` are
+building, and `close` belongs to `/quenching-specs conclude`. `## Execution` and the `blocked:` section are
 the record of the build (`artifacts.md`).
 
 ## The gates and the stage-scoped explicit-none rule

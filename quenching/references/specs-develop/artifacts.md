@@ -251,7 +251,7 @@ without the marker run serially.
 `per-task` / `per-section` (default) / `end-of-plan`, in frontmatter. It says when the checks run;
 `verify:` says what runs.
 
-## `## Execution`, `## Discoveries` and `## Outcome`
+## `## Execution`, the `blocked:` section and `## Outcome`
 
 **`## Execution`** is the proof of the build, written by `cq`: `files-added:`, a reopened task or spec, a
 taken lease (`claim:`). **`## Discoveries`** takes block lines only, `blocked:` and `unblocked:`, by

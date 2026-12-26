@@ -8,7 +8,7 @@ specs_read(verb="section", spec=<id>, headings=["Problem", "Design", …])
 
 | Stage | Spec sections it reads or writes |
 | --- | --- |
-| findings | `findings --spec <id>`, and the old lines of `## Discoveries` |
+| findings | `findings --spec <id>`, and the lines of an old `## Discoveries` |
 | compose | `## Problem` `## Design`, plus every heading `ready.missing` or `ready.malformed` named in step 2, plus `## Impact` `## Tasks` where step 3d runs |
 | refine | `## Problem` `## Proposal` `## Design` `## Alternatives Considered` `## Risks` `## Impact` `## Tasks` |
 | approval | `## Proposal` `## Impact` `## Risks` |
