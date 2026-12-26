@@ -478,7 +478,7 @@ def ci_refusal(args, payload: dict, state: str, head: str | None = None,
     `state` is `green`, `none` or `pending`; anything else (red, skipped, unreadable) is refused
     under every value. `None` accepts — and a relaxed accept records `ciRelaxed` in `payload`;
     otherwise `(reason, message)`, with `reason` None when the caller keeps its own. The gate's
-    proof is the record `verify_repo.sh` wrote for `head`, never a flag the caller declares."""
+    proof is the record a run of it left for `head` (`cq proof run`), never a flag the caller declares."""
     from quenching.config import ci
 
     mode, warnings, scopes = ci.exigence(os.getcwd(), base)
@@ -496,7 +496,7 @@ def ci_refusal(args, payload: dict, state: str, head: str | None = None,
         return None
     message = None
     if reason == "gate-proof-required":
-        message = ci.proof_message(mode, state, scopes)
+        message = ci.proof_message(mode, state, scopes, os.getcwd())
     elif reason == "no-checks" and getattr(args, "allow_no_checks", False):
         message = ("--allow-no-checks no longer relaxes the exigence: declare shared.ci.enforce "
                    f"in the project layer ({config_name_for(os.getcwd())})")

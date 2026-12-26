@@ -61,7 +61,7 @@ class Repo(unittest.TestCase):
         path.write_text(doc, encoding="utf-8")
 
     def record(self, head, exit_code=0, **fields):
-        """What `scripts/verify_repo.sh` leaves behind for `head`."""
+        """What a run of the gate leaves behind for `head`."""
         target = self.repo / ci.GATE_RECORD
         target.parent.mkdir(parents=True, exist_ok=True)
         body = {"schema": 1, "head": head, "exit": exit_code, "scope": "full", "dirty": False,
@@ -171,7 +171,21 @@ class TheGitHubMerge(Repo):
         self.declare("when-present")
         code, result, merged = self.merge("none", declared=0)
         self.assertEqual((1, "gate-proof-required", False), (code, result["reason"], merged))
-        self.assertIn("verify_repo.sh", result["message"])
+        self.assertIn("proof.cost.scopes.ci", result["message"])
+        self.assertNotIn(".sh", result["message"])
+
+    def test_the_message_names_the_declared_scopes_that_prove_the_base(self):
+        def said(accepted, **scopes):
+            (self.repo / ".agents" / "quenching.json").write_text(
+                json.dumps({"proof": {"cost": {"scopes": scopes}}}), encoding="utf-8")
+            return ci.proof_message("off", "none", accepted, str(self.repo))
+        both = {"close": "make close", "ci": "make ci"}
+        self.assertIn("run `cq proof run ci` on", said(ci.FULL, **both))
+        self.assertIn("run `cq proof run close` or `cq proof run ci` on", said(ci.INTEGRATION_SCOPES, **both))
+        self.assertIn("declare the command", said(ci.FULL, close="make close"))
+        self.assertIn("run `cq proof run close` on", said(ci.INTEGRATION_SCOPES, close="make close"))
+        with mock.patch("importlib.util.find_spec", return_value=None):
+            self.assertIn("quenching-proof", said(ci.FULL, **both))
 
     def test_a_record_that_does_not_prove_this_head_never_merges(self):
         self.declare("when-present")
