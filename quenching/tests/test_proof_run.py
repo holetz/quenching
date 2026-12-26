@@ -217,6 +217,34 @@ class TheDeclaration(Target):
         env, argv = proof_run.split("run --only=<path>", "a b; $(id) 'c")
         self.assertEqual(({}, ["run", "--only=a b; $(id) 'c"]), (env, argv))
 
+    # A script with white space, one without, and one that is the target alone.
+    SCRIPTS = ("bash -c 'echo <path>'", "bash -c 'echo;<path>'", "bash -c <path>", "bash -lc <path>")
+
+    def test_a_target_never_adds_a_command_to_the_script_it_enters(self):
+        for command in self.SCRIPTS:
+            self.commit(scopes={"task": command})
+            for target in ("x; touch pwned", "x;touch${IFS}pwned", "$(touch pwned)", "`touch pwned`", "x\ntouch pwned",
+                           "x' ; touch pwned; '", 'x"', "x\\", "x y", "x|y", "x&y", "x>pwned", "a.py::t[x]"):
+                with self.subTest(command=command, target=target):
+                    with self.assertRaises(proof_run.RunRefusal) as caught:
+                        self.run_scope("task", target)
+                    self.assertEqual("pf-run-target", caught.exception.payload["code"])
+                    self.assertFalse((self.root / "pwned").exists())
+                    self.assertFalse((self.root / ".quenching").exists())
+
+    def test_a_plain_target_enters_a_script(self):
+        self.commit(scopes={"task": "bash -c 'echo ran <path>'"})
+        payload, code = self.run_scope("task", "tests/a-b_c.py::T::t")
+        self.assertEqual((0, ["ran tests/a-b_c.py::T::t"]), (code, payload["tail"]))
+
+    def test_a_target_that_is_a_word_of_its_own_keeps_a_pytest_id(self):
+        for command in (f"{PYTHON} gate.py <path>", f"{PYTHON} gate.py --only=<path>"):
+            self.commit("import sys; print(sys.argv[1])", scopes={"task": command})
+            for target in ("a.py::t[x]", "a.py::t[x y;$z]"):
+                with self.subTest(command=command, target=target):
+                    payload, code = self.run_scope("task", target)
+                    self.assertEqual((0, target), (code, payload["tail"][0].removeprefix("--only=")))
+
     def test_a_missing_program_is_a_refusal_that_keeps_the_record(self):
         self.commit(scopes={"ci": "no-such-program-3168 test"})
         self.record.parent.mkdir(parents=True)

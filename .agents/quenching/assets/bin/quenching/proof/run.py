@@ -39,6 +39,8 @@ _LINE_MAX = 300
 _TAIL_BYTES = 64 * 1024
 # Stands for the target while the command is read: a character no declaration holds.
 _SLOT = "\ue000"
+# The option after which a shell reads one word as its script.
+_SCRIPT_OPTION = re.compile(r"-\w*c")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 # What a wrapper answers for a child ended by SIGINT, SIGKILL or SIGTERM.
 _KILLED = (130, 137, 143)
@@ -75,6 +77,11 @@ def _shell_character(command: str) -> str | None:
     return None
 
 
+def _reads_as_shell(text: str) -> bool:
+    """Whether a shell given `text` unquoted would read more in it than one plain word."""
+    return any(char.isspace() or char in "'\"\\" for char in text) or _shell_character(text) is not None
+
+
 def split(command: str, target: str | None = None) -> tuple[dict[str, str], list[str]]:
     """`(environment, argv)` of a declared command, its slot filled by `target` as part of one word."""
     text = _TARGET_SLOT.sub(_SLOT, command) if target is not None else command
@@ -87,6 +94,11 @@ def split(command: str, target: str | None = None) -> tuple[dict[str, str], list
     except ValueError as exc:
         raise RunRefusal("pf-run-shell", f"`{command}` cannot be read: {exc}") from exc
     if target is not None:
+        for before, word in zip(["", *words], words):
+            script = _SCRIPT_OPTION.fullmatch(before) or _reads_as_shell(word.replace(_SLOT, ""))
+            if _SLOT in word and script and _reads_as_shell(target):
+                raise RunRefusal("pf-run-target", f"`{command}` puts the target inside a script, where a shell would "
+                                 f"interpret {target!r}: give a plain path, or declare the slot as a word of its own")
         words = [word.replace(_SLOT, target) for word in words]
     env: dict[str, str] = {}
     while words and _ASSIGNMENT.match(words[0]):

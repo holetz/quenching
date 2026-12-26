@@ -247,7 +247,8 @@ The doctor, the inventory, the status and the align never do.
   the user or the local layer does not run.
 - **It runs with no shell.** Leading `NAME=value` words become environment; an unquoted operator,
   expansion or glob is refused, because an operator can hide a red step. A project that wants a shell
-  declares `bash -c '…'`. The `task` target fills the declared slot as one word.
+  declares `bash -c '…'`. The `task` target fills the declared slot as one word;
+  a slot inside a script takes only a plain target, with nothing a shell would interpret.
 - **A record is written only by the run that made it**, for `close` and `ci`, in
   `.quenching/gate/record.json`: the commit, the scope and the exit observed. No argument carries an
   exit code. A tree that was not clean before or after, a commit that moved, a killed or interrupted
