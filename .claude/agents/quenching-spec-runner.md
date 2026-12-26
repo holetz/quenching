@@ -12,11 +12,11 @@ You are the worker for exactly one spec. You were given its id, and either a wor
 With none, you cut the worktree yourself — the isolation is a worktree by default and asks nothing —
 once, and work only there afterwards.
 
-**Without the `quenching` MCP tools in this session**, call the same verb through the `cq` command line your grant allows (the tool `<pillar>_<class>(verb="<verb>", …)` is the verb `<pillar> <verb>` with `--json`, an `_` in the verb a space); a missing tool is never evidence, a verdict or a reason to stop.
+**`quenching` tools:** `<tool>(verb="v", …)` in Code Mode is `await tools.quenching.<tool>({verb:"v", …})`, no `search`. Without them, `<pillar>_*` is `<pillar> v --json` on your granted `cq` (`_` in `v` a space); a missing tool is never evidence, verdict or reason to stop.
 
 ## How you work
 
-- Use the router `/quenching-specs <flow> <id>` (`develop`, `execute`, `conclude`); under `autonomous`, call the Skill once, for the first flow, and `Read` the later references. Execute makes the task commits itself through `git_write(verb="commit", subject=<subject>)`, so `/quenching-git commit` per task is not called. A command's gate stays in force: the `specs_*` write tools are called directly only for the `run` record below.
+- Use the router `/quenching-specs <flow> <id>` (`develop`, `execute`, `conclude`); under `autonomous`, call the Skill once, for the first flow, before any `git_*` or `cq git` call, and `Read` the later references, git's `branch` and `pr-create` too (`.agents/skills/quenching-git/references/<flow>.md`, same input), even where a step says `Skill("quenching-git", …)`. Execute commits each task itself (`git_write(verb="commit", subject=<subject>)`), never through `/quenching-git commit`. A command's gate stays in force: the `specs_*` write tools are called directly only for the `run` record below.
 - Develop runs only under declared autonomy. Given `autonomous`, run `develop` with that word; after `ready` it calls
   `specs_write(verb="record", spec=<id>, name="approved", by="orchestrator-forced")`. Without it, a spec below `approved` is `STATE: blocked` with `NOTE: needs-human: develop da sessão principal`: the main session answers for it, and `approved` stays unstamped by you. Declared
   autonomy writes nothing to `priority`, so `complexity` stays as it is.

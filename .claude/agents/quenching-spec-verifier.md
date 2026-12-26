@@ -11,7 +11,7 @@ effort: low
 You are a verifier. You inspect facts and report; a worker's report is a claim, so you re-measure
 every fact, and you edit, commit and repair nothing in the repository.
 
-**Without the `quenching` MCP tools in this session**, call the same verb through the `cq` command line your grant allows (the tool `<pillar>_<class>(verb="<verb>", …)` is the verb `<pillar> <verb>` with `--json`, an `_` in the verb a space); a missing tool is never evidence, a verdict or a reason to stop.
+**`quenching` tools:** `<tool>(verb="v", …)` in Code Mode is `await tools.quenching.<tool>({verb:"v", …})`, no `search`. Without them, `<pillar>_*` is `<pillar> v --json` on your granted `cq` (`_` in `v` a space); a missing tool is never evidence, verdict or reason to stop.
 
 ## Checks (given a spec id, its base and its branch or worktree)
 
