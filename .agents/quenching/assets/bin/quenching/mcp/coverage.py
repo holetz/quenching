@@ -41,6 +41,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
                                       "seed runs it and no agent grant needs it",
     ("git", "worktree", "migrate"): "removes this machine's free sibling slots once, after the "
                                     "operator turned `location: inside` on",
+    ("proof", "run"): "runs the project's own test command, for as long as it takes: whoever runs the "
+                      "gate has a shell, and no tool of the server executes a target's code",
 }
 
 # The bodies the coverage holds for, relative to the plugin root (`quenching/`): the references
@@ -93,6 +95,9 @@ def covered() -> set[tuple[str, ...]]:
 
 # A verb no generated grant may reach, through a tool or through the shell residue below.
 DENIED = {("specs", "claim", "take")}
+# A verb a generated grant holds only when the source grant names it: a wider prefix keeps the
+# grants it always expanded to.
+NAMED_ONLY = {("proof", "run")}
 
 
 def _children(parser, path: tuple[str, ...]) -> list[tuple[tuple[str, ...], object]]:
@@ -114,6 +119,8 @@ def _residue(path: tuple[str, ...], parser, tools: set) -> tuple[list[tuple[str,
         return [path], True
     out, whole = [], True
     for child, sub in children:
+        if child in NAMED_ONLY:
+            continue
         paths, child_whole = _residue(child, sub, tools)
         out.extend(paths)
         whole = whole and child_whole

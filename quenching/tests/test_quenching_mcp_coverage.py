@@ -235,6 +235,13 @@ class Coverage(unittest.TestCase):
                              or path == ("specs", "claim") for path in whole))
         self.assertEqual(coverage.cli_residue(("specs", "claim", "take")), [])
 
+    def test_running_the_gate_reaches_only_the_grant_that_names_it(self):
+        self.assertEqual([("proof", "run")], coverage.cli_residue(("proof", "run")))
+        self.assertEqual([], coverage.cli_residue(("proof",)))
+        self.assertNotIn(("proof", "run"), coverage.cli_residue(()))
+        self.assertEqual([("proof",)], coverage.cli_residue(("proof",), frozenset({"specs"})))
+        self.assertEqual([], catalog.verb_names(("proof", "run")))
+
     def test_a_prefix_that_names_no_verb_is_left_to_the_caller(self):
         self.assertIsNone(coverage.cli_residue(("specs", "bogus")))
         self.assertIsNone(coverage.cli_residue(("nopillar",)))
