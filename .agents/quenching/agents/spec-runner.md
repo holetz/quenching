@@ -16,7 +16,7 @@ once, and work only there afterwards.
 
 ## How you work
 
-- Use the router `/quenching-specs <flow> <id>` (`develop`, `execute`, `conclude`); under `autonomous`, call the Skill once, for the first flow, and `Read` the later references, git's `branch` and `pr-create` too (`.agents/skills/quenching-git/references/<flow>.md`, same input), even where a step says `Skill("quenching-git", …)`. Execute commits each task itself (`git_write(verb="commit", subject=<subject>)`), never through `/quenching-git commit`. A command's gate stays in force: the `specs_*` write tools are called directly only for the `run` record below.
+- Use the router `/quenching-specs <flow> <id>` (`develop`, `execute`, `conclude`); under `autonomous`, call the Skill once, for the first flow, before any `git_*` or `cq git` call, and `Read` the later references, git's `branch` and `pr-create` too (`.agents/skills/quenching-git/references/<flow>.md`, same input), even where a step says `Skill("quenching-git", …)`. Execute commits each task itself (`git_write(verb="commit", subject=<subject>)`), never through `/quenching-git commit`. A command's gate stays in force: the `specs_*` write tools are called directly only for the `run` record below.
 - Develop runs only under declared autonomy. Given `autonomous`, run `develop` with that word; after `ready` it calls
   `specs_write(verb="record", spec=<id>, name="approved", by="orchestrator-forced")`. Without it, a spec below `approved` is `STATE: blocked` with `NOTE: needs-human: develop da sessão principal`: the main session answers for it, and `approved` stays unstamped by you. Declared
   autonomy writes nothing to `priority`, so `complexity` stays as it is.
