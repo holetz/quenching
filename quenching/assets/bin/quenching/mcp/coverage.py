@@ -37,6 +37,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
                                   "and the orchestrator's grant is the CLI; it prepares one checkout",
     ("git", "hooks"): "writes this clone's core.hooksPath, a machine-local git setting the "
                       "operator chooses; `cq doctor` names the command",
+    ("config", "unset"): "drops a declared value from a configuration file: the align shows it first and "
+                         "runs the line only after the person's yes",
     ("git", "worktree", "workspace"): "writes a machine-local editor file for the operator; the tasks "
                                       "seed runs it and no agent grant needs it",
     ("git", "worktree", "migrate"): "removes this machine's free sibling slots once, after the "
