@@ -17083,6 +17083,864 @@
    "expect": {
     "decision": "allow"
    }
+  },
+  {
+   "name": "shell: env chdir, -C in the primary",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, --chdir= in the primary",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --chdir=. git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, --chdir with a space in the primary",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --chdir . git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, an abbreviated --chdir",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --ch . git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a cluster -iC",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -iC . git checkout feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, options and assignments before the command",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -u X -C . A=1 timeout 5 git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, env by path",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "/usr/bin/env -C sub git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, from a worktree back to the primary",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C ../.. git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, nested env",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . env -C ../.. git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, the last -C wins",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . -C ../.. git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a variable directory",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "D=../..; env -C \"$D\" git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a quoted substitution",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C \"$(echo ../..)\" git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, an unquoted substitution",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C $(echo ../..) git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a substitution after --chdir=",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --chdir=$(echo ../..) git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, backticks",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C `echo ../..` git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a glob directory",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C ../../su? git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a relative git -C under an unreadable directory",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "D=.; env -C \"$D\" git -C . switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, a switch develop refuses stays refused beside a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C .worktrees/w git status && git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "/quenching-git branch"
+   }
+  },
+  {
+   "name": "shell: env chdir, -C into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C .worktrees/w git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, --chdir= into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --chdir=.worktrees/w git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, --chdir with a space into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env --chdir .worktrees/w git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, -C inside a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . git switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, a cd into a worktree before env",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "cd .worktrees/w && env -C . git switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, git -C from env back into a worktree",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C ../.. git -C .worktrees/w switch feature"
+    },
+    "cwd": "$ROOT/.worktrees/w"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, an unreadable directory, then an absolute git -C",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "D=.; env -C \"$D\" git -C $ROOT/.worktrees/w switch feature"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, the integration branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . git switch develop"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, a new branch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . git switch -c fresh"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
+  },
+  {
+   "name": "shell: env chdir, no switch",
+   "body": "guard-shell",
+   "branch": "plan/7-x",
+   "git": {
+    "integrationBranch": "develop",
+    "releaseBranch": "main",
+    "worktreeGuard": true
+   },
+   "layout": {},
+   "files": {
+    ".git/refs/heads/feature": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/develop": "0123456789012345678901234567890123456789\n",
+    ".git/refs/heads/main": "0123456789012345678901234567890123456789\n",
+    ".git/worktrees/w/HEAD": "ref: refs/heads/wt\n",
+    ".git/worktrees/w/commondir": "../..\n",
+    ".worktrees/w/.git": "gitdir: ../../.git/worktrees/w\n",
+    "sub/keep": ""
+   },
+   "event": {
+    "tool_name": "Bash",
+    "tool_input": {
+     "command": "env -C . git status"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "allow"
+   }
   }
  ]
 }

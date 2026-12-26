@@ -827,6 +827,112 @@ function judgeWrappedText(env: Env, text: string, start: string | null, found: F
   }
 }
 
+/** `$( … )`, which the lexer cuts at its parentheses, left as the word ending in `$` it began as. */
+function withoutSubstitutions(tokens: string[]): string[] {
+  const kept: string[] = []
+  let depth = 0
+  for (const token of tokens) {
+    if (!depth && !(token.startsWith("(") && kept.at(-1)?.endsWith("$"))) {
+      kept.push(token)
+      continue
+    }
+    for (let index = 0; index < token.length; index++) {
+      depth += token[index] === "(" ? 1 : token[index] === ")" ? -1 : 0
+      if (!depth) {
+        if (token.slice(index + 1)) kept.push(token.slice(index + 1))
+        break
+      }
+    }
+  }
+  return kept
+}
+
+/** The command and the last `-C`/`--chdir` of the words after `env`; null under `-S`, whose command is not read. */
+function envOptions(args: string[]): { command: string[]; target: string | null } | null {
+  let target: string | null = null
+  let index = 0
+  while (index < args.length && args[index].startsWith("-")) {
+    const word = args[index++]
+    if (word === "--") break
+    if (word.startsWith("--")) {
+      const at = word.indexOf("=")
+      const name = at < 0 ? word : word.slice(0, at)
+      const long = ["--chdir", "--unset", "--argv0", "--split-string"].find((option) => option.startsWith(name))
+      if (long === "--split-string") return null
+      if (long === undefined) continue
+      const value = at < 0 ? (args[index++] ?? "") : word.slice(at + 1)
+      if (long === "--chdir") target = value
+      continue
+    }
+    for (let at = 1; at < word.length; at++) {
+      const letter = word[at]
+      if (letter === "S") return null
+      if ("uCa".includes(letter)) { // the options that take a value, attached or in the next word
+        const value = word.slice(at + 1) || (args[index++] ?? "")
+        if (letter === "C") target = value
+        break
+      }
+    }
+  }
+  while (index < args.length && args[index].includes("=")) index++
+  return { command: args.slice(index), target }
+}
+
+/** The command of a segment that `env -C` or `--chdir` runs from another directory, and that
+ *  directory, null where the text does not fix it; else null. */
+function envCall(input: string[], start: string | null): { command: string[]; directory: string | null } | null {
+  let words = input
+  let directory = start
+  let moves = false
+  for (;;) {
+    const at = words.findIndex((word) => program(word) === "env" && !ASSIGNMENT.test(word))
+    if (at < 0 || commandWords(words.slice(0, at)).length) break
+    const options = envOptions(words.slice(at + 1))
+    if (options === null) return null
+    words = options.command
+    const { target } = options
+    if (target === null) continue
+    moves = true
+    if (target.endsWith("$") || (target.split("`").length - 1) % 2) { // a substitution cut apart
+      const git = words.findIndex((word) => basename(word) === "git")
+      words = git < 0 ? [] : words.slice(git)
+    }
+    const unread = /[*?[{]/.test(target) || target.includes(CR_MARK) || /^~[+-]/.test(target)
+    directory = unread ? null : moved(directory, target)
+  }
+  return moves ? { command: commandWords(words), directory } : null
+}
+
+/** The branch switch run by `env -C`, judged in the directory it moves to; where the text does not
+ *  fix it, in the primary checkout of the directory `env` is called from. It only adds denials. */
+function judgeEnv(env: Env, tokens: string[], start: string | null, found: Found): void {
+  let directory = start
+  for (const raw of segments(withoutSubstitutions(tokens))) {
+    const stripped = withoutRedirects(raw)
+    const step = followedCd(stripped, directory)
+    directory = step.directory
+    const run = step.follows ? null : envCall(stripped, directory)
+    const call = run && gitCall(run.command, run.directory)
+    if (!call || (call.subcommand !== "switch" && call.subcommand !== "checkout")) continue
+    let where = call.directory
+    if (where === null) {
+      const { literal, real } = primariesOf(env, directory ?? start)
+      where = real ?? literal
+    }
+    judgeSwitch(env, call.subcommand, call.args, where, found)
+  }
+}
+
+/** Whether the segment is a `cd`, and the directory after it. */
+function followedCd(input: string[], directory: string | null): { follows: boolean; directory: string | null } {
+  const words = commandWords(input)
+  if (words[0] !== "cd" || words.length < 2 || commandWords(input, false)[0] !== "cd") return { follows: false, directory }
+  const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
+  // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
+  const moves = operands.length < 2 && !words.some((word) => word.includes(CR_MARK))
+  return { follows: true, directory: moves ? moved(directory, words[1]) : directory }
+}
+
 function judgeGit(env: Env, call: GitCall, found: Found): void {
   const { subcommand, args, directory } = call
   if (subcommand === "worktree") judgeWorktree(env, args, directory, found)
@@ -1325,12 +1431,9 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     check()
     const stripped = withoutRedirects(raw)
     const words = commandWords(stripped)
-    if (words[0] === "cd" && words.length > 1 && commandWords(stripped, false)[0] === "cd") {
-      const operands = words.slice(1).filter((word) => word !== "--" && !(word.length > 1 && word[0] === "-"))
-      // o CR escapado em qualquer palavra, ou mais de um operando ("too many arguments"): o `cd` falha e o cwd fica
-      if (operands.length < 2 && !words.some((word) => word.includes(CR_MARK))) where = moved(where, words[1])
-      continue
-    }
+    const step = followedCd(stripped, where)
+    where = step.directory
+    if (step.follows) continue
     copiesSecret(env, words, where, found)
     const call = gitCall(words, where)
     if (call) judgeGit(env, call, found)
@@ -1340,6 +1443,11 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     if (args && args.length) judgeGh(env, args, where, found)
     const az = azCall(words)
     if (az) judgeAz(env, az, where, found)
+  }
+  try {
+    judgeEnv(env, tokens, directory, found)
+  } catch {
+    // raised, it would drop the denials this reading already has
   }
 }
 
