@@ -18,8 +18,9 @@ from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
 from quenching.specs.okrhint import okr_hint, okr_line
 from quenching.specs.parse import derive_info
-from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, fold_stray_heading,
-                                        mojibake_words, new_mojibake_words,
+from quenching.specs.parse.edit import (MOJIBAKE_THRESHOLD, _match_heading, appended_body,
+                                        fold_stray_heading,
+                                        mojibake_words, new_mojibake_words, removed_line_count,
                                         resolve_heading_name, split_section_stream,
                                         unclosed_fence, upsert_section, whole_body,
                                         write_handoff_block)
@@ -294,6 +295,8 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
     # `upsert_section` splices by the line numbers of the info it was handed, so each
     # section's write invalidates the next one's offsets — re-derive between them, and
     # hand the backend the one text they all landed in.
+    if getattr(args, "append", False):
+        pairs = [(h, appended_body(_filled_body(info, h), body)) for h, body in pairs]
     new_text, results, cur = info["text"], [], info
     for heading, body in pairs:
         block = (f"## {heading}\n\n{section_text(heading, body)}\n"
@@ -305,6 +308,31 @@ def _splice_stream(args, out: Emitter, info: dict, headings: list[str],
         if changed := _frozen_task_changes(info["tasks"], cur["tasks"]):
             return _refuse_frozen_tasks(args, out, changed, _add_files_calls(info, cur, changed, root))
     return new_text, results
+
+
+def _filled_body(info: dict, heading: str) -> str:
+    """A section's authored text; "" for an absent one or one holding only the guidance."""
+    if section_state(info["sections"], heading) != "filled":
+        return ""
+    return section_text(heading, info["sections"][heading]["body"])
+
+
+def _mark_removed(info: dict, new_text: str, results: list[dict]) -> dict:
+    """Adds `removed` to each row of a write that dropped lines and answers the way back: the
+    `restore` command for the whole document on a git store, else each row's old text."""
+    after = derive_info(info, new_text)
+    blob, way_back = info.get("_git_blob"), {}
+    for row in results:
+        old = _filled_body(info, row["heading"])
+        gone = removed_line_count(old, _filled_body(after, row["heading"]))
+        if not gone:
+            continue
+        row["removed"] = gone
+        if blob:
+            way_back["restore"] = f"git cat-file -p {blob}"
+        else:
+            row["previous"] = old
+    return way_back
 
 
 def _frozen_task_changes(old: list[dict], new: list[dict]) -> list[str]:
@@ -428,6 +456,16 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": False, "code": "sp-clear-without-write", "message": msg},
                  f"error: {msg}")
         return 2
+    if getattr(args, "append", False):
+        clash = [flag for flag, given in (("--scope", scope), ("--clear", getattr(args, "clear", False)),
+                                          ("--expect", getattr(args, "expect", None) is not None))
+                 if given]
+        if clash or not args.write:
+            msg = (f"--append adds to a section and does not combine with {', '.join(clash)}"
+                   if clash else "--append adds to a section on a write; it takes --write beside it")
+            out.emit(args.json, {"ok": False, "code": "sp-append-conflict", "message": msg},
+                     f"error: {msg}")
+            return 2
     if not args.write:
         return _read_sections(args, out, info, headings, scope)
     if scope and headings != ["Handoff"]:
@@ -475,7 +513,9 @@ def cmd_section(args, root: str, out: Emitter) -> int:
         if "Tasks" in headings and (masked := verify_pipe_write_error(
                 info["tasks"], parse_tasks(new_text), "nothing was written")):
             return out.emit_err(args.json, masked)
+    way_back = {}
     if not unchanged:
+        way_back = _mark_removed(info, new_text, results)
         backend.write_spec(info, new_text)
     # A task appended to an approved spec is grown scope.
     before = {t["id"] for t in info["tasks"]}
@@ -490,15 +530,17 @@ def cmd_section(args, root: str, out: Emitter) -> int:
     # ONE heading answers in the shape it always answered — `heading` and `action`, flat —
     # so no caller written against the singular write has to learn a second reading of it.
     # `sections` is what the plural form ADDS, and only it.
-    shape = {"heading": results[0]["heading"], "action": results[0]["action"]} \
-        if len(results) == 1 else {"sections": results}
+    shape = results[0] if len(results) == 1 else {"sections": results}
+    lost = "".join(f"\nremoved {r['removed']} line(s) from ## {r['heading']}"
+                   for r in results if "removed" in r) \
+        + (f"\nway back: {way_back['restore']}" if way_back else "")
     out.emit(args.json,
-             {"ok": True, "id": info["id"], **shape,
+             {"ok": True, "id": info["id"], **shape, **way_back,
               **versions_answer(args, info, new_text, headings[0], root),
               "scope": scope, "path": display_locator(info["path"], root), **hint, **okr},
              "\n".join(f"{r['action']} ## {r['heading']}"
                        f"{f' ({scope})' if scope else ''} in "
-                       f"{info['id']}" for r in results) + hint_line(hint) + okr_line(okr))
+                       f"{info['id']}" for r in results) + lost + hint_line(hint) + okr_line(okr))
     return 0
 
 
