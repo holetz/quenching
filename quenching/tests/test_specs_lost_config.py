@@ -24,6 +24,8 @@ from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.common import git as common_git
 from quenching.common import lent
+from quenching.common.config import load_config as load_envelope
+from quenching.config.effective import effective
 from quenching import git as git_pillar
 from quenching.git import window
 from quenching.portal import server as srv
@@ -35,7 +37,7 @@ from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import WRITE_JUDGES, BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.hybrid import hybrid_wrap
-from quenching.specs.commands import cli
+from quenching.specs.commands import cli, fields
 
 GITHUB = "git@github.com:org/repo.git"
 AZURE = "git@ssh.dev.azure.com:v3/org/proj/repo"
@@ -555,6 +557,26 @@ class WhoeverHasOnlyAMailAddress(Tracker):
             with self.subTest(name), self.acting("stranger"):
                 self.file({**self.document, "specs": {**self.document["specs"], **change}})
                 self.assertEqual(0, self.cli("new", "x")[0])
+
+
+class APolicyInAPersonsOwnFile(Tracker):
+    """`rolePolicy` counts only where the team declares it."""
+
+    def test_it_lifts_nothing_and_is_named_as_ignored(self):
+        self.file({"backend": "github", "specs": {"people": PEOPLE}})
+        reached = mock.patch.object(fields, "read_one", return_value=(None, {"code": "reached", "message": "x"}))
+        reached.start()
+        self.addCleanup(reached.stop)
+        own = os.path.join(self.tmp, "own.json")
+        for space in ("specs", "shared"):
+            with self.subTest(space), mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": own}):
+                with open(own, "w", encoding="utf-8") as handle:
+                    json.dump({space: {"rolePolicy": {"mode": "off"}}}, handle)
+                code, answer = self.cli("record", "1", "approved", "--by", "session")
+                self.assertEqual((2, "sp-role-forbidden"), (code, answer.get("code")), answer)
+                self.assertEqual([f"{space}.rolePolicy"], load_envelope(self.path)["userConfig"]["ignoredKeys"])
+                self.assertIn(f"user layer: {space}.rolePolicy is a project key (ignored)",
+                              effective(self.path)["warnings"])
 
 
 if __name__ == "__main__":

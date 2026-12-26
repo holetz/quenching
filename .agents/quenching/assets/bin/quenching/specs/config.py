@@ -455,7 +455,8 @@ def _repeated_role(envelope: dict, own: dict, branch: dict, root: str,
             return STORE_CONFIG, twice
     if twice := repeated_key(envelope["duplicateKeys"], *named(branch)):
         return config_name(envelope["path"]), twice
-    if twice := repeated_key(envelope["userConfig"]["duplicateKeys"], *named(branch, own)):
+    if twice := repeated_key(envelope["userConfig"]["duplicateKeys"],   # its `rolePolicy` is ignored
+                             *(key for key in named(branch, own) if key.endswith(".people"))):
         return envelope["userConfig"]["path"], twice
     return None
 

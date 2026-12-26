@@ -577,8 +577,9 @@ def user_config_path() -> str:
 def _load_user_layer() -> dict:
     """Read the user layer: the same envelope, namespaces only.
 
-    The root `backend` and the pre-envelope flat keys describe one repository, so they are
-    ignored here and listed in `ignoredKeys`. An unreadable file is reported, never fatal.
+    The root `backend` and the pre-envelope flat keys describe one repository, and `rolePolicy` is
+    the team's guard, which a person's own file would lift: they are ignored here and listed in
+    `ignoredKeys`. An unreadable file is reported, never fatal.
     """
     path = user_config_path()
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None,
@@ -599,6 +600,11 @@ def _load_user_layer() -> dict:
             out["namespaces"][key] = value
         else:
             out["ignoredKeys"].append(key)
+    for name in ("shared", "specs"):
+        block = out["namespaces"].get(name) or {}
+        if "rolePolicy" in block:
+            out["namespaces"][name] = {k: v for k, v in block.items() if k != "rolePolicy"}
+            out["ignoredKeys"].append(f"{name}.rolePolicy")
     out["ignoredKeys"].sort()
     return out
 
