@@ -214,6 +214,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/tree.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/upgrade.py": "source",
+
     ".agents/quenching/assets/bin/quenching/design/align.py": "source",
 
     ".agents/quenching/assets/bin/quenching/design/build.py": "source",
