@@ -984,7 +984,7 @@ stamping an approval.
 - **An open store keeps its policy.** A process that holds the git store open (the portal, the MCP
   server) goes on writing to it after the configuration file is gone, so the store's own
   configuration stays in effect. When the file is there and no longer names the git store, the
-  store's `people` apply if the file declares none, and its `rolePolicy` too unless the file has one.
+  store's `people` apply if the file declares none (or an empty list), and its `rolePolicy` too unless the file has one.
 - **An unread policy is said by the reads.** `cq specs doctor` answers the error
   `sp-role-policy-unread` (exit 1), and `cq specs roles` carries `policyUnread`
   (`{code, message, config?}`) with every action `allowed: false`, `why: policy-unread`; its `mode`,

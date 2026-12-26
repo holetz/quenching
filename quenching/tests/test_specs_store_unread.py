@@ -171,6 +171,7 @@ class Unread(GitStoreFixture):
 
     #: The file no longer names the git store, and declares no policy of its own.
     LEFT = {"gone": None, "no backend": "{}", "another backend": '{"backend": "github"}',
+            "no people": '{"specs": {"people": []}}',
             "null roles": '{"specs": {"people": null, "rolePolicy": null}}'}
 
     def test_a_file_gone_under_an_open_store_keeps_the_policy_of_the_store(self):

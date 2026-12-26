@@ -540,11 +540,12 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     values.update({key: own[key] for key in ROLE_KEYS if key in own})
     branch = _read_backend(out, obj, values, root)
     out["backendDeclared"] = out["backendDeclared"] and out["present"]
-    if out["backend"] != "git" and own.get("people") is None and _holds_git_store(root):
+    if out["backend"] != "git" and own.get("people") in (None, []) and _holds_git_store(root):
         # The file stopped naming the store and says nobody's role, and the writes still go to the
         # store this process holds open: its policy fills what the file leaves out.
         held = _store_values(out, root)
-        branch = {key: held[key] for key in ROLE_KEYS if key in held and own.get(key) is None}
+        branch = {key: held[key] for key in ROLE_KEYS if key in held
+                  and (key == "people" or own.get(key) is None)}
         values.update(branch)
     language = language_in(namespace(envelope, "shared")) or language_in(values)
     if language:
