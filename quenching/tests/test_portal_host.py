@@ -281,7 +281,7 @@ class Files(Case):
         except OSError:
             self.skipTest("this system makes no links")
         self.jobs.screen = link
-        self.assertIn("leads to a file that is not .js", self.embedded().mounted.panels[0].reason)
+        self.assertIn("leads to a file that is not .js", self.embedded().mounted.panels[0].rule)
         with self.assertRaises(ex.HostRefused):
             self.make(token="t", extensions=[ex.Extension("acme", ex.CONTRACT, files={"a.js": link})])
         link.unlink()
@@ -700,7 +700,7 @@ class Apart(Case):
     def test_what_is_kept_is_counted_as_it_is_sent(self):
         portal, _ = self.writing(lambda body: {"rows": [["é", 1000]] * 50})
         sent = portal.handle("POST", "/api/panels/jobs/repair", {WHO: "ana", **JSON}, b'{"form_key": "k"}')[2]
-        (_, _, size), = portal._answered.values()
+        (_, _, size, _), = portal._answered.values()
         self.assertEqual(len(sent), size)
 
     def test_an_answer_the_panel_changes_afterwards_is_replayed_as_it_was(self):
@@ -723,7 +723,7 @@ class Apart(Case):
         self.portal = self.make(token=base.TOKEN)
         for _ in range(3):
             self.assertEqual((502, "sp-half"), (lambda a: (a[0], self.code(a)))(self.post("/api/panels/jobs/repair", {"form_key": "k"})))
-        (_, refused, _), = self.portal._answered.values()
+        (_, refused, _, _), = self.portal._answered.values()
         self.assertIsNone(refused.__traceback__, "its frames hold the form")
 
     def test_a_form_still_running_is_answered_once_whatever_the_others_send(self):
@@ -909,7 +909,7 @@ class Contained(Case):
             available = inbox = today = renew = leave
         self.portal = self.make(leave, Leaving(), token=base.TOKEN)
         embedded = self.embedded(leave, Leaving())
-        self.assertEqual("não foi montado: SystemExit", self.portal.mounted.panels[0].reason)
+        self.assertEqual("SystemExit", self.portal.mounted.panels[0].rule)
         for target, body in (("/api/panels/jobs/go", None), ("/api/panels/jobs/go", {})):
             self.assertEqual((500, "sp-portal-failure"), (lambda s, b: (s, b["code"]))(*self.ask(embedded, target, body=body)))
         self.assertEqual((500, 500), (self.get("/api/panels/jobs/go")[0], self.post("/api/panels/jobs/go", {})[0]))
@@ -935,8 +935,8 @@ class Contained(Case):
         def mute():
             raise Mute
         guests = self.make(Shy(), mute, self.jobs, token="t").mounted.panels
-        self.assertEqual([("acme-panel-1", "não foi montado: RuntimeError"), ("acme-panel-2", "não foi montado: Mute"),
-                          ("jobs", "")], [(g.id, g.reason) for g in guests])
+        self.assertEqual([("acme-panel-1", "RuntimeError"), ("acme-panel-2", "Mute"),
+                          ("jobs", "")], [(g.id, g.rule) for g in guests])
 
     def test_a_refusal_built_wrong_is_a_failure_and_escapes_nowhere(self):
         for wrong in (pm.Refused(403, "c", "m", {"x": object()}), pm.Refused(200, "c", "m"), pm.Refused("403", "c", "m"),

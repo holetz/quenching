@@ -238,6 +238,31 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
             for issue in found]
 
 
+def _finding_findings(root: str, cfg: dict) -> list[dict]:
+    """The findings of the registry (`quenching.specs.findings`) nobody can read, and the ids held
+    open and closed at once. Of a closed one only the path is read."""
+    if cfg["backend"] != "git":
+        return []
+    backend, err = open_backend(root)
+    if err:
+        return []
+    held = backend.list_findings()
+    if not held["ids"]:
+        return []
+    from quenching.specs import findings
+    held = findings.sift(held)
+    return [_finding("sp-element-unreadable", "warn", f"the finding `{ident}` on the store branch "
+                     "is no JSON object or holds what no finding holds, so no list shows it", id=ident,
+                     remedy="edit or remove its file under `specs/artifacts/_findings/`")
+            for ident in held["unreadable"]] + [
+        _finding("sp-finding-both-folders", "warn", f"the finding `{ident}` is open and closed at "
+                 "once, and reads as closed", id=ident,
+                 remedy=f"`{_element_command('finding-set', ident)} --reopen \"<why>\"` leaves it "
+                        "open and one file; to keep it closed, remove the one under "
+                        "`specs/artifacts/_findings/`")
+        for ident in held["both"]]
+
+
 def cmd_config(args, root: str, out: Emitter) -> int:
     """The workspace's declared parameters, as data. Exit 0 even with nothing declared —
     a missing config is the normal case, and `doctor` is where a malformed one is judged."""
@@ -549,6 +574,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     findings.extend(_okr_findings(root, cfg))
     findings.extend(_project_findings(root, cfg))
     findings.extend(_step_findings(root, cfg))
+    findings.extend(_finding_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 

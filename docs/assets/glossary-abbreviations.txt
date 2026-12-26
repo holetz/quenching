@@ -1,6 +1,7 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 8ab7883a1256a729488b4a8153a95867a1678d3545106531079ecee3a83b263b -->
+<!-- source_sha256: 81cc77db9204a07c3b56efc5ce66e66059ee1e1ee6c66f9fec4d9bf9dae48299 -->
 
+<!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.

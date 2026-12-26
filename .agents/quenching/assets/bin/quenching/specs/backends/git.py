@@ -110,6 +110,8 @@ _DISPUTED_REASONS = ("cannot lock ref", "failed to update ref", "incorrect old v
                      "reference already exists")
 # The porcelain status line of the ref, never what a hook prints (those lines start with `remote:`).
 _REMOTE_REJECTED = re.compile(r"^!\t[^\t]*\t\[remote rejected\] \((.*)\)\s*$", re.M)
+#: What `surrogateescape` leaves of a byte that is not UTF-8.
+_UNDECODED = re.compile("[\udc80-\udcff]")
 
 
 def _ref_disputed(said: str) -> bool:
@@ -1029,7 +1031,8 @@ class GitBackend(SpecBackend):
             if self.element_refusal:            # the person may have brought the object back
                 self._tip_memo = None
                 for kind in elements.KINDS:
-                    self.read_elements(kind)
+                    if kind in self.element_refusals:
+                        self.read_elements(kind)
         except BackendRefusal as refused:
             self.read_refusal = refused.err
 
@@ -1231,6 +1234,9 @@ class GitBackend(SpecBackend):
             for path in sorted(paths):
                 if local.get(path) != remote.get(path):
                     changes[path] = _Blob(local[path]) if path in local else None
+        # Only the creation of a finding is ever unsent, so one the remote holds, open or closed,
+        # is this creation or what another clone made of it, and it stands.
+        touched = {p for p in touched if not elements.finding_held(p, remote)}
         # A standalone artifact belongs to no spec and cannot conflict; it still has to reach
         # the view, or a write of one is invisible until the next sync and then lost.
         for path in sorted(touched):
@@ -1887,6 +1893,112 @@ class GitBackend(SpecBackend):
         else:
             self._store(apply, f"element {kind} {ident}", sync=False)
 
+    # -- findings (`quenching.specs.findings`) ---------------------------------- #
+    def _readable(self, blobs: list[str]) -> dict[str, str | None]:
+        """`blob -> text` in one batch; None for one that is not in this clone or is no UTF-8,
+        which costs a second pass and leaves the others."""
+        try:
+            return self._texts(blobs)
+        except UnicodeDecodeError:
+            pass
+        except BackendRefusal as refused:
+            if refused.err.get("code") != "sp-git-object-missing":
+                raise
+        out: dict[str, str | None] = {}
+        for blob in blobs:
+            try:
+                out[blob] = self._texts([blob])[blob]
+            except UnicodeDecodeError:
+                out[blob] = None
+            except BackendRefusal as refused:
+                if refused.err.get("code") != "sp-git-object-missing":
+                    raise
+                out[blob] = None
+        return out
+
+    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
+        """The open findings and, with `closed`, the closed ones, or the one named, in one batch:
+        `{open, closed, unreadable, ids, both, phases}`. `ids` names every finding and `both` those
+        with a file in each folder, off the paths alone; `phases` is the folder of each spec in the
+        same view."""
+        snapshot = self._view()
+        places = {kind: {i: path for path in snapshot if (i := elements.ident_of(kind, path))}
+                  for kind in ("finding", "finding-closed")}
+        both = sorted(places["finding"].keys() & places["finding-closed"].keys())
+        ids = sorted(places["finding"].keys() | places["finding-closed"].keys())
+        for one in both:
+            del places["finding"][one]
+        if not closed and ident is None:
+            places["finding-closed"] = {}
+        wanted = [(kind, i, snapshot.blobs[path]) for kind, held in places.items()
+                  for i, path in sorted(held.items()) if ident in (None, i)]
+        texts = self._readable([blob for _, _, blob in wanted])
+        rows = [(kind, i, elements.parse(texts[blob], i)) for kind, i, blob in wanted]
+        return {"open": [r for kind, _, r in rows if r is not None and kind == "finding"],
+                "closed": [r for kind, _, r in rows if r is not None and kind != "finding"],
+                "unreadable": [i for _, i, r in rows if r is None], "ids": ids, "both": both,
+                "phases": {i: phase for i, (phase, _) in self._read_index(snapshot).items()}}
+
+    def update_finding(self, ident: str, change, proof: int | None = None) -> None:
+        """Change one finding, and move it between the two folders, in ONE commit sent at once.
+
+        `change(finding, closed, phases, delivered)` gets the finding (None when there is none)
+        and whether it is closed, the folder of each spec, and the frontmatter of the spec `proof`
+        names when it is archived (None when it is not, or nobody can read it), all from the view
+        the write lands on. It returns `(finding, closed)`, or None to write nothing, and runs
+        again on a lost push, over the newer view. A write leaves one file. An answer that writes
+        nothing has no push to prove its view, so one judged on a cached view is judged again
+        after a fetch."""
+        written: list[bool] = []
+
+        def apply(snapshot):
+            paths = elements.finding_paths(ident)
+            path = next((p for p in reversed(paths) if p in snapshot), None) \
+                if elements.valid_id(ident) else None
+            index = self._index(snapshot)
+            phase, document = index.get(proof, (None, None))
+            read = [snapshot.blobs[p] for p in (path, document if phase == "archive" else None) if p]
+            texts = self._readable(read)
+            previous = texts[snapshot.blobs[path]] if path else None
+            current = elements.parse(previous, ident)
+            if path and current is None:
+                raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is not "
+                               "in this clone or is no JSON object; nothing was written")
+            delivered = self._derive(snapshot, proof, phase, document)["frontmatter"] \
+                if phase == "archive" and texts[snapshot.blobs[document]] is not None else None
+            wrote = change(current, path == paths[1], {i: held[0] for i, held in index.items()},
+                           delivered)
+            if wrote is None:
+                return {}, None
+            finding, closed = wrote
+            written.append(True)
+            changes: dict[str, str | None] = {p: None for p in paths if p in snapshot}
+            changes.pop(paths[closed], None)
+            self._element_change(changes, paths[closed], ident, previous,
+                                 current if path == paths[closed] else None, finding)
+            return changes, None
+
+        def send() -> BackendRefusal | None:
+            try:
+                self._send_at_once(apply, f"element finding {ident}", "a change of a finding")
+            except BackendRefusal as exc:
+                if not str(exc.err.get("code")).startswith(("sp-finding-", "sp-unknown-")):
+                    raise
+                return exc
+            return None
+
+        fetched = self._fetched_at
+        refused = send()
+        if (refused or not written) and self._fetched_at == fetched:
+            try:
+                self._fetch()
+            except BackendRefusal as exc:
+                raise refused or exc
+            self._tip_memo = None
+            refused = send()
+        if refused:
+            raise refused
+
     # -- one artifact across the specs ------------------------------------------ #
     def _spec_artifacts(self, snapshot, name: str) -> dict[int, str]:
         """`{spec id: text}` of the artifact `name` of every spec that has one."""
@@ -2038,6 +2150,13 @@ class GitBackend(SpecBackend):
         if element is None and previous is not None:
             changes[path] = None
         elif element is not None and element != current:
+            # Each text is judged as it was given: inside the JSON a line break is `\n`, whose
+            # letter hides the start of a token from the gate. What was held already stays.
+            held: set[str] = set()
+            elements.map_texts(current, held.add)
+            element = elements.map_texts(element, lambda said: said if said in held else
+                                         guard_store_write(said, self.repo_root, None,
+                                                           BackendRefusal))
             text = guard_store_write(elements.render(element), self.repo_root, previous,
                                      BackendRefusal)
             check_artifact(ident + ".json", text)
@@ -2221,12 +2340,15 @@ class GitBackend(SpecBackend):
             if not events:
                 return changes, extra
             path = activity.event_path(at, self._writer())
+            sample = snapshot.blobs.get(path)
             held = changes.get(path)
             if held is None:
-                held = snapshot[path][1] if path in snapshot else ""
+                held = _Blob(sample) if sample else ""
+            if isinstance(held, _Blob):
+                held = self._log_texts([held])[held]
             if held and not held.endswith("\n"):
                 held += "\n"
-            return {**changes, path: held + activity.render_lines(events)}, extra
+            return {**changes, path: self._put_log(held + activity.render_lines(events), sample)}, extra
         return recorded
 
     def _events_for(self, snapshot: "_Tree", changes: dict, at: str, prefix: str) -> list[dict]:
@@ -2318,17 +2440,14 @@ class GitBackend(SpecBackend):
         remote's own file."""
         if theirs == base:
             return _Blob(mine)
-        texts = self._texts([b for b in (base, mine, theirs) if b])
+        texts = self._log_texts([b for b in (base, mine, theirs) if b])
         merged = activity.union_lines(texts.get(base, "") if base else "", texts[mine],
                                       texts.get(theirs, "") if theirs else "")
         if merged == (texts.get(theirs, "") if theirs else ""):
             return None
         if merged == texts[mine]:
             return _Blob(mine)
-        self._algo(mine)
-        blob = self._put("blob", merged.encode("utf-8"))
-        self._blob_text[blob] = merged
-        return _Blob(blob)
+        return self._put_log(merged, mine)
 
     def _merged_log(self, mine: str, theirs: str | None, drop: tuple = (),
                     sent: str | None = None) -> "_Blob | None":
@@ -2453,17 +2572,17 @@ class GitBackend(SpecBackend):
         out = dict(changes)
         for path in paths:
             value = out[path]
-            text = self._texts([value])[value] if isinstance(value, _Blob) else value
+            text = self._log_texts([value])[value] if isinstance(value, _Blob) else value
             rows = activity.parse_lines(text)[0]
             if all(activity.keeps(row, net, traced) for row in rows):
                 continue
             held = base.get(path)
-            base_text = self._texts([held])[held] if held else ""
+            base_text = self._log_texts([held])[held] if held else ""
             kept = activity.keep_lines(base_text, text, net, traced)
             if kept == base_text:
                 out.pop(path)
             elif kept != text:
-                out[path] = kept
+                out[path] = self._put_log(kept, held)
         return out
 
     def events_key(self) -> tuple[str, ...] | None:
@@ -2481,11 +2600,18 @@ class GitBackend(SpecBackend):
         paths = sorted(p for p in snapshot
                        if (day := activity.path_day(p)) is not None
                        and (since is None or day >= since) and (until is None or day <= until))
-        texts = self._texts([snapshot.blobs[p] for p in paths])
+        blobs = [snapshot.blobs[p] for p in paths]
+        try:
+            texts = self._texts(blobs)
+        except UnicodeDecodeError:          # a hand edit or a damaged copy: read around its lines
+            texts = self._log_texts(blobs)
         events: list[dict] = []
         skipped = 0
         for path in paths:
-            rows, bad = activity.parse_lines(texts[snapshot.blobs[path]])
+            lines = texts[snapshot.blobs[path]].splitlines()
+            whole = [line for line in lines if not _UNDECODED.search(line)]
+            rows, bad = activity.parse_lines("\n".join(whole))
+            skipped += len(lines) - len(whole)
             events.extend({k: v for k, v in row.items() if k != "wrote"} for row in rows
                           if row["kind"] != activity.TRACE_KIND)
             skipped += bad

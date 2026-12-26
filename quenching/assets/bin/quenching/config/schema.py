@@ -284,6 +284,13 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.agentRelease", "boolean", False, "git", "project", "cq git release push",
+   ("Agents publish releases", "An agent's `cq git release push` publishes without asking a person. "
+    "Read only from the `.agents` configuration of the remote's default branch, which must name the "
+    "published branch as its release branch. Off: a person confirms."),
+   ("Agentes publicam releases", "O `cq git release push` de um agente publica sem perguntar a uma "
+    "pessoa. Lida só da configuração em `.agents` da branch padrão do remoto, que precisa nomear a "
+    "branch publicada como branch de release. Desligada: uma pessoa confirma."))
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
     "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
@@ -501,6 +508,9 @@ _k("proof.ratchetPath", "string", None, "proof", "project", "cq proof",
 _k("proof.layers", "object", None, "proof", "project", "cq proof",
    ("Proof layers", "The declared test layers; edit in the file."),
    ("Camadas de prova", "As camadas de teste declaradas; edite no arquivo."))
+_k("proof.orderProof", "string", None, "proof", "project", "cq proof",
+   ("Order proof", "How test order independence is proven where no CI flag can be read."),
+   ("Prova de ordem", "Como a independência de ordem dos testes é provada quando não há flag legível no CI."))
 _k("proof.cost", "object", None, "proof", "project", "cq proof",
    ("Test cost contract", "The test suite's cost budget; edit in the file."),
    ("Contrato de custo dos testes", "O orçamento de custo da suíte; edite no arquivo."))
@@ -555,6 +565,12 @@ _k("shared.okfValidate.ignoreGlobs", "strings", [], "knowledge", "either",
    ("Globs ignorados", "Caminhos que a validação do conhecimento pula."))
 
 # — Project portal —
+_k("shared.portal.language", "enum", "pt-BR", "portal", "project", "cq portal serve",
+   ("Portal language", "The language of the portal's own words, dates and numbers. What a person wrote is "
+                       "never translated."),
+   ("Idioma do portal", "O idioma das palavras, das datas e dos números do portal. O que uma pessoa escreveu "
+                        "nunca é traduzido."),
+   choices=["pt-BR", "en"])
 _k("shared.portal.brand.logo", "string", None, "portal", "project", "cq portal serve",
    ("Portal logo", "Repo-relative path of an SVG or PNG of up to 256 KB, drawn for a dark "
                    "background; without it the portal shows the name."),

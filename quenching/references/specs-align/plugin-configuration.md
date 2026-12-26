@@ -38,6 +38,7 @@ The file is the nearest one at or above the working directory, up to the top of 
 | `shared.quota` | `{warnPercent: integer 1–100, dangerPercent: integer 1–100, intervalSeconds: integer ≥ 60, showSonnet: boolean}` — a bad leaf falls back to its default in the plugin | `{warnPercent: 70, dangerPercent: 90, intervalSeconds: 300, showSonnet: true}`, leaf by leaf | the `quenching-quota` OpenCode plugin's 5-hour and weekly band, through `config_read(verb="show", effective=true)` |
 | `shared.gitIdentity` | `{allowedEmails: [address or fnmatch pattern, …]}` | none — nothing is judged | the identity gate (`git_write(verb="commit")`), failing closed on a malformed value |
 | `shared.denylistFile` | an absolute path, or one starting with `~`, to a file outside the repository: one case-insensitive regex per line — a private key: local or user layer only | none — `~/.config/quenching/denylist.txt` when it exists | the spec store's writes and sync, and `security_read(verb="leak")`; `$QUENCHING_DENYLIST_FILE` wins over it. Declared and missing or unreadable, or declared in the versioned file, it refuses (exit 2) |
+| `shared.portal.language` | `"pt-BR"` or `"en"` — project key | `"pt-BR"` | `cq portal serve`: the language of the portal's own words, dates and numbers; `cq doctor` says a value it does not speak; see `/docs/standards/architecture/specs-portal.md` |
 | `shared.portal.brand` | `{logo: a repo-relative SVG or PNG path of up to 256 KB, name: a string, accent: "#rrggbb"}` — project keys | none — the project folder as text and the default blue | `cq portal serve` (`/brand/logo`, `/brand/brand.css`); `cq doctor` says why a declared value is refused; see `/docs/standards/architecture/specs-portal.md` |
 | `shared.workspace.vscode` | `true` · `false` | `false` — no client file is written without the key | `cq deploy` seeds `.vscode/settings.json` and `.vscode/tasks.json` and `cq doctor` reports both; repository document only |
 | `shared.mcp` | `{mount: "all"\|"specs", command: [strings], cliFallback: boolean}` | none — the whole MCP server (`all`, `cq mcp`) is registered with a resolved direct Python prefix, and the grants drop each `Bash(cq …)` an MCP tool replaces unless `cliFallback: true` | `cq deploy`, from the repository document only |
@@ -73,7 +74,7 @@ The file is the nearest one at or above the working directory, up to the top of 
 | `ops.opsRoot`, `ops.router` | repository-relative paths | none — `op-config-missing` when absent | `.agents/quenching/bin/cq ops` |
 | `ops.registry` | a repository-relative path | `<ops.opsRoot>/README.md` | `ops_write(verb="registry")` |
 | `proof.proofRoot` | a repository-relative path | `tests` | `.agents/quenching/bin/cq proof` |
-| `proof.layers`, `proof.measuredRoots`, `proof.proofExclusions`, `proof.ratchetPath`, `proof.cost` | proof declarations | documented proof defaults | `.agents/quenching/bin/cq proof` |
+| `proof.layers`, `proof.measuredRoots`, `proof.proofExclusions`, `proof.ratchetPath`, `proof.cost`, `proof.orderProof` | proof declarations | documented proof defaults | `.agents/quenching/bin/cq proof` |
 
 `specs.azureStates` is the one key whose absence is a refusal rather than a default: a guessed state mapping would read every archived spec as active.
 

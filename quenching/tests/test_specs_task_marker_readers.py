@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 import _paths  # noqa: F401  — must precede the `quenching` import
+from _portal_words import WORDS
 from quenching.common.config import find_repo_root
 from quenching.git import pull
 from quenching.portal import panel as pm
@@ -303,11 +304,11 @@ class TheProjectPortal(ThePortal):
     def test_the_page_draws_each_line_and_nothing_without_one(self):
         js = (SCREENS / "tarefas" / "detail.js").read_text(encoding="utf-8")
         fn = re.search(r"export function Malformed\(\{ lines \}\) \{.*?\n\}\n", js, re.S).group(0)
-        script = ("const html=(s,...v)=>s.reduce((a,p,i)=>a+p+(i<v.length?[v[i]].flat().join(''):''),'');"
+        script = (WORDS + "const html=(s,...v)=>s.reduce((a,p,i)=>a+p+(i<v.length?[v[i]].flat().join(''):''),'');"
                   + fn.replace("export ", "") + "console.log(JSON.stringify(["
                   "Malformed({lines:undefined}),Malformed({lines:[]}),Malformed({lines:[{line:7,text:'* [ ] x'}]})]));")
-        out = json.loads(subprocess.run([NODE, "-e", script], capture_output=True, text=True,
-                                        check=True, timeout=30).stdout)
+        out = json.loads(subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True,
+                                        text=True, check=True, timeout=30).stdout)
         self.assertEqual(out[:2], [None, None])
         self.assertIn("linha 7: * [ ] x", out[2])
         self.assertIn("<${Malformed} lines=${s.malformedTasks} />", js)

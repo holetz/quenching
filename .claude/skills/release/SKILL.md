@@ -125,7 +125,21 @@ local gate proves this checkout, not what origin's CI saw:
 git -C <primary checkout from step 1> fetch origin <primary-branch>
 git -C <primary checkout from step 1> rev-parse HEAD origin/<primary-branch>
 gh api "repos/{owner}/{repo}/commits/<that sha>/check-runs" --jq '[.check_runs[] | {name, status, conclusion}]'
+( cd <primary checkout from step 1> && python3 -m scripts.toolchain.ci_proof --commit HEAD )
 ```
+
+**The CI's proof stands for the local suite.** A green full gate of the CI holds for the commit
+under the bump when git says the two trees are one and the run really judged that tree: a
+`pull_request` run judges the merge with the base, so the base must have been an ancestor of the
+head. Then the release runs locally only what the CI did not: the surface-load checks, and every step
+or test the CI skipped, read from the run itself and never from a list kept by hand. In doubt,
+everything runs: no CI, a run that is red, unanswered, partial or not the full gate, another tree, or
+a skip that cannot be read, keep the whole local gate. The run on the commit itself goes on existing:
+the release does not wait for it when the tree is already proved, and a red one that has already
+ended stops the release.
+
+The last command is that reading: exit **0** proved, **1** not proved, **2** could not tell. Its
+lines name the run, the commit and the tree, and what the run skipped.
 The two shas must be equal: a local tip ahead of or behind origin is not the commit CI judged, so
 stop and name the difference. Then the release proceeds only when the list is non-empty and every
 run is `completed` with a `success`, `skipped` or `neutral` conclusion. A run still `queued` or
@@ -134,13 +148,15 @@ refusing → stop without bumping and report it as **not verified**, naming each
 green; never read an unanswered check as a green one. The project's `shared.ci.enforce`
 (`cq config show --effective`; a source other than `repository` or `default` counts as `required`)
 may relax two readings: `when-present` accepts an empty list, `off` also accepts runs not yet
-`completed`. A `failure`, `cancelled` or `timed_out` run never passes, and the local gate below,
-already mandatory, then stands in for CI.
+`completed`. With the proof at exit 0, a run of the commit still `queued` or `in_progress` does not
+hold the release either. A `failure`, `cancelled` or `timed_out` run never passes.
 
-Then, from the primary branch's checkout, run the surface-load measurement that the
-ordinary local gate keeps opt-in:
+Then, from the primary branch's checkout, run the local gate. `--ci-proved` asks the reading above
+again: proved, the gate runs every step with the unit suite cut to the tests the run skipped;
+anything else, it runs whole. Either way it measures the surface load, which the ordinary local gate
+keeps opt-in:
 ```bash
-( cd <primary checkout from step 1> && QUENCHING_FULL_GATE=1 QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh )
+( cd <primary checkout from step 1> && QUENCHING_FULL_GATE=1 QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh --ci-proved )
 ```
 Any exit other than **0** — a failed check, an inconclusive exit 2, or `claude` missing from PATH —
 blocks the release: report what failed and stop without bumping. The measurement deploys this
@@ -159,7 +175,7 @@ Push with `git_external(verb="release_push", release_version="<version>", root="
 which can ask the person; without that tool,
 `( cd <primary checkout> && python3 quenching/assets/bin/cq git release push <version> --json )`.
 **The person pushes** on `git-release-unconfirmed`: give them `remedy` as it is, and wait (a
-sub-agent returns `needs-human:`). Once they ran it, read step 1b's status: go on only when its
+sub-agent returns `needs-human:`; `shared.git.agentRelease: true` from the remote's default branch authorizes agents). Once they ran it, read step 1b's status: go on only when its
 `publish` signal has no `unpushed` and `tag` is `<version>`, both read from the remote.
 Exit **0** on `cq specs release` → the artifacts moved, the bump commit landed on the primary
 branch, the tag points at it, and the same verb wrote `released.version` = `<version>` into every
@@ -205,6 +221,8 @@ git -C <primary checkout from step 1> log -1 --format=%s <primary-branch>
 The first must exit 0 — the tag's commit (the bump) is contained in the primary branch; the second
 is the tip the release published. `^{commit}` peels the annotated tag. Step 4's JSON `commit`, when
 this run bumped, must also match `git -C <primary checkout> rev-parse <version>^{commit}`.
+Report which proof came from where: the run, commit and tree the reading of step 4 named, what the
+local gate ran itself, and, without a proof, its `reason:` lines and that the whole gate ran.
 Report the old and new version, the artifacts that moved (from step 4's JSON `artifacts`),
 the tag, that both are on origin, and the GitHub Release's URL from step 4b (or that it is pending).
 **Done when:** the ancestry checks pass, the JSON `commit` matches the tag's commit, and the

@@ -238,6 +238,7 @@ The root-level envelope is deliberately small:
     "measuredRoots": ["src"],
     "proofExclusions": [],
     "ratchetPath": null,
+    "orderProof": null,
     "cost": {
       "tempRoot": "isolated",
       "workers": "auto",
@@ -285,7 +286,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
-| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
+| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
 
 The shared loader discovers the home, parses JSON, derives provider metadata, and classifies the
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
@@ -429,6 +430,14 @@ nothing. It is a project key, read by the hook from the repository file only
 layer. A pattern that does not compile, or a value that is not a non-empty list of strings, is
 warned about on stderr and the subject is let through, so a typo never locks every local commit.
 What the hook judges is owned by [hooks.md](../automation/hooks.md) §The `commit-msg` githook.
+
+## The `shared.git.agentRelease` key
+
+`shared.git.agentRelease` is a boolean, off by default and a project key. `true` lets an agent's
+`cq git release push` publish without a person's confirmation. The verb reads it only from
+`.agents/quenching.json` of the remote's default branch, so it takes effect once it has landed there
+and no local edit turns it on
+([versioning-release.md](../ci-cd/versioning-release.md)).
 
 ## The `shared.git.testRequired` key
 
@@ -593,6 +602,7 @@ explicit flag wins over the key.
 | `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |
 | `shared.workspace.vscode` | boolean | `false` | `cq deploy` seeds `.vscode/settings.json` (`files.exclude` for the four generated trees, `chat.agent.maxRequests: 100`) and `.vscode/tasks.json` (the zero-token tasks of `common/workspace.py`) when true, and `cq doctor` reports both; read from the repository document only |
+| `shared.portal.language` | `pt-BR` or `en` | `pt-BR` | `cq portal serve`: the language of the portal's own words, dates and numbers, unless a host gives another; an unsupported value leaves pt-BR, and the page and `cq doctor` say so; see [specs-portal.md](../architecture/specs-portal.md) §The language |
 | `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
 | `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
 | `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |

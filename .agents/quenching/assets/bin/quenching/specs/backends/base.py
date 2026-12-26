@@ -125,6 +125,15 @@ class SpecBackend:
         """Write any number of elements and the configuration, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
+    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
+        """The open findings and, with `closed`, the closed ones, or the one named."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
+    def update_finding(self, ident: str, change, proof: int | None = None) -> None:
+        """Change one finding as `change` returns it, and move it between the two folders."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the append-only logs of notes and read marks (only the git store) ----- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""

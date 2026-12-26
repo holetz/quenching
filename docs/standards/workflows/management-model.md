@@ -577,6 +577,12 @@ and no PR to close it, and a note has no date and holds nothing.
   names an unreadable step and one linked to something gone; a move to a tracker counts the steps it
   leaves (`steps`), since only the git store holds them.
 
+## Findings
+
+A **finding** is a store element too, with two folders in place of one: what a review or a build saw
+and nobody corrected on the spot. It enters no kind of `management/v1` and no count of specs. Its
+states, who decides each and what counts as proof are in [findings.md](findings.md).
+
 ## Notes
 
 A **note** carries what `## Discoveries` and the activity feed cannot: a short message between
@@ -1240,8 +1246,10 @@ in the same commit, so no command logs anything and no new verb can forget to.
   CLI and the MCP share it; `cq specs context` reads the whole period. `--team T` matches the
   event's `team` or an actor who is a member of `T` in the directory. The MCP serves it as
   `specs_read(verb="activity")`; the project portal has no activity read (spec 2692). The filter is `--kind`, not `--verb`: the grouped MCP tools reserve the `verb` argument. Each reads `quenching.specs.activity.activity_payload`; the contract kind is
-  `activity`, whose rows validate as `event`. A line that is not an event is skipped and counted
-  in `skipped`, never fatal. A store other than git refuses with `sp-activity-unsupported`.
+  `activity`, whose rows validate as `event`. A line that is not an event, one with a byte that is
+  not UTF-8 included, is skipped and counted in `skipped`, never fatal. It stays in its file: a
+  write appends after it and the merge at push keeps the remote's bytes. A store other than git
+  refuses with `sp-activity-unsupported`.
 - **Retention and size.** Nothing is pruned: the feed is the trail. A line is about 200 bytes, and
   `wrote` adds about 75 per path, so 200 writes a day are about 55 KB a day and 20 MB a year on the
   branch, and a read by period loads only its days. A pruning verb, rewriting only old days, is added by a later member if a real
