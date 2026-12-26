@@ -875,42 +875,25 @@ class CiWasteReads(unittest.TestCase):
             with self.subTest(extra=extra, run=run):
                 self.assertNotIn("delivery-sum-job-skippable", self._github(self._sum(extra, run)))
 
-    def test_the_pasted_summing_job_raises_nothing(self):
-        steps = ("      - if: contains(needs.*.result, 'failure') || "
-                 "contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')\n"
-                 "        run: exit 1\n")
-        codes, findings = self._read(".github/workflows/ci.yml", self._sum("    if: always()\n", steps))
+    def test_the_summing_job_as_pasted_raises_nothing(self):
+        bands = (HERE.parent / "references" / "delivery-align" / "bands.md").read_text(encoding="utf-8")
+        pasted = bands.split("list every part in `needs`:\n\n```yaml\n", 1)[1].split("```", 1)[0]
+        parts = self._job("part-a") + self._job("part-b")
+        _, findings = self._read(".github/workflows/ci.yml",
+                                 "on: [push, pull_request]\nconcurrency:\n  group: ci\n"
+                                 "  cancel-in-progress: true\njobs:\n" + parts + pasted)
         self.assertEqual([], findings)
 
-    def _checkout_missing(self, steps: str) -> bool:
-        _, findings = self._read(".github/workflows/ci.yml",
-                                 "on: push\njobs:\n  t:\n    runs-on: x\n    timeout-minutes: 5\n"
-                                 "    steps:\n" + steps)
-        return "delivery-checkout-missing" in {item["code"] for item in findings}
-
-    def test_any_other_line_or_step_is_judged_as_any_job(self):
-        commands = (r"echo Don\'t stop; make", r'echo 5\" disk && make', r"echo a\\& make",
-                    "echo start & make test", "echo ${{ x }}", "echo $(make)", "echo a > f",
-                    "echo a && exit 1", "make")
-        steps = [f"      - run: {command}\n" for command in commands] + [
-            "      - run: |\n          echo start\n          make test\n",
-            "      - run: |\n          # make\n          echo start\n",
-            "      - run: echo start\n          make test\n",
-            "      - uses: actions/setup-python@v5\n      - run: echo done\n",
-            "      - run: echo done\n        shell: python\n",
-        ]
-        for text in steps:
-            with self.subTest(steps=text):
-                self.assertTrue(self._checkout_missing(text))
-
-    def test_a_job_that_only_prints_or_exits_needs_no_checkout(self):
-        for text in ("      - run: echo 'all green' $HOME\n",
-                     "      - run: true\n      - run: false\n",
-                     "      - run: |\n          echo start\n\n          exit 1\n",
-                     "      # why\n      - name: gate\n        if: |\n          a || b\n"
-                     "        run: exit 1\n"):
-            with self.subTest(steps=text):
-                self.assertFalse(self._checkout_missing(text))
+    def test_a_job_that_only_prints_is_judged_as_any_job(self):
+        for extra, steps in (("", "      - run: echo all green\n"), ("", "      - run: exit 1\n"),
+                             ("    env:\n      BASH_ENV: ./x.sh\n", "      - run: echo a\n"),
+                             ("    defaults:\n      run:\n        shell: make {0}\n",
+                              "      - run: echo a\n")):
+            with self.subTest(extra=extra, steps=steps):
+                _, findings = self._read(".github/workflows/ci.yml",
+                                         "on: push\njobs:\n  t:\n    runs-on: x\n    timeout-minutes: 5\n"
+                                         + extra + "    steps:\n" + steps)
+                self.assertIn("delivery-checkout-missing", {item["code"] for item in findings})
 
     def test_azure_reads_only_what_the_platform_does_not_already_cover(self):
         job = ("jobs:\n- job: test\n{limit}  steps:\n  - checkout: self\n  - script: make test\n"

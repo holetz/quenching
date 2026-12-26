@@ -299,7 +299,7 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 f"release job `{job.name}` is disabled by its condition",
                 workflow.path,
             ))
-        if job.active and job.commands and not job.checkout and not job.only_prints and (
+        if job.active and job.commands and not job.checkout and (
                 _reads_repo(job.commands, job.downloads)
                 or any(action.startswith("./") for action in job.actions)):
             findings.append(_finding(
@@ -350,11 +350,16 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
     return findings
 
 
+# A command line that only reports. It says which jobs sum others, and excuses no other finding.
+_ONLY_REPORTS = re.compile(r"(?!.*\$[({])(?:echo|exit|true|false)(?:\s[^&|;\\<>`]*)?")
+
+
 def _sums_results(job: Job) -> bool:
     """A job that only reports on the jobs it needs: its steps read their results, or do nothing."""
     if job.release or job.environment or job.outputs or not job.runner:
         return False
-    return job.reads_results or job.only_prints
+    return job.reads_results or bool(job.commands) and not job.actions and all(
+        map(_ONLY_REPORTS.fullmatch, job.commands))
 
 
 def check_ci_waste(inventory: DeliveryInventory) -> list[Finding]:

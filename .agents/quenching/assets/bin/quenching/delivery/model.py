@@ -55,7 +55,6 @@ class Job:
     time_limit: str | None = None
     condition: str | None = None
     reads_results: bool = False
-    only_prints: bool = False
     outputs: bool = False
 
     def as_dict(self) -> dict[str, Any]:
