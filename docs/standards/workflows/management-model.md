@@ -4,7 +4,7 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-23
+timestamp: 2026-12-25
 audience: both
 authority: current
 source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
@@ -970,6 +970,15 @@ stamping an approval.
   project portal, which calls the verbs in-process, asks it before each panel write for that
   write's action (`capture`, `prioritize`, `approve`), always as a person (never an agent run) and without an override. A read pays
   nothing: the config and the actor are loaded only for a guarded write.
+- **A policy that exists and was not read is never the default one.** Every guarded write, from
+  the command line, the MCP server or a running portal, refuses with `sp-role-policy-unread`
+  (exit 2), naming the file, when `.agents/quenching.json` (or `.claude/quenching.json`) is there
+  and is not a readable JSON object (syntax, a BOM, no read permission, a directory or a dangling
+  link in its place), or when it or the store branch's `quenching.json` declares `specs`,
+  `people`, a person's `roles`, `rolePolicy`, its `mode`, `agents`, `actions` or one action's
+  list with the wrong JSON type. A branch `quenching.json` that is not a JSON object with an object
+  `specs` refuses the same way. An absent file, an absent or `null` key and an unknown role or
+  mode name behave as described here. The user and local layers are not judged.
 - **The decision degrades to allow.** In order: `mode: off` checks nothing; with no person in
   `specs.people` the write passes untouched — a repository without a directory sees no change;
   an actor `resolve_actor` leaves ambiguous, unknown, or matched to a person with no roles
