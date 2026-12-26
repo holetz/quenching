@@ -17,10 +17,12 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from _timing import SIGNAL_WAIT_S
 from test_specs_git_backend import GitStoreFixture
 from quenching.common.config import find_repo_root
+from quenching.common.output import say
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, forecast, milestone_scope, store_loan
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import cli
 from quenching.specs.commands import epic as epic_mod
 from quenching.specs.commands.cli import main
 
@@ -347,6 +349,52 @@ class ReadCache(Signed):
         self._read()
         self._read()
         self.assertEqual(self.main.call_count, 2)
+
+
+class KeptBytes(Signed):
+    """Second review of spec 3078, L6: the kept answers were capped by their number alone."""
+
+    def setUp(self):
+        super().setUp()
+        snapshot = mock.patch.object(claims, "snapshot", self.snap)
+        snapshot.start()
+        self.addCleanup(snapshot.stop)
+        self.runs = []
+
+    def read(self, caller, size=1000):
+        def answer(argv):
+            self.runs.append(caller)
+            say(json.dumps({"ok": True, "text": "x" * size}))
+            return 0
+        with mock.patch.object(cli, "main", answer), store_loan.acting(caller):
+            self.assertEqual(size, len(store_loan.verb(self.root, ["list"])[1]["text"]))
+
+    def test_the_oldest_answer_leaves_when_the_bytes_or_the_number_run_out(self):
+        for limits in ({"MAX_ANSWERS_BYTES": 4000}, {"MAX_ANSWERS": 3}):
+            with self.subTest(limits=limits), mock.patch.multiple(store_loan, **limits):
+                store_loan._ANSWERS.clear()
+                self.runs.clear()
+                for caller in "abcd":
+                    self.read(caller)
+                self.assertEqual(3, len(store_loan._ANSWERS))
+                for caller in "bcd":
+                    self.read(caller)
+                self.assertEqual(list("abcd"), self.runs, "the newest three are still answered from memory")
+                self.read("a")
+                self.assertEqual(list("abcda"), self.runs)
+
+    def test_an_answer_made_again_is_the_newest(self):
+        with mock.patch.object(store_loan, "MAX_ANSWERS", 2):
+            for key in ("a", "b", "a", "c"):
+                store_loan._keep((key,), (None, {}, key, None))
+        self.assertEqual([("a",), ("c",)], list(store_loan._ANSWERS))
+
+    def test_one_answer_over_the_ceiling_pushes_nobody_out(self):
+        with mock.patch.object(store_loan, "MAX_ANSWERS_BYTES", 4000):
+            self.read("a")
+            self.read("b", 5000)
+            self.read("a")
+        self.assertEqual(["a", "b"], self.runs)
 
 
 class EffortCache(Signed):

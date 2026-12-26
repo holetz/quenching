@@ -40,7 +40,8 @@ _ANSWERS: dict = {}
 #: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
 _CALLER: ContextVar[str | None] = ContextVar("quenching_loan_caller", default=None)
 _PAGE: tuple[str, tuple | None] | None = None      # (root, signature) while a page is read, `one_read`
-MAX_ANSWERS = 512
+#: How many answers are kept, and how many bytes of them: the oldest goes first.
+MAX_ANSWERS, MAX_ANSWERS_BYTES = 512, 64_000_000
 
 
 @contextlib.contextmanager
@@ -105,6 +106,17 @@ def one_read(root: str):
                 store.hold_heads = False
 
 
+def _keep(key: tuple, answer: tuple) -> None:
+    """Keep `answer`, whose third part is its text, and let the oldest go while they are too many or too large."""
+    _ANSWERS.pop(key, None)
+    if sys.getsizeof(answer[2]) > MAX_ANSWERS_BYTES:
+        return
+    _ANSWERS[key] = answer
+    held = sum(sys.getsizeof(kept[2]) for kept in _ANSWERS.values())
+    while len(_ANSWERS) > MAX_ANSWERS or held > MAX_ANSWERS_BYTES:
+        held -= sys.getsizeof(_ANSWERS.pop(next(iter(_ANSWERS)))[2])
+
+
 def _reads(argv: list[str]) -> bool:
     """`effort` reads with the spec alone and writes with any flag beside it."""
     if not argv or argv[0] not in _READS or "--write" in argv:
@@ -155,10 +167,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 store.keep_derived = False
         # an answer built on a read that failed is asked again, never reused as good
         if signature is not None and code == 0 and '"storeRead": {' not in out.getvalue():
-            if len(_ANSWERS) >= MAX_ANSWERS:
-                _ANSWERS.clear()
-            _ANSWERS[key] = (signature, foreign, out.getvalue(),
-                             answers if lookups and lookups.reads != asked else None)
+            _keep(key, (signature, foreign, out.getvalue(), answers if lookups and lookups.reads != asked else None))
     try:
         payload = json.loads(out.getvalue())
     except ValueError:
