@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import re
 
-from quenching.common.output import caller_root, root_arg, say as print, stdin
+from quenching.common.output import caller_root, root_arg, say as print, shell_line, stdin
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator, read_one, refuse_omitted
@@ -329,7 +329,7 @@ def _mark_removed(info: dict, new_text: str, results: list[dict]) -> dict:
             continue
         row["removed"] = gone
         if blob:
-            way_back["restore"] = f"git cat-file -p {blob}"
+            way_back["restore"] = shell_line(["git", "cat-file", "-p", blob])
         else:
             row["previous"] = old
     return way_back
