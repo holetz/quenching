@@ -265,15 +265,19 @@ below.
 ## The `specs` flow — the ten `/quenching-specs` flows
 
 The plugin's **spec-driven plan cycle** keeps each spec as a canonical document on the `quenching`
-branch of the code repository's remote (`"backend": "git"`), with a thin GitHub or Azure Boards
-**card** beside it as the human-facing projection. The conceptual model (thirteen sections, seven
-frontmatter records, derived stages) is identical on every backend, which is why every command
-drives `assets/bin/cq specs` (uniform `--json`, strict exit codes `0` ok · `1` findings · `2`
-refusal) rather than a repository path. The `github` and `azure-boards` backends, which keep the
-document in the tracker item, still work but are deprecated: `cq specs doctor` flags them and
-`cq specs migrate --to git` (a dry run unless `--write`) moves a repository onto the branch. Every
-command on this front reads the `/docs/` bundle as context going in and distils durable
-knowledge back out when a spec closes.
+branch of the code repository's remote, the only spec store. GitHub and Azure Boards are optional
+mirrors: a thin **card** beside the spec as the human-facing projection, off unless
+`specs.card.provider` is declared. The conceptual model (thirteen sections, seven frontmatter
+records, derived stages) does not depend on the card, and every command drives
+`assets/bin/cq specs` (uniform `--json`, strict exit codes `0` ok · `1` findings · `2` refusal)
+rather than a repository path. Every command on this front reads the `/docs/` bundle as context
+going in and distils durable knowledge back out when a spec closes.
+
+A repository whose `backend` still names a tracker, `github` or `azure-boards`, is refused
+(`sp-store-tracker-retired`). `cq specs migrate --to git` (a dry run unless `--write`) moves its
+specs onto the branch: it only reads the tracker and sets `backend` to `git` last. `cq specs
+tracker-store` answers whether specs are still kept in a tracker (exit 1 yes, 0 no, 2 when nobody
+can say).
 
 The **unit of work is a spec** — ONE canonical markdown document for its whole lifecycle. It is
 `specs/<id>.md` on the branch (`specs/archive/<id>.md` once closed), written without a checkout into
@@ -289,12 +293,11 @@ none` configures it, and `cq specs new --card <n>` adopts an existing issue. **F
 `approved`, `branch`, `reviewed`, `merge`, `outcome`); the store, git and section state record
 everything else — `ready` is a *derived* stage, and the OK to build is the
 `approved: {date, by}` stamp, where `by` is `human-in-context` (the go given in the conversation), `human` (confirmed by the client), `session`, `orchestrator-forced` or the historical `low-gear`. Four more frontmatter keys — `tags`, `assignee`, `start`, `target` — are
-**state, never records**: first-level frontmatter keys (a deprecated tracker backend stores them
-natively instead). A fifth key, `summary:`, is neither a record nor one of those four — one line
+**state, never records**: first-level frontmatter keys. A fifth key, `summary:`, is neither a record nor one of those four — one line
 saying what the spec is, written at capture and refreshed by every
 `/quenching-specs develop` pass, and it is what
 `cq specs next --front --table` prints as its `Summary` column. `.agents/quenching.json` (or the legacy `.claude/quenching.json`) is where a target declares
-`backend`, the `card`, the Azure placement (`azureStates`, `azurePlacement`, `azureColumns`) and the
+the `card`, the Azure placement (`azureStates`, `azurePlacement`, `azureColumns`) and the
 project's own `subjects`/`tagCatalog` — the closed sets `/quenching-specs create` proposes a spec's subject
 and tags from, confirmed by a human, never picked silently. Because a spec writes its durable rule
 **directly into `/docs/standards/`** (honestly `authority`-graded), there is no second store to
@@ -305,7 +308,7 @@ with its sha on the task line; step 5g never writes `origin/HEAD` and aims a dec
 write-only, nothing reads it back, so it is never a second store.
 `cq specs serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` is an alias of `cq portal serve` (below), over the root `cq specs` resolved. The old portal it served, with `--sessions`, `--chat` and the `specs.chat` keys, was removed (spec 2695, [ADR 0028](../docs/decisions/0028-aposentar-o-portal-antigo.md)). `/quenching-specs board` launches the portal.
 
-`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the git store (the other stores keep none). `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
+`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the `quenching` branch. `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
 
 `cq specs repair-set <id>` writes a **repair**, the one spec that closes the reproduced findings of one review on one branch. `/quenching-specs develop repair <finding id>...` opens it, and the autopilot opens one for the findings of its own review. Each finding gets a failing test and neighbours on both sides, what must be refused and what must pass; the reviewer reads the fix again before the gate; a second defect in the same files stops the repair and sends the findings to a full spec. `cq git pr create` and `pr merge` with `--spec` refuse a repair whose review does not cover the head (`git-pr-repair-unreviewed`). `cq` checks that the cases exist, not that they are enough.
 
