@@ -210,6 +210,7 @@ def _person(value) -> bool:
 #: object or its bare name. `assignee` is the older form of `assignees`, and one of the two is enough.
 GH_FORMS = {
     "title": (False, filled),
+    "state": (False, lambda value: isinstance(value, str) and value in ("open", "closed")),
     "body": (True, lambda value: value is None or isinstance(value, str)),
     "labels": (False, lambda value: isinstance(value, list) and all(
         filled(label.get("name") if isinstance(label, dict) else label) for label in value)),
@@ -314,9 +315,8 @@ class GitHubReader:
         # is not a JSON document. state=all: `archive` is the closed half of the tracker,
         # so a default (open-only) listing would report every archived spec as missing.
         action = "listing the repository's issues"
-        if self._whole:
-            # Read now and before the listing: an issue opened later only makes the listing longer.
-            self.open_issues = self._counted_open()
+        # Read now and before the listing: an issue opened later only makes the listing longer.
+        counted = self._counted_open() if self._whole else 0
         pages = self._api(action, "--paginate", "--slurp",
                           f"repos/{self.repo}/issues?state=all&per_page=100")
         # THE SHAPE IS ASSERTED HERE and nowhere else: this is the one caller that knows it
@@ -324,11 +324,11 @@ class GitHubReader:
         # a listing that silently comes back empty reports every spec in the repository as
         # missing, with `ok: true` and exit 0.
         if self._whole:
-            self._proved(action, pages)
+            self._proved(action, pages, counted)
         refusal = None if self._whole else empty_listing_refusal(action, pages, self.open_issues)
         if refusal:
             raise BackendRefusal(refusal)
-        short = short_listing_refusal(action, pages, self.open_issues)
+        short = None if self._whole else short_listing_refusal(action, pages, self.open_issues)
         if short:
             # The count may be the stale half (an issue closed since it was read): read it
             # again ONCE and refuse only if the listing is still below the new number.
@@ -371,13 +371,13 @@ class GitHubReader:
         self._rows = rows
         return rows
 
-    def _proved(self, action: str, pages) -> None:
+    def _proved(self, action: str, pages, counted: int) -> None:
         """Refuse a listing that is not the whole repository, or a row whose text cannot be told.
 
         The second answer is `gh issue list`, another API (GraphQL), which names every issue with
         its state, closed ones included. A null or blank text is an ordinary issue's only when that
-        answer says it is blank too and no `spec:` label says a spec was there. What both leave out
-        is for the open count to catch, in `_load`."""
+        answer says it is blank too and no `spec:` label says a spec was there. An open one that
+        both leave out makes them shorter than `counted`, the repository's own open count."""
         if pages is None or pages == []:
             raise _nothing_listed(action, "nothing" if pages is None else "zero pages")
         if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
@@ -390,8 +390,8 @@ class GitHubReader:
             wrong, body = _unreadable(issue), issue.get("body")
             if "body" not in wrong and not filled(body):
                 blank[number] = issue
-            # An ordinary issue is not read any further than its text and never moves.
-            if "body" in wrong or wrong and (number in blank or hybrid_unwrap(body)[1]):
+            # An ordinary issue is not read any further than its text and state, and never moves.
+            if {"body", "state"} & set(wrong) or wrong and (number in blank or hybrid_unwrap(body)[1]):
                 raise _unread(f"the listing brought issue #{number} with no readable "
                               f"{', '.join(wrong)}", issue=number)
         seen = [(number, issue.get("state")) for number, issue in issues]
@@ -407,6 +407,15 @@ class GitHubReader:
                            "cut short, or an issue changed meanwhile; nothing was read and nothing "
                            "was written",
                 "remedy": "run it again; if it disagrees again, look at the issues named"})
+        listed = sum(state == "open" for _, state in seen)
+        if listed < counted:
+            raise BackendRefusal({
+                "code": "sp-gh-short-listing", "exit": 2, "action": action, "observed": listed,
+                "openIssues": counted,
+                "message": f"{self.repo} says it has {counted} open issue(s) and both listings "
+                           f"brought {listed}: they were cut short, or an issue was closed just now "
+                           "and the count does not have it yet, so run it again in a few minutes; "
+                           "nothing was read and nothing was written"})
         for number, issue in blank.items():
             if said[number][1].strip() or any(name.startswith(SPEC_LABEL)
                                                   for name in self._issue_labels(issue)):
@@ -417,7 +426,7 @@ class GitHubReader:
         """How many issues the repository says it has open, or the refusal when it does not say.
         GitHub counts issues there and no pull request, as the listing does once those are out."""
         count = self._reread_open_issues()
-        if count is None:
+        if count is None or count < 0:
             raise BackendRefusal({
                 "code": "sp-gh-count-unread", "exit": 2,
                 "message": f"`gh repo view` did not say how many issues {self.repo} has open, so "

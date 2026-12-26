@@ -122,6 +122,11 @@ def malformed(kind, prefix, code, fields):
             for field, held in fields}
 
 
+#: What an issue closed a moment ago carries.
+JUST_CLOSED = {"state": "closed", "closed_at": datetime.datetime.now(
+    datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
 class OnGitHub(Whole, GitHubStore):
     LISTING, ITEM = "sp-gh-listing-mismatch", "sp-gh-item-unreadable"
     FAULTS = {
@@ -150,7 +155,17 @@ class OnGitHub(Whole, GitHubStore):
             {"list": {"omit": [12]}, "index": {"omit": [12]}}, "sp-gh-short-listing", ()),
         "both listings empty": (
             {"list": {"raw": "[[]]"}, "index": {"raw": "[]"}}, "sp-gh-short-listing", ()),
+        "as many omitted by both as were just closed": (
+            {"list": {"omit": [12, 13], "set": {"4": JUST_CLOSED, "14": JUST_CLOSED}},
+             "index": {"omit": [12, 13]}}, "sp-gh-short-listing", ("5", "3", "closed", "minutes")),
+        "a count that still has a closed issue": (
+            {"view": opened(6), "list": {"set": {"4": JUST_CLOSED}}}, "sp-gh-short-listing",
+            ("closed", "minutes")),
         "no open count": ({"view": {"raw": ""}}, "sp-gh-count-unread", ()),
+        **{f"an open count of {count!r}": ({"view": opened(count)}, "sp-gh-count-unread", ())
+           for count in (-1, None, "5", True)},
+        **malformed("list", "", ITEM, [("state", held) for held in ([], {}, None, 1, "", "OPEN")]),
+        "no state": ({"list": {"drop": {"1": ["state"]}}}, ITEM, ("#1", "state")),
         **malformed("list", "", ITEM, (("labels", [{}]), ("labels", [None]), ("labels", [{"name": ""}]),
                                        ("labels", {}), ("assignees", [{}]), ("assignees", [None]),
                                        ("assignees", [{"login": 1}]), ("assignees", []))),
@@ -165,22 +180,11 @@ class OnGitHub(Whole, GitHubStore):
                          "set": {"11": {"labels": ["alpha", "front:specs", "spec:approved"]}}})
         self.assertIn("emptied", self.moves_whole())
 
-    def test_a_busy_repository_still_moves_whole(self):
-        held = 4        # issues 1, 2 and the open specs are 5; pull request 3 is in no count
-        self.assertEqual(held + 1, json.loads(self.FAKE.run(self.state, ["repo", "view"])[1])
+    def test_an_issue_opened_after_the_count_is_no_fault(self):
+        # Issues 1, 2 and the open specs are 5; pull request 3 is in no count.
+        self.assertEqual(5, json.loads(self.FAKE.run(self.state, ["repo", "view"])[1])
                          ["issues"]["totalCount"])
-        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for name, count, closed in (("one opened after the count", held, None),
-                                    ("one closed after the count", held + 2, now)):
-            with self.subTest(name):
-                self.change(lambda state: state["issues"]["4"].update(
-                    closed_at=closed or state["issues"]["4"]["closed_at"]))
-                self.spoil(view=opened(count))
-                self.assertEqual(0, self.migrate()[0])
-        self.moves_whole()
-
-    def test_a_count_that_was_only_old_is_read_again(self):
-        self.spoil(**{"view:1": opened(9), "view:2": opened(9)})
+        self.spoil(view=opened(4))
         self.moves_whole()
 
     def test_a_spec_emptied_in_both_answers_is_named_by_its_label(self):
