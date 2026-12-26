@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import http.server
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -753,6 +754,30 @@ class Versions(unittest.TestCase):
             with self.subTest(ends=ends):
                 self.assertEqual((True, "6"),
                                  sources._reach(record, "GitHub Actions", "own/act", "v5.1.0"))
+
+    def test_a_range_that_contradicts_itself_holds_what_the_contradiction_is_about(self):
+        """Spec 3098: an end met with nothing open closed the interval that starts at its version."""
+        def held(events, *versions):
+            record = advisory("own/act", "GitHub Actions", *events)
+            return [sources._reach(record, "GitHub Actions", "own/act", version)[0]
+                    for version in versions]
+        zero, end = {"introduced": "0"}, "last_affected"
+        for name, events, expected in (
+                ("a second fix where the next interval starts",
+                 (zero, {"fixed": "3"}, {"fixed": "5"}, {"introduced": "5"}, {"fixed": "6"}),
+                 {"v2": True, "v4": True, "v5": True, "v5.1": True, "v6": False}),
+                ("fixed and last affected at one version", (zero, {"fixed": "5"}, {end: "5"}),
+                 {"v4": True, "v5": True, "v5.1": False}),
+                ("a valid interval of one version",
+                 (zero, {"fixed": "5"}, {"introduced": "5"}, {end: "5"}),
+                 {"v4": True, "v5": True, "v5.1": False, "v6": False}),
+                ("several last affected, as PYSEC-2021-892 lists them",
+                 (zero, {end: "0.8.0"}, {end: "0.8.1"}), {"v0.8.0": True, "v0.8.1": True, "v0.9": False}),
+                ("a fix with no start at all", (zero, {"fixed": "1"}, {"fixed": "2"}),
+                 {"v1.5": True, "v2": False})):
+            for listed in itertools.permutations(events):
+                with self.subTest(name, listed=listed):
+                    self.assertEqual(list(expected.values()), held(listed, *expected))
 
     def test_one_vulnerability_named_by_two_databases_is_one_row(self):
         records = [advisory("web", "PyPI", {"introduced": "0"}, {"fixed": "2"}, severity=None,

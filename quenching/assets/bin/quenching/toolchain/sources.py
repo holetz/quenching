@@ -261,11 +261,15 @@ def _checked(record: Any, name: str) -> dict:
 
 def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
     """Whether one range holds `version`, and the version that ends it. The events come in any
-    order, and one that cannot be placed never clears it."""
+    order, and one that cannot be placed never clears it.
+
+    An end closes the interval that is open where it is met. One that meets none open contradicts the
+    events before it, and what lies between it and the end before it counts as held."""
     marks = [(kind, text, order(version, text)) for event in events for kind, text in event.items()]
     past = [(kind, text) for kind, text, place in marks
             if (kind == "introduced" and (place != -1 or text == "0"))
             or (kind == "fixed" and place in (0, 1)) or (kind == "last_affected" and place == 1)]
+    beyond = [(kind, text) for kind, text, place in marks if place == -1 and (kind, text) not in past]
     unsure = any(kind == "introduced" and place is None for kind, _text, place in marks)
 
     def compare(one: tuple[str, str], other: tuple[str, str]) -> int:
@@ -277,11 +281,18 @@ def _span(version: str, events: list[dict]) -> tuple[bool, str | None]:
         return place or 0
 
     past.sort(key=cmp_to_key(compare))
-    held = 0
+    held = False
     for _version, group in groupby(past, key=cmp_to_key(compare)):
-        # Events of one version are counted together: a range may close and reopen there.
-        held = min(held, 1) + (seen := [k == "introduced" for k, _ in group]).count(True) - (False in seen)
-        held = max(held, 0)
+        # At one version `fixed` comes first, then the start, then a `last_affected` that closes that
+        # start, unless there was an earlier interval for it to close.
+        kinds = {kind for kind, _text in group}
+        held = "introduced" in kinds and not (
+            "last_affected" in kinds and ("fixed" in kinds or not held))
+    if beyond and not held:
+        near = min(beyond, key=cmp_to_key(lambda one, other: order(one[1], other[1]) or 0))[1]
+        kinds = {kind for kind, text in beyond if text == near or order(text, near) == 0}
+        held = "fixed" in kinds or kinds == {"last_affected"}
+    held = held or any(kind == "last_affected" and place == 0 for kind, _text, place in marks)
     if not held and not (unsure and any(kind == "introduced" for kind, _text in past)):
         return False, None
     ahead = [(text, kind) for kind, text, place in marks
