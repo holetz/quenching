@@ -255,15 +255,16 @@ def check_untyped_exit(inventory: Inventory) -> list[Finding]:
             int_functions = _int_functions(tree, statement)
             for child in statement.body:
                 if isinstance(child, ast.Expr) and isinstance(child.value, ast.Call):
-                    if _call_name(child.value.func) == "main":
+                    call = child.value
+                    if _call_name(call.func) == "main":
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` discards main()'s exit status",
                             path=entry.path, entry_point=entry.path,
                         ))
-                elif isinstance(child, ast.Call):
-                    if _call_name(child.func) in {"exit", "SystemExit"} and not _valid_exit_value(
-                            child.args[0] if child.args else None, int_functions):
+                    elif ast.unparse(call.func) in {"sys.exit", "exit", "SystemExit"} \
+                            and not _valid_exit_value(
+                                call.args[0] if call.args else None, int_functions):
                         findings.append(_finding(
                             "op-untyped-exit",
                             f"entry point `{entry.path}` exits with a non-contractual value",
