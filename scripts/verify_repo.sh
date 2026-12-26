@@ -66,6 +66,8 @@ finish_gate() {
   local scope="${TEST_SCOPE:-unknown}"
   if [ -n "$GATE_PART" ]; then scope=part; fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "$scope" || true
+  # After a red suite: the command that reruns only its failed tests, printed last and never run.
+  if [ "$rc" -ne 0 ] && [ -f "${RED_RECORD:-}" ]; then python3 -m scripts.toolchain.rerun "$RED_RECORD" >&2 || true; fi
   if [ -n "$GATE_TMP" ]; then rm -rf "$GATE_TMP"; fi
   exit "$rc"
 }
@@ -253,7 +255,15 @@ if [ -n "$GATE_PART" ]; then
 fi
 # end split
 
+# A red suite records its failures and the gate prints the command that reruns only those
+# (`scripts/toolchain/rerun.py`). It never runs it: the gate stays red. The last run's record goes
+# first, so a gate whose suite did not run never prints an old one.
+RED_RECORD="$ROOT/$COVERAGE_DIR/red-tests.json"
+rm -f "$RED_RECORD"
+export QUENCHING_RED_RECORD="$RED_RECORD"
+
 pytest_args=("${TARGETS[@]}" -q -p randomly -p scripts.toolchain.slots -n "$TEST_WORKERS")
+pytest_args+=(-p scripts.toolchain.rerun)
 pytest_args+=(-p scripts.toolchain.quiet_progress)
 pytest_args+=(--durations=15)
 if [ "$WITH_COVERAGE" = 1 ]; then
@@ -302,6 +312,8 @@ else
   run_check "unit tests" \
     python3 -m unittest discover -s quenching/tests
 fi
+# Only the suite above writes the record: a later step that starts pytest must not replace it.
+unset QUENCHING_RED_RECORD
 # The steps that are not pytest run once, in part 1.
 if [ -n "$GATE_PART" ] && [ "${GATE_PART%/*}" != 1 ]; then
   printf '\n==> other steps\nSKIPPED: part 1 runs the steps that are not pytest.\n'

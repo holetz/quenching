@@ -1,5 +1,6 @@
 """A capture that cannot reserve its id says how to leave the provisional one, and a push that gets
 no answer asks for another number instead of holding or refusing the capture."""
+import contextlib
 import io
 import json
 import os
@@ -11,6 +12,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from _timing import SIGNAL_WAIT_S, limit_counts_from
 from test_git_timeout import _alive
 from test_specs_create_collapse import _Args
 from test_specs_git_backend import GitStoreFixture, _sh
@@ -22,6 +24,28 @@ from quenching.specs.commands import create as create_module
 from quenching.specs.commands.output import Emitter
 
 DOC = "---\ntitle: Captured\ndate: 2026-12-24\n---\n\n# Captured\n\n## Problem\n\nP.\n"
+
+
+@contextlib.contextmanager
+def fake_network(answer):
+    """The store's network runner on a fake clock: `answer(argv, timeout, now, run)` decides each
+    call, so no answer depends on how fast this machine is. `run()` is the real command."""
+    now, real = [time.monotonic()], git_mod.common_git.run_network
+    clock = SimpleNamespace(monotonic=lambda: now[0], time=time.time, sleep=lambda _seconds: None)
+
+    def network(argv, *, timeout, **kwargs):
+        return answer(argv, timeout, now, lambda limit=SIGNAL_WAIT_S: real(argv, timeout=limit, **kwargs))
+
+    with mock.patch.object(git_mod.common_git, "run_network", network), \
+            mock.patch.object(git_mod, "time", clock), \
+            mock.patch.object(git_mod.common_git, "time", clock):
+        yield now
+
+
+def lose(argv, timeout: float, now: list):
+    """The answer that never arrives: the whole limit goes by and the command is cut."""
+    now[0] += timeout
+    raise subprocess.TimeoutExpired(argv, timeout)
 
 
 class TheProvisionalWarning(GitStoreFixture):
@@ -73,11 +97,17 @@ class TheWholeCreation(GitStoreFixture):
         root = self.project()
         self.cli(root, "new", "Seed")
         # A hook's refusal reads "[remote rejected]" and is final; a stale lease is retried.
-        with mock.patch.object(GitBackend, "_push", return_value=(1, "! [rejected] (stale info)")), \
+        pushes = []
+        with fake_network(lambda _argv, _timeout, _now, run: run()) as now, \
                 mock.patch.object(git_mod, "CREATE_DEADLINE_S", 1):
-            start = time.monotonic()
-            answer = self.cli(root, "new", "Racing", stdin="## Problem\n\nkept text\n")
-        self.assertLess(time.monotonic() - start, 10)
+            def rejected(*_args, **_kwargs):
+                pushes.append(now[0])
+                now[0] += 0.4
+                return 1, "! [rejected] (stale info)"
+
+            with mock.patch.object(GitBackend, "_push", rejected):
+                answer = self.cli(root, "new", "Racing", stdin="## Problem\n\nkept text\n")
+        self.assertEqual(3, len(pushes), "the retries stop at the limit")
         self.assertTrue(answer["idProvisional"])
         for part in ("is saved on this machine", "time limit", "rejected"):
             self.assertIn(part, answer["warning"])
@@ -110,10 +140,15 @@ class TheWholeCreation(GitStoreFixture):
 
     def test_a_push_cut_by_the_limit_that_landed_sends_the_spec_once(self):
         root = self.project()
-        path = self.hook("post-receive", "sleep 3")
-        with mock.patch.object(git_mod, "CREATE_DEADLINE_S", 1):
+
+        def landed(argv, timeout, now, run):
+            result = run()
+            if "push" in argv:
+                lose(argv, timeout, now)
+            return result
+
+        with fake_network(landed):
             answer = self.cli(root, "new", "Slow", stdin="## Problem\n\nkept text\n")
-        os.remove(path)
         self.assertTrue(answer["idProvisional"])
         self.assertNotIn("nothing was written", answer["warning"])
         self.assertTrue(self.remote_tip(), "the cut push had already landed")
@@ -132,14 +167,25 @@ class TheWholeCreation(GitStoreFixture):
             fh.write(f'#!/bin/sh\nsleep 20 &\necho "$$ $!" >> "{pids}"\nwait\n')
         os.chmod(ssh, 0o755)
         _sh(root, "remote", "set-url", "origin", "ssh://nowhere.invalid/store.git")
+        def cut(argv, timeout, now, run):
+            try:
+                return run(timeout)
+            except subprocess.TimeoutExpired:
+                now[0] += timeout
+                raise
+
+        started = limit_counts_from(lambda _process: os.path.exists(pids) and os.path.getsize(pids),
+                                    lambda argv: git_mod.common_git.network_command(tuple(argv)))
         with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": ssh, "GIT_SSH_VARIANT": "ssh"}), \
-                mock.patch.object(git_mod, "CREATE_DEADLINE_S", 1):
+                fake_network(cut), started, mock.patch.object(git_mod, "CREATE_DEADLINE_S", 1):
             answer = self.cli(root, "new", "Hung", stdin="## Problem\n\nkept\n")
         self.assertTrue(answer["idProvisional"])
         with open(pids, encoding="utf-8") as fh:
             found = [int(pid) for pid in fh.read().split()]
         self.assertTrue(found)
-        time.sleep(0.2)
+        bound = time.monotonic() + SIGNAL_WAIT_S
+        while any(_alive(pid) for pid in found) and time.monotonic() < bound:
+            time.sleep(0.01)
         self.assertEqual([], [pid for pid in found if _alive(pid)])
 
     def test_new_then_link_add(self):
@@ -151,30 +197,31 @@ class TheWholeCreation(GitStoreFixture):
 
 
 class TheUnansweredPush(GitStoreFixture):
-    """The remote's hook sleeps past the capture's limit, before or after it applies the push."""
+    """A push of the capture gets no answer, whether or not the remote applied it."""
 
-    def hang(self, hook: str, body: str):
-        path = os.path.join(self.remote, "hooks", hook)
-        with open(path, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(f"#!/bin/sh\n{body}\n")
-        os.chmod(path, 0o755)
-        return path
+    def capture(self, applied: bool, lost: int) -> tuple[GitBackend, list]:
+        """Capture while the first `lost` pushes go unanswered; returns their limits."""
+        backend, limits = GitBackend(self.clone("a")), []
 
-    def capture(self) -> GitBackend:
-        backend = GitBackend(self.clone("a"))
-        with mock.patch.object(git_mod, "FRESH_FETCH_S", 2):
+        def silent(argv, timeout, now, run):
+            if "push" not in argv or len(limits) >= lost:
+                return run()
+            limits.append(timeout)
+            if applied:
+                run()
+            lose(argv, timeout, now)
+
+        with fake_network(silent):
             self.assertEqual("quenching:specs/2.md",
                              backend.create_spec("plans", DOC, push="alone"))
-        return backend
+        return backend, limits
 
     def test_a_lost_answer_takes_another_number(self):
-        for hook, body in (("post-receive", "[ -e slept ] && exit 0\n: > slept\nsleep 4"),
-                           ("pre-receive", "[ -e slept ] && exit 0\n: > slept\nsleep 4\nexit 1")):
-            with self.subTest(hook=hook):
+        for applied in (True, False):
+            with self.subTest(applied=applied):
                 self.setUp()
-                path = self.hang(hook, body)
-                backend = self.capture()
-                os.remove(path)
+                backend, limits = self.capture(applied, lost=1)
+                self.assertEqual(1, len(limits))
                 self.assertIsNone(getattr(backend, "provisional", None))
                 self.assertEqual("3\n", self.remote_file(COUNTER_PATH))
                 backend.push()
@@ -183,13 +230,12 @@ class TheUnansweredPush(GitStoreFixture):
                                          "specs/1.md"))
 
     def test_a_remote_that_never_answers_leaves_the_capture_provisional(self):
-        hook = self.hang("pre-receive", "sleep 4\nexit 1")
-        start = time.monotonic()
-        backend = self.capture()
-        self.assertLess(time.monotonic() - start, 7)
+        backend, limits = self.capture(applied=False, lost=100)
+        self.assertTrue(limits)
+        self.assertLess(len(limits), 100, "the capture gave up")
+        self.assertLessEqual(max(limits), git_mod.FRESH_FETCH_S, "a capture waits no longer")
         self.assertTrue(backend.provisional)
         self.assertEqual("", self.remote_tip())
-        os.remove(hook)
         backend.push()
         self.assertEqual(DOC, self.remote_file("specs/2.md"))
 

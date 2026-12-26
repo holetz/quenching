@@ -233,10 +233,10 @@ class OpenCodeGrants(unittest.TestCase):
     def test_a_megabyte_config_is_read_in_bounded_time(self):
         for text in ('{"a": [' + "1,   " * 200_000 + "]}", '{"a": "' + "{file:" * 170_000 + '"}',
                      '{"a": "' + ",}" * 500_000 + '"}', "{/*" + "*" * 1_000_000):
-            start = time.perf_counter()
+            start = time.process_time()
             audit._config_change(text, text + " ")
             audit._file_refs("opencode.json", text)
-            self.assertLess(time.perf_counter() - start, 10, text[:20])
+            self.assertLess(time.process_time() - start, 10, text[:20])
         self.assertEqual({"a": ",}"}, jsonc_loads('{"a": ",}", // x\r }'))
 
 
