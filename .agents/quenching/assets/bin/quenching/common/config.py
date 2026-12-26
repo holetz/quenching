@@ -739,6 +739,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         "present": os.path.isfile(path),
         "unparseable": None,
         "shadowedPath": None,
+        "duplicateKeys": None,
         "provider": provider,
         "providerHost": provider_host,
         "unknownProvider": provider_host if provider is None else None,
@@ -768,6 +769,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     user = _load_user_layer()
     out["userConfig"] = {"path": user["path"], "present": user["present"],
                          "unparseable": user["unparseable"],
+                         "duplicateKeys": user.get("duplicateKeys"),
                          "ignoredKeys": user["ignoredKeys"],
                          "keys": {name: sorted(value)
                                   for name, value in user["namespaces"].items()}}
@@ -780,6 +782,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     out["present"] = info["present"]
     out["unparseable"] = info["unparseable"]
     out["shadowedPath"] = info.get("shadowedPath")
+    out["duplicateKeys"] = info.get("duplicateKeys")
     if obj is None:
         if not info["unparseable"]:
             _apply_user_layer(out, user["namespaces"], {})

@@ -8,13 +8,13 @@ from __future__ import annotations
 import os
 import sys
 
-from quenching.common.config import (CONFIG_FILE, CONFIG_FILES, LEGACY_CONFIG_FILE, config_name,
+from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
                                      load_config as load_envelope, namespace, origin_remote,
-                                     language_in,
-                                     posix_path)
+                                     hidden_config, language_in,
+                                     posix_path, repeated_in)
 from quenching.common.git import _git
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
@@ -424,16 +424,22 @@ def _kept_roles(own: dict) -> tuple[str, ...]:
     return ("rolePolicy",) if own.get("rolePolicy") is not None else ()
 
 
-def _something_at(path: str) -> bool:
-    """Whether `path` holds something that did not count as a configuration file: a directory, a
-    dangling link, or a file a permission hides."""
-    try:
-        os.stat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return os.path.islink(path)
-    except OSError:
-        return True
-    return True
+def _repeated_role(envelope: dict, own: dict, branch: dict, root: str,
+                   git_store: bool) -> tuple[str, str] | None:
+    """`(file, key)` of a repetition that leaves a role declaration unknown. A layer counts only for
+    the declarations no layer above it makes: the store branch, the file, the user's."""
+    def named(*without: dict) -> list[str]:
+        return [f"{space}.{key}" for key in ROLE_KEYS for space in ("specs", "shared")
+                if not any(key in layer for layer in without)]
+    if git_store:
+        from quenching.specs.backends.git import repeated_in_store   # deferred, like branch_config
+        if twice := repeated_in_store(root, *named()):
+            return "quenching:quenching.json", twice
+    if twice := repeated_in(envelope, *named(branch)):
+        return config_name(envelope["path"]), twice
+    if twice := repeated_in(envelope["userConfig"], *named(branch, own)):
+        return envelope["userConfig"]["path"], twice
+    return None
 
 
 def _strings_only(value) -> bool:
@@ -541,9 +547,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     if not out["present"]:
         hidden = None
         if envelope["source"] == "file":
-            repo = find_repo_root(root)
-            hidden = next((file for file in CONFIG_FILES
-                           if _something_at(os.path.join(repo, file))), None)
+            hidden = hidden_config(find_repo_root(root))
             if hidden:
                 out["policyUnread"] = _unread_policy(config_name(hidden), "it is there and cannot "
                                                      "be read as a file")
@@ -594,6 +598,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
         top = mistyped.split(".")[0].split("[")[0]
         source = "quenching:quenching.json" if top in branch else name
         out["policyUnread"] = _unread_policy(source, f"`{mistyped}` has the wrong type")
+    elif twice := _repeated_role(envelope, own, branch, root, out["backend"] == "git"):
+        out["policyUnread"] = _unread_policy(twice[0], f"`{twice[1]}` is declared more than once")
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")

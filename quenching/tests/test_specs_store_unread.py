@@ -355,6 +355,43 @@ class Unread(GitStoreFixture):
                 self.assertNotIn("you: yes", out)
                 self.assertNotIn("every write is allowed", out)
 
+    def test_a_role_declaration_repeated_in_any_layer_refuses_the_guarded_write(self):
+        """Spec 3098: the last declaration won, and the write went through with no policy."""
+        held = json.dumps({"people": PEOPLE, "rolePolicy": {"mode": "enforce"}})
+        whole = f'"specs": {held}, "specs": {{}}'
+        inside = f'"specs": {held[:-1]}, "people": []}}'
+        user = pathlib.Path(self.tmp, "user.json")
+        for where, source in (("store", "quenching:quenching.json"),
+                              ("file", ".agents/quenching.json"), ("user", "user.json")):
+            if where == "file":
+                self.publish_config('{"specs": {}}')
+            for text in (whole, inside):
+                with self.subTest(where=where, text=text), \
+                        mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(user)}):
+                    user.write_text(f"{{{text}}}" if where == "user" else "{}", encoding="utf-8")
+                    if where == "store":
+                        self.publish_config(f"{{{text}}}")
+                    self.rewrite_file('{"backend": "git"' + (f", {text}}}" if where == "file" else "}"))
+                    code, out, _ = self.approve()
+                    answer = json.loads(out)
+                    self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), out)
+                    self.assertIn("more than once", answer["message"])
+                    self.assertIn(source, answer["message"].replace(os.sep, "/"))
+                    self.assertEqual(0, self.run_cli("status", "1", "--json")[0])
+                    self.assertEqual(0, self.run_cli("list", "--json")[0])
+
+    def test_a_repetition_that_names_no_role_refuses_nothing(self):
+        self.publish_config('{"specs": {"areas": []}, "specs": {}}')
+        self.rewrite_file('{"backend": "git", "specs": {"okrs": []}, "specs": {}, '
+                          '"shared": {"hooks": {}, "hooks": {}}}')
+        self.assertEqual(0, self.approve()[0])
+
+    def test_a_repeated_file_does_not_hide_the_policy_the_store_declares(self):
+        self.publish_config(json.dumps({"specs": {"people": PEOPLE, "rolePolicy": {}}}))
+        self.rewrite_file('{"backend": "git", "specs": {"people": []}, "specs": {}}')
+        code, out, _ = self.approve()
+        self.assertEqual((2, "sp-role-forbidden"), (code, json.loads(out).get("code")), out)
+
     def test_a_person_matched_only_by_a_mistyped_handle_does_not_write_as_nobody(self):
         for handles in (["bruno"], "bruno", {"github": ["bruno"]}):
             with self.subTest(handles):
