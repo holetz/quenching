@@ -689,6 +689,13 @@ them, and `cq deploy --target <repo> --check` reports drift in between. Going ba
 git checkout, to a source that lacks the commit the target was deployed from, needs
 `--allow-regress`; without it `--write` refuses and lists the commits that would be taken back.
 
+A release may ask something of the repository itself. The deploy reads the installed version, asks
+each upgrade action's read-only checks and prints what is pending, in order; it runs none of them.
+The pending ids stay in `.agents/.quenching-upgrade.json`, `cq doctor` names them and
+`/quenching-align` handles them before its first front. `cq deploy --actions` lists them again, with
+the command line or the steps of each, and `cq deploy --settle-actions` drops what is done. See
+[`architecture/upgrade-actions.md`](../docs/standards/architecture/upgrade-actions.md).
+
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,
 updates the published artifacts in lockstep and annotates the tag with the entry, and

@@ -35,6 +35,19 @@ and never leaves the file out of the commit in silence. The `/release` command r
 `QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
 before the bump, so the surface-load checks are measured, not skipped.
 
+**The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
+released version into every action of the source's `upgrades` folder that is still at `next`
+([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file
+that does not hold the format refuses the release (`sp-release-upgrade-failed`) and undoes what the
+run wrote.
+
+**A release refuses an unanswered breaking change** (`sp-release-breaking`, exit 2, nothing
+released). A changelog fragment added since the previous tag with a line starting `Breaking:` needs
+an upgrade action of the same spec number in this release, or a line `No upgrade action: <reason>`.
+Each of the two lines is read bare or as a list item (`- Breaking: …`); the reason is not empty.
+A major bump with neither a `Breaking:` fragment nor an action is refused too, which catches a change
+nobody marked; in a minor bump an unmarked one passes.
+
 ## The version set
 
 `quenching/assets/modules.json` is the declarative source, and `release_artifacts` in
