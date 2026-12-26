@@ -730,8 +730,7 @@ def recorded_branch(cwd: str, spec: str) -> dict:
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
-    from quenching.git.pull import _spec_vs_head
-    from quenching.specs.backends.base import stamp_refusal
+    from quenching.git.pull import _spec_vs_head, stamp_blocked
 
     cwd = os.getcwd()
     missing = [f"--{k}" for k in ("branch", "base") if not getattr(args, k)]
@@ -752,7 +751,7 @@ def acquire(args) -> int:
     # no stamp, and none of the stamp's refusals.
     recorded = recorded_branch(cwd, args.spec) if args.spec else {}
     stamping = bool(args.spec) and recorded.get("work") != args.branch
-    if stamping and (locked := stamp_refusal("the `branch` record", "--spec")):
+    if stamping and (locked := stamp_blocked("the `branch` record", "--spec")):
         return refuse(locked, args.json)
     allow_open = getattr(args, "allow_open_deps", False)
     reason_text = (getattr(args, "reason", None) or "").strip()

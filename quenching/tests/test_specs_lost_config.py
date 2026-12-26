@@ -24,6 +24,8 @@ from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.common import git as common_git
 from quenching.common import lent
+from quenching import git as git_pillar
+from quenching.git import window
 from quenching.portal import server as srv
 from quenching.specs import backends as backends_mod
 from quenching.specs import config as config_mod
@@ -419,6 +421,80 @@ class WhatOutlivesTheFile(Tracker):
                                  ({"actions": {"approve": ["dev"]}}, True)):
             with self.subTest(policy):
                 self.assertEqual(expected, roles.restricts(policy))
+
+
+class ASpecVerbThatActsFirst(Tracker):
+    """A `cq git` verb with `--spec` asks whether its stamp would be refused before it acts."""
+
+    PR = "https://github.com/org/repo/pull/7"
+
+    def setUp(self):
+        super().setUp()
+        self.base = _sh(self.path, "symbolic-ref", "--short", "HEAD").strip()
+        _sh(self.path, "commit", "--quiet", "--allow-empty", "-m", "start")
+        _sh(self.path, "push", "--quiet", self.remote, f"HEAD:refs/heads/{self.base}")
+        self.store_branch()
+        self.merged = False
+        for target, answer in (("pull._spec_vs_head", None), ("worktree._spec_vs_head", None),
+                               ("pull._spec_vs_merge", None), ("pull._head_on_remote", {})):
+            patch = mock.patch(f"quenching.git.{target}", return_value=answer)
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.path)
+
+    def run_tool(self, argv, *args, **kw):
+        words = [str(word) for word in argv] if isinstance(argv, (list, tuple)) else []
+        at = next((i for i, w in enumerate(words[:4]) if pathlib.PureWindowsPath(w).stem.lower() == "gh"), None)
+        if at is None or words[at + 1:at + 2] != ["pr"]:
+            return super().run_tool(argv, *args, **kw)
+        said = tuple(words[at + 1:])
+        self.asked.append(("gh", *said))
+        self.merged |= said[1] == "merge"
+        out = {"create": self.PR, "checks": json.dumps([{"name": "ci", "bucket": "pass"}]), "merge": "",
+               "view": json.dumps({"state": "MERGED" if self.merged else "OPEN", "url": self.PR, "number": 7,
+                                   "headRefOid": "a" * 40, "mergeStateStatus": "CLEAN", "baseRefName": self.base,
+                                   "headRefName": "fix/5-x", "isCrossRepository": False})}.get(said[1], "[]")
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    def git_verb(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = git_pillar.main([*argv, "--json"])
+        return code, json.loads(out.getvalue())
+
+    def blocked(self, *argv):
+        code, answer = self.git_verb(*argv)
+        self.assertEqual((2, "sp-read-only"), (code, answer.get("code")), answer)
+        self.assertIn("quenching.json is missing", answer["message"])
+        self.assertIn("nothing was done", answer["message"])
+
+    def test_a_pull_request_is_not_opened(self):
+        self.blocked("pr", "create", "--base", self.base, "--head", "fix/5-x", "--title", "t", "--body", "b",
+                     "--spec", "5")
+        self.assertNotIn("create", [c[2] for c in self.asked if c[1] == "pr"])
+
+    def test_a_pull_request_is_not_merged(self):
+        self.blocked("pr", "merge", self.PR, "--spec", "5")
+        self.assertFalse(self.merged)
+        with self.subTest("with no spec there is no stamp to refuse"):
+            self.assertEqual(0, self.git_verb("pr", "merge", self.PR)[0])
+            self.assertTrue(self.merged)
+
+    def test_no_worktree_is_cut(self):
+        cut = os.path.join(self.tmp, "cut")
+        for argv in (("add", "--path", cut, "--branch", "fix/5-x"), ("acquire", "--branch", "fix/5-y")):
+            with self.subTest(argv[0]):
+                self.blocked("worktree", *argv, "--base", self.base, "--spec", "5")
+        self.assertFalse(os.path.exists(cut))
+        self.assertEqual("", _sh(self.path, "branch", "--list", "fix/*").strip())
+        self.assertEqual(1, _sh(self.path, "worktree", "list", "--porcelain").count("worktree "))
+
+    def test_a_release_window_is_not_abandoned(self):
+        with mock.patch.object(window, "read", return_value=("a" * 40, {"spec": "5", "members": []})), \
+                mock.patch.object(window, "_swap", return_value=True) as swap:
+            self.blocked("window", "close", "--abandon", "--reason", "x")
+            swap.assert_not_called()
 
 
 class TheMigrationOfATrackerNobodyDeclared(Tracker):
