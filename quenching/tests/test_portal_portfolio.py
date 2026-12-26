@@ -233,6 +233,22 @@ class Checking(StoreCase):
         self.assertEqual(panel.portfolio(self.ctx, {})["checking"], 2)
         self.assertIn("consultando 2 PRs", panel.summary(self.ctx).text)
 
+    def test_the_prs_still_being_asked_are_said_in_the_language_of_the_page(self):
+        class Asking:
+            verb = staticmethod(store_loan.verb)
+            pending = 1
+            pending_lookups = staticmethod(lambda: Asking.pending)
+
+        portal = srv.Portal(self.ctx.root, "t", port=4321, panels=[portfolio.Portfolio(loan=Asking())], language="en")
+
+        def said(**headers):
+            answer = portal.handle("GET", "/api/shell", {"Host": "127.0.0.1:4321", srv.TOKEN_HEADER: "t", **headers})
+            return json.loads(answer[2])["panels"][0]["summary"]["text"].rsplit(" · ", 1)[-1]
+        self.assertEqual("checking 1 PR", said())
+        Asking.pending = 2
+        self.assertEqual(["checking 2 PRs", "consultando 2 PRs", "checking 2 PRs"],
+                         [said(), said(**{srv.LANGUAGE_HEADER: "pt-BR"}), said()])
+
     def test_nothing_pending_says_nothing(self):
         self.assertEqual(self.panel.portfolio(self.ctx, {})["checking"], 0)
         self.assertNotIn("consultando", self.panel.summary(self.ctx).text)
