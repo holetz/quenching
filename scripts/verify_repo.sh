@@ -288,6 +288,13 @@ if [ "$CI_PROVED_ASKED" = 1 ]; then
   # never saw.
   if ! git diff --quiet HEAD -- . ':(exclude)CHANGELOG.md'; then
     printf 'the tree differs from HEAD beyond CHANGELOG.md — the whole gate runs.\n'
+  # What pytest could load and the CI never saw; only the committed ignore rules hide a file.
+  elif ! CI_LOOSE="$(git ls-files --others --exclude-per-directory=.gitignore -- '*.py' '*.so' '*.pyd' \
+      ':(glob)**/pytest.ini' ':(glob)**/.pytest.ini' ':(glob)**/pytest.toml' ':(glob)**/.pytest.toml' \
+      ':(glob)**/tox.ini' ':(glob)**/setup.cfg' ':(glob)**/pyproject.toml')"; then
+    printf 'the untracked files cannot be listed — the whole gate runs.\n'
+  elif [ -n "$CI_LOOSE" ]; then
+    printf 'untracked, and pytest may load it — the whole gate runs (move it and run again):\n%s\n' "$CI_LOOSE"
   elif python3 -m scripts.toolchain.ci_proof --commit HEAD --write "$GATE_TMP"; then
     CI_PROVED=1
     WITH_COVERAGE=0
@@ -486,6 +493,18 @@ package_step() {
 can_typecheck() {
   if [ -d "integrations/$1/node_modules" ] && command -v npm >/dev/null 2>&1; then echo 1; else echo 0; fi
 }
+# A `package_step` that reads `node_modules`: over an install that differs from its lockfile it fails
+# by name without running. A step that would not run keeps `package_step`'s own answer.
+installed_step() {
+  local name="$1" ready="$2" stale
+  if [ "$ready" = 1 ] && ! stale="$(python3 -m scripts.toolchain.npm_stale "integrations/${name%% *}")"; then
+    printf '\n==> %s\n' "$name"
+    printf 'FAILED: %s — %s\n' "$name" "${stale:-the stale-install check did not run}" >&2
+    record_failure "$name (stale node_modules)"
+  else
+    package_step "$@"
+  fi
+}
 can_strip_types() {
   if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then echo 1; else echo 0; fi
 }
@@ -498,7 +517,7 @@ if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-quota checks" "$INTEGRATIONS_SKIP_REASON"
 else
   if [ "$QUOTA_TOUCHED" = 1 ]; then install_on_ci opencode-quota; fi
-  package_step "opencode-quota typecheck" "$(can_typecheck opencode-quota)" "$QUOTA_TOUCHED" \
+  installed_step "opencode-quota typecheck" "$(can_typecheck opencode-quota)" "$QUOTA_TOUCHED" \
     "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked." \
     npm --prefix integrations/opencode-quota run build
   package_step "opencode-quota checks" "$(can_strip_types)" 1 \
@@ -513,7 +532,7 @@ if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-cache checks" "$INTEGRATIONS_SKIP_REASON"
 else
   if [ "$CACHE_TOUCHED" = 1 ]; then install_on_ci opencode-cache; fi
-  package_step "opencode-cache typecheck" "$(can_typecheck opencode-cache)" "$CACHE_TOUCHED" \
+  installed_step "opencode-cache typecheck" "$(can_typecheck opencode-cache)" "$CACHE_TOUCHED" \
     "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the cache band was not typechecked." \
     npm --prefix integrations/opencode-cache run build
   package_step "opencode-cache checks" "$(can_strip_types)" 1 \
@@ -531,9 +550,9 @@ else
   install_on_ci opencode-guard
   guard_ready="$(can_typecheck opencode-guard)"
   guard_reason="integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
-  package_step "opencode-guard typecheck" "$guard_ready" 1 "$guard_reason" \
+  installed_step "opencode-guard typecheck" "$guard_ready" 1 "$guard_reason" \
     npm --prefix integrations/opencode-guard run build
-  package_step "opencode-guard tests" "$guard_ready" 1 "$guard_reason" \
+  installed_step "opencode-guard tests" "$guard_ready" 1 "$guard_reason" \
     npm --prefix integrations/opencode-guard test
 fi
 

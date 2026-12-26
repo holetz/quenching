@@ -305,7 +305,11 @@ in seconds; CPU counts the processes started:
 With the role guard of `service` removed from `roles.action_of`, the walk and two tests of
 `NoNewLeniency` are red with the old file and with the new one. CI has no sessions to read, so its
 times and the shard weights do not change. **A test that calls a verb which reads this machine's
-state isolates that source.**
+state isolates that source.** For the two session stores the suite does it by default (spec 3171):
+`quenching/tests/_paths.py` points both variables under the null device, an inherited value
+included, and a test that needs history declares its own fixture. The default has a limit: a test
+that unsets one of them, or builds a child's environment by hand, with no fake home can still reach
+the real store, and so can a module run alone through `unittest` without importing `_paths`.
 
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of
@@ -328,9 +332,14 @@ that machine, `opencode-cache typecheck`, over a `node_modules` older than the l
 | From the promote PR to a bump allowed | Minutes | Kind |
 | --- | --- | --- |
 | 12.2.0's sequence: promote CI, then the run on `main`, then one local full gate | 14 + 17 + 35 = 66 | sum of measured runs |
-| On the proof: promote CI, then the local remainder | 14 + 3 = 17 | **estimate** |
+| On the proof: promote CI, then the local remainder | 19 | **measured**, release 12.3.0 |
 
-The next release measures the second row, from the promote to the tag.
+Release 12.3.0, on 2026-12-26: the promote PR opened at 19:19 and merged at 19:34 (the slowest job
+13 min 41 s), the proof answered at once, the local remainder took 175 s and the bump was made at
+19:38; the tag, the push and the GitHub Release followed within 15 s. The back-merge then waited
+more than 9 minutes on the push run of `main` over the same commit, with its own light checks green
+at once; [branching.md](/docs/standards/git/branching.md) §Hotfix and the return to the integration
+branch says what it waits for since.
 
 ## Adopting it in a target
 

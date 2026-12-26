@@ -27,7 +27,7 @@ from quenching.git.conventions import cmd_conventions
 from quenching.git.history import cmd_history
 from quenching.git.hooks import cmd_hooks
 from quenching.git.hotfix import cmd_hotfix_checks
-from quenching.git.identity import cmd_identity
+from quenching.git.identity import cmd_identity, cmd_leak
 from quenching.git.inventory import cmd_inventory
 from quenching.git.preflight import cmd_preflight
 from quenching.git.promotion import cmd_promotion_branch
@@ -48,6 +48,7 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
             "commit": cmd_commit, "audit": cmd_audit, "state": cmd_state,
             "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
             "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
+            "leak": cmd_leak,
             "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
             "release": cmd_release, "inventory": cmd_inventory,
             "promotion-branch": cmd_promotion_branch, "window": cmd_window,
@@ -56,7 +57,7 @@ DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
-              "identity", "inventory", "hotfix-checks", "builds")
+              "identity", "leak", "inventory", "hotfix-checks", "builds")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -407,6 +408,17 @@ def build_parser() -> argparse.ArgumentParser:
     mode = sp.add_mutually_exclusive_group(required=True)
     mode.add_argument("--staged", action="store_true",
                       help="the identity the next commit will carry (pre-commit)")
+    mode.add_argument("--pre-push", action="store_true",
+                      help="every commit named on stdin by the pre-push hook")
+    sp.add_argument("--remote", metavar="NAME",
+                    help="--pre-push: the destination remote (the hook's first argument)")
+    sp.add_argument("--json", action="store_true", help="machine-readable output")
+
+    sp = sub.add_parser("leak", help="read-only: look for leaked secrets in what a commit or a push "
+                                      "carries; shared.git.leakCheck warns (default) or blocks "
+                                      "(the shipped hooks)")
+    mode = sp.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--staged", action="store_true", help="every staged file (pre-commit)")
     mode.add_argument("--pre-push", action="store_true",
                       help="every commit named on stdin by the pre-push hook")
     sp.add_argument("--remote", metavar="NAME",

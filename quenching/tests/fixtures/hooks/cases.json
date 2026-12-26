@@ -21498,6 +21498,281 @@
    "expect": {
     "decision": "allow"
    }
-  }
- ]
+  },
+    {
+      "name": "tests: the CI scope warns and does not deny",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "bash scripts/verify_repo.sh"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "wider than one task"
+      }
+    },
+    {
+      "name": "tests: the close scope warns",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "wider than one task"
+      }
+    },
+    {
+      "name": "tests: a wrapped run by path warns",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd /x && timeout 600 ./scripts/verify_repo.sh 2>&1 | tail"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "wider than one task"
+      }
+    },
+    {
+      "name": "tests: a run inside sh -c warns",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "sh -c 'bash scripts/verify_repo.sh'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "wider than one task"
+      }
+    },
+    {
+      "name": "tests: a task run is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "python3 -m scripts.toolchain.test tests/test_a.py"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tests: a quoted mention is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "echo 'bash scripts/verify_repo.sh'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tests: a syntax check is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "bash -n scripts/verify_repo.sh"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tests: cq proof run task is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cq proof run task tests/test_a.py"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tests: cq proof run ci warns",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "python3 quenching/assets/bin/cq proof run ci"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "wider than one task"
+      }
+    },
+    {
+      "name": "tests: a wide scope narrowed by a target is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "npm run unit -- <path>",
+          "ci": "npm test"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm test -- a.test.ts"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tests: the same command for task and CI is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {
+          "task": "npm test",
+          "ci": "npm test"
+        }
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "npm test"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "tests: with no declared scope it is silent",
+      "body": "test-required",
+      "branch": "plan/7-x",
+      "git": {},
+      "tests": {
+        "scopes": {}
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "bash scripts/verify_repo.sh"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    }
+  ]
 }

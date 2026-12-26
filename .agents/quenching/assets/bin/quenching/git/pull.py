@@ -21,7 +21,8 @@ no policy bypass). On GitHub it reads `gh pr checks`
 first and merges only with every check green — a `skipping` check the gate requires is not
 green — and the PR's `mergeStateStatus` clean, pinning the head it read with
 `--match-head-commit`, always with `--merge` — never `--squash`,
-`--rebase`, `--delete-branch`, `--admin` or `--auto`. A URL must be a PR of this repository, with
+`--rebase`, `--delete-branch`, `--admin` or `--auto`. `cq git back-merge` alone merges over a
+push run of the head commit still going (`own_checks`, `_read_checks`). A URL must be a PR of this repository, with
 `--spec` a PR of that spec, and it is merged only once read as `MERGED` (`queued` and `unknown`
 are waits). On both providers a PR into the integration
 branch that touches what an open release window holds is refused before its checks are read
@@ -46,7 +47,7 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from quenching.common.config import (alias_remedy, azure_detect, azure_repository,
                                      check_flow_branches, config_name_for, declared_backend,
@@ -128,25 +129,66 @@ def _provider() -> str | None:
 
 def _checks(url: str) -> tuple[str, list[dict], str]:
     """`green`, `red`, `pending`, `none` or `error`, the checks, and gh's message."""
-    code, out, err = _gh("pr", "checks", url, "--json", "name,bucket")
+    return _read_checks(url)[:3]
+
+
+def _required_names(base: str) -> set[str] | None:
+    """The check names the branch rules of `base` require; `None` when gh cannot say. Classic
+    branch protection is not listed there: GitHub answers `BLOCKED` for it, which stays refused."""
+    code, out, _ = _gh("api", "repos/{owner}/{repo}/rules/branches/"
+                              f"{quote(base, safe='')}?per_page=100")
+    try:
+        rules = json.loads(out) if code == 0 else None
+        return {check["context"] for rule in rules if rule["type"] == "required_status_checks"
+                for check in rule["parameters"]["required_status_checks"]}
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return None
+
+
+def _own_rows(base: str, rows: list[dict]) -> tuple[list[dict], bool]:
+    """The rows a PR into `base` is judged by, and whether an unfinished push row was left out.
+
+    The head of a back-merge is the release branch, so the push run of that branch reports on the
+    same commit. Its rows are left out only when the PR has a row of its own and the required
+    names were read; a required name with no row of the PR's own is added as `missing`."""
+    own = [r for r in rows if r.get("event") != "push"]
+    required = _required_names(base) if own and base else None
+    if required is None:
+        return rows, False
+    missing = required - {r.get("name") for r in own}
+    left = any(r.get("bucket") not in GREEN for r in rows if r.get("event") == "push")
+    return own + [{"name": n, "bucket": "missing"} for n in sorted(missing)], left
+
+
+def _read_checks(url: str, own_base: str | None = None) -> tuple[str, list[dict], str, bool]:
+    """`_checks`, and with `own_base` the PR's own checks alone (`_own_rows`); the last value
+    says an unfinished push row was left out. A red row counts wherever it comes from."""
+    fields = "name,bucket" if own_base is None else "name,bucket,event"
+    code, out, err = _gh("pr", "checks", url, "--json", fields)
     try:
         checks = json.loads(out) if out.strip() else []
     except json.JSONDecodeError:
         checks = None
     if not isinstance(checks, list):
-        return "error", [], (err or out).strip()
+        return "error", [], (err or out).strip(), False
     if not checks:
-        return ("none" if code == 0 or "no checks" in err.lower() else "error"), [], err.strip()
+        return (("none" if code == 0 or "no checks" in err.lower() else "error"), [], err.strip(),
+                False)
     buckets = {c.get("bucket") for c in checks if isinstance(c, dict)}
     if buckets & RED:
-        return "red", checks, err.strip()
+        return "red", checks, err.strip(), False
+    left = False
+    if own_base is not None and all(isinstance(c, dict) for c in checks):
+        checks, left = _own_rows(own_base, checks)
+        buckets = {c.get("bucket") for c in checks}
     if buckets <= GREEN and all(isinstance(c, dict) for c in checks):
         if "skipping" in buckets:
             skipped = _required_skipped(url, checks)
             if skipped:
-                return "skipped", [c for c in checks if c.get("name") in skipped], err.strip()
-        return "green", checks, err.strip()
-    return "pending", checks, err.strip()
+                return ("skipped", [c for c in checks if c.get("name") in skipped], err.strip(),
+                        left)
+        return "green", checks, err.strip(), left
+    return "pending", checks, err.strip(), left
 
 
 NONE_MESSAGES = {
@@ -404,6 +446,23 @@ def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> 
     return None if has_links(info) and _release_pr(base, head, sid) else bad
 
 
+def unreviewed(spec: str | None, head: str | None, base: str, branch: str) -> dict | None:
+    """The refusal of a repair whose review does not cover `head`; None for any other spec."""
+    if not spec:
+        return None
+    backend, _ = open_backend(find_repo_root(os.getcwd()))
+    if backend is None:    # no store, no repair: `_spec_vs_head` is what refuses it
+        return None
+    info, err = read_one(backend, spec, _Quiet())
+    if not info:    # read a moment ago: a repair nobody can read now is not let through
+        return {"code": "git-pr-spec-unknown", "message": f"--spec {spec} does not resolve: "
+                f"{(err or {}).get('message', 'no such spec')}"}
+    if not info["frontmatter"].get("repair"):
+        return None
+    from quenching.git.repair_head import refusal    # deferred: only a repair asks
+    return refusal(backend, info, head, base, branch)
+
+
 def stamp_blocked(stamp: str, without: str | None = None) -> dict | None:
     """The refusal, before the act, of a verb whose stamp the spec store would refuse after it: the
     read-only guard, or what `write_blocker` says. A store that does not open is left to the caller,
@@ -577,17 +636,23 @@ def _merge(args) -> int:
         real = _real_head(number, args.url)
         if isinstance(real, str):
             return unmerged("unreadable", f"head unreadable: {real}")
-        if bad := _spec_vs_merge(spec, number, pr_base, real[1], fork):
+        source = real[1]
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
             return refuse(bad, args.json)
     from quenching.git.window import merge_refusal
+
+    if bad := unreviewed(spec, head, pr_base, source):
+        return refuse(bad, args.json)
 
     held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
     if held is not None:   # before the checks: a held PR spends no CI wait
         payload = {"ok": False, "url": args.url, "number": int(match.group(1)), **held}
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
+    own_base = pr_base if getattr(args, "own_checks", False) else ""   # only the back-merge asks
     while True:
-        state, checks, message = _checks(args.url)
+        state, checks, message, left = (_read_checks(args.url, own_base) if own_base
+                                        else (*_checks(args.url), False))
         if state != "pending" or time.monotonic() + POLL_S > deadline:
             break
         print(f"checks pending; re-reading in {POLL_S}s", file=sys.stderr, flush=True)
@@ -618,7 +683,10 @@ def _merge(args) -> int:
         print(f"mergeStateStatus UNKNOWN; re-reading in {POLL_S}s", file=sys.stderr, flush=True)
         time.sleep(POLL_S)
         now, merge_state, *refs = _view(args.url)
-    if not head or now != head or merge_state not in MERGEABLE:
+    # GitHub answers `UNSTABLE` while any check of the commit is not passing, a left-out push
+    # row included.
+    mergeable = MERGEABLE | ({"UNSTABLE"} if left and state == "green" else set())
+    if not head or now != head or merge_state not in mergeable:
         if _is_merged(args.url):
             return already_merged()
         computing = head and now == head and merge_state == "UNKNOWN"
@@ -635,6 +703,9 @@ def _merge(args) -> int:
         payload.update(held)
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
+    # Again: the repair may have changed during the CI wait.
+    if bad := unreviewed(spec, now, now_base or pr_base, now_source or source):
+        return refuse(bad, args.json)
     judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
     if judged and now_base and now_base != judged:
         if _is_merged(args.url):
@@ -1088,6 +1159,8 @@ def _create(args) -> int:
         return refuse(_head_missing(args.head, found["remote"], CALLER_ROOT.get()), args.json)
     unread = (f"head not checked: could not read remote {found['remote']}: {found['error']}"
               if found.get("error") else None)
+    if bad := unreviewed(args.spec, found.get("sha"), args.base, args.head):
+        return refuse(bad, args.json)
     warnings = [note for note in (unread, _behind_warning(cwd, args.head, found)) if note]
     opened = _open_azure(args) if provider == "azure-boards" else _open_github(args)
     if (isinstance(opened, str) and provider == "github" and found.get("sha")

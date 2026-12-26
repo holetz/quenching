@@ -51,7 +51,7 @@ class Notes(Kept, Store):
     def test_a_write_is_refused_under_the_store_and_a_read_before_and_after_answers(self):
         with store_loan.acting("a@x", "ana"):
             self.assertTrue(store_loan.writes_blocked())
-            for argv in (["note", "--subject=risk", "1", "x"], ["discover", "1", "x"],
+            for argv in (["note", "--subject=risk", "1", "x"], ["discover", "1", "decision: x"],
                          ["record", "1", "approved", "--set=by=human"], ["milestone-set", "m9", "--name=x"]):
                 with self.subTest(argv=argv):
                     code, data = store_loan.verb(self.a, argv)

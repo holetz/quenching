@@ -73,7 +73,7 @@ ONE commit. Progress is visible from any session:
 cq specs next --front --table    # the ranked front, one Summary line per spec
 ```
 
-A finding that does not belong to the current task is one `cq specs discover` line, not a
+A finding that does not belong to the current task is one `cq specs finding-new` in the registry, not a
 detour. The command stops at the last commit — closing is a different decision.
 
 ## 4. Close — `/quenching-specs conclude`

@@ -17,14 +17,15 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import store_duplicates
-from quenching.specs.backends.github import (GH_LISTING_SUSPECT_REMEDY, listing_is_suspect,
-                                             listing_suspect_message, open_github_backend)
+from quenching.specs.backends.github import open_github_backend
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding
 from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     LEGACY_CONFIG_FILE,
                                     UNPROVED_BACKENDS, azure_workitemtype_retirement,
                                     load_config)
+from quenching.specs.legacy.github import (GH_LISTING_SUSPECT_REMEDY, listing_is_suspect,
+                                           listing_suspect_message)
 from quenching.specs.parse import derive_info
 from quenching.specs.roles import unread_policy
 from quenching.specs.selective import load_release_calendar

@@ -122,6 +122,12 @@ inside one, probe only that front and mark the others skipped by scope.
   covers it, and it runs before the first front so every front reads it. Any other
   exit 2 puts its `remedy` in the plan. Exit 1: report `missing` and `unknown`, never rewrite a
   human-edited file. Exit 0 conforms.
+- **leaked secrets** (not a front, and only with `security` installed) — read `leak-check` in
+  `security_read(verb="audit")`. `relaxed`: run `security_read(verb="leak", all=true, generic_only=true)`.
+  Clean, offer to refuse a leak from now on, with
+  `config_write(verb="set", key="shared.git.leakCheck", value="block", layer="project")`; with
+  findings, name them and leave the warning. `missing`: name its `details.remedy`. Both are the
+  person's own choice, never covered by the batch OK, and neither breaks conformant.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -129,7 +135,8 @@ findings is **conformant**.
 
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
-align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human. An applicable but undeclared front is adoption work,
+align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human and
+ending with §Report's findings line. An applicable but undeclared front is adoption work,
 not drift, until its own align is run.
 
 ### Authorization
@@ -224,6 +231,10 @@ justifies another pass under the same authorization; an unchanged pass with resi
 a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
 
 ### Report
+
+Every report of this flow, the early "nothing to align" stop included, ends with the findings line:
+`components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The findings line"])`,
+then `specs_read(verb="findings", count=true)`. It asks nothing and stops nothing.
 
 Report the upgrade actions settled and still pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
