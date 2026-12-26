@@ -369,17 +369,37 @@ class Wire(Case):
         self.assertEqual((200, None, False), self.say(port, b"X-Who: ana", b"X-B: 1"))
         self.assertEqual((401, "sp-portal-no-caller", False), self.say(port, b"X-Who: ana", b"X-Who: bia"))
 
-    def test_loopback_refuses_it_too(self):
+    def loopback(self):
+        """`(port, the headers it takes)` of the core's own server."""
         server = srv.make_server(self.root, store=MemoryBackend(), lender=self.lender, token=base.TOKEN)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         port = server.portal.port
-        given = (b"Host: 127.0.0.1:%d" % port, b"X-Quenching-Token: " + base.TOKEN.encode())
+        return port, (b"Host: 127.0.0.1:%d" % port, b"X-Quenching-Token: " + base.TOKEN.encode())
+
+    def test_loopback_refuses_it_too(self):
+        port, given = self.loopback()
         for bad in self.HIDING:
             with self.subTest(bad=bad):
                 self.assertEqual((400, "sp-portal-bad-header", True), self.say(port, *given, bad, b"Origin: http://evil"))
         self.assertEqual((200, None, False), self.say(port, *given))
+
+    def test_the_cores_server_refuses_a_line_that_a_bare_lf_or_cr_ends(self):
+        """Spec 3128, the second fault: two bare LFs end the headers, and what the proxy added after them is not seen."""
+        port, given = self.loopback()
+        for bad in (b"X-A: 1\nX-Who: ana\n\n", b"X-A: 1\nX-B: 2", b"X-A: 1\rX-B: 2", b"X-A: 1\r\r",
+                    b"Content-Type: multipart/mixed; boundary=b\r\nX-A: 1\r\r\n--b--"):    # the parser drops the rest unseen
+            with self.subTest(bad=bad):
+                self.assertEqual((400, "sp-portal-bad-header", True), self.say(port, *given, bad, b"Origin: http://evil"))
+        self.assertEqual((200, None, False), self.say(port, *given))
+
+    def test_loopback_refuses_a_repeated_host_or_origin(self):
+        port, given = self.loopback()
+        origin = b"Origin: http://127.0.0.1:%d" % port
+        self.assertEqual((200, None, False), self.say(port, *given, origin))
+        self.assertEqual((403, "sp-portal-bad-host", False), self.say(port, *given, given[0]))
+        self.assertEqual((403, "sp-portal-bad-origin", False), self.say(port, *given, origin, origin))
 
     #: Types whose body the parser notes a defect about, or reads as a message of its own: a request has none of it yet.
     WITH_PARTS = (b"multipart/form-data; boundary=b", b"multipart/form-data", b"multipart/mixed; boundary=b\r\nContent-Transfer-Encoding: base64",

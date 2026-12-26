@@ -921,6 +921,19 @@ def _drain(request, unread: int) -> None:
         pass
 
 
+class _Lines:
+    """What a request is read from while its headers are: it notes a line that a bare LF or a bare CR ends. The parser
+    takes both in silence, and two of them end the headers before the ones a proxy adds."""
+
+    def __init__(self, rfile) -> None:
+        self.rfile, self.bare = rfile, False
+
+    def readline(self, limit: int = -1) -> bytes:
+        line = self.rfile.readline(limit)
+        self.bare = self.bare or bool(line) and (not line.endswith(b"\r\n") or b"\r" in line[:-2])
+        return line
+
+
 def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bool = False, *,
                 store=None, lender=None, token: str | None = None, extensions: Iterable[Extension] = (),
                 core: Iterable[str] | None = None):
@@ -934,6 +947,16 @@ def make_server(root: str, host: str = "127.0.0.1", port: int = 0, read_only: bo
         server_version = "quenching-portal"
         protocol_version = "HTTP/1.1"
         disable_nagle_algorithm = True      # headers and body leave in two writes
+
+        def parse_request(self) -> bool:
+            lines = self.rfile = _Lines(self.rfile)
+            try:
+                read = super().parse_request()
+            finally:
+                self.rfile = lines.rfile
+            if read and lines.bare:
+                self.headers.defects.append(errors.InvalidHeaderDefect("a bare LF or CR ends a line"))
+            return read
 
         def _run(self, method: str) -> None:
             respond(self, method, portal.handle)
