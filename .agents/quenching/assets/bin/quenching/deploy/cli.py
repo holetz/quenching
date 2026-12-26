@@ -22,7 +22,7 @@ from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked
 from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
                                      is_bytecode, read_manifest)
 from quenching.common.modules import hook_rules_refusal
-from quenching.common.opencode_guard import deploy_warning, guard_report
+from quenching.common.opencode_guard import deploy_warning, guard_report, hooks_call
 from quenching.common import workspace as workspace_settings
 from quenching.common.config import config_name_for, repository_document
 from quenching.common.io import duplicate_keys_message
@@ -226,23 +226,7 @@ def _hooks_delegate_identity(target: Path, hooks_path: str) -> bool:
     """True when the clone's own hooks directory has an executable `pre-commit` and `pre-push`
     whose code (comments ignored) calls `cq git identity` or runs the shipped hook of the same
     name (a textual check; the hooks are never run)."""
-    directory = Path(hooks_path)
-    if not directory.is_absolute():
-        directory = target / directory
-    for name in ("pre-commit", "pre-push"):
-        hook = directory / name
-        try:
-            text = hook.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return False
-        if os.name != "nt" and not os.access(hook, os.X_OK):
-            return False
-        code = (re.sub(r"\s#.*", "", line).strip() for line in text.splitlines())
-        if not any(line and not line.startswith("#")
-                   and ("git identity" in line or f"assets/githooks/{name}" in line)
-                   for line in code):
-            return False
-    return True
+    return hooks_call(str(target), hooks_path, "git identity", "assets/githooks/{name}")
 
 
 def _identity_hooks_warnings(target: Path) -> list[str]:

@@ -48,6 +48,19 @@ inside its parent's quota instead of queuing behind it. A run that takes every c
 concurrent gates into two slow gates: the measured contention case here ran 399 s against 227 s once
 the workers were bounded.
 
+## A CI run nobody needs
+
+A new commit on a pull request cancels the run of the old one; a run that releases or deploys is left
+to finish. Every job has a time limit a little above its usual duration, so a stuck one does not hold
+a runner for hours.
+
+## Coverage is measured where it is cheap
+
+The floor needs one measured run of the whole suite per commit, not one in every cell of a matrix.
+Measure in the cell where coverage costs least, usually the newest runtime, and run the others
+unmeasured. In this plugin's own repository, the measured cell on an older interpreter took 608 s
+against 170 s unmeasured on the newest one, and was the whole wall time of CI.
+
 ## Three tiers, one gate
 
 The gate stays the only gate; what changes is what each stage proves. A task pays for the evidence
@@ -153,6 +166,28 @@ Each rule answers a mistake a bare `git bisect run` makes:
 Another runner keeps the rules and changes the commands. From the culprit to its spec: a merge
 commit's subject carries the branch, whose name has the spec's id; a squash commit gives the PR and
 its title, and the spec is looked up there.
+
+## A suite split in parts
+
+A suite too slow for one job runs as parallel jobs, and one final job sums them: it is the check a
+ruleset requires and the merge reads.
+
+- **The final job always runs and is red unless every part ended in success.** A skipped required
+  check counts as passed.
+- **The unit of a part is the test file**, so fixtures shared inside a file stay in one job.
+- **A measured run is not split**: a coverage floor cannot be proved on a piece.
+
+## A narrower selection is proved before it is adopted
+
+A selector that runs less has to lose no failing test on replayed red runs and save enough suite time
+to pay for the risk. Measure both on the last few hundred merges before changing it. In this plugin's
+own repository, one attempt lost a real failure and, once corrected, saved no time.
+
+## A slow test is cut by its own cause
+
+A test is not split among workers, so the slowest one sets a floor for every run that selects it.
+Cut what makes it slow, keeping its cases and assertions, and check that it still fails with the
+protected behaviour removed. A time bound lets load hide the defect: count work done instead.
 
 ## The evidence
 

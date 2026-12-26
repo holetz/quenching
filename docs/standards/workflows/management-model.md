@@ -576,7 +576,7 @@ states, who decides each and what counts as proof are in [findings.md](findings.
 
 ## Notes
 
-A **note** carries what `## Discoveries` and the activity feed cannot: a short message between
+A **note** carries what a finding and the activity feed cannot: a short message between
 whoever creates or builds a spec and whoever manages the work, with an author, a subject and a
 read mark per person.
 
@@ -775,7 +775,7 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   conversation, the agent records it with `--by human-in-context`, as for `approved`.
 - **The verb.** `cq specs effort <id>` reads; `--agent`, `--decide`, `--review`, `--act` with
   `--why` fix; `--clear` withdraws both, `--clear --only agent|human` one. Withdrawing a value a
-  person fixed takes `--why` and appends one `effort:` line to the spec's `## Discoveries`: who, when,
+  person fixed takes `--why` and appends one `effort:` line to the spec's `## Execution`: who, when,
   why and the value removed (the activity feed carries names only). Writing takes the role
   action `assign`. `cq specs record` does not write these two records.
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
@@ -854,7 +854,8 @@ closed (`step`, §Human steps).
   (not only the part that is waiting); `noBasis` counts those with none. The agent's time is not in it.
 - **Public.** Names only: no e-mail is printed, in titles and note texts included.
 
-**The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` with no
+**The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` (where block lines
+stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Where the lines of a build go) with no
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
@@ -862,7 +863,8 @@ the member `blocked`; `next` does not offer it, and a composite's own block hold
 at any depth, in `next --epic` and `next --milestone`, inside the run's scope or not. It is never
 archived as `done`: `promote` refuses `sp-open-block` (`--force` does not waive it, `abandoned`
 stays free), `status` says it, and `reconcile` leaves a merged one `needs-human`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.
-`discover` refuses an `unblocked:` with no answer, and checking a task closes nothing: it says the
+`discover` refuses an `unblocked:` with no answer, and on the git store a line that is not a block, a
+`decision:` or a `claim:` (`sp-discover-finding`, exit 2: a finding is `finding-new`). Checking a task closes nothing: it says the
 block still holds the spec. A quoted or fenced citation, and an archived spec, hold nothing.
 
 Who was asked to review a PR is not read: `cq` does not have it.

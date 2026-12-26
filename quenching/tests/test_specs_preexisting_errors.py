@@ -44,7 +44,7 @@ class PreexistingErrorsTests(unittest.TestCase):
             ".quenching/red",
             "four criteria hold together",
             "[fix-preexistente]",
-            "promoted: <id>",
+            "finding-set --spec <id>",
             "The bar does not drop",
         ):
             self.assertIn(phrase, text, phrase)
@@ -52,7 +52,7 @@ class PreexistingErrorsTests(unittest.TestCase):
     def test_lifecycle_names_the_exception(self):
         text = read(LIFECYCLE)
         self.assertIn("pre-existing error", text)
-        self.assertIn("promoted: <id>", text)
+        self.assertIn("given to it", text)
 
     def test_flows_route_a_foreign_red(self):
         for path in (EXECUTE, CONCLUDE, RUNNER):
@@ -60,7 +60,7 @@ class PreexistingErrorsTests(unittest.TestCase):
             with self.subTest(body=path.name):
                 assert_contract(self, text, "fix-preexistente",
                                 reader="spec-verifier (fix-task suppression check)")
-                assert_contract(self, text, "promoted: <id>",
+                assert_contract(self, text, "finding-new",
                                 reader="spec-orchestrator (failed-merge NOTE)")
                 # Structure: the fixed base-worktree path the RED proof is read from.
                 self.assertIn(".quenching/red", text)

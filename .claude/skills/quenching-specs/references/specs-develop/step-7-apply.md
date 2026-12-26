@@ -32,7 +32,7 @@ A section with nothing in it is `- none — <reason>`
 ([spec-driven.md](.agents/quenching/references/specs-develop/spec-driven.md) §The gates). A repeated
 or non-canonical heading refuses (exit 2) and writes none of them.
 
-**2. The parked follow-ups**, one `specs_write(verb="discover", spec=<id>, text="<finding>")` each.
+**2. The parked follow-ups**, one `specs_write(verb="finding_new", title=<one line>, severity=<high|medium|low>, effect=…, recommendation=…, stage="session", spec=<id>)` (`finding-new`) each.
 
 **3. The records the pass earned**
 ([questions.md](.agents/quenching/references/specs-develop/questions.md) §Recording the pass):

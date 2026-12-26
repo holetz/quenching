@@ -85,7 +85,7 @@ class Playbooks(unittest.TestCase):
         table = section(PLAYBOOKS, "The proposal")
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))
         self.assertTrue(verbs)
-        self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"link_add"})
+        self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"finding_new", "link_add"})
 
     def test_every_read_is_in_the_chat_tool_contract(self):
         reads = set(re.findall(r'specs_read\(verb="([a-z_]+)"', PLAYBOOKS.read_text(encoding="utf-8")))

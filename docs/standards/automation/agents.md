@@ -4,7 +4,7 @@ title: Subagent authoring
 description: When work becomes a subagent, the definition contract for .claude/agents/, and how the surface is inventoried
 resource: quenching/skills/quenching-components/references/agent-new.md, quenching/references/components-align/align.md, quenching/assets/bin/quenching/components/**
 tags: [automation, agents, delegation]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: skill-front capability research (2026-07-27) — hookify/plugin-dev/agent-sdk-dev + official docs; instrument-and-extend-skill-front plan section 6; spec 2163 (2026-11-03); spec 656
@@ -131,6 +131,31 @@ repository owns and edits it ([deploy-mode.md](../architecture/deploy-mode.md)
 carries no second register. An unknown value refuses with `ct-deploy-projection` before anything is
 written, and each projection is listed in the deploy manifest, so removing the key removes the files
 on the next `--write`.
+
+### The scout in OpenCode
+
+An OpenCode action no rule names keeps the default, so the translation of a `tools:` line leaves
+the web, Code Mode and other servers' tools open. `spec-scout` reads untrusted text, so its file
+carries a map that **denies by name** (`translate.OPENCODE_CLOSED_AGENTS`; the single-word tools are
+in `OPENCODE_DENIED_TOOLS` of `deploy/translate.py`): every MCP tool but `quenching_specs_read`, the
+web, Code Mode, skills, questions, sub-agents, and every shell command but `cq specs show`, with
+redirection denied. `components read` is out in both forms, because it returned a file that `read`
+had been refused. It is not deny-first: a re-allowed `read` would come after the person's own rules
+and widen them. Claude Code's `tools:` line is already an allow list and does not change.
+
+**The live test** (`quenching/tests/test_opencode_scouts_live.py`) reads the tools the installed
+OpenCode offers, through a local stand-in for the model, with its own HOME and no model call. CI has
+no OpenCode and skips it: run it on a person's machine after each OpenCode upgrade, with
+`QUENCHING_OPENCODE_REQUIRED=1`, where a skip, a CLI that does not answer or a failed control is a
+failure. A new single-word tool stays open until it is added to the list, and this test is what
+finds it. It does not see the tools of the person's global plugins, nor tools OpenCode offers only
+for some models or settings. A session permission rule, or the person redefining the agent, widens
+the map again; the deploy writes neither.
+
+**The proof line.** `test_opencode_scouts_proof.py`, which CI runs, requires below the hash of the
+generated map. Write it only from a live test that passed; a change of the map needs a new one.
+
+scout-proof: e954d8952b2a8e5f 2.5.1+2.6.7 pass 2026-12-26
 
 ## The verifier shape
 

@@ -405,6 +405,25 @@ def _task_grant(names: list[str]) -> str | dict[str, str]:
     return {"*": "deny", **dict.fromkeys(allowed, "allow")}
 
 
+# An OpenCode action no rule names keeps the default, so a deny-first `tools:` line alone leaves the
+# web, Code Mode and other servers' tools to an agent that reads untrusted text (spec 3161). These
+# agents get a map that denies by name; the last matching rule wins. `*_*` is every MCP tool and
+# `external_directory`; a new single-word tool stays open until it is added here, and
+# `docs/standards/automation/agents.md` says how that is found. `read`, `grep` and `glob` stay
+# unwritten, so the person's own rules keep holding.
+OPENCODE_DENIED_TOOLS = ("edit", "webfetch", "websearch", "browser", "execute", "skill",
+                         "question", "subagent", "classify")
+_SCOUT_PERMISSIONS: dict[str, str | dict[str, str]] = {
+    "*_*": "deny",
+    **dict.fromkeys(OPENCODE_DENIED_TOOLS, "deny"),
+    # No `components read`: it returns a file that `read` was refused. A redirection writes a file
+    # even with `edit` denied, so its rule comes last.
+    "bash": {"*": "deny", f"{CQ} specs show *": "allow", "*>*": "deny"},
+    f"{MCP_SERVER}_specs_read": "allow",
+}
+OPENCODE_CLOSED_AGENTS = {"spec-scout": _SCOUT_PERMISSIONS}
+
+
 def opencode_model(value: str, models: dict[str, str] | None) -> str | None:
     """The host id (`providerID/modelID`) `shared.opencodeModels` maps a source band to, or None
     when the agent declares no band, `inherit`, or the map does not name it."""
@@ -428,6 +447,7 @@ def opencode_agent_document(raw: str, name: str, narrow: bool = False,
     denies_task = task == "deny"
     if isinstance(task, dict):
         granted["task"] = task
+    granted = OPENCODE_CLOSED_AGENTS.get(name, granted)
     out = ["---", f"description: {json.dumps(transform_platform(description), ensure_ascii=False)}",
            "mode: subagent"]
     host = opencode_model(fields.get("model", ""), models)
@@ -638,9 +658,15 @@ def copilot_setup_document(python_file: str | None, worktree_setup: str | None,
             "  pull_request:\n"
             "    paths:\n"
             f"      - {COPILOT_SETUP}\n\n"
+            # Only runs of one pull request share a group: a push or a manual run is never replaced.
+            "concurrency:\n"
+            "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n"
+            "  cancel-in-progress: true\n\n"
             "jobs:\n"
             f"  {COPILOT_SETUP_JOB}:\n"
             "    runs-on: ubuntu-latest\n"
+            # The client accepts at most 59 for this job.
+            "    timeout-minutes: 30\n"
             "    permissions:\n"
             "      contents: read\n"
             "    steps:\n"
