@@ -24,7 +24,7 @@ from quenching.common import lent
 from quenching.mcp import catalog
 from quenching.portal import server as srv
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, roles, store_loan
+from quenching.specs import claims, contract, roles, store_loan
 from quenching.specs import mcp as specs_mcp
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
@@ -254,6 +254,31 @@ class Unread(GitStoreFixture):
                 self.assertEqual((1, False), (code, "OK — workspace conforms" in out), out)
                 payload, _ = catalog.call("specs_doctor", {}, self.path)
                 self.assertFalse(payload["ok"], payload)
+
+    def test_roles_says_the_policy_is_unread_instead_of_allowing(self):
+        code, out, _ = self.run_cli("roles", "--json")
+        healthy = json.loads(out)
+        self.assertNotIn("policyUnread", healthy)
+        self.assertTrue(any(row["allowed"] for row in healthy["actions"]), out)
+        for where, text, named in self.BROKEN:
+            with self.subTest(where=where, text=text):
+                self.break_policy(where, text)
+                code, out, _ = self.run_cli("roles", "--json", "--contract", contract.DEFAULT)
+                answer = json.loads(out)
+                self.assertEqual((0, []), (code, contract.validate(answer)), out)
+                self.assertEqual("sp-role-policy-unread", answer["policyUnread"]["code"])
+                self.assertIn(named, answer["policyUnread"]["message"])
+                self.assertEqual({(False, "policy-unread")},
+                                 {(row["allowed"], row["why"]) for row in answer["actions"]})
+                self.assertEqual({key: type(value) for key, value in healthy.items()},
+                                 {key: type(answer[key]) for key in healthy})
+                payload, failed = catalog.call("specs_roles", {}, self.path)
+                self.assertEqual((False, "sp-role-policy-unread"),
+                                 (failed, payload["policyUnread"]["code"]), payload)
+                code, out, _ = self.run_cli("roles")
+                self.assertIn("role policy: unread", out)
+                self.assertNotIn("you: yes", out)
+                self.assertNotIn("every write is allowed", out)
 
     def test_a_missing_config_blob_refuses_the_write_and_lets_the_reads_say_so(self):
         store = GitBackend(self.path)
