@@ -276,7 +276,7 @@ drops the action of a listed write. The refusal of the write stays the protectio
 only (`sp-serve-host`); the token in the `qtoken` cookie or the `X-Quenching-Token` header, never in a
 URL (`sp-portal-token`); the printed URL holds a one-use nonce that `GET /?nonce=` trades for the
 cookie; `Host` must name the bound address (`sp-portal-bad-host`); `Origin`, when sent, must be this
-server and every POST sends it (`sp-portal-bad-origin`); writes need `application/json` (415),
+server and every POST sends it (`sp-portal-bad-origin`); writes need the media type `application/json` itself, whatever its parameters say (415),
 at most `MAX_BODY` bytes (413, and the connection closes: what was not read would be taken for the next request),
 a JSON object nested at most `MAX_DEPTH` deep holding only UTF-8 text (400), a text field of another type being
 `400 sp-portal-bad-type`, and are refused `403 sp-read-only` under
@@ -553,7 +553,7 @@ lists; the rest may change in any version.
 | `Panel.screen`, `Panel.style` | absolute paths, served at `/screens/<id>.js` and `.css`; the style holds only while the screen is open |
 | `Extension.files` | the `.js` and `.css` its screens share, served at `/extensions/<name>/<file>` |
 | a write | `Action(run, "<extension>:<name>")`; a role-policy action, in `action` or `also`, is judged by the policy |
-| `Panel.renew(ctx)` | "Atualizar" was clicked: drop what is kept between reads |
+| `Panel.renew(ctx)` | "Atualizar" was clicked, and the store was already fetched: drop what is kept between reads, within the same deadline as the summaries |
 | `Summary.partial`, `Summary.unset`, `NotSetUp` | the count is a floor ("3+", "?"); nobody set the panel up here, which is no fault |
 
 **Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
@@ -561,13 +561,20 @@ every asset. A path is judged by the file it leads to, at the start and at each 
 something else under a `.js` name. They are the project's code, so on loopback they need the token, as the brand does.
 
 **One panel never breaks the portal.** A declaration is read once, at the start. A panel that does not load, breaks the
-contract or repeats an id is mounted as a placeholder with its reason. What a panel answers is checked before it joins
-the page. Its calls run outside the portal's lock, on several threads, and its summaries share one deadline
-(`GUEST_WAIT`, 5 s): one that hangs is said not to have answered, and is not asked again until it does. The page and
-stderr name the type of a runtime error and never its message, which may quote a credential. `sys.exit` is a failure
-like any other, or it would end the host's event loop; a `KeyboardInterrupt` goes on to the host. A `Refused` that cannot
-be sent, by its status or by what it carries, is a 500. A screen that throws is replaced by its reason; the menu and the
-others stand.
+contract or repeats an id is mounted as a placeholder with its reason: the rule it breaks, in fixed words, or the type of
+the error. What a panel answers is checked before it joins the page, and a list is read up to `MAX_ITEMS` (200) items;
+a longer one says that it was cut. The page and stderr never carry the message of an error, a declared value or the
+path of a file, which may quote a credential; stderr adds the line of code that raised it, and a stderr that cannot be
+written fails no answer. `sys.exit` and a cancelled task are failures like any other, or they would end the event loop
+or the task of the host; a `KeyboardInterrupt` goes on to the host. A `Refused` that cannot be sent, by its status or by
+what it carries, is a 500. A screen that throws is replaced by its reason; the menu and the others stand.
+
+**What hangs is bounded where the core asks, not where a screen does.** The summary, the lists and `renew` of a panel run
+outside the portal's lock, on threads of the core, under one deadline for all the panels (`GUEST_WAIT`, 5 s). One that
+does not answer is said so, and the same caller waits for the same question instead of asking again. A caller whose
+credential is new on each request is never the same, so the threads are counted too: a panel holds at most 8 for one
+person and 64 in all (`MAX_THREADS_EACH`, `MAX_THREADS_ALL`), and over that it is not asked. A named read or write of a
+panel has no deadline: it holds the thread the host called `Portal.handle` on, and a write holds the next writes of that panel.
 
 **This contains failures, not malice.** An extension's Python has the power of the host's process, and its modules the
 power of the page. Who passes an extension answers for its code.
@@ -584,6 +591,13 @@ There are two ways in, and a portal with neither, or with both, refuses to run (
   still needs `application/json` and keeps the size, shape and CSP rules. The host owns the socket and calls
   `Portal.handle`, a function of the request, on a worker thread, beside routes of its own.
 
+**A header that cannot be read refuses the request.** Python's parser stops at a line that is no header, and drops the ones
+after it, a name the proxy added among them. `host.respond`, and so the loopback server, answers
+`400 sp-portal-bad-header` before anybody is asked who is calling. `Portal.handle` gets a mapping and cannot see it: a
+host with a server of its own refuses such a request itself. The parser also ends a line at a lone CR, which leaves no
+trace, so a proxy that lets one through lets a browser add a header: the proxy refuses it, or always sets the name the
+host trusts.
+
 **A repeated header is the host's to settle.** `Portal.handle` takes one value for each name and refuses a name given in
 two spellings (`400 sp-portal-repeated-header`). `host.respond` joins the values of a repeated header, so a name that a
 proxy added after the browser's own matches nobody. A host with a server of its own joins or refuses them too, before it
@@ -592,7 +606,8 @@ trusts one.
 **The default is deny.** No `Caller` is a 401 (`sp-portal-no-caller`); a function that raises is a 500 and lets nobody in.
 A `Caller` has an `id`, `actions` (none by default), `person` (the id in `specs.people`, given only by a host that knows
 it: it matches that id exactly, and never a handle, so a login that equals somebody's handle is not taken for them) and
-`credential`, for the host's own panels, which the core never shows, logs or keeps. An extension's write needs all its actions in `Caller.actions`
+`credential`, for the host's own panels, which the core never
+shows or logs and keeps only as told below. An extension's write needs all its actions in `Caller.actions`
 (`403 sp-portal-not-allowed`), so one that names none is given to nobody; `denied` tells the screens.
 
 **An action of the core in `Caller.actions` is refused** (`500 sp-portal-core-action`), for every request of that caller.
@@ -610,9 +625,12 @@ on disk.
 **Nothing kept between requests passes from one person to another.** What an extension's panel answered (the answered
 forms, the summaries being computed) passes only between requests whose id, person, actions and credential are all the
 same (`Portal._who`), because the panel saw them all. Of a credential in text only a digest under a key of this process is
-kept; an object is the same only as itself, and one that cannot be told apart (a mapping) is never the same twice, so a
-host that gives one loses the protection of a form sent twice. Each person keeps the last 32 forms and all of them
-together 1024. Every kept answer of a verb is keyed by the id and the person (`store_loan.acting`): a verb sees neither
+kept, and a panel that has not answered yet still holds the caller it was given; an object is the same only as itself, and
+one that cannot be told apart (a mapping) is never the same twice, so a host that gives one, or a token renewed between
+two sends, loses the protection of a form sent twice. Of an answered form the core keeps a digest and the answer: each
+person's last 32, up to 2 MB, and 1024 of them all, up to 16 MB, the oldest going first. The newest answer
+stays whatever its size, and a form still running is not among them. The answers of the verbs are at most 512 and 64 MB.
+Every kept answer of a verb is keyed by the id and the person (`store_loan.acting`): a verb sees neither
 the actions nor the credential, and none has to be proved free of who asked. The reader of the notes is the caller's `person`, and with none nobody: the identity of the process answers
 nothing. With no `specs.people` the reading of the notes is shared, as it is on every surface. New state of
 the portal or of the loan that depends on who asks is keyed the same way.
