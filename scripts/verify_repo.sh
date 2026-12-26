@@ -288,6 +288,13 @@ if [ "$CI_PROVED_ASKED" = 1 ]; then
   # never saw.
   if ! git diff --quiet HEAD -- . ':(exclude)CHANGELOG.md'; then
     printf 'the tree differs from HEAD beyond CHANGELOG.md — the whole gate runs.\n'
+  # What pytest could load and the CI never saw; only the committed ignore rules hide a file.
+  elif ! CI_LOOSE="$(git ls-files --others --exclude-per-directory=.gitignore -- '*.py' '*.so' '*.pyd' \
+      ':(glob)**/pytest.ini' ':(glob)**/.pytest.ini' ':(glob)**/pytest.toml' ':(glob)**/.pytest.toml' \
+      ':(glob)**/tox.ini' ':(glob)**/setup.cfg' ':(glob)**/pyproject.toml')"; then
+    printf 'the untracked files cannot be listed — the whole gate runs.\n'
+  elif [ -n "$CI_LOOSE" ]; then
+    printf 'untracked, and pytest may load it — the whole gate runs (move it and run again):\n%s\n' "$CI_LOOSE"
   elif python3 -m scripts.toolchain.ci_proof --commit HEAD --write "$GATE_TMP"; then
     CI_PROVED=1
     WITH_COVERAGE=0
