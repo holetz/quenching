@@ -95,7 +95,8 @@ def run(path, argv, stdin=""):
         kind, answer = "search", [
             {"number": i["number"], "title": i["title"], "state": i["state"].upper(),
              "labels": i["labels"], "body": i["body"]}
-            for i in state["issues"].values() if "quenching-spec" in i["body"]]
+            for i in state["issues"].values()
+            if "quenching-spec" in i["body"] and "pull_request" not in i]
     elif argv[:1] == ["api"]:
         kind, answer = _api(state, argv, stdin)
     else:

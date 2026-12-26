@@ -322,16 +322,13 @@ class GitHubReader:
         return [str(lbl.get("name")) for lbl in (issue.get("labels") or [])
                 if isinstance(lbl, dict) and lbl.get("name")]
 
-    def _lean_rows(self) -> list[dict]:
-        """The provider's cheap spec index: title, state and the visible `spec:` labels.
-
-        `gh issue list` searches the body marker server-side, so the document body never
-        crosses the wire. It is intentionally separate from `_load`: a caller asking for the
-        complete front still needs the canonical document and its native fields."""
+    def _search(self, fields: str) -> list:
+        """The `fields` of the issues whose body names the marker's word, from GitHub's search
+        index: an ordinary issue that writes the word is among them."""
         action = "listing specs through GitHub's lean index"
         code, out, err, attempts = gh_mod._gh_result(gh_mod._gh_run(
             self.cwd, "issue", "list", "--repo", self.repo, "--state", "all", "--search",
-            '"quenching-spec" in:body', "--json", "number,title,state,labels", "--limit",
+            '"quenching-spec" in:body', "--json", fields, "--limit",
             str(GH_LEAN_LIMIT)))
         if code != 0:
             raise BackendRefusal(gh_mod.gh_refusal(action, code, out, err, attempts))
@@ -354,6 +351,21 @@ class GitHubReader:
             raise BackendRefusal(refusal)
         if len(issues) >= GH_LEAN_LIMIT:
             raise BackendRefusal(lean_limit_refusal(action, len(issues), attempts))
+        return issues
+
+    def marked_ids(self) -> list[int]:
+        """The numbers of the issues that hold a spec, each body checked for the marker here."""
+        return [int(issue["number"]) for issue in self._search("number,body")
+                if isinstance(issue, dict) and issue.get("number")
+                and hybrid_unwrap(issue.get("body") or "")[1]]
+
+    def _lean_rows(self) -> list[dict]:
+        """The provider's cheap spec index: title, state and the visible `spec:` labels.
+
+        `gh issue list` searches the body marker server-side, so the document body never
+        crosses the wire. It is intentionally separate from `_load`: a caller asking for the
+        complete front still needs the canonical document and its native fields."""
+        issues = self._search("number,title,state,labels")
         rows: list[dict] = []
         for issue in issues:
             if not isinstance(issue, dict):

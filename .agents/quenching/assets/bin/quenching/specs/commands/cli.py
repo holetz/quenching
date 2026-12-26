@@ -946,6 +946,8 @@ def _add_inspection(sub) -> None:
     sp.add_argument("new_version", metavar="version", help="the new version, X.Y.Z")
 
     add_json(sub.add_parser("doctor", help="workspace shape; remedies declared"))
+    add_json(sub.add_parser("tracker-store", help="whether the specs are still kept in a tracker: "
+                                                  "exit 1 yes, 0 no, 2 unknown"))
 
 
 def _add_migrate_export_serve(sub) -> None:
@@ -1161,6 +1163,7 @@ DISPATCH: dict = _LazyDispatch({
     "context": "quenching.specs.commands.context:cmd_context",
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
+    "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",

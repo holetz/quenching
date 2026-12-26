@@ -287,6 +287,10 @@ class AzureReader:
     def _invalidate(self) -> None:
         self._rows = None
 
+    def marked_ids(self) -> list[int]:
+        """The ids of the work items that hold a spec."""
+        return [int(row["id"]) for row in self.list_specs()]
+
     # -- the five primitives -------------------------------------------------- #
     def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
         if lean:

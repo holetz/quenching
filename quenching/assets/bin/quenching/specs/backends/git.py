@@ -6,6 +6,7 @@ The branch (`quenching` by default) holds one canonical document per spec and no
     specs/archive/<id>.md  an archived spec (`archive`)
     specs/.next-id         the next ID to allocate when no tracker owns identity
     quenching.json         the specs-axis configuration, under the `specs` namespace
+    .migration.json        where the specs were moved from, with a hash per id (`migrate --to git`)
 
 Nothing is ever checked out. Reads are `git ls-tree` plus one `git cat-file --batch` over the
 remote-tracking ref, with the clone's unsent writes laid over it. A write builds ONE local pending
@@ -68,6 +69,7 @@ ARTIFACTS_DIR = "specs/artifacts"
 LOG_DIRS = {kind: f"{ARTIFACTS_DIR}/_{kind}" for kind in ("notes", "reads")}
 COUNTER_PATH = "specs/.next-id"
 CONFIG_PATH = "quenching.json"
+RECORD_PATH = ".migration.json"
 LOCATOR_PREFIX = "quenching:"
 COMMIT_PREFIX = "[skip ci] specs:"
 FETCH_TTL_S = 30
@@ -1047,13 +1049,13 @@ class GitBackend(SpecBackend):
 
     # -- the read model -------------------------------------------------------- #
     def _snapshot(self, tip: str | None) -> "_Tree":
-        """Everything under `specs/`, and `quenching.json`, at `tip`: one `ls-tree`, texts loaded
-        on demand."""
+        """Everything under `specs/`, `quenching.json` and the migration record, at `tip`: one
+        `ls-tree`, texts loaded on demand."""
         if tip is None:
             return _Tree(self, {})
         if tip not in self._snapshots:
             code, listing, err = self._git("ls-tree", "-r", "-z", "--full-tree", tip, "--",
-                                           SPECS_DIR, CONFIG_PATH)
+                                           SPECS_DIR, CONFIG_PATH, RECORD_PATH)
             if code != 0:
                 what = f"git failed while listing the store tree: {err.strip() or code}"
                 if code == GIT_NO_ANSWER:
@@ -1593,13 +1595,30 @@ class GitBackend(SpecBackend):
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
 
+    def migration_record(self) -> dict | None:
+        """What `migrate --to git` left on the branch about the specs it moved: `{provider,
+        source, date, specs: {id: hash}}`. None: no migration was made here. A record that cannot
+        be read still says that one was, with no hash to compare."""
+        return self._record(self._view())
+
+    @staticmethod
+    def _record(snapshot: "_Tree") -> dict | None:
+        if RECORD_PATH not in snapshot:
+            return None
+        try:
+            held = json.loads(snapshot[RECORD_PATH][1])
+        except (ValueError, RecursionError):
+            held = {}
+        held = held if isinstance(held, dict) else {}
+        return {**held, "specs": held["specs"] if isinstance(held.get("specs"), dict) else {}}
+
     def store_files(self) -> dict[str, str]:
         """`{path: text}` of everything the store holds beside the spec documents, the id
-        counter and the configuration: what a migration to a tracker has to account for. Bytes
+        counter, the configuration and the migration record: what a migration to a tracker has to account for. Bytes
         that are not UTF-8 come as surrogates."""
         snapshot = self._view()
         paths = sorted(p for p in snapshot if _spec_id(p) is None
-                       and p not in (COUNTER_PATH, CONFIG_PATH))
+                       and p not in (COUNTER_PATH, CONFIG_PATH, RECORD_PATH))
         texts = self._log_texts([snapshot.blobs[p] for p in paths])
         return {path: texts[snapshot.blobs[path]] for path in paths}
 
@@ -3119,7 +3138,8 @@ class GitBackend(SpecBackend):
         # The new tree is the base's plus `changes`: its `specs/` listing and the texts hashed
         # here are known, so the next read of this commit spawns no `ls-tree` nor `cat-file`.
         self._snapshots[commit] = {path: entry[1] for path, entry in listing.items()
-                                   if (path.startswith(SPECS_DIR + "/") or path == CONFIG_PATH)
+                                   if (path.startswith(SPECS_DIR + "/")
+                                       or path in (CONFIG_PATH, RECORD_PATH))
                                    and entry[0] != "160000"}
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]

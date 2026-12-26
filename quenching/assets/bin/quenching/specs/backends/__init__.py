@@ -124,6 +124,44 @@ def opened_once(root: str, guarded: bool):
         _SHUT.pop(root, None)
 
 
+def config_refusal(root: str, cfg: dict) -> dict | None:
+    """Why no store can be named from the configuration `cfg` (the envelope) of `root`, or None."""
+    nested = enclosing_repository(root)
+    if nested:
+        repository, enclosing = map(posix_path, nested)
+        return {
+            "code": "sp-store-nested-repository", "exit": 2,
+            "repository": repository, "enclosing": enclosing,
+            "message": f"{repository} declares no {posix_path(CONFIG_FILE)} and sits inside another "
+                       f"repository, {enclosing}, whose store is not its own — no spec was read or "
+                       "written",
+            "remedy": f"declare {posix_path(CONFIG_FILE)} in {repository}, or pass "
+                      f"{shell_line(['--root', enclosing])} to act on the enclosing repository",
+        }
+    if cfg.get("providerRefusal"):
+        # An unknown configuration provider leaves the envelope empty: the declared backend is
+        # never read, so going on would infer one from the remote.
+        return cfg["providerRefusal"]
+    declared = cfg.get("unknownBackend")
+    raw_backend = cfg.get("data", {}).get("backend")
+    if not declared and isinstance(raw_backend, str) and raw_backend.strip() \
+            and raw_backend.strip() not in ("github", "azure-boards", "git"):
+        declared = raw_backend.strip()
+    if declared:
+        if declared == "files":
+            return {
+                "code": "sp-backend-removed", "exit": 2, "backend": declared,
+                "message": "backend 'files' was removed; configure a supported external "
+                           "provider instead — no local store was created",
+            }
+        return {
+            "code": "sp-config-unknown-backend", "exit": 2, "backend": declared,
+            "message": f"backend '{declared}' is not supported; the backend is selected "
+                       "from the repository provider",
+        }
+    return None
+
+
 def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend | None, dict]:
     """Open the provider selected from the repository remote, or return a refusal.
 
@@ -135,41 +173,12 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         return _BACKEND_CACHE[root], {}
     if root in _SHUT:
         return None, _SHUT[root]
-    nested = enclosing_repository(root)
-    if nested:
-        repository, enclosing = map(posix_path, nested)
-        return None, {
-            "code": "sp-store-nested-repository", "exit": 2,
-            "repository": repository, "enclosing": enclosing,
-            "message": f"{repository} declares no {posix_path(CONFIG_FILE)} and sits inside another "
-                       f"repository, {enclosing}, whose store is not its own — no spec was read or "
-                       "written",
-            "remedy": f"declare {posix_path(CONFIG_FILE)} in {repository}, or pass "
-                      f"{shell_line(['--root', enclosing])} to act on the enclosing repository",
-        }
     cfg = load_config(root) if envelope is None else envelope
-    if cfg.get("providerRefusal"):
-        # An unknown configuration provider leaves the envelope empty: the declared backend is
-        # never read, so going on would infer one from the remote.
-        return None, cfg["providerRefusal"]
+    refusal = config_refusal(root, cfg)
+    if refusal:
+        return None, refusal
     name = cfg.get("provider") or cfg.get("backend")
-    declared = cfg.get("unknownBackend")
     raw_backend = cfg.get("data", {}).get("backend")
-    if not declared and isinstance(raw_backend, str) and raw_backend.strip() \
-            and raw_backend.strip() not in ("github", "azure-boards", "git"):
-        declared = raw_backend.strip()
-    if declared:
-        if declared == "files":
-            return None, {
-                "code": "sp-backend-removed", "exit": 2, "backend": declared,
-                "message": "backend 'files' was removed; configure a supported external "
-                           "provider instead — no local store was created",
-            }
-        return None, {
-            "code": "sp-config-unknown-backend", "exit": 2, "backend": declared,
-            "message": f"backend '{declared}' is not supported; the backend is selected "
-                       "from the repository provider",
-        }
     from quenching.specs.config import remember_file_roles   # config imports this package
     if isinstance(raw_backend, str) and raw_backend.strip() == "git":
         # Declared, never derived: the git store follows the code host whatever it is, so it
