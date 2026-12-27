@@ -333,7 +333,6 @@ from unittest import mock
 sys.path.insert(0, sys.argv[1])
 import test_specs_context
 suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_specs_context.TheVerb)
-suite = unittest.defaultTestLoader.suiteClass([suite])
 if not unittest.TextTestRunner().run(suite).wasSuccessful():
     sys.exit("TheVerb failed")
 left = sorted(f"{name}.{key}" for name, module in list(sys.modules.items())
