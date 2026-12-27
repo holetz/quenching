@@ -120,7 +120,7 @@ function Nav({ data, active, status, open, onPick }) {
     store("portal-nav-closed", next.join(","));
     setClosed(next);
   };
-  const awaited = new Set(data.inbox.map((i) => i.panel));
+  const awaited = new Set(data.inbox.filter((i) => !i.unread).map((i) => i.panel));
   const capture = data.panels.some((p) => p.writes.includes("capture")) && !data.read_only && may(data, "tarefas/capture");
   const groups = data.sections.map((id) => {
     const items = data.panels.filter((p) => p.section === id).flatMap((p) => p.links.map((l, i) => ({
@@ -540,7 +540,7 @@ function App() {
       <${Brand} data=${data} />
       <div class="top-search"><button type="button" class="top-field" onClick=${() => setPalette(true)} data-test="open-palette"
         aria-keyshortcuts="Control+K Slash"><${Icon} name="search" size=${15} width=${2} /><span>${tr("Buscar telas e specs…")}</span><kbd>CTRL + K</kbd></button></div>
-      <${Notices} items=${data ? data.inbox : []} panels=${data ? data.panels : []} counted=${Boolean(shell.data)} failed=${Boolean(shell.error && !shell.data)} />
+      <${Notices} items=${data ? data.inbox.filter((i) => !i.unread) : []} panels=${data ? data.panels : []} counted=${Boolean(shell.data)} failed=${Boolean(shell.error && !shell.data)} />
       <button type="button" class="top-btn" onClick=${toggle} data-test="theme" title=${theme === "dark" ? tr("Tema claro") : tr("Tema escuro")}
         aria-label=${theme === "dark" ? tr("Usar o tema claro") : tr("Usar o tema escuro")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} size=${18} /></button>
     </header>
