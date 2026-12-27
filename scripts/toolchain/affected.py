@@ -71,6 +71,7 @@ class Rule:
 
     prefixes: tuple[str, ...]
     tests: tuple[str, ...]
+    suffix: str = ""
 
 
 # The table is deliberately generous: an extra test costs seconds, a missing one costs a green that
@@ -164,6 +165,9 @@ SWEEPS: tuple[Rule, ...] = (
           "test_toolchain_affected_tree")),
     # The scan of suggested commands walks every shipped module and imports only a few of them.
     Rule(("quenching/assets/bin/", "quenching/assets/hooks/"), ("test_suggested_commands",)),
+    # The import budget runs the CLI and limits what each verb loads, so no import of it names a
+    # changed module.
+    Rule((BIN_DIR + "/quenching/",), ("test_cq_import_budget",), suffix=".py"),
     # The guards of the test files read each one by path, and the selector, layer and shard tests
     # read the real test folder.
     Rule((TESTS_DIR + "/",),
@@ -728,7 +732,7 @@ def _sweep(root: pathlib.Path, path: str) -> tuple[list[str], list[str], str | N
     found: list[str] = []
     reasons: list[str] = []
     for sweep in SWEEPS:
-        if any(_covers(path, prefix) for prefix in sweep.prefixes):
+        if path.endswith(sweep.suffix) and any(_covers(path, prefix) for prefix in sweep.prefixes):
             tests, problem = _resolve_tests(root, sweep.tests)
             if problem:
                 return [], [], problem
