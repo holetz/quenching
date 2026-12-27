@@ -693,13 +693,15 @@ class Portal:
                             kept.extend(item.payload() for item in answer(ctx))
                         except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
                             pass
+                    if any(item["unread"] for item in inbox if item["panel"] == panel.id):
+                        summary["partial"] = True
         for guest, question in asked:
             summary, items, events = self._answer_of(guest, question, until)
             rows.append({**guest.describe(), "summary": summary})
             inbox.extend(items)
             today.extend(events)
-        # the single queue: heaviest state first, then oldest
-        inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
+        # the single queue: heaviest state first, then oldest; what was not read comes after what waits
+        inbox.sort(key=lambda i: (i["unread"], -weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
         today.sort(key=lambda e: e["at"], reverse=True)
         denied = self._denied()
         for item in inbox:

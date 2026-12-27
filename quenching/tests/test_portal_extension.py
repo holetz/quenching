@@ -3,6 +3,7 @@ files, and a panel that breaks contained to its own place."""
 import asyncio
 import contextlib
 import io
+import json
 import pathlib
 import re
 import sys
@@ -13,6 +14,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.portal import extension as ex
 from quenching.portal import panel as pm
+from quenching.portal import server
 
 KIT = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "js" / "kit.js"
 MAJOR, MINOR = map(int, ex.CONTRACT.split("."))
@@ -89,7 +91,7 @@ class Contract(Case):
         self.assertLessEqual({"id", "title", "section", "order", "screen", "style", "source", "cli", "icon", "links",
                               "available", "summary", "inbox", "today", "renew", "reads", "writes"}, set(dir(pm.Panel)))
         for kind, fields in ((pm.Summary, "state waiting text source reason metrics overlap partial unset"),
-                             (pm.InboxItem, "panel id title state href since kind text action"),
+                             (pm.InboxItem, "panel id title state href since kind text action unread"),
                              (pm.PortalContext, "root project read_only caller language"), (pm.Action, "run action also"),
                              (pm.Caller, "id actions person credential"), (pm.Request, "method target headers"),
                              (ex.Extension, "name contract panels sections files"), (ex.Section, "id title order")):
@@ -283,6 +285,45 @@ class Broken(Case):
         for why, unset in ((pm.NotSetUp("no profile"), True), ("the profile is wrong", False)):
             summary = self.one(type("Off", (Jobs,), {"available": lambda self, ctx, w=why: w})()).answers(CTX)[0]
             self.assertEqual((str(why), unset), (summary["reason"], summary["unset"]))
+
+
+class Core(pm.Panel):
+    """A panel of the core beside the extension's, whose answer no panel of an extension may take away."""
+
+    id, title, section = "core", "Core", "work"
+
+    def summary(self, ctx):
+        return pm.Summary("attention", 1)
+
+    def inbox(self, ctx):
+        return [pm.InboxItem("core", "1", "waits")]
+
+
+class Served(Case):
+    def get(self, path, panel, core=None):
+        portal = server.Portal(str(self.dir), "t", extensions=(acme(panel),), panels=[core or Core()])
+        status, _, body = portal.handle("GET", path, {"host": "127.0.0.1:0", "x-quenching-token": "t"})
+        self.assertEqual(200, status, body)
+        return json.loads(body)
+
+    def test_an_unread_item_comes_last_without_action_and_leaves_its_count_a_floor(self):
+        items = [pm.InboxItem("jobs", "lost", "not read", state="critical", unread=True,
+                              action={"label": "Go", "write": "repair"}),
+                 pm.InboxItem("jobs", "1", "waits")]
+        said = self.get("/api/shell", type("Lost", (Jobs,), {"inbox": lambda self, ctx: items})())
+        self.assertEqual([("core", "1"), ("jobs", "1"), ("jobs", "lost")], [(i["panel"], i["id"]) for i in said["inbox"]])
+        self.assertEqual(({}, True), (said["inbox"][-1]["action"], said["inbox"][-1]["unread"]))
+        self.assertEqual({"core": False, "jobs": True}, {p["id"]: p["summary"]["partial"] for p in said["panels"]})
+
+    def test_an_unread_item_of_the_core_leaves_its_own_summary_partial(self):
+        core = type("Partly", (Core,), {"inbox": lambda self, ctx: [pm.InboxItem("core", "x", "lost", unread=True)]})()
+        said = self.get("/api/shell", Jobs(), core)
+        self.assertEqual({"core": True, "jobs": False}, {p["id"]: p["summary"]["partial"] for p in said["panels"]})
+
+    def test_a_mark_that_is_not_true_or_false_is_a_list_that_failed(self):
+        odd = type("Odd", (Jobs,), {"inbox": lambda self, ctx: [pm.InboxItem("jobs", "1", "t", unread="yes")]})()
+        summary, items, _ = self.one(odd).answers(CTX)
+        self.assertEqual((True, []), (summary["partial"], items))
 
 
 class Person(unittest.TestCase):

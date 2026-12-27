@@ -174,7 +174,9 @@ class InboxItem:
     shell opens it.
 
     `action` is the primary action the home screen offers, `{"label", "write", "body"}` naming one of the
-    panel's writes; the write itself still passes the role policy.
+    panel's writes; the write itself still passes the role policy. `unread` says the item is something that was not
+    read, not something that waits: it is listed, counted nowhere, carries no action and leaves its panel's summary
+    `partial`; the panel leaves it out of `Summary.waiting`.
     """
 
     panel: str
@@ -186,9 +188,10 @@ class InboxItem:
     kind: str = ""
     text: str = ""
     action: Mapping[str, Any] = field(default_factory=dict)
+    unread: bool = False
 
     def payload(self) -> dict[str, Any]:
-        return {**asdict(self), "action": dict(self.action)}
+        return {**asdict(self), "action": {} if self.unread else dict(self.action)}
 
 
 @dataclass(frozen=True)

@@ -243,6 +243,8 @@ class Guest(Panel):
             if not isinstance(item, kind) or getattr(item, "panel", self.id) != self.id:
                 raise TypeError(f"not {kind.__name__}s of this panel")
             _texts(item, *texts)
+            if kind is InboxItem and not isinstance(item.unread, bool):
+                raise TypeError("InboxItem.unread must be true or false")
             items.append(plain(item.payload()))
         return items, len(items) == MAX_ITEMS and next(found, end) is not end
 
@@ -258,7 +260,7 @@ class Guest(Panel):
         except FAILURES as exc:  # noqa: BLE001 — said by `partial`
             tell(f"panel {self.id}: inbox", exc)
             summary["partial"] = True
-        summary["partial"] = summary["partial"] or cut
+        summary["partial"] = summary["partial"] or cut or any(item["unread"] for item in inbox)
         try:
             today, more = self._items(self.panel.today(ctx), Event, "at", "title", "text", "href", "state")
             cut = cut or more
