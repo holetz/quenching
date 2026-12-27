@@ -12,11 +12,13 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from functools import partial
 from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
+from quenching.portal.panels.reading import pr_verdicts, unproven
 from quenching.portal.words import noted, tr, trn
 
 Verb = Callable[..., dict]
@@ -24,6 +26,11 @@ Verb = Callable[..., dict]
 #: The words of a milestone's situation, with the tone of the seal.
 SITUATION = {"delivered": (noted("Entregue"), "ok"), "late": (noted("Atrasado"), "critical"),
              "risk": (noted("Em risco"), "attention"), "on-time": (noted("No prazo"), "ok")}
+#: Why a milestone shows no forecast, by the verdicts its stories carry.
+NO_FORECAST = {("unmerged",): noted("Sem previsão: há story com pull request sem merge."),
+               ("unread",): noted("Sem previsão: há story ainda não lida."),
+               ("unmerged", "unread"): noted("Sem previsão: há story com pull request sem merge e story ainda não "
+                                             "lida.")}
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -112,15 +119,24 @@ class Milestones:
         declared = verb(ctx, "milestones").get("milestones") or []
         self.list: list[dict[str, Any]] = []
         self.by_spec: dict[str, list[str]] = {}
-        for meta in declared:
+        views = [(meta, verb(ctx, "milestones", str(meta["id"]))) for meta in declared]
+        archived = [r["id"] for _, view in views for r in view.get("specs") or () if r.get("phase") == "archive"]
+        verdicts: dict[str, str] = {}
+        if archived:        # one read for every milestone
+            listed = {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+            verdicts = pr_verdicts(partial(verb, ctx), listed, archived)
+        for meta, view in views:
             ident = str(meta["id"])
-            view = verb(ctx, "milestones", ident)
-            totals = {k: int((view.get("totals") or {}).get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
+            totals = unproven(view.get("totals") or {}, view.get("specs") or (), verdicts)
+            doubts = tuple(sorted({r["verdict"] for r in view.get("specs") or ()
+                                   if r.get("story") and r.get("verdict")}))
+            off = tr(NO_FORECAST[doubts]) if doubts and not meta.get("delivered") else None
             open_due = not meta.get("delivered") and totals["remaining"] and meta.get("due")
-            seen = forecast(verb, ctx, ident) if open_due else None
+            seen = forecast(verb, ctx, ident) if open_due and not off else None
             word = situation(meta, totals, seen)
             rows = {str(r["id"]): r for r in view.get("specs") or ()}
             self.list.append({
+                "forecast_off": off,
                 "id": ident, "name": str(meta.get("name") or ident), "due": meta.get("due") or None,
                 "delivered": meta.get("delivered") or None, "totals": totals, "forecast": seen,
                 "situation": None if word is None else {"key": word, "word": tr(SITUATION[word][0]),

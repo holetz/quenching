@@ -511,7 +511,7 @@ class Portfolio(Panel):
                   "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "version": marcos.order_version(config.get("milestones") or []),
-                "specs": [], "cli": f"{CQ} milestones --json"}
+                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
         if current is None:
@@ -533,7 +533,8 @@ class Portfolio(Panel):
             full = everything.get(spec) or {}
             kind = full.get("workItemType")
             records = marked(full.get("records"))
-            step = "done" if row.get("done") else "blocked" if row.get("blocked") else lane(row.get("stage"), records)
+            step = row.get("verdict") or ("done" if row.get("done") else "blocked" if row.get("blocked") else
+                                          lane(row.get("stage"), records))
             waits = step != "blocked" and row.get("stage") == "ready" and "approved" not in records
             who = person_of(full)
             place = [tr("Feature · {title}", title=titles.get(features[0], "#" + features[0])) if features
@@ -548,10 +549,11 @@ class Portfolio(Panel):
                 "stage": row.get("stage"), "blocked": bool(row.get("blocked")),
                 "also": [milestones.chip(i) for i in row.get("otherMilestones") or () if i in milestones.index],
             })
-        order = {"blocked": 0, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
+        order = {"blocked": 0, "unmerged": 2, "unread": 2, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
         rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            "forecast_off": current["forecast_off"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
             "motive": current["motive"], "text": current["text"],
             "history": marcos.history(current, people), "impediments": marcos.impediments(current),
@@ -570,7 +572,7 @@ class Portfolio(Panel):
         if wanted:
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
-        return {"projects": listed, "selected": selected, "today": marcos.today(),
+        return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:

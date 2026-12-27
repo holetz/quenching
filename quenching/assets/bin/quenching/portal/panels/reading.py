@@ -108,6 +108,37 @@ def age_days(day: object) -> int | None:
         return None
 
 
+def pr_verdicts(verb: Verb, rows: Mapping[str, Mapping], ids) -> dict[str, str]:
+    """`{id: "unmerged" | "unread"}` of the specs among `ids` that the archive alone would call delivered and their
+    pull request does not. Only an archived, not abandoned spec with a `pr` record is asked about, all in one read;
+    a refused one leaves them all `unread`. `rows` are the `list --full --phase all` rows by id."""
+    asked = sorted({s for i in ids if (s := str(i)) in rows and delivered(rows[s])
+                    and "pr" in marked(rows[s].get("records"))})
+    if not asked:
+        return {}
+    try:
+        found = verb("verdicts", *asked)["verdicts"]
+    except Refused:
+        return dict.fromkeys(asked, "unread")
+    said = {"unmerged": "unmerged", "unverified": "unread"}
+    return {s: said[found[s]] for s in asked if found.get(s) in said}
+
+
+def unproven(totals: Mapping[str, object], specs, verdicts: Mapping[str, str]) -> dict[str, int]:
+    """The `totals` of a scope with the stories in `verdicts` taken out of `done` and put back in `remaining`. Each
+    row of `specs` in `verdicts` is rewritten as not done, with its `verdict`."""
+    found = {k: int(totals.get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
+    for row in specs:
+        verdict = verdicts.get(str(row["id"]))
+        if verdict is None:
+            continue
+        if row.get("story") and row.get("done"):
+            found["done"] -= 1
+            found["remaining"] += 1
+        row.update(done=False, verdict=verdict)
+    return found
+
+
 def level_of(row: Mapping[str, Any]) -> str | None:
     """The `level` of a row, and `feature` for one whose only spec items are task lines the grammar does not read:
     the store reads it as a story, and its lines would then be in no count. A spec id alone is no item: a line needs
