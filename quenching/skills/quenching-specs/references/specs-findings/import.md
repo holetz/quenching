@@ -50,7 +50,7 @@ Make a folder with `git_write(verb="workarea", subject="findings-import")`, and 
 from the backlog with this script, so that no line is typed again:
 
 ```bash
-cq specs findings-backlog --batch <25 × runs of the wave> --json | python3 -c '
+cq specs findings-backlog --batch <25 × runs of the wave> --json | python3 -c '  # cli: flag
 import json, sys
 lines = json.load(sys.stdin)["lines"]
 for i in range(0, len(lines), 25):
@@ -59,7 +59,7 @@ for i in range(0, len(lines), 25):
         json.dump([{"n": n, "text": l["text"]} for n, l in enumerate(part, 1)], out, ensure_ascii=False, indent=1)
     for n, l in enumerate(part, 1):
         print(run, n, l["spec"], l["hash"], l["key"])
-' <folder>   # cli: the lines go to a file, not to this session
+' <folder>
 ```
 
 Its output is the `spec`, `hash` and `key` of each `n` of each run: keep it, the scout gets none of
