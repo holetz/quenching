@@ -65,8 +65,9 @@ like the others.
 **No new run starts while the machine guard holds.** The head of the queue asks
 [the machine guard](/docs/standards/workflows/machine-guard.md) before it takes a free slot; only
 `hold` holds, `ok` and `unknown` proceed, and the suite has no threshold and no reader of its own. A
-run already going is not touched. The wait is said once, naming what it waits for and, for a hold,
-the guard's off switch (`shared.machineGuard.enabled false`). A hold that waiting cannot cure fails at
+run already going is not touched. The wait is said once, and again only when its reason changes (busy
+slots, or which signals hold; their figures moving is no change), never once per poll. A hold's line
+names what holds and the guard's off switch (`shared.machineGuard.enabled false`). A hold that waiting cannot cure fails at
 once; that one, and a hold still there at the end of the wait, end the run with a `machine-hold:` line
 and exit 75, never a run without a slot. With `CI` set the machine is not read: the runner holds one
 gate, and a hold there only spends the job's time limit.

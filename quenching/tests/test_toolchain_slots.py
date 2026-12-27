@@ -379,6 +379,50 @@ class Hold(unittest.TestCase):
         self.assertIn("shared.machineGuard.enabled false", said)
         self.assertNotIn(slots.HELD_ENV, os.environ)
 
+    def behind_busy_slots(self, read, *steps, **kwargs):
+        """A wait that starts with both slots busy; each sleep of the waiter runs the next step."""
+        busy = slots._take(self.root, 2, 2)
+        self.addCleanup(lambda: [slot.release() for slot in busy])
+        queue = [lambda: [slot.release() for slot in busy], *steps]
+        with fake_sleep(slots, wraps=lambda _: queue.pop(0)() if queue else None) as slept:
+            got, out = self.take(read, **kwargs)
+        return got, out.splitlines(), slept
+
+    def test_a_wait_on_busy_slots_that_turns_into_a_hold_says_each_new_reason_once(self):
+        read = mock.Mock(side_effect=[reading("hold", ["disk pressure 30 % over 25 %"]),
+                                      reading("hold", ["disk pressure 31.5 % over 25 %"]),
+                                      reading("hold", ["temperature 75 C at 74 C"]),
+                                      reading("hold", ["temperature 76 C at 74 C"]),
+                                      reading("ok")])
+        got, lines, _ = self.behind_busy_slots(read)
+        self.assertEqual(1, len(got))
+        self.assertEqual(4, len(lines), lines)
+        self.assertIn("no free slot", lines[0])
+        for line, reason in zip(lines[1:3], ("disk pressure 30 %", "temperature 75 C")):
+            self.assertIn(reason, line)
+            self.assertIn("machine-hold:", line)
+            self.assertIn("shared.machineGuard.enabled false", line)
+        self.assertIn("slot(s) under", lines[3])
+
+    def test_an_incurable_hold_after_busy_slots_ends_the_wait_at_once(self):
+        read = mock.Mock(return_value=reading("hold", ["disk room"], ["10 MB or more"]))
+        got, lines, slept = self.behind_busy_slots(read, timeout=60)
+        self.assertEqual(0, len(got))
+        self.assertEqual(["10 MB or more"], list(got.hold.free))
+        self.assertEqual(1, slept.call_count)
+        self.assertEqual(1, len(lines), lines)
+
+    def test_a_hold_is_read_again_when_the_slots_were_busy_in_between(self):
+        read = mock.Mock(return_value=reading("hold", ["disk pressure"]))
+        busy = []
+        steps = [lambda: busy.extend(slots._take(self.root, 2, 2)),
+                 lambda: [slot.release() for slot in busy]]
+        with mock.patch.object(slots, "_HOLD_POLL", 100), \
+                fake_sleep(slots, wraps=lambda _: steps.pop(0)() if steps else time.monotonic()):
+            got, _ = self.take(read, timeout=0.2)
+        self.assertEqual(0, len(got), "a run started while the machine held")
+        self.assertEqual(2, read.call_count)
+
     def test_ok_and_unknown_let_the_slot_be_taken(self):
         for state in ("ok", "unknown"):
             with self.subTest(state=state):

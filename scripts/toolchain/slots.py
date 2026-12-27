@@ -67,6 +67,7 @@ OFF_SWITCH = ("to turn the guard off: .agents/quenching/bin/cq config set "
 _STALE_SECONDS = 5.0
 _QUEUE_WAIT = 1.0
 _TICKET = re.compile(r"wait-(\d+)-")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 # Options under which pytest only lists something: no slot and no reading.
 _LISTINGS = ("collectonly", "help", "version", "showfixtures", "show_fixtures_per_test", "markers")
@@ -271,7 +272,7 @@ class Place:
 
     path: pathlib.Path | None = None
     fd: int = -1
-    announced: bool = False  # the wait was already said; a retry stays quiet
+    said: str = ""  # the reason of the wait last said; only a change of reason is said again
 
     def release(self) -> None:
         if self.fd < 0:
@@ -451,10 +452,15 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
                             if held:
                                 place.release()
             elif locked:
-                hold = None
+                hold, next_read = None, 0.0  # read again as soon as a slot is free
             if held or time.monotonic() >= deadline or (hold is not None and hold.free):
                 break
-            if not place.announced:
+            # The figures of a hold move at every read, so they are no part of its reason.
+            if hold is not None:
+                reason = _NUMBER.sub("#", "; ".join(hold.reasons))
+            else:
+                reason = "slots" if locked and not free else place.said
+            if reason != place.said:
                 seconds = timeout if announced_wait is None else announced_wait
                 if hold is not None:
                     print(f"machine-hold: waiting up to {seconds:.0f} s for: "
@@ -464,7 +470,7 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
                     queued = f"; {ahead} run(s) ahead in the queue" if ahead else ""
                     print(f"[slots] no free slot ({holders}){queued}; waiting up to "
                           f"{seconds:.0f} s", file=out, flush=True)
-                place.announced = True
+                place.said = reason
             time.sleep(_POLL)
     finally:
         if own:
