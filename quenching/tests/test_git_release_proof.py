@@ -6,6 +6,8 @@ import contextlib
 import io
 import json
 import os
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -291,6 +293,60 @@ class OnGitHub(Proof):
         self.promote()
         self.answer(merge=runs(run(2, "push"), total=101))
         self.assertEqual("unknown", self.proof(code=1)["state"])
+
+    def test_each_page_is_asked_once_however_many_checks_are_required(self):
+        self.promote()
+        self.answer(merge=runs(run(2, "push", "cancelled")), head=runs(run(1, "pull_request"), run(3, "push")),
+                    required=("Gate", "Lint", "Docs"))
+        self.host.answers = {"/runs/2/jobs": jobs(Gate="cancelled"), "/runs/1/jobs": jobs(Gate="success"),
+                             "/runs/3/jobs": jobs(Lint="success", Docs="success"), **self.host.answers}
+        self.assertEqual("proved", self.proof()["state"])
+        self.assertEqual(sorted(set(self.host.calls)), sorted(self.host.calls))
+        self.assertEqual(4, sum("/jobs?" in call for call in self.host.calls))
+
+    def test_the_reads_overlap_within_the_bound_and_none_outlives_the_answer(self):
+        self.promote()
+        self.answer(merge=runs(*(run(n, "schedule") for n in range(1, 31))), required=("Gate", "Never"))
+        lock, now, most = threading.Lock(), 0, 0
+
+        def slow(cwd: str, *argv: str) -> tuple[int, str, str]:
+            nonlocal now, most
+            with lock:
+                now += 1
+                most = max(most, now)
+            time.sleep(0.01)
+            answer = self.host(cwd, *argv)
+            with lock:
+                now -= 1
+            return answer
+
+        with mock.patch.object(release_proof, "_tool", slow):
+            self.assertEqual("not-proved", self.proof(code=1)["state"])
+            self.assertEqual(0, now)
+            self.assertEqual(30, sum("/jobs?" in call for call in self.host.calls))
+            self.assertLess(1, most)
+            self.assertLessEqual(most, release_proof.READS)
+
+    def test_a_failed_read_counts_only_when_the_verdict_comes_to_it(self):
+        self.promote()
+        refused, other = (1, "", "HTTP 403: jobs"), (1, "", "HTTP 500: rules")
+        two = runs(run(2, "push"), run(3, "push"))
+        cancelled = runs(run(2, "push", "cancelled"), run(3, "push"))
+        cases = {"the checks were all found before it": (two, {"/runs/3/jobs": refused}, "proved", None),
+                 "it comes before the check is found": (two, {"/runs/2/jobs": refused}, "unknown", "403"),
+                 "a red run decides without the required checks": (
+                     runs(run(2, "push", "failure")), {"/rules/branches/main": other, "/branches/main": other},
+                     "not-proved", "run 2"),
+                 "the cancelled run comes before the required checks": (
+                     cancelled, {"/runs/2/jobs": refused, "/rules/branches/main": other, "/branches/main": other},
+                     "unknown", "403")}
+        for name, (listed, failing, state, reason) in cases.items():
+            with self.subTest(name=name):
+                self.answer(merge=listed)
+                self.host.answers = {**failing, **{k: v for k, v in self.host.answers.items() if k not in failing}}
+                got = self.proof(code=0 if state == "proved" else 1)
+                self.assertEqual(state, got["state"])
+                self.assertIn(reason or "", "".join(got["reasons"][:1]))
 
     def test_refusals(self):
         self.assertEqual("git-release-commit-unknown", self.proof("--commit", "nope", code=2)["code"])
