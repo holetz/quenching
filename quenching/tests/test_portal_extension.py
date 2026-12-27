@@ -433,6 +433,13 @@ class Carded(Served):
         self.assertEqual([], self.of_the_core_and(self.shell(carding(lambda: None))))
         self.assertEqual([], self.of_the_core_and(self.shell(Jobs())))
 
+    def test_a_search_or_a_card_set_on_the_panel_itself_is_asked_too(self):
+        panel = Jobs()
+        panel.card = lambda ctx: pm.Card("Set", (pm.CardRow("t"),))
+        panel.search = lambda ctx: pm.Search((pm.SearchItem("jobs", "1", "set"),))
+        self.assertEqual(["Set"], [c["title"] for c in self.of_the_core_and(self.shell(panel))])
+        self.assertEqual(["set"], [i["title"] for i in self.get("/api/search", panel, Core())["items"]])
+
     def test_a_card_that_raises_is_named_and_takes_nothing_else(self):
         def boom():
             raise RuntimeError("secret")

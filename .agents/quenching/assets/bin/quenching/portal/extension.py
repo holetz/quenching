@@ -216,7 +216,9 @@ class Guest(Panel):
 
     def offers(self, name: str) -> bool:
         """Whether the panel declares its own `name` (`search`, `card`): one that does not is never asked."""
-        return self.panel is not None and getattr(type(self.panel), name) is not getattr(Panel, name)
+        if self.panel is None:
+            return False
+        return name in getattr(self.panel, "__dict__", ()) or getattr(type(self.panel), name) is not getattr(Panel, name)
 
     def lost(self, question: str, reason: str = "", text: str = "", partial: bool = False) -> Any:
         """What `question` answers when the panel gave nothing: it failed, is late or holds too many threads."""

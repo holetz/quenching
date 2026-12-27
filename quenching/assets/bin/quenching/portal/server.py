@@ -719,8 +719,8 @@ class Portal:
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
-        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards, **self._store_read(),
-                **self._unsent(ctx), **denied}
+        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
+                **self._store_read(), **self._unsent(ctx), **denied}
 
     @staticmethod
     def _card(panel: Panel, ctx: PortalContext) -> list[dict]:
