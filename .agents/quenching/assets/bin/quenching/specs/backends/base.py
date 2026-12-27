@@ -153,6 +153,10 @@ class SpecBackend:
         `always`: plain values that hold no document, kept by every reader that lives on."""
         return make()
 
+    def kept_by_heads(self, name: str, make):
+        """`kept` for what the whole store, as it stands now, decides."""
+        return make()
+
     def archive_key(self):
         """What names the content of every archived document, or None when the store has no such
         name."""
