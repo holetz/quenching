@@ -560,6 +560,31 @@ class WhoeverHasOnlyAMailAddress(Hosted):
                 self.assertEqual(0, self.cli("new", "x")[0])
 
 
+class AFileThatHeadStillTracks(Hosted):
+    """The file is lost from the working tree while `HEAD` tracks it: its restriction is not dropped."""
+
+    def committed(self, specs):
+        self.file({"backend": "git", "specs": specs})
+        _sh(self.path, "add", ".agents/quenching.json")
+        _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "declare")
+        self.file(None)
+        self.new_process()
+
+    def test_a_lost_file_that_restricts_in_head_refuses_until_it_is_back_or_its_loss_committed(self):
+        self.store_branch()
+        self.committed(STRICT)
+        self.refused(self.open_portal(), "sp-role-policy-unread", "git restore .agents/quenching.json")
+        _sh(self.path, "rm", "--quiet", "--cached", ".agents/quenching.json")
+        _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "drop it")
+        self.new_process()
+        self.assertEqual(0, self.cli("new", "x")[0])
+
+    def test_a_lost_file_that_restricted_nothing_refuses_nothing(self):
+        self.store_branch()
+        self.committed({"rolePolicy": {"mode": "warn"}})
+        self.assertEqual(0, self.cli("new", "x")[0])
+
+
 class APolicyInAPersonsOwnFile(Hosted):
     """`rolePolicy` counts only where the team declares it."""
 

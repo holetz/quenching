@@ -5,9 +5,10 @@ functions that read it: it belongs to `quenching.specs.backends.azure`, which
 imports this module at its top, so a module-level edge would close a cycle."""
 from __future__ import annotations
 
+import json
 import os
 
-from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, artifact_language, config_name,
+from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, LEGACY_CONFIG_FILE, artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
@@ -477,6 +478,26 @@ def _mistyped_role_key(values: dict) -> str | None:
                  if roles is not None and not _strings_only(roles)), None)
 
 
+def _lost_restriction(root: str) -> dict | None:
+    """The refusal when the configuration file is gone while `HEAD` tracks it with a `rolePolicy`
+    that restricts. Asked only with no file to read: it costs git processes."""
+    repo = find_repo_root(root)
+    held = _git(repo, "ls-tree", "--name-only", "HEAD", "--", *CONFIG_FILES_IN_GIT).split()
+    name = next((n for n in reversed(CONFIG_FILES_IN_GIT) if n in held), None)   # legacy first
+    if not name:
+        return None
+    try:
+        document = json.loads(_git(repo, "cat-file", "blob", f"HEAD:./{name}"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict) or not restricts(repository_values(document).get("rolePolicy")):
+        return None
+    return {"code": "sp-role-policy-unread", "exit": 2, "config": name,
+            "message": f"{name} is gone from the working tree and its version in HEAD restricts "
+                       f"these writes; nothing was written — run `git restore {name}`, or commit "
+                       "the deletion if it was meant"}
+
+
 def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict | None = None) -> dict:
     """`.agents/quenching.json` — the plugin's declared parameters, read as data and never
     as a refusal.
@@ -538,6 +559,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
                                            f"({envelope['unparseable']})")
         return out
     opened = _held_store(root)
+    gone = None
     if not out["present"]:
         hidden = None
         if envelope["source"] == "file":
@@ -550,6 +572,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
             if language:
                 out["artifactLanguage"] = language
             return out
+        if envelope["source"] == "file":
+            gone = _lost_restriction(root)
         # The specs are on the store branch all the same: its configuration, the role policy with
         # it, is in effect.
         raw = {}
@@ -615,8 +639,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     else:
         _FILE_UNREAD.pop(root, None)
         refusal = _unread_policy(*unread) if unread else None
-    if refusal:
-        out["policyUnread"] = refusal
+    if refusal or gone:
+        out["policyUnread"] = gone or refusal
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")
