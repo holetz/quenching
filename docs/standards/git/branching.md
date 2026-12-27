@@ -374,7 +374,8 @@ reported and undoes nothing: the hotfix or the release stands.
 **A pull request of a long branch may name a spec.** The `cq git pr` verbs take `--spec` for the
 integration branch into the primary, and for the primary or `back-merge/<date>` into the integration
 branch, when the range between the two ends has a commit that names the spec: its branch in a merge
-subject or as a subject's prefix, or its id among `Related work items`. It writes neither `pr` nor
+subject or as a `<branch>: ` subject prefix, or its id on a line starting `Related work items:`. A
+revert is no proof. It writes neither `pr` nor
 `merge`, which are the spec's entry into the integration branch. A topic branch never qualifies,
 whatever its commits say; nor does a fork's head. A range that cannot be read (no single remote, a
 missing commit, a shallow clone) is refused, and nothing is fetched. The repair-review check still
