@@ -39,7 +39,7 @@ class AzureCase(unittest.TestCase):
         self.configure()
         self.env = {"HOME": str(self.tmp / "home"), "XDG_CACHE_HOME": str(self.tmp / "cache"),
                     "XDG_CONFIG_HOME": str(self.tmp / "home" / ".config"),
-                    "USERPROFILE": str(self.tmp / "home"), "QUENCHING_SPECS_SYNC": "",
+                    "USERPROFILE": str(self.tmp / "home"),
                     "GIT_ALLOW_PROTOCOL": "file"}
         for patch in (mock.patch.dict(os.environ, self.env),
                       mock.patch.object(az_mod, "_az_run", self.az)):

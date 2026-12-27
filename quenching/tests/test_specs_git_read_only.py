@@ -89,10 +89,6 @@ OTHER = {
     "test-cost": ("reads: runs the estimator, writes nothing", ["test-cost", "1", "--check", "--specs", "1"]),
     "delegate": ("writes no record: the task is a fact of the provider", ["delegate", "1"]),
     "export": ("reads: writes a local directory", ["export", "--all", "--out", "{out}"]),
-    "sync status": ("reads the Azure cache", ["sync", "status"]),
-    "sync reconcile": ("writes the local Azure cache only", ["sync", "reconcile"]),
-    "sync apply": ("writes the local Azure cache only", None),
-    "sync serve": ("server over the local Azure cache", None),
     "mcp": ("server: each tool is a verb above", None),
     "serve": ("server: the portal refuses through store_loan", None),
 }
