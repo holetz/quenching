@@ -15,7 +15,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims
+from quenching.specs import claims, mcp
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 
@@ -282,3 +282,71 @@ class TheRace(RevokeFixture):
         self.assertIn(said["code"], ("sp-revoke-changed", "sp-revoke-started"), said)
         self.assertIn("approved:", self.document())
         self.assertIsNone(self.record("revoked"))
+
+
+class ApprovingAgain(RevokeFixture):
+    def setUp(self):
+        super().setUp()
+        self.approve()
+        self.assertEqual(0, self.revoke()[0])
+
+    def test_no_session_and_no_orchestrator_undoes_it(self):
+        before = self.document()
+        for by in ("session", "orchestrator-forced", "low-gear"):
+            for who in (self.cli, self.agent):
+                self.assert_refused("sp-approved-revoked",
+                                    who("record", self.one, "approved", "--set", f"by={by}"))
+        self.assertEqual(before, self.document())
+
+    def test_an_agent_does_not_approve_again_as_a_person(self):
+        self.assert_refused("sp-approved-agent-human",
+                            self.agent("record", self.one, "approved", "--set", "by=human"))
+        self.assert_refused("sp-approved-agent-human", self.agent("record", self.one, "approved",
+                                                                  "--set", "date=2027-01-10"))
+
+    def test_a_person_approves_and_the_revocation_stays_as_history(self):
+        for by in ("human", "human-in-context"):
+            self.approve(by)
+            self.assertEqual(by, self.record("approved")["by"])
+            self.assertEqual(REASON, self.record("revoked")["reason"])
+            self.assertEqual(0, self.revoke()[0])
+
+    def test_a_clone_that_never_fetched_it_does_not_approve_over_it(self):
+        other = str(pathlib.Path(self.path).parent / f"{pathlib.Path(self.path).name}-outro")
+        subprocess.run(["git", "clone", "--quiet", self.remote, other], check=True,
+                       capture_output=True)
+        self.addCleanup(shutil.rmtree, other, True)
+        self.assert_refused("sp-approved-revoked", self.fresh(
+            "record", self.one, "approved", "--set", "by=orchestrator-forced", root=other))
+
+
+class OverMcp(RevokeFixture):
+    """The tool over the git store: the confirmed revocation, and the word read in the talk."""
+
+    def call(self, args: dict, accept: bool):
+        asked = []
+
+        def ask(message):
+            asked.append(message)
+            return {"action": "accept", "content": {"confirm": accept}}
+
+        payload, failed = mcp.call_tool("specs_record", args, self.path,
+                                        mcp.Session(ask=ask, elicitation=True))
+        return payload, failed, asked
+
+    def test_a_confirmed_revocation_is_written_and_asked_once(self):
+        self.approve()
+        args = {"spec": int(self.one), "name": "approved", "revoke": REASON}
+        with mock.patch.dict(os.environ, steps_test.AGENT):
+            payload, failed, asked = self.call(args, False)
+            self.assertEqual((True, 1), (failed, len(asked)), payload)
+            self.assertIsNotNone(self.record("approved"))
+            payload, failed, asked = self.call(args, True)
+        self.assertEqual((False, "human", 1), (failed, payload["value"]["by"], len(asked)), payload)
+        self.assertIsNone(self.record("approved"))
+
+    def test_the_word_read_in_the_conversation_is_not_asked_again(self):
+        self.approve()
+        payload, failed, asked = self.call({"spec": int(self.one), "name": "approved",
+                                            "revoke": REASON, "by": "human-in-context"}, False)
+        self.assertEqual((False, "human-in-context", []), (failed, payload["value"]["by"], asked))

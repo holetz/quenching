@@ -526,6 +526,23 @@ def _cmd_revoke(args, root: str, out: Emitter, backend, info: dict) -> int:
     return 0
 
 
+def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
+    """After a revocation only a person approves, so no autonomous run undoes it. A stamp that
+    claims none is judged on the fetched spec too: this clone may not know the revocation."""
+    if by in PERSON_BY:
+        return None
+    if not info["frontmatter"].get("revoked") and str(info["id"]).isdigit():
+        try:
+            info = backend.read_spec_fetched(int(info["id"])) or info
+        except (AttributeError, BackendRefusal):
+            pass
+    if not info["frontmatter"].get("revoked"):
+        return None
+    return {"code": "sp-approved-revoked",
+            "message": f"the approval of spec {info['id']} was revoked once, so only a person "
+                       f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
+
+
 def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
     """Why `branch:` is not stamped: a revocation under way, or one that stands. A remote that
     does not answer leaves what the clone holds to judge, as an unreserved build goes on."""
@@ -732,6 +749,11 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                       "given": merged.get("until"), "message": message},
                      f"refused: {message}")
             return 2
+    if args.name == "approved" and (refusal := _reapproval_refusal(backend, info,
+                                                                   merged.get("by", "human"))):
+        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
+        return 2
     if args.name == "branch" and (refusal := _branch_after_revocation(root, backend, info)):
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
