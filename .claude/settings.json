@@ -261,10 +261,10 @@
       "Bash(python .agents/quenching/bin/cq:*)"
     ],
     "ask": [
-      "Bash(.agents/quenching/bin/cq *specs finding-return*--write*)",
-      "Bash(./.agents/quenching/bin/cq *specs finding-return*--write*)",
-      "Bash(python3 .agents/quenching/bin/cq *specs finding-return*--write*)",
-      "Bash(python .agents/quenching/bin/cq *specs finding-return*--write*)"
+      "Bash(.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(./.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python3 .agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python .agents/quenching/bin/cq *specs *finding-return*--write*)"
     ]
   }
 }

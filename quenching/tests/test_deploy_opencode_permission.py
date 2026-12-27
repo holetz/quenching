@@ -289,6 +289,17 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         left = json.loads(mcpfiles.opencode_strip(target.text, target.recorded))
         self.assertEqual({"mine *": "ask"}, left["permission"]["bash"])
 
+    def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
+        older = [pattern.replace("*specs *", "*specs ") for pattern in ASKS]
+        self.assertNotEqual(older, ASKS)
+        target = Target(self, json.dumps({"permission": {"bash": {
+            **dict.fromkeys(OURS, "allow"), **dict.fromkeys(older, "ask"), "mine *": "allow"}}}))
+        target.recorded = {"subagentDepth": None, "denyTools": [], "externalDirectory": [],
+                           "bash": OURS, "ask": older}
+        target.deploy()
+        self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
+        self.assertEqual(ASKS, target.recorded["ask"])
+
     def test_the_output_names_the_rule_and_the_allows_without_effect(self):
         target = Target(self, json.dumps({"permission": {"bash": {f"{CQ} git push*": "deny"}}}))
         warnings = [line for line in target.deploy()["warnings"] if "prevail" in line]

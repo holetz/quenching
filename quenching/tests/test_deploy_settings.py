@@ -461,6 +461,14 @@ class TheAskForTheSend(unittest.TestCase):
             self.assertFalse(asked(f"{prefix} specs findings --write"))
         self.assertEqual(len(access.CLAUDE_BASH), len(access.RETURN_PATTERNS))
 
+    def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
+        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK]
+        self.assertNotEqual(older, self.ASK)
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *older]}})
+        merged = self.merge(text, recorded=older)
+        self.assertEqual(["Bash(git push:*)", *self.ASK], load(merged)["permissions"]["ask"])
+        self.assertEqual(self.ASK, merged.ask)
+
     def test_the_users_entries_keep_their_values_and_order(self):
         text = json.dumps({"permissions": {"ask": ["Bash(git push:*)"], "deny": ["Read(~/.ssh/**)"],
                                            "allow": ["Bash(git status)"]}})

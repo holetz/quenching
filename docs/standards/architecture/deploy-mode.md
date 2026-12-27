@@ -349,9 +349,13 @@ merge also writes:
   and its argument form, the `./` form and the `python3`/`python` forms. The list is the same on
   every machine, so it is written on every deploy and recorded.
 - `permission.bash` set to `ask` for `cq specs finding-return` with `--write`, which publishes
-  outside the repository: one pattern per spelling above, written right after the last of those
-  allows, so it beats them and a rule of the user's that follows beats it. The dry run matches no
-  pattern. It is recorded in `opencodeConfig.ask`.
+  outside the repository: one pattern per spelling above, `<spelling> *specs
+  *finding-return*--write*`, written right after the last of those allows, so it beats them and a
+  rule of the user's that follows beats it. The `*` before the verb covers an option between
+  `specs` and it, and a second space. The dry run matches no pattern. The accepted cost: a command
+  that only quotes the send in an argument matches too, as in
+  `specs finding-new --title 'finding-return with --write'`. It is recorded in
+  `opencodeConfig.ask`, and a recorded pattern the source no longer ships leaves.
 
 No `permission.external_directory` pattern is written: the slot and store patterns name one
 machine's checkout, so a committed copy grants nothing on a clone at another path. The per-user
@@ -430,7 +434,7 @@ merged, never owned, so it is not in the manifest's `files`.
   stores); a recorded rule this deploy no longer wants leaves while it is still in the list.
   `--check` and `--write` want the same rules, so a committed file is not drift on another
   machine. A target outside git gets no rule.
-- **`permissions.ask`.** Beside the allows, one `Bash(… *specs finding-return*--write*)` rule per
+- **`permissions.ask`.** Beside the allows, one `Bash(… *specs *finding-return*--write*)` rule per
   spelling of the entry point, recorded in `claudeSettings.ask`: Claude Code reads `ask` before
   `allow`, so the send asks and the dry run does not. When a rule of the user's in `allow`, `ask`
   or `deny` names `finding-return`, none is added. Their other `ask` entries stay, and only a

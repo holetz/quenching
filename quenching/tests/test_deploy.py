@@ -1377,14 +1377,22 @@ class Deploy(unittest.TestCase):
             for resource, effect in rules]}
         cq = ".agents/quenching/bin/cq"
         for call in (cq, f"./{cq}", f"python3 {cq}", f"python {cq}"):
-            for send in (f"{call} specs finding-return --write --plan 0",
-                         f"{call} --root . specs finding-return --plan 0 --write"):
+            for tail in ("specs finding-return --write --plan x",
+                         "specs --root . finding-return --write",
+                         "--root . specs finding-return --write",
+                         "specs --root=. finding-return --plan x --write",
+                         "specs  finding-return --write",
+                         # Accepted cost: the send is only quoted in an argument.
+                         "specs finding-new --title 'specs finding-return --write'",
+                         "specs finding-new --title 'finding-return with --write'"):
+                send = f"{call} {tail}"
                 self.assertEqual("ask", decide(project, send), send)
                 self.assertEqual("deny", decide(runner, send), send)
-            for dry in (f"{call} specs finding-return --json",
-                        f"{call} --root . specs finding-return"):
-                self.assertEqual("allow", decide(project, dry), dry)
-                self.assertEqual("allow", decide(runner, dry), dry)
+            for tail in ("specs finding-return", "specs findings",
+                         "specs finding-new --title 'about finding-return'"):
+                free = f"{call} {tail}"
+                self.assertEqual("allow", decide(project, free), free)
+                self.assertEqual("allow", decide(runner, free), free)
         for usual in ("python3 - <<'E'\nprint(1)\nE",
                       'echo "$(git rev-parse HEAD)"',
                       "for f in a b; do cat $f | head -1; done",

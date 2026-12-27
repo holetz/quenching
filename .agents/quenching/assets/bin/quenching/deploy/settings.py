@@ -308,7 +308,8 @@ def _merge_permissions(doc: dict, wanted: list[str] | None, recorded: list[str],
 
 def _merge_ask(doc: dict, wanted: list[str] | None, recorded: list[str], out: Merged) -> None:
     """Append the `permissions.ask` rules, and take out only the recorded ones no longer wanted.
-    A rule of the user's that names the verb, in any list, is their choice: nothing is added."""
+    A rule of the user's that names the verb, in any list, is their choice: nothing is added. A
+    recorded `ask` is the deploy's, so an older pattern gives way to the new one."""
     if not wanted and not recorded:
         return
     current = doc.get("permissions")
@@ -325,7 +326,8 @@ def _merge_ask(doc: dict, wanted: list[str] | None, recorded: list[str], out: Me
     rules = [(name, rule) for name in ("allow", "ask", "deny")
              for rule in (current.get(name) if isinstance(current.get(name), list) else [])]
     theirs = any(isinstance(rule, str) and access.RETURN_VERB in rule
-                 and not (name == "ask" and rule in wanted) for name, rule in rules)
+                 and not (name == "ask" and (rule in wanted or rule in recorded))
+                 for name, rule in rules)
     kept = [rule for rule in ask if rule in wanted or rule not in recorded]
     changed = len(kept) != len(ask)
     for rule in wanted:
