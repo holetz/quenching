@@ -118,14 +118,31 @@ The `select` stage runs `cq toolchain outdated`
 ([toolchain-front.md](../architecture/toolchain-front.md) §The dependency check) and shows its answer
 on the decision sheet, before the tests. It is no stage of its own.
 
+- **With `blockVulnerabilityFrom` declared, every release runs the check.** `select` off skips the
+  choice of upgrades, never the reading of the dependencies. `release_status` answers
+  `vulnerabilityCheck: true` when `next` is `test` or `promote`, or `publish` where nothing is
+  promoted; step 1 then runs the verb and stops on exit 1 or 2. It asks again at each due stage, so a
+  resumed release checks again. After a promotion a new advisory does not hold the tag of code already
+  on the primary. An invalid or misspelled policy refuses `release_status` itself (exit 2), with
+  `select` on or off.
+- **The verb reads the current checkout**, which may not be the branch being released: until the check
+  takes the revision to read, run the release from a checkout of what is released.
 - **What the human approves becomes one maintenance spec and one PR** into the integration branch:
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.
 - **Nothing blocks by default.** `specs.release.blockVulnerabilityFrom` declares from which severity a
-  known vulnerability stops the release; one of unknown severity stops it too. An ecosystem that is
-  `not-measured` is reported and does not stop it.
-- **Where `select` is off** no sheet exists, and the target runs the verb on demand. So does one that
-  releases rarely: nothing schedules it.
+  known vulnerability stops the release; one of unknown severity stops it too.
+- **With that key declared, a dependency that was not checked stops the release too**, offline
+  included: "not checked" never passes as "none found". The verb names each one, the reason and the
+  command to run again (`cq toolchain outdated`). A failed lookup of newer versions only stops
+  nothing, and without the key a `not-measured` ecosystem is only reported.
+- **What cannot be checked is let through only by name.** `specs.release.uncheckedExceptions` lists
+  `{dependency, reason}` in the versioned file, never the local or user one, so the exception is
+  reviewed like any change. An entry without a reason is refused. The verb names each exception used and
+  each that matches nothing. It covers "could not be checked" alone, never a vulnerability that was
+  found.
+- **Where `select` is off** no sheet exists and no upgrade is proposed: without the key, the target
+  runs the verb on demand. So does one that releases rarely: nothing schedules it.
 
 ## The test index
 
