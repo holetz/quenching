@@ -887,6 +887,105 @@ class WorktreePool(Repository):
         self.assertSilent(f"git worktree add {self.slot()}")
 
 
+class BranchCreation(Repository):
+    """Creating and entering a branch in a primary checkout that holds slots."""
+
+    settings = {**FLOW, "worktreeGuard": True}
+    REFUSAL = "cq git worktree acquire"
+    CREATIONS = ("git checkout -b x", "git checkout -bx", "git checkout --orphan x",
+                 "git checkout -t origin/x", "git checkout --track origin/x", "git switch -c x",
+                 "git switch --create x", "git switch --create=x", "git switch --orphan x",
+                 "git switch -t origin/x", "git switch --track origin/x", "git checkout -B x",
+                 "git switch -C x", "git switch --force-create x", "git switch -qc x",
+                 'git switch -c "$NAME"', "git checkout -b x origin/develop",
+                 "env -C . git switch -c x", 'sh -c "git checkout -b x"', "git -C . switch -c x",
+                 "QUENCHING_PRIMARY_BRANCH=0 git switch -c x",
+                 "QUENCHING_PRIMARY_BRANCH=1 true; git switch -c x")
+    PASSES = ("git switch -c back-merge/2026-01-01", "git switch --no-track -c back-merge/$(date +%F)",
+              "git checkout -b back-merge/x", "git checkout -B back-merge/x",
+              "QUENCHING_PRIMARY_BRANCH=1 git checkout -b x --no-track origin/develop",
+              "QUENCHING_PRIMARY_BRANCH=1 git switch -C x",
+              "cd . && QUENCHING_PRIMARY_BRANCH=1 git switch -c x", "git branch x",
+              "git switch -c develop", "git checkout -b main origin/main",
+              "git checkout --track origin/develop", 'git checkout -B "$NAME"',
+              "git checkout -- file", "git checkout -p", 'echo "git switch -c x"')
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+
+    def slot(self, where=None):
+        path = where or self.root.parent / f"{self.root.name}-slot-1"
+        git(self.root, "worktree", "add", "-q", "-b", "plan/8-y", str(path))
+        install(path, git=self.settings)
+        return path
+
+    def test_a_folder_the_guard_cannot_read_passes_a_creation_only(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ('cd "$TMP" && git checkout -b x',
+                        'cd "$(mktemp -d)" && git init && git switch -c x',
+                        f"git init {self.root}-new && git -C {self.root}-new checkout -b y",
+                        'git -C "$D" switch -c x',
+                        "cat > s.sh <<'EOF'\ngit switch -c x\nEOF", 'echo "git switch -c x"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        self.assertDenied('cd "$TMP" && git switch other', "switch there")
+        for command in (f"cd {self.root} && git switch -c x", f"git -C {self.root} switch -c x"):
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
+    def test_creating_and_entering_is_denied_over_a_slot(self):
+        self.slot()
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
+    def test_the_refusal_never_names_the_override(self):
+        self.slot()
+        reason = run("git switch -c x", self.root)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertNotIn("QUENCHING_PRIMARY_BRANCH", reason)
+
+    def test_a_slot_inside_the_checkout_counts(self):
+        self.slot(self.root / ".worktrees" / "repo-slot-2")
+        self.assertDenied("git switch -c x", self.REFUSAL)
+
+    def test_the_passes_over_a_slot(self):
+        self.slot()
+        for command in self.PASSES:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_override_does_not_lift_the_switch_to_an_existing_branch(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ("QUENCHING_PRIMARY_BRANCH=1 git switch other",
+                        "QUENCHING_PRIMARY_BRANCH=1 git checkout -B other"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "switch there")
+
+    def test_no_slot_registered_passes(self):
+        for worktree in (None, self.root.parent / "scratch"):
+            if worktree:
+                git(self.root, "worktree", "add", "-q", "-b", "plan/9-z", str(worktree))
+            for command in self.CREATIONS:
+                with self.subTest(command=command, worktree=worktree):
+                    self.assertSilent(command)
+
+    def test_the_key_off_passes(self):
+        self.slot()
+        self.declare(FLOW)
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_linked_worktree_passes(self):
+        linked = self.slot()
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertSilent(command, cwd=linked)
+
+
 class SecretCopies(Repository):
     def test_a_secret_leaving_the_checkout_is_warned(self):
         for command in ("cp .env ../outro/.env", "ln -s $PWD/.env /tmp/wt/.env",

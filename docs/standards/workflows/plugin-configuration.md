@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3177
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
 maintainer: quenching
 ---
 
@@ -497,7 +497,8 @@ repository without the key already gets the signal without being blocked. For th
 the plugin refuses: no OpenCode permission key does (OpenCode v2.4.4), so the deploy writes none,
 and in a target without the plugin the path is to detect and collect that worktree (spec 2308),
 never to refuse it. The same `true` also makes `guard-shell` and the plugin **deny** a `git switch`
-or `git checkout` that moves the primary checkout off its branch (the free forms are listed in
+or `git checkout` that moves the primary checkout off its branch, a new branch it enters included
+once the repository has a registered slot (the free forms and the passes are listed in
 [hooks.md](../automation/hooks.md), `guard-shell`); without the key nothing is said. A worktree cut that way has
 no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
 `/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
@@ -653,7 +654,7 @@ repeats it or cannot be read.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
-| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, or with a dependency it could not check, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, or with a dependency it could not check, it exits 1 and the release stops, with `select` on or off; `cq git release status` says when it is due with `select` off (`vulnerabilityCheck`) and refuses an invalid value; see [release-flow.md](release-flow.md) §The dependency check |
 | `specs.release.uncheckedExceptions` | a list of `{dependency, reason}`, both non-empty and no other key — anything else refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is let through | `cq toolchain outdated`, only with `blockVulnerabilityFrom` declared; see [release-flow.md](release-flow.md) §The dependency check |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
