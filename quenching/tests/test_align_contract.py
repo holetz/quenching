@@ -186,6 +186,63 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         for section in (probe, authorization, report):
             self.assertIn("`sk-unused`", section)
 
+    def _return_step(self):
+        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        assert_heading_order(self, align, "Applicability", "Authorization", "Re-probe and convergence",
+                             "The return to quenching", "Report")
+        return align, align.split("### The return to quenching", 1)[1].split("### Report", 1)[0]
+
+    def test_the_return_is_probed_on_a_whole_run_before_the_conformant_stop(self):
+        align, step = self._return_step()
+        probe = align.split("- **findings to return**", 1)[1].split("**Not applicable**", 1)[0]
+        self.assertIn("only on a run of every front", probe)
+        self.assertNotIn("--write", probe)
+        self.assertLess(align.index("- **findings to return**"),
+                        align.index("If all applicable fronts are conformant"))
+        self.assertIn("the conformant stop below does not end the run", " ".join(probe.split()))
+        status = align.split("## Flow: status", 1)[1]
+        self.assertNotIn("finding-return", status)
+        for line in align.splitlines():
+            if "specs finding-return" in line:
+                self.assertIn("<!-- cli: ", line)
+        self.assertIn("allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Task, Skill, "
+                      "AskUserQuestion\n", align)
+
+    def test_the_return_sends_only_after_a_yes_to_its_own_question(self):
+        align, step = self._return_step()
+        self.assertEqual(1, align.count("finding-return --write"))
+        blocks = {name: step.index(name) for name in (
+            "**Unattended**", "one question of its own", "**On a yes to that question**",
+            "finding-return --write --plan <digest> --by human-in-context", "**On a no, or no answer**")}
+        self.assertEqual(sorted(blocks.values()), list(blocks.values()))
+        unattended, asked, no = (" ".join(step[a:b].split()) for a, b in (
+            (blocks["**Unattended**"], blocks["one question of its own"]),
+            (blocks["one question of its own"], blocks["**On a yes to that question**"]),
+            (blocks["**On a no, or no answer**"], len(step))))
+        self.assertIn("the Authorization OK never covers it", " ".join(step.split()))
+        self.assertIn("send nothing and ask nothing: list in the report each finding", unattended)
+        for text in (unattended, asked, no):
+            self.assertNotIn("--write", text)
+        for field in ("the exact `text` of each file", "`to.repository`", "`to.branch`", "`author`",
+                      "the host records the account"):
+            self.assertIn(field, asked)
+        self.assertIn("everything stays in place", no)
+
+    def test_no_other_body_names_the_return(self):
+        named, read = [], 0
+        for folder in ("skills", "agents", "references"):
+            found = sorted((ROOT / folder).rglob("*.md"))
+            self.assertTrue(found, f"no body read under {folder}")
+            read += len(found)
+            named += [path.relative_to(ROOT).as_posix() for path in found
+                      if re.search(r"finding[-_]return", path.read_text(encoding="utf-8"))]
+        self.assertGreater(read, 50)
+        self.assertEqual(["skills/quenching-align/SKILL.md",
+                          "references/specs-develop/specs-surface.md"], named)
+        surface = (ROOT / named[1]).read_text(encoding="utf-8")
+        line = next(row for row in surface.splitlines() if "finding-return" in row)
+        self.assertIn("only `/quenching-align` runs it", line)
+
     def _citation_check(self, files):
         """Run half 2 over a throwaway repository holding the check, the manifest, the `cq`
         parsers half 2 measures calls against, and `files`."""
