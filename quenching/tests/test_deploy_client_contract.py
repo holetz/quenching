@@ -44,6 +44,8 @@ HANDLERS = {
                    "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
                    "Bash(env *)": SHARED,
                    "PowerShell(*worktree add*)": GUARD,
+                   "Bash(*git.exe *)": SHARED, "Bash(*gh.exe *)": SHARED, "Bash(*az.exe *)": GUARD,
+                   r"Bash(*\git *)": SHARED, r"Bash(*\gh *)": SHARED, r"Bash(*\az *)": GUARD,
                    **{f"{tool}({rule})": SHARED for tool in ("Bash", "PowerShell")
                       for rule in ("gh *", "*/git *", "*/gh *")},
                    **{f"{tool}({rule})": GUARD for tool in ("Bash", "PowerShell")

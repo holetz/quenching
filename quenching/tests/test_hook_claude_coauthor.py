@@ -94,6 +94,7 @@ class TheCoauthorHook(unittest.TestCase):
         rules = [f"{tool}({command})" for tool in ("Bash", "PowerShell")
                  for command in ("git *", "*/git *", "gh *", "*/gh *", "*cq git *")]
         rules.insert(4, "Bash(env *)")
+        rules[5:5] = [f"Bash({p})" for p in ("*git.exe *", "*gh.exe *", r"*\git *", r"*\gh *")]
         self.assertEqual({"name": "deny-claude-coauthor", "event": "PreToolUse",
                           "matcher": "Bash|PowerShell|bash|powershell", "timeout": 30, "if": rules}, hook)
         self.assertTrue((HANDLER.parent / (hook["name"] + ".py")).is_file())
@@ -102,15 +103,25 @@ class TheCoauthorHook(unittest.TestCase):
         for tool, command in (("Bash", "/usr/bin/git commit -m x"), ("Bash", "/usr/bin/gh pr create"),
                               ("Bash", "gh -R o/r pr create"), ("Bash", "env -i gh pr create"),
                               ("PowerShell", "/usr/bin/git commit -m x"), ("PowerShell", "/usr/bin/gh pr create"),
-                              ("PowerShell", "gh -R o/r pr create")):
+                              ("PowerShell", "gh -R o/r pr create"),
+                              ("Bash", "gh.exe pr create"), ("Bash", "git.exe commit -m x"),
+                              ("Bash", r"C:\tools\gh.exe pr create"), ("Bash", "/c/tools/git.exe commit -m x"),
+                              ("Bash", r"C:\tools\gh pr create"), ("Bash", r"C:\tools\git commit -m x")):
             with self.subTest(tool=tool, command=command):
                 self.assertTrue(named(tool, command))
 
+    def test_a_shell_guard_rule_names_every_exe_and_backslash_form(self):
+        for program, rest in (("git", "push"), ("gh", "pr merge 1"), ("az", "repos pr update")):
+            for command in (f"{program}.exe {rest}", f"/c/tools/{program}.exe {rest}",
+                            rf"C:\tools\{program}.exe {rest}", rf"C:\tools\{program} {rest}"):
+                with self.subTest(command=command):
+                    self.assertTrue(named("Bash", command, "guard-shell"))
 
-def named(tool: str, command: str) -> bool:
+
+def named(tool: str, command: str, hook: str = "deny-claude-coauthor") -> bool:
     """Whether an `if` rule of the hook names `command`; `fnmatch` stands in for the harness wildcard."""
     hooks = [h for m in json.loads(MODULES.read_text())["modules"] for h in m.get("owned", {}).get("hooks", [])]
-    rules = next(h for h in hooks if h["name"] == "deny-claude-coauthor")["if"]
+    rules = next(h for h in hooks if h["name"] == hook)["if"]
     return any(fnmatch.fnmatchcase(command, rule[len(tool) + 1:-1])
                for rule in rules if rule.startswith(tool + "("))
 

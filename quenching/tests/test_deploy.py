@@ -1636,6 +1636,8 @@ class Deploy(unittest.TestCase):
                           "Bash(*&)": guard, "Bash(*worktree add*)": guard,
                           "Bash(*.env*)": guard, "Bash(env *)": both,
                           "PowerShell(*worktree add*)": guard,
+                          "Bash(*git.exe *)": both, "Bash(*gh.exe *)": both, "Bash(*az.exe *)": guard,
+                          r"Bash(*\git *)": both, r"Bash(*\gh *)": both, r"Bash(*\az *)": guard,
                           "Bash(az *)": guard, "PowerShell(az *)": guard,
                           "Bash(*/az *)": guard, "PowerShell(*/az *)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
@@ -1677,11 +1679,12 @@ class Deploy(unittest.TestCase):
         # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell,
         # the `env` rule, the 2 `az` rules and the 4 wrapped push and branch rules of guard-shell,
         # the 8 of guard-shell for `gh` by name and `git`, `gh` and `az` by path, one editing handler;
-        # deny-claude-coauthor shares guard-shell's handlers and keeps the 2 of `cq git`
-        self.assertEqual(26, len(self.hook_commands()))
+        # deny-claude-coauthor shares guard-shell's handlers and keeps the 2 of `cq git`;
+        # the 6 of the `.exe` and backslash spellings in the Bash tool
+        self.assertEqual(32, len(self.hook_commands()))
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
-        self.assertEqual(12, len(self.hook_commands()))
+        self.assertEqual(16, len(self.hook_commands()))
         for command in [c for c in self.hook_commands() if "guard-edits" not in c]:
             self.assertTrue(command.endswith('" --deadline=25 deny-claude-coauthor'), command)
         self.assertFalse((self.target / ".agents/quenching/assets/hooks/warn-git-add-all.py").exists())
