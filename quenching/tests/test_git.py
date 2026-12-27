@@ -714,6 +714,14 @@ class Audit(RepoCase):
         return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
                         "--branch", "spec/1")["grants"]
 
+    def _commit_gate(self, text: str, msg: str = "gate", command: str = "bash scripts/gate.sh"):
+        """A gate script and the declaration that names it: nothing else tells the audit its name."""
+        self._commit_file("scripts/gate.sh", text, msg)
+        self._declare(ci=command)
+
+    def _declare(self, **scopes):
+        self._commit_file(".agents/quenching.json", json.dumps({"proof": {"cost": {"scopes": scopes}}}), "declare")
+
     def _lowered(self):
         return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
                         "--branch", "spec/1")["lowered"]
@@ -858,7 +866,7 @@ class Audit(RepoCase):
         for gate in gates:
             with self.subTest(gate=gate):
                 self.setUp()
-                self._commit_file("scripts/verify_repo.sh", gate, "gate")
+                self._commit_gate(gate)
                 root = gate.count("$ROOT")
                 src = "def t():\n    assert 1\n"
                 a, b = ("test_a.py", "test_b.py") if root else ("tests/test_a.py", "tests/test_b.py")
@@ -871,13 +879,13 @@ class Audit(RepoCase):
         for gate in ("python3 -m pytest tests\n", 'python3 -m unittest discover -s "$OTHER"\n'):
             with self.subTest(gate=gate):
                 self.setUp()
-                self._commit_file("scripts/verify_repo.sh", gate, "gate")
+                self._commit_gate(gate)
                 got = self._lowered_after({"tests/test_a.py": src}, "tests/test_a.py", {"tests/test_b.py": src})
-                self.assertEqual(got, {("scripts/verify_repo.sh", "warn", "discover-unrecognized")})
+                self.assertEqual(got, {("scripts/gate.sh", "warn", "discover-unrecognized")})
                 self.tearDown()
 
     def test_lowered_fails_a_move_to_a_folder_the_quoted_discover_does_not_reach(self):
-        self._commit_file("scripts/verify_repo.sh", "python3 -m unittest discover -s tests -p 'test_*.py'\n", "gate")
+        self._commit_gate("python3 -m unittest discover -s tests -p 'test_*.py'\n")
         got = self._lowered_after({"tests/test_a.py": "def t():\n    assert 1\n"},
                                   "tests/test_a.py", {"attic/tests/test_a.py": "def t():\n    assert 1\n"})
         self.assertEqual(got, {("tests/test_a.py", "fail", "test-deleted")})
@@ -889,7 +897,7 @@ class Audit(RepoCase):
                            ("lib/tests/a_cases.py", {("lib/tests/test_a.py", "fail", "test-deleted")})):
             with self.subTest(dest=dest):
                 self.setUp()
-                self._commit_file("scripts/verify_repo.sh", gate, "gate")
+                self._commit_gate(gate)
                 got = self._lowered_after({"lib/tests/test_b.py": "def t():\n    assert 1\n",
                                            "lib/tests/test_a.py": "def t():\n    assert 1\n"},
                                           "lib/tests/test_a.py",
@@ -934,52 +942,81 @@ class Audit(RepoCase):
                 self.tearDown()
 
     def test_lowered_reads_a_removed_gate_line_that_starts_with_dashes(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\n--strict\nrun one\n", "gate")
+        self._commit_gate("# gate\n--strict\nrun one\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\n", "shrink")
+        self._commit_file("scripts/gate.sh", "# gate\nrun one\n", "shrink")
         got = self._lowered()
         self.assertEqual([(e["kind"], e["detail"]) for e in got], [("gate-shrunk", ["--strict"])])
 
     def test_lowered_fails_a_shrunk_gate_and_ignores_growth(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\nrun two\n", "gate")
+        self._commit_gate("# gate\nrun one\nrun two\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\nrun two\nrun three\n", "grow")
+        self._commit_file("scripts/gate.sh", "# gate\nrun one\nrun two\nrun three\n", "grow")
         self.assertEqual(self._lowered(), [])
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\nrun three\n", "shrink")
+        self._commit_file("scripts/gate.sh", "# gate\nrun one\nrun three\n", "shrink")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                          [("fail", "gate-shrunk", ["run two"])])
 
     def test_lowered_reads_a_superset_rewrite_as_strengthened_and_a_dropped_token_as_shrunk(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A B\nrun one\n", "gate")
+        self._commit_gate("# gate\nunset A B\nrun one\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A B C\nrun one\n", "strengthen")
+        self._commit_file("scripts/gate.sh", "# gate\nunset A B C\nrun one\n", "strengthen")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                          [("info", "strengthened", "unset A B C")])
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A C\nrun one\n", "drop")
+        self._commit_file("scripts/gate.sh", "# gate\nunset A C\nrun one\n", "drop")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"]) for e in got], [("fail", "gate-shrunk")])
 
     def test_lowered_fails_a_gate_line_commented_or_neutralized_as_shrunk(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A B\nrun one\n", "gate")
+        self._commit_gate("# gate\nunset A B\nrun one\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
         for text, lost in (("# gate\n# unset A B\nrun one\n", "unset A B"),
                            ("# gate\nunset A B\ntrue || run one\n", "run one"),
                            ("# gate\nunset A B\nrun one || true\n", "run one")):
             with self.subTest(text=text):
-                self._commit_file("scripts/verify_repo.sh", text, "neutralize")
+                self._commit_file("scripts/gate.sh", text, "neutralize")
                 got = self._lowered()
                 self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                                  [("fail", "gate-shrunk", [lost])])
 
     def test_lowered_lets_one_added_line_absolve_one_removed_line(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun x\nrun x\n", "gate")
+        self._commit_gate("# gate\nrun x\nrun x\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun x y\n", "merge")
+        self._commit_file("scripts/gate.sh", "# gate\nrun x y\n", "merge")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                          [("info", "strengthened", "run x y"), ("fail", "gate-shrunk", ["run x"])])
+
+    def test_lowered_fails_a_declared_scope_changed_or_removed_and_ignores_the_task_and_a_new_one(self):
+        def at_base(**scopes):
+            self._declare(**scopes)
+            _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
+        at_base(ci="pytest", task="pytest <path>")
+        self._declare(ci="pytest", close="pytest tests/unit", task="pytest -x <path>")
+        self.assertEqual(self._lowered(), [])
+        self._declare(ci="pytest tests/unit")
+        self.assertEqual([(e["path"], e["severity"], e["kind"], e["detail"]) for e in self._lowered()],
+                         [(".agents/quenching.json", "fail", "gate-shrunk", ["ci: pytest -> pytest tests/unit"])])
+        self._commit_file(".agents/quenching.json", "{", "break")
+        self.assertEqual([e["detail"] for e in self._lowered()], [["ci: pytest -> (removed)"]])
+
+    def test_lowered_reads_the_gate_script_from_the_base_never_from_the_branch(self):
+        self._commit_gate("run one\nrun two\n", command="CI=1 bash -c './scripts/gate.sh --all; pip install -r r.txt'")
+        self._commit_file("r.txt", "a==1\n", "data")
+        _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
+        self._commit_file("scripts/gate.sh", "run one\n", "shrink")
+        self._commit_file("r.txt", "a==2\n", "data")
+        self._declare(ci="true")
+        self.assertEqual({(e["path"], e["kind"]) for e in self._lowered()},
+                         {("scripts/gate.sh", "gate-shrunk"), (".agents/quenching.json", "gate-shrunk")})
+
+    def test_lowered_knows_no_gate_script_where_nothing_is_declared(self):
+        self._commit_file("scripts/verify_repo.sh", "run one\nrun two\n", "undeclared")
+        _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
+        self._commit_file("scripts/verify_repo.sh", "run one\n", "shrink")
+        self.assertEqual(self._lowered(), [])
 
     def test_lowered_watches_a_toolchain_helper_the_gate_calls(self):
         self._commit_file("scripts/toolchain/helper.py", "one\ntwo\n", "helper")
