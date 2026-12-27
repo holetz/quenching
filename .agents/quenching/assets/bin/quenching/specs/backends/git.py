@@ -55,7 +55,8 @@ from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
 from quenching.specs import activity, elements
 from quenching.specs.parse.epics import presentation_level
-from quenching.specs.parse import PHASES, derive_info, derive_labels, resolve_one
+from quenching.specs.parse import (PHASES, board_state_of, derive_info, derive_labels,
+                                   resolve_one)
 from quenching.specs.parse.fields import set_frontmatter_record
 
 
@@ -462,14 +463,16 @@ class GitBackend(SpecBackend):
 
     def _card_transitions(self, pairs: list[tuple[dict, dict]],
                           unresolved: dict | None = None,
-                          member_states: dict[str, list[dict]] | None = None) -> list[dict]:
+                          member_states: dict[str, list[dict]] | None = None,
+                          old_states: dict[str, list[dict]] | None = None) -> list[dict]:
         """One request per spec whose lifecycle facts changed — after the store was pushed, so
         a tracker failure never undoes the document and never turns the push into a failure: it
         is returned, one `sp-card-failed` entry per spec, for the caller to report beside it.
         `unresolved` is the refusal of a card client that could not be resolved: every
         transition fails with it as its cause, and no request is made.
 
-        `member_states` maps a composite id to its derived member rows."""
+        `member_states` maps a composite id to its member rows at the pushed commit and
+        `old_states` at the previous tip: a composite is also asked when its lane differs."""
         from quenching.specs import cards
         client = None if unresolved else self.card()
         if client is None and not unresolved:
@@ -477,7 +480,9 @@ class GitBackend(SpecBackend):
         failures = []
         for old, new in pairs:
             rows = (member_states or {}).get(str(new["id"]))
-            if cards.lifecycle_key(old, rows) == cards.lifecycle_key(new, rows):
+            if cards.lifecycle_key(old, rows) == cards.lifecycle_key(new, rows) \
+                    and board_state_of(old, (old_states or {}).get(str(old["id"]))) \
+                    == board_state_of(new, rows):
                 continue
             cause = unresolved
             if client is not None:
@@ -1482,6 +1487,40 @@ class GitBackend(SpecBackend):
                 out.append(self._derive(snapshot, spec_id, "archive", path))
         return out
 
+    def read_spec_fetched(self, spec_id: int) -> dict | None:
+        """The spec after one fetch, this clone's unsent writes over it; the remote's own document
+        when the two conflict. None when the store holds none. A remote that does not answer
+        refuses."""
+        self._fetch(resolve=False)
+        self._tip_memo = None
+        tip, pending = self._local_tip(), self._pending()
+        snapshot = self._snapshot(tip)
+        if pending is not None:
+            replay = self._replay(pending, tip)
+            if spec_id not in {c["id"] for c in replay["conflicts"]}:
+                snapshot = _Tree(self, replay["view"])
+        index = self._index(snapshot)
+        if spec_id not in index:
+            return None
+        phase, path = index[spec_id]
+        return derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+
+    def write_spec_now(self, spec_id: int, judge) -> None:
+        """One document rewritten and sent at once, nothing of it left in this clone when it is
+        not: `judge(info)` answers the new text from what the remote holds with the unsent writes
+        over it, again on every attempt, and raises to write nothing."""
+        def apply(snapshot):
+            index = self._index(snapshot)
+            if spec_id not in index:
+                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                               f"'{self.branch}'", id=spec_id)
+            phase, path = index[spec_id]
+            info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+            text = guard_store_write(judge(info), self.repo_root, info["text"], BackendRefusal)
+            return {path: text}, None
+
+        self._store(apply, f"write {spec_id}")
+
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
 
@@ -1950,45 +1989,62 @@ class GitBackend(SpecBackend):
                 "phases": {i: phase for i, (phase, _) in self._read_index(snapshot).items()}}
 
     def update_finding(self, ident: str, change, proof: int | None = None) -> None:
-        """Change one finding, and move it between the two folders, in ONE commit sent at once.
+        """`update_findings` of one finding, whose `change` takes no id and whose refusal is the
+        answer of the call."""
+        self.update_findings([ident], lambda _, *view: change(*view), proof=proof)
 
-        `change(finding, closed, phases, delivered)` gets the finding (None when there is none)
-        and whether it is closed, the folder of each spec, and the frontmatter of the spec `proof`
-        names when it is archived (None when it is not, or nobody can read it), all from the view
-        the write lands on. It returns `(finding, closed)`, or None to write nothing, and runs
-        again on a lost push, over the newer view. A write leaves one file. An answer that writes
-        nothing has no push to prove its view, so one judged on a cached view is judged again
-        after a fetch."""
+    def update_findings(self, idents: list[str], change, proof: int | None = None,
+                        refused=None, label: str | None = None) -> None:
+        """Change findings, and move each between the two folders, in ONE commit sent at once.
+
+        `change(ident, finding, closed, phases, delivered)` gets the finding (None when there is
+        none) and whether it is closed, the folder of each spec, and the frontmatter of the spec
+        `proof` names when it is archived (None when it is not, or nobody can read it), all from
+        the view the write lands on. It returns `(finding, closed)`, or None to write nothing,
+        and runs again on a lost push, over the newer view. A write leaves one file. A finding
+        this clone cannot read refuses the call, or goes to `refused(ident, refusal)` when that
+        is given, and the others go on. An answer that writes nothing has no push to prove its
+        view, so one judged on a cached view is judged again after a fetch."""
         written: list[bool] = []
+        label = label or f"element finding {idents[0]}"
 
         def apply(snapshot):
-            paths = elements.finding_paths(ident)
-            path = next((p for p in reversed(paths) if p in snapshot), None) \
-                if elements.valid_id(ident) else None
             index = self._index(snapshot)
             phase, document = index.get(proof, (None, None))
-            read = [snapshot.blobs[p] for p in (path, document if phase == "archive" else None) if p]
+            paths = {i: elements.finding_paths(i) for i in idents}
+            held = {i: next((p for p in reversed(paths[i]) if p in snapshot), None)
+                    if elements.valid_id(i) else None for i in idents}
+            read = [snapshot.blobs[p]
+                    for p in (*held.values(), document if phase == "archive" else None) if p]
             texts = self._readable(read)
-            previous = texts[snapshot.blobs[path]] if path else None
-            current = elements.parse(previous, ident)
-            if path and current is None:
-                raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is not "
-                               "in this clone or is no JSON object; nothing was written")
             delivered = self._derive(snapshot, proof, phase, document)["frontmatter"] \
                 if phase == "archive" and texts[snapshot.blobs[document]] is not None else None
-            wrote = change(current, path == paths[1], {i: held[0] for i, held in index.items()},
-                           delivered)
-            if wrote is None:
-                return {}, None
-            finding, closed = wrote
-            written.append(True)
-            changes: dict[str, str | None] = {p: None for p in paths if p in snapshot}
-            changes.pop(paths[closed], None)
-            self._element_change(changes, paths[closed], ident, previous,
-                                 current if path == paths[closed] else None, finding)
+            phases = {i: entry[0] for i, entry in index.items()}
+            changes: dict[str, str | None] = {}
+            for ident in idents:
+                path = held[ident]
+                previous = texts[snapshot.blobs[path]] if path else None
+                current = elements.parse(previous, ident)
+                if path and current is None:
+                    unread = _refusal("sp-element-unreadable",
+                                      f"{path} on branch '{self.branch}' is not in this clone or "
+                                      "is no JSON object; nothing was written")
+                    if refused is None:
+                        raise unread
+                    refused(ident, unread)
+                    continue
+                wrote = change(ident, current, path == paths[ident][1], phases, delivered)
+                if wrote is None:
+                    continue
+                finding, closed = wrote
+                written.append(True)
+                changes.update({p: None for p in paths[ident] if p in snapshot})
+                changes.pop(paths[ident][closed], None)
+                self._element_change(changes, paths[ident][closed], ident, previous,
+                                     current if path == paths[ident][closed] else None, finding)
             return changes, None
 
-        self._judged_again(apply, f"element finding {ident}", "a change of a finding", written,
+        self._judged_again(apply, label, "a change of a finding", written,
                            ("sp-finding-", "sp-unknown-"))
 
     def _judged_again(self, apply, message: str, what: str, written: list[bool],
@@ -3364,18 +3420,21 @@ class GitBackend(SpecBackend):
         return changes, held
 
     def _sync_cards(self, before: str | None, after: str) -> list[dict]:
-        """One card request per spec whose lifecycle facts changed between the two tips; a
-        spec the sync created already has its card. Returns the card failures.
+        """One card request per spec whose lifecycle facts changed between the two tips, and per
+        composite whose lane a member moved; a spec the sync created already has its card.
+        Returns the card failures.
 
         The card client is first resolved here, after the push landed: a provider that cannot
         be resolved (no Azure defaults or project, no GitHub repository) is each transition's
         card failure, never the sync's.
 
-        ONLY A CHANGED SPEC IS ASKED FOR. A changed composite also reads its members at
-        `after`, for their states; nothing else is read, so the cost does not grow with the
-        store."""
-        from quenching.specs.parse.epics import (derive_composition, is_remote,
-                                                 parse_items)
+        ONLY CHANGED SPECS AND THEIR HOLDERS ARE ASKED FOR. A member moved when it starts or
+        stops being live or done, the two facts a holder's lane takes from it; only then is the
+        store searched for holders. Beyond them only their members are read, so the cost does
+        not grow with the archive."""
+        from quenching.specs import cards
+        from quenching.specs.parse.epics import (derive_composition, is_remote, member_state,
+                                                 own_status, parse_items)
         unresolved = None
         try:
             if self.card() is None:
@@ -3388,33 +3447,99 @@ class GitBackend(SpecBackend):
         if not changed:
             return []
         old_index, new_index = self._index(old), self._index(new)
-        both = sorted(changed & old_index.keys() & new_index.keys())
-        self._texts([tree.blobs[index[sid][1]] for sid in both
-                     for tree, index in ((old, old_index), (new, new_index))])
 
-        def at(tree: "_Tree", index: dict, spec_id: int) -> dict:
-            phase, path = index[spec_id]
-            return derive_info(self._descriptor(spec_id, phase, path), tree[path][1])
+        def load(sides: list[tuple["_Tree", dict, list[int]]]) -> list[dict[int, dict]]:
+            """The `info` of each side's ids that its tree holds, through one `cat-file`."""
+            held = [[(sid, *index[sid]) for sid in sids if sid in index]
+                    for _, index, sids in sides]
+            self._texts([tree.blobs[path] for (tree, _, _), rows in zip(sides, held)
+                         for _, _, path in rows])
+            return [{sid: derive_info(self._descriptor(sid, phase, path), tree[path][1])
+                     for sid, phase, path in rows} for (tree, _, _), rows in zip(sides, held)]
 
-        pairs = [(at(old, old_index, sid), at(new, new_index, sid)) for sid in both]
-        ids = {str(sid): sid for sid in new_index}
-        named = {str(info["id"]): parse_items(info) for _, info in pairs}
-        wanted = {str(i["spec"]) for items in named.values() for i in items if i["spec"]}
-        self._texts([new.blobs[new_index[ids[k]][1]] for k in wanted if k in ids])
-        read = {k: at(new, new_index, ids[k]) for k in wanted if k in ids}
-        member_states: dict[str, list[dict]] = {}
-        for _, info in pairs:
-            items = named[str(info["id"])]
-            if not items:
-                continue
-            keys = [str(i["spec"]) for i in items if i["spec"]]
-            derived = derive_composition(info, {k: read.get(k) for k in keys},
-                                         unreadable={k for k in keys
-                                                     if is_remote(k) or k not in ids})
-            member_states[str(info["id"])] = [{"id": i["spec"], "label": i["label"],
-                                               "title": i["title"], "status": i["status"]}
-                                              for i in derived["items"]]
-        return self._card_transitions(pairs, unresolved, member_states)
+        ordered = sorted(changed)
+        old_docs, new_docs = load([(old, old_index, ordered), (new, new_index, ordered)])
+        pairs = [(old_docs[sid], new_docs[sid]) for sid in ordered
+                 if sid in old_docs and sid in new_docs]
+
+        def facts(info: dict | None) -> tuple[bool, bool]:
+            status = own_status(info, member_state(info))
+            return status in ("in-progress", "ready", "unmerged"), status == "done"
+
+        moved = [sid for sid in ordered if facts(old_docs.get(sid)) != facts(new_docs.get(sid))]
+        holders: list[dict] = []
+        search_failures: list[dict] = []
+
+        def search_failed(exc: Exception) -> None:
+            cause = exc.err if isinstance(exc, BackendRefusal) else {"message": str(exc)}
+            search_failures.extend(cards.card_refusal(sid, "updated", cause).err for sid in moved)
+
+        if moved:
+            try:
+                named = [sid for sid in self._naming(after, moved) if sid not in changed
+                         and new_index.get(sid, ("",))[0] == "plans"]
+                keys = {str(sid) for sid in moved}
+                # A reviewed or executing composite keeps its lane whatever its members do.
+                holders = [info for info in load([(new, new_index, named)])[0].values()
+                           if not info["frontmatter"].get("reviewed")
+                           and info["stage"] != "executing"
+                           and any(str(i["spec"]) in keys for i in parse_items(info))]
+            except (BackendRefusal, UnicodeDecodeError) as exc:
+                search_failed(exc)
+
+        def members_of(infos: list[dict]) -> set[int]:
+            return {int(k) for info in infos for i in parse_items(info)
+                    if (k := str(i["spec"])).isdigit() and str(int(k)) == k}
+
+        wanted = members_of([info for pair in pairs for info in pair])
+
+        def read_members(ids: set[int]) -> dict[int, dict]:
+            return load([(new, new_index, sorted(ids - new_docs.keys()))])[0]
+
+        try:
+            read = read_members(wanted | members_of(holders))
+        except (BackendRefusal, UnicodeDecodeError) as exc:
+            if not holders:
+                raise
+            search_failed(exc)
+            holders, read = [], read_members(wanted)
+        at_new = {**read, **new_docs}
+        # An unchanged spec reads the same at both tips.
+        at_old = {**{sid: info for sid, info in at_new.items() if sid not in changed},
+                  **old_docs}
+
+        def states(infos: list[dict], index: dict, docs: dict) -> dict[str, list[dict]]:
+            out: dict[str, list[dict]] = {}
+            ids = {str(sid): sid for sid in index}
+            for info in infos:
+                keys = [str(i["spec"]) for i in parse_items(info) if i["spec"]]
+                if not keys:
+                    continue
+                derived = derive_composition(info, {k: docs.get(ids.get(k)) for k in keys},
+                                             unreadable={k for k in keys
+                                                         if is_remote(k) or k not in ids})
+                out[str(info["id"])] = [{"id": i["spec"], "label": i["label"],
+                                         "title": i["title"], "status": i["status"]}
+                                        for i in derived["items"]]
+            return out
+
+        pairs = sorted(pairs + [(info, info) for info in holders], key=lambda p: int(p[1]["id"]))
+        return search_failures + self._card_transitions(
+            pairs, unresolved, states([p[1] for p in pairs], new_index, at_new),
+            states([p[0] for p in pairs], old_index, at_old))
+
+    def _naming(self, commit: str, ids: list[int]) -> list[int]:
+        """The open documents of `commit` whose text may name one of `ids` as a spec item. It
+        errs towards too many, never too few: the parser decides what a document holds."""
+        pattern = f"spec[^0-9A-Za-z]*({'|'.join(map(str, ids))})($|[^0-9A-Za-z_-])"
+        code, out, err = self._git("grep", "--no-color", "--full-name", "-l", "-i", "-E", pattern,
+                                   commit, "--", f":(top,glob){PHASE_DIRS['plans']}/*.md")
+        if code not in (0, 1):                  # 1 is no match
+            raise _refusal("sp-git-failed", "git failed while searching the composites: "
+                           f"{err.strip() or code}", action="searching the composites")
+        found = {_spec_id(line.split(":", 1)[1]) for line in out.decode("utf-8", "replace").split("\n")
+                 if ":" in line}
+        return sorted(found - {None})
 
     def push(self, drop: tuple = (), collapse: bool = True) -> dict:
         """Send every pending write of the clone; `drop` discards those specs' local writes

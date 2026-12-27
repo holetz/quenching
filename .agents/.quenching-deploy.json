@@ -110,6 +110,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/revision.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/scopes.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/shell_words.py": "source",

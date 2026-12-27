@@ -23,6 +23,8 @@ from quenching.specs.roles import is_agent_run
 # `finding-set` flag -> the move it asks for.
 _MOVES = {"ask": "waiting", "repair": "repair", "spec": "spec", "resolve": "resolved",
           "dismiss": "dismissed", "reopen": "open", "severity": "severity"}
+# The flags whose one value several findings can share.
+_SHARED = ("spec", "repair", "resolve", "dismiss")
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -227,14 +229,34 @@ def _commit(root: str, sha: str) -> tuple[str, BackendRefusal | None]:
                              f"{ways}")
 
 
+def _listed(given: str) -> list[tuple[str, str | None]]:
+    """`[(id, from)]` of `ID[=FROM][,ID[=FROM]…]`; `from` is None for an id with none of its own."""
+    listed = []
+    for part in given.split(","):
+        ident, mark, frm = (piece.strip() for piece in part.partition("="))
+        if not ident or mark and not frm:
+            raise model.refuse("sp-finding-invalid", "several findings are `ID[=FROM]`, "
+                               "comma-separated, each with an id and nothing empty after `=`")
+        listed.append((ident, frm or None))
+    idents = [ident for ident, _ in listed]
+    if len(set(idents)) != len(idents):
+        raise model.refuse("sp-scope-conflict", "an id is given twice")
+    return listed
+
+
 def cmd_finding_set(args, root: str, out: Emitter) -> int:
     ident = args.finding.strip()
+    several = "," in ident or "=" in ident
     moves = [m for m in _MOVES if getattr(args, m) is not None]
     if len(moves) != 1 or args.why is not None and moves != ["severity"]:
         return out.emit_err(args.json, _refusal(
             "sp-scope-conflict", "one of `--ask`, `--repair`, `--spec`, `--resolve`, `--dismiss`, "
             "`--reopen` and `--severity` at a time, `--why` with the last alone; nothing was "
             "written"))
+    listed = _listed(ident) if several else []
+    if several and moves[0] not in _SHARED:
+        raise model.refuse("sp-scope-conflict", "several findings go with `--spec`, `--repair`, "
+                           "`--resolve` or `--dismiss`; any other move takes one id and `--from`")
     backend = _store(root)
     if backend.name != "git":
         raise BackendRefusal(elements_unsupported(backend.name))
@@ -250,6 +272,8 @@ def cmd_finding_set(args, root: str, out: Emitter) -> int:
         full, error = _commit(root, given)
         proof = {"commit": full}
     ask = model.asked(_MOVES[flag], value, proof=proof, proof_error=error, given_commit=given, **ask)
+    if several:
+        return _set_several(args, out, backend, listed, ask, (proof or {}).get("spec"))
     said: dict = {}
 
     def change(finding, closed, phases, delivered):
@@ -265,3 +289,58 @@ def cmd_finding_set(args, root: str, out: Emitter) -> int:
              "\n".join((["already so: nothing was written"] if said["already"] else [])
                        + model.lines(shown, whole=True)))
     return 0
+
+
+def _set_several(args, out: Emitter, backend, listed: list, ask: dict, proof: int | None) -> int:
+    """One move of several findings in one commit: each is judged alone and named with its result,
+    and a refused one does not hold the others."""
+    own = {ident: frm if frm is not None else ask["from"] for ident, frm in listed}
+    results: dict[str, dict] = {}       # rebuilt by every run of the change over a newer view
+
+    def row(ident, result, frm, refusal: BackendRefusal | None = None):
+        said = {} if refusal is None else {
+            "code": refusal.err["code"],
+            "message": refusal.err["message"].removesuffix("; nothing was written")}
+        results[ident] = {"id": ident, "result": result, "from": frm, **said}
+
+    def change(ident, finding, closed, phases, delivered):
+        try:
+            wrote = model.apply(finding, closed, phases, delivered,
+                                {**ask, "from": own[ident]}, ident)
+        except BackendRefusal as refusal:
+            row(ident, "refused", refusal.err.get("from") or (
+                model.from_of(finding)
+                if finding is not None and model.readable(finding, closed) else None), refusal)
+            return None
+        row(ident, "written" if wrote else "already",
+            model.from_of(wrote[0] if wrote else finding))
+        return wrote
+
+    idents = list(own)
+    try:
+        backend.update_findings(idents, change, proof=proof,
+                                refused=lambda ident, why: row(ident, "refused", None, why),
+                                label=f"element finding {' '.join(idents)}")
+    except BackendRefusal as exc:
+        if exc.err.get("code") == "sp-git-push-unanswered":
+            exc.err["ids"] = idents
+            exc.err["message"] += (f". The findings are {', '.join(idents)}: run the same call "
+                                   "again, and each one answers `already` when its move landed, "
+                                   "is written when it did not, or is named with why not")
+        raise
+    rows = [results[ident] for ident in idents]
+    count = {name: sum(r["result"] == name for r in rows)
+             for name in ("written", "already", "refused")}
+    status, head = 0, {}
+    if count["refused"]:
+        every = count["refused"] == len(rows)
+        status = 2 if every else 1
+        head = {"code": "sp-finding-none-written" if every else "sp-finding-partial",
+                "message": f"{count['refused']} of {len(rows)} findings refused, each with why in "
+                           f"`results`; " + ("nothing was written" if every else
+                                             "the others are written or already so")}
+    text = [head["message"]] if head else []
+    text += [f"{r['id']}  {r['result']}" + (f"  {r['code']}: {r['message']}" if "code" in r else "")
+             for r in rows]
+    out.emit(args.json, {"ok": not status, **head, **count, "results": rows}, "\n".join(text))
+    return status

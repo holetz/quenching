@@ -7,7 +7,7 @@ git fetch <remote>
 git_read(verb="inventory")
 specs_read(verb="status", specs=["<id>", …])   # title, stage and records.integrationDecision of each listed id
 specs_read(verb="flow")                        # production.overAge
-toolchain_read(verb="outdated")                # newer versions and known vulnerabilities, for the sheet
+toolchain_read(verb="outdated", rev="<remote>/<base>")   # newer versions and known vulnerabilities of the integration branch, for the sheet
 ```
 Read each listed spec's `dependsOn` with `cq specs depends <id> --json`. <!-- cli: no tool reads it -->
 
