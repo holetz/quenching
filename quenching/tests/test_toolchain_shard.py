@@ -122,6 +122,27 @@ class TheFiguresFromTheLogs(unittest.TestCase):
             figures = shard.weigh([shard.read_log(self.LOG)], files, root)
         self.assertEqual({"per_test": 1.0, "part_one": 16, "files": {"test_slow": 40}}, figures)
 
+    def test_a_log_of_any_number_of_parts_is_read_and_split_in_that_many(self):
+        log = "\n".join(
+            f"Light suite (part {part} of 3)\tgate\t2026-12-26T08:00:00.0000000Z {said}"
+            for part, total in ((1, 16), (2, 3), (3, 5))
+            for said in (f'file durations: {{"test_{part}":{part * 10}.0}}',
+                         "1 passed in 1.00s", f"slowest steps (total {total}s):"))
+        run = shard.read_log(log)
+        self.assertEqual([1, 2, 3], sorted(run))
+        # 15 s of part 1 outside pytest beyond the mean 3 s of the others, at 60 over 3 of wall.
+        self.assertEqual(240.0, shard.other_steps(run))
+        self.assertEqual({"test_1": 10.0, "test_2": 20.0, "test_3": 30.0},
+                         shard.seconds_by_file(run))
+        out = io.StringIO()
+        with unittest.mock.patch.object(shard, "log_of", return_value=log), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(0, shard.report_weights(["7"], REPO_ROOT, False))
+        self.assertIn("(steps 16 / 3 / 5 s)", out.getvalue())
+        self.assertEqual(2, out.getvalue().splitlines()[0].split("new figures")[1].count("/"))
+        with self.assertRaises(ValueError):
+            shard.read_log("\n".join(line for line in log.splitlines() if "part 2 of" not in line))
+
     def test_a_log_without_the_durations_of_a_part_is_refused(self):
         with self.assertRaises(ValueError):
             shard.read_log(self.LOG.replace("file durations", "durations", 1))

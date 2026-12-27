@@ -14,8 +14,8 @@ figures move the balance only: a stale or missing one never drops or repeats a t
 of the part, one per line. `--whole` gives part 1 everything (a run that measures coverage).
 `check` exits 1 unless the manifests hold every part once, agree on the selection and the commit,
 and their files are disjoint and add up to the selection. `weigh` computes the stored figures from
-the logs of `ci-develop.yml` runs (read with `gh`), prints for each run the two parts as they ran
-and as the new figures split that run's own durations, and with `--write` stores the figures with the
+the logs of `ci-develop.yml` runs (read with `gh`), prints for each run its parts as they ran and as
+the new figures split that run's own durations, and with `--write` stores the figures with the
 runs and the command they came from. Stdlib only.
 """
 
@@ -33,7 +33,7 @@ PART = re.compile(r"([1-9]\d*)/([1-9]\d*)")
 WEIGHTS = pathlib.Path(__file__).with_name("shard_weights.json")
 TEST_DEF = re.compile(r"(?m)^\s*(?:async\s+)?def test")
 # One line of `gh run view --log`: job, step, timestamp, text.
-LOG_LINE = re.compile(r"^Light suite \(part (\d+) of \d+\)\t[^\t]*\t\S+Z (.*)$")
+LOG_LINE = re.compile(r"^Light suite \(part (\d+) of (\d+)\)\t[^\t]*\t\S+Z (.*)$")
 PYTEST_END = re.compile(r"\bpassed\b.* in (\d+\.\d+)s\b")
 STEPS_END = re.compile(r"slowest steps \(total (\d+)s\)")
 DURATIONS = "file durations: "
@@ -115,37 +115,41 @@ def check(manifests: list[dict]) -> list[str]:
 def read_log(text: str) -> dict[int, dict]:
     """Per part of one run: `files` (seconds by test file), `pytest` (wall) and `total` (steps)."""
     parts: dict[int, dict] = {}
+    count = 0
     for line in text.splitlines():
         match = LOG_LINE.match(line)
         if not match:
             continue
         part = parts.setdefault(int(match.group(1)), {"files": {}, "pytest": 0.0, "total": 0})
-        said = match.group(2)
+        count = max(count, int(match.group(2)))
+        said = match.group(3)
         if said.startswith(DURATIONS):
             part["files"] = json.loads(said[len(DURATIONS):])
         elif ended := PYTEST_END.search(said):
             part["pytest"] = max(part["pytest"], float(ended.group(1)))
         elif ended := STEPS_END.search(said):
             part["total"] = int(ended.group(1))
-    if sorted(parts) != [1, 2] or not all(all(part.values()) for part in parts.values()):
-        raise ValueError("the log does not hold the durations and totals of both parts")
+    if (not parts or sorted(parts) != list(range(1, count + 1))
+            or not all(all(part.values()) for part in parts.values())):
+        raise ValueError("the log does not hold the durations and totals of every part")
     return parts
 
 
 def other_steps(run: dict[int, dict]) -> float:
     """The steps that are not pytest, in the unit of the weights: summed seconds of tests.
 
-    Part 2 runs none of them, so what part 1 spends outside pytest beyond part 2 is theirs. Wall
-    seconds turn into test seconds by the run's own ratio between the two.
+    Only part 1 runs them, so what it spends outside pytest beyond the mean of the other parts is
+    theirs. Wall seconds turn into test seconds by the run's own ratio between the two.
     """
-    wall = run[1]["total"] - run[1]["pytest"] - (run[2]["total"] - run[2]["pytest"])
+    others = [part["total"] - part["pytest"] for number, part in run.items() if number != 1]
+    wall = run[1]["total"] - run[1]["pytest"] - (statistics.mean(others) if others else 0)
     ratio = (sum(sum(part["files"].values()) for part in run.values())
              / sum(part["pytest"] for part in run.values()))
     return max(0.0, wall) * ratio
 
 
 def seconds_by_file(run: dict[int, dict]) -> dict[str, float]:
-    return {**run[1]["files"], **run[2]["files"]}
+    return {name: seconds for part in run.values() for name, seconds in part["files"].items()}
 
 
 def weigh(runs: list[dict], files: list[str], root: pathlib.Path) -> dict:
@@ -176,8 +180,9 @@ def loads(run: dict[int, dict], shares: list[list[str]]) -> list[float]:
     return result
 
 
-def gap(pair: list[float]) -> str:
-    return f"{pair[0]:.0f} / {pair[1]:.0f}, {100 * abs(pair[0] - pair[1]) / max(pair):.1f}%"
+def gap(shares: list[float]) -> str:
+    spread = 100 * (max(shares) - min(shares)) / max(shares)
+    return f"{' / '.join(f'{share:.0f}' for share in shares)}, {spread:.1f}%"
 
 
 def log_of(run: str) -> str:
@@ -195,10 +200,11 @@ def report_weights(names: list[str], root: pathlib.Path, write: bool) -> int:
         return 2
     files = expand(["quenching/tests"], root)
     figures = weigh(runs, files, root)
-    shares = split(files, 2, root, figures)
     for name, run in zip(names, runs):
-        ran = loads(run, [list(run[1]["files"]), list(run[2]["files"])])
-        walls = " / ".join(f"{run[part]['total']}" for part in (1, 2))
+        numbers = sorted(run)
+        shares = split(files, len(numbers), root, figures)
+        ran = loads(run, [list(run[number]["files"]) for number in numbers])
+        walls = " / ".join(f"{run[number]['total']}" for number in numbers)
         print(f"run {name}: as it ran {gap(ran)} (steps {walls} s); "
               f"split by the new figures {gap(loads(run, shares))}")
     command = f"python -m scripts.toolchain.shard weigh --runs {' '.join(names)} --write"
