@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
@@ -258,6 +259,34 @@ class HistoryNotRead(StoreCase):
                          {(i["value"], i["unread"]) for i in shown if "unread" in i})
         loan.refused = False
         self.assertEqual(["Espera por decisão"], [i["label"] for i in panel.portfolio(self.ctx, {})["indicators"]])
+
+
+class FeatureLineStore(StoreCase):
+    """An epic over a feature with a task line the grammar does not read, and no other epic left unread."""
+
+    def setUp(self):
+        with mock.patch(f"{__name__}.BROKEN_EPIC", CAPTURED.format(title="Vazio")):
+            super().setUp()
+        self.backend.create_spec("plans", CAPTURED.format(title="Uma"))
+        story = str(self.backend.list_specs("plans")[-1]["id"])
+        self.backend.create_spec("plans", "---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                                          f"- [ ] S1 Uma — spec: #{story}\n* [ ] S2 not read\n")
+        feature = str(self.backend.list_specs("plans")[-1]["id"])
+        self.backend.create_spec("plans", "---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                          f"- [ ] F1 F — spec: #{feature}\n- [ ] S2 Solta — spec: #{self.loose}\n")
+        self.of_feature = str(self.backend.list_specs("plans")[-1]["id"])
+
+
+class FeatureLines(FeatureLineStore):
+    def test_an_unread_line_of_a_feature_makes_the_count_a_floor_and_the_summary_partial(self):
+        summary = self.panel.summary(self.ctx)
+        self.assertTrue(summary.partial)
+        card, = (m for m in summary.metrics if m.label == "Avanço dos épicos")
+        self.assertIn("de ao menos", card.text)
+        self.assertEqual(("", ()), (card.unit, card.bar))
+        rows = {r["id"]: r for r in self.panel.portfolio(self.ctx, {})["rows"]}
+        self.assertEqual(1, rows[self.of_feature]["unread_lines"])
+        self.assertNotIn("unread_lines", rows[self.epic])
 
 
 class Checking(StoreCase):

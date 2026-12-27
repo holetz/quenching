@@ -279,14 +279,18 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
-        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [])
+        # The epic's own unread task lines and those of its features: either makes every count of it a floor.
+        unread = epic["malformed"] + sum(len(specs[spec].get("malformedTasks") or ())
+                                         for spec in {m["spec"] for m in members}
+                                         if (specs.get(spec) or {}).get("level") == "feature")
+        found = health(judged, nodes, due, [lines_unread(unread)] if unread else [])
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
-                "progress": epic["progress"], **({"unread_lines": epic["malformed"]} if epic["malformed"] else {})}
+                "progress": epic["progress"], **({"unread_lines": unread} if unread else {})}
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
@@ -318,10 +322,12 @@ class Portfolio(Panel):
                          ("ok", by_health["on-time"]), ("unknown", by_health["undated"] + by_health["unread"])))]
         lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
         unopened = trn("{n} épico não lido", "{n} épicos não lidos", lost)
+        lines = sum(r.get("unread_lines", 0) for r in rows)
+        floor = lost or lines
         if total:
             missed = sum(r["segments"].get("unread", 0) for r in rows)
             text = trn("{done} de ao menos {total} stories concluídas@@one", "{done} de ao menos {total} stories concluídas",
-                       total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if lost else \
+                       total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if floor else \
                 trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=done,
                     total=total)
             text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
@@ -329,9 +335,9 @@ class Portfolio(Panel):
             found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
                                 tr("nos épicos lidos") if lost else "",
                                 text, f"{CQ} status", "#/portfolio",
-                                () if lost else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
-        elif lost:
-            found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened, f"{CQ} status", "#/portfolio"))
+                                () if floor else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
+        elif floor:
+            found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened if lost else lines_unread(lines), f"{CQ} status", "#/portfolio"))
         return tuple(found)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
