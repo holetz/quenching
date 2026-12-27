@@ -3747,6 +3747,15 @@ class PrChecksVerb(RepoCase):
                                               {"name": "old", "result": "cancelled"}])
         self.assertEqual(payload["checks"], ["gate", "lint", "old"])
 
+    def test_a_required_skipped_check_does_not_hide_the_one_that_passed(self):
+        self.env["FAKE_GH_REQUIRED"] = '[{"name":"gate"},{"name":"verifier"}]'
+        payload = self._read('[{"name":"gate","bucket":"skipping"},'
+                             '{"name":"verifier","bucket":"pass"}]')
+        self.assertEqual(("skipped", ["gate", "verifier"], ["gate"]),
+                         (payload["state"], payload["checks"], payload["skippedRequired"]))
+        self.assertEqual([{"name": "gate", "result": "skipped"},
+                          {"name": "verifier", "result": "pass"}], payload["results"])
+
     def test_none_says_when_the_token_cannot_read_checks_or_the_api_is_unreachable(self):
         denied = self._read("", "1", "HTTP 403: Resource not accessible by personal access token")
         self.assertEqual((denied["state"], denied["reason"]), ("none", "permission"))
