@@ -12,7 +12,8 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import _ready
 import test_specs_steps as steps_test
-from quenching.specs import contract
+from quenching.specs import contract, forecast, store_loan
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -73,6 +74,41 @@ class AfterApproval(steps_test.VerbFixture):
         held = GitBackend(self.path).read_spec(int(self.one))[0]["sections"]["Design"]["body"]
         self.write("Design", "A rewritten design.\n\n" + held.strip() + "\n")
         self.assertNotIn("afterApproval", self.status())
+
+
+    def lent(self) -> dict | None:
+        """`status` over the portal's loan, a reader that lives on."""
+        code, said = store_loan.verb(self.path, ["status", self.one])
+        self.assertEqual(0, code, said)
+        return said.get("afterApproval")
+
+    def test_a_reader_that_lives_on_parses_the_feed_once_and_sees_a_new_write_at_once(self):
+        self.approve()
+        self.cli("discover", self.one, "decision: B is now in scope")
+        self.addCleanup(store_loan._ANSWERS.clear)
+        read, whole = GitBackend.list_events, []
+
+        def counted(backend, since=None, until=None):
+            whole.append(since)
+            return read(backend, since, until)
+
+        with mock.patch.object(GitBackend, "list_events", counted):
+            first = self.lent()
+            store_loan._ANSWERS.clear()
+            self.assertEqual(first, self.lent())
+            self.assertEqual([None], whole)
+            self.assertEqual(self.status()["afterApproval"], first)       # a single run agrees
+            self.cli("discover", self.one, "decision: A is dropped")
+            self.assertEqual(2, self.lent()["count"])
+
+    def test_a_refused_read_of_the_whole_feed_still_answers_from_the_asked_days(self):
+        self.approve()
+        self.cli("discover", self.one, "decision: B is now in scope")
+        self.addCleanup(store_loan._ANSWERS.clear)
+        store_loan._ANSWERS.clear()
+        refused = BackendRefusal({"code": "sp-git-failed", "message": "an old day", "exit": 2})
+        with mock.patch.object(forecast, "feed_events", side_effect=refused):
+            self.assertEqual(1, self.lent()["count"])
 
 
 class WhoBuildsAndReviews(unittest.TestCase):
