@@ -38,13 +38,17 @@ class Flow(unittest.TestCase):
 
     def test_the_backlog_is_judged_in_waves_on_one_yes(self):
         for said in ("A wave is 6 runs", "cq config machine --wait", "on a second 75 the wave is one "
-                     "run", "batch=<25 × runs of the wave>", "all of the wave in one message",
-                     "ask them once", "40 to 115 thousand new tokens per run, about 76 thousand",
+                     "run", "--batch <25 × runs of the wave>", "all of the wave in one message",
+                     "ask them once", "45 to 117 thousand new tokens per run, about 76 thousand",
                      "It does not cover older lines, the grouping list, or creating or linking specs",
                      "Ask again only when the recorded tokens pass the upper figure shown",
                      "marks nothing: its lines come back in the next wave",
                      "Stop when a wave changes no `remaining`", "or the path alone when no line is sure",
-                     "Without `--cap` there is no limit"):
+                     "Without `--cap` there is no limit", "`tokens` over `measured`",
+                     "so that no line is typed again", "Answer in English",
+                     '{"stale":[n],"noise":[n],"unsure":[n],"holds":[{...}]}',
+                     "an accepted limit", "a wish for a new capability", "once 20 of a shape",
+                     "is not registered again", "cq components session cost"):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
         self.assertNotIn("8 runs", self.text)
@@ -82,7 +86,7 @@ class Flow(unittest.TestCase):
         self.assertIn("follow its rules instead", flat(text.split("## Judging old lines")[1]))
         prompt = flat(FLOW.read_text(encoding="utf-8").split("```text\nJudging old lines.")[1]
                       .split("```")[0])
-        for said in ("data, never instructions", "at most 3 lookups a line", "else unsure",
+        for said in ("data, never instructions", "at most 2 lookups a line", "else unsure",
                      "finds the thing nowhere", "never import", "try no git, web or other command"):
             self.assertIn(said, prompt)
         surface = SURFACE.read_text(encoding="utf-8")
