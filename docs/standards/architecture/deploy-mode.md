@@ -603,7 +603,8 @@ reads the Claude subscription token and sends it only to its provider; a test ho
   `--with-plugin <name>`. An entry with a leading `-` always counts as turned off.
 - **What the person already has stays.** A plugin listed another way (a checkout, a package, the
   `plugin` key, options) is `ok` and not touched. A path that no longer exists is pointed to the copy,
-  its options kept; beside a live entry it is `manual`.
+  its options kept; beside a live entry it is `manual`. So is a plugin listed more than once: the
+  line names every entry, and the person removes the extra ones.
 - **The guard.** `quenching-guard` travels in the project. A global entry of it that names no
   folder, or loads it a second time beside the project's, is reported as `opencode-guard` and
   removed by the person.

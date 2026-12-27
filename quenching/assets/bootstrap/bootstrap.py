@@ -417,10 +417,15 @@ def opencode_home() -> Path:
 
 
 def opencode_files() -> list[Path]:
-    """The user's OpenCode config files that exist, as OpenCode reads them."""
+    """The user's OpenCode config files that exist, as OpenCode reads them; one reached by two paths
+    counts once."""
     paths = [Path(os.environ["OPENCODE_CONFIG"])] if os.environ.get("OPENCODE_CONFIG") else []
     paths += [opencode_home() / name for name in OPENCODE_NAMES]
-    return [path for path in dict.fromkeys(paths) if path.is_file()]
+    found = {}
+    for path in paths:
+        if path.is_file():
+            found.setdefault(path.resolve(), path)
+    return list(found.values())
 
 
 def _edit_json(path: Path, mutate) -> None:
@@ -711,6 +716,9 @@ def _plan_plugin(name: str, documents: list, unread: list[str], entries: list[di
     stale = state in ("absent", "broken", "older")
     carried = (plugin_source(name) / "package.json").is_file()
     missing = f"{plugin_source(name)} is not there: run `cq deploy --write` in {REPO}, then this again"
+    if len(listed) > 1:
+        every = ", ".join(f"`{entry['target']}` in {entry['file']}" for entry in listed)
+        return line("manual", f"listed {len(listed)} times: {every}; keep one and remove the rest")
     if listed:
         where = f"listed in {listed[0]['file']} as `{listed[0]['target']}`"
         if dead:
