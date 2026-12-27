@@ -1,5 +1,5 @@
 {
-  "version": "next",
+  "version": "13.1.0",
   "title": "Remove shared.guidance.develop, a key no flow reads",
   "runner": "agent",
   "applies": {"cq": ["config", "check"], "yes": 1},
