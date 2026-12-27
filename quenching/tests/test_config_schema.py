@@ -230,6 +230,16 @@ class Guidance(unittest.TestCase):
             self.assertIn("non-empty", validate(key, "  ")[1])
             self.assertEqual("project", REGISTRY[key]["scope"])
 
+    def test_the_flow_that_reads_a_key_names_it(self):
+        root = pathlib.Path(__file__).resolve().parents[1] / "skills"
+        for flow, body in (
+                ("autopilot", "quenching-specs/references/autopilot.md"),
+                ("improve", "quenching-specs/references/improve.md"),
+                ("execute", "quenching-specs/references/specs-execute/step-2-tree-isolation-state.md"),
+                ("review", "quenching-git/references/pr-review.md")):
+            with self.subTest(flow=flow):
+                self.assertIn(f"`shared.guidance.{flow}`", (root / body).read_text(encoding="utf-8"))
+
     def test_an_unknown_flow_is_named(self):
         self.assertEqual(["shared.guidance.autopilto"],
                          unknown_leaves({"shared": {"guidance": {"autopilot": "a",
