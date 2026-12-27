@@ -76,7 +76,7 @@ def azure_cache_path(org: str, project: str) -> str:
     recreated — writing somebody else's card while looking exactly like a hit. The user cache
     directory is per-machine by construction, which is the property that matters.
 
-    IT IS NOT A STORE. `spec-backend.md` §Granular reading already admits a cache inside
+    IT IS NOT A STORE. A cache is already admitted inside
     `cq specs` on three conditions — it is not authoritative, nothing outside the CLI reads
     it, and the backend stays the source of truth. Crossing processes changes none of those;
     what it changes is that a wrong entry now survives the process that wrote it, which is

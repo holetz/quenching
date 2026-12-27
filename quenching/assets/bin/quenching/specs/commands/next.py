@@ -261,8 +261,8 @@ def _table_row(c: dict, recommended: bool) -> dict:
     specs and the column already fell back to the title on the other 91%; the title is
     native, comes free in every listing, and is the one string a human already reads the
     spec by. There is no fallback left to report, which is why this returns the cells alone
-    where it used to return `(cells, fellback)` — `optional-payload-fields.md` §Retired
-    fields stay retired owns the rule that keeps `summary` out of the payload beside it."""
+    where it used to return `(cells, fellback)` — a retired field
+    stays retired, so `summary` stays out of the payload beside it."""
     t, p = c["tasks"], (c["priority"] or {})
     tasks = f"{t['checked']}/{t['total']}" if t["total"] else ""
     if t["blocked"]:

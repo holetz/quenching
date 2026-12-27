@@ -334,7 +334,7 @@ class GitHubReader:
           branch, that turned 4.8 s into 78 s of single-item GETs.
 
         Neither path derives anything of its own — both hand the same canonical document to
-        `derive_info`, which is what `spec-backend.md` §The interface is the document
+        `derive_info`, as the interface is the document
         requires. A row from a listing this process just made and a row fetched now are the
         same fact; nothing here re-reads the wire to confirm it."""
         try:
