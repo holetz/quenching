@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3131 (ADR 0030)
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3131 (ADR 0030); spec 3143
 maintainer: quenching
 ---
 
@@ -256,7 +256,12 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   and remote blob, and keeps the pending ref. It lists each write `cq specs push --drop <id>`
   deletes with its `git cat-file -p <blob>` command, and the drop answers the same list. The drop
   takes the unsent notes whose target is that spec too, by their lines: a note the remote holds, a
-  note on anything else and every read mark stay. A conflict
+  note on anything else and every read mark stay. The drop also answers what the branch keeps of
+  those specs (`kept`): the document of each, and every dropped path the branch still holds, each
+  with its `git cat-file -p` command. When the feed records no write of another clone for a
+  conflicting spec that changed on the branch, the refusal says that the change is this clone's own
+  unanswered push and names the path the branch holds (`specs/archive/<id>.md` after a move). A
+  conflict
   seen on a cached tip is judged again on a fresh fetch, once, before the sync refuses. While a
   conflict holds the pending commit on its old base, a local write to a spec the remote changed
   refuses naming that spec and the conflicting ones. A document whose blob differs from the one
@@ -294,6 +299,12 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   landed, a later write is judged from what was sent, so a text put back to the start is a change
   and is sent, or refused by name when another clone wrote the spec; if it did not land, nothing is
   owed. A push thus keeps the unsent writes in a pending commit with another sha.
+- **A phase refusal says when it may be stale.** While the note holds a spec, `promote` answering
+  `sp-same-phase` or `sp-terminal-phase` for it says that the answer comes from this clone's own
+  copy, that the branch may hold the spec in the other phase, and to run `cq specs push` and
+  repeat (`unconfirmed: true` in the payload). Code and exit stay. The note also survives a push
+  refused outright, so the message says "not confirmed", never that it landed. A move sent with no
+  pending write before it leaves no note.
 - **Closing a sync.** The tracking ref moves from the tip the sync read to the pushed commit by
   compare-and-swap, so a newer tip another process fetched meanwhile stays. The pending ref is
   deleted by compare-and-swap against the pending commit the sync sent. A write that replaced it
