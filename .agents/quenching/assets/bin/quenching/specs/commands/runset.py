@@ -4,7 +4,7 @@
 (and, for a milestone, `dependsOn` and `after:`) reaches, in execution order — a dependency before
 what asks for it, the `rank` order among free ones, a feature's stories in its own item order —
 split into `ready` (startable now) and `leftOut`, each with why: `needs-design`, `needs-approval`,
-`blocked` or `waiting`. Only an approved (or already executing) story runs, unless the caller
+`revoked`, `blocked` or `waiting`. No autonomy runs a revoked story. Only an approved (or already executing) story runs, unless the caller
 declares autonomy. Nothing here writes: it closes no epic and delivers no milestone."""
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from quenching.specs.milestone_scope import ScopeIndex, read_infos
 from quenching.specs.parse.deps import deps_of
 from quenching.specs.parse.epics import (member_state, open_block, parse_items,
                                          presentation_level, still_open, unblock_command)
+from quenching.specs.parse.records import is_revoked, revoked_line
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
@@ -132,6 +133,8 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
             left[k] = ("waiting", [])
         elif got in ("blocked", "unverified") or k in asked:
             left[k] = ("blocked", [])
+        elif is_revoked(info["frontmatter"]):
+            left[k] = ("revoked", [])
         elif not (approved or info["stage"] == "executing" or autonomous):
             left[k] = ("needs-approval" if ready_report(info)["ok"] else "needs-design", [])
         elif steps and k in steps:
@@ -179,6 +182,9 @@ def build_set(index: ScopeIndex, scope: dict[str, dict], cfg: dict, prs: dict[st
         if held is not None:
             row["why"] = (f"blocked: {open_block(index.infos[held])} — once answered: "
                           f"`{unblock_command(held)}`")
+        if row["reason"] == "revoked":
+            row["why"] = (f"{revoked_line(index.infos[row['spec']]['frontmatter'])} — a person "
+                          "approves it again")
         if steps and row["spec"] in steps:
             row["waitsFor"] = steps[row["spec"]]
     out += [{"spec": ref, "title": "", "reason": "waiting", "waitingOn": [],
