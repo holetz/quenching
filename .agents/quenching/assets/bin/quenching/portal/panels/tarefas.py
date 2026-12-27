@@ -22,7 +22,7 @@ from urllib.parse import quote
 from quenching.common.dates import today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
@@ -552,10 +552,14 @@ class Tarefas(Panel):
         """What the store recorded today, one line per spec and kind, newest first."""
         try:
             feed = self._verb(ctx, "activity", "--since", today(), "--limit", "200")
-        except Refused:
-            return []
+        except Refused as error:
+            if error.code == "sp-activity-unsupported":
+                return []
+            raise
         rows = self._everything(ctx)
-        found, seen = [], set()
+        found, seen = Events(), set()
+        if feed.get("omitted") and feed.get("events"):
+            found.since = str(feed["events"][0].get("at") or "")
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
             row = rows.get(spec_id) or {}

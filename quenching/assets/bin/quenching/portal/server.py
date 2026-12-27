@@ -78,6 +78,7 @@ from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRef
 from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, check,
                                     weight)
 from quenching.portal.panels import all_panels
+from quenching.portal.panels.reading import shown_reason
 from quenching.portal.words import language as spoken, speaking, tr
 
 STORE = "portal.store"  # the capability name `cq` lends under
@@ -679,6 +680,7 @@ class Portal:
     def shell(self) -> dict:
         ctx = self.context()
         rows, inbox, today = [], [], []
+        since, missed = "", []
         until = time.monotonic() + GUEST_WAIT
         asked = [(guest, self._ask(guest)) for guest in self.mounted.panels]
         with self.lock, self._one_read():
@@ -688,11 +690,17 @@ class Portal:
                 summary = self._summary(panel, ctx)
                 rows.append({**self._described(panel), "summary": summary})
                 if summary["state"] != "unknown":
-                    for kept, answer in ((inbox, panel.inbox), (today, panel.today)):
-                        try:
-                            kept.extend(item.payload() for item in answer(ctx))
-                        except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
-                            pass
+                    try:
+                        inbox.extend(item.payload() for item in panel.inbox(ctx))
+                    except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
+                        summary["partial"] = True      # and they are not "nothing"
+                    try:
+                        events = panel.today(ctx)
+                        today.extend(event.payload() for event in events)
+                        since = max(since, getattr(events, "since", ""))
+                    except Exception as exc:  # noqa: BLE001 — named where its events would be
+                        why = exc.message if isinstance(exc, Refused) else type(exc).__name__
+                        missed.append({"panel": rows[-1]["title"], "reason": shown_reason(why)})
         for guest, question in asked:
             summary, items, events = self._answer_of(guest, question, until)
             rows.append({**guest.describe(), "summary": summary})
@@ -706,6 +714,7 @@ class Portal:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
         return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
+                **({"today_since": since} if since else {}), **({"today_unread": missed} if missed else {}),
                 **self._unsent(ctx), **denied}
 
     def _denied(self) -> dict:

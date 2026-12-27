@@ -201,6 +201,26 @@ assert.equal(bar["aria-label"], "1 concluídas, 2 por concluir");
 """)
 
 
+class TodayNotRead(Open):
+    def test_the_home_never_says_there_is_no_record_when_the_feed_was_refused_or_cut(self):
+        self.node("""
+const { default: Inicio } = await import(ROOT + "/screens/inicio.mjs");
+const draw = async (more) => {
+  render(null, page);
+  routes["/api/shell"] = [{ inbox: [], today: [], read_only: true, panels: [], ...more }];
+  await show(html`<${Inicio} tick=${0} />`);
+  return by("today")[0].text;
+};
+let card = await draw({ today_unread: [{ panel: "Specs", reason: "fetch refused" }] });
+assert.match(card, /Não foi lido\\..*fetch refused.*Ler de novo/s);
+assert.doesNotMatch(card, /Nenhum registro/);
+card = await draw({ today_since: "2026-01-01T08:00:00Z" });
+assert.match(card, /Cobre os registros desde as \\d\\d:\\d\\d\\./);
+assert.doesNotMatch(card, /Nenhum registro/);
+assert.match(await draw({}), /Nenhum registro do store hoje\\./);
+""")
+
+
 class OneRetry(Open):
     """Every part that failed is read again by one press, whichever part holds the button."""
 

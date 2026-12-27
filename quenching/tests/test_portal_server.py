@@ -154,6 +154,25 @@ class Shell(Case):
         self.assertEqual(broken["state"], "unknown")
         self.assertIn("RuntimeError", broken["reason"])
 
+    def test_a_refused_inbox_leaves_the_panel_partial_and_a_refused_today_is_named_with_a_clean_reason(self):
+        def refuse(ctx):
+            raise pm.Refused(422, "sp-x", "https://forge.example/acme/specs.git and /opt/mirror were refused")
+
+        self.notes.inbox = self.notes.today = refuse
+        shell = json.loads(self.get("/api/shell")[2])
+        self.assertTrue(shell["panels"][0]["summary"]["partial"])
+        self.assertEqual([{"panel": "Notas", "reason": "<url> and <path> were refused"}], shell["today_unread"])
+        self.assertNotIn("today_since", shell)
+
+    def test_a_today_that_left_events_out_says_from_what_time_it_covers(self):
+        events = pm.Events()
+        events.since = "2026-01-01T08:00:00Z"
+        self.notes.today = lambda ctx: events
+        shell = json.loads(self.get("/api/shell")[2])
+        self.assertEqual("2026-01-01T08:00:00Z", shell["today_since"])
+        self.assertNotIn("today_unread", shell)
+        self.assertFalse(shell["panels"][0]["summary"]["partial"])
+
     def test_the_shell_answers_a_matching_etag_with_304_and_moves_with_content(self):
         status, headers, _ = self.get("/api/shell")
         again = self.get("/api/shell", {**AUTH, "If-None-Match": headers["ETag"]})

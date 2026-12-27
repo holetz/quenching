@@ -120,6 +120,12 @@ class Metric:
     unread: str = ""
 
 
+class Events(list):
+    """`today`'s answer when its read left events out: `since` is the time it covers from."""
+
+    since: str = ""
+
+
 @dataclass(frozen=True)
 class Event:
     """One thing that happened in the store: when (ISO, UTC), what, on which item and the state it left."""
