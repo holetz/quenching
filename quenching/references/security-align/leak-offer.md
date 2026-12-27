@@ -3,8 +3,7 @@
 Not a front: it runs only with the `security` module installed, which is what puts this file here. Read
 `leak-check` in `security_read(verb="audit")`:
 
-- **`relaxed`** with `details.declared` — the project wrote its `leakCheck`; that is its answer, and
-  nothing is offered.
+- **`relaxed`** with `details.declared` — the project's own answer: offer nothing.
 - **`relaxed`** — run `security_read(verb="leak", all=true, generic_only=true)`. Clean, offer to refuse a
   leak from now on, with
   `config_write(verb="set", key="shared.git.leakCheck", value="block", layer="project")`; with findings,

@@ -4,10 +4,10 @@ title: Upgrade actions — what a version asks of a deployed repository
 description: "A release ships actions as JSON files; `cq deploy` asks each one's read-only checks, records the pending ids in the target and prints what to do, and never runs an action."
 resource: quenching/assets/bin/quenching/common/upgrade.py, quenching/assets/bin/quenching/deploy/upgrade.py, quenching/assets/bin/quenching/deploy/cli.py
 tags: [architecture, deploy, upgrade, release]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: spec 3120
+source: spec 3120; spec 3219
 maintainer: quenching
 ---
 

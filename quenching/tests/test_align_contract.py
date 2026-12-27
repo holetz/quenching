@@ -43,6 +43,15 @@ def steps(path: pathlib.Path) -> dict[int, dict]:
     return found
 
 
+def conductor() -> str:
+    """The `/quenching-align` text a whole run reads: the skill, with `align/conduct.md` — what only
+    a run with work reads — where the skill sends to it, before its invariants."""
+    skill = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+    later = (ROOT / "references" / "align" / "conduct.md").read_text(encoding="utf-8")
+    head, tail = skill.split("## Invariants", 1)
+    return head + later + "\n## Invariants" + tail
+
+
 def assert_steps_in_order(case, path: pathlib.Path, *numbers: int) -> dict[int, dict]:
     found = steps(path)
     case.assertEqual([], [n for n in numbers if n not in found], f"missing steps in {path.name}")
@@ -116,7 +125,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
             declared_order[1:-1],
         )
 
-        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        align = conductor()
         execution = align.split("## Execution order", 1)[1].split("## Workflow", 1)[0]
         rows = [line for line in execution.splitlines() if line.startswith("| `")]
         parsed = []
@@ -149,6 +158,8 @@ class KnowledgeAlignmentContract(unittest.TestCase):
     def test_the_conductor_is_small_and_each_front_carries_its_own_text(self):
         """12,288 bytes is what a session loads for every align, one front or all of them."""
         path = ROOT / "skills" / "quenching-align" / "SKILL.md"
+        self.assertIn(".agents/quenching/references/align/conduct.md",
+                      path.read_text(encoding="utf-8").split("\nIf all applicable fronts are conformant", 1)[1])
         copies = [ROOT.parent / home / "skills" / "quenching-align" / "SKILL.md" for home in (".agents", ".claude")]
         for installed in (path, *copies):
             self.assertLessEqual(len(installed.read_bytes()), 12288, installed)
@@ -158,13 +169,13 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         text = (ROOT / offer).read_text(encoding="utf-8")
         assert_tool_call(self, text, "security_read", verb="audit")
         assert_tool_call(self, text, "config_write", verb="set", contains=('key="shared.git.leakCheck"',))
-        self.assertIn("Under the conductor", path.read_text(encoding="utf-8"))
+        self.assertIn("Under the conductor", conductor())
         for reference in sorted((ROOT / "references").glob("*-align/align.md")):
             with self.subTest(front=reference.parent.name):
                 self.assertIn("Under the conductor", heading_titles(reference.read_text(encoding="utf-8")))
 
     def test_conductor_handles_upgrade_actions_before_the_first_front(self):
-        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        align = conductor()
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]
         self.assertLess(step.index("deploy --actions"), step.index("deploy --settle-actions"))
         self.assertNotIn("--run-action", align)
@@ -179,7 +190,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # Structure: the `sk-unused` finding code is read by the components probe and carried to
         # the authorization and the report. Leaving the skill to the human is behavior, moved to
         # evals (spec 2618 task 1.5).
-        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        align = conductor()
         assert_heading_order(self, align, "Applicability", "Authorization", "Report")
         applicability = align.split("### Applicability", 1)[1].split("### Authorization", 1)[0]
         authorization = align.split("### Authorization", 1)[1].split("### Front:", 1)[0]
@@ -191,7 +202,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
             self.assertIn("`sk-unused`", section)
 
     def _return_step(self):
-        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        align = conductor()
         assert_heading_order(self, align, "Applicability", "Authorization", "Re-probe and convergence",
                              "The return to quenching", "Report")
         stage = align.split("### The return to quenching", 1)[1].split("### Report", 1)[0]
