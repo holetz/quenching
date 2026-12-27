@@ -67,12 +67,11 @@ def _demand(ranked: list[tuple], cfg: dict) -> dict:
 
 
 def _activity(root: str, scope: dict, person: str | None, day: str) -> dict:
-    """The feed over `DEFAULT_SINCE` back from now, moved by the distance between the snapshot's
-    `day` and today, so the window follows the same day every other block is derived against."""
-    from datetime import date
-    from quenching.specs.iterations import today
-    from quenching.specs.activity import DEFAULT_SINCE, activity_payload, now_utc
-    now = now_utc() + (date.fromisoformat(day) - date.fromisoformat(today()))
+    """The feed over `DEFAULT_SINCE` back from the snapshot's `day` at the current local time, so
+    the window follows the same day every other block is derived against."""
+    from datetime import date, datetime, timezone
+    from quenching.specs.activity import DEFAULT_SINCE, activity_payload
+    now = datetime.combine(date.fromisoformat(day), datetime.now().time()).astimezone(timezone.utc)
     obj, err = activity_payload(root, since=DEFAULT_SINCE, team=scope.get("team"),
                                 area=scope.get("area"), actor=person, now=now)
     if err:
