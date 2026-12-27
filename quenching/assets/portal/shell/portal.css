@@ -422,6 +422,11 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 .queue-text span { display: block; margin-top: 2px; }
 .queue-note { flex-basis: 100%; }
 .queue .action-error { flex-basis: 100%; color: var(--critical-fg); }
+.card-rows { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.card-rows li { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; line-height: 1.4; }
+.card-rows div { min-width: 0; }
+.card-rows a { font-weight: 600; text-decoration: none; }
+.card-rows .note { display: block; }
 .events { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .events li { display: flex; gap: 12px; line-height: 1.4; }
 .events time { flex: none; width: 44px; color: var(--muted); font-variant-numeric: tabular-nums; }

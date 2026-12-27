@@ -25,7 +25,8 @@ LINE = re.compile(r"Targets: (?:deploy"
 
 # The prefixes of each align front's finding codes; a new front adds its row.
 PREFIXES = {
-    "components": "ct sk", "delivery": "delivery", "design": "design", "ops": "op",
+    "components": "ct sk", "delivery": "delivery", "design": "design", "flows": "flow",
+    "ops": "op",
     "knowledge": ("attested broken bundle config dir doc frontmatter generated glossary index knowledge "
                   "listing missing no not okf readme resource root source sources stale status usage verified"),
     "opensource": "os pr", "proof": "pf", "security": "leak security", "specs": "sp", "toolchain": "tc",
@@ -40,10 +41,15 @@ FORMS = (("Targets: deploy", "texts or `cq` behaviour, nothing for the target to
 
 
 def _has_code(root: Path, front: str, code: str) -> bool:
-    """A finding code of `front`: its prefix, and a literal of its module (or `finding_code` there)."""
+    """A finding code of `front`: its prefix, and a literal of its module (or `finding_code` there).
+
+    `flows` has no module: its codes are the first cells of the table in its `align.md`."""
     prefix, rest = code.split("-", 1)
     if prefix not in PREFIXES.get(front, "").split():
         return False
+    if front == "flows":
+        table = root / "quenching/references/flows-align/align.md"
+        return bool(re.search(rf"^\| `{re.escape(code)}` \|", table.read_text(encoding="utf-8"), re.MULTILINE))
     written = re.compile(rf"""(["']){re.escape(code)}\1|finding_code\(["']{prefix}["'], ["']{rest}["']\)""")
     return any(written.search(path.read_text(encoding="utf-8"))
                for path in (root / "quenching/assets/bin/quenching" / front).rglob("*.py"))
@@ -91,6 +97,8 @@ class Grammar(unittest.TestCase):
                            ("quenching/assets/bin/quenching/design/cli.py",
                             'finding_code("design", "import-diff")\n'),
                            ("quenching/references/design-align/bands.md", "the bands\n"),
+                           ("quenching/references/flows-align/align.md",
+                            "Cites `flow-prose`.\n\n| Code | Reads |\n| --- | --- |\n| `flow-row` | `flow-cell` |\n"),
                            (Path("quenching/assets", "upgrades", "12-move.json"), "{}\n")):
             (self.root / path).parent.mkdir(parents=True, exist_ok=True)
             (self.root / path).write_text(text, encoding="utf-8")
@@ -108,6 +116,14 @@ class Grammar(unittest.TestCase):
                      "Targets: upgrade action 12-move", "Targets: none — tests only", "Targets: deploy  "):
             with self.subTest(line=line):
                 self.assertIsNone(self.judge(line))
+
+    def test_the_codes_of_flows_are_the_rows_of_its_table(self):
+        self.assertIsNone(self.judge("Targets: align flows: flow-row"))
+        self.assertIsNone(problem("Targets: align flows: flow-proof-repeated\n", ROOT))
+        for check in ("flow-prose", "flow-cell", "flow-ro", "op-code"):
+            with self.subTest(check=check):
+                self.assertIn("has no finding code", self.judge(f"Targets: align flows: {check}"))
+        self.assertIn("has no finding code", problem("Targets: align flows: flow-invented\n", ROOT))
 
     def test_no_line_and_two_lines_are_refused(self):
         self.assertIn("found 0", self.judge())

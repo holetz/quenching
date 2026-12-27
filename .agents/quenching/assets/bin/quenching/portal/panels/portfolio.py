@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import time
 from datetime import date
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
+from urllib.parse import quote
 
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
+                                    SearchItem, Summary)
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, partial, person_of, progress, spec_ref,
+from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
                                               wave_title)
 from quenching.portal.words import noted, tr, trn
 
@@ -157,6 +159,10 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
     return found
 
 
+#: The milestones the card of the home screen lists.
+NEXT_MILESTONES = 5
+
+
 class Portfolio(Panel):
     """Epics as rows with wave progress, and the Gantt of the store's schedule."""
 
@@ -245,7 +251,8 @@ class Portfolio(Panel):
 
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], nodes: Mapping[str, dict], spans: Mapping[str, dict],
              slips: Mapping[str, int], specs: Mapping[str, dict], position: int,
-             stories_of: Mapping[str, list[str]], releases: set[str], gone: set[str]) -> dict[str, Any]:
+             stories_of: Mapping[str, list[str]], releases: set[str], gone: set[str],
+             declared: Callable[[], Mapping[str, Any]]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
@@ -279,7 +286,7 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
-        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [])
+        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
@@ -334,6 +341,30 @@ class Portfolio(Panel):
             found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened, f"{CQ} status", "#/portfolio"))
         return tuple(found)
 
+    # ── the search and the card of the home screen ───────────────────────────────────────
+    def _declared(self, ctx: PortalContext) -> list[tuple[str, str, str, bool]]:
+        """`(id, name, due, delivered)` of each milestone, from the list alone: no scope and no forecast of each."""
+        return [(str(m["id"]), str(m.get("name") or m["id"]), str(m.get("due") or ""), bool(m.get("delivered")))
+                for m in self._verb(ctx, "milestones").get("milestones") or ()]
+
+    @staticmethod
+    def _milestone_href(ident: str) -> str:
+        return f"#/portfolio/marcos/{quote(ident, safe='')}"
+
+    def search(self, ctx: PortalContext) -> Search:
+        return Search(tuple(SearchItem(self.id, ident, name, self._milestone_href(ident), due, tr("Marco"))
+                            for ident, name, due, _ in self._declared(ctx)))
+
+    def card(self, ctx: PortalContext) -> Card | None:
+        """The nearest dates of the milestones not delivered, the overdue ones first."""
+        ahead = sorted((due, ident, name) for ident, name, due, delivered in self._declared(ctx)
+                       if due and not delivered)
+        today = marcos.today()
+        rows = tuple(CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
+                             tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due))
+                     for due, ident, name in ahead[:NEXT_MILESTONES])
+        return Card(tr("Próximos marcos"), rows) if rows else None
+
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
@@ -353,10 +384,10 @@ class Portfolio(Panel):
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic, with
         level, type and the milestones each serves."""
-        specs, rows, gone = self._rows(ctx)
+        milestones = self._milestones(ctx)
+        specs, rows, gone = self._rows(ctx, milestones)
         config = self._verb(ctx, "config")
         labels = marcos.type_names(config)
-        milestones = self._milestones(ctx)
         composites = self._schedule(ctx).get("composites") or {}
         members = {m["spec"] for r in rows for m in r["members"]}
         everything = self._everything(ctx)
@@ -592,7 +623,11 @@ class Portfolio(Panel):
         """`{id: row}` of every spec, open and archived, as the store holds it now."""
         return {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
-    def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict], set[str]]:
+    def _rows(self, ctx: PortalContext, milestones: marcos.Milestones | None = None,
+              ) -> tuple[dict[str, dict], list[dict], set[str]]:
+        # One reading of the milestones for every epic: the page's own, or one asked when a row needs a name.
+        declared = once((lambda: {"milestones": milestones.list}) if milestones else
+                        (lambda: self._verb(ctx, "milestones")))
         schedule = self._schedule(ctx)
         nodes = list(schedule.get("nodes") or ())
         spans, slips = self._spans(nodes), self._slips(nodes)
@@ -601,7 +636,7 @@ class Portfolio(Panel):
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
         stories_of = self._stories_of(schedule.get("composites") or {}, everything)
-        return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases, gone)
+        return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases, gone, declared)
                        for n, e in enumerate(self._epics_of(specs), 1)], gone
 
     def _flow(self, ctx: PortalContext) -> dict:

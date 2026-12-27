@@ -848,7 +848,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
 
 def _pending(backend) -> dict:
     """`{pending}`: the git store's unsent local writes, `{specs, artifacts, since}`, or None
-    (nothing pending, or a tracker backend). When git does not say, `pending` is `unknown` and
+    (nothing pending, or a backend that holds no pending write). When git does not say, `pending` is `unknown` and
     `pendingReason` tells why."""
     try:
         state = getattr(backend, "pending_state", lambda: None)()

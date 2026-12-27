@@ -1,4 +1,4 @@
-"""`cq git release draft|tag|publish|status` — the changelog entry travels with the tag, and the tag
+"""`cq git release draft|tag|publish|status|proof` — the changelog entry travels with the tag, and the tag
 reaches the provider's own release surface (spec 2630).
 
 * `draft` builds the `## <version>` entry from what accumulated since the previous tag: the body of
@@ -17,6 +17,7 @@ reaches the provider's own release surface (spec 2630).
   branch, which must name the branch being published as its `releaseBranch` (spec 3012).
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
+* `proof` says whether the CI already judged the content of a commit (`release_proof.py`, spec 3149).
 * The push command handed to a person runs from any directory: it enters the checkout that holds the
   primary branch and calls that checkout's own `cq` (spec 2891).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
@@ -547,43 +548,14 @@ def _status(args) -> int:
     return cmd_status(args)
 
 
-ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status}
+def _proof(args) -> int:
+    from quenching.git.release_proof import cmd_proof
+    return cmd_proof(args)
+
+
+ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status,
+           "proof": _proof}
 
 
 def cmd_release(args) -> int:
     return ACTIONS[args.action](args)
-
-
-def add_parser(sub) -> None:
-    sp = sub.add_parser("release", help="the stages of a release: where it stands, the changelog entry, the "
-                                          "annotated tag and the provider's release")
-    rel = sp.add_subparsers(dest="action", required=True)
-    pp = rel.add_parser("draft", help="the ## <version> entry from ## Unreleased, the changelog.d fragments and the "
-                                      "merges since the previous tag; --write puts it in CHANGELOG.md")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the version the entry is for")
-    pp.add_argument("--since", metavar="REF", help="the previous release (default: the last version tag before --to)")
-    pp.add_argument("--to", metavar="REF", help="the tip to tag (default: HEAD)")
-    pp.add_argument("--write", action="store_true", help="write the entry into CHANGELOG.md")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("tag", help="on the primary branch: commit CHANGELOG.md alone and create the "
-                                    "annotated tag whose message is the entry; never pushes")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the tag to create")
-    pp.add_argument("--allow-missing-fragments", action="store_true",
-                    help="tag although the entry carries neither a new changelog.d fragment nor its id")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("push", help="from the clean primary branch: push it and the version's annotated "
-                                     "tag in one atomic push; a second run has nothing to push")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the tag on HEAD")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("publish", help="after the tag is pushed: a GitHub Release with the entry, or "
-                                        "on Azure DevOps the tag's link")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the pushed tag")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--draft", action="store_true", help="GitHub only: a draft release")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("status", help="the release's stages: which are on and why, the signal of each "
-                                       "and the next one; writes nothing")
-    pp.add_argument("--spec", metavar="ID", help="the conducting spec")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")

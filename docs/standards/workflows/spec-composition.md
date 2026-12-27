@@ -93,8 +93,7 @@ decides; cards, `list`, `status`, the contract and the portal read it.
 
 The level reaches the tracker as a projection: the label `spec:feature` / `spec:epic` on the card
 (`spec:story` writes nothing) and a `Level: Feature` line in the card body. `list` and `status` rows
-carry `level`; a lean listing of a backend whose index holds no document (GitHub, Azure) answers
-`level: null`. `workItemTypes` in `plugin-configuration.md` has nothing to configure for it.
+carry `level`. `workItemTypes` in `plugin-configuration.md` has nothing to configure for it.
 
 The verbs that spell `epic` in their names (`status --epic`, `next --epic`, `epic_progress`,
 `link add <composite>`) serve a feature and an epic alike.
@@ -159,8 +158,8 @@ id, so a member is never listed under two spellings.
 
 - **Resolution is derived from `origin`, never configured.** The foreign store's URL is this
   repository's `origin` URL with its trailing `<owner>/<repo>[.git]` swapped: `https://`, scp-like
-  `git@host:` and local paths alike. A URL without that path shape (Azure DevOps `/_git/`) and a
-  tracker backend resolve nothing: their foreign members are `unreadable`.
+  `git@host:` and local paths alike. A URL without that path shape (Azure DevOps `/_git/`)
+  resolves nothing: its foreign members are `unreadable`.
 - **Read-only by construction.** The store is read through the git backend's read-only mirror under
   `$XDG_CACHE_HOME/quenching/mirrors/`, one `read_specs` per foreign repository; nothing is written
   into either repository's `.git` or store. The fetch TTL and `QUENCHING_SPECS_NO_FETCH` apply as on

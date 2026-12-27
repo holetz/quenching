@@ -128,6 +128,13 @@ def marker_displaced(body: str, by_tool: bool) -> bool:
     return by_tool or bool(_MARKER_ANYWHERE.search(_CODE.sub(" ", body)))
 
 
+def marker_quoted(body: str, by_tool: bool) -> bool:
+    """Whether a text that is no spec and no card holds the marker only as a quotation."""
+    body = (body or "").replace("\r\n", "\n")
+    return not (hybrid_unwrap(body)[1] or _CARD_MARKER.match(body) or marker_displaced(body, by_tool)
+                ) and bool(_MARKER_ANYWHERE.search(body))
+
+
 HYBRID_PART_MARKER_RE = re.compile(r"\A<!--\s*quenching-spec-part:\s*(\d+)/(\d+)"
                                    r"(?:\s+eol=(\d))?\s*-->[ \t]*\r?\n")
 #: The label prefix the tool writes on the items it keeps a spec or a card in.

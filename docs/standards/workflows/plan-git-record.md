@@ -117,7 +117,7 @@ exit 0.
 Older documents may carry `commit: <sha>` anchors. They remain supported and are never
 backfilled: the sha describes the history that existed when that record was made. A spec write
 after a code commit is not a second code commit, because the document lives on the `quenching`
-branch (or in a tracker), outside the code branch.
+branch, outside the code branch.
 
 Older subject records are supported in the same way:
 
