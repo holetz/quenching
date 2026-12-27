@@ -123,13 +123,14 @@ with `~` (`leak-denylist-invalid`), and inside the repository it is taken only w
 line is named by its number. A leading byte order mark is ignored, so it never hides the first term.
 
 **The hooks a target receives warn, and refuse only where the repository says so.** The shipped
-`pre-commit` and `pre-push` call `cq git leak --staged` and `--pre-push`: the same scanner and the
-same patterns, in the `git` package because this module is optional in a target. `shared.git.leakCheck`
+`pre-commit` and `pre-push` run `cq git leak --staged` and `--pre-push` (`pre-commit` through
+`cq git identity --staged --leak`, [hooks.md](../automation/hooks.md) §The leak check of the shipped
+githooks): the same scanner and the same patterns, in the `git` package because this module is optional in a target. `shared.git.leakCheck`
 ([`plugin-configuration.md`](../workflows/plugin-configuration.md)) is `warn` by default, so an upgrade
 never stops a team on an old finding, and `block` refuses. The private denylist counts when it exists
 or is declared, and is never required. A check that is missing, fails or passes 60 seconds is one line
 on stderr and the operation goes on. Only exit 10 of `cq git leak` means "refuse": a Python that breaks
-exits 1. The scan runs in a process of its own, ended with its children at the limit. The verb serves only the hooks, so no
+exits 1. Behind the identity, nothing the leak half raises leaves as 1 or 2. The scan runs in a process of its own, ended with its children at the limit. The verb serves only the hooks, so no
 generated grant names it (`HOOK_ONLY` in `mcp/coverage.py`).
 
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
@@ -178,7 +179,7 @@ lease is untouched and no hook is skipped. Three callers apply it:
 
 `cq git identity` sits in the `git` package because every deployed target carries it, while this
 module is optional. `cq deploy` ships `pre-commit` and `pre-push` under
-`.agents/quenching/assets/githooks/`, each calling it and then `cq git leak`. Activation stays the per-machine choice
+`.agents/quenching/assets/githooks/`, each judging the identity and then the leaks. Activation stays the per-machine choice
 above: deploy writes no git configuration, and warns while a target declares the list and its
 `core.hooksPath` does not point at those hooks (`git config core.hooksPath
 .agents/quenching/assets/githooks`).

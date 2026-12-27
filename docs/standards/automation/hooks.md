@@ -212,11 +212,17 @@ counts as a run.
 <!-- rules -->
 
 **What is being committed or pushed is searched for leaked secrets.** The shipped `pre-commit` and
-`pre-push` call `cq git leak` after the identity check. It judges the staged version of each staged
+`pre-push` look for leaks after the identity check. It judges the staged version of each staged
 file, or the added lines, messages and emails of the commits the push publishes, and never the whole
 tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed and the operation goes
 on; at `block` it is refused. The hook refuses on exit 10 alone: a check that is missing, fails or
-passes 60 seconds is one line on stderr, under `block` too. What counts as a leak is owned by
+passes 60 seconds is one line on stderr, under `block` too.
+
+**`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
+first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
+10 the leak one. Any other code is no answer (a `cq` without the flag, a killed process), and the hook
+makes the two calls one at a time: the identity refuses when it cannot run, the leak check does not.
+`pre-push` keeps the two calls. What counts as a leak is owned by
 [security-pillar.md](../architecture/security-pillar.md) §The leak gate.
 
 ## The branch protection githooks
