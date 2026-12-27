@@ -14,7 +14,8 @@ Coverage belongs to its own source root.
 
 `pf-unmeasured-surface` is raised when the suite claims coverage without naming the source root, or
 when a tracked product surface is outside the declared measurement without an explicit reason.
-`pf-no-floor` is raised when a measured root has no floor or ratchet record.
+`pf-no-floor` is raised when a measured root has no floor or ratchet record, except in a repository
+with no Python at all and no coverage artifact, where `conditional` carries it as a note.
 
 The floor is a coverage ratchet: a successful gate may raise it to the measured value, and the
 contract sets no universal percentage.
@@ -62,7 +63,11 @@ apply.
 
 In a project of another language `conditional` also says what the front cannot measure. Under
 `pf-no-floor`: the ratchet reads only coverage.py output, so a floor file is declared, never
-measured, and the finding still applies without one. Under `pf-no-ci`, `undetermined`: the root holds
+measured. The finding is dropped, and the note says how to declare that file, only when all of this
+holds: the project reads as another language; no Python source, script or manifest exists outside
+environments and the deployed quenching payload; every file and folder could be read, with no linked
+folder; and there is no floor and no coverage artifact the ratchet would read. Python anywhere, a
+declared floor or artifact, or an unreadable tree keeps the finding. Under `pf-no-ci`, `undetermined`: the root holds
 manifests of several languages and CI does not run the declared `ci` scope. The text output of the
 status verb prints these notes there.
 
@@ -210,7 +215,7 @@ The gate contract defines these codes:
 | Code | Meaning | Severity | Band |
 | --- | --- | --- | --- |
 | `pf-unmeasured-surface` | A claimed product surface is outside the declared measurement without a reason. | `error` | judgement |
-| `pf-no-floor` | A measured source root has no coverage floor or ratchet record. | `error` | structural |
+| `pf-no-floor` | A measured source root has no coverage floor or ratchet record; a note instead with no Python at all and no coverage artifact. | `error` | structural |
 | `pf-stop-first` | The authoritative gate stops after the first failure. | `error` | structural |
 | `pf-order-unproven` | Test order independence has not been exercised with observable evidence. | `error` | structural* |
 | `pf-no-ci` | The repository holds no CI definition. | `error` | judgement |

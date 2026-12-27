@@ -666,6 +666,43 @@ def manifest_languages(repo_root: str) -> list[str]:
                    if any(Path(repo_root).glob(name))})
 
 
+_PYTHON_SUFFIXES = (".py", ".pyw", ".pyi", ".pyx", ".ipynb")
+_PYTHON_FILES = frozenset({"pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini", "Pipfile",
+                           "Pipfile.lock", "poetry.lock", "uv.lock", ".coveragerc",
+                           ".python-version"})
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def python_free(repo_root: str) -> bool:
+    """No Python source, script or manifest anywhere, and every file of the tree was read.
+
+    Stricter than the runner reading: only environments, `.git` and the deployed quenching payload
+    are left out, and a link to a folder or anything unreadable answers False."""
+    try:
+        for directory, dirnames, filenames in os.walk(repo_root, onerror=_raise):
+            dirnames[:] = [name for name in dirnames
+                           if name != ".git" and name not in _ENV_DIRS
+                           and not (name == "quenching" and Path(directory).name == ".agents")]
+            if any(os.path.islink(os.path.join(directory, name)) for name in dirnames):
+                return False
+            for name in filenames:
+                path = Path(directory) / name
+                if (name.lower().endswith(_PYTHON_SUFFIXES) or name in _PYTHON_FILES
+                        or (name.startswith("requirements") and name.endswith(".txt"))
+                        or not path.is_file()):
+                    return False
+                with path.open("rb") as handle:
+                    first = handle.readline(128)
+                if first.startswith(b"#!") and (b"python" in first or b"uv run" in first):
+                    return False
+    except OSError:
+        return False
+    return True
+
+
 def _has_pytest_files(repo_root: str) -> bool:
     """A `conftest.py`, or a test module that imports pytest, anywhere outside dependencies."""
     for directory, dirnames, filenames in os.walk(repo_root):

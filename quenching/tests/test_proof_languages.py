@@ -71,14 +71,58 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
         self.assertNotIn("pf-order-unproven", _read(
             "package.json", "npm test", {"orderProof": "jest runs files in isolation"})[1])
 
-    def test_an_unmeasured_floor_is_undetermined_with_or_without_the_file(self):
-        for files, error in (({"src/a.go": "package a\n"}, True),
-                             ({"src/a.go": "package a\n", ".coverage-floor.json": "{}"}, False)):
-            with self.subTest(error=error):
+    def test_an_unmeasured_floor_is_a_note_with_or_without_the_file(self):
+        for files in ({"src/a.go": "package a\n"},
+                      {"src/a.go": "package a\n", ".coverage-floor.json": "{}"},
+                      {"src/a.go": "package a\n", ".agents/quenching/assets/bin/cq.py": ""}):
+            with self.subTest(files=files):
                 _, codes, conditional = _read("go.mod", "go test ./...",
                                               {"measuredRoots": ["src"]}, files)
-                self.assertEqual(error, "pf-no-floor" in codes)
+                self.assertNotIn("pf-no-floor", codes)
                 self.assertTrue(conditional["pf-no-floor"].startswith("undetermined"))
+
+    def test_any_python_or_a_coverage_artifact_keeps_the_floor_an_error(self):
+        for name, text in (("tools/gen.py", ""), ("web/notebook.ipynb", "{}"),
+                           ("svc/pyproject.toml", ""), ("requirements-dev.txt", ""),
+                           (".github/scripts/release.py", ""), ("vendor/lib.py", ""),
+                           ("bin/tool", "#!/usr/bin/env python3\n"),
+                           ("coverage.json", "{}"), ("coverage/coverage.json", "{}")):
+            with self.subTest(name=name):
+                codes = _read("package.json", "npm test", {"measuredRoots": ["src"]},
+                              {"src/a.js": "", name: text})[1]
+                self.assertIn("pf-no-floor", codes)
+
+    def test_a_tree_that_cannot_be_read_keeps_the_floor_an_error(self):
+        for make in (lambda root: (root / "gone").symlink_to(root / "nowhere"),
+                     lambda root: (root / "linked").symlink_to(root / "src")):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                _tree(root, "go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                      {"src/a.go": "package a\n"})
+                make(root)
+                self.assertIn("pf-no-floor", {item.code for item in
+                                              run_checks(build_inventory(directory)[0])})
+
+    def test_without_a_manifest_the_floor_stays_an_error(self):
+        codes = _read("README.md", "make test", {"measuredRoots": ["src"]}, {"src/a.go": ""})[1]
+        self.assertIn("pf-no-floor", codes)
+
+    def test_doctor_and_status_pass_without_python_and_fail_with_it(self):
+        proof = {"measuredRoots": ["src"], "layers": {}, "orderProof": "the runner isolates files",
+                 "cost": {"tempRoot": "isolated", "workers": "auto", "rerun": "go test -run x",
+                          "scopes": {"task": "go test <path>", "close": "go test -short ./...",
+                                     "ci": "go test ./..."}}}
+        for extra, expected in (({}, 0), ({"tools/gen.py": ""}, 1)):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as directory:
+                _tree(Path(directory), "go.mod", "go test ./...", proof,
+                      {"src/a.go": "package a\n", **extra})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(["--root", directory, "readme", "--write"])
+                    for verb in ("doctor", "status"):
+                        output = io.StringIO()
+                        with contextlib.redirect_stdout(output):
+                            code = main(["--root", directory, verb])
+                        self.assertEqual(expected, code, output.getvalue())
 
     def test_the_gate_of_a_mixed_repository_is_undetermined(self):
         files = {"go.mod": "module a\n"}
