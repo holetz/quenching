@@ -30,7 +30,7 @@ from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
 from quenching.config.schema import REGISTRY, near_keys, schema as key_schema, unknown_leaves, validate
-from quenching.config.seed import (blocked_node, missing_keys, seed_document, set_leaf,
+from quenching.config.seed import (blocked_node, declares, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
 
 
@@ -320,19 +320,26 @@ def cmd_set(args) -> int:
     unset = args.cmd == "unset"
     dry_run = bool(getattr(args, "dry_run", False))
     spec = REGISTRY.get(args.key)
-    if spec is None:
-        return refuse({"code": "cq-config-key-unknown", "key": args.key,
-                       "message": f"{args.key} is not a configuration key",
-                       "remedy": "`cq config schema` lists every key"}, args.json)
+    unknown = {"code": "cq-config-key-unknown", "key": args.key,
+               "message": f"{args.key} is not a configuration key",
+               "remedy": "`cq config schema` lists every key"}
+    # `unset` also removes what the layer declares and no key names; never a block of real keys.
+    if spec is None and (not unset or any(name.startswith(args.key + ".") for name in REGISTRY)):
+        return refuse(unknown, args.json)
     if args.layer == "project" and (refused := _file_only(args.cmd, args)) is not None:
         return refused
-    if args.layer == "local" and spec["scope"] == "project":
+    if spec is None:
+        near = near_keys([args.key]).get(args.key)
+        scope = REGISTRY.get(near, {}).get("scope")
+    else:
+        scope = spec["scope"]
+    if args.layer == "local" and spec and scope == "project":
         return refuse({"code": "cq-config-scope-project", "key": args.key,
                        "message": f"{args.key} is a project key: the team's contract, which the "
                                   "local layer cannot set",
                        "remedy": "write it with --layer project"}, args.json)
     # `unset` stays open: it is how a versioned declaration is removed.
-    private = args.layer == "project" and spec["scope"] == "private"
+    private = args.layer == "project" and scope == "private"
     if private and not unset:
         return refuse({"code": "cq-config-scope-private", "key": args.key,
                        "message": f"{args.key} is a private key: the versioned file would publish "
@@ -358,6 +365,8 @@ def cmd_set(args) -> int:
                        + "; rewriting the file would delete the earlier one",
                        "remedy": "join the declarations of each key into one, then run it again"},
                       args.json, [])
+    if spec is None and not declares(document, args.key):
+        return refuse(unknown, args.json)
     # names the node and never its value, which may be private
     node = blocked_node(document, args.key)
     if node is not None:
