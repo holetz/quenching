@@ -46,7 +46,7 @@ const COAUTHOR_FAST = /co-authored-by|generated (?:with|by)|noreply@(?:anthropic
 const WRITES_MESSAGE = /\bgit\b(?:(?!\bgit\b)[^\n|;&])*\b(?:commit|merge|tag|notes)\b|\bcq\s+git\b/
 const REPOSITORY = /(?<!\s)\s+(?:-R|--repo)[\s=]*(?![\s=])[^\s|;&]+/g
 const GH_PR = /\bgh(?:\.exe)?["']?\s+pr\b/
-const GH_PAIRS = /\bgh(?:\.exe)?["']?(?:\s+(?:-R|--repo)(?:\s*=+(?=\s))*\s*[^\s|;&]+){0,100}\s+pr\b/
+const GH_PAIRS = /\bgh(?:\.exe)?["']?(?:\s+(?:-R|--repo)(?:\s*=+(?=\s))*\s*[^\s|;&]+){0,16}\s+pr\b/
 export const writesMessage = (command: string): boolean =>
   WRITES_MESSAGE.test(command) || GH_PAIRS.test(command) || GH_PR.test(command.replace(REPOSITORY, ""))
 const COAUTHOR_REASON =

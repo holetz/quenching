@@ -19,14 +19,14 @@ import sys
 
 FAST = re.compile(r"co-authored-by|generated (?:with|by)|noreply@(?:anthropic|openai)", re.I)
 # Each pattern is read on whatever a command holds, so none may backtrack over a long run: a `git`
-# reaches up to the next one, and `gh` reads at most 100 `-R`/`--repo` pairs before `pr` (a value may
+# reaches up to the next one, and `gh` reads at most 16 `-R`/`--repo` pairs before `pr` (a value may
 # hold another `gh`, which reads them again); past that, the command with the pairs dropped is read.
 # `gh` is also `gh.exe`, or a quoted path.
 WRITES_MESSAGE = re.compile(r"\bgit\b(?:(?!\bgit\b)[^\n|;&])*\b(?:commit|merge|tag|notes)\b|\bcq\s+git\b")
 REPOSITORY = re.compile(r"(?<!\s)\s+(?:-R|--repo)[\s=]*(?![\s=])[^\s|;&]+")
 GH_PR = re.compile(r"""\bgh(?:\.exe)?["']?\s+pr\b""")
 # A pair's value is `[\s=]*` and a word, spelled so the two cannot trade characters.
-GH_PAIRS = re.compile(r"""\bgh(?:\.exe)?["']?(?:\s+(?:-R|--repo)(?:\s*=+(?=\s))*\s*[^\s|;&]+){0,100}\s+pr\b""")
+GH_PAIRS = re.compile(r"""\bgh(?:\.exe)?["']?(?:\s+(?:-R|--repo)(?:\s*=+(?=\s))*\s*[^\s|;&]+){0,16}\s+pr\b""")
 
 
 def writes_message(command: str) -> bool:
