@@ -193,10 +193,10 @@ _k("shared.ci.enforce", "enum", CI["enforce"], "git", "project",
    "cq git pr merge, /release, the autopilot and the orchestrator",
    ("Require green CI", "required: every check green; when-present: a PR with no check may merge; "
     "off: also with checks pending. A red check never merges, and a relaxed value needs the "
-    "gate record of the PR's head, green (written by verify_repo.sh)."),
+    "gate record of the PR's head, green (written by cq proof run)."),
    ("Exigir CI verde", "required: todo check verde; when-present: PR sem check pode mergear; "
     "off: também com checks pendentes. Check vermelho nunca mergeia, e um valor relaxado exige "
-    "o registro do gate da cabeça do PR, verde (gravado pelo verify_repo.sh)."), choices=list(CI_ENFORCE))
+    "o registro do gate da cabeça do PR, verde (gravado pelo cq proof run)."), choices=list(CI_ENFORCE))
 _k("shared.ci.integrationEnforce", "enum", None, "git", "project",
    "cq git pr merge, for a PR whose base is shared.git.integrationBranch",
    ("Require green CI into integration", "enforce for a PR into the integration branch, whose "

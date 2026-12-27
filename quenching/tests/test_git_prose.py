@@ -76,6 +76,11 @@ class ReviewerGrants(unittest.TestCase):
         for raw in ("git log:*", "git show:*", "git diff:*"):
             self.assertNotIn(raw, grants)
 
+    def test_the_reviewer_runs_only_the_declared_scopes_and_reads_their_diff_first(self):
+        text = (PLUGIN_ROOT / "agents" / "spec-reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("\ntools: Read, Grep, Glob, Bash(cq git history:*), Bash(cq proof run:*)\n", text)
+        self.assertIn("read the diff of the declared scopes and of the scripts they call", text)
+
 
 class VerifierGrants(unittest.TestCase):
     """The read-only `verifier` holds no grant whose `*` sits mid-pattern, and no raw `git` or

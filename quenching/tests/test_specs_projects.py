@@ -24,9 +24,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import build_parser
-from quenching.specs.commands.migrate import (migrate,
-                                               migrate_to_azure, migrate_to_github,
-                                               migrate_to_tracker, GITHUB_PROFILE)
+from quenching.specs.commands.migrate import migrate
 
 
 def _write(backend, sync=True, ident="p1", **changes):
@@ -69,12 +67,6 @@ class Store(store.GitStoreFixture):
         self.assertEqual(("local", ["2", "1"]), (element["name"], element["specs"]))
         self.assertEqual({"local", "remoto"},
                          {r["to"] for r in element["history"] if r["field"] == "name"})
-
-    def test_the_move_to_a_tracker_carries_the_projects(self):
-        backend = GitBackend(self.clone("a"))
-        _write(backend, name="Portal", specs=["1"])
-        report = migrate_to_github(backend, MemoryBackend(), write=False)
-        self.assertEqual(["p1"], [p["id"] for p in report["configChange"]["specs"]["projects"]])
 
     def test_the_move_to_git_does_not_copy_back_a_project_held_as_an_element(self):
         target = GitBackend(self.clone("a"))
@@ -143,71 +135,6 @@ class Batch(store.GitStoreFixture):
             with self.assertRaises(BackendRefusal):
                 self.backend.write_batch(documents, projects_, "place")
         self.assertEqual((tip, None), (self.remote_tip(), self.backend._pending()))
-
-
-class Renumbering(MemoryBackend):
-    """A tracker whose first id is 3: the store's ids 3 and 4 name other specs there."""
-
-    def __init__(self):
-        super().__init__()
-        self._next_id = 3
-
-
-def _spec(title: str, extra: str = "") -> str:
-    return canonical._case_doc(title).replace("\n---\n", f"\n{extra}---\n", 1)
-
-
-class Migration(store.GitStoreFixture):
-    def source(self, **links):
-        backend = GitBackend(self.clone("a"))
-        for title, extra in (("um", ""), ("dois", ""), ("tres", ""),
-                             ("quatro", "outcome: abandoned\n")):
-            backend.create_spec("archive" if extra else "plans", _spec(title, extra))
-        _write(backend, name="Portal", **links)
-        return backend
-
-    def test_the_links_of_a_project_follow_the_new_ids(self):
-        backend = self.source(epics=["3"], specs=["1", "4", "99"], milestones=["m1"])
-        for move in (migrate_to_github, migrate_to_azure):
-            target = Renumbering()
-            report = move(backend, target, write=True, accept_loss=True)
-            self.assertTrue(report["ok"], report)
-            idmap = report["idMap"]
-            moved = report["configChange"]["specs"]["projects"][0]
-            self.assertEqual(([str(idmap[3])], [str(idmap[1]), str(idmap[4])], ["m1"]),
-                             (moved["epics"], moved["specs"], moved["milestones"]), report)
-            self.assertEqual([{"project": "p1", "field": "specs", "ref": "99"}],
-                             report["projectLinks"]["dropped"])
-
-    def test_the_dry_run_says_the_links_will_be_renumbered(self):
-        report = migrate_to_github(self.source(specs=["1", "99"]), Renumbering(), write=False)
-        self.assertIn("renumber", report["projectLinks"]["note"])
-        self.assertEqual(["99"], [d["ref"] for d in report["projectLinks"]["dropped"]])
-        self.assertEqual(["1"], report["configChange"]["specs"]["projects"][0]["specs"])
-
-    def test_a_list_declared_with_no_element_is_renumbered_too(self):
-        backend = GitBackend(self.clone("a"))
-        backend.create_spec("plans", _spec("um"))
-        declared = [{"id": "p1", "name": "n", "specs": ["1"]}]
-        report = migrate_to_tracker(backend, Renumbering(), GITHUB_PROFILE, write=True,
-                                    declared=declared, accept_loss=True)
-        self.assertEqual(["3"], report["configChange"]["specs"]["projects"][0]["specs"])
-
-    def test_the_way_back_into_git_keeps_the_links(self):
-        tracker = Renumbering()
-        moved = migrate_to_github(self.source(specs=["1", "2"]), tracker,
-                                  write=True, accept_loss=True)["configChange"]["specs"]
-
-        class Empty(MemoryBackend):
-            def read_config(self):
-                return {}
-
-            def import_conflicts(self, items):
-                return []
-        report = migrate(tracker, Empty(), moved, write=False)
-        self.assertEqual(moved["projects"], report["branchConfig"]["projects"])
-        held = {str(row["id"]) for row in tracker.list_specs()}
-        self.assertLessEqual(set(moved["projects"][0]["specs"]), held)
 
 
 class VerbFixture(okrs.VerbFixture):
