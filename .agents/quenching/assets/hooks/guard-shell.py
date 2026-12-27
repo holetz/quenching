@@ -5,9 +5,13 @@ Denies:
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * under `shared.git.worktreeGuard`, a `git switch` or `git checkout` that moves the primary
-  checkout off its branch (`judge_switch`): the default, integration and release branches, a new
-  branch (`-b`, `-c`, `--orphan`, `--track`), a file restore and any linked worktree pass; `-B`, `-C`
-  and `--force-create` over a branch that already exists are denied, and `--force` creates nothing;
+  checkout off its branch (`judge_switch`): the default, integration and release branches, a file
+  restore and any linked worktree pass; `-B`, `-C` and `--force-create` over a branch that already
+  exists are denied, and `--force` creates nothing;
+* under the same key, a call that creates a branch and enters it there (`created_branch`; `-B`, `-C`
+  and `--force-create` with a name no local branch has included), when a slot is registered
+  (`holds_slots`); a `back-merge/` name, the call prefixed `QUENCHING_PRIMARY_BRANCH=1` and a
+  creation whose folder cannot be read (`readable_places`) pass;
 * `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
   `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
@@ -1293,6 +1297,10 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
 
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
+# The assignment before a `git` call that lets the person's plain branch through (`judge_creation`).
+PRIMARY_BRANCH = "QUENCHING_PRIMARY_BRANCH"
+# What tells the refusal of a creation apart from the others (`judge_shell_text`).
+CREATION = "would create a branch and move the primary checkout onto it"
 
 
 def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool, str | None] | None:
@@ -1395,27 +1403,123 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
-def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> None:
-    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
+def created_branch(subcommand: str, args: list[str]) -> str | None:
+    """The name a `git switch`/`checkout` creates and enters with `-b`, `-c`, `--create`, `--orphan`,
+    `-t` or `--track` (the tracked ref without its remote), else None. `-B`, `-C` and
+    `--force-create` are read by `switch_target`, which knows nothing of the other forms."""
+    words, track, skip = [], False, False
+    create, force = ("c", "C") if subcommand == "switch" else ("b", "B")
+    longs = ("--create", "--orphan") if subcommand == "switch" else ("--orphan",)
+    for index, arg in enumerate(args):
+        following = args[index + 1] if index + 1 < len(args) else ""
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg.startswith("--"):
+            option, equals, value = arg.partition("=")
+            if len(option) >= 4 and any(long.startswith(option) for long in longs):
+                return (value if equals else following) or None
+            if len(option) >= 4 and "--track".startswith(option):
+                track = True
+            elif option == "--conflict" or (option.startswith("--force-")
+                                            and "--force-create".startswith(option)):
+                skip = not equals
+            elif len(option) >= 4 and any(long.startswith(option)
+                                          for long in ("--patch", "--pathspec-from-file")):
+                return None
+        elif len(arg) > 1 and arg.startswith("-"):
+            for position, letter in enumerate(arg[1:], 1):
+                attached = arg[position + 1:]
+                if letter == create:
+                    return (attached or following) or None
+                if letter == force:
+                    return None
+                if letter == "p" and subcommand == "checkout":
+                    return None
+                if letter == "t":
+                    track = True
+                    if attached in ("direct", "inherit"):
+                        break
+        else:
+            words.append(arg)
+    if not (track and words):
+        return None
+    ref = words[0].removeprefix("refs/").removeprefix("remotes/")
+    return ref.partition("/")[2] or ref
+
+
+def holds_slots(root: str, homes: list[str]) -> bool:
+    """Whether a slot of the primary checkout `root` is registered, read from
+    `worktrees/*/gitdir` of its git directory; a list that cannot be read holds none."""
+    try:
+        registry = os.path.join(git_folder(root), "worktrees")
+        names = os.listdir(registry)
+    except (OSError, ValueError):
+        return False
+    for name in names:
+        try:
+            with open(os.path.join(registry, name, "gitdir"), encoding="utf-8") as handle:
+                pointer = os.path.join(registry, name, handle.read().strip())
+        except (OSError, ValueError):
+            continue
+        linked = os.path.dirname(os.path.normpath(pointer))
+        if any(is_slot_path(home, linked) for home in homes):
+            return True
+    return False
+
+
+def free_branches(directory, root: str) -> set:
+    """The branches the primary checkout may move to: the checked-out, default, integration and
+    release ones."""
+    settings = git_settings(directory)
+    declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
+    default = remote_default(directory)
+    free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
+    if default is None and not (isinstance(declared[1], str) and declared[1]):
+        free |= {"main", "master"}
+    return free
+
+
+def judge_creation(subcommand: str, name: str, directory, root: str, homes: list[str],
+                   found: dict) -> None:
+    """Denies creating `name` and moving the primary checkout onto it, where slots are in use."""
+    if name.startswith("back-merge/") or name in free_branches(directory, root) \
+            or not holds_slots(root, homes):
+        return
+    found["deny"].append(
+        f"`git {subcommand}` here {CREATION}, under "
+        "every session working in it: cut it in a slot with `/quenching-git branch` (`cq git "
+        "worktree acquire`) and work there; `git branch <name>` creates it without moving "
+        "(`shared.git.worktreeGuard`).")
+
+
+def judge_switch(subcommand: str, args: list[str], directory, found: dict,
+                 overridden: bool = False) -> None:
+    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch.
+    `overridden`, the `QUENCHING_PRIMARY_BRANCH=1` prefix or a `directory` the guard only guessed
+    (`readable_places`), lifts only the refusal of a creation."""
     target = switch_target(subcommand, args)
+    created = created_branch(subcommand, args) if target is None else None
     root = repository(directory)
-    if target is None or root is None or git_settings(directory).get("worktreeGuard") is not True:
+    if (target is None and created is None) or root is None \
+            or git_settings(directory).get("worktreeGuard") is not True:
         return
     homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
     if os.path.realpath(root) not in homes:
         return
+    if target is None:
+        if not overridden:
+            judge_creation(subcommand, created, directory, root, homes, found)
+        return
     name, detach, reset = target
     if not detach:
-        settings = git_settings(directory)
-        declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
-        default = remote_default(directory)
-        free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
-        if default is None and not (isinstance(declared[1], str) and declared[1]):
-            free |= {"main", "master"}
-        if name in free:
+        if name in free_branches(directory, root):
             return
         if reset is not None:  # a new name only creates; an existing branch is also rewritten
             if not ref_exists(git_folder(root), f"refs/heads/{name}"):
+                if not (overridden or "$" in name or "`" in name):
+                    judge_creation(subcommand, name, directory, root, homes, found)
                 return
         elif not moves_head(subcommand, name, directory, root):
             return
@@ -1859,6 +1963,22 @@ def git_places(before: list[str], words: list[str], rest: int) -> list[tuple[str
     return given
 
 
+def is_folder(path) -> bool:
+    return path is not None and os.path.isdir(path)
+
+
+def readable_places(cwd, stores: list[str], places: list) -> set:
+    """The `places` a creation is judged in: the ones the guard read, never a guess. `cwd` is the
+    directory of the call, None when a `cd`, `-C` or `env -C` hides it; `stores` the `GIT_DIR` and
+    `--git-dir` values, which name the repository: one that cannot be read leaves none."""
+    if not stores:
+        return set(places) if is_folder(cwd) else set()
+    paths = [moved(cwd, value) for value in stores]
+    if not all(map(is_folder, paths)):
+        return set()
+    return {*map(checkout_of, paths), *([cwd] if is_folder(cwd) else [])}
+
+
 def judge_moving(before: list[str], words: list[str], directory, known, found: dict) -> None:
     """Judges a `git switch`/`checkout` run from `directory`. None is a directory a `cd` made
     unreadable: the main checkout, as for one given `--git-dir` or `GIT_DIR` and their like."""
@@ -1867,7 +1987,8 @@ def judge_moving(before: list[str], words: list[str], directory, known, found: d
     if not call or call[0] not in ("switch", "checkout"):
         return
     subcommand, args, where = call
-    places = [where]
+    cwd = git_call(words, directory)[2]
+    places, stores = [where], []
     given = git_places(before, words, len(args))
     if given:
         at = where if where is not None else here
@@ -1881,12 +2002,17 @@ def judge_moving(before: list[str], words: list[str], directory, known, found: d
         if not stores:
             places += [main_checkout(at)]
             places += [main_checkout(path) for path in (moved(at, value) for _, value in given) if path]
+    assigned = [word for word in before if word.startswith(PRIMARY_BRANCH + "=")]
+    overridden = assigned[-1:] == [PRIMARY_BRANCH + "=1"]
+    readable = readable_places(cwd, stores, places)
     for place in dict.fromkeys(places):
-        judge_switch(subcommand, args, place, found)
+        judge_switch(subcommand, args, place, found, overridden or place not in readable)
 
 
 def judge_shell_text(words: list[str], directory, known, found: dict, given: list) -> None:
-    """The constant text given to `sh -c` and its like, judged as a command run from `directory`."""
+    """The constant text given to `sh -c` and its like, judged as a command run from `directory`.
+    An unreadable one is read from the primary checkout, and once more from nowhere for the
+    creations, which only a directory the text itself names refuses."""
     global _depth, _inherited, _tidy
     if not words or program(words[0]) not in SHELLS or _depth >= NESTING:
         return
@@ -1900,11 +2026,16 @@ def judge_shell_text(words: list[str], directory, known, found: dict, given: lis
     previous = _depth, _inherited, _tidy
     _depth, _inherited, _tidy = _depth + 1, (*_inherited, *given), tidy_parens(text)
     inner: dict = {"deny": [], "warn": []}
+    blind: dict = {"deny": [], "warn": []}
     try:
         judge_reading(tokens, directory if directory is not None else main_checkout(known), inner)
+        if directory is None:
+            inner["deny"] = [reason for reason in inner["deny"] if CREATION not in reason]
+            judge_reading(tokens, None, blind)
     finally:
         _depth, _inherited, _tidy = previous
-        found["deny"] += inner["deny"]  # what only warns or asks is left to the rules of the outer line
+        # what only warns or asks is left to the rules of the outer line
+        found["deny"] += inner["deny"] + [reason for reason in blind["deny"] if CREATION in reason]
 
 
 def judge_places(tokens: list[str], directory, found: dict, scoped: bool) -> None:
