@@ -27,6 +27,7 @@ FOCUSED = (
     "test_windows_tools.py",
     "test_session_live.py",
     "test_windows_links.py",
+    "test_windows_lines.py",
     "test_toolchain_*.py",
 )
 
