@@ -17,6 +17,7 @@ from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import COUNTER_PATH, GitBackend
 from quenching.specs.commands import promote as promote_mod
+from quenching.specs.commands import push as push_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.fields import set_frontmatter_record
 
@@ -541,6 +542,7 @@ class PutBackWhileUnanswered(TwoClones):
                 err = self.refused(self.a)
                 self.assertEqual([1], err["ids"])
                 self.assertIn("spec 1: specs/1.md", err["message"])
+                self.assertNotIn("No other clone wrote", err["message"])
                 GitBackend(self.a).push(drop=(1,))
                 self.assertTrue(self.text(self.a).endswith(theirs + "\n"))
 
@@ -552,8 +554,10 @@ class PutBackWhileUnanswered(TwoClones):
             backend.move_spec(info, "archive")
         with self.offline():
             self.write(self.a, self.start)
-        self.assertEqual([1], self.refused(self.a)["ids"])
-        self.assertTrue(self.remote_file("specs/archive/1.md").endswith("last\n"))
+        err = self.refused(self.a)
+        self.assertEqual([1], err["ids"])
+        self.assertIn("No other clone wrote spec 1", err["message"])
+        self.assertIn("holds specs/archive/1.md", err["message"])
 
     def test_a_note_and_its_spec(self):
         self.write(self.a, self.start + "\nA\n")
@@ -639,6 +643,76 @@ class PutBackWhileUnanswered(TwoClones):
         GitBackend(self.a).push(drop=(1,))
         self.assertEqual(self.start, self.text(self.b))
         self.assertTrue(self.text(self.b, 2).endswith("A2\n"))
+
+
+class WhatARefusalExplains(TwoClones):
+    """The three explanations of spec 3143: nothing sent, kept or refused differs."""
+
+    offline = PutBackWhileUnanswered.offline
+
+    def promote(self, to=None) -> tuple[int, dict]:
+        args = argparse.Namespace(json=True, spec="1", to=to, outcome=None, dry_run=False,
+                                  force=False)
+        out = io.StringIO()
+        with mock.patch.object(promote_mod, "open_backend",
+                               return_value=(GitBackend(self.a), {})), \
+                contextlib.redirect_stdout(out):
+            code = promote_mod.cmd_promote(args, self.a, Emitter())
+        return code, json.loads(out.getvalue())
+
+    def move_unanswered(self, dest):
+        backend = GitBackend(self.a)
+        info = backend.read_spec(1)[0]
+        with self.lost_answer(), self.assertRaises(BackendRefusal):
+            backend.move_spec(info, dest)
+
+    def test_an_unanswered_archive_move_says_why_it_cannot_be_taken_back_yet(self):
+        self.write(self.a, self.start + "\nlast\n")
+        self.move_unanswered("archive")
+        with self.offline():
+            code, said = self.promote(to="plans")
+        self.assertEqual((2, "sp-same-phase", True),
+                         (code, said["code"], said.get("unconfirmed")))
+        self.assertIn("cq specs push", said["message"])
+        GitBackend(self.a).push()
+        self.assertEqual(0, self.promote(to="plans")[0])
+        self.assertEqual("plans", GitBackend(self.b).read_spec(1)[0]["phase"])
+
+    def test_an_unanswered_restore_says_the_same(self):
+        backend = GitBackend(self.a)
+        backend.move_spec(backend.read_spec(1)[0], "archive")
+        self.write(self.a, self.start + "\nlast\n")
+        self.move_unanswered("plans")
+        with self.offline():
+            code, said = self.promote()
+        self.assertEqual((2, "sp-terminal-phase", True),
+                         (code, said["code"], said.get("unconfirmed")))
+        self.assertIn("cq specs push", said["message"])
+
+    def test_with_nothing_unconfirmed_the_refusal_is_the_same_as_before(self):
+        self.write(self.a, self.start + "\nunsent\n")
+        code, said = self.promote(to="plans")
+        self.assertEqual((2, "'1' is already in phase plans"), (code, said["message"]))
+        self.assertNotIn("unconfirmed", said)
+
+    def test_a_drop_says_what_the_branch_keeps(self):
+        self.write(self.a, self.start + "\nA\n")
+        self.lose(self.a)
+        with mock.patch.dict(os.environ, {git_mod.NO_FETCH_ENV: "1"}):
+            self.write(self.a, self.start)
+        args = argparse.Namespace(json=False, drop=[1])
+        out = io.StringIO()
+        with mock.patch.object(push_mod, "_git_store",
+                               return_value=(GitBackend(self.a), None)), \
+                contextlib.redirect_stdout(out):
+            push_mod.cmd_push(args, self.a, Emitter())
+        blob = _sh(self.remote, "rev-parse", "quenching:specs/1.md").strip()
+        self.assertIn("still holds", out.getvalue())
+        self.assertIn(f"specs/1.md — `git cat-file -p {blob}`", out.getvalue())
+        self.assertTrue(_sh(self.a, "cat-file", "-p", blob).endswith("A\n"))
+        self.write(self.a, self.start)
+        kept = GitBackend(self.a).push(drop=(1,))["kept"]
+        self.assertEqual([(1, "specs/1.md")], [(e["spec"], e["path"]) for e in kept])
 
 
 class TheCostOfARead(TwoClones):

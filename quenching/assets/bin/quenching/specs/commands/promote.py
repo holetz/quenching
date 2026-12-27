@@ -393,6 +393,17 @@ def _reopened_exit(info: dict, backend, root: str, remote: str, unproven: str) -
             f"is: {closing}, which names whatever is still missing (open tasks, the sweep)")
 
 
+def _unconfirmed(backend, info: dict) -> tuple[str, dict]:
+    """What a "no phase to move to" refusal adds when this clone could not confirm the spec's last
+    push: `(text, payload keys)`. The phase it answers from may be only this clone's."""
+    ask = getattr(backend, "unconfirmed_push", None)
+    if not ask or not ask(info["id"]):
+        return "", {}
+    return (". This answer comes from this clone's own copy: its last push of the spec was not "
+            f"confirmed, so branch '{backend.branch}' may hold it in the other phase; run "
+            "`cq specs push` and repeat"), {"unconfirmed": True}
+
+
 def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int:
     """The `outcome` an archived spec is missing, and nothing else: no move, no other record, no
     entry gate. `done` needs a recorded or checkable delivery, which `--force` does not waive."""
@@ -400,9 +411,11 @@ def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int
     held = str(info["frontmatter"].get("outcome") or "").strip()
     if held:
         code = "sp-same-phase" if args.to else "sp-terminal-phase"
-        message = f"'{sid}' is already in archive/ with outcome '{held}', which is never replaced"
+        note, extra = _unconfirmed(backend, info)
+        message = (f"'{sid}' is already in archive/ with outcome '{held}', which is never replaced"
+                   + note)
         out.emit(args.json, {"ok": False, "code": code, "id": sid, "phase": "archive",
-                             "outcome": held, "message": message}, f"refused: {message}")
+                             "outcome": held, "message": message, **extra}, f"refused: {message}")
         return 2
     if outcome == "done":
         merged, reason = merge_evidence(info, root, getattr(args, "remote", None) or "origin")
@@ -460,12 +473,13 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
         return _complete_outcome(args, backend, info, root, out)
     dest = args.to or _next_phase(info["phase"])
     if not dest:
+        note, extra = _unconfirmed(backend, info)
         out.emit(args.json,
                  {"ok": False, "code": "sp-terminal-phase", "id": info["id"],
                   "phase": info["phase"],
                   "message": f"'{info['id']}' is already in {info['phase']}/ — "
-                             f"nowhere to promote"},
-                 f"refused: '{info['id']}' is already in {info['phase']}/")
+                             f"nowhere to promote{note}", **extra},
+                 f"refused: '{info['id']}' is already in {info['phase']}/{note}")
         return 2
     if dest not in PHASES:
         out.emit(args.json, {"ok": False, "code": "sp-unknown-phase", "phase": dest,
@@ -473,10 +487,11 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
                  f"error: '{dest}' is not a phase folder")
         return 2
     if dest == info["phase"]:
+        note, extra = _unconfirmed(backend, info)
         out.emit(args.json,
                  {"ok": False, "code": "sp-same-phase", "id": info["id"], "phase": dest,
-                  "message": f"'{info['id']}' is already in phase {dest}"},
-                 f"refused: '{info['id']}' is already in phase {dest}")
+                  "message": f"'{info['id']}' is already in phase {dest}{note}", **extra},
+                 f"refused: '{info['id']}' is already in phase {dest}{note}")
         return 2
 
     gates = gate_report(info, dest)
