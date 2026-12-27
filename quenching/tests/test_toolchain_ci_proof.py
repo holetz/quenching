@@ -72,6 +72,8 @@ class TheProof(unittest.TestCase):
         self.junit = ('<testsuites><testsuite><testcase classname="quenching.tests.test_design.'
                       'DesignFront" name="test_compiles"><skipped type="pytest.skip" message='
                       '"typst is not installed"/></testcase></testsuite></testsuites>')
+        self.cancelled_jobs: list[dict] = []
+        self.unread = {"check_runs": 0, "jobs": 0}
         self.refuse = ""
 
     def git(self, *args: str) -> str:
@@ -97,8 +99,12 @@ class TheProof(unittest.TestCase):
             return 0, "", ""
         if path.endswith("/logs"):
             return 0, self.log, ""
-        for part, answer in (("/check-runs", {"check_runs": self.checks}),
-                             ("/jobs?", {"jobs": self.jobs}),
+        for part, key, rows in (("/check-runs", "check_runs", self.checks),
+                                ("filter=all", "jobs", self.cancelled_jobs)):
+            if part in path:
+                total = len(rows) + self.unread[key]
+                return 0, json.dumps({"total_count": total, key: rows}), ""
+        for part, answer in (("/jobs?", {"jobs": self.jobs}),
                              ("/artifacts?", {"artifacts": self.artifacts}),
                              ("/runs?status=completed", {"workflow_runs": self.runs})):
             if part in path:
@@ -177,6 +183,22 @@ class TheProof(unittest.TestCase):
         self.assertVerdict(1, "red on the commit: Ruff")
         self.checks[0].update(status="in_progress", conclusion=None)
         self.assertVerdict(0, "proved")
+
+    def test_check_runs_beyond_the_page_read(self):
+        self.unread["check_runs"] = 1
+        self.assertVerdict(2, "1 of 2 check_runs read on the commit")
+        self.checks[0]["conclusion"] = "failure"
+        self.assertVerdict(1, "red on the commit: Ruff")
+
+    def test_a_cancelled_run_of_the_same_tree_is_judged_by_its_jobs(self):
+        self.runs.append(dict(self.run, id=RUN + 1, conclusion="cancelled"))
+        self.cancelled_jobs = [{"name": "Ruff", "conclusion": "success"},
+                               {"name": "Windows", "conclusion": "cancelled"}]
+        self.assertVerdict(0, "proved")
+        self.unread["jobs"] = 1
+        self.assertVerdict(2, f"2 of 3 jobs read in cancelled run {RUN + 1}")
+        self.cancelled_jobs[0]["conclusion"] = "failure"
+        self.assertVerdict(1, f"red in cancelled run {RUN + 1} of the same tree: Ruff")
 
     def test_a_gate_that_was_not_whole(self):
         self.log = log(self.head, self.base).replace("parallel, measured", "parallel, affected scope")

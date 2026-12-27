@@ -1,9 +1,8 @@
 """PreToolUse(Bash|PowerShell) warn for this repository's narrowest test range (`AGENTS.md`).
 
-Warns, never blocks, on:
-
-* `scripts/verify_repo.sh` run without a `QUENCHING_TEST_SCOPE` assignment in the command;
-* `pytest` (or `-m pytest`) with no target: no path, `-k` or last-failed selection.
+Warns, never blocks, on `pytest` (or `-m pytest`) with no target: no path, `-k` or last-failed
+selection. A declared scope cannot say that; the wider `verify_repo.sh` runs are warned by the
+shipped `test-required` hook, from `proof.cost.scopes`.
 
 A repository body, declared in `shared.dispatch.bodies` and never shipped. The command is read by
 the tokenizer of the shipped `guard-shell` body, so quoted text and heredocs stay silent. Fails
@@ -17,13 +16,11 @@ import sys
 
 SHELL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "quenching",
                      "assets", "hooks", "guard-shell.py")
-FAST = re.compile(r"verify_repo|pytest")
+FAST = re.compile(r"pytest")
 PYTHON = re.compile(r"(python[0-9.]*|py)(\.exe)?")
 VALUE_OPTIONS = ("-m", "-p", "-n", "-c", "-o", "-W", "-r", "--rootdir", "--maxfail", "--tb",
                  "--durations", "--dist", "--junitxml", "--cov-report", "--deselect", "--ignore")
 NARROWED = ("-k", "--lf", "--last-failed", "--co", "--collect-only", "--version", "--help", "-h")
-VERIFY = ("`verify_repo.sh` without `QUENCHING_TEST_SCOPE` runs the full gate: use "
-          "`QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` (`AGENTS.md` §Operating).")
 PYTEST = ("`pytest` without a target runs the whole suite: use "
           "`python3 -m scripts.toolchain.test --affected` or name the test file.")
 
@@ -33,14 +30,6 @@ def _shell():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def runs_full_gate(words: list[str]) -> bool:
-    if os.path.basename(words[0]) in ("bash", "sh"):
-        if "-n" in words:
-            return False
-        words = [word for word in words[1:] if not word.startswith("-")]
-    return bool(words) and os.path.basename(words[0]) == "verify_repo.sh"
 
 
 def runs_whole_suite(words: list[str]) -> bool:
@@ -66,20 +55,11 @@ def runs_whole_suite(words: list[str]) -> bool:
 
 
 def judge(command: str, shell) -> list[str]:
-    found, exported = [], False
     for words in shell.segments(shell.tokens_of(command)):
-        words = shell.without_redirects(words)
-        program = shell.command_words(words)
-        scoped = any(word.startswith("QUENCHING_TEST_SCOPE=")
-                     for word in words[:len(words) - len(program)])
-        if program[:1] == ["export"]:
-            exported = exported or any(w.startswith("QUENCHING_TEST_SCOPE=") for w in program)
-        elif program:
-            if runs_full_gate(program) and not (scoped or exported):
-                found.append(VERIFY)
-            if runs_whole_suite(program):
-                found.append(PYTEST)
-    return list(dict.fromkeys(found))
+        program = shell.command_words(shell.without_redirects(words))
+        if program and runs_whole_suite(program):
+            return [PYTEST]
+    return []
 
 
 def decide(raw: str) -> dict:

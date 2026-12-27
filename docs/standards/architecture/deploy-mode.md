@@ -521,7 +521,7 @@ The zero-token half of the same opt-in: `shared.workspace.vscode` also seeds a t
 only when absent, never listed in the manifest, never drift-checked and never removed.
 `common/workspace.py` is the one source of the document and of its report.
 
-- **The tasks.** `quenching: gate` (`bash scripts/verify_repo.sh`, the default test task),
+- **The tasks.** `quenching: gate` (`cq proof run ci`, the default test task),
   `quenching: deploy check`, `quenching: specs status` (prompting for a `specId`),
   `quenching: worktree slots`, `quenching: slots workspace` (writes the machine-local
   `.code-workspace`) and `quenching: open slots` (depends on the previous task and opens that file

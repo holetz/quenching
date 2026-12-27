@@ -3,9 +3,10 @@
  * superfície que o plugin usa vem como tipo estrutural, para o teste rodar sem o OpenCode.
  */
 import { homedir, hostname } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, extname, join } from "node:path"
 import {
-  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, repository, verdict,
+  changesOf, currentBranch, gitDir, inside, judgeCoauthor, judgeEdit, judgeEditContent, judgeShell, judgeTestRun, repository, testRun,
+  testScopes, verdict,
   NOBODY, type Env, type Found,
 } from "./judge.ts"
 import { stripNoise } from "./shell.ts"
@@ -62,6 +63,7 @@ export interface Host {
 
 export const POINTER_KEY = "quenching.spec"
 export const PENDING_KEY = "quenching.pending"
+export const WIDE_KEY = "quenching.wide-run"
 /** O marcador que `adopt-worktree` deixa no diretório git de uma worktree ligada. */
 export const PRIMARY_MARKER = "quenching-primary"
 /** A trava de uma vaga: `quenching: <holder> · <session> · <host> · <date>` (`slots.py`). */
@@ -87,20 +89,9 @@ const WORKTREE_REFUSAL =
   "no `worktreeSetup`. Take a slot with `/quenching-git branch` (`cq git worktree acquire`)."
 const SURFACE = ["quenching/skills/", "quenching/references/", "quenching/assets/"]
 const DEPLOYED = /\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b/
-const TESTED = /scripts\.toolchain\.test|verify_repo\.sh/
-/** Os caminhos que, existindo no checkout, são um gate de testes conhecido. */
-const GATE_PATHS = [join("scripts", "verify_repo.sh"), join("scripts", "toolchain")]
-/** O que pode vir antes e depois de um comando declarado numa linha de shell. */
-const BOUNDARY = "[\\s;&|()<>'\"]"
-/** O lugar do alvo num escopo declarado, `<nome>` ou `{nome}`; a mesma regra do `pf-task-wide` do `cq proof`. */
-const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/u
-/** One argument in the target's slot, quoted or not; one starting with `-` is an option and does not fill it. */
-const ARGUMENT = "(?:'(?![-\\s'])[^']*'|\"(?![-\\s\"])[^\"]*\"|(?!-|\\d+[<>])[^\\s;&|()<>'\"]+)"
-/** The options a command may carry before the slot, and between its argument and the fixed text; no table per tool. */
-const OPTIONS = "(?:-(?:[^\\s;&|()<>'\"]|'[^']*'|\"[^\"]*\")* )*"
 const PENDING_REASONS = {
   deploy: "a source of the deployed surface changed: run `python3 quenching/assets/bin/cq deploy --target . --write`",
-  gate: "files changed since the last test run: run your repository's tests",
+  gate: "code changed and no test ran since: run",
 }
 
 export interface GuardContext {
@@ -109,6 +100,13 @@ export interface GuardContext {
   readonly permission: { readonly hook: HookRegistrar<{ evaluate: PermissionEvaluation }> }
   readonly shell: { readonly hook: HookRegistrar<{ "create.before": ShellCreate }> }
   readonly tool?: { readonly hook: HookRegistrar<{ "execute.before": ToolCall }> }
+}
+
+/** `*` e `?` ficam num segmento, `**` os atravessa (`glob_regex` de `test-required.py`). */
+function globRegex(glob: string): RegExp {
+  const source = glob.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, (found) =>
+    ({ "**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]" })[found] ?? `\\${found}`)
+  return new RegExp(`^${source}$`)
 }
 
 const SHELL_ACTIONS = new Set(["bash", "shell", "pwsh", "powershell"])
@@ -224,6 +222,7 @@ export function guard(
 
   const begun = new Set<string>()
   const owed = new Map<string, { deploy: boolean; gate: boolean }>()
+  const widened = new Set<string>()
   /** Um valor por sessão, válido por `CACHE_MS`: o marcador e as travas mudam durante a sessão. */
   const fresh = <T>(cache: Map<string, { value: T; at: number }>, key: string, compute: () => T): T => {
     const held = cache.get(key)
@@ -261,43 +260,23 @@ export function guard(
       return false
     })
 
-  /** Os comandos de teste que `root` declara em `proof.cost.scopes`, com os espaços normalizados. */
-  const testScopes = (root: string): string[] => {
-    for (const name of CONFIGS) {
-      const text = env.probe.read(join(root, name))
-      if (text === null) continue
-      try {
-        const scopes = JSON.parse(text.replace(/^\uFEFF/, ""))?.proof?.cost?.scopes
-        // Só o objeto que `proof/config.py` aceita: um texto viraria uma letra por comando.
-        if (typeof scopes !== "object" || Array.isArray(scopes)) return []
-        return Object.values(scopes ?? {})
-          .filter((value): value is string => typeof value === "string" && !!value.trim())
-          .map((value) => value.trim().replace(/\s+/g, " "))
-          // Um escopo que começa pelo lugar do alvo não tem texto a comparar: qualquer comando o limparia.
-          .filter((value) => value.search(SLOT) !== 0)
-      } catch {
-        return []
-      }
-    }
-    return []
+  /** Se `rel` é código: o que os globs de `testRequired` dizem, senão tudo menos documentação. */
+  const isCode = (root: string, rel: string): boolean => {
+    const path = rel.replace(/\\/g, "/")
+    if (path.startsWith(".git/") || path.startsWith(".quenching/")) return false
+    const rules = env.rules.at(root)
+    const required = rules?.git.testRequired as { code?: unknown; tests?: unknown } | undefined
+    const globs = [required?.code, required?.tests].flatMap((list) => (Array.isArray(list) ? list : []))
+      .filter((glob): glob is string => typeof glob === "string")
+    if (globs.length) return globs.some((glob) => globRegex(glob).test(path))
+    const docs = rules?.constants.testDocs
+    return !(Array.isArray(docs) && docs.includes(extname(path).toLowerCase()))
   }
 
-  /** Se o guard sabe o que limpa o aviso de testes no checkout `root`. */
-  const knowsGate = (root: string): boolean =>
-    testScopes(root).length > 0 || GATE_PATHS.some((path) => env.probe.exists(join(root, path)))
-
-  /** Se `command` roda os testes: um dos caminhos fixos, um escopo declarado inteiro ou um com o alvo no lugar. */
-  const runsTests = (command: string): boolean => {
-    if (TESTED.test(command)) return true
-    const line = command.replace(/\s+/g, " ")
-    return testScopes(sessionRoot()).some((scope) => {
-      // The fixed text holds on both sides of each slot; a slot at the end asks nothing after its argument.
-      const parts = scope.split(SLOT).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      if (parts.length === 1) return new RegExp(`(?:^|${BOUNDARY})${parts[0]}(?:$|${BOUNDARY})`).test(line)
-      const end = parts.at(-1) === "" ? "" : `(?:$|${BOUNDARY})`
-      const pattern = parts.map((part) => part.replaceAll(" ", ` ${OPTIONS}`)).join(ARGUMENT)
-      return new RegExp(`(?:^|${BOUNDARY})${pattern}${end}`).test(line)
-    })
+  /** O lembrete de testes: o comando da task, senão o do fechamento ou o do CI. */
+  const gateReason = (): string => {
+    const scopes = testScopes(env, sessionRoot())
+    return `${PENDING_REASONS.gate} \`${scopes.task ?? scopes.close ?? scopes.ci}\` over what you touched, or say why it does not apply`
   }
 
   /**
@@ -395,23 +374,32 @@ export function guard(
     const before = `${state.deploy}${state.gate}`
     if (command) {
       if (DEPLOYED.test(command)) state.deploy = false
-      if (state.gate && runsTests(command)) state.gate = false
+      const scopes = testScopes(env, sessionRoot())
+      const run = Object.keys(scopes).length ? testRun(command, scopes) : { ran: false, wide: false }
+      if (run.ran) state.gate = false
+      // Uma entrada própria: a rodada larga avisa, e a próxima que cabe numa task a retira.
+      if (run.ran && (run.wide || widened.has(sessionID))) {
+        if (run.wide) widened.add(sessionID)
+        else widened.delete(sessionID)
+        await host.instruction(sessionID, WIDE_KEY, run.wide ? judgeTestRun(env, command, sessionRoot()).warn.join(" ") : null)
+      }
     }
     for (const path of paths) {
       const rel = inside(base, isAbsolute(path) ? path : resolve(base, path))
       if (rel === null) continue
-      state.gate ||= knowsGate(sessionRoot())
+      state.gate ||= Object.keys(testScopes(env, sessionRoot())).length > 0 && isCode(sessionRoot(), rel)
       if (SURFACE.some((prefix) => rel.startsWith(prefix))) state.deploy = true
     }
     owed.set(sessionID, state)
     if (before === `${state.deploy}${state.gate}`) return
-    const reasons = [state.deploy ? PENDING_REASONS.deploy : "", state.gate ? PENDING_REASONS.gate : ""].filter(Boolean)
+    const reasons = [state.deploy ? PENDING_REASONS.deploy : "", state.gate ? gateReason() : ""].filter(Boolean)
     await host.instruction(sessionID, PENDING_KEY, reasons.length ? reasons.join("; ") : null)
   }
 
   // --- a shell: o comando cru, em `execute.before` ----------------------------------------------
 
-  const judge = (command: string, cwd: string): Found => merge(judgeShell(env, command, cwd, base), judgeCoauthor(env, command, cwd))
+  const judge = (command: string, cwd: string): Found =>
+    merge(judgeShell(env, command, cwd, base), judgeCoauthor(env, command, cwd))
   // O `ask` do OpenCode não chega a ninguém sob `--auto`, que o hook não distingue: nega.
   const refusal = ({ decision, text }: ReturnType<typeof verdict>): string | null =>
     decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null

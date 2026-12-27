@@ -145,6 +145,10 @@ class QuietBodies(unittest.TestCase):
             with self.subTest(source=source):
                 self.assert_quiet(decide, json.dumps({"source": source, "cwd": str(self.root)}))
 
+    def test_test_required_writes_and_starts_nothing_for_a_stop_with_no_marker(self):
+        decide = load("test-required").decide
+        self.assert_quiet(decide, json.dumps({"hook_event_name": "Stop", "cwd": str(self.root)}))
+
     def test_report_check_reads_nothing_for_another_agent_or_its_own_redo(self):
         decide = load("report-check").decide
         for raw in (json.dumps({"agent_type": "general-purpose", "last_assistant_message": "x"}),

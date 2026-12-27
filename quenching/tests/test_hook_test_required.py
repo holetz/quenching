@@ -2,6 +2,8 @@
 for a test beside its code, where `shared.git.testRequired` is declared."""
 from __future__ import annotations
 
+import importlib.util
+import json
 import os
 import pathlib
 import subprocess
@@ -138,6 +140,133 @@ class TestRequired(unittest.TestCase):
         self.assertEqual(0, self.run_hook().returncode)
         self.stage("src/b.py")
         self.assertEqual(1, self.run_hook().returncode)
+
+
+def body():
+    spec = importlib.util.spec_from_file_location("session_test_required", HANDLER)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SCOPES = {"task": "python3 -m scripts.toolchain.test <path>",
+          "close": "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
+          "ci": "bash scripts/verify_repo.sh"}
+
+
+class WhatRuns(unittest.TestCase):
+    """`(a test run, wider than the task scope)` of a command."""
+
+    def test_the_forms_of_a_run(self):
+        run = body().test_run
+        cases = {
+            "python3 -m scripts.toolchain.test tests/test_a.py": (True, False),
+            ".venv/bin/python3.14 -m scripts.toolchain.test tests": (True, False),
+            "python3 -m scripts.toolchain.test --affected": (True, False),
+            "python3 -m scripts.toolchain.test": (False, False),
+            "bash scripts/verify_repo.sh": (True, True),
+            "cd /x && timeout 600 ./scripts/verify_repo.sh 2>&1 | tail": (True, True),
+            "bash /repo/scripts/verify_repo.sh": (True, True),
+            "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh": (True, True),
+            "sh -c 'bash scripts/verify_repo.sh'": (True, True),
+            "bash -n scripts/verify_repo.sh": (False, False),
+            "echo 'bash scripts/verify_repo.sh'": (False, False),
+            "cq proof run task a.py": (True, False),
+            "python3 quenching/assets/bin/cq proof run ci": (True, True),
+            "cq.cmd proof run close": (True, True),
+            "cq proof doctor": (False, False),
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(expected, run(command, SCOPES))
+
+    def test_a_wide_scope_narrowed_by_a_target_is_not_wide(self):
+        run = body().test_run
+        scopes = {"task": "npm run unit -- <path>", "ci": "npm test"}
+        self.assertEqual((True, True), run("npm test --silent", scopes))
+        self.assertEqual((True, False), run("npm test -- a.test.ts", scopes))
+
+    def test_no_task_scope_or_the_same_command_is_never_wide(self):
+        run = body().test_run
+        self.assertEqual((True, False), run("npm test", {"ci": "npm test"}))
+        self.assertEqual((True, False), run("npm test", {"task": "npm test", "ci": "npm test"}))
+        self.assertEqual((True, False), run("cq proof run ci", {"ci": "npm test"}))
+
+
+class Session(unittest.TestCase):
+    """The events `dispatch.py` hands the body: the marker, the warning and the one reminder."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name).resolve()
+        (self.root / ".git").mkdir()
+        install(self.root, tests={"scopes": SCOPES})
+        self.decide = body().decide
+        self.marker = self.root / ".git" / "quenching-test-pending"
+
+    def send(self, event: str, **fields) -> dict:
+        return self.decide(json.dumps({"hook_event_name": event, "cwd": str(self.root), **fields}))
+
+    def edit(self, rel: str) -> dict:
+        return self.send("PostToolUse", tool_name="Edit", tool_input={
+            "file_path": str(self.root / rel), "old_string": "a", "new_string": "b"})
+
+    def shell(self, command: str) -> dict:
+        return self.send("PreToolUse", tool_name="Bash", tool_input={"command": command})
+
+    def test_a_code_edit_is_reminded_once_at_stop_and_never_blocks(self):
+        self.edit("src/a.py")
+        out = self.send("Stop")
+        self.assertIn(SCOPES["task"], out["systemMessage"])
+        self.assertEqual("Stop", out["hookSpecificOutput"]["hookEventName"])
+        self.assertEqual(out["systemMessage"], out["hookSpecificOutput"]["additionalContext"])
+        self.assertNotIn("decision", out)
+        self.assertEqual({}, self.send("Stop"))
+
+    def test_a_test_run_clears_the_marker(self):
+        self.edit("src/a.py")
+        self.assertEqual({}, self.shell("python3 -m scripts.toolchain.test tests/test_a.py"))
+        self.assertEqual({}, self.send("Stop"))
+
+    def test_a_wide_run_warns_without_a_permission_decision(self):
+        out = self.shell("bash scripts/verify_repo.sh")
+        self.assertIn("wider", out["systemMessage"])
+        self.assertNotIn("permissionDecision", out["hookSpecificOutput"])
+
+    def test_documentation_work_area_and_outside_edits_leave_no_marker(self):
+        for rel in ("README.md", ".quenching/x.py", "../elsewhere.py"):
+            self.edit(rel)
+        self.assertFalse(self.marker.exists())
+
+    def test_the_declared_globs_say_what_code_is(self):
+        install(self.root, tests={"scopes": SCOPES},
+                git={"testRequired": {"code": ["skills/**/*.md"], "tests": ["tests/**"]}})
+        self.decide = body().decide
+        self.edit("src/a.py")
+        self.assertFalse(self.marker.exists())
+        self.edit("skills/a/SKILL.md")
+        self.assertTrue(self.marker.exists())
+
+    def test_stop_hook_active_says_nothing(self):
+        self.edit("src/a.py")
+        self.assertEqual({}, self.send("Stop", stop_hook_active=True))
+
+    def test_without_a_declared_scope_every_event_is_silent(self):
+        install(self.root)
+        self.decide = body().decide
+        self.assertEqual({}, self.edit("src/a.py"))
+        self.assertEqual({}, self.shell("bash scripts/verify_repo.sh"))
+        self.assertEqual({}, self.send("Stop"))
+        self.assertFalse(self.marker.exists())
+
+    def test_a_linked_worktree_keeps_the_marker_in_its_git_dir(self):
+        store = self.root / "store"
+        store.mkdir()
+        (self.root / ".git").rmdir()
+        (self.root / ".git").write_text("gitdir: store\n")
+        self.edit("src/a.py")
+        self.assertTrue((store / "quenching-test-pending").is_file())
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ permission:
   bash:
     "*": ask
     ".agents/quenching/bin/cq git history *": allow
-    "bash scripts/verify_repo.sh *": allow
+    ".agents/quenching/bin/cq proof run *": allow
   "quenching_*": deny
   quenching_git_read: allow
 tools:
@@ -36,14 +36,12 @@ You create no worktree: you run in the checkout you were launched in, the base c
 
 ## What you run
 
-Your grants are the closed list in `tools:`, the history tools and one shell prefix for reproducing,
-nothing else:
+Your grants are the closed list in `tools:`, nothing else:
 
 - history: `git_read(verb="history_log", revs=[<range>])`, `git_read(verb="history_show", revs=[<sha>])`, `git_read(verb="history_diff", revs=[<sha>^, <sha>])` (add `path=[<p>]` to narrow; a large diff is shortened, so list it with `name_only=true` and read what you review by `path`, leaving generated copies out; when the reviewed repository is not the session's the prompt names it, never a `cd <repo> &&` prefix): a fixed call with no output-to-file option;
-- reproduction: the gate `bash scripts/verify_repo.sh`, the only thing you execute.
-  The gate grant is kept, not widened. Each spec's conclude already ran its gate once
-  (`GATE_EXIT`) and the CI ran it before the merge: accept both and never rerun the gate per spec
-  or as a routine confirmation. Run it only to reproduce a specific fault the reading raised.
+- reproduction, the only thing you execute: the `proof run` prefix as `tools:` spells it, plus `task`, `close` or `ci` of `proof.cost.scopes`.
+  Before running one, read the diff of the declared scopes and of the scripts they call: a change there is itself a thing to review. The conclude
+  (`GATE_EXIT`) and the CI ran the gate: accept both, and run one only to reproduce a specific fault the reading raised.
 
 **These grants are prefixes, not a sandbox.** Never redirect output (`>`, `>>`, `tee`), and never write a file; the
 gate executes the code under review. After you return, the caller audits the working tree and the

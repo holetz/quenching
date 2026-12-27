@@ -36,6 +36,36 @@ class Fixture(GitStoreFixture):
         backends_mod._BACKEND_CACHE.clear()
 
 
+class Scalars(Fixture):
+    def test_a_secret_or_an_address_in_a_discarded_value_is_masked(self):
+        token, address = "ghp_" + "a1" * 18, "someone" + "@" + "example.org"
+        was = {"id": "m1", "name": f"see {token}", "owner": address}
+        self.build()
+        GitBackend(self.repo).write_config({"milestones": [{"id": "m1", "name": "branch"}]})
+        with open(self.config, "w") as handle:
+            json.dump({"backend": "github", "specs": {"milestones": [was]}}, handle)
+        source = MemoryBackend()
+        source.name = "github"
+        source.create_spec("plans", GitBackend(self.repo).read_spec(1)[0]["text"])
+        said = []
+        for as_json, write, accept in ((True, False, False), (False, False, False),
+                                       (True, True, False), (True, True, True),
+                                       (False, True, True)):
+            self.fresh()
+            args = argparse.Namespace(to="git", json=as_json, write=write, accept_loss=accept)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
+                    mock.patch.object(migrate_mod, "load_config",
+                                      return_value={"backend": "github"}), \
+                    mock.patch.object(migrate_mod, "open_source", return_value=(source, None)):
+                migrate_mod.cmd_migrate(args, self.repo, Emitter())
+            said.append(out.getvalue())
+        for answer in said:
+            self.assertIn("m1", answer)         # the discarded entry is named in every answer
+            self.assertNotIn(token, answer)
+            self.assertNotIn(address, answer)
+
+
 class PersonalLayer(Fixture):
     """The user and local layers are one person's: migration leaves them where they are."""
     MINE = {"milestones": [{"id": "mine-m", "name": "personal-milestone"}],
