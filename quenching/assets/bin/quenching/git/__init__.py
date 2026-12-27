@@ -501,6 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     wp.add_argument("--spec", metavar="ID", help="the release that opened it")
     wp.add_argument("--abandon", action="store_true", help="close any window; needs reason")
     wp.add_argument("--reason", metavar="TEXT", help="why it is abandoned")
+    wp.add_argument("--sha", metavar="SHA", help="unreadable window: the sha the refusal showed")
     wp.add_argument("--json", action="store_true", help="machine-readable output")
     wp = window.add_parser("show", help="the open window and the commands the target declares")
     wp.add_argument("--json", action="store_true", help="machine-readable output")

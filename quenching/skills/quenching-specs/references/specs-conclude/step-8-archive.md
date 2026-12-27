@@ -1,7 +1,7 @@
 # /quenching-specs conclude — step 8: After the merge: archive and release the worktree
 
 **Resuming.** Already merged → run only this step. Archived → report it closed; nothing is left
-but the findings of a repair and the closing of a hotfix with no `released` record (both below).
+but the findings of a repair and the closing of a hotfix, `released` or not (both below).
 **Under `autonomous`.** Nothing is asked in the post-merge close: `reconcile --write` and the worktree's release run as
 written; a `needs-human` row or a refusal is reported and never forced.
 
@@ -27,7 +27,8 @@ reported, never forced; `sp-element-unsupported` means this store keeps none.
 
 **A hotfix is in production once it merged.** Only when `branch.base` is `releaseBranch` under
 `flow: integration` (`git_read(verb="base")`), and only once the merge landed, stamp the merge day
-(UTC) and bring the primary back to the integration branch, in this order:
+(UTC) as `released` only when the spec has none (a recorded date is never overwritten), and then
+always run the back-merge, which does nothing when the integration branch already holds the primary:
 
 ```text
 specs_write(verb="record", spec=<id>, name="released", fields={"date": "<YYYY-MM-DD>"})

@@ -71,7 +71,12 @@ class MergePolicyTests(unittest.TestCase):
         folder = ROOT / "quenching/skills/quenching-specs/references/specs-conclude"
         for name in ("step-1-resolve.md", "step-8-archive.md"):
             resuming = flat(folder / name).split("**Resuming.**", 1)[1].split("**Under", 1)[0]
-            self.assertRegex(resuming, r"hotfix with no `released` record", name)
+            # the date alone proves no back-merge: one that failed is run again
+            self.assertIn("the closing of a hotfix, `released` or not", resuming, name)
+            self.assertNotIn("no `released` record", resuming, name)
+        closing = flat(folder / "step-8-archive.md").split("**A hotfix is in production", 1)[1]
+        self.assertIn("`released` only when the spec has none", closing)
+        self.assertIn("always run the back-merge", closing)
 
     def test_improve_records_the_canonical_texts(self):
         body = flat(IMPROVE)

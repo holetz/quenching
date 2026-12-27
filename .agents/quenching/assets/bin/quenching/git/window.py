@@ -52,11 +52,12 @@ class WindowError(Exception):
 
 
 class UnreadableWindow(WindowError):
-    """The remote answered, and what the ref `sha` holds is no window. Only a named abandon drops it."""
+    """git answered, and what the ref `sha` holds is no window: `raw` is the document, None when the
+    tree has none. Only an abandon that names the sha drops it."""
 
-    def __init__(self, sha: str) -> None:
+    def __init__(self, sha: str, raw: str | None) -> None:
         super().__init__(f"{REF} on {REMOTE} holds no readable {FILE}")
-        self.sha = sha
+        self.sha, self.raw = sha, raw
 
 
 def _run(repo: str, *argv: str, **kwargs) -> str:
@@ -82,13 +83,12 @@ def _names(value) -> bool:
     return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
 
-def _content(repo: str, sha: str) -> tuple[str | None, str]:
-    """`(the raw document, "")`, or `(None, why)` when `sha` holds no such file. A git that did not
-    run or ran past its time is no answer, and raises."""
-    code, out, err = _git_run(repo, "cat-file", "blob", f"{sha}:{FILE}", raw=True)
-    if code in (124, 127):
-        raise WindowError(f"git cat-file failed: {err.strip()}")
-    return (out, "") if code == 0 else (None, err.strip() or f"exit {code}")
+def _content(repo: str, sha: str) -> str | None:
+    """The raw document, None when git lists the tree of `sha` and the file is not in it. Any git
+    that fails raises: a document nobody read may be a valid window."""
+    if not _run(repo, "ls-tree", "--full-tree", "--name-only", sha, "--", FILE).strip():
+        return None
+    return _run(repo, "cat-file", "blob", f"{sha}:{FILE}", raw=True)
 
 
 def read(repo: str) -> tuple[str | None, dict | None]:
@@ -99,15 +99,15 @@ def read(repo: str) -> tuple[str | None, dict | None]:
         return None, None
     if not _has(repo, sha):
         _run(repo, "fetch", "--quiet", "--no-tags", "--", REMOTE, REF)
+    raw = _content(repo, sha)
     try:
-        raw = _content(repo, sha)[0] or ""
-        window = json.loads(raw.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+        window = json.loads((raw or "").encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
     except (ValueError, RecursionError):
         window = None
     if not (isinstance(window, dict) and isinstance(window.get("spec"), str)
             and _names(window.get("members"))
             and _names(window.get("files", window.get("dirs")))):
-        raise UnreadableWindow(sha)
+        raise UnreadableWindow(sha, raw)
     return sha, window
 
 
@@ -433,13 +433,12 @@ def _record_abandon(repo: str, window: dict, reason: str) -> dict:
     return {"ok": True}
 
 
-def _dropped(repo: str, sha: str) -> tuple[dict, str | None]:
+def _dropped(sha: str, raw: str | None) -> tuple[dict, str | None]:
     """What abandoning the unreadable window `sha` drops, as the person reads it, and the release it
     still names. A byte that is no UTF-8 is shown as `\\xNN`; `content` None says why in `unread`."""
-    raw, why = _content(repo, sha)
     shown = {"ref": REF, "sha": sha, "path": FILE, "content": None}
     if raw is None:
-        return {**shown, "unread": why}, None
+        return {**shown, "unread": f"the tree has no {FILE}"}, None
     shown["content"] = raw.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
     try:
         named = json.loads(raw)["spec"]
@@ -448,11 +447,18 @@ def _dropped(repo: str, sha: str) -> tuple[dict, str | None]:
     return shown, named if isinstance(named, str) and claims.valid_id(named) else None
 
 
+def _shown(dropped: dict) -> str:
+    what = (f"content unread: {dropped['unread']}" if dropped["content"] is None
+            else f"content {json.dumps(dropped['content'])}")
+    return f"{FILE} of {REF} at {dropped['sha']}, {what}"
+
+
 def _close(args, repo: str) -> int:
     reason = " ".join((args.reason or "").split())
-    if bool(args.spec) == args.abandon or args.abandon != bool(reason):
-        return _refuse(args, "git-window-close-args",
-                       "pass --spec <release>, or --abandon with --reason <why>")
+    if (bool(args.spec) == args.abandon or args.abandon != bool(reason)
+            or (args.sha is not None and not args.abandon)):
+        return _refuse(args, "git-window-close-args", "pass --spec <release>, or --abandon with "
+                       "--reason <why> and, for an unreadable window, --sha <the sha it showed>")
     dropped, release = None, None
     try:
         sha, window = read(repo)
@@ -460,10 +466,19 @@ def _close(args, repo: str) -> int:
         if not args.abandon:
             raise
         sha, window = exc.sha, None
-        dropped, release = _dropped(repo, sha)
+        dropped, release = _dropped(sha, exc.raw)
+        if args.sha != sha:
+            again = shell_line(["cq", "git", "window", "close", "--abandon",
+                                *flag_value("--reason", reason), "--sha", sha])
+            return _refuse(args, "git-window-abandon-unseen", "nothing was dropped: the window is "
+                           f"unreadable, and this is what it holds: {_shown(dropped)}. To drop "
+                           f"exactly that: {again}", found=dropped, remedy=again)
     if window is None and dropped is None:
         emit(args.json, {"ok": True, "closed": False, "reason": "absent"}, "no release window open")
         return OK
+    if args.sha is not None and args.sha != sha:
+        return _finding(args, "lost", f"the window is no longer the one at {args.sha}",
+                        window=window)
     if not args.abandon and str(args.spec) != window["spec"]:
         return _finding(args, "not-owner", f"the window belongs to release {window['spec']}",
                         window=window)
@@ -476,9 +491,7 @@ def _close(args, repo: str) -> int:
     payload = {"ok": True, "closed": True, "window": window}
     if dropped:
         payload["dropped"] = dropped
-        what = (f"content unread: {dropped['unread']}" if dropped["content"] is None
-                else f"content {json.dumps(dropped['content'])}")
-        human = f"unreadable release window closed; dropped {FILE} of {REF} at {sha}, {what}"
+        human = f"unreadable release window closed; dropped {_shown(dropped)}"
         window = {"spec": release, "openedAt": "unreadable"}
     else:
         human = f"release window of {window['spec']} closed"
