@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "code": "sp-store-tracker-retired",
+  "backend": "github",
+  "message": ".claude/quenching.json names `github` as the spec store; quenching keeps specs only on the `quenching` branch of the repository, so no spec was read or written; move them with `cq specs migrate --to git`",
+  "remedy": "preview the move with `cq specs migrate --to git`, then run it with `--write`; if another clone already moved the specs, setting `\"backend\": \"git\"` in .claude/quenching.json is enough"
+}

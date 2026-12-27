@@ -70,25 +70,15 @@ That argument does not license silence. Silence is what makes the quiet failure 
 ## Naming the unproven set once retires it in one edit
 
 Which capabilities are unproven is **one named collection**, kept where both halves read it rather
-than inside the implementation being warned about:
+than inside the implementation being warned about. The moment a real target exercises one end to end,
+the collection loses a name, and the verifier finding and the write-time line go quiet **together**. A
+caveat spelled out separately in each place gets retired in one place and survives in the other — which
+is worse than either, because a tool that warns about a capability it has since proved teaches its
+readers to ignore its warnings.
 
-```python
-UNPROVED_BACKENDS = ()
-```
-
-The moment a real target exercises it end to end, the collection loses a name, and the verifier
-finding and the write-time line go quiet **together**. A caveat spelled out separately in each place
-gets retired in one place and survives in the other — which is worse than either, because a tool
-that warns about a capability it has since proved teaches its readers to ignore its warnings.
-
-**This is not the hypothetical case — `azure-boards` was the one name this tuple carried, and
-`provar-e-posicionar-o-backend-azure-boards` (task 7.1) is the edit that retired it.** Section 6 of that
-plan ran the backend end to end against a real Azure DevOps project (a real
-organization and team): `new --subject`, every `section --write`, `record`, `task --check`, `status`,
-`show` and `promote --outcome done`, each compared against `files` for the same state and
-matching, the board's own column tracked through every transition against the declared de-para.
-The one edit — the tuple losing its one name — is what took the `doctor` finding and the
-`announce_unproved` stderr line quiet together, exactly as this section describes.
+This happened once here: the `azure-boards` store was the one name of such a collection, and a run
+against a real project took the finding and the line away in one edit. The collection left with the
+tracker stores (spec 3131), empty by then, and the next unproven capability brings its own.
 
 The other half of that discipline is that a shipped-unproven capability is stated as such in the
 standard that governs it, not only in the tool. See

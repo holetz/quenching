@@ -52,7 +52,7 @@ class Scalars(Fixture):
                                        (True, True, False), (True, True, True),
                                        (False, True, True)):
             self.fresh()
-            args = argparse.Namespace(to="git", json=as_json, write=write, accept_loss=accept)
+            args = argparse.Namespace(to="git", from_="github", json=as_json, write=write, accept_loss=accept)
             out = io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out), \
                     mock.patch.object(migrate_mod, "load_config",

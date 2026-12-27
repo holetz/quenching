@@ -16,6 +16,10 @@ PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Coverage(unittest.TestCase):
+    def test_the_two_checks_of_the_upgrade_actions_are_reads(self):
+        for name in ("specs_tracker_store", "specs_card_choice"):
+            self.assertEqual("read", catalog.CATALOG[name].cls, name)
+
     def test_every_verb_the_skill_agent_and_reference_bodies_cite_has_a_tool(self):
         bodies = coverage.bodies(str(PLUGIN))
         self.assertTrue(any(label.startswith("agents") for label, _ in bodies))
@@ -266,6 +270,16 @@ class Coverage(unittest.TestCase):
                 self.assertNotIn("take", translate.transform_tools(tools, True))
                 permissions = translate.opencode_permissions(tools)
                 self.assertFalse(any("take" in key for key in permissions))
+
+    def test_the_return_of_findings_reaches_no_tool_and_no_generated_grant(self):
+        path = ("specs", "finding-return")
+        self.assertIn(path, coverage.EXCEPTIONS)
+        self.assertIn(path, coverage.DENIED)
+        self.assertFalse([name for name in catalog.tool_names() if "finding_return" in name])
+        for prefix in ((), ("specs",), path):
+            with self.subTest(prefix):
+                self.assertNotIn(path, coverage.cli_residue(prefix))
+                self.assertNotIn(("specs",), coverage.cli_residue(prefix))
 
 
 if __name__ == "__main__":

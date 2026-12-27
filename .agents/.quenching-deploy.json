@@ -74,6 +74,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/home.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
@@ -500,8 +502,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/backends/github.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/backends/hybrid.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/backends/lean_cache.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",
@@ -515,6 +515,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/agent_time.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/card_choice.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/claim.py": "source",
 
@@ -539,6 +541,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/fields.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/finding_return.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
 
@@ -615,6 +619,8 @@
     ".agents/quenching/assets/bin/quenching/specs/effort.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/finding_return.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
 
@@ -937,6 +943,8 @@
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
     ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
+
+    ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
 
     ".agents/quenching/bin/cq": "source",
 
