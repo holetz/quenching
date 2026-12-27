@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130
 maintainer: quenching
 ---
 
@@ -433,63 +433,16 @@ and discuss under. The spec on the branch stays the source of truth.
   (`migrated`); else the tracker the remote implies is read whole, as the migration reads it, which counts the specs the branch lacks
   (`found`, `none`). An item is a spec only when its body starts with the store marker, so a card is
   none. Azure Boards is asked only when `azureStates` and `azurePlacement.areaPath` are declared.
-  **One function judges the specs for the dry run and the write, in both directions**: what the
-  write refuses, the dry run reports and exits 1. `problems` names every spec that cannot move, with
-  its id: unreadable, a frontmatter that never closes, a leak-gate match, an id the branch already
-  holds (`--to git`), no `title:`, a reference that does not resolve, or a document or dependency
-  count over the destination's limit (to a tracker). The refusal carries the code of the first kind and
-  the whole list. `rewritten` names the text the destination converts, CRLF to LF and a local path to
-  its short form; it stops nothing, and the equality compares the converted text. Tags compare as a
-  set. A `— spec: #<id>` inside a closed code block is neither resolved nor rewritten.
-  `cq specs migrate --to azure` moves a `git` store onto Azure Boards the other way. It is a dry
-  run unless `--write`, and it refuses a source that is not `git`. It creates every spec through
-  the destination's own `create_spec` in dependency order over numeric `dependsOn`, so each
-  predecessor link is born with its item, then rewrites a composite's `— spec: #<id>` lines with a
-  second write. The destination must list no spec before a write (a tracker create is not
-  idempotent). Three preconditions refuse the dry run and the write alike, before anything is
-  created: the printed `{"backend": ...}` would have no effect here, because the provider of
-  `origin` wins over the declared backend (`sp-migrate-config-no-effect`); the remote does not
-  answer the fetch every move makes before reading (`sp-git-fetch-failed`); or an unsent write
-  conflicts with the branch (`sp-git-stale-write`, with its `--drop` remedy). Unsent writes with no
-  conflict move and are named in `unsent`; an element value they replace on the remote is named in
-  `elementConflicts`. After the creations the remote is read again: a
-  document, element, artifact or configuration that changed meanwhile is named in
-  `changedDuringRun`, and a read that fails in `recheck`; neither is an equal result.
-  Nothing is created either when a spec is unreadable, a reference does not resolve
-  (missing id, self, cycle, missing member) or a document passes `AZ_DESCRIPTION_MAX`; the
-  dry run reports the same conditions. Azure assigns new ids, so the printed id map is the only
-  record of the old ones, and prose or other keys naming an old id are not scanned. Each
-  `old -> new` pair goes to stderr as it is created. A failure, SIGINT or SIGTERM leaves a report
-  that lists every item created (`idMap`, counted in `created`), names the one that may also exist
-  (`uncertain`), and prints no backend change; so does any other unproved result. A create that
-  ended in a timeout, a 5xx, a broken connection or an unreadable answer may have happened:
-  `uncertain` carries the source spec, its title, the command that looks for it and, as
-  candidates only, the items with that exact title created since the run began. A request the
-  tracker turned down is not uncertain. No delete primitive exists and a run is not resumed. Every spec
-  is then read back and compared modulo the native-field keys, and the `.agents/quenching.json`
-  change is printed, never applied. The git store is left untouched.
-  A tracker holds less than the store. The report counts, by kind in `loss`, what would stay
-  behind: spec artifacts, loose handoffs, contributions to key results, `okr` records, notes, read
-  marks, activity events (expected in every migration), live claims (a ref on the old id),
-  unreadable elements, listed entries an element shadows with other values (printed) and files
-  nothing recognises. The elements and every key of the branch's `quenching.json` are not a loss:
-  they are printed for the configuration file, the `card` keys alone named as not carried.
-  Each printed key replaces the file's, so the block already holds the file's own list entries;
-  a value of the file the block says otherwise is printed and counted as a loss. Both directions
-  read the repository file and the store's branch only: what only the user or local layer declares
-  stays there and is named by key, never by value. Discarded values are printed with tokens and
-  e-mails masked. The write refuses while `loss` is not empty (`sp-migrate-data-loss`,
-  nothing created) unless `--accept-loss` acknowledges it, and the final report repeats the counts.
-  The `okr` record never moves, since its evidence stays in the store. A store holds activity events
-  from its first write, so moving one in use takes `--accept-loss`. A store with a finding, open or
-  closed, is refused before anything is counted (`sp-migrate-findings`), dry run included, and
-  `--accept-loss` does not pass it ([findings.md](../workflows/findings.md)).
-  `cq specs migrate --to github` is the same tracker migration onto GitHub Issues, with the same
-  contract. Only the destination profile differs: no description ceiling (an oversize body
-  spills into part comments), a 50-issue `dependsOn` cap checked before anything is created
-  (`sp-migrate-dependency-limit`), and `{"backend": "github"}` as the printed config change. On both
-  destinations the equality also compares each spec's `predecessor_links` with its remapped
-  numeric `dependsOn`, and a difference fails the proof.
+  **One function judges the specs for the dry run and the write**: what the write refuses, the dry
+  run reports and exits 1. `problems` names every spec that cannot move, with its id: unreadable, a
+  frontmatter that never closes, a leak-gate match, or an id the branch already holds. The refusal
+  carries the code of the first kind and the whole list. `rewritten` names the text the destination
+  converts, a local path to its short form; it stops nothing, and the equality compares the
+  converted text. The repository file and the branch are what the move reads: what only the user or
+  local layer declares stays there and is named by key, never by value. Discarded values are
+  printed with tokens and e-mails masked.
+  **There is no move from the git store onto a tracker.** `cq specs export` writes the documents to
+  disk.
 
 ### Artifacts
 

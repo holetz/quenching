@@ -665,6 +665,33 @@ def _add_findings(sub) -> None:
                     help="an agent writes the person's literal word from this conversation")
 
 
+def _add_findings_import(sub) -> None:
+    sp = add_json(sub.add_parser("findings-backlog", help="the lines of old `## Discoveries` not "
+                                                          "yet extracted into the registry"))
+    sp.add_argument("--batch", type=int, metavar="N",
+                    help="also the next N lines to judge")
+    sp.add_argument("--since", metavar="YYYY-MM-DD",
+                    help="archived specs captured since this date, instead of the 90-day window")
+    sp.add_argument("--cap", type=int, metavar="N",
+                    help="the open imported findings at which the run stops (50)")
+
+
+def _add_findings_mark(sub) -> None:
+    sp = add_json(sub.add_parser("findings-mark", help="remember the old lines judged to be no "
+                                                       "finding, and record the run"))
+    sp.add_argument("--mark", action="append", metavar="SPEC:HASH=VERDICT",
+                    help="stale, noise, unsure or duplicate:<finding id>; repeat it")
+    sp.add_argument("--held", type=int, metavar="N", help="how many lines of the run held")
+    sp.add_argument("--tokens", type=int, metavar="N",
+                    help="the total the client reported for the dispatch")
+
+
+def _add_findings_move(sub) -> None:
+    sp = add_json(sub.add_parser("findings-move", help="move the old lines of one open spec to "
+                                                       "the new form"))
+    add_spec(sp, True, "id of the open spec")
+
+
 def _add_repair_set(sub) -> None:
     sp = add_json(sub.add_parser("repair-set", help="write the repair of one review: its findings, "
                                                     "its cases or one review of the head"))
@@ -969,6 +996,9 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_findings_import(sub)
+    _add_findings_mark(sub)
+    _add_findings_move(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1059,20 +1089,18 @@ def _add_inspection(sub) -> None:
 
 def _add_migrate_export_serve(sub) -> None:
     sp = add_json(sub.add_parser("migrate", help="move the specs of a tracker backend onto the "
-                                                 "`quenching` branch (`--to git`), or the git "
-                                                 "store onto Azure Boards (`--to azure`) or "
-                                                 "GitHub Issues (`--to github`); dry run "
+                                                 "`quenching` branch (`--to git`); dry run "
                                                  "unless --write"))
-    sp.add_argument("--to", choices=["git", "azure", "github"], help="the destination store")
+    sp.add_argument("--to", choices=["git"], help="the destination store")
     sp.add_argument("--write", action="store_true",
                     help="commit the batch to the branch and name the git store in the "
-                         "configuration, or create the work items (default: report only)")
+                         "configuration (default: report only)")
     sp.add_argument("--from", choices=["github", "azure-boards"], dest="from_",
                     help="with --to git: read this tracker, whatever the configuration names; "
                          "for a git store whose tracker still holds specs")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
-                    help="write although something is not carried: what a tracker cannot hold "
-                         "(notes, artifacts, activity), or a value the branch holds differently")
+                    help="write although something is not carried: a value the branch holds "
+                         "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
@@ -1087,18 +1115,6 @@ def _add_migrate_export_serve(sub) -> None:
                                "core: six read tools, seven write tools, human "
                                "confirmation on the gated moves, and read-only "
                                "resources (config, standards, glossary)")
-
-    sp = sub.add_parser("sync", help="the local Azure Boards cache: status, reconcile, apply a "
-                                     "service-hook event, or serve the loopback receiver")
-    ssub = sp.add_subparsers(dest="sync_cmd")
-    add_json(ssub.add_parser("status", help="the cache's path, items, stale count, last reconciliation"))
-    add_json(ssub.add_parser("reconcile", help="compare every id and revision with Azure; "
-                                               "refetch what changed"))
-    add_json(ssub.add_parser("apply", help="record ONE service-hook event read from stdin"))
-    sv = add_json(ssub.add_parser("serve", help="the service-hook receiver, loopback only; the "
-                                                "secret comes from QUENCHING_SYNC_HOOK_SECRET"))
-    sv.add_argument("--port", type=int, default=0, help="port (default: a free one)")
-    sv.add_argument("--host", default="127.0.0.1", help="loopback address only")
 
     sp = add_json(sub.add_parser("serve", help="an alias of `cq portal serve`: the project portal "
                                                 "over the same backend, loopback only"))
@@ -1177,7 +1193,7 @@ class _LazyDispatch(dict):
     """`DISPATCH`, with each value a `"module:function"` string resolved on first use.
 
     A pillar that imports every subcommand at the top pays for all of them on every call (the
-    portal's `http.server` stack, the migrate and sync backends). Keys, `in`, `len` and iteration
+    portal's `http.server` stack, the migrate backends). Keys, `in`, `len` and iteration
     cost nothing; a lookup, `items()` or `values()` imports only the module asked for."""
 
     def __getitem__(self, verb):
@@ -1263,6 +1279,9 @@ DISPATCH: dict = _LazyDispatch({
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
+    "findings-backlog": "quenching.specs.commands.findings_import:cmd_findings_backlog",
+    "findings-mark": "quenching.specs.commands.findings_import:cmd_findings_mark",
+    "findings-move": "quenching.specs.commands.findings_import:cmd_findings_move",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",
@@ -1280,7 +1299,6 @@ DISPATCH: dict = _LazyDispatch({
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",
-    "sync": "quenching.specs.commands.sync:cmd_sync",
     "claim": "quenching.specs.commands.claim:cmd_claim",
 })
 
