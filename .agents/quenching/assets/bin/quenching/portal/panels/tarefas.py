@@ -30,7 +30,8 @@ from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
-                                             abandoned, delivered, moved, partial as unfinished)
+                                             abandoned, delivered, moved, state_of,
+                                             partial as unfinished)
 from quenching.portal.words import day as written_day, noted, order, shown_day, tr, trn
 
 STORE = "portal.store"
@@ -380,6 +381,14 @@ def blocked(row: Mapping[str, Any]) -> bool:
     block or a task line the grammar does not read (`malformedTasks`, spec 2563)."""
     lines = row.get("malformedTasks") or (row.get("promote") or {}).get("malformedTasks")
     return bool((row.get("tasks") or {}).get("blocked") or row.get("openBlock") or _malformed(lines))
+
+
+def _lane(member: Mapping[str, Any], row: Mapping[str, Any]) -> str:
+    """The step of a member on the epic page: `state_of`, "" for a member with no spec and nothing to say yet. `row`
+    is the spec's `list` row, open (`_open`) or archived."""
+    state = state_of(member["status"], bool(member["spec"]), member.get("stage"), marked(row.get("records")),
+                     row.get("stage") == "blocked" or blocked(row), abandoned(row))
+    return "" if state == "triage" and not member["spec"] else state
 
 
 class Tarefas(Panel):
@@ -957,7 +966,7 @@ class Tarefas(Panel):
         rows = {r["id"]: r for r in self._open(ctx)}
         for m in members:
             row = rows.get(m["spec"]) or {}
-            m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
+            m.update(lane=_lane(m, row), done=m["status"] == "done",
                      tasks=progress(row["tasks"]) if row.get("tasks") else None, team=row.get("team") or None,
                      assignee=person_of(row), age_days=age_days(row["date"]) if row.get("date") else None,
                      due=row.get("due") or None)
@@ -981,7 +990,7 @@ class Tarefas(Panel):
         due = (status.get("service") or {}).get("due") or None
         lines = _malformed(comp.get("malformedTasks"))
         inside = [m for f in features for m in f.get("malformedTasks") or ()]
-        judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
+        judged = [(s["spec"] or s["label"], s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
         return {
@@ -1027,11 +1036,11 @@ class Tarefas(Panel):
             spec = member["spec"]
             row = rows.get(spec) or archived.get(spec) or {}
             kind, who, team = row.get("workItemType"), person_of(row), row.get("team")
-            dropped = abandoned(row)
-            done = member["done"] or (row.get("phase") == "archive" and not dropped)
+            state = _lane(member, row)
+            dropped, done = state == "dropped", state == "done"
             # Written on the member itself too: the graph of the epic reads the same answer.
             member.update(dropped=dropped, done=done, blocked=member["blocked"] and not dropped and not done,
-                          lane="dropped" if dropped else "done" if done else member["lane"])
+                          lane=state)
             return {**member, "type": marcos.type_label(labels, kind), "type_id": kind,
                     "level": row.get("level") or "story",
                     "milestones": milestones.of(spec), "team": teams.get(team, team) if team else None,
@@ -1068,11 +1077,10 @@ class Tarefas(Panel):
                 done = item.get("status") == "done"
                 inside.append(story({
                     "label": str(item["label"]), "title": str(item.get("title", "")), "spec": child,
-                    "stage": item.get("stage"), "done": done, "tasks": None,
+                    "status": item.get("status"), "stage": item.get("stage"), "done": done, "tasks": None,
                     "after": [by_label[a] for a in map(str, item.get("after") or ()) if a in by_label],
                     "blocked": not done and (item.get("stage") == "blocked" or bool(item.get("waitingOn"))
                                              or bool(row.get("openBlock"))),
-                    "lane": "done" if done else "unread" if item.get("status") == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
                     "age_days": age_days(row["date"]) if row.get("date") else None}))
             work = [s for s in inside if s["level"] != "release" and not s["dropped"]]
             features.append({**story(member), "stories": inside, "about": words["about"], "criteria": words["criteria"],
