@@ -334,16 +334,17 @@ class TheBootstrapScript(unittest.TestCase):
             machine.run("--write")
             self.assertEqual(written, opencode.read_bytes())
 
-    def test_a_global_config_with_comments_is_manual_and_untouched(self):
+    def test_a_global_config_with_comments_is_edited_and_keeps_them(self):
         machine = self.machine(["opencode"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         config.parent.mkdir(parents=True)
         text = '{\n  // mine\n  "experimental": {"todo": true}\n}\n'
         config.write_text(text, encoding="utf-8")
         done = machine.run("--write")
-        self.assertIn("manual opencode-depth", done.stdout)
-        self.assertIn('"subagent_depth": 4', done.stdout)
-        self.assertEqual(text, config.read_text(encoding="utf-8"))
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("done   opencode-depth", done.stdout)
+        self.assertEqual(text.replace("true}", 'true, "subagent_depth": 4}'), config.read_text(encoding="utf-8"))
+        self.assertIn("nothing to write", machine.run("--write").stdout)
 
     def test_no_global_experimental_block_needs_nothing(self):
         machine = self.machine(["opencode"])
@@ -399,16 +400,15 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertEqual(original, saved[0].read_text(encoding="utf-8"))
         self.assertIn("nothing to write", machine.run("--write", "--cleanup-plugins").stdout)
 
-    def test_a_config_with_comments_is_never_rewritten_by_the_cleanup(self):
+    def test_the_cleanup_keeps_the_comments_of_the_config(self):
         machine = self.machine(["opencode"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         config.parent.mkdir(parents=True)
-        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-vitrine"]\n}\n'
+        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-vitrine", "/x/mine"]\n}\n'
         config.write_text(text, encoding="utf-8")
         done = machine.run("--write", "--cleanup-plugins")
-        self.assertIn("manual opencode-cleanup", done.stdout)
-        self.assertIn('"/x/integrations/opencode-vitrine"', done.stdout)
-        self.assertEqual(text, config.read_text(encoding="utf-8"))
+        self.assertIn("done   opencode-cleanup", done.stdout)
+        self.assertEqual('{\n  // mine\n  "plugins": ["/x/mine"]\n}\n', config.read_text(encoding="utf-8"))
 
     def test_the_cleanup_uninstalls_only_the_retired_claude_plugins_that_are_installed(self):
         machine = self.machine(["claude"])
@@ -697,7 +697,7 @@ class TheAccessItems(unittest.TestCase):
                               "could not be read (not valid UTF-8; save it as UTF-8)", done.stdout)
                 self.assertEqual(data, path.read_bytes())
 
-    def test_a_config_with_comments_is_manual_and_untouched(self):
+    def test_comments_stay_in_the_opencode_config_and_leave_the_claude_settings_to_the_person(self):
         machine = self.machine(["opencode", "claude"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         settings = machine.home / ".claude" / "settings.json"
@@ -705,11 +705,14 @@ class TheAccessItems(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text('{\n  // mine\n  "theme": "dark"\n}\n', encoding="utf-8")
         done = machine.run("--write")
-        for item in ("opencode-access", "claude-access"):
-            self.assertIn(f"manual {item}", done.stdout)
-        self.assertIn('"external_directory"', done.stdout)
-        for path in (config, settings):
-            self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', path.read_text(encoding="utf-8"))
+        self.assertIn("manual claude-access", done.stdout)
+        self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', settings.read_text(encoding="utf-8"))
+        self.assertIn("done   opencode-access", done.stdout)
+        text = config.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith('{\n  // mine\n  "theme": "dark",\n  "permission": {\n'), text)
+        for pattern in self.patterns:
+            self.assertIn(f'"{pattern}": "allow"', text)
+        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
 
     def access(self, document, other=None):
         """`--write` over `document` as the global config (and `other` as a second file)."""

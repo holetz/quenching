@@ -4,6 +4,7 @@ Every run goes through the guarded temporary home of `test_bootstrap_script`."""
 
 import _paths  # noqa: F401
 import json
+import pathlib
 import re
 import unittest
 
@@ -211,6 +212,149 @@ class Versions(Case):
         self.assertRegex(self.lines(done)["quenching-cache"], "^manual .*was not written by this script")
         self.assertEqual([mine], list(mine.parent.iterdir()))
         self.assertEqual(self.copies(machine)[1:], self.listed(machine))
+
+
+class Entries(Case):
+    def package(self, machine, folder, name):
+        path = machine.root / folder
+        path.mkdir(parents=True)
+        (path / "package.json").write_text(json.dumps({"name": name}), encoding="utf-8")
+        return str(path)
+
+    def test_an_entry_the_person_already_has_is_kept_whatever_its_shape(self):
+        for shape in (lambda path: path, lambda path: [path, {"a": 1}], lambda path: "file://" + path,
+                      lambda path: {"package": path, "options": {"a": 1}},
+                      lambda path: path + "/package.json", lambda path: "quenching-cache-opencode@0.1.0"):
+            for key in ("plugins", "plugin"):
+                machine = self.machine()
+                mine = shape(self.package(machine, "my work/checkout", "quenching-cache-opencode"))
+                self.write(machine, {key: [mine]})
+                with self.subTest(entry=mine, key=key):
+                    done = machine.run("--write", "--without-plugin", "quenching-quota")
+                    self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+                    self.assertRegex(self.lines(done)["quenching-cache"], "^ok .*listed in")
+                    self.assertEqual({key: [mine]}, json.loads(machine.config.read_text("utf-8")))
+                    self.assertFalse((machine.plugins / "quenching-cache").exists())
+
+    def test_a_folder_opencode_finds_by_itself_counts_as_listed(self):
+        machine = self.machine()
+        self.package(machine, "home/.config/opencode/plugins/bands", "quenching-cache-opencode")
+        self.assertRegex(self.lines(machine.run("--check"))["quenching-cache"], "^ok ")
+
+    def test_an_entry_the_person_removed_or_turned_off_stays_that_way(self):
+        machine = self.machine()
+        machine.run("--write")
+        cache, quota = self.copies(machine)
+        self.write(machine, {"plugins": [cache]})
+        done = machine.run("--write")
+        self.assertEqual(0, done.returncode)
+        self.assertRegex(self.lines(done)["quenching-quota"], "^n/a .*you removed its entry; .*--with-plugin")
+        self.assertEqual([cache], self.listed(machine))
+        self.write(machine, {"plugins": [cache, "-quenching-quota"]})
+        done = machine.run("--write", "--with-plugin", "quenching-quota")
+        self.assertEqual(0, done.returncode)
+        self.assertRegex(self.lines(done)["quenching-quota"], "^n/a .*turned off by `-quenching-quota`")
+        self.assertEqual([cache, "-quenching-quota"], self.listed(machine))
+
+    def test_a_dead_path_of_a_band_is_pointed_to_the_copy_with_its_options(self):
+        machine = self.machine()
+        self.write(machine, {"plugins": ["/gone/theirs", ["/gone/integrations/opencode-cache", {"a": 1}],
+                                         {"package": "~/gone/quenching-quota/", "options": {"b": 2}}]})
+        check = machine.run("--check")
+        self.assertEqual(1, check.returncode)
+        self.assertIn("`/gone/integrations/opencode-cache` in", self.lines(check)["quenching-cache"])
+        self.assertIn("names a folder that does not exist", self.lines(check)["quenching-quota"])
+        self.assertNotIn("/gone/theirs", check.stdout)
+        self.assertEqual(0, machine.run("--write").returncode)
+        cache, quota = self.copies(machine)
+        self.assertEqual(["/gone/theirs", [cache, {"a": 1}], {"package": quota, "options": {"b": 2}}],
+                         self.listed(machine))
+
+    def test_a_dead_path_beside_a_live_one_is_the_persons_to_remove(self):
+        machine = self.machine()
+        live = self.package(machine, "checkout", "quenching-cache-opencode")
+        self.write(machine, {"plugins": [live, "/gone/opencode-cache"]})
+        line = self.lines(machine.run("--check"))["quenching-cache"]
+        self.assertRegex(line, "^manual .*`/gone/opencode-cache` in .*remove it from there")
+
+    def test_the_guard_is_only_reported_when_dead_or_loaded_twice(self):
+        machine = self.machine()
+        live = self.package(machine, "checkout/opencode-guard", "quenching-guard")
+        for entry, project, said in (("/gone/integrations/opencode-guard", False, "does not exist"),
+                                     (live, False, None), (live, True, "a second time")):
+            if project:
+                self.package(machine, "repo/.opencode/plugins/quenching-guard", "quenching-guard")
+            self.write(machine, {"plugins": [entry]})
+            with self.subTest(entry=entry, project=project):
+                done = machine.run("--write")
+                self.assertEqual(1 if said else 0, done.returncode, done.stdout + done.stderr)
+                self.assertIn(entry, self.listed(machine))
+                found = re.findall(r"^  manual opencode-guard: (.*)$", done.stdout, re.M)
+                self.assertEqual(1 if said else 0, len(found))
+                if said:
+                    self.assertIn(said, found[0])
+                    self.assertIn(f"`{entry}` in {machine.config}", found[0])
+
+
+class Comments(Case):
+    TEXT = ('{\n  // mine\n  "experimental": { "todo": true }, // keep\n  "plugins": [\n'
+            '    "mine@1.0.0", // the first\n    /* a dead one */\n    "/gone/opencode-quota"\n  ],\n}\n')
+
+    def test_a_commented_config_takes_every_item_and_keeps_every_comment(self):
+        machine = self.machine()
+        self.write(machine, self.TEXT, "opencode.jsonc")
+        done = machine.run("--write")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        cache, quota = self.copies(machine)
+        self.assertEqual(self.TEXT.replace("true }", 'true, "subagent_depth": 4 }')
+                         .replace('"/gone/opencode-quota"\n', f'"{quota}",\n    "{cache}"\n'),
+                         machine.config.read_text(encoding="utf-8"))
+        self.assertEqual([self.TEXT], [path.read_text(encoding="utf-8")
+                                       for path in self.backups(machine, "*opencode.jsonc")])
+        self.assertIn("nothing to write", machine.run("--write").stdout)
+        self.assertEqual(1, len(self.backups(machine, "")))
+
+    def test_each_change_has_its_own_dated_backup(self):
+        machine = self.machine()
+        self.write(machine, self.TEXT, "opencode.jsonc")
+        machine.run("--write", "--without-plugin", "quenching-cache")
+        between = machine.config.read_text(encoding="utf-8")
+        script = machine.script.read_text(encoding="utf-8")
+        machine.script.write_text(script.replace('time.strftime("%Y%m%dT%H%M%S")', '"20990101T000000"'),
+                                  encoding="utf-8")
+        machine.run("--write", "--with-plugin", "quenching-cache")
+        self.assertEqual([self.TEXT, between], [path.read_text(encoding="utf-8")
+                                                for path in self.backups(machine, "*opencode.jsonc")])
+
+    def test_a_file_that_does_not_parse_is_left_alone_and_the_snippet_printed(self):
+        machine = self.machine()
+        text = '{\n  // mine\n  "plugins": ["mine"\n'
+        self.write(machine, text, "opencode.jsonc")
+        for _run in range(2):
+            done = machine.run("--write")
+            self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+            self.assertEqual(text, machine.config.read_text(encoding="utf-8"))
+            self.assertEqual([], self.backups(machine, "*opencode.jsonc"))
+            self.assertEqual(1, done.stdout.count(f"all that is pending in {machine.config}:"))
+            for copy in self.copies(machine):
+                self.assertIn(f'paste: add to its "plugins" list:  "{copy}"', done.stdout)
+                self.assertTrue((pathlib.Path(copy) / "package.json").is_file())
+        self.assertIn("nothing to write", done.stdout)
+
+    def test_an_edit_that_would_lose_a_comment_is_one_snippet_for_the_whole_file(self):
+        machine = self.machine()
+        text = '{\n  "experimental": {"todo": true},\n  "plugins": ["mine"]\n}\n// end\n'
+        self.write(machine, text, "opencode.jsonc")
+        script = machine.script.read_text(encoding="utf-8")
+        machine.script.write_text(script.replace("    result = splicer.result()\n",
+                                                 "    result = splicer.result().replace('// end', '')\n"),
+                                  encoding="utf-8")
+        done = machine.run("--write")
+        self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+        self.assertIn("would not keep every comment", done.stdout)
+        block = done.stdout.partition(f"all that is pending in {machine.config}:")[2]
+        self.assertEqual(3, block.partition("about to write")[0].count("paste: "))
+        self.assertEqual(text, machine.config.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
