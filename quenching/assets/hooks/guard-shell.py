@@ -274,6 +274,10 @@ RECURSION_REASON = ("the command nests more heredocs than the guard can read (th
 # limit alone is reached only after seconds that a loaded host can stretch past `--deadline=25`.
 TAIL_DEPTH = 64
 _depth = 0
+_peak = 0  # the deepest `judge_extra` reached, for the height of a reading
+# the findings of each text `judge_extra` read (with their height) and of each tokens `judge_reading`
+# judged in this `judge`; reset by `judge`
+_readings: dict = {}
 DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
 
 
@@ -2723,10 +2727,10 @@ def judge(command: str, directory) -> dict:
     each with the regex and with every other reading of the delimiter that reads some `<<` otherwise
     (`other_delimiters`); they stop at the first denial and when `EXTRAS_BUDGET` runs out, so an overrun only drops
     extra readings and the verdict is never looser than the base reading's."""
-    global _answers, _command, _deadline, _reached, _home
+    global _answers, _command, _deadline, _reached, _home, _readings
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
-    _answers, _command, _deadline = {}, command, None
+    _answers, _command, _deadline, _readings = {}, command, None, {}
     began = time.monotonic()
     _home = not re.search(r"\bHOME=", command)
     try:
@@ -2746,7 +2750,7 @@ def judge(command: str, directory) -> dict:
             if found["deny"]:
                 break
     finally:
-        _answers, _command, _deadline, _reached = None, "", None, None
+        _answers, _command, _deadline, _reached, _readings = None, "", None, None, {}
     return found
 
 
@@ -2887,15 +2891,26 @@ def judge_paren(command: str, split: bool, directory, delimiter: str = "bash") -
 def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The lines a heredoc that never closes swallowed, judged as a command of their own: the
     worst case, since bash runs none of them."""
-    global _depth
+    global _depth, _peak
     if _depth >= TAIL_DEPTH:
+        _peak = 2 * TAIL_DEPTH  # no reading that met the limit is reused
         raise RecursionError("the heredoc tails nest past TAIL_DEPTH")
+    # the depth counts only up to `NESTING`, where `judge_shell_text` stops reading
+    key = (command, split, ansi, directory, min(_depth, NESTING), *sorted(mode.items()))
+    known = _readings.get(key)
+    if known and _depth + known[1] <= TAIL_DEPTH:
+        _peak = max(_peak, _depth + known[1])
+        return known[0]
     found: dict = {"deny": [], "warn": []}
+    outer, _peak = _peak, _depth + 1
     _depth += 1
     try:
         read(found, command, split, ansi, directory, **mode)
+        if not spent():  # past the budget, a part of this reading may have been dropped
+            _readings[key] = (found, _peak - _depth + 1)
     finally:
         _depth -= 1
+        _peak = max(_peak, outer)
     return found
 
 
@@ -2924,6 +2939,20 @@ def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mod
 
 
 def judge_reading(tokens: list[str], directory, found: dict) -> None:
+    """`judge_tokens`, once per tokens and state in one `judge`: the readings of a command often
+    cut the same tokens, and judging them again asks the disk again."""
+    key = (tuple(tokens), directory, min(_depth, NESTING), _tidy, _inherited, _optioned)
+    known = _readings.get(key)
+    if known is None:
+        known = {"deny": [], "warn": []}
+        judge_tokens(tokens, directory, known)
+        if not spent():
+            _readings[key] = known
+    found["deny"] += known["deny"]
+    found["warn"] += known["warn"]
+
+
+def judge_tokens(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     # a text read apart from its command (`judge_extra`) does not know what runs before it
     following = _depth == 0
