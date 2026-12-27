@@ -196,6 +196,11 @@ class TheCheckOfTheParts(unittest.TestCase):
             with self.subTest(label):
                 self.assertEqual(1, self.check(docs))
 
+    def test_an_empty_argument_is_skipped_and_never_stands_for_a_part(self):
+        first, second = (json.dumps(doc) for doc in self.manifests("quenching/tests"))
+        self.assertEqual(0, _run("check", first, second, "", "")[0])
+        self.assertEqual(1, _run("check", first, "", "")[0])
+
     def test_no_manifest_or_an_unreadable_one_fails(self):
         self.assertEqual(1, _run("check")[0])
         self.assertEqual(1, _run("check", "", "")[0])

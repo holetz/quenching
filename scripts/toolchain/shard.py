@@ -246,7 +246,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.action == "check":
         try:
-            manifests = [json.loads(text) for text in args.manifests]
+            # An empty argument is an output the workflow declares and no leg of its matrix fills.
+            manifests = [json.loads(text) for text in args.manifests if text]
             problems = check(manifests)
         except (ValueError, KeyError, TypeError) as exc:
             problems = [f"unreadable manifest: {exc!r}"]
