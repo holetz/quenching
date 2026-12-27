@@ -422,7 +422,9 @@ Gantt, the board filter, the portfolio and the spec view read the same verb. The
 --milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are written. The
 situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked story, or a
 forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
-`/quenching-specs orchestrate <ids>` to copy: the portal starts no process.
+`/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the "hoje" line of
+the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the browser's
+and not UTC; `cq specs forecast`, `milestones` and `rank` take the UTC day.
 
 **The leadership's order (spec 2790).** The cards follow the order `cq specs milestone-order` holds (the ordered ones
 first, then by date and id), as the ranking reads it; an open milestone whose id can name a store element moves by
