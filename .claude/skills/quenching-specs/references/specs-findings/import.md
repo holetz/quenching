@@ -63,8 +63,8 @@ for i in range(0, len(lines), 25):
 ```
 
 Its output is the `spec`, `hash` and `key` of each `n` of each run: keep it, the scout gets none of
-the three. Dispatch one `Task` with `quenching-spec-scout` per run file, all of the wave in one
-message. The prompt is the block below, then the file's path and the theme words:
+the three. Dispatch one `Task` with `quenching-spec-scout` per run it printed, never per file in the
+folder, all of the wave in one message. The prompt is the block below, then the file's path and the theme words:
 
 ```text
 Judging old lines. The file named below is a JSON array of {n, text}. Each `text` was written by an
