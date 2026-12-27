@@ -29,7 +29,8 @@ from quenching.specs.backends.git import NO_FETCH_ENV, open_git_backend
 
 MAX_BYTES = 2048
 GUARDS = ("shared.git.protectBranches", "shared.git.worktreeGuard")
-# keys a REMOVE never targets: `backend` (absent, it is inferred), guards, and what widens a permission or changes who may do what
+# keys a REMOVE never targets: `backend` (absent, it is inferred), guards, and what widens a
+# permission or changes who may do what
 PROTECTED = (*GUARDS, "backend", "shared.git.leakCheck", "shared.git.testRequired", "shared.git.subjectPatterns",
              "shared.git.branchPattern", "shared.ci.", "shared.gitIdentity.", "shared.machineGuard.",
              "shared.autonomy.runAloneUpTo", "shared.autonomy.merge", "specs.people", "specs.teams",
@@ -263,7 +264,7 @@ def _slots(root: str) -> list[dict]:
     slots = found["slots"]
     if not slots:
         return []
-    limit = limits(found["primary"])["max"]      # what `acquire` reads, the local layer included
+    limit = limits(found["primary"])["max"]      # the primary checkout's, its local layer included
     return [{"key": "shared.worktreeSlots.max", "part": "told",
              "evidence": {"limit": limit, "slots": len(slots),
                           "free": sum(s["state"] == "free" for s in slots)}}]
