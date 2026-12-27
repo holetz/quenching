@@ -288,8 +288,7 @@ class ArtifactOnlyPending(PushVerb):
         before = self.remote_tip()
         code, got = self.run_push()
         self.assertEqual(0, code, got)
-        self.assertEqual(([], ["_handoffs/handoff-2026-11-01-x.md"]),
-                         (got["sent"], got["artifacts"]))
+        self.assertEqual(([], 1), (got["sent"], got["artifacts"]))
         self.assertNotEqual(before, self.remote_tip())
         self.assertEqual("the handoff\n",
                          self.remote_file("specs/artifacts/_handoffs/handoff-2026-11-01-x.md"))
@@ -303,6 +302,15 @@ class ArtifactOnlyPending(PushVerb):
                                      Emitter())
         self.assertEqual(0, code, buf.getvalue())
         self.assertIn("pushed 0 spec(s) and 1 artifact(s)", buf.getvalue())
+
+    def test_nothing_pending_says_the_writes_are_on_the_remote(self):
+        self.run_push()
+        code, got = self.run_push()
+        self.assertEqual((0, True, 0), (code, got["onRemote"], got["artifacts"]), got)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            push_mod.cmd_push(argparse.Namespace(json=False, drop=None), self.path, Emitter())
+        self.assertIn("every write is already on the remote", buf.getvalue())
 
     def test_status_reports_the_artifact_beside_the_empty_spec_list(self):
         self.backend.write_artifact(1, "h.md", "attached\n")

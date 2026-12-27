@@ -70,21 +70,24 @@ def cmd_push(args, root: str, out: Emitter) -> int:
     result = backend.push(drop=drop)
     sent = [s for s in (pending["specs"] if pending else []) if s not in drop]
     artifacts = list((pending or {}).get("artifacts") or [])
-    obj = {"ok": True, "sent": sent, "artifacts": artifacts, "dropped": list(drop), **result}
+    obj = {"ok": True, "sent": sent, "artifacts": len(artifacts), "dropped": list(drop), **result}
     if result.get("commit"):
         counted = f"{len(sent)} spec(s)" + (f" and {len(artifacts)} artifact(s)"
                                            if artifacts else "")
         human = (f"pushed {counted} in {result['commit'][:12]} "
                  f"(history {result['history']})")
     elif result.get("collapseRefused"):
-        human = ("nothing pending; the remote refuses to rewrite the store branch, so it keeps "
+        obj["onRemote"] = True
+        human = ("nothing pending, every write is already on the remote; the remote refuses to rewrite the store branch, so it keeps "
                  "its history until a writer allowed to force-push syncs")
     elif drop:
         human = "nothing else to send"
     elif result.get("unclosed"):       # the warning itself is on stderr
         human = "nothing new to send"
     else:
-        human = "nothing pending; the store branch is already one commit"
+        obj["onRemote"] = True
+        human = ("nothing pending: every write is already on the remote; the store branch is "
+                 "already one commit")
     if gone := result.get("discarded"):
         human += ("\ndiscarded (save the texts now, git prunes them later):"
                   + discard_lines((e["spec"], e) for e in gone))
