@@ -7,7 +7,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_portfolio as store
-from quenching.portal.panels import portfolio, tarefas
+from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.specs import store_loan
 from quenching.specs.commands import epic as epic_cmd
 from quenching.specs.commands import read as read_cmd
@@ -69,9 +69,18 @@ class MarcosAndProjeto(Archived):
                 self.assertEqual((done, 1 - done), (selected["totals"]["done"], selected["totals"]["remaining"]))
                 self.assertEqual("delivered" if done else None, (selected["situation"] or {}).get("key"))
 
-    def test_the_verdicts_are_one_read_of_the_archived_specs_with_a_pull_request(self):
-        self.marcos("merged")
-        self.assertEqual([sorted(self.spec[k] for k in ("merged", "unmerged", "unread"))], self.asked)
+    def test_the_verdicts_of_every_milestone_are_one_read_with_no_listing_of_the_store(self):
+        reads = []
+
+        class Watching:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                reads.append(argv)
+                return store_loan.verb(root, argv, stdin)
+
+        marcos.Milestones(portfolio.Portfolio(loan=Watching())._verb, self.ctx,
+                          portfolio.Portfolio(loan=store_loan)._verb(self.ctx, "config"))
+        self.assertEqual([["verdicts", *sorted(self.spec.values())]], [a for a in reads if a[0] in ("verdicts", "list")])
 
     def test_a_milestone_with_an_unmerged_or_unread_story_asks_no_forecast_and_says_why(self):
         asked = []
@@ -95,6 +104,7 @@ class MarcosAndProjeto(Archived):
     def test_a_refused_read_leaves_them_unread(self):
         panel = portfolio.Portfolio(loan=Refusing(lambda argv: argv[:1] == ["verdicts"]))
         self.assertEqual(["unread"], [r["step"] for r in self.marcos("merged", panel)["rows"]])
+        self.assertEqual(["done"], [r["step"] for r in self.marcos("bare", panel)["rows"]])     # it has no `pr`
 
     def test_projeto_says_the_same_in_its_totals_and_milestones(self):
         found = self.panel.projeto(self.ctx, {"id": "p"})

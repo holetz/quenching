@@ -117,9 +117,26 @@ def pr_verdicts(verb: Verb, rows: Mapping[str, Mapping], ids) -> dict[str, str]:
     if not asked:
         return {}
     try:
-        found = verb("verdicts", *asked)["verdicts"]
+        return _doubts(verb, asked)
     except Refused:
         return dict.fromkeys(asked, "unread")
+
+
+def archived_verdicts(verb: Verb, ids, listed: Callable[[], Mapping[str, Mapping]]) -> dict[str, str]:
+    """`pr_verdicts` for archived specs whose rows are not at hand: the loan's read passes over an abandoned one and
+    one with no `pr` record by itself. `listed` answers the rows only when that read is refused, to say which of
+    them are `unread`."""
+    asked = sorted({str(i) for i in ids})
+    if not asked:
+        return {}
+    try:
+        return _doubts(verb, asked)
+    except Refused:
+        return pr_verdicts(verb, listed(), asked)
+
+
+def _doubts(verb: Verb, asked: list[str]) -> dict[str, str]:
+    found = verb("verdicts", *asked)["verdicts"]
     said = {"unmerged": "unmerged", "unverified": "unread"}
     return {s: said[found[s]] for s in asked if found.get(s) in said}
 

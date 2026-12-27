@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping
 from quenching.common.dates import today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
-from quenching.portal.panels.reading import pr_verdicts, unproven
+from quenching.portal.panels.reading import archived_verdicts, unproven
 from quenching.portal.words import noted, tr, trn
 
 Verb = Callable[..., dict]
@@ -121,10 +121,9 @@ class Milestones:
         self.by_spec: dict[str, list[str]] = {}
         views = [(meta, verb(ctx, "milestones", str(meta["id"]))) for meta in declared]
         archived = [r["id"] for _, view in views for r in view.get("specs") or () if r.get("phase") == "archive"]
-        verdicts: dict[str, str] = {}
-        if archived:        # one read for every milestone
-            listed = {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]}
-            verdicts = pr_verdicts(partial(verb, ctx), listed, archived)
+        verdicts = archived_verdicts(       # one read for every milestone
+            partial(verb, ctx), archived,
+            lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
         for meta, view in views:
             ident = str(meta["id"])
             totals = unproven(view.get("totals") or {}, view.get("specs") or (), verdicts)
