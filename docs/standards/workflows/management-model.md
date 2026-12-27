@@ -490,9 +490,11 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   does not return, or whose `pr:` record cannot be read, is `unread`.
 - **When the provider is asked.** A `merge:` record naming the PR proves delivery, and so does a
   merge already in the remote-tracking base or release branch, `Merge pull request #N from
-  <owner>/<branch.work>` with the owner of `origin` (nothing is fetched). A `pr.url` that names no PR
-  page (GitHub `/pull/N`, Azure `/_git/<repo>/pullrequest/N`, any suffix) is `unread` and never asked
-  by its number alone. The rest, for a spec holding a contribution that is not `planned`, go in ONE call,
+  <owner>/<branch.work>` with the owner of `origin` (nothing is fetched). A `pr.url` is looked up, in
+  git or at the provider, only when it names a PR page (GitHub `/pull/N`, Azure
+  `/_git/<repo>/pullrequest/N`, any suffix) of the repository of `origin`: same provider, host,
+  organization or owner, project and repository (case, `.git`, ssh and https forms and the two Azure
+  DevOps hosts aside). Any other `pr.url` is `unread`; a number with no URL is `origin`'s. The rest, for a spec holding a contribution that is not `planned`, go in ONE call,
   at most 100, newest spec first, killed with its process tree after 8 s: what it did not answer is
   `unread`. GitHub takes one GraphQL query with an alias for each PR; `az repos pr list` takes no
   ids, so on Azure DevOps the call reads the newest 1000 PRs of the repository. The portal never

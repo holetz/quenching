@@ -10,7 +10,7 @@ import json
 import re
 import subprocess
 
-from quenching.common.config import load_config as shared_config, origin_remote, resolve_flow
+from quenching.common.config import declared_alias_provider, load_config as shared_config, origin_remote, resolve_flow
 from quenching.common.git import origin_head_branch
 from quenching.common.output import say as print
 from quenching.common.workref import PR_FROM_RE
@@ -21,7 +21,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
 from quenching.specs.commands.epic import (_PR_WEB, _merge_record_names_the_pr, deferred_lookups, pr_states,
-                                           pr_url_unknown)
+                                           pr_url_of_origin)
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -105,17 +105,14 @@ def _merges(root: str) -> set[tuple[str, str]] | None:
 
 
 def _git_proves(info: dict, merges: set, origin: str) -> bool:
-    """Whether a merge in git names the spec's PR and its `branch.work`, in the repository of `origin` and from its
-    owner, where the subject and `origin` name one."""
+    """Whether a merge in git names the spec's PR and its `branch.work`, from the owner of `origin`, where the subject
+    and `origin` name one."""
     pr, branch = info["frontmatter"].get("pr"), info["frontmatter"].get("branch")
     work = str(branch.get("work", "")).strip() if isinstance(branch, dict) else ""
     web = _PR_WEB.fullmatch(str(pr.get("url", "")).strip()) if isinstance(pr, dict) else None
     place = origin.rstrip("/").removesuffix(".git")
     number, owner = pr_number(info), None
     if web:
-        # A GitHub URL of another repository numbers its PRs apart from the ones merged here.
-        if not place.lower().replace(":", "/").endswith(f"/{web[2]}/{web[3]}".lower()):
-            return False
         number, owner = web[4], web[2].lower()
     elif "://" in place or re.match(r"[^/]+@[^/]+:", place):
         owner = place.replace(":", "/").split("/")[-2].lower()
@@ -141,20 +138,23 @@ def _judged(backend, ids, counted: set, root: str) -> tuple[set, dict[str, str]]
     held = {i: found.get(str(i)) for i in sorted(ids, key=lambda i: (len(str(i)), str(i)), reverse=True)}
     gone = {i for i, info in held.items() if info and is_abandoned(
         info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))}
-    said, open_ = {}, {}
+    said, open_, origin = {}, {}, None
     for i, info in held.items():
         if i in gone:
             continue
         if info is None or info.get("phase") == "archive" and unreadable_record(info, "pr") is not None:
             said[i] = "unread"
         elif info.get("phase") == "archive" and pr_number(info) and not _merge_record_names_the_pr(info):
-            if pr_url_unknown(info):
+            url = str(info["frontmatter"]["pr"].get("url", "")).strip()
+            origin = origin_remote(root) if url and origin is None else origin
+            # An address of another repository numbers its PRs apart: neither git nor the provider is asked.
+            if url and not pr_url_of_origin(url, origin, declared_alias_provider(root)):
                 said[i] = "unread"
             else:
                 open_[i] = info
     merges = _merges(root) if open_ else set()
     if merges:
-        origin = origin_remote(root)
+        origin = origin_remote(root) if origin is None else origin
         open_ = {i: info for i, info in open_.items() if not _git_proves(info, merges, origin)}
     # While git is still being read the provider is not asked what git may prove.
     asked = {} if merges is None else {

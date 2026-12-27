@@ -18,6 +18,7 @@ from quenching.common.output import say as print, stdin
 from quenching.common.config import (azure_detect, azure_repository, declared_alias_provider, detect_provider,
                                       origin_remote)
 from quenching.common.git import run_network
+from quenching.common.remote import alias_provider, azure_target, normalize_remote, remote_host
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
@@ -253,15 +254,28 @@ def _read_view(got: object, provider: str | None) -> tuple[str, str, str] | None
 
 # A PR's web page on GitHub and on Azure DevOps, with whatever a person copied after the number.
 _PR_WEB = re.compile(r"https?://([^/?#]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)(?:[/?#].*)?")
-_AZURE_WEB = re.compile(r"https?://[^?#]+/_git/[^/?#]+/pullrequest/\d+(?:[/?#].*)?", re.IGNORECASE)
+_AZURE_WEB = re.compile(r"(https?://[^?#]+/_git/[^/?#]+)/pullrequest/\d+(?:[/?#].*)?", re.IGNORECASE)
 
 
-def pr_url_unknown(member: dict) -> bool:
-    """Whether the `pr:` record carries a URL that names no PR this reads: its number alone may be another
-    repository's."""
-    rec = member["frontmatter"].get("pr")
-    url = str(rec.get("url", "")).strip() if isinstance(rec, dict) else ""
-    return bool(url) and not (_PR_WEB.fullmatch(url) or _AZURE_WEB.fullmatch(url))
+def _github_host(host: str) -> str:
+    return "github.com" if host == "github.com" or host.endswith(".github.com") else host
+
+
+def pr_url_of_origin(url: str, origin: str, declared: str | None = None) -> bool:
+    """Whether the PR address `url` is in the repository `origin` names: the same provider, host, organisation or
+    owner, project and repository. Only then is its number this repository's to look up. `declared` is the provider
+    the repository declares for an origin behind an SSH alias, whose own host says nothing."""
+    web = _PR_WEB.fullmatch(url)
+    if web:
+        here = normalize_remote(origin)
+        host, _, path = here.removeprefix("https://").partition("/")
+        there = _github_host(remote_host(url))
+        return path == f"{web[2]}/{web[3]}".lower() and (
+            there == _github_host(host)
+            or there == "github.com" and declared == "github" and alias_provider(origin) == "github")
+    azure = _AZURE_WEB.fullmatch(url)
+    named = [azure_target(azure[1]), azure_target(origin)] if azure else [None]
+    return all(named) and len({tuple(part.casefold() for part in found) for found in named}) == 1
 
 
 def _asked(argv: list[str], root: str | None, timeout: float) -> object:
@@ -287,10 +301,8 @@ def _one_call(wanted: list, provider: str | None, root: str | None, timeout: flo
     aliases, host, local = {}, None, False
     for n, (_, member, repo) in enumerate(wanted):
         web = _PR_WEB.fullmatch(_pr_target(member))
-        if pr_url_unknown(member):
-            continue
         if web:
-            if web[1] != (host := host or web[1]):
+            if web[1].lower() != (host := host or web[1].lower()):
                 continue
             owner, name, number = json.dumps(web[2]), json.dumps(web[3]), web[4]
         else:

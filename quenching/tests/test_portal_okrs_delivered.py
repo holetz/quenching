@@ -127,12 +127,54 @@ class Delivered(screen.Case):
         specs = {pr: self.delivery(pr, url=url) for pr, url in urls.items()}
         self.linked(*specs.values())
         queries = self.provider({pr: ("MERGED", "a") for pr in urls})
+        here = mock.patch.object(okrs_cmd, "origin_remote", lambda _root: "git@github.com:other/lib.git")
+        here.start()
+        self.addCleanup(here.stop)
         states, _totals = self.agreed()
         self.assertEqual({specs[1]: "done", specs[2]: "done", specs[3]: "done", specs[4]: "unread",
                           specs[5]: "unread"}, states)
         query = queries[0][4]
         self.assertEqual(3, query.count('repository(owner: "other", name: "lib")'), query)
         self.assertNotIn("$owner", query)
+
+    def test_an_address_is_looked_up_only_in_the_repository_of_the_origin(self):
+        hub, az = "https://github.com/acme/app", "https://dev.azure.com/org/Proj/_git/app"
+        old = "https://org.visualstudio.com/DefaultCollection/Proj/_git/app"
+        pr, apr = "/pull/1", "/pullrequest/1"
+        same = [
+            (hub + pr, hub), (hub + pr, hub + ".git"), (hub + pr + "/files", "git@github.com:acme/app.git"),
+            (hub + pr, "ssh://git@ssh.github.com:443/Acme/App.git"), ("https://GitHub.com/ACME/App/pull/1", hub),
+            (hub + pr, "git@work.github.com:acme/app.git"),
+            ("https://ghe.corp.test/acme/app/pull/1", "git@ghe.corp.test:acme/app.git"),
+            (az + apr, az), (az + apr + "?_a=files", "git@ssh.dev.azure.com:v3/org/Proj/app"),
+            (old + apr, az), (az + apr, old), (az + apr, "org@vs-ssh.visualstudio.com:v3/org/proj/APP"),
+            ("https://dev.azure.com/org/My%20Proj/_git/app" + apr, "git@ssh.dev.azure.com:v3/org/My%20Proj/app"),
+            ("https://dev.azure.com/org/_git/app" + apr, "https://org@dev.azure.com/org/app/_git/app"),
+        ]
+        other = [
+            (az + apr, hub), (hub + pr, az), (az + apr, "https://dev.azure.com/two/Proj/_git/app"),
+            (az + apr, "https://dev.azure.com/org/Else/_git/app"), (az + apr, "https://dev.azure.com/org/Proj/_git/lib"),
+            (hub + pr, "https://ghe.corp.test/acme/app"), ("https://ghe.corp.test/acme/app/pull/1", hub),
+            (hub + pr, "https://github.com/else/app"), (hub + pr, "https://github.com/acme/lib"),
+            (hub + pr, "https://github.com/x/acme/app"), (hub + pr, "git@work:acme/app.git"), (hub + pr, ""),
+            (hub + pr, "/srv/acme/app.git"), ("https://github.com/acme/app/issues/1", hub),
+            ("github.com/acme/app/pull/1", hub),
+        ]
+        for expected, pairs in ((True, same), (False, other)):
+            for url, origin in pairs:
+                with self.subTest(url=url, origin=origin):
+                    self.assertEqual(expected, epic_cmd.pr_url_of_origin(url, origin))
+        self.assertTrue(epic_cmd.pr_url_of_origin(hub + pr, "git@work:acme/app.git", "github"), "a declared alias")
+
+    def test_an_address_of_another_provider_is_not_asked_by_its_number(self):
+        self.declare()
+        spec = self.delivery(1, url="https://dev.azure.com/org/Proj/_git/app/pullrequest/1",
+                             extra="branch:\n  work: fix/1\n")
+        self.link(spec)
+        self.merged_here(1, "fix/1")
+        queries = self.provider({1: ("MERGED", "fix/1")})
+        states, _totals = self.agreed()
+        self.assertEqual(({spec: "unread"}, []), (states, queries))
 
     def test_only_a_merge_in_the_base_or_release_branch_from_the_own_owner_proves(self):
         self.declare()
