@@ -262,8 +262,7 @@ class Store:
         there first. `new=None` deletes; `expected=None` demands the ref be absent."""
         require_store_writes()
         try:
-            wanted = canonical(spec_id)
-            return self._swap_ref(self._picked.get(wanted, wanted), new, expected)
+            return self._swap_ref(self._picked.get(canonical(spec_id), str(spec_id)), new, expected)
         finally:
             invalidate()  # won or lost, the claim refs moved: no cached snapshot is current
 
@@ -432,9 +431,14 @@ def _read(root: str, remote: str, fetch: bool) -> dict:
                 sha, _, ref = line.strip().partition(" ")
                 if ref.startswith(REMOTE_CLAIMS):
                     found[ref[len(REMOTE_CLAIMS):]] = (sha, store.lease(sha))
-        snap.update(available=True, scope=store.scope,
-                    leases={i: lease for i, (_, lease) in found.items()},
-                    unreadable=sorted(i for i, (_, lease) in found.items() if not lease))
+        leases: dict[str, dict] = {}
+        for name, (_, lease) in sorted(found.items()):
+            key = canonical(name)
+            # two refs of one spec: the one that lasts longer speaks for it
+            if key not in leases or str(lease.get("expires", "")) > str(leases[key].get("expires", "")):
+                leases[key] = lease
+        snap.update(available=True, scope=store.scope, leases=leases,
+                    unreadable=sorted(i for i, lease in leases.items() if not lease))
     except ClaimError:
         pass
     return snap
@@ -443,10 +447,8 @@ def _read(root: str, remote: str, fetch: bool) -> dict:
 def reading(snap: dict, spec_id, terminal: bool = False) -> dict | None:
     """What a chooser needs of one spec's lease — `{holder, label, expires, mine, live}` — or
     `None` when the spec holds none (or the snapshot could not be read)."""
-    wanted = canonical(spec_id)
-    found = [view({**lease, "spec": str(spec_id)}, snap["me"], snap["at"], terminal)
-             for name, lease in snap["leases"].items() if canonical(name) == wanted]
-    if not found:
+    lease = snap["leases"].get(canonical(spec_id))
+    if lease is None:
         return None
-    v = next((one for one in found if one["live"]), found[0])
+    v = view({**lease, "spec": str(spec_id)}, snap["me"], snap["at"], terminal)
     return {k: v[k] for k in ("holder", "label", "expires", "mine", "live")}

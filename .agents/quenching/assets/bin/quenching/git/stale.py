@@ -415,8 +415,8 @@ def _assess_held_slots(cwd: str, base: str, remote: str, view: dict | None = Non
     # The reservations are the ones `specs next` and `specs list` read: always `origin`, whatever
     # `--remote` the cleanup was given (that remote selects the branches, not the leases).
     snap = claims.snapshot(cwd)
-    claimed = frozenset(claims.canonical(i) for i in snap["leases"] if (claims.reading(snap, i) or {}).get("live"))
-    unreadable = frozenset(claims.canonical(i) for i in snap.get("unreadable", ()))
+    claimed = frozenset(i for i in snap["leases"] if (claims.reading(snap, i) or {}).get("live"))
+    unreadable = frozenset(snap.get("unreadable", ()))
     assessed = []
     for slot, spec in zip(held, specs):
         row = slot_pool.reclaim_evidence(cwd, slot, remote, base, rules, phases.get(spec), claimed,

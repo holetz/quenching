@@ -19,6 +19,7 @@ from unittest import mock
 import _paths  # noqa: F401 — must precede the `quenching` import
 from quenching.specs import claims
 from quenching.specs.commands import claim as claim_cmd
+from quenching.specs.commands import reconcile as reconcile_cmd
 from quenching.specs.commands.cli import build_parser
 from quenching.specs.commands.output import Emitter
 
@@ -558,6 +559,16 @@ class PaddedIds(ClaimFixture):
         self.padded(self.a, "42")
         self.assertEqual(0, self.claim(self.a, "take", "42", "--session", "s1")[0])
         self.assertEqual(1, len(self.refs()), self.refs())
+
+    def test_the_reconcile_deletes_a_padded_lease_and_a_reader_finds_it_by_the_id(self):
+        self.padded(self.a, "0042")
+        self.assertEqual(["42"], sorted(claims.snapshot(self.a, max_age=0)["leases"]))
+        backend = mock.Mock()
+        backend.read_specs.side_effect = lambda ids: {i: {"id": 42} for i in ids}
+        for unproven, left, action in (({"42"}, ["0042"], "kept"), (set(), [], "released")):
+            with mock.patch.object(reconcile_cmd, "terminal", return_value=True):
+                got = reconcile_cmd._release_terminal_claims(backend, self.a, "origin", True, unproven)
+            self.assertEqual((action, left), (got["released"][0]["action"], self.refs()), got)
 
     def test_a_lapsed_padded_lease_does_not_hold_the_spec(self):
         self.padded(self.a, at=claims.now() - datetime.timedelta(hours=3))

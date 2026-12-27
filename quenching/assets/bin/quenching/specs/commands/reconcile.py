@@ -185,7 +185,7 @@ def _release_terminal_claims(backend, root: str, remote: str, write: bool,
             if unreadable:
                 rows.append({"spec": spec_id, "action": "kept", "why": unreadable})
             continue
-        if spec_id in unproven:
+        if claims.canonical(spec_id) in unproven:
             rows.append({"spec": spec_id, "action": "kept", "why": "its merge is not proven"})
             continue
         row = {"spec": spec_id, "action": "would-release", "why": ""}
