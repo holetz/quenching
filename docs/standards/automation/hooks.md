@@ -578,6 +578,13 @@ refusal alone, never the switch to an existing branch. The prefix is written by 
 ([isolation.md](../../../quenching/references/git/isolation.md)) and never by the refusal; anything
 that writes a command can write it, and PowerShell has no such prefix form.
 
+**A creation is refused only where the folder is read.** Unlike the switch to an existing branch,
+which takes an unreadable folder for the primary checkout, a creation passes when the folder of the
+call cannot be read: a `cd`, `git -C` or `env -C` to a variable, a substitution or a directory that
+does not exist yet, or a `GIT_DIR`/`--git-dir` that cannot be read. It guards against accidents, not
+intent, so `eval`, `xargs`, `find -exec`, `sudo -u`, `git symbolic-ref` and a folder hidden in a
+variable pass. A slot deleted but not pruned still counts as registered.
+
 **Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
 quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is
 judged too). After a `cd` to a directory that does not exist, a switch joined by anything but `&&`

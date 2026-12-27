@@ -920,6 +920,21 @@ class BranchCreation(Repository):
         install(path, git=self.settings)
         return path
 
+    def test_a_folder_the_guard_cannot_read_passes_a_creation_only(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ('cd "$TMP" && git checkout -b x',
+                        'cd "$(mktemp -d)" && git init && git switch -c x',
+                        f"git init {self.root}-new && git -C {self.root}-new checkout -b y",
+                        'git -C "$D" switch -c x',
+                        "cat > s.sh <<'EOF'\ngit switch -c x\nEOF", 'echo "git switch -c x"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        self.assertDenied('cd "$TMP" && git switch other', "switch there")
+        for command in (f"cd {self.root} && git switch -c x", f"git -C {self.root} switch -c x"):
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
     def test_creating_and_entering_is_denied_over_a_slot(self):
         self.slot()
         for command in self.CREATIONS:
