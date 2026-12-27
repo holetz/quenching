@@ -68,7 +68,7 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 A third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
-`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
+`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow`, `rolePolicy` and `hostWrites`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
 where `backend` still names a tracker the branch is not read at all. `iterations` left with the sprints (spec
 2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
@@ -84,6 +84,15 @@ exception is a key whose default lives in code as data (`shared.autonomy`,
 with `default` where no layer declares the leaf. A key absent from every layer and without a
 default in code does not appear. The verb only reads: an unreadable layer is reported on its row of
 `layers` and never fatal.
+
+## The key that allows a host to write
+
+`specs.hostWrites` lists what a host of the portal may write for a person
+([specs-portal.md](../architecture/specs-portal.md) §A host that answers for other people). `rank`
+is the only write that exists. Absent, empty or not a list means none. Only the repository grants it:
+its file or the store branch, the branch winning, and never a person's own or local layer. A
+configuration that cannot be read grants nothing, and neither does a process whose file went missing
+after it named the store.
 
 ## The local layer and the key scopes
 

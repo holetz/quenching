@@ -461,6 +461,12 @@ _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
                                           "de uma dependência para o release, e uma dependência que não pôde "
                                           "ser verificada também; ausente, as duas são só relatadas."),
    choices=["low", "moderate", "high", "critical"])
+_k("specs.hostWrites", "strings", [], "specs", "project",
+   "the portal, under a host that answers for people",
+   ("Writes a host may make", "What a host of the portal may write for a person: `rank` is the only one; absent, "
+                              "none."),
+   ("Escritas de um anfitrião", "O que um anfitrião do portal pode gravar por uma pessoa: `rank` é a única; "
+                                "ausente, nenhuma."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),

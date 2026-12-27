@@ -35,6 +35,8 @@ SECTIONS = ("overview", "work", "settings")
 #: never imports `specs`).
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
+#: The writes of the core a host may be granted (`HOST_WRITES` of the role policy, repeated like `ACTIONS`).
+HOST_WRITES = ("rank",)
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
 
@@ -238,12 +240,15 @@ class Caller:
     (`<extension>:<name>`), nothing by default. An action of the core is refused here rather than ignored: a host that
     already sent one would gain writes on the day the core takes them.
     `person` is their id in `specs.people`, given only when the host knows it: a login that happens to equal somebody's
-    handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it."""
+    handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it.
+    `writes` are the writes of the core this person may make, none by default: `rank` is the only one, and it counts
+    only where `embed` was given it too."""
 
     id: str
     actions: frozenset[str] = frozenset()
     person: str = ""
     credential: Any = field(default=None, repr=False, compare=False)
+    writes: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
@@ -259,6 +264,16 @@ class Caller:
             raise Refused(500, "sp-portal-core-action", Written(     # the portal's own words
                 f"the host names {', '.join(core)} in `Caller.actions`, and no action of the core is granted there"))
         object.__setattr__(self, "actions", frozenset(actions))
+        if isinstance(self.writes, (str, bytes, Mapping)):
+            raise ValueError("a caller's writes must be a set of names")
+        writes = tuple(self.writes)
+        if not all(isinstance(w, str) for w in writes):
+            raise ValueError("a caller's writes must be a set of names")
+        if unknown := sorted(set(writes).difference(HOST_WRITES)):
+            raise Refused(500, "sp-portal-core-write", Written(
+                f"the host names {', '.join(unknown)} in `Caller.writes`, and the only write of the core it may "
+                f"grant is {', '.join(HOST_WRITES)}"))
+        object.__setattr__(self, "writes", frozenset(writes))
 
 
 def heaviest(states: list[str]) -> str:
@@ -444,11 +459,13 @@ class Action:
     `--read-only` still guard it, and an embedding host can grant it to nobody. `<extension>:<name>` is an action of an
     extension's own.
 
-    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`)."""
+    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`).
+    `hosted` names the write of the core a host may be granted that admits this one; only a panel of the core has one."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
+    hosted: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write

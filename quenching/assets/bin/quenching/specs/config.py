@@ -21,7 +21,8 @@ from quenching.specs.iterations import iterations_leftover, read_milestones, wit
 from quenching.specs.forecast import read_flow
 from quenching.specs.roles import read_role_policy, restricts
 from quenching.specs.service import read_policy
-from quenching.specs.directory import handles_all_mail, read_directory, unmatched_person
+from quenching.specs.directory import (handles_all_mail, read_directory, repeated_people,
+                                       unmatched_person)
 from quenching.specs.parse.spec import PHASE_DIRS, PHASES
 
 
@@ -79,7 +80,7 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "hooks", "profiles",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "milestones",
-               "classesOfService", "flow", "rolePolicy", "okrs", "projects")
+               "classesOfService", "flow", "rolePolicy", "okrs", "projects", "hostWrites")
 BACKENDS = ("github", "azure-boards", "git")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
@@ -87,7 +88,7 @@ BACKENDS = ("github", "azure-boards", "git")
 BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement",
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
                       "people", "teams", "areas", "milestones", "classesOfService",
-                      "flow", "rolePolicy", "okrs", "projects")
+                      "flow", "rolePolicy", "okrs", "projects", "hostWrites")
 # The two that make the role policy: who holds which role, and what each role may do.
 ROLE_KEYS = ("people", "rolePolicy")
 STORE_CONFIG = "quenching:quenching.json"
@@ -530,6 +531,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
+           "hostWrites": [], "repeatedPeople": [],
            "legacyPath": envelope["legacyPath"], "card": {}}
     name = config_name(path)
     if envelope["unparseable"]:
@@ -633,6 +635,11 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     _read_tag_catalog(out, values)
     _read_work_item_types(out, values)
     out["people"], out["teams"], out["directoryIssues"] = read_directory(values)
+    out["repeatedPeople"] = repeated_people(values.get("people"))
+    # The repository alone grants a host's writes: its file and the store branch, never a person's
+    # own layer, and nothing while the file that named the store is gone.
+    granted = None if lost else declared.get("hostWrites")
+    out["hostWrites"] = [w for w in granted if isinstance(w, str)] if isinstance(granted, list) else []
     out["areas"], out["areaIssues"] = read_areas(values, out["teams"])
     # Iterations left with spec 2613: a leftover list is read for nothing but `doctor`'s
     # `sp-iterations-removed`, and every other command ignores it.
