@@ -13,7 +13,7 @@ from typing import Any, Mapping
 from urllib.parse import quote
 
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Search, SearchItem, Summary
+from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Search, SearchItem, Summary, said_by
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import abandoned, lane, marked, spec_ref
 from quenching.portal.panels.tarefas import CONFLICT_MARKERS
@@ -123,8 +123,8 @@ class Okrs(Panel):
             if any(m in name for m in CONFLICT_MARKERS) and name != "sp-scope-conflict":
                 raise _lost_race(name)
             if "read-only" in name or "role" in name:
-                raise Refused(403, name, message)
-            raise Refused(422, name, message)
+                raise Refused(403, name, message, said_by(payload))
+            raise Refused(422, name, message, said_by(payload))
         return payload
 
     def summary(self, ctx: PortalContext) -> Summary:
@@ -217,7 +217,7 @@ class Okrs(Panel):
                                 if isinstance(o.get("period"), dict) else "", o["id"]))
         return {"objectives": out, "unreadable": [str(i) for i in payload.get("unreadable") or ()],
                 "unreadableContributions": [str(i) for i in payload.get("unreadableContributions") or ()],
-                "storeRead": payload.get("storeRead"), "writable": not ctx.read_only,
+                "writable": not ctx.read_only,
                 "people": [{"id": k, "name": v} for k, v in people.items()], "cli": f"{CQ} okrs --json"}
 
     # ── writes ───────────────────────────────────────────────────────────────────────────

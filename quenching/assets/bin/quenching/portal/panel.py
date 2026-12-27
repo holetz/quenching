@@ -14,12 +14,18 @@ an extension may rest on is written in `docs/standards/architecture/specs-portal
 """
 from __future__ import annotations
 
+import contextlib
 import re
+import sys
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
+from quenching.common.leak import shown_error
+from quenching.common.config import config_name, posix_path
 from quenching.common.language import DEFAULT
+from quenching.portal.words import Written, noted, tr
 
 #: The states of a summary, lightest first: the aggregate of many panels is the heaviest of them.
 STATES = ("ok", "unknown", "running", "attention", "critical")
@@ -36,15 +42,177 @@ Read = Callable[["PortalContext", Mapping[str, str]], Any]
 Run = Callable[["PortalContext", Mapping[str, Any]], Any]
 
 
+#: The one sentence a screen shows for each code of a refusal, saying what to correct. A code that is not here gets
+#: `_UNKNOWN`. None of them holds a word of what git, the remote, a tracker or an exception said.
+_SAID = {code: said for codes, said in {
+    ("sp-portal-auth",):
+        noted("o remoto recusou o acesso: confira a credencial e a permissão no repositório; o detalhe "
+              "está no terminal do portal"),
+    ("sp-git-fetch-failed", "sp-git-failed"):
+        noted("o git ou o remoto do store não respondeu e nada foi gravado: confira a rede, o endereço "
+              "e o acesso ao remoto; o detalhe está no terminal do portal"),
+    ("sp-git-push-failed", "sp-git-push-unanswered", "sp-git-deadline", "sp-portal-send", "sp-portal-refused"):
+        noted("o envio ao remoto não se completou: confira a rede e o acesso ao remoto e envie de novo; "
+              "o detalhe está no terminal do portal"),
+    ("sp-git-no-remote",):
+        noted("este repositório não tem o remoto do store: adicione o remoto; o detalhe está no "
+              "terminal do portal"),
+    ("sp-git-read-only", "sp-read-only"):
+        noted("o store não aceita escrita aqui: confira a permissão e o modo do portal; o detalhe está "
+              "no terminal do portal"),
+    ("sp-git-stale-write", "sp-git-cas-exhausted", "sp-section-changed", "sp-append-conflict", "sp-milestone-changed", "sp-okr-changed", "cq-config-changed"):
+        noted("o store mudou depois da leitura: recarregue e tente de novo; o detalhe está no terminal "
+              "do portal"),
+    ("sp-git-id-taken",):
+        noted("outro clone já criou uma spec com o mesmo número: atualize o store e tente de novo; o "
+              "detalhe está no terminal do portal"),
+    ("sp-role-forbidden",):
+        noted("o seu papel não permite esta ação: peça a quem tem o papel; o detalhe está no terminal "
+              "do portal"),
+    ("sp-role-policy-unread", "sp-role-policy-malformed"):
+        noted("a política de papéis não pôde ser lida e nada foi gravado: confira "
+              "{file} e o acesso ao remoto; o detalhe está no terminal do "
+              "portal"),
+    ("sp-leak",):
+        noted("o texto tem um conteúdo que o store não grava: remova e envie de novo; o detalhe está no "
+              "terminal do portal"),
+    ("sp-bad-title",):
+        noted("o título precisa ser uma linha só, sem caracteres de controle: corrija o título; o "
+              "detalhe está no terminal do portal"),
+    ("sp-subject-unknown", "sp-no-subject"):
+        noted("escolha um assunto declarado no store; o detalhe está no terminal do portal"),
+    ("sp-type-unknown", "sp-type-reserved"):
+        noted("escolha um tipo declarado no store; o detalhe está no terminal do portal"),
+    ("sp-write-nested-heading", "sp-write-unclosed-fence", "sp-write-omitted-notice", "sp-write-empty-body", "sp-write-mojibake", "sp-note-invalid"):
+        noted("o texto não pode ser gravado assim: corrija o texto e envie de novo; o detalhe está no "
+              "terminal do portal"),
+    ("sp-unknown-id", "sp-not-found", "sp-find-no-match"):
+        noted("a spec não foi encontrada no store: recarregue e escolha de novo; o detalhe está no "
+              "terminal do portal"),
+    ("sp-unknown-milestone", "sp-milestone-gone", "sp-unknown-project", "sp-unknown-team", "sp-unknown-area", "sp-unknown-okr", "sp-unknown-kr", "sp-unknown-step", "sp-note-unknown", "sp-note-bad-target"):
+        noted("o item escolhido não existe no store: recarregue e escolha de novo; o detalhe está no "
+              "terminal do portal"),
+    ("sp-approve-not-ready",):
+        noted("a spec não está pronta: preencha as seções que faltam; o detalhe está no terminal do "
+              "portal"),
+    ("sp-approved-agent-human", "sp-epic-level-no-approval"):
+        noted("esta spec não pode ser aprovada por aqui: confira quem aprova e o que é aprovado; o "
+              "detalhe está no terminal do portal"),
+    ("sp-record-write-once",):
+        noted("este registro já foi gravado: recarregue e confira; o detalhe está no terminal do portal"),
+    ("sp-note-no-reader",):
+        noted("nenhuma pessoa do diretório corresponde a esta identidade: cadastre a pessoa; o detalhe "
+              "está no terminal do portal"),
+    ("sp-link-cycle", "sp-link-member-cycle", "sp-dep-cycle", "sp-link-self"):
+        noted("a ligação criaria um ciclo: escolha outra spec; o detalhe está no terminal do portal"),
+    ("sp-link-duplicate-member", "sp-feature-shared"):
+        noted("a spec já está ligada: recarregue e confira a lista; o detalhe está no terminal do "
+              "portal"),
+    ("sp-milestone-unsupported", "sp-place-unsupported", "sp-element-unsupported"):
+        noted("este store não grava isso: declare na configuração do projeto; o detalhe está no "
+              "terminal do portal"),
+    ("sp-place-invalid",):
+        noted("a seleção não pode ser ligada assim: confira as specs e o destino; o detalhe está no "
+              "terminal do portal"),
+    ("sp-okr-invalid", "sp-okr-no-evidence", "sp-okr-unit", "sp-okr-too-many", "sp-okr-locked"):
+        noted("o objetivo ou resultado não aceita este valor: confira os campos e a evidência; o "
+              "detalhe está no terminal do portal"),
+    ("sp-effort-bad-band", "sp-effort-bad-value", "sp-effort-bad-why", "sp-effort-incomplete", "sp-effort-no-why", "sp-effort-no-comparables", "sp-effort-conflict"):
+        noted("o esforço não pode ser fixado assim: confira os valores e o motivo; o detalhe está no "
+              "terminal do portal"),
+    ("sp-identity-not-allowed", "sp-identity-allowlist-invalid"):
+        noted("o e-mail do git não é aceito pelo projeto: ajuste a identidade do git; o detalhe está no "
+              "terminal do portal"),
+    ("cq-config-value-invalid", "cq-config-key-unknown", "cq-config-scope-project", "cq-config-scope-private", "sp-settings-bad-input", "sp-settings-bad-layer", "sp-settings-refused", "cq-config-unparseable", "cq-config-path-not-object", "cq-config-too-deep", "sp-settings-output"):
+        noted("a configuração não foi gravada: confira a chave, o valor, a camada e o arquivo; o "
+              "detalhe está no terminal do portal"),
+    ("sp-settings-version-missing", "sp-deploy-plan-changed", "sp-deploy-bad-plan"):
+        noted("a prévia não vale mais: veja a prévia de novo e confirme; o detalhe está no terminal do "
+              "portal"),
+    ("sp-deploy-busy",):
+        noted("há outro deploy em andamento: espere e tente de novo; o detalhe está no terminal do "
+              "portal"),
+    ("sp-deploy-refused", "sp-deploy-bad-modules", "sp-deploy-output", "sp-modules-source"):
+        noted("o deploy foi recusado: confira os módulos escolhidos e os conflitos do plano; o detalhe "
+              "está no terminal do portal"),
+    ("sp-milestone-bad-date",):
+        noted("um marco tem uma data que não é um dia: escreva-a como AAAA-MM-DD; o detalhe está no terminal do portal"),
+    ("sp-milestone-bad-order",):
+        noted("a ordem de um marco não é um número inteiro positivo: corrija a ordem do marco; o detalhe está no terminal do portal"),
+    ("sp-link-missing-member",):
+        noted("o épico lista uma spec que não existe: corrija o número ou tire o item; o detalhe está no terminal do portal"),
+    ("sp-link-unknown-dependency",):
+        noted("a ligação vem depois de um item que o épico não tem: escolha um item da própria lista; o detalhe está no terminal do portal"),
+    ("sp-link-too-large",):
+        noted("o épico tem itens demais para um card: divida a composição; o detalhe está no terminal do portal"),
+    ("sp-link-member-unreadable",):
+        noted("o store de uma spec do épico não pôde ser lido: confira o acesso a ele e tente de novo; o detalhe está no terminal do portal"),
+    ("sp-dep-missing",):
+        noted("uma dependência aponta para uma spec que não existe: corrija o número ou tire a dependência; o detalhe está no terminal do portal"),
+    ("sp-dep-self",):
+        noted("a spec depende dela mesma: tire o próprio número das dependências; o detalhe está no terminal do portal"),
+    ("sp-dep-dropped",):
+        noted("uma dependência foi abandonada: tire-a ou troque por outra spec; o detalhe está no terminal do portal"),
+    ("sp-scope-conflict",):
+        noted("o pedido juntou opções que não combinam: mude uma coisa de cada vez e envie de novo; o detalhe está no terminal do portal"),
+    ("sp-unplaced-unread",):
+        noted("um projeto do store não pôde ser lido, e não se sabe o que está sem lugar: rode `cq specs doctor` e corrija o que ele apontar; o detalhe está no terminal do portal"),
+}.items() for code in codes}
+_UNKNOWN = noted("o store recusou o pedido; o detalhe está no terminal do portal")
+#: What of `extra` stays with a refusal whose words are hidden: what the page acts on.
+_KEPT = ("created", "changed", "conflicts", "plan", "unknown", "action", "actor", "actorRoles", "allowed")
+#: What a verb's refusal says in quenching's own words, kept for a code of the list: the roles that may act and what
+#: to do about it.
+_OURS = ("remedy", "allowed", "config")
+#: How much of a refusal is printed, half from each end: git says the cause last.
+_READ = 2000
+
+
+@lru_cache(maxsize=64)          # a page that polls says each refusal once; a write says its own again
+def _log(line: str) -> None:
+    with contextlib.suppress(Exception):
+        print(f"quenching portal: refused: {line}", file=sys.stderr)
+
+
+def said_by(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """What a verb's refusal carries into the `Refused` a panel raises for it."""
+    return {k: payload[k] for k in _OURS if k in payload}
+
+
+def shown_reason(message: object, code: str = "", config: str | None = None,
+                 allowed: Iterable[str] | None = None) -> Written:
+    """What a screen says of a refusal. A sentence the portal wrote (`tr`) stays; any other text is printed on the
+    portal's terminal and the screen gets the sentence of its `code`: the words of git carry the address of a remote and
+    paths of this machine in more shapes than a pattern can list."""
+    if isinstance(message, Written):
+        return message
+    text = str(message)
+    if len(text) > _READ:
+        text = text[:_READ // 2] + " … " + text[-_READ // 2:]
+    _log(f"{code}: {shown_error(' '.join(text.split()))}")
+    if code == "sp-role-forbidden" and allowed:
+        return tr("esta ação é de {roles}: peça a quem tem o papel; o detalhe está no terminal do portal",
+                  roles=tr(" ou ").join(allowed))
+    return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
+
+
 class Refused(Exception):
     """A read or write that refuses: the HTTP status, the refusal code and the message the page shows.
 
-    `extra` is merged into the error body (a `remedy`, the `plan` that replaces a stale one)."""
+    `extra` is merged into the error body (a `remedy`, the `plan` that replaces a stale one). `message` is what
+    `shown_reason` answers for what was given, which is in `given`: the words of a project's own panel, that the server
+    sends as they are."""
 
     def __init__(self, status: int, code: str, message: str, extra: Mapping[str, Any] | None = None) -> None:
-        super().__init__(message)
-        self.status, self.code, self.message = status, code, message
+        self.status, self.code, self.given = status, code, message
+        self.message = shown_reason(message, code, (extra or {}).get("config"), (extra or {}).get("allowed"))
+        super().__init__(self.message)
         self.extra = dict(extra or {})
+        self.given_extra = self.extra
+        if not isinstance(message, Written):
+            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT or k == "remedy" and code in _SAID}
+            if isinstance(self.extra.get("remedy"), str):
+                self.extra["remedy"] = shown_error(self.extra["remedy"])       # no path of this machine
 
 
 class NotSetUp(str):
@@ -88,8 +256,8 @@ class Caller:
         if not all(isinstance(a, str) for a in actions):
             raise ValueError("a caller's actions must be a set of names")
         if core := sorted(set(actions).intersection(ACTIONS)):
-            raise Refused(500, "sp-portal-core-action", f"the host names {', '.join(core)} in `Caller.actions`, and no "
-                                                        "action of the core is granted there")
+            raise Refused(500, "sp-portal-core-action", Written(     # the portal's own words
+                f"the host names {', '.join(core)} in `Caller.actions`, and no action of the core is granted there"))
         object.__setattr__(self, "actions", frozenset(actions))
 
 
@@ -106,7 +274,8 @@ def weight(state: str) -> int:
 @dataclass(frozen=True)
 class Metric:
     """One number of the home screen: its label, the number as the panel read it, the words beside and under it, and
-    where it came from. `bar` is `(state, count)` pairs drawn as one segmented bar; `waits` says a person is awaited."""
+    where it came from. `bar` is `(state, count)` pairs drawn as one segmented bar; `waits` says a person is awaited.
+    `unread`, why the number was not read, stands in its place."""
 
     label: str
     value: str
@@ -116,6 +285,13 @@ class Metric:
     href: str = ""
     bar: tuple[tuple[str, int], ...] = ()
     waits: bool = False
+    unread: str = ""
+
+
+class Events(list):
+    """`today`'s answer when its read left events out: `since` is the time it covers from."""
+
+    since: str = ""
 
 
 @dataclass(frozen=True)

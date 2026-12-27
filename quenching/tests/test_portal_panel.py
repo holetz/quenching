@@ -1,8 +1,11 @@
 """The panel contract of the new portal (`quenching.portal.panel`, spec 2691)."""
+import contextlib
+import io
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.portal import panel as pm
+from quenching.portal import words
 
 
 class Tiny(pm.Panel):
@@ -76,12 +79,20 @@ class Contract(unittest.TestCase):
         self.assertEqual(item.payload()["action"]["write"], "approve")
 
     def test_a_refusal_carries_status_code_and_message(self):
-        refused = pm.Refused(409, "sp-stale", "the spec changed")
+        refused = pm.Refused(409, "sp-stale", words.tr("the spec changed"))
         self.assertEqual((refused.status, refused.code, str(refused)), (409, "sp-stale", "the spec changed"))
 
     def test_a_refusal_carries_extra_body_fields(self):
-        refused = pm.Refused(409, "sp-x", "no", {"remedy": "do y"})
+        refused = pm.Refused(409, "sp-x", words.tr("no"), {"remedy": "do y"})
         self.assertEqual(refused.extra, {"remedy": "do y"})
+
+    def test_words_the_portal_did_not_write_are_printed_and_hidden_with_their_extra(self):
+        with contextlib.redirect_stderr(io.StringIO()) as out:
+            refused = pm.Refused(409, "sp-x", "fatal: https://forge.example/x.git",
+                                 {"remedy": "https://forge.example/x.git", "created": ["1"]})
+        self.assertEqual(("o store recusou o pedido; o detalhe está no terminal do portal", {"created": ["1"]}),
+                         (refused.message, refused.extra))
+        self.assertIn("forge.example", out.getvalue())
         self.assertEqual(pm.Refused(400, "sp-x", "no").extra, {})
 
     def test_the_contract_never_imports_another_pillar(self):

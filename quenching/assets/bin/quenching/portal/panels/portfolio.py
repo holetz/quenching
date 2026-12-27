@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
-                                    SearchItem, Summary)
+                                    SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
                                               wave_title)
@@ -200,9 +200,8 @@ class Portfolio(Panel):
             message = str(payload.get("message") or payload.get("error") or name)
             # `sp-scope-conflict` and friends are bad requests, not a lost race.
             if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
-                raise Refused(409, name, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
-                                            message=message))
-            raise Refused(422, name, message)
+                raise Refused(409, name, message, said_by(payload))
+            raise Refused(422, name, message, said_by(payload))
         return payload
 
     def _open_specs(self, ctx: PortalContext) -> dict[str, dict]:
@@ -286,14 +285,18 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
-        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [], summary, declared)
+        # The epic's own unread task lines and those of its features: either makes every count of it a floor.
+        unread = epic["malformed"] + sum(len(specs[spec].get("malformedTasks") or ())
+                                         for spec in {m["spec"] for m in members}
+                                         if (specs.get(spec) or {}).get("level") == "feature")
+        found = health(judged, nodes, due, [lines_unread(unread)] if unread else [], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
-                "progress": epic["progress"], **({"unread_lines": epic["malformed"]} if epic["malformed"] else {})}
+                "progress": epic["progress"], **({"unread_lines": unread} if unread else {})}
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
@@ -325,10 +328,12 @@ class Portfolio(Panel):
                          ("ok", by_health["on-time"]), ("unknown", by_health["undated"] + by_health["unread"])))]
         lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
         unopened = trn("{n} épico não lido", "{n} épicos não lidos", lost)
+        lines = sum(r.get("unread_lines", 0) for r in rows)
+        floor = lost or lines
         if total:
             missed = sum(r["segments"].get("unread", 0) for r in rows)
             text = trn("{done} de ao menos {total} stories concluídas@@one", "{done} de ao menos {total} stories concluídas",
-                       total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if lost else \
+                       total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if floor else \
                 trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=done,
                     total=total)
             text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
@@ -336,9 +341,9 @@ class Portfolio(Panel):
             found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
                                 tr("nos épicos lidos") if lost else "",
                                 text, f"{CQ} status", "#/portfolio",
-                                () if lost else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
-        elif lost:
-            found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened, f"{CQ} status", "#/portfolio"))
+                                () if floor else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
+        elif floor:
+            found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened if lost else lines_unread(lines), f"{CQ} status", "#/portfolio"))
         return tuple(found)
 
     # ── the search and the card of the home screen ───────────────────────────────────────
@@ -639,21 +644,28 @@ class Portfolio(Panel):
         return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases, gone, declared)
                        for n, e in enumerate(self._epics_of(specs), 1)], gone
 
-    def _flow(self, ctx: PortalContext) -> dict:
-        """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive."""
+    def _flow(self, ctx: PortalContext) -> tuple[dict, str]:
+        """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive. With why it was refused, "" when
+        it was not; a refusal is not held, so the next read asks again."""
         held = self._history.get(ctx.root)
         if held is None or time.monotonic() - held[0] > FLOW_SECONDS:
             try:
                 held = (time.monotonic(), self._verb(ctx, "flow"))
-            except Refused:
-                return {}
+            except Refused as error:
+                return {}, error.message
             self._history[ctx.root] = held
-        return held[1]
+        return held[1], ""
 
     def _indicators(self, ctx: PortalContext, specs: Mapping[str, dict]) -> list[dict[str, str]]:
-        """The numbers over the table. One the store has too little history for is left out."""
-        flow, found = self._flow(ctx), []
+        """The numbers over the table. One the store has too little history for is left out; one whose history was not
+        read keeps its place, with why."""
+        (flow, why), found = self._flow(ctx), []
+
+        def lost(label: str) -> dict[str, str]:
+            return {"label": label, "value": "—", "unread": why}
         weeks = (flow.get("throughput") or {}).get("perWeek") or []
+        if why:
+            found += [lost(tr("Entregas em 4 semanas")), lost(tr("Lead time mediano"))]
         if (flow.get("throughput") or {}).get("status") == "ok" and len(weeks) >= 8:
             last, before = sum(weeks[-4:]), sum(weeks[-8:-4])
             found.append({"label": tr("Entregas em 4 semanas"), "value": str(last),
@@ -671,7 +683,9 @@ class Portfolio(Panel):
         found.append({"label": tr("Espera por decisão"), "value": str(ready),
                       "text": tr("spec pronta sem aprovação") if ready == 1 else tr("specs prontas sem aprovação")})
         aging = flow.get("aging") or {}
-        if cycle.get("status") == "ok":
+        if why:
+            found.append(lost(tr("Acima do prazo habitual")))
+        elif cycle.get("status") == "ok":
             found.append({"label": tr("Acima do prazo habitual"), "value": str(int(aging.get("overSle") or 0)),
                           "text": tr("de {n} em andamento · habitual {days} d", n=int(aging.get("count") or 0),
                                      days=cycle.get("sleDays"))})

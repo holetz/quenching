@@ -23,6 +23,7 @@ from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal import words
 from quenching.portal.panels import all_panels, tarefas
+from quenching.portal.panel import shown_reason
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
@@ -665,6 +666,43 @@ class Reads(StoreCase):
         titles = {e.href.rsplit(":", 1)[1]: e.title for e in panel.today(self.ctx)
                   if e.title.startswith("Spec ") and e.title.split()[1] in ("concluída", "abandonada")}
         self.assertEqual(titles, {self.beta: "Spec concluída", self.alfa: "Spec abandonada"})
+
+    def test_a_refused_feed_keeps_the_deliveries_in_their_place_with_a_reason_that_names_no_path_or_remote(self):
+        class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] != "activity":
+                    return store_loan.verb(root, argv, stdin)
+                return 2, {"ok": False, "code": "sp-git-fetch",
+                           "message": "fetch of https://forge.example/acme/specs.git into "
+                                      "'/var/tmp/a mirror/specs' and /opt/mirror was refused"}
+
+        panel = tarefas.Tarefas(loan=Feed())
+        metric, = (m for m in panel.summary(self.ctx).metrics if m.label == "Concluídas")
+        self.assertEqual(("—", shown_reason("")), (metric.value, metric.unread))
+        lane, = (lane for lane in panel.board(self.ctx, {})["lanes"] if lane["lane"] == "done")
+        self.assertEqual((metric.unread, []), (lane["unread"], lane["cards"]))
+        self.assertNotIn("count", lane)
+        # A store that keeps no feed refused nothing: the number is left out, as before.
+        self.assertEqual([], [m for m in self.panel.summary(self.ctx).metrics if m.label == "Concluídas"])
+        self.assertEqual([], [lane for lane in self.board()["lanes"] if lane["lane"] == "done"])
+
+    def test_a_refused_schedule_is_said_on_the_spec_with_a_clean_reason_and_never_as_no_dependency(self):
+        class Cut:
+            agent_run = staticmethod(store_loan.agent_run)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] != "schedule":
+                    return store_loan.verb(root, argv, stdin)
+                return 2, {"ok": False, "code": "sp-git-fetch",
+                           "message": "git@forge.example:acme/specs.git could not be fetched into /opt/mirror"}
+
+        shown = tarefas.Tarefas(loan=Cut()).spec(self.ctx, {"id": self.alfa})
+        self.assertEqual(shown_reason(""), shown["schedule_unread"])
+        self.assertNotIn("schedule_unread", self.panel.spec(self.ctx, {"id": self.alfa}))
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
         with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):
