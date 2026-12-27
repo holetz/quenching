@@ -73,7 +73,7 @@ class TheSelection(unittest.TestCase):
 
 
 class TheRun(unittest.TestCase):
-    def _run(self, body: str | None) -> int:
+    def _run(self, body: str | None) -> tuple[int, str]:
         with tempfile.TemporaryDirectory() as tmp:
             tests = pathlib.Path(tmp) / affected.TESTS_DIR
             tests.mkdir(parents=True)
@@ -81,14 +81,21 @@ class TheRun(unittest.TestCase):
                 (tests / "test_x.py").write_text(
                     "import unittest\n\nclass T(unittest.TestCase):\n"
                     f"    def test_x(self):\n        {body}\n", encoding="utf-8")
+            raw = io.BytesIO()
+            out = io.TextIOWrapper(raw, encoding="utf-8")
             with mock.patch.object(windows_job, "FOCUSED", ("test_x.py",)), \
-                    contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
-                return windows_job.run(pathlib.Path(tmp))
+                    contextlib.redirect_stdout(out):
+                code = windows_job.run(pathlib.Path(tmp))
+            out.flush()
+            return code, raw.getvalue().decode("utf-8", "replace")
 
     def test_green_red_and_no_test_at_all(self):
-        self.assertEqual(0, self._run("pass"))
-        self.assertNotEqual(0, self._run("self.fail('red')"))
-        self.assertNotEqual(0, self._run(None))
+        self.assertEqual(0, self._run("pass")[0])
+        self.assertNotEqual(0, self._run("self.fail('red')")[0])
+        # Said by name: from 3.12 `unittest` also exits non-zero on its own, 3.11 does not.
+        code, out = self._run(None)
+        self.assertNotEqual(0, code)
+        self.assertIn("FAILED: test_x.py: ran no test", out)
 
 
 if __name__ == "__main__":

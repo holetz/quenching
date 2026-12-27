@@ -198,14 +198,14 @@ class ListingSurfaceTests(unittest.TestCase):
                 self.assertRegex(use, r"@[0-9a-f]{40}$")
 
     def test_windows_job_fails_a_step_that_runs_zero_tests(self):
-        declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?ms)^  windows:\n(.*?)(?=^  \S)", declared).group(1)
-        self.assertRegex(job, r"(?m)^    defaults:\n      run:\n        shell: bash$")
-        runs = [line for line in job.splitlines() if "unittest discover" in line]
-        self.assertGreaterEqual(len(runs), 4)
-        for line in runs:
-            self.assertIn('2>&1 | tee "$RUNNER_TEMP/unit.log" && ! grep -q \'^Ran 0 tests\' "$RUNNER_TEMP/unit.log"',
-                          line)
+        # The refusal of "Ran 0 tests" lives in the module both workflows call
+        # (test_toolchain_windows_job proves it); here, that they call it, under bash.
+        for name in ("ci.yml", "ci-develop.yml"):
+            declared = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            job = re.search(r"(?ms)^  windows:\n(.*?)(?=^  \S)", declared).group(1)
+            self.assertRegex(job, r"(?m)^    defaults:\n      run:\n        shell: bash$", name)
+            self.assertRegex(job, r"(?m)^        run: python -m scripts\.toolchain\.windows_job run$",
+                             name)
 
     def test_gate_measures_on_the_newest_python_and_the_floor_runs_the_whole_suite(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
