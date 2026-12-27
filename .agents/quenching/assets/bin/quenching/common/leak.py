@@ -5,9 +5,10 @@ Three pattern sets, one scanner:
 * the GENERIC patterns below, safe to publish (Brazilian tax ids, Azure Databricks workspace
   hosts, Databricks personal access tokens, classic cluster ids, private keys, provider tokens with
   a fixed prefix, and hidden Unicode — zero-width, bidi and tag characters);
-* the PATH patterns, built at run time from `$HOME` — the home directory itself and the slug
-  Claude Code derives from it for project and scratchpad directories. No user name is ever written
-  into this file, and a machine with another `$HOME` finds nothing that only exists on this one;
+* the PATH patterns, built at run time from `$HOME` and `%USERPROFILE%` — the home directory
+  itself and the slug Claude Code derives from it for project and scratchpad directories. No user
+  name is ever written into this file, and a machine with another home finds nothing that only
+  exists on this one;
 * a private DENYLIST of organization-specific terms, one case-insensitive regex per line, read from
   `$QUENCHING_DENYLIST_FILE`, the file `shared.denylistFile` names in the local or user
   configuration layer, or `~/.config/quenching/denylist.txt`. It lives outside the repository on
@@ -262,14 +263,26 @@ def _home() -> str:
     return home if len(home) > 1 else ""
 
 
-def _homes() -> list[str]:
-    """`$HOME` as given and as the filesystem resolves it, longest first: git and the tools name
-    the real path when the home is reached through a symlink."""
-    home = _home()
-    if not home:
+def _profile_homes() -> list[str]:
+    """`%USERPROFILE%`, the home a Windows shell names even with no `HOME`, as given and with either
+    separator, doubled as JSON writes it included. A bare drive is no home."""
+    profile = os.environ.get("USERPROFILE", "").rstrip("/\\")
+    if len(profile) < 2 or profile.endswith(":"):
         return []
-    real = os.path.realpath(home).rstrip("/\\")
-    return sorted({home, real} if len(real) > 1 else {home}, key=len, reverse=True)
+    return list(dict.fromkeys((profile, profile.replace("\\", "/"),
+                               profile.replace("/", "\\"),
+                               profile.replace("/", "\\").replace("\\", "\\\\"))))
+
+
+def _homes(*, profile: bool = True) -> list[str]:
+    """`$HOME` as given and as the filesystem resolves it, and with `profile` the Windows home,
+    longest first: git and the tools name the real path when the home is reached through a
+    symlink."""
+    home = _home()
+    homes = {home, os.path.realpath(home).rstrip("/\\")} if home else set()
+    if profile:
+        homes.update(_profile_homes())
+    return sorted((h for h in homes if len(h) > 1), key=len, reverse=True)
 
 
 def _home_slug(home: str) -> str:
@@ -281,13 +294,16 @@ def _home_slug(home: str) -> str:
 
 
 def path_patterns() -> dict[str, re.Pattern[str]]:
-    """The home directory and its slug, as this process sees them; empty without a `$HOME`."""
-    home = _home()
-    if not home:
+    """The home directories and their slugs, as this process sees them; empty without a `$HOME`
+    or a `%USERPROFILE%`."""
+    homes = list(dict.fromkeys(h for h in (_home(), *_profile_homes()) if h))
+    if not homes:
         return {}
+    paths = "|".join(map(re.escape, homes))
+    slugs = "|".join(dict.fromkeys(map(_home_slug, homes)))
     return {
-        "home-path": re.compile(re.escape(home) + r"(?![\w.-])"),
-        "home-slug": re.compile(_SLUG_LEFT + _home_slug(home) + r"(?![\w.])"),
+        "home-path": re.compile(rf"(?:{paths})(?![\w.-])"),
+        "home-slug": re.compile(_SLUG_LEFT + rf"(?:{slugs})(?![\w.])"),
     }
 
 
@@ -349,7 +365,7 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     return _normalized(text, root)[0]
 
 
-def _normalized(text: str, root: str | None) -> tuple[str, int]:
+def _normalized(text: str, root: str | None, *, profile: bool = True) -> tuple[str, int]:
     """`normalize_paths` and how many excerpts it replaced."""
     count = 0
 
@@ -370,7 +386,7 @@ def _normalized(text: str, root: str | None) -> tuple[str, int]:
         for top in sorted(tops, key=len, reverse=True):
             rewrite(re.escape(top) + r"[/\\]", "")
             rewrite(re.escape(top) + r"(?![\w./\\-])", ".")
-    for home in _homes():
+    for home in _homes(profile=profile):
         rewrite(re.escape(home) + r"(?![\w.-])", "~")
         rewrite(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>")
     return text, count
@@ -454,12 +470,22 @@ def guard_text(text: str, root: str | None = None,
     With the `previous` document, only the lines it does not already hold are judged, the
     model `pre-push` follows: a legacy spec that predates the gate stays writable, and what a
     write adds is still refused."""
-    clean = normalize_paths(text, root)
-    findings = scan_text("spec", clean, patterns(root, require_denylist=False))
-    if previous is not None and findings:
-        held = set(normalize_paths(previous, root).splitlines())
-        lines = clean.splitlines()
-        findings = [f for f in findings if lines[f.line - 1] not in held]
+    pats = patterns(root, require_denylist=False)
+
+    def judged(profile: bool) -> tuple[str, list[Finding]]:
+        clean = _normalized(text, root, profile=profile)[0]
+        findings = scan_text("spec", clean, pats)
+        if previous is not None and findings:
+            held = set(_normalized(previous, root, profile=profile)[0].splitlines())
+            lines = clean.splitlines()
+            findings = [f for f in findings if lines[f.line - 1] not in held]
+        return clean, findings
+
+    # The Windows home is rewritten only where the rest passes without it: a term of the list
+    # inside that path refuses, and rewriting first would take it out of sight.
+    clean, findings = judged(False)
+    if _profile_homes() and all(f.label in ("home-path", "home-slug") for f in findings):
+        return judged(True)
     return clean, findings
 
 
