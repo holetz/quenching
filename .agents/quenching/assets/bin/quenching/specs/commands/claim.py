@@ -9,7 +9,7 @@ from __future__ import annotations
 from quenching.specs import claims
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.records import unreadable_reason
+from quenching.specs.parse.records import is_revoked, unreadable_reason
 
 
 def _infos(root: str, ids: list[str]) -> dict:
@@ -48,6 +48,28 @@ def _waits(root: str, spec_id: str, as_json: bool) -> tuple[list[dict], dict]:
         return waits_of(backend, spec_id), unread_note(backend, as_json)
     except Exception:  # noqa: BLE001 — as `_infos`: a store that cannot answer holds no build
         return [], {}
+
+
+def _revoked(root: str, spec_id: str) -> dict | None:
+    """The `revoked` record that holds the spec, read after a fetch, or None. A store that does
+    not open says nothing, as `_infos`; one that opens and cannot be fetched is git not answering."""
+    if not spec_id.isdigit():
+        return None
+    try:
+        from quenching.specs.backends import open_backend
+        backend, err = open_backend(root)
+    except Exception:  # noqa: BLE001 — as `_infos`
+        return None
+    fetched = None if err else getattr(backend, "read_spec_fetched", None)
+    if fetched is None:
+        return None
+    from quenching.specs.backends.base import BackendRefusal
+    try:
+        info = fetched(int(spec_id))
+    except BackendRefusal as refused:
+        raise claims.ClaimError(f"the spec could not be fetched: {refused.err.get('message')}") \
+            from None
+    return info["frontmatter"]["revoked"] if info and is_revoked(info["frontmatter"]) else None
 
 
 def _line(v: dict) -> str:
@@ -108,6 +130,9 @@ def _change(args, root, store, me, spec_id, out) -> int:
                  f"{spec_id}: {reason} — held by {who}" + (f"; {why}" if why else ""))
         return 1
 
+    if claims.revoking(current):
+        return held("revoking", current)
+
     if action == "release":
         if sha is None:
             out.emit(args.json, {"ok": True, **base, "released": False, "reason": "absent"},
@@ -137,7 +162,13 @@ def _change(args, root, store, me, spec_id, out) -> int:
     def write(mine: dict | None, expected: str | None) -> dict | None:
         lease = claims.new_lease(spec_id, me, args.label, claims.claim_minutes(root), at,
                                  acquired=mine["acquired"] if mine and mine["mine"] else None)
-        return lease if store.swap(spec_id, store.make(lease), expected) else None
+        made = store.make(lease)
+        if not store.swap(spec_id, made, expected):
+            return None
+        written.append(made)
+        return lease
+
+    written: list[str] = []
 
     lease_new = write(current, sha)
     if lease_new is None and action == "renew":
@@ -148,6 +179,21 @@ def _change(args, root, store, me, spec_id, out) -> int:
             lease_new = write(again, sha)
     if lease_new is None:
         return held("lost", _reread(store, spec_id, me, root))
+    # Read with the lease held, so no revocation lands after the answer. A renewal of a live lease
+    # skips it: none could take that one.
+    if action != "renew" or not current["live"]:
+        try:
+            revoked = _revoked(root, spec_id)
+        except claims.ClaimError:
+            store.swap(spec_id, None, written[-1])
+            raise
+        if revoked:
+            store.swap(spec_id, None, written[-1])
+            out.emit(args.json, {"ok": False, **base, "reason": "revoked", "heldBy": None,
+                                 "revoked": revoked},
+                     f"{spec_id}: not reserved — its approval was revoked: "
+                     f"{revoked.get('reason') if isinstance(revoked, dict) else revoked}")
+            return 1
     payload = {"ok": True, **base, "lease": claims.view(lease_new, me, at), **unread}
     if action == "take" and current and not current["mine"]:
         payload["taken"] = current

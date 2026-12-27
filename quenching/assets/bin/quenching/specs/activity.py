@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 EVENTS_DIR = "specs/events"
 VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "remove")
 # Frontmatter keys stamped as records (the schema's `records`, plus the verification policy).
-RECORD_KEYS = frozenset({"priority", "refined", "approved", "branch", "pr", "reviewed", "merge",
+RECORD_KEYS = frozenset({"priority", "refined", "approved", "revoked", "branch", "pr", "reviewed", "merge",
                          "buildCost", "run", "swept", "released", "outcome", "verification",
                          "costOfDelay", "testCost", "integrationDecision", "okr", "repair",
                          "agentTime", "agentEffort", "humanEffort"})

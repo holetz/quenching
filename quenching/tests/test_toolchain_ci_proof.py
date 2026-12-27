@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.parse
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
@@ -81,7 +82,7 @@ class TheProof(unittest.TestCase):
                       'DesignFront" name="test_compiles"><skipped type="pytest.skip" message='
                       '"typst is not installed"/></testcase></testsuite></testsuites>')
         self.cancelled_jobs: list[dict] = []
-        self.unread = {"check_runs": 0, "jobs": 0}
+        self.unread = {"check_runs": 0, "jobs": 0, "workflow_runs": 0}
         self.refuse = ""
 
     def git(self, *args: str) -> str:
@@ -116,10 +117,12 @@ class TheProof(unittest.TestCase):
                              ("/artifacts?", {"artifacts": self.artifacts})):
             if part in path:
                 return 0, json.dumps(answer), ""
-        if "/runs?" in path:
+        if "/runs?" in path:  # `self.runs` is newest first, and one page holds 100 of them
+            query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
             listed = [r for r in self.runs
-                      if "status=completed" not in path or r["status"] == "completed"]
-            return 0, json.dumps({"workflow_runs": listed}), ""
+                      if r["head_sha"] in query.get("head_sha", [r["head_sha"]])]
+            total = len(listed) + (self.unread["workflow_runs"] if listed else 0)
+            return 0, json.dumps({"total_count": total, "workflow_runs": listed[:100]}), ""
         return 0, json.dumps({"full_name": REPO}), ""
 
     def prove(self, revision: str | None = None) -> dict:
@@ -188,6 +191,20 @@ class TheProof(unittest.TestCase):
         self.setUp()
         self.runs.append(dict(self.run, id=RUN + 1, conclusion="timed_out"))
         self.assertVerdict(1, "of the same tree ended timed_out")
+
+    def test_an_old_red_run_of_the_same_tree_is_read_past_the_newest_hundred(self):
+        other = self.git("rev-parse", self.base)
+        newer = [dict(self.run, id=RUN + 1 + n, head_sha=other) for n in range(100)]
+        # On the head of the green run, and on another commit with the same content.
+        for head in (self.head, self.target):
+            with self.subTest(head=head):
+                self.runs = [self.run, *newer,
+                             dict(self.run, id=RUN - 1, head_sha=head, conclusion="failure")]
+                self.assertVerdict(1, f"run {RUN - 1} of the same tree ended failure")
+
+    def test_runs_beyond_the_page_read(self):
+        self.unread["workflow_runs"] = 1
+        self.assertVerdict(2, "1 of 2 runs read of")
 
     def test_a_red_check_on_the_commit_and_one_still_running(self):
         self.checks[0]["conclusion"] = "failure"

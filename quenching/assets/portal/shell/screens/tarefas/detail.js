@@ -380,12 +380,13 @@ function Overview({ spec, onDone, onStale, open, onLink, tick }) {
         ${spec.commits ? html`<div><span>${tr("Commits")}</span><strong>${spec.commits}</strong></div>` : null}
         <div><span>${tr("Complexidade")}</span><strong>${spec.complexity || "—"}</strong></div></div><//>
       ${spec.writable && may(spec, "tarefas/note") ? html`<${NoteCard} spec=${spec} onDone=${onDone} onStale=${onStale} />` : null}
+      ${spec.revoke_command ? html`<div data-test="revoke-how"><p class="muted">${tr("Para revogar a aprovação antes da construção:")}</p><code class="command">${spec.revoke_command}</code></div>` : null}
       <code class="command" data-test="view-cli">${spec.cli}</code>
     </aside></div>`;
 }
 
 const RECORD = {
-  priority: tr("Prioridade"), refined: tr("Refinada"), approved: tr("Aprovada"), branch: tr("Branch"), pr: tr("Pull request"), reviewed: tr("Revisada"), merge: tr("Merge"),
+  priority: tr("Prioridade"), refined: tr("Refinada"), approved: tr("Aprovada"), revoked: tr("Aprovação revogada"), branch: tr("Branch"), pr: tr("Pull request"), reviewed: tr("Revisada"), merge: tr("Merge"),
   run: tr("Rodada"), swept: tr("Varredura"), released: tr("Publicada"), outcome: tr("Resultado"), buildCost: tr("Custo da construção"),
 };
 
@@ -412,6 +413,15 @@ function specWrites(s) {
     ...(open ? [["tarefas/note", tr("registrar descoberta")], ["tarefas/effort", tr("fixar o esforço")]] : []),
     ...(open && s.all_milestones.some((m) => !s.milestones.some((x) => x.id === m.id)) ? [["tarefas/milestone-link", tr("ligar a um marco")]] : []),
   ];
+}
+
+// A aprovação retirada antes da construção: quando, por quem e por quê. Aprovar de novo é de uma pessoa.
+function Revoked({ spec }) {
+  const r = spec.revoked;
+  if (!r) return null;
+  const values = { date: shortDate(r.date) || r.date, who: r.who, reason: r.reason };
+  return html`<div class="notice" data-test="revoked"><p>${r.who
+    ? tr("Aprovação revogada em {date} por {who}: {reason}", values) : tr("Aprovação revogada em {date}: {reason}", values)}</p></div>`;
 }
 
 function Decision({ spec, onApprove, onNote }) {
@@ -494,6 +504,7 @@ export function SpecView({ id, tick }) {
           ${unwrittenLine(s) ? html`<span data-test="unwritten">${unwrittenLine(s)}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>
+      <${Revoked} spec=${s} />
       <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => { setWait(s.waiting); setAsking("note"); }} />
       ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
