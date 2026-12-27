@@ -34,23 +34,23 @@ The one declaration of the order: a front runs after its `Depends on`.
 | --- | --- | --- |
 | `knowledge` — `/docs/` | `.agents/quenching/references/knowledge-align/align.md` | applicability |
 | `design` — `/.design/` | `.agents/quenching/references/design-align/align.md` | `knowledge` |
-| `components` — `.agents/` and the Claude bridge | `.agents/quenching/references/components-align/align.md` | `design` |
-| `ops` — operations surface | `.agents/quenching/references/ops-align/align.md` | `components` |
-| `proof` — verification surface | `.agents/quenching/references/proof-align/align.md` | `ops` |
-| `toolchain` — toolchain surface | `.agents/quenching/references/toolchain-align/align.md` | `proof` |
-| `delivery` — delivery surface | `.agents/quenching/references/delivery-align/align.md` | `toolchain` |
+| `components` — `.agents/`, Claude bridge | `.agents/quenching/references/components-align/align.md` | `design` |
+| `ops` — operations | `.agents/quenching/references/ops-align/align.md` | `components` |
+| `proof` — verification | `.agents/quenching/references/proof-align/align.md` | `ops` |
+| `toolchain` — toolchain | `.agents/quenching/references/toolchain-align/align.md` | `proof` |
+| `delivery` — delivery | `.agents/quenching/references/delivery-align/align.md` | `toolchain` |
 | `opensource` — community and governance files | `.agents/quenching/references/opensource-align/align.md` | `delivery` |
 | `flows` — the git, release and specs flows | `.agents/quenching/references/flows-align/align.md` | `opensource` |
 
 Before the first front, read `cq modules --json` once (`tool-resolution.md` §Routing into another
 module). `enabled: false` makes a front `not-installed: <module>`: skipped, named in the report, its
-dependants resting on the nearest earlier one that ran.
+dependants on the nearest earlier one that ran.
 
 `specs` and `git` have no row: `flows` reads their live answers.
 
 Before probing, read `specs_read(verb="config")`. Without `shared.profiles.installed` every front
 is eligible; a declared list limits the run to its fronts, and `flows` is in when it names `flows`,
-`specs` or `git`. Report the rest as skipped by profile.
+`specs` or `git`. The rest is skipped by profile.
 
 ## Workflow
 
@@ -90,7 +90,7 @@ skipped by scope.
 - **`delivery`** — `.agents/quenching/bin/cq delivery doctor`.
 - **`opensource`** — `.agents/quenching/bin/cq opensource doctor`.
 - **`flows`** — with a git remote, `flows-align/align.md` §The probe §The checks. Its findings enter
-  the plan with their §The remedies, own-yes ones in a block apart.
+  the plan with their §The remedies, own-yes ones apart.
 
 - **configuration** (not a front) — `.agents/quenching/bin/cq config check`. Exit 2 `cq-config-absent` puts
   "seed `.agents/quenching.json` with `.agents/quenching/bin/cq config init --write`" in the plan, under the
@@ -102,8 +102,9 @@ skipped by scope.
   installed) — `.agents/quenching/references/align/findings-return.md` §The probe. A `digest` is work:
   the conformant stop below does not end the run.
 - **one-time offers**, unless `shared.align.declined` holds the code: `docs-work-area`, no
-  `shared.workArea` (`knowledge-align/align.md` §5b). Ask by that section before a conformant stop;
-  unattended: one report line each, nothing asked or recorded.
+  `shared.workArea` (`knowledge-align/align.md` §5b); `proof-machine-guard`, no `config machine` on
+  the `AGENTS.md` test command (`proof-align/gate-contract.md` §The machine guard). Ask by it
+  before a conformant stop; unattended: one report line each, nothing asked or recorded.
 
 **Not applicable**: no declared root or conventional signal. **Skipped**: out by scope or an earlier
 hard failure. **Conformant**: present, no findings.

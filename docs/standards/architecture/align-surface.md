@@ -49,7 +49,7 @@ what is done about one.
 
 **A one-time offer is not drift, and a conformant run still hears it.** The conductor asks a pending
 one before it stops, a refusal is kept in `shared.align.declined` as a bare code (`docs-work-area`,
-the work-area offer), and an unattended run says it in one line of its report and records nothing.
+`proof-machine-guard`), and an unattended run says it in one line of its report and records nothing.
 
 ## The axis contract
 
