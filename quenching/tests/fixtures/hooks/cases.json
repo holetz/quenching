@@ -20071,11 +20071,11 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "cd ~/../../../../../../../../..$ROOT; git switch feature"
+     "command": "cd ~/../../../../../../../../../../../../..$ROOT; git switch feature"
     },
     "cwd": "$PRIMARY"
    },
-   "name": "shell: branch switch, passes, `~` towards a worktree: cd ~/../../../../../../../../..$ROOT; git switch feature",
+   "name": "shell: branch switch, passes, `~` towards a worktree: cd ~/../../../../../../../../../../../../..$ROOT; git switch feature",
    "expect": {
     "decision": "allow"
    }
