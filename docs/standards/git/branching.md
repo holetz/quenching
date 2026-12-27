@@ -262,14 +262,16 @@ alike, and every exit 1 of `check` carries `held: true`:
   and, with one declared, such a `releaseBranch`; `null` is undeclared;
 - a `window.json` whose `spec` is not a text, or whose `members` or `files` (`dirs`) are not lists of
   texts;
-- with no integration branch declared, a directory outside any git repository. With one declared,
-  that directory alone holds nothing: `cq git pr merge` asks no window for a PR into another base,
-  and `check` answers free for the release branch;
+- with no integration branch declared, a directory outside any git repository;
+- while a window is open, a PR into a base that is neither the declared integration nor the declared
+  release branch, when `origin` has no branch of the `integrationBranch` name (a branch that does not
+  exist, `origin/develop`): the base may be the real integration. The remote is always asked, and one
+  that does not answer holds too. A PR into the declared release branch reads nothing and is free;
 - in `check` alone, a `--base` other than the integration and release branches that `origin` does not
   carry while a window is open. A tracking ref of the checkout answers without the network.
 
-Two limits are accepted. An `integrationBranch` that names a branch that does not exist, or is
-written `origin/develop`, is a well-typed value: a PR into `develop` reads as another base and passes.
+Two limits are accepted. An `integrationBranch` that names another branch that does exist on `origin` is
+not told from the right one: a PR into the real integration reads as another base and passes.
 And `cq git window close` closes only a readable window: on an unreadable `window.json`, `--abandon`
 included, it answers `git-window-git` and no verb closes it. A person deletes the ref
 `refs/quenching/release-window` on `origin` from their own terminal; an agent's push of it is guarded.

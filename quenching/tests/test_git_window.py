@@ -526,6 +526,34 @@ class TheMerge(WindowRepo):
             with self.subTest(provider=merge.__name__, read="first"):
                 self.assert_unreadable(merge("plan/20-x", head), "quenching.json does not parse")
 
+    def test_a_wrong_integration_branch_holds_while_a_window_is_open(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        git(self.repo, "update-ref", "refs/remotes/origin/old", "develop")   # renamed on the remote
+        for wrong in ("origin/develop", "refs/heads/develop", "no-such", "dev*", "old"):
+            self.cq("window", "close", "--spec", "90")
+            self.declare(DOC)
+            self.open()
+            self.declare({**DOC, "shared": {"git": {**GIT, "integrationBranch": wrong}}})
+            for merge in (self.github, self.azure):
+                with self.subTest(wrong=wrong, provider=merge.__name__):
+                    self.assert_unreadable(merge("plan/20-x", head), "integrationBranch")
+            with self.subTest(wrong=wrong, verb="check"):
+                code, result = self.cq("window", "check", "--base", "develop", "--head", head)
+                self.assertEqual((1, True, "release-window-unreadable"),
+                                 (code, result["held"], result["reason"]))
+            self.assertEqual(0, self.github("plan/20-x", head, base="main")[0])   # the release branch
+            self.declare(DOC)
+            self.cq("window", "close", "--spec", "90")
+            self.declare({**DOC, "shared": {"git": {**GIT, "integrationBranch": wrong}}})
+            self.assertEqual(0, self.github("plan/20-x", head)[0], wrong)   # nothing to hold
+
+    def test_another_base_is_held_when_the_remote_does_not_answer(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.branch("feature/z", {"z.txt": "1\n"})
+        self.assertEqual(0, self.github("plan/20-x", head, base="feature/z")[0])
+        git(self.repo, "remote", "set-url", "origin", os.path.join(self.flow.root, "gone.git"))
+        self.assert_unreadable(self.github("plan/20-x", head, base="feature/z"), "ls-remote")
+
     def test_an_empty_base_under_an_integration_branch_never_merges(self):
         head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
         for base in ("", None):
@@ -627,7 +655,8 @@ class TheCheck(WindowRepo):
         with mock.patch.object(window, "_git_run", side_effect=real) as run:
             for base in ("feature/z", "origin/feature/z"):
                 self.assertEqual(0, self.check(head, base=base)[0])
-        self.assertNotIn("ls-remote", [c.args[1] for c in run.call_args_list])
+        self.assertFalse([c for c in run.call_args_list
+                          if c.args[1] == "ls-remote" and "refs/heads/feature/z" in c.args])
         git(self.repo, "update-ref", "-d", "refs/remotes/origin/feature/z")   # a narrow CI clone
         self.assertEqual(0, self.check(head, base="feature/z")[0])
         self.assertEqual("release-window-unreadable", self.check(head, base="feature")[1]["reason"])

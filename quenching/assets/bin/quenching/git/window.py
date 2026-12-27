@@ -214,6 +214,27 @@ def _malformed_flow(cfg: dict) -> str | None:
     return None
 
 
+def _missing_under_window(cwd: str, branch: str) -> bool:
+    """Whether a window is open on `origin` and `origin` has no such branch, in one read. Names are
+    compared whole: `ls-remote` takes patterns. Raises `WindowError` when git cannot answer."""
+    ref = f"refs/heads/{branch}"
+    refs = {line.partition("\t")[2]
+            for line in _run(cwd, "ls-remote", "--", REMOTE, REF, ref).splitlines()}
+    return REF in refs and ref not in refs
+
+
+def _unknown_integration(cwd: str, integration: str) -> dict | None:
+    """The refusal for a declared integration branch `origin` does not carry while a window is open:
+    under a wrong name, a PR into the real one reads as another base. The remote is always asked: a
+    stale tracking ref is what a renamed branch leaves."""
+    try:
+        missing = _missing_under_window(cwd, integration)
+    except WindowError as exc:
+        return _unreadable(exc)
+    return _unreadable(f"`shared.git.integrationBranch` is `{integration}`, and {REMOTE} has no "
+                       "such branch") if missing else None
+
+
 def proven_note(payload: dict) -> str:
     """The text line of a PR that passed the window as a proven back-merge, empty otherwise."""
     proof = payload.get("provenBackMerge")
@@ -235,10 +256,11 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
     integration flow, or for a PR into another base, no window is read. A configuration that does
     not parse or declares the flow with a wrong type, an integration flow with no PR base, and, with
     no integration branch declared, a directory outside any git repository cannot be judged and are
-    held. With one declared, another base reads no repository and is free. A PR that passes only as a
-    proven back-merge writes `provenBackMerge` into `note`."""
+    held. With one declared, the declared release branch reads no repository and is free, and any
+    other base is free unless a window is open and `origin` has no branch of the declared integration's
+    name. A PR that passes only as a proven back-merge writes `provenBackMerge` into `note`."""
     cfg = load_config(cwd, detect_provider_info=False)
-    integration, _ = declared_flow(cfg)
+    integration, declared_release = declared_flow(cfg)
     if cfg["unparseable"]:
         return _unreadable(f"{cfg['path']} does not parse: {cfg['unparseable']}")
     malformed = _malformed_flow(cfg)
@@ -250,7 +272,7 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
         code, _out, err = _git_run(cwd, "rev-parse", "--git-dir")
         return _unreadable(err.strip()) if code != 0 else None
     if base != integration:
-        return None
+        return None if base == declared_release else _unknown_integration(cwd, integration)
     if not head:   # `base...` would silently read the checkout's own HEAD
         return _unreadable("no head commit to compare")
     try:
@@ -464,19 +486,16 @@ def _unknown_base(cwd: str, base: str) -> dict | None:
     integration, release = declared_flow(load_config(cwd, detect_provider_info=False))
     if not integration or base in (integration, release):
         return None
-    tracked, branch = f"refs/remotes/{REMOTE}/{base}", f"refs/heads/{base}"
+    tracked = f"refs/remotes/{REMOTE}/{base}"
     try:
-        # Names are compared whole: both commands take patterns. A symref (`origin/HEAD`) is no branch.
+        # Names are compared whole: the command takes patterns. A symref (`origin/HEAD`) is no branch.
         if tracked in _run(cwd, "for-each-ref", "--format=%(refname)%(symref)",
                            tracked).splitlines():
             return None
-        listed = _run(cwd, "ls-remote", "--", REMOTE, REF, branch)
+        missing = _missing_under_window(cwd, base)
     except WindowError as exc:
         return _unreadable(exc)
-    refs = {line.partition("\t")[2] for line in listed.splitlines()}
-    if REF not in refs or branch in refs:
-        return None
-    return _unreadable(f"{REMOTE} has no branch `{base}` to be the base of this PR")
+    return _unreadable(f"{REMOTE} has no branch `{base}` to be the base of this PR") if missing else None
 
 
 def _check(args) -> int:
