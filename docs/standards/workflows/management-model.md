@@ -251,7 +251,7 @@ repeated in another.
   is no day) and `sp-milestone-bad-order` (an `order` that is no positive integer, ignored). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
   `[x] text` a done one.
 - **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
-  the UTC day of the read, `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
+  the local day of the read (the machine's, `common/dates.py`), `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
   delivered keeps charging its due, a past one included. The system never delivers a milestone: a
   person confirms the ready-when list and stamps `delivered`.
 - **Creating, moving and delivering.** `cq specs milestone-set <id> [--name] [--due] [--owner]
@@ -656,7 +656,7 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
 - **The effective due.** `due` is the committed date (`target` stays the schedule's planned date).
   The effective due is the declared `due` (`dueVia: declared`), else the earliest due among the
   milestones not delivered in whose scope the spec is (`dueVia: milestone`, `dueMilestone`, with
-  `dueReason` `direct`, `feature`, `epic` or `dependency`), else none. On the UTC day of the read it is `late` (past),
+  `dueReason` `direct`, `feature`, `epic` or `dependency`), else none. On the local day of the read it is `late` (past),
   `near` (within the fixed-date `leadDays`, inclusive) or `open`, with `daysToDue`. `cq specs due
   <id> [YYYY-MM-DD] [--clear]` writes it and refuses `sp-bad-due`.
 - **The cost of delay** is the `costOfDelay` record, written by `cq specs record <id> costOfDelay
@@ -872,7 +872,8 @@ Who was asked to review a PR is not read: `cq` does not have it.
 ## Forecast and flow
 
 The forecast answers **when, with what confidence** from the store's own history, never from an
-estimate: the unit is the item (a spec) and the day (UTC). The minutes of §Effort exist and the date
+estimate: the unit is the item (a spec) and the local day of the machine that reads (the day of an
+event is the local day of its UTC stamp). The minutes of §Effort exist and the date
 forecast does not read them.
 
 - **A departure** is a spec archived with `outcome: done`, dated by its last `archive` event in the
