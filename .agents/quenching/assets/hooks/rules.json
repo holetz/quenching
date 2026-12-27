@@ -30,6 +30,10 @@
     "forkAllowed": [
       "quenching/skills/quenching-specs-cycle/SKILL.md"
     ],
+    "forkKeyed": {
+      "flags": "m",
+      "source": "^[ \\t]*(?:\"context\"|'context'|context(?=[ \\t]))[ \\t]*:[ \\t]*[\"']?fork[\"']?[ \\t\\r]*(?:#.*)?$"
+    },
     "haiku": {
       "flags": "i",
       "source": "\\bmodel[\"']?[ \\t]*[:=][ \\t]*[\"'`]?(?:claude-)?haiku"

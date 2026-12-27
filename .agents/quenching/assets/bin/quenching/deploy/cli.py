@@ -547,6 +547,8 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
                 v not in (None, []) for v in written.values()) else None
             if new is not None:
                 warnings.extend(mcpfiles.overridden_warnings(new, extras))
+                warnings.extend(mcpfiles.shadowed_warnings(
+                    new, extras, os.environ if env is None else env))
         elif rel in wanted:
             new = mcpfiles.merged(rel, current, wanted[rel])
         elif current is not None and mcpfiles.NAME in current:

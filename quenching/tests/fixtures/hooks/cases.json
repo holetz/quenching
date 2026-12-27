@@ -23091,6 +23091,735 @@
         "decision": "deny",
         "contains": "primary checkout"
       }
+    },
+    {
+      "name": "shell: env options, a raw merge behind env -i warns",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i gh pr merge 1"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "shared.ci.enforce"
+      }
+    },
+    {
+      "name": "shell: env options, an admin merge behind env -u is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -u GH_TOKEN gh pr merge 1 --admin"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "--admin"
+      }
+    },
+    {
+      "name": "shell: env options, a PR into the release branch behind env -i is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i PATH=/bin gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: env options, an az PR into the release branch behind env - is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env - az repos pr create --target-branch main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: env options, a commit subject behind env -- warns",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "subjectPatterns": [
+          "^plan/\\d+-[a-z0-9-]+: .+"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -- git commit -m bad"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "subjectPatterns"
+      }
+    },
+    {
+      "name": "shell: env options, a secret copied behind /usr/bin/env -i warns",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "/usr/bin/env -i cp .env ../x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": ".env"
+      }
+    },
+    {
+      "name": "shell: env options, a worktree outside the slots behind env -i is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i git worktree add ../x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "slot"
+      }
+    },
+    {
+      "name": "shell: env options, a switch of the primary checkout behind env -i is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i git switch feature"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: env options, a commit behind env -C is judged in the directory it moves to",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "subjectPatterns": [
+          "^plan/\\d+-[a-z0-9-]+: .+"
+        ]
+      },
+      "layout": {},
+      "files": {
+        "../other/.git/HEAD": "ref: refs/heads/z\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C ../other git commit -m bad"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env options, a program whose path has an equals sign stays denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env ./a=b/git push --force"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "--force"
+      }
+    },
+    {
+      "name": "shell: env options, a plain command behind env -i is allowed",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i git status"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: padded names, a PR into the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: padded names, a retarget to the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr edit 5 --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "retargets"
+      }
+    },
+    {
+      "name": "shell: padded names, an az PR into the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "\tmain",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "az repos pr create --target-branch main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded selective promotion judges the declared head",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "promotion": " selective "
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main --head develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "a PR from `develop`"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded selective promotion still refuses a clean head",
+      "body": "guard-shell",
+      "branch": "hotfix/9-z",
+      "history": "clean",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "promotion": " selective "
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "main"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded integration branch still refuses its own PR",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": " develop ",
+        "releaseBranch": "main",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "main"
+      }
+    },
+    {
+      "name": "shell: padded names, a PR into the integration branch is allowed",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": " develop ",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: named home, a switch after cd ~user from outside the repository is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd ~root/../../..$ROOT && git switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: named home, a switch by git -C ~user is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git -C ~root/../../..$ROOT switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: named home, an unknown user names no home",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd ~no-such-user-3221/../../..$ROOT && git switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a double-quoted key is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n\"context\": fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a single-quoted key is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n'context': \"fork\"\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a space before the colon is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\ncontext : fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a quoted fork key rewritten as a plain one stays denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "files": {
+        "quenching/skills/quenching-git/SKILL.md": "---\nname: a\n\"context\": fork\n---\nbody\n"
+      },
+      "event": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "old_string": "\"context\": fork",
+          "new_string": "context: fork"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a quoted fork key already there is allowed",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "files": {
+        "quenching/skills/quenching-git/SKILL.md": "---\nname: a\n\"context\": fork\n---\nbody\n"
+      },
+      "event": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "old_string": "\"context\": fork",
+          "new_string": "name: b\n\"context\": fork"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "edits: another quoted key is allowed",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n\"contexts\": fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: named home, a PR behind env -C ~user is judged only in that home",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C ~root gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env, a lone surrogate after `~` in an option keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; env -u grep -C \"~\ud800\" true"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env, a NUL after `~` in an option keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; env -u grep -C \"~\u0000\" true"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env -S, a push written as words is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S git push -f"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env -S, a push in one quoted word goes unread",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S \"git push -f\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env -S, a clean in one quoted word is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S \"git clean -ff\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: a lone surrogate in a secret copy destination keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; cp .env \"/tmp/\ud800\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: a NUL in a secret copy destination keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; cp .env /tmp/\u0000"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: an amend in a folder named with a NUL keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; git -C \"sub\u0000\" commit --amend"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: an amend in a folder named with a lone surrogate keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; git -C \"sub\ud800\" commit --amend"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
     }
   ]
 }

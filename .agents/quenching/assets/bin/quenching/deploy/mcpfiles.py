@@ -16,7 +16,7 @@ import tomllib
 from quenching.common import access
 from quenching.common.jsonc import jsonc_loads
 from quenching.common.output import shell_line
-from quenching.deploy.opencode_rules import _ACTIONS, _rules, _refusals
+from quenching.deploy.opencode_rules import _ACTIONS, _absolute, _external, _rules, _refusals
 
 NAME = "quenching"
 CLAUDE = ".mcp.json"
@@ -233,6 +233,38 @@ def overridden_warnings(text: str, extras: dict) -> list[str]:
             warnings.append(f"{OPENCODE}: your rule(s) {', '.join(winners)} prevail over the deploy's "
                             f"`{key}` allow(s) {', '.join(allows)} for the commands they match, so "
                             "those are not pre-approved")
+    return warnings
+
+
+def shadowed_warnings(text: str, extras: dict, env: dict) -> list[str]:
+    """One line per global config whose `deny` or `ask` the deploy's allows in the project file
+    prevail over: OpenCode reads the project's rules after the global ones. Printed on this machine,
+    never written. A global allow of the same pattern after the refusal already answers for it."""
+    home = os.path.expanduser("~")
+    project = _load(text, "mcp") or {}
+    warnings = []
+    for path in global_config_paths(env):
+        document = _global_document(path)
+        if not isinstance(document, dict):
+            continue
+        rules = _external(document, home)
+        for key, name in _GRANTS:
+            allows, losers = [], {}
+            for pattern in extras.get(name) or []:
+                if _held(project, key).get(pattern) != "allow":
+                    continue
+                own = [at for at, rule in enumerate(rules)
+                       if rule[1:] == (_ACTIONS.get(key, key), _absolute(pattern, home), "allow")]
+                found = _refusals(rules[own[-1] + 1 if own else 0:], key, _absolute(pattern, home))
+                if found:
+                    allows.append(f"`{pattern}`")
+                    losers.update(dict.fromkeys(f"`{rule[0] or rule[1]}` `{rule[2]}`: {rule[3]}"
+                                                for rule in found))
+            if allows:
+                warnings.append(f"{OPENCODE}: the deploy's `{key}` allow(s) {', '.join(allows)} prevail "
+                                f"in this project over the rule(s) {', '.join(losers)} of {path}, for "
+                                f"the commands both match; to keep yours here, write the same rule "
+                                f"after them in `permission.{key}` of the project's {OPENCODE}")
     return warnings
 
 
@@ -459,6 +491,15 @@ def global_config_paths(env: dict) -> list[str]:
     return access.opencode_global_paths(env)
 
 
+def _global_document(path: str):
+    """The JSONC document at `path`, None when it is absent or cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return jsonc_loads(handle.read())
+    except (OSError, ValueError):
+        return None
+
+
 def _global_blocks(env: dict) -> tuple[dict[str, dict], list[str]]:
     """`({path: experimental block}, unreadable paths)` across the user's config files."""
     found: dict[str, dict] = {}
@@ -466,10 +507,8 @@ def _global_blocks(env: dict) -> tuple[dict[str, dict], list[str]]:
     for path in global_config_paths(env):
         if not os.path.isfile(path):
             continue
-        try:
-            with open(path, encoding="utf-8") as handle:
-                document = jsonc_loads(handle.read())
-        except (OSError, ValueError):
+        document = _global_document(path)
+        if document is None:
             unreadable.append(path)
             continue
         experimental = document.get("experimental") if isinstance(document, dict) else None
