@@ -131,6 +131,11 @@ class SpecBackend:
         """Change one finding as `change` returns it, and move it between the two folders."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    def update_findings(self, idents: list[str], change, proof: int | None = None,
+                        refused=None, label: str | None = None) -> None:
+        """`update_finding` over several findings in one write."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the append-only logs of notes and read marks (only the git store) ----- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""
