@@ -1,7 +1,7 @@
 """`scripts.toolchain.ci_proof`: what the CI must show for the release to skip the local suite.
 
-The `gh` answers are the recorded shapes of run 51856420908 (the promote of 12.2.0): the job names
-as the API cuts them and the log lines the read looks for. git is real, over a temporary repository.
+The `gh` answers are the recorded shapes of run 51856420908 (the promote of 12.2.0), with the gate in
+parts: the job names as the API cuts them and the log lines the read looks for. git is real, over a temporary repository.
 """
 
 from __future__ import annotations
@@ -22,10 +22,46 @@ from scripts.toolchain import ci_proof  # noqa: E402
 
 RUN = 51856420908
 REPO = "holetz/quenching"
-JOBS = ["Gate (Python 3.11)", "Gate (Python 3.13)",
+PARTS = 4
+SUITE = [f"Full suite 3.13 (part {part} of {PARTS})" for part in range(1, PARTS + 1)]
+FLOOR = [f"Full suite 3.11 (part {part} of {PARTS})" for part in range(1, PARTS + 1)]
+JOBS = [*SUITE, *FLOOR, "Gate (Python 3.13)", "Gate (Python 3.11)",
         "Windows (focused tests, no administrator rights)",
         "Functional checks (static guards only; the surface-load measurement runs in the opt-in "
         "gate and t...", "Ruff"]
+# The shape of `ci.yml`, cut to what the read looks at.
+WORKFLOW = "name: CI\n\njobs:\n" + "".join(
+    f'''  {key}:
+    name: Full suite {python} (part ${{{{ matrix.part }}}} of ${{{{ strategy.job-total }}}})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Numbered from 1.
+        part: [1, 2, 3, 4]
+    steps:
+      - run: {run}
+      - with:
+          name: junit-{python}-part-${{{{ matrix.part }}}}
+
+  {total}:
+    name: Gate (Python {python})
+    needs: {key}
+    if: always()
+
+''' for key, total, python, run in (
+        ("suite", "gate", "3.13", "uv run bash scripts/verify_repo.sh"),
+        ("suite-floor", "gate-floor", "3.11", "uv run pytest"))) + '''  windows:
+    name: Windows (focused tests, no administrator rights)
+  functional:
+    name: Functional checks (static guards only; the surface-load measurement runs in the opt-in gate and the release)
+  lint:
+    name: Ruff
+  notice:
+    name: Nightly notice
+    needs: [suite, suite-floor, gate, gate-floor, windows, lint, functional]
+    if: >-
+      always() && github.ref == 'refs/heads/develop'
+'''
 SKIPPED = "quenching/tests/test_design.py::DesignFront::test_compiles"
 MERGE = "5c580db6441e76440e11a21bdb263bcbcf15591d"
 STAMP = "2026-12-25T22:19:11.0000000Z "
@@ -39,17 +75,25 @@ def job(name: str, conclusion: str | None, started: str | None = BEFORE, ended: 
             "run_attempt": attempt}
 
 
-def log(head: str, base: str | None, *, skipped: int = 1, extra: str = "") -> str:
+def log(head: str, base: str | None, *, part: int = 1, skipped: int = 0) -> str:
+    """The log of one part; only part 1 reaches the steps that are not pytest."""
     checkout = [f"HEAD is now at 5c580db Merge {head} into {base}"] if base else []
     checkout += ["[command]/usr/bin/git log -1 --format=%H", MERGE if base else head]
     lines = checkout + [
-        f"\x1b[36;1m{extra}\x1b[0m",
+        "\x1b[36;1m\x1b[0m",
+        f"part {part}/{PARTS}: 139 test file(s)",
         "==> unit tests (randomized order, parallel, measured)",
-        f"8618 passed, {skipped} skipped, 4 warnings in 507.35s (0:08:27)",
-        "==> surface-load checks",
-        "SKIPPED: set QUENCHING_FUNCTIONAL=1 to measure that the command surface loads.",
-        "Repository verification passed.",
+        f"2618 passed, {skipped} skipped, 4 warnings in 207.35s (0:03:27)",
+        "==> coverage floor",
+        "DEFERRED: the job that sums the parts checks it on their combined data.",
     ]
+    if part == 1:
+        lines += ["==> surface-load checks",
+                  "SKIPPED: set QUENCHING_FUNCTIONAL=1 to measure that the command surface loads.",
+                  "Repository verification passed."]
+    else:
+        lines += ["==> other steps", "DEFERRED: part 1 runs the steps that are not pytest.",
+                  f"Repository verification passed (part {part}/{PARTS})."]
     return "".join(f"{STAMP}{line}\n" for line in lines)
 
 
@@ -59,8 +103,7 @@ class TheProof(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = pathlib.Path(folder.name)
         self.git("init", "-q", "-b", "develop")
-        workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.base = self.commit(".github/workflows/ci.yml", workflow)
+        self.base = self.commit(".github/workflows/ci.yml", WORKFLOW)
         self.head = self.commit("quenching/tests/test_design.py", "x = 1\n")
         # The commit under the bump: another commit with the same content, as a promote leaves it.
         self.target = self.git("commit-tree", f"{self.head}^{{tree}}", "-p", self.base, "-p",
@@ -73,17 +116,25 @@ class TheProof(unittest.TestCase):
         self.checks = [{"name": "Ruff", "status": "completed", "conclusion": "success"}]
         self.jobs = [{"id": number, "name": name, "conclusion": "success",
                       "started_at": "2026-12-25T22:18:52Z"} for number, name in enumerate(JOBS)]
+        self.jobs_by_id = dict(enumerate(JOBS))
         self.jobs.append({"id": len(JOBS), "name": "Nightly notice", "conclusion": "skipped",
                           "started_at": "2026-12-25T22:18:52Z"})
-        self.log = log(self.head, self.base)
-        self.artifacts = [{"name": "junit-3.13", "expired": False,
-                           "created_at": "2026-12-25T22:28:30Z"}]
-        self.junit = ('<testsuites><testsuite><testcase classname="quenching.tests.test_design.'
+        self.read_logs(self.base, skipped={2: 1})
+        self.artifacts = [{"name": f"junit-3.13-part-{part}", "expired": False,
+                           "created_at": "2026-12-25T22:28:30Z"} for part in range(1, PARTS + 1)]
+        self.junit = {part: "<testsuites/>" for part in range(1, PARTS + 1)}
+        self.junit[2] = ('<testsuites><testsuite><testcase classname="quenching.tests.test_design.'
                       'DesignFront" name="test_compiles"><skipped type="pytest.skip" message='
                       '"typst is not installed"/></testcase></testsuite></testsuites>')
         self.cancelled_jobs: list[dict] = []
         self.unread = {"check_runs": 0, "jobs": 0, "workflow_runs": 0}
         self.refuse = ""
+
+    def read_logs(self, base: str | None, skipped: dict[int, int]) -> None:
+        """The logs by job name: one per part, and the summing job's, which holds the checkout."""
+        self.logs = {name: log(self.head, base, part=part, skipped=skipped.get(part, 0))
+                     for part, name in enumerate(SUITE, 1)}
+        self.logs["Gate (Python 3.13)"] = log(self.head, base).split("==> ")[0]
 
     def git(self, *args: str) -> str:
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid",
@@ -104,10 +155,11 @@ class TheProof(unittest.TestCase):
         if self.refuse and self.refuse in " ".join(args):
             return 1, "", "HTTP 502"
         if args[0] == "run":
-            pathlib.Path(args[-1], "junit.xml").write_text(self.junit, encoding="utf-8")
+            part = int(args[args.index("-n") + 1].removeprefix("junit-3.13-part-"))
+            pathlib.Path(args[-1], "junit.xml").write_text(self.junit[part], encoding="utf-8")
             return 0, "", ""
         if path.endswith("/logs"):
-            return 0, self.log, ""
+            return 0, self.logs[self.jobs_by_id[int(path.split("/")[-2])]], ""
         for part, key, rows in (("/check-runs", "check_runs", self.checks),
                                 ("filter=all", "jobs", self.cancelled_jobs)):
             if part in path:
@@ -142,7 +194,8 @@ class TheProof(unittest.TestCase):
 
     def test_a_run_of_the_head_itself_proves_it_and_needs_no_report_without_skips(self):
         self.run["event"] = "push"
-        self.log, self.artifacts = log(self.head, None, skipped=0), []
+        self.read_logs(None, skipped={})
+        self.artifacts = []
         self.assertVerdict(0, "the head itself", self.head)
 
     def test_the_files_the_gate_reads(self):
@@ -159,11 +212,11 @@ class TheProof(unittest.TestCase):
 
     def test_a_merge_with_a_base_the_head_lacked(self):
         moved = self.git("commit-tree", f"{self.base}^{{tree}}", "-p", self.base, "-m", "moved")
-        self.log = log(self.head, moved)
+        self.read_logs(moved, skipped={})
         self.assertVerdict(1, "which the head lacked")
 
     def test_a_log_that_does_not_name_the_checkout(self):
-        self.log = self.log.replace("Merge ", "")
+        self.logs = {name: text.replace("Merge ", "") for name, text in self.logs.items()}
         self.assertVerdict(2, "which commit the run checked out")
 
     def test_the_light_gate_is_not_the_full_one(self):
@@ -178,12 +231,66 @@ class TheProof(unittest.TestCase):
         self.runs = []
         self.assertVerdict(1, "no completed green run")
 
-    def test_a_missing_leg_and_a_cancelled_job(self):
-        self.jobs.pop(0)
-        self.assertVerdict(1, "partial run: no job 'Gate (Python 3.11)'")
-        self.setUp()
-        self.jobs[2]["conclusion"] = "cancelled"
-        self.assertVerdict(1, "ended cancelled")
+    def job(self, name: str) -> dict:
+        return next(job for job in self.jobs if job["name"] == name)
+
+    def test_a_missing_part_or_summing_job(self):
+        for name in (SUITE[2], FLOOR[3], "Gate (Python 3.13)", "Gate (Python 3.11)"):
+            with self.subTest(name):
+                self.setUp()
+                self.jobs.remove(self.job(name))
+                self.assertVerdict(1, f"partial run: no job {name!r}")
+
+    def test_a_part_or_a_summing_job_that_did_not_end_in_success(self):
+        # A skipped required check counts as passed on GitHub; here it proves nothing.
+        for name in (SUITE[2], FLOOR[3], "Gate (Python 3.13)", "Gate (Python 3.11)", "Ruff"):
+            for conclusion in ("failure", "cancelled", "skipped", None):
+                with self.subTest(name, conclusion=conclusion):
+                    self.setUp()
+                    self.job(name)["conclusion"] = conclusion
+                    self.assertVerdict(1, f"job {name!r} ended {conclusion}")
+
+    def test_a_part_that_did_not_measure_its_own_share_and_pass(self):
+        name = SUITE[2]
+        for old, new in (("parallel, measured", "parallel, affected scope"),
+                         ("Repository verification passed", "Repository verification FAILED"),
+                         ("part 3/4:", "part 2/4:"), ("part 3/4:", "part 3/3:"),
+                         ("part 3/4: ", ""), ("2618 passed", "no tests ran"),
+                         ("part 3/4:", "scope: affected against x\n" + STAMP + "part 3/4:")):
+            with self.subTest(new):
+                self.setUp()
+                self.assertIn(old, self.logs[name])
+                self.logs[name] = self.logs[name].replace(old, new)
+                self.assertVerdict(1, f"{name!r} is not a measured part of the gate that passed")
+
+    def test_a_part_that_ran_another_commit(self):
+        self.logs[SUITE[3]] = self.logs[SUITE[3]].replace(MERGE, "0" * 40)
+        self.assertVerdict(1, "ran another commit than 'Gate (Python 3.13)'")
+
+    def test_the_skips_of_every_part_add_up(self):
+        self.junit[4] = self.junit[2].replace("test_compiles", "test_draws")
+        self.read_logs(self.base, skipped={2: 1, 4: 1})
+        self.logs[SUITE[3]] = self.logs[SUITE[3]].replace(
+            "==> other steps", f"==> a step\n{STAMP}SKIPPED: no tool\n{STAMP}==> other steps")
+        proof = self.assertVerdict(0, "skipped tests: 2")
+        self.assertEqual(["surface-load checks", "a step"], proof["skippedSteps"])
+        self.assertEqual([SKIPPED, SKIPPED.replace("compiles", "draws")],
+                         [test for test, _ in proof["skippedTests"]])
+
+    def test_the_legs_come_from_the_workflow_and_a_shape_it_cannot_read_proves_nothing(self):
+        names = [job.name for job in ci_proof.expected_jobs(WORKFLOW)]
+        self.assertEqual({*map(ci_proof.shown, names)}, {*JOBS, "Nightly notice"})
+        five = ci_proof.expected_jobs(WORKFLOW.replace("[1, 2, 3, 4]", "[1, 2, 3, 4, 5]"))
+        self.assertIn("Full suite 3.13 (part 5 of 5)", [job.name for job in five])
+        for old, new in (("        part: [1, 2, 3, 4]\n", "        part: ${{ fromJSON(x) }}\n"),
+                         ("        part: [1, 2, 3, 4]\n", "        part: [1, 2]\n        os: [a, b]\n"),
+                         ("strategy.job-total", "inputs.total"),
+                         ("needs: suite\n", "needs: [suite, lint]\n"),
+                         ("scripts/verify_repo.sh", "scripts/other.sh")):
+            with self.subTest(new):
+                with self.assertRaises(ci_proof.Refused) as refused:
+                    ci_proof.gate_in_parts(ci_proof.expected_jobs(WORKFLOW.replace(old, new)))
+                self.assertEqual(2, refused.exception.code)
 
     def test_a_red_later_attempt_or_a_red_run_of_the_same_tree(self):
         self.run.update(conclusion="failure", run_attempt=2)
@@ -309,19 +416,15 @@ class TheProof(unittest.TestCase):
                            job("Summary", "failure", started=AFTER, attempt=2))
         self.assertRed("Summary")
 
-    def test_a_gate_that_was_not_whole(self):
-        self.log = log(self.head, self.base).replace("parallel, measured", "parallel, affected scope")
-        self.assertVerdict(1, "no job of the run is a whole, measured gate")
-
     def test_skipped_tests_that_cannot_be_named(self):
         self.artifacts = []
-        proof = self.assertVerdict(2, "kept no junit-3.13 report")
+        proof = self.assertVerdict(2, "kept no junit-3.13-part-2 report")
         self.assertIn(f"on {self.head[:10]}", proof["judged"])
         self.setUp()
-        self.artifacts[0]["created_at"] = "2026-12-25T20:00:00Z"  # an earlier attempt's report
-        self.assertVerdict(2, "kept no junit-3.13 report")
+        self.artifacts[1]["created_at"] = "2026-12-25T20:00:00Z"  # an earlier attempt's report
+        self.assertVerdict(2, "kept no junit-3.13-part-2 report")
         self.setUp()
-        self.log = log(self.head, self.base, skipped=2)
+        self.read_logs(self.base, skipped={2: 2})
         self.assertVerdict(2, "the log counts 2 skipped test(s), the report 1")
 
     def test_an_unanswered_ci(self):

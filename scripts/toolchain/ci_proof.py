@@ -7,7 +7,9 @@ answer is read from git and from the run itself, through `gh`:
   completed, and every job its latest attempt owes ended well;
 - what it checked out has the commit's tree. A `pull_request` run checks out a merge with the base,
   which is its head's tree only when the base was already in the head;
-- its log is a whole, measured gate that passed, and every step and test it skipped is named.
+- the gate ran in parts (one leg of a matrix each) and the job that sums them ended in success. The
+  log of every part is a measured part of the gate that passed, on the commit the summing job checked
+  out, and every step and test any part skipped is named. The legs are read from the workflow.
 
 No red may stand: a failed check on the commit, a failed run of the same tree, or a failed job of a
 cancelled or unfinished one. There each job is judged by the last attempt that ended it, because a
@@ -37,6 +39,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import typing
 import xml.etree.ElementTree as ElementTree
 
 PROVED, NOT_PROVED, UNKNOWN = 0, 1, 2
@@ -162,29 +165,60 @@ def red_jobs(jobs: list[dict], cancelled: bool) -> list[str]:
     return [name for name, (_attempt, red) in last.items() if red]
 
 
-def expected_jobs(workflow: str) -> list[tuple[str, bool, str | None]]:
-    """`(name, may be skipped, matrix value)` of every job the workflow declares, one per leg."""
+class Job(typing.NamedTuple):
+    """One job a run of the workflow owes; a matrix gives one per leg."""
+    key: str
+    name: str
+    skippable: bool
+    leg: str | None
+    legs: int
+    block: str
+
+
+def expected_jobs(workflow: str) -> list[Job]:
     body = workflow.split("\njobs:\n", 1)
     if len(body) != 2:
         raise Refused(UNKNOWN, f"no `jobs:` in {WORKFLOW}")
-    found: list[tuple[str, bool, str | None]] = []
+    found: list[Job] = []
     for block in re.split(r"(?m)^(?=  [\w-]+:\s*$)", body[1]):
-        name = re.search(r"(?m)^    name:\s*(.+?)\s*$", block)
-        if not re.match(r"  [\w-]+:", block):
+        key = re.match(r"  ([\w-]+):", block)
+        if not key:
             continue
+        name = re.search(r"(?m)^    name:\s*(.+?)\s*$", block)
         if not name:
             raise Refused(UNKNOWN, f"a job of {WORKFLOW} has no name")
-        title, conditional = name.group(1), bool(re.search(r"(?m)^    if:", block))
+        title = name.group(1)
+        # `if: always()` alone never skips: a summing job that was skipped summed nothing.
+        condition = re.search(r"(?m)^    if:\s*(.*?)\s*$", block)
+        skippable = bool(condition) and condition.group(1) != "always()"
+        legs: list[str | None] = [None]
         slot = re.search(r"\$\{\{\s*matrix\.([\w-]+)\s*\}\}", title)
-        if not slot:
-            found.append((title, conditional, None))
-            continue
-        values = re.search(rf"(?m)^        {re.escape(slot.group(1))}:\s*\[(.+)\]\s*$", block)
-        if not values:
-            raise Refused(UNKNOWN, f"the matrix of {title!r} cannot be read")
-        for value in (v.strip().strip("'\"") for v in values.group(1).split(",")):
-            found.append((title.replace(slot.group(0), value), conditional, value))
+        if matrix := re.search(r"(?m)^      matrix:\s*\n((?:        .*\n?)+)", block):
+            keys = re.findall(r"(?m)^        ([\w-]+):\s*(.*?)\s*$", matrix.group(1))
+            values = re.fullmatch(r"\[(.+)\]", keys[0][1]) if len(keys) == 1 else None
+            if not values or not slot or keys[0][0] != slot.group(1):
+                raise Refused(UNKNOWN, f"the matrix of {title!r} cannot be read")
+            legs = [value.strip().strip("'\"") for value in values.group(1).split(",")]
+            title = re.sub(r"\$\{\{\s*strategy\.job-total\s*\}\}", str(len(legs)), title)
+        for leg in legs:
+            named = title.replace(slot.group(0), leg) if slot and leg else title
+            if "${{" in named:
+                raise Refused(UNKNOWN, f"the job name {named!r} cannot be read")
+            found.append(Job(key.group(1), named, skippable, leg, len(legs), block))
     return found
+
+
+def gate_in_parts(expected: list[Job]) -> tuple[list[Job], Job]:
+    """The legs that run the repository gate, and the job that sums them alone."""
+    parts = [job for job in expected
+             if job.leg and re.search(r"(?m)^ +(?:- )?run: .*scripts/verify_repo\.sh", job.block)]
+    keys = {job.key for job in parts}
+    if len(keys) == 1:
+        sums = [job for job in expected
+                if re.search(rf"(?m)^    needs: {re.escape(parts[0].key)}$", job.block)]
+        if len(sums) == 1:
+            return parts, sums[0]
+    raise Refused(UNKNOWN, f"{WORKFLOW} does not run the gate in one set of parts with one sum")
 
 
 def shown(name: str) -> str:
@@ -193,7 +227,7 @@ def shown(name: str) -> str:
 
 
 def parse_log(text: str) -> dict:
-    """What one gate job checked out, ran and skipped, from its log."""
+    """What one job checked out, which part of the gate it ran and what it skipped, from its log."""
     lines = [_STAMP.sub("", _ANSI.sub("", line)) for line in text.splitlines()]
     checkout = merge = None
     for index, line in enumerate(lines):
@@ -202,21 +236,27 @@ def parse_log(text: str) -> dict:
         found = re.match(r"HEAD is now at \w+ Merge ([0-9a-f]{40}) into ([0-9a-f]{40})$", line)
         if found and merge is None:
             merge = (found.group(1), found.group(2))
-    step, skipped, count = None, [], None
+    step, skipped, count, part = None, [], None, None
     for line in lines:
-        if line.startswith("==> "):
+        if found := re.match(r"part (\d+/\d+): \d+ test file", line):
+            part = part or found.group(1)
+        elif line.startswith("==> "):
             step = line[4:].strip()
         elif line.startswith("SKIPPED:") and step:
             skipped.append(step)
         elif step == MEASURED_SUITE and re.match(r"\d+ passed\b.* in [\d.]+s", line):
             found = re.search(r"(\d+) skipped", line)
             count = int(found.group(1)) if found else 0
+    # Part 1 also runs the steps that are not pytest, so it ends as a whole gate does.
+    ending = "" if part and part.startswith("1/") else f" (part {part})"
     return {
         "checkout": checkout,
         "merge": merge,
         "skippedSteps": skipped,
         "skippedCount": count,
-        "whole": count is not None and "Repository verification passed." in lines
+        "part": part,
+        "passed": count is not None
+        and f"Repository verification passed{ending}." in lines
         and not any(line.startswith("scope: affected") for line in lines),
     }
 
@@ -232,11 +272,10 @@ def node_id(root: pathlib.Path, classname: str, name: str) -> str:
     raise Refused(UNKNOWN, f"skipped test {classname}.{name} names no file of this checkout")
 
 
-def skipped_tests(reader: Reader, run_id: int, leg: str, since: str, count: int) -> list[tuple[str, str]]:
-    """`(node id, reason)` of the tests the gate job skipped, from the JUnit report it kept."""
+def skipped_tests(reader: Reader, run_id: int, wanted: str, since: str, count: int) -> list[tuple[str, str]]:
+    """`(node id, reason)` of the tests one part skipped, from the JUnit report it kept."""
     if count == 0:
         return []
-    wanted = f"junit-{leg}"
     kept = [a for a in reader.api(f"/actions/runs/{run_id}/artifacts?per_page=100", "artifacts")
             if a["name"] == wanted and not a["expired"] and _when(a["created_at"]) >= _when(since)]
     if not kept:
@@ -271,21 +310,21 @@ def judge(reader: Reader, candidate: dict, sha: str, proof: dict) -> None:
     if workflow is None:
         raise Refused(UNKNOWN, f"the commit holds no {WORKFLOW}")
     expected = expected_jobs(workflow)
-    for name, conditional, _ in expected:
-        job = by_name.get(shown(name))
+    for wanted in expected:
+        job = by_name.get(shown(wanted.name))
         if job is None:
-            raise Refused(NOT_PROVED, f"partial run: no job {name!r}")
-        if not (job["conclusion"] == "success" or conditional and job["conclusion"] == "skipped"):
-            raise Refused(NOT_PROVED, f"job {name!r} ended {job['conclusion']}")
-    # The full gate is one leg of the matrix, the newest first; the others run the suite alone.
-    legs = sorted((leg for leg in expected if leg[2]), reverse=True,
-                  key=lambda leg: [int(n) for n in re.findall(r"\d+", leg[2])])
-    for name, _, value in legs:
-        read = parse_log(reader.log(by_name[shown(name)]["id"]))
-        if read["whole"]:
-            break
-    else:
-        raise Refused(NOT_PROVED, "no job of the run is a whole, measured gate that passed")
+            raise Refused(NOT_PROVED, f"partial run: no job {wanted.name!r}")
+        if not (job["conclusion"] == "success"
+                or wanted.skippable and job["conclusion"] == "skipped"):
+            raise Refused(NOT_PROVED, f"job {wanted.name!r} ended {job['conclusion']}")
+    parts, summing = gate_in_parts(expected)
+    read = parse_log(reader.log(by_name[shown(summing.name)]["id"]))
+    logs = [parse_log(reader.log(by_name[shown(part.name)]["id"])) for part in parts]
+    for part, said in zip(parts, logs):
+        if not said["passed"] or said["part"] != f"{part.leg}/{part.legs}":
+            raise Refused(NOT_PROVED, f"{part.name!r} is not a measured part of the gate that passed")
+        if said["checkout"] != read["checkout"]:
+            raise Refused(NOT_PROVED, f"{part.name!r} ran another commit than {summing.name!r}")
     note = "the head itself"
     if read["checkout"] != head:
         if not read["merge"] or read["merge"][0] != head:
@@ -298,11 +337,17 @@ def judge(reader: Reader, candidate: dict, sha: str, proof: dict) -> None:
         note = f"its merge with {base[:10]}, already in it"
     proof["judged"] = (
         f"the full gate of run {run_id} ({candidate['event']}, attempt {candidate['run_attempt']}, "
-        f"{name}) on {head[:10]}, {note}")
-    proof["skippedSteps"] = read["skippedSteps"]
-    proof["skippedCount"] = read["skippedCount"]
-    proof["skippedTests"] = skipped_tests(
-        reader, run_id, value, by_name[shown(name)]["started_at"], read["skippedCount"])
+        f"{summing.name}) on {head[:10]}, {note}")
+    proof["skippedSteps"] = list(dict.fromkeys(step for said in logs for step in said["skippedSteps"]))
+    proof["skippedCount"] = sum(said["skippedCount"] for said in logs)
+    tests: list[tuple[str, str]] = []
+    for part, said in zip(parts, logs):
+        report = re.search(r"(?m)^ +name: (junit-\S*)\$\{\{ matrix\.[\w-]+ \}\}$", part.block)
+        if not report:
+            raise Refused(UNKNOWN, f"{part.name!r} keeps no JUnit report of its own")
+        tests += skipped_tests(reader, run_id, report.group(1) + part.leg,
+                               by_name[shown(part.name)]["started_at"], said["skippedCount"])
+    proof["skippedTests"] = sorted(set(tests))
 
 
 def prove(reader: Reader, revision: str) -> dict:
