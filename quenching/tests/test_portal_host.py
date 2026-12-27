@@ -780,6 +780,52 @@ class Apart(Case):
         self.assertEqual(["bia"], self.jobs.renewed)
 
 
+class SearchAndCardApart(Case):
+    """What an extension's panel lists for the search and draws on Home is answered for the person who asked."""
+
+    class Listed(Jobs):
+        def search(self, ctx):
+            return pm.Search((pm.SearchItem("jobs", "1", ctx.caller.id),))
+
+        def card(self, ctx):
+            return pm.Card("Runs", (pm.CardRow(ctx.caller.id),))
+
+    def answered(self, portal, who):
+        search = self.ask(portal, "/api/search", who)[1]
+        cards = self.ask(portal, "/api/shell", who)[1]["cards"]
+        return [i["title"] for i in search["items"]], [r["text"] for c in cards for r in c["rows"]]
+
+    def test_each_request_gets_its_own_persons_search_and_card(self):
+        portal = self.embedded(self.Listed())
+        for who in ("ana", "bia", "ana"):
+            self.assertEqual(([who], [who]), self.answered(portal, who))
+
+    def test_nobody_is_a_401_on_the_search(self):
+        status, said = self.ask(self.embedded(self.Listed()), "/api/search", "stranger")
+        self.assertEqual((401, "sp-portal-no-caller"), (status, said["code"]))
+
+    def test_one_login_with_another_credential_waits_for_no_answer_of_the_first(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        class Held(Jobs):
+            def search(self, ctx):
+                if ctx.caller.credential == "first":
+                    release.wait(20)
+                return pm.Search((pm.SearchItem("jobs", "1", ctx.caller.credential),))
+
+            def card(self, ctx):
+                if ctx.caller.credential == "first":
+                    release.wait(20)
+                return pm.Card("Runs", (pm.CardRow(ctx.caller.credential),))
+        portal = self.embedded(Held())
+        self.people = {"x": pm.Caller("x", credential="first")}
+        with mock.patch.object(srv, "GUEST_WAIT", 0.05):
+            self.assertEqual(([], []), self.answered(portal, "x"))
+        self.people = {"x": pm.Caller("x", credential="second")}
+        self.assertEqual((["second"], ["second"]), self.answered(portal, "x"))
+
+
 class Contained(Case):
     def test_a_panel_that_does_not_mount_or_answer_leaves_the_portal_standing(self):
         def missing():
