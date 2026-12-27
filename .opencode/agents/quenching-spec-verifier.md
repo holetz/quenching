@@ -54,6 +54,8 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 
 1. Tasks: `specs_read(verb="status", spec=<id>)` shows checked == total. A spec of another repository is read by naming that repository in the prompt.
    Counts: the payload's `tasks.checked` and `tasks.total`. Does not count: the worker's `TASKS:` line.
+   Each `afterApproval.decisions` entry there adds a line `- added after the approval: <text>`
+   (`by.agent` true: `, written by an agent`); it decides nothing.
 2. Commits: the payload's `commits` is non-empty, and each task sha the worker named is in it.
    A checked task whose `files:` is the reserved `(operational)` annotation writes no repository
    file and owes no sha: `specs_read(verb="show", spec=<id>, tasks=[<t>])` reports it as `"operational": true` with `"files": []`. Every other
@@ -61,7 +63,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    A checked task carrying `(dropped → <id>)` was abandoned and replaced: the same read reports `"dropped": "<id>"`. Follow `dropped`, reading each task, to the one reporting `"dropped": null`, the replacement; a loop or a missing id is FAIL. It owes no sha when the replacement is checked, not `"descoped": true`, and carries a `commit:` or `subject:` anchor or is `"operational": true`; otherwise the abandoned task is FAIL.
    A checked task the same read reports as `"descoped": true` with `"dropped": null` was closed out of scope by `task --descope`, its reason in `## Outcome` (a target in another spec included): it delivered nothing here and owes no sha.
    Counts: the payload's `commits`, each task's `operational` marker, `dropped` target and `descoped` flag. Does not count: the worker's `SHAS` line, or a commit message.
-3. Gate: you run no gate. The code the worker reported on its `GATE_EXIT:` line is a claim, and CI certifies the gate on the PR before the merge (the `spec-orchestrator` `merge` step). Three states: `ok` is a declared exit 0; `inconclusive`
+3. Gate: you run no gate. The code the worker reported on its `GATE_EXIT:` line is a claim. Three states: `ok` is a declared exit 0; `inconclusive`
    is an absent line or `not-run`, listed in the evidence and deciding nothing; `fail` is
    a declared exit other than 0, and a claimed failure is FAIL.
    A `GATE: ci <sha> <conclusion>` claim (`specs-conclude/step-7-gate.md` §The CI as the closing gate) is accepted only by reading the check yourself, and its `GATE_EXIT: not-run` decides nothing. The check is the one the harness or the spec's `## Validation` names. `ok`: `git_read(verb="pr_checks", number=<n>, expect_head=<sha>)` has `headSha` equal to `<sha>`, and every entry of that check in its `results` is `pass`, whatever `state` says. `fail`: no check named, another head, another result but `pending`, or a readable list without the check. `inconclusive`, evidence `no gate proof, the merge waits`: pending or unreadable (`state: none` for `permission` included); without the MCP tools, say the check was not read.
@@ -102,8 +104,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    merge the spec stays in `plans/`, and that is PASS. A spec
    without a filled `## Outcome` is FAIL: the worker's `conclude` did not run, whatever its report
    says; so is an Outcome about another spec's work. Counts: the `Outcome` entry of the payload's `sections` (`state: filled`). Does not count
-   for a pre-merge spec: the `outcome` record (absent or empty is no FAIL by itself), the `run` record
-   or a previous `verifier=` stamp. After archiving the rule flips: a spec already in `archive/`
+   for a pre-merge spec: the `outcome` record (absent or empty is no FAIL by itself). After archiving the rule flips: a spec already in `archive/`
    with `outcome: done` whose work ref is not an ancestor of `origin/<base>` is FAIL (archived before the merge). `n/a` only when the worker reported
    `STATE: continue` or `blocked`.
 9. Grants: the payload's `grants` lists every entry the branch ADDS to an agent's `tools:`, a command's
@@ -151,7 +152,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 
 The prompt names the epic id. Read its `## Design` with `specs_read(verb="section", spec=<epic>, heading="Design")` (CLI: `specs show <epic> --full`). A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself.
 
-A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`. An absent `files:` leaves scope applicable while `changed` is non-empty.
+A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`.
 
 ## Behavior probes
 

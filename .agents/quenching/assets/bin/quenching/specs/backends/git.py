@@ -2452,6 +2452,9 @@ class GitBackend(SpecBackend):
             first = len(events)
             for kind, fields, scope in activity.diff_events(before, after, before_phase,
                                                              after_phase):
+                if "decisions" in scope:
+                    from quenching.specs.roles import is_agent_run
+                    scope = {**scope, "agent": is_agent_run()}
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
