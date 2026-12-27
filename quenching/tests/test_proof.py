@@ -590,6 +590,88 @@ class ProofFixtureTrees(ProofTarget):
             },
         ))
 
+    def _untested(self, test: str, pyproject: str = "") -> list:
+        with self._target(ops=True, extra_tests={
+                "unit/test_entry.py": test + "\ndef test_entry(): pass\n"}) as built:
+            root = Path(built.repo_root)
+            (root / "tools/scripts").mkdir(parents=True)
+            (root / "tools/scripts/rotate.py").write_text("def main(): return 0\n")
+            config = root / ".claude/quenching.json"
+            data = json.loads(config.read_text())
+            data["ops"]["opsRoot"] = "tools/scripts"
+            config.write_text(json.dumps(data))
+            with (root / "pyproject.toml").open("a") as handle:
+                handle.write(pyproject)
+            inventory, err = build_inventory(str(root))
+            self.assertEqual({}, err)
+            return [(item.severity, item.message) for item in run_checks(inventory)
+                    if item.code == "pf-untested-entrypoint"]
+
+    def test_an_import_under_a_declared_package_root_is_evidence(self):
+        where = '\n[tool.setuptools.packages.find]\nwhere = [".", "tools"]\n'
+        self.assertEqual("error", self._untested("import scripts.rotate")[0][0])
+        for test in ("import scripts.rotate", "from scripts import rotate",
+                     "from scripts.rotate import main"):
+            with self.subTest(test):
+                self.assertEqual([], self._untested(test, where))
+
+    def test_a_test_that_names_or_loads_the_file_is_evidence(self):
+        for test in ('PATH = "tools/scripts/rotate.py"', 'NAME = "rotate.py"',
+                     'MODULE = "tools.scripts.rotate:main"',
+                     'import importlib\nimportlib.import_module("rotate")',
+                     'import runpy\ndef load(name): runpy.run_path(name)\nload("rotate")'):
+            with self.subTest(test):
+                self.assertEqual([], self._untested(test))
+
+    def test_a_stem_only_mentioned_is_one_warning_and_no_mention_is_an_error(self):
+        found = self._untested('TABLE = "the rotate table"')
+        self.assertEqual(["warning"], [severity for severity, _ in found])
+        self.assertIn("1 operations entry point(s)", found[0][1])
+        self.assertEqual(["error"], [severity for severity, _ in self._untested('X = "rotated"')])
+
+    def test_a_computed_import_puts_what_is_left_in_the_one_warning(self):
+        for test in ("import importlib\nfor name in FILES: importlib.import_module(name)",
+                     'import importlib\nimportlib.import_module(f"scripts.{NAME}")',
+                     "import importlib, pytest\n@pytest.fixture\ndef mod(request):\n"
+                     "    return importlib.import_module(request.param)",
+                     "import runpy\ndef load(name): runpy.run_path(name)\n"
+                     "for path in FILES: load(path)"):
+            with self.subTest(test):
+                found = self._untested(test)
+                self.assertEqual(["warning"], [severity for severity, _ in found])
+                self.assertIn("computed name", found[0][1])
+
+    def test_a_loader_given_a_spelled_module_keeps_the_error(self):
+        for test in ('import importlib\nimportlib.import_module("other")',
+                     'import runpy\nSCRIPT = ROOT / "other.py"\nrunpy.run_path(str(SCRIPT))',
+                     "import importlib.util\ndef load(name):\n"
+                     '    path = ROOT / f"{name}.py"\n'
+                     "    return importlib.util.spec_from_file_location(name, path)\n"
+                     'load("other")'):
+            with self.subTest(test):
+                self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
+
+    def test_a_load_from_a_temporary_place_keeps_the_error(self):
+        for test in ("import runpy\ndef test_x(tmp_path): runpy.run_path(tmp_path / NAME)",
+                     "import runpy, tempfile\nwith tempfile.TemporaryDirectory() as made:\n"
+                     "    runpy.run_path(made + NAME)",
+                     "import runpy\ndef load(path): runpy.run_path(path)\n"
+                     "def test_x(tmp_path_factory):\n    out = tmp_path_factory.mktemp(NAME)\n"
+                     "    load(out)"):
+            with self.subTest(test):
+                self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
+
+    def test_a_load_over_a_literal_list_is_evidence_only_for_what_it_names(self):
+        for head in ('import importlib\nfor name in ["%s"]: importlib.import_module(name)',
+                     'import importlib\nNAMES = ("%s",)\nfor n in NAMES:\n'
+                     '    importlib.import_module(f"scripts.{n}")',
+                     'import importlib, pytest\n@pytest.mark.parametrize("name", ["%s"])\n'
+                     "def test_x(name): importlib.import_module(name)"):
+            with self.subTest(head):
+                self.assertEqual([], self._untested(head % "rotate"))
+                self.assertEqual(["error"],
+                                 [severity for severity, _ in self._untested(head % "other")])
+
     def test_silent_untested_entrypoint_reports_not_applicable_without_ops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

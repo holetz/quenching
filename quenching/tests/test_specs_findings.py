@@ -2,6 +2,7 @@
 agent may not decide, the proof of a high one, two clones on one finding, and the hint. Every
 finding, spec and person here is invented."""
 
+import hashlib
 import json
 import os
 import re
@@ -22,6 +23,13 @@ from quenching.specs.commands import cli
 
 WORD = ("--by", "human-in-context")
 SEEN = "9817bd515"
+
+
+def effect(title: str) -> str:
+    """What `title` breaks, in words no other title shares, so only a test that means to makes two
+    findings candidates."""
+    own = hashlib.sha256(title.encode()).hexdigest()
+    return f"what {title} breaks: {own[:8]} {own[8:16]} {own[16:24]}"
 
 
 class Verbs(steps_test.VerbFixture):
@@ -51,7 +59,7 @@ class Verbs(steps_test.VerbFixture):
     def argv(self, title, severity="high", stage="review", spec="1", *more):
         source = ("--spec", spec, "--commit", SEEN) if stage == "review" else ()
         return ("finding-new", "--title", title, "--severity", severity, "--effect",
-                f"what {title} breaks", "--recommendation", f"repair {title}", "--stage", stage,
+                effect(title), "--recommendation", f"repair {title}", "--stage", stage,
                 *source, *more)
 
     def new(self, title="a defect", severity="high", stage="review", spec="1", *more, root=None):

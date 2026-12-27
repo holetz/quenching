@@ -26,6 +26,8 @@ CONFIG_FILE = os.path.join(".agents", "quenching.json")
 # `migrate` is what moves it, and a home beside it is reported as shadowed.
 CLAUDE_CONFIG_FILE = os.path.join(".claude", "quenching.json")
 CONFIG_FILES = (CONFIG_FILE, CLAUDE_CONFIG_FILE)
+# The same two as git names them, on every system.
+CONFIG_FILES_IN_GIT = tuple(name.replace(os.sep, "/") for name in CONFIG_FILES)
 LEGACY_CONFIG_FILE = "config.json"
 USER_CONFIG_ENV = "QUENCHING_USER_CONFIG"
 LOCAL_CONFIG_FILE = os.path.join(".agents", "quenching.local.json")
@@ -126,6 +128,27 @@ def hidden_config(repo_root: str) -> str | None:
     if any(map(os.path.isfile, paths)):
         return None
     return next(filter(something_at, paths), None)
+
+
+def passed_over_config(root: str) -> tuple[str, str | None] | None:
+    """`(path, name)` of a configuration that cannot be read and that the file read hides: a
+    checkout's own under the one it belongs to, named by its path, or the legacy one beside the
+    current file. A `.claude` that is itself a dangling link is passed over: its target may not
+    exist on this machine."""
+    home, top, _ = _config_home(root)
+    own = bool(home and top and home != top)
+    folder = top if own else find_repo_root(root)
+    legacy = os.path.join(folder, CLAUDE_CONFIG_FILE)
+    if not own and config_path(folder) == legacy:
+        return None
+    for name in CONFIG_FILES if own else (CLAUDE_CONFIG_FILE,):
+        path = os.path.join(folder, name)
+        parent = os.path.dirname(path)
+        if name == CLAUDE_CONFIG_FILE and os.path.islink(parent) and not os.path.exists(parent):
+            continue
+        if something_at(path):
+            return path, path if own else None
+    return None
 
 
 def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:

@@ -9,6 +9,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import secrets
 import sys
 import threading
 import time
@@ -20,8 +22,9 @@ from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import own_streams
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
-from quenching.specs.backends.base import READING_ONLY, BackendRefusal, SpecBackend, transport_read_only
-from quenching.specs.backends.git import GitBackend, origin_url
+from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
+                                          transport_read_only)
+from quenching.specs.backends.git import LENT, GitBackend, host_store, origin_url
 from quenching.specs.commands.epic import defer_lookups, deferred_lookups
 from quenching.specs.commands.notes import _reader
 from quenching.specs.commands.plan import fetch_first
@@ -45,16 +48,147 @@ MAX_ANSWERS, MAX_ANSWERS_BYTES = 512, 64_000_000
 
 
 @contextlib.contextmanager
-def acting(caller: str, person: str = ""):
+def acting(caller: str, person: str = "", remote_of: str | None = None):
     """The verbs run inside answer for `caller`, whom an embedding host vouches for: `person` is their id in
     `specs.people`, or "" when the directory does not know them, and the identity of the process answers nothing. No
-    kept answer passes between callers, whichever verb gave it, and nothing inside writes to the store."""
-    held = [(var, var.set(value)) for var, value in ((_CALLER, caller), (ACTING, person), (READING_ONLY, True))]
+    kept answer passes between callers, whichever verb gave it, and nothing inside writes to the store but the write
+    `writing` lends. With `remote_of`, the root of a host with writes, they read what the remote holds, without the
+    writes other sessions of this clone have not sent."""
+    given = [(_CALLER, caller), (ACTING, person), (READING_ONLY, True)]
+    if remote_of is not None and (reader := _reader_of(remote_of)) is not None:
+        given.append((LENT, reader))
+    held = [(var, var.set(value)) for var, value in given]
     try:
         yield
     finally:
         for var, token in reversed(held):
             var.reset(token)
+
+
+# -- the writes of a host ----------------------------------------------------- #
+#: The one write a host may make, as `verb` receives it.
+_RANK_LEVEL = re.compile(r"--set=level=-?[0-9]{1,12}")
+_HOST_READERS: dict = {}            # root -> the store its hosted requests read
+_HOST_QUEUES: dict = {}             # root -> the lock that lets one host write of this process through at a time
+_HOST_LOCK = threading.Lock()
+_WRITING: ContextVar[HostWrite | None] = ContextVar("quenching_loan_writing", default=None)
+
+
+def _process_store(root: str) -> GitBackend | None:
+    """The git store this process shares, with whatever other sessions of the clone have not sent."""
+    held = LENT.set(None)
+    try:
+        backend, refusal = open_backend(root)
+    finally:
+        LENT.reset(held)
+    return backend if not refusal and isinstance(backend, GitBackend) else None
+
+
+def _reader_of(root: str) -> GitBackend | None:
+    with _HOST_LOCK:
+        if root not in _HOST_READERS:
+            shared = _process_store(root)
+            if shared is None:
+                return None
+            _HOST_READERS[root] = host_store(shared, "reader", None)
+        return _HOST_READERS[root]
+
+
+def _refused(code: str, message: str, **extra) -> BackendRefusal:
+    return BackendRefusal({"code": code, "exit": 2, "message": message, **extra})
+
+
+class HostWrite:
+    """One write of a host, between the fetch that opened it and the push that `save` makes."""
+
+    def __init__(self, root: str, write: str, shared: GitBackend, backend: GitBackend) -> None:
+        self.root, self.write = root, write
+        self.shared, self.backend = shared, backend
+        self.kept = False           # the request's ref stays: whether the push landed is not known
+        self.changed: list[str] = []
+
+    def admits(self, argv: list[str], stdin: str | None) -> bool:
+        return self.write == "rank" and stdin is None and len(argv) == 4 and argv[0] == "record" \
+            and argv[2] == "priority" and argv[1].isascii() and argv[1].isdigit() \
+            and _RANK_LEVEL.fullmatch(argv[3]) is not None
+
+    def judge(self) -> None:
+        """Refuse unless the person of the request may make this write, as what was last fetched says."""
+        self.backend._tip_memo = None
+        if refusal := host_refusal(self.root, self.write):
+            raise BackendRefusal(refusal)
+
+    def save(self) -> str:
+        """`"saved"` when the remote is known to hold the write, `"unchanged"` when there was nothing to send.
+        A refusal means nothing was saved, but for `sp-host-save-unknown`."""
+        state = self.backend.pending_state()
+        if state is None:
+            return "unchanged"
+        self.changed = [str(i) for i in state["specs"]]
+        others = self.shared.pending_state()
+        if both := sorted(set(state["specs"]) & set(others["specs"] if others else ())):
+            named = ", ".join(f"#{i}" for i in both)
+            raise _refused("sp-host-pending-foreign", f"another session of this clone has a write on {named} that "
+                           "was not sent yet; nothing was written", specs=[str(i) for i in both])
+        writable = READING_ONLY.set(False)
+        try:
+            with unattended():
+                self.backend.push(collapse=False, judge=self.judge)
+        except BackendRefusal as refused:
+            if refused.err.get("code") != "sp-git-push-unanswered" and not refused.err.get("unconfirmed"):
+                raise
+            raise self._unknown(refused.err.get("message"), refused.err.get("code")) from None
+        except Exception as exc:  # noqa: BLE001 — past the first effect, a failure says nothing of what landed
+            raise self._unknown(type(exc).__name__, type(exc).__name__) from None
+        finally:
+            READING_ONLY.reset(writable)
+        return "saved"
+
+    def _unknown(self, why: object, cause: object) -> BackendRefusal:
+        self.kept = True
+        return _refused("sp-host-save-unknown", f"whether the write reached the remote is not known ({why}); it may "
+                        "have been written, and nothing sends it again", cause=cause)
+
+
+def _locked_out() -> str:
+    """Why this process writes nothing at all, whoever asks, or ""; `acting`'s own read-only is not one."""
+    if SpecBackend.read_only or os.environ.get(READ_ONLY_ENV, "") not in ("", "0"):
+        return "the specs backend is read-only"
+    return ""
+
+
+@contextlib.contextmanager
+def writing(root: str, write: str, host: str):
+    """The one write `write` of the person of this request (`acting`), for the host named `host`. One at a time for
+    a clone: a fetch, the judgement over what it brought, then the admitted verbs, which write to a pending ref of
+    this request's own, and `save`, which the caller runs, pushes it. Whatever was not sent is taken back on the way
+    out, and the pending writes other sessions hold are neither moved nor sent."""
+    if why := _locked_out():
+        raise _refused("sp-read-only", f"{why}; nothing was written")
+    shared = _process_store(root)
+    if shared is None or shared.undecided:
+        raise _refused("sp-host-store", "a host writes only through the git store of this repository; nothing was "
+                       "written")
+    with _HOST_LOCK:
+        queue = _HOST_QUEUES.setdefault(root, threading.Lock())
+    with queue:
+        backend = host_store(shared, secrets.token_hex(8), host)
+        lent_to = LENT.set(backend)
+        lane = None
+        try:
+            with unattended():
+                backend.fetch_now()
+            lane = HostWrite(root, write, shared, backend)
+            lane.judge()
+            opened = _WRITING.set(lane)
+            try:
+                yield lane
+            finally:
+                _WRITING.reset(opened)
+        finally:
+            if lane is None or not lane.kept:
+                backend.drop_pending()
+            LENT.reset(lent_to)
 
 
 def _signature(root: str) -> tuple | None:
@@ -152,6 +286,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 members.used(kept[1])
                 return 0, json.loads(kept[2])
         store = open_backend(root)[0] if reading else None
+        lane = _WRITING.get()
+        writable = READING_ONLY.set(False) if lane and lane.root == root and lane.admits(argv, stdin) else None
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
                 store.keep_derived = True
@@ -163,6 +299,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
+            if writable is not None:
+                READING_ONLY.reset(writable)
             if hasattr(store, "keep_derived"):
                 store.keep_derived = False
         # an answer built on a read that failed is asked again, never reused as good
@@ -411,6 +549,11 @@ def writes_blocked() -> str:
     if SpecBackend.read_only or transport_read_only():
         return "the specs backend is read-only"
     return ""
+
+
+def host_refusal(root: str, write: str) -> dict | None:
+    """Why the person of this request may not make `write` through a host, or None (`roles.host_refusal`)."""
+    return roles.host_refusal(write, ACTING.get() or "", load_config(root))
 
 
 def guard(action: str, root: str) -> tuple[dict | None, dict | None]:

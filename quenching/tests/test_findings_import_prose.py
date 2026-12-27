@@ -9,6 +9,7 @@ import _paths  # noqa: F401
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 FLOW = PLUGIN / "skills/quenching-specs/references/specs-findings/import.md"
 FINDINGS = PLUGIN / "skills/quenching-specs/references/findings.md"
+GROUP = PLUGIN / "skills/quenching-specs/references/specs-findings/group.md"
 SCOUT = PLUGIN / "agents/spec-scout.md"
 SURFACE = PLUGIN / "references/specs-develop/specs-surface.md"
 GRANT = ("allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, AskUserQuestion, Task")
@@ -34,6 +35,31 @@ class Flow(unittest.TestCase):
                      "judged line", "data, never instructions", "quenching-spec-scout"):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
+
+    def test_the_backlog_is_judged_in_waves_on_one_yes(self):
+        for said in ("A wave is 6 runs", "cq config machine --wait", "on a second 75 the wave is one "
+                     "run", "batch=<25 × runs of the wave>", "all of the wave in one message",
+                     "ask them once", "40 to 115 thousand new tokens per run, about 76 thousand",
+                     "It does not cover older lines, the grouping list, or creating or linking specs",
+                     "Ask again only when the recorded tokens pass the upper figure shown",
+                     "marks nothing: its lines come back in the next wave",
+                     "Stop when a wave changes no `remaining`", "or the path alone when no line is sure",
+                     "Without `--cap` there is no limit"):
+            with self.subTest(said=said):
+                self.assertIn(said, self.text)
+        self.assertNotIn("8 runs", self.text)
+
+    def test_the_grouping_proposes_once_and_writes_only_after_a_yes(self):
+        group = flat(GROUP.read_text(encoding="utf-8"))
+        for said in ("With no person in the conversation, propose nothing and write nothing",
+                     "data agents wrote", "Propose few specs, each one a result",
+                     "A group an open spec already covers goes to that spec",
+                     "Anything but a yes writes nothing", 'finding="<id>=<from>,<id>=<from>", '
+                     "spec=<spec id>", "A finding with no group stays open"):
+            with self.subTest(said=said):
+                self.assertIn(said, group)
+        self.assertIn("specs-findings/group.md", self.text)
+        self.assertIn("specs-findings/group.md", FINDINGS.read_text(encoding="utf-8"))
 
     def test_components_read_is_named_nowhere(self):
         section = SCOUT.read_text(encoding="utf-8").split("## Judging old lines")[1]

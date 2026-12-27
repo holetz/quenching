@@ -1,8 +1,7 @@
 # The execution profile — strategic capability use, priced
 
 Every host lever a command, agent, or hook may use, each stated three ways: what it
-buys, what it costs, and the default. Thresholds and finding codes live in `.agents/quenching/bin/cq components` and
-`docs/standards/automation/skills.md` — this file names the code, never the number.
+buys, what it costs, and the default. Thresholds and finding codes live in `.agents/quenching/bin/cq components`; this file names the code, never the number.
 
 **The premise: a lever is bought, never collected.** A lever whose buy nobody can state is
 bloat wearing a feature's name.
@@ -220,7 +219,7 @@ real failures alongside its absence.
 
 **Fonte:** <https://code.claude.com/docs/en/skills>. `disable-model-invocation`, `user-invocable` e `paths` conforme a tabela de frontmatter; sem versão declarada; Conferido em 2026-10-11 contra the host 2.1.296.
 
-The invocation/permission decision table lives in `docs/standards/automation/skills.md`. The
+The
 price of each control:
 
 - **`disable-model-invocation: true`** makes a command human-only — and removes its

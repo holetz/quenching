@@ -48,6 +48,8 @@ class Job:
     downloads: tuple[str, ...] = ()
     # The file does not say whether the source is there.
     checkout_unknown: bool = False
+    # A steps template that could not be read may set the runtime up.
+    setup_unknown: bool = False
     # CI waste evidence, not part of the payload: what the job declares about its own run.
     runner: bool = False
     cancels_older: bool = False
@@ -94,6 +96,8 @@ class Workflow:
     # The stage and job names its templates declare: evidence for a `needs`, not part of the payload.
     included: tuple[str, ...] = ()
     unread_templates: tuple[str, ...] = ()
+    # The unread ones whose jobs are not there to see: a read one with `${{ }}` names is not here.
+    missing_templates: tuple[str, ...] = ()
     # Files whose `${{ }}` path may include this one: it may be only a template.
     maybe_template_of: tuple[str, ...] = ()
     # A new commit on a pull request starts this workflow again, and what it says about the old run.

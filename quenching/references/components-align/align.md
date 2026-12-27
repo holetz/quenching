@@ -233,8 +233,8 @@ Keep these evidence types separate:
   restated rather than cited.
 
 **A local family is no row of §7**: `families` from `components_read(verb="status")` and `routers`
-from `migrate --json` are decided in §4 and applied in §5, per `/docs/standards/automation/skills.md`
-§A target extends a vertical with its own router. A family the human answered B stays as loose
+from `migrate --json` are decided in §4 and applied in §5, where a family becomes the target's own router,
+never an edit to a plugin one. A family the human answered B stays as loose
 skills and is not a defect.
 
 **Collection may be delegated; judgment may not.** On a surface too large to read whole, dispatch
@@ -283,8 +283,8 @@ Read **frontmatter only**. Judge descriptions against the other descriptions, no
 like any other; the flows inside its `references/` carry no description of their own to review.
 A command or skill with `disable-model-invocation: true` has left the routing surface: `lint` reports neither routing code
 against it, so there is nothing to buy by shortening it and no trigger to demand. Its description
-keeps all three slots at full length for the human picking it from the `/` menu
-(`/docs/standards/automation/skills.md` §The admission criterion). The class is read from the
+keeps all three slots at full length for the human picking it from the `/` menu.
+The class is read from the
 frontmatter, never guessed.
 
 Judge each description against the three slots and the competitor test in

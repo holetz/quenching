@@ -95,8 +95,7 @@ command that fails, or that this session may not run, stops the handoff like a f
 command named (`autonomous`: `needs-human`). `malformed` entries are reported. `carriesIntegration`
 other than `false` stops too: the PR would take the integration branch's commits to the primary.
 
-**An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
-preconditions a check must satisfy is where that distinction is defined for the command surface.
+**An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`).
 
 **Where the target declares `proof.cost.scopes`, run the gate as `cq proof run close`** (`ci` for the full scope): it runs the declared command and leaves the record a merge with no CI needs. Its own refusal (exit 2) ran nothing: report it.
 

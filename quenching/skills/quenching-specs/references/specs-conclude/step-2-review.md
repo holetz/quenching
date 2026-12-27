@@ -51,6 +51,5 @@ included (`sp-reviewed-partial` refuses a part of it). On `sp-element-unsupporte
 findings: say it once, name them in the report and stamp `fields={"date": "<today>"}` alone.
 
 **The test is `branch.work != branch.base`, never the record's presence** — in-place work stamps
-one too (`/docs/standards/workflows/plan-git-record.md` §Three frontmatter records carry the
-underivable git facts). No record, `work` equal to `base`, or no git → say so and skip to step 4;
+one too. No record, `work` equal to `base`, or no git → say so and skip to step 4;
 there is no branch diff to read.

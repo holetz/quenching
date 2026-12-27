@@ -6,15 +6,19 @@ suite itself runs only through `cq proof run`, never from a check.
 """
 from __future__ import annotations
 
+import configparser
 import os
 import re
 import unicodedata
+from collections import Counter
+from pathlib import Path
 
 from quenching.config import ci as ci_config
 from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
-from quenching.proof.model import Finding, ProofInventory
+from quenching.proof.inventory import _toml
+from quenching.proof.model import Finding, ProofInventory, References
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
 
 
@@ -162,7 +166,7 @@ def check_order_unproven(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
-    """Compare test imports with the ops inventory, or stay silent when ops is not configured."""
+    """Compare what the tests name with the ops inventory, or stay silent when ops is not configured."""
     if inventory.runner == "other":
         return []
     operations, err = build_ops_inventory(inventory.repo_root)
@@ -172,22 +176,91 @@ def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
         return [_error("pf-untested-entrypoint",
                        f"ops inventory could not be read: {err.get('message', 'unknown error')}")]
     assert operations is not None
-    imported = {name for module in inventory.test_modules for name in module.imports}
+    refs = inventory.references
+    declared = _toml(Path(inventory.repo_root) / "pyproject.toml")
+    prefixes = _package_prefixes(inventory.repo_root, operations.root, declared)
     root_module = _ops_root_module(inventory.repo_root, operations.root)
+    if root_module:
+        prefixes.add(root_module)
+    consoles: dict[str, set[str]] = {}
+    for name, target in _table(declared, "project", "scripts").items():
+        consoles.setdefault(str(target).split(":", 1)[0], set()).add(name)
+    words = {word for text in refs.strings for word in re.findall(r"\w+", text)}
+    relative_root = os.path.relpath(operations.root, inventory.repo_root).replace(os.sep, "/")
+    basenames = Counter(entry.path.rsplit("/", 1)[-1] for entry in operations.entry_points)
     findings: list[Finding] = []
+    untold: list[str] = []
     for entry in operations.entry_points:
         if not entry.module:
             continue
-        candidates = {entry.module}
-        if root_module:
-            candidates.add(f"{root_module}.{entry.module}")
-        if any(name == candidate or name.startswith(candidate + ".")
-               for candidate in candidates for name in imported):
+        modules = {entry.module} | {f"{prefix}.{entry.module}" for prefix in prefixes}
+        if any(name == module or name.startswith(module + ".")
+               for module in modules for name in refs.names):
+            continue
+        if _spelled(entry.path, relative_root, modules, consoles, basenames, refs):
+            continue
+        stem = entry.module.rsplit(".", 1)[-1]
+        if any(text == stem or text.endswith("." + stem) and " " not in text for text in refs.loaded):
+            continue
+        if refs.computed or stem in words:
+            untold.append(entry.path)
             continue
         findings.append(_error("pf-untested-entrypoint",
                                f"operations entry point `{entry.module}` is not imported by a test",
                                path=entry.path))
+    if untold:
+        why = ("the tests import modules by a computed name, which may reach them" if refs.computed
+               else "their name is only mentioned in a string of the tests")
+        findings.append(Finding(
+            "pf-untested-entrypoint", "warning",
+            f"{len(untold)} operations entry point(s) cannot be told tested or not, since {why}: "
+            f"{', '.join(sorted(untold))}"))
     return findings
+
+
+def _table(data: object, *keys: str) -> dict:
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _package_prefixes(repo_root: str, operations_root: str, declared: dict) -> set[str]:
+    """What a module of the operations tree is called under each package root the project declares."""
+    roots: list[object] = [_table(declared, "tool", "setuptools", "package-dir").get("")]
+    for value in (_table(declared, "tool", "setuptools", "packages", "find").get("where"),
+                  _table(declared, "tool", "pytest", "ini_options").get("pythonpath")):
+        roots += value.split() if isinstance(value, str) else value if isinstance(value, list) else []
+    ini = configparser.ConfigParser(interpolation=None)
+    try:
+        ini.read(os.path.join(repo_root, "pytest.ini"), encoding="utf-8")
+        roots += ini.get("pytest", "pythonpath", fallback="").split()
+    except (configparser.Error, UnicodeDecodeError):
+        pass
+    prefixes = set()
+    for root in roots:
+        if isinstance(root, str):
+            prefix = _ops_root_module(os.path.join(repo_root, root), operations_root)
+            if prefix:
+                prefixes.add(prefix)
+    return prefixes
+
+
+def _spelled(path: str, relative_root: str, modules: set[str], consoles: dict[str, set[str]],
+             basenames: Counter, refs: References) -> bool:
+    """A string of the tests names the module, its file or its console script."""
+    base = path.rsplit("/", 1)[-1]
+    dotted = {module for module in modules if "." in module}
+    if any(text in dotted or text.split(":", 1)[0] in dotted for text in refs.strings):
+        return True
+    if any(consoles.get(module, set()) & refs.strings for module in modules):
+        return True
+    if base == "__init__.py":
+        return False
+    files = {f"{relative_root}/{path}"} | ({path} if "/" in path else set())
+    if basenames[base] == 1:
+        files.add(base)
+    return any(text == name or text.endswith("/" + name)
+               for name in files for text in refs.strings)
 
 
 COST_REQUIRED = ("tempRoot", "workers", "scopes.task", "scopes.close", "scopes.ci")

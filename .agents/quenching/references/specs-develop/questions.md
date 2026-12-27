@@ -337,7 +337,7 @@ what it would change in this spec. A claim without the three source facts is dro
 chooses the alternative and cites the row in `## Alternatives Considered` or `## Design`. A web
 source supports an alternative or a rationale; a binding rule needs more than that
 (`.agents/quenching/references/align/evidence-doctrine.md` §3). A target with its own profile under
-`docs/standards/automation/agents.md` §The research profile uses that grant.
+`docs/standards/automation/agents.md` uses that grant.
 
 **Stop when** every declared surface path is named by a task carrying `files:` and `verify:`,
 `specs_read(verb="parallel", spec=<id>)` exits 0, and nothing outside the spec was

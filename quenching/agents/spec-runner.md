@@ -25,7 +25,7 @@ once, and work only there afterwards.
   on to `/quenching-specs conclude`; never add it yourself. Open or blocked tasks
   return `STATE: blocked` with `NOTE: needs-human:`, without `--force` or `abandoned`.
 - **Stamp the `run` record at the end of every step**, once the report is composed and just before you return it, with one call: `specs_write(verb="record", spec=<id>, name="run", fields={"state": "<the STATE you return>", "verifier": "<pass|fail|not-run>", "date": "<today>"})`. `verifier` is the verdict of the `quenching-spec-verifier` agent for this spec, handed to you in your prompt (for example, a re-spawn after a FAIL carries its evidence); the repository gate (`GATE:`/`GATE_EXIT:` lines) is not its source. On the FIRST stamp, when status shows no `run` record, write `verifier` as `not-run`. On every later stamp, OMIT `verifier` unless a verifier verdict reached you in this prompt: omission lets the record merge preserve the stored value, so the conclude spawn keeps a `pass` or `fail`. A verdict in the prompt is written as `pass` or `fail` with `by` set to `verifier` in the same call (`sp-run-verdict-unattested` refuses it otherwise). Set state to the STATE you return and `date` to today. The record carries no `NOTE`, no `TOKENS` and no sha; a failed stamp is retried once and the STATE stands.
-- **Release the build's reservation when you return `blocked` or `failed`.** Execute acquired it (`specs_external(verb="claim_acquire")`, `docs/standards/workflows/spec-claims.md`) and conclude releases it on `done`; a `blocked` or `failed` return releases it right after the `run` stamp: `specs_external(verb="claim_release", claim_id=<id>)`. `continue` keeps it (the next spawn renews it). `not-holder` (another machine holds it, the `held-by:` stop) and exit 2 are reported in `NOTE`; a `take` is the human's, and a failed release leaves the STATE as it was.
+- **Release the build's reservation when you return `blocked` or `failed`.** Execute acquired it (`specs_external(verb="claim_acquire")`) and conclude releases it on `done`; a `blocked` or `failed` return releases it right after the `run` stamp: `specs_external(verb="claim_release", claim_id=<id>)`. `continue` keeps it (the next spawn renews it). `not-holder` (another machine holds it, the `held-by:` stop) and exit 2 are reported in `NOTE`; a `take` is the human's, and a failed release leaves the STATE as it was.
 - **Under `autonomous`, one spawn runs develop, execute and conclude.** When execute leaves every task checked and every task's `verify:` green, run `/quenching-specs conclude <id> autonomous --outcome done` in this same spawn and return after it, with the PR it opened on `PR:`; the `spec-verifier` runs once, after you return and before the merge. A re-spawn after a FAIL resumes from the stage `specs_read(verb="status", spec=<id>)` reports and runs conclude again in the same spawn.
 - **A repair returns before its conclude**, `autonomous` included (`status` carries a `repair` block):
   build it by `.agents/quenching/references/specs-execute/repair.md` §The build, then return
@@ -75,8 +75,7 @@ worktree at the fixed path `.quenching/red`, the copied test, the cleanup before
 
 ## Budget
 
-Your budget is the size estimate of `docs/standards/automation/context-discipline.md` §Measured
-context budgets. It is not a stop limit: no handoff note and no `STATE: continue` for it. Only a real block (the closed list in §How you work, after approval)
+Your budget is a size estimate, not a stop limit: no handoff note and no `STATE: continue` for it. Only a real block (the closed list in §How you work, after approval)
 ends a run.
 
 ## Return format (fixed; no prose around it)

@@ -27,7 +27,7 @@ jobs:
   gate:
     name: Gate (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35   # a slow runner took over 20 with every test green (27/12/2026)
     strategy:
       fail-fast: false
       matrix:
