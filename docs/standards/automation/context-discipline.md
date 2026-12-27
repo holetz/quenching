@@ -4,7 +4,7 @@ title: Context discipline — open less, run for less time, and emit fewer turns
 description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus where rationale lives (under docs/, never in the installed surface) and the segmentation into more files, measured and refused
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/**, quenching/assets/bin/quenching/specs/**, quenching/agents/**, scripts/measure_context_distribution.py
 tags: [automation, context, reading, cost, commands, references]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: background
 source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12), 2588 (2026-12-17); lineage in ADR 0004
@@ -177,8 +177,8 @@ step that fires it**, never by cutting a rule or by raising the limit.
   numbers live in one place, `DEFAULT_BUDGET["direcionamento"]` in
   `quenching/assets/bin/quenching/components/bench.py`, and the repository gate reads them.
   `python3 quenching/assets/bin/cq components bench --layers direcionamento` prints the totals.
-  Last set: 1,267,757 characters and 1,043 prohibitions, from 1,242,899 and 1,023 measured with
-  `develop` at af373c14ad.
+  Last set: 1,291,848 characters and 1,065 prohibitions, from 1,266,518 and 1,044 measured with
+  `develop` at 7ac9399173.
   - **Within the ceiling, a PR leaves it alone**, text added or not.
   - **A total above it turns the gate red**, with the excess and the number to set in the message.
     Either the PR cuts text, or it sets the ceiling to the total of its tree merged with `develop`
