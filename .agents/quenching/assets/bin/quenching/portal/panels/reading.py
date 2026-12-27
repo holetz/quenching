@@ -42,7 +42,7 @@ def partial(error: Refused, written: str) -> Refused:
                    tr("{error} — já gravado: {written}. Confira antes de tentar de novo.",
                       error=kept_reason(error.message, error.code),
                       written=written),
-                   error.extra)
+                   {**error.extra, "partial": True})     # the page shows this sentence, not its own of the code
 
 
 def delivered(row: Mapping[str, Any]) -> bool:

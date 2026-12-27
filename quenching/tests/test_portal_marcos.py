@@ -24,6 +24,7 @@ from quenching.specs.backends import git as git_backend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.schema import canonical_headings
+from test_specs_epics import archive
 
 CONFIG = {"specs": {"milestones": [
     {"id": "primeiro", "name": "Primeira data", "due": "2099-01-10", "doneWhen": ["Uma coisa", "[x] Outra"]},
@@ -725,6 +726,29 @@ class Leadership(git_store.GitStoreFixture):
                          [(str(i["id"]), i["why"]) for i in verb])
         self.assertEqual(len(verb), 1)
         self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 1, "b": 0})
+
+
+class HomeCard(MarcosCase):
+    """The card of Início keeps a milestone only while it has something left, as Marcos says of it (spec 3232)."""
+
+    def test_a_milestone_whose_stories_are_all_delivered_leaves_the_card(self):
+        archive(self.backend, int(self.both))      # the one story of `segundo`
+        cards = {m["id"]: m for m in self.panel.marcos(self.ctx, {"id": "segundo"})["milestones"]}
+        self.assertEqual(cards["segundo"]["totals"]["remaining"], 0)
+        self.assertEqual([r.text for r in self.panel.card(self.ctx).rows], ["Primeira data", "Sem specs"])
+
+    def test_only_the_scopes_of_the_nearest_dates_are_read(self):
+        asked = []
+
+        class Counting:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                asked.append(tuple(argv))
+                return store_loan.verb(root, argv, stdin)
+
+        with mock.patch.object(portfolio, "NEXT_MILESTONES", 1):
+            portfolio.Portfolio(loan=Counting()).card(self.ctx)
+        self.assertEqual([a for a in asked if a[0] in ("milestones", "scopes") and len(a) > 1], [("scopes", "primeiro")])
 
 
 if __name__ == "__main__":
