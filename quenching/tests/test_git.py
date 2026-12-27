@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 from _tools import fake_tool
 from quenching.git.base import (_init_default_branch, _is_host_default, _origin_head_branch,
                                 resolve_base)
@@ -3983,6 +3984,11 @@ class PullRequestVerbs(RepoCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         spec = str(json.loads(made.stdout)["id"])
+        filled = subprocess.run(
+            [*specs, "section", spec, ",".join(_ready.headings()), "--write"],
+            input=_ready.markdown(), cwd=self.repo, capture_output=True, text=True,
+            env=self.env, timeout=60)
+        self.assertEqual(filled.returncode, 0, filled.stdout + filled.stderr)
         for head in {"plan/1-x", f"plan/{spec}-x"}:   # `pr create` reads the head on origin
             _run(self.repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}")
         return spec, specs

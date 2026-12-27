@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
+import _ready
 import test_specs_backends as canonical
 from test_specs_git_backend import _sh
 from test_specs_notes import Store
@@ -103,6 +104,8 @@ class SuggestedRoot(Store):
 
     def test_a_frozen_tasks_refusal_names_the_repository_the_call_named(self):
         self.ok("section", "1", "Tasks", "--write", stdin=TASKS)
+        self.ok("section", "1", ",".join(_ready.headings("Tasks")), "--write",
+                stdin=_ready.markdown("Tasks"))
         self.ok("record", "1", "approved", "--set", "by=human-in-context")
         got = self.tool("specs_write", verb="section_write", spec="1", heading="Tasks",
                         body=TASKS.replace("a.py", "a.py, b.py"), root=self.a)
