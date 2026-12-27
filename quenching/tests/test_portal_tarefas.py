@@ -724,12 +724,12 @@ class Reads(StoreCase):
     def test_decide_summary_and_inbox_list_what_waits_for_a_person(self):
         items = {i["spec"]: i for i in self.panel.decide(self.ctx, {})["items"]}
         self.assertEqual(set(items), {self.beta, self.gama})
-        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["approve", "note"]))
+        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["note"]))
         self.assertEqual((items[self.gama]["kind"], items[self.gama]["actions"]), ("decision", ["note"]))
         summary = self.panel.summary(self.ctx)
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
-        self.assertEqual(inbox[f"approval-{self.beta}"].action["write"], "approve")
+        self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
@@ -960,10 +960,7 @@ class ApproveOverHttp(OverHttp):
 
     def offered(self):
         decide, spec = self.call("GET", "decide")[1], self.call("GET", f"spec?id={self.beta}")[1]
-        inbox = {i.id: dict(i.action) for i in self.panel.inbox(self.ctx)}
-        item = next(i for i in decide["items"] if i["spec"] == self.beta)
-        return (spec["can_approve"], decide["can_approve"], "approve" in item["actions"],
-                inbox[f"approval-{self.beta}"].get("write")), (spec.get("approve_how"), decide.get("approve_how"))
+        return (spec["can_approve"], decide["can_approve"]), (spec.get("approve_how"), decide.get("approve_how"))
 
     def test_an_agent_running_the_server_approves_nothing_under_every_marker(self):
         held = self.backend.read_spec(self.beta)[0]["text"]
@@ -975,12 +972,12 @@ class ApproveOverHttp(OverHttp):
                 self.assertIn(f"cq specs record {self.beta} approved --set=by=human", got["message"])
             self.assertEqual(held, self.backend.read_spec(self.beta)[0]["text"], markers)
             flags, how = self.offered()
-            self.assertEqual((False, False, False, None), flags, markers)
+            self.assertEqual((False, False), flags, markers)
             self.assertIn(f"record {self.beta} approved", how[0])
             self.assertIn("cq portal serve", how[1])
 
     def test_a_person_running_the_server_approves_as_before(self):
-        self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
+        self.assertEqual(((True, True), (None, None)), self.offered())
         version = self.call("GET", f"spec?id={self.beta}")[1]["version"]
         status, got = self.call("POST", "approve", {"spec": self.beta, "version": version})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
