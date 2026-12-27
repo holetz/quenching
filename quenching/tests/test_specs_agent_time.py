@@ -214,6 +214,17 @@ class AgentTimeTests(unittest.TestCase):
                      "agentTime.total: - -> 10.0", "would write: 2;"):
             self.assertIn(line, buffer.getvalue())
 
+    def test_a_later_measure_takes_from_the_holder_a_session_the_taker_already_holds(self):
+        """A take-back whose holder write was refused and dropped: both records count s0."""
+        self.planned_then_built()
+        before = self.stored(self.ids[1])
+        self.run_verb(self.ids[0], "--write")
+        taker = self.stored(self.ids[0])
+        self.old_record_of(self.ids[1], before)
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((got["written"], [m["from"] for m in got["moved"]]), (1, [self.ids[1]]), got)
+        self.assertEqual((self.stored(self.ids[0]), self.stored(self.ids[1])["sessions"]), (taker, "1"))
+
     def test_a_record_left_with_no_session_is_dropped(self):
         self.store([(0, 10)])
         self.titled(self.ids[1], "s0")
