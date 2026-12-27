@@ -49,6 +49,8 @@ ABOUT_FLOWS = {
 }
 OVERDUE_DAYS = 30
 MAX_WHERE, MAX_SHOWN = 10, 10
+# What makes two findings candidates: places this close, or this share of their long words.
+NEAR_LINES, SAME_WORDS = 10, 0.5
 LIMITS = {"title": 120, "effect": 400, "recommendation": 400, "command": 300, "output": 600,
           "question": 400, "option": 200, "answer": 400, "outcome": 400}
 # Where each state may be left for; `severity` keeps the state.
@@ -139,15 +141,20 @@ def question(text, options, recommended) -> dict:
 
 
 def place(value: str) -> dict:
-    """`path:line` as stored, relative to the repository."""
+    """`path:line` or `path` as stored, relative to the repository; line 0 is no line."""
     text = str(value).strip()
     found = _WHERE.fullmatch(text)
-    path = found["path"].replace("\\", "/").removeprefix("./") if found else ""
-    if not found or line_problem(text, 400) or path[0] in "/~" or re.match(r"[A-Za-z]:", path) \
+    path = found["path"] if found else "" if ":" in text or blank(text) else text
+    path = path.replace("\\", "/").removeprefix("./")
+    if not path or line_problem(text, 400) or path[0] in "/~" or re.match(r"[A-Za-z]:", path) \
             or any(part in ("", ".", "..") for part in path.split("/")):
-        raise refuse("sp-finding-invalid", "`--where` is `path:line`, the path relative to the "
+        raise refuse("sp-finding-invalid", "`--where` is `path:line` or `path`, relative to the "
                      "repository")
-    return {"path": path, "line": int(found["line"])}
+    return {"path": path, "line": int(found["line"]) if found else 0}
+
+
+def shown_place(held: dict) -> str:
+    return f"{held['path']}:{held['line']}" if held["line"] else held["path"]
 
 
 def about(flow, step, code, defect, version: str, known_code) -> dict | None:
@@ -571,7 +578,7 @@ def lines(item: dict, whole: bool = False) -> list[str]:
         else ("title", "effect", "reason")
     out += [f"  {key}: {quoted(said[key])}" for key in keys if key in said]
     for held in said.get("where", ()):
-        out.append(f"  where: {quoted(held['path'] + ':' + str(held['line']))}")
+        out.append(f"  where: {quoted(shown_place(held))}")
     if whole and "repro" in said:
         out += [f"  {key}: {quoted(said['repro'][key])}" for key in ("command", "output")]
     if "question" in said:
@@ -585,17 +592,30 @@ def lines(item: dict, whole: bool = False) -> list[str]:
 
 
 # -- duplicates ------------------------------------------------------------------ #
+def _words(finding: dict) -> set[str]:
+    return {w for w in norm(f"{finding['title']} {finding['effect']}").split() if len(w) >= 4}
+
+
+def _alike(mine: set[str], theirs: set[str]) -> bool:
+    union = mine | theirs
+    return bool(union) and len(mine & theirs) / len(union) >= SAME_WORDS
+
+
 def similar(item: dict, known: list[dict]) -> list[dict]:
     """The findings of `known` that may be `item` again: `{id, state, matched, reported}`, the
     nearest line first, then by id. Wide on purpose: who registers judges."""
     found = []
     mine, title, held = item.get("where") or [], norm(item["title"]), item.get("about") or {}
+    words = _words(item)
     for other in known:
-        near = [abs(a["line"] - b["line"]) for a in mine for b in other.get("where") or []
-                if a["path"] == b["path"]]
+        near = [gap for a in mine for b in other.get("where") or []
+                if a["path"] == b["path"] and a["line"] and b["line"]
+                and (gap := abs(a["line"] - b["line"])) <= NEAR_LINES]
         theirs = other.get("about") or {}
+        same_title = norm(other["title"]) == title
         matched = [name for name, same in (
-            ("path", near), ("title", norm(other["title"]) == title),
+            ("path", near), ("title", same_title),
+            ("words", not same_title and _alike(words, _words(other))),
             ("about", held.get("code") and all(held.get(k) == theirs.get(k)
                                                for k in ("flow", "code")))) if same]
         if matched:

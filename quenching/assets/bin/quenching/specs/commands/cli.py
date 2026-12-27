@@ -624,8 +624,9 @@ def _add_findings(sub) -> None:
     sp.add_argument("--stage", required=True, choices=FINDING_STAGES, help="where it was seen")
     sp.add_argument("--spec", help="the spec it was seen in, an epic included; a review needs it")
     sp.add_argument("--commit", metavar="SHA", help="the head that was read; a review needs it")
-    sp.add_argument("--where", action="append", metavar="PATH:LINE",
-                    help="a place, relative to the repository; repeat it, at most 10 times")
+    sp.add_argument("--where", action="append", metavar="PATH[:LINE]",
+                    help="a place, relative to the repository, the line when known; repeat it, at "
+                         "most 10 times")
     sp.add_argument("--theme", help="one word to group by")
     sp.add_argument("--repro-command", help="what reproduces it, with --repro-output")
     sp.add_argument("--repro-output", help="what that command gave")
