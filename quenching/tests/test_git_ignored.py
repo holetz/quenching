@@ -232,9 +232,9 @@ class WorkspaceSeedTests(unittest.TestCase):
 
     def classify(self, contents: dict[str, bytes | None]):
         def read(path):
-            return contents.get(path.replace("\\", "/").split("/root/", 1)[-1])
+            return contents.get(path.replace("\\", "/").split("/repo/", 1)[-1])
         with mock.patch.object(ignored, "_read_bytes", side_effect=read):
-            return ignored.classify("/root", list(contents), ignored.declared_regenerable({}))
+            return ignored.classify("/repo", list(contents), ignored.declared_regenerable({}))
 
     def test_an_intact_seed_is_regenerable(self):
         from quenching.common import workspace

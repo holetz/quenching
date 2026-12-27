@@ -1648,7 +1648,7 @@ AST a cada chamada (#2322, #2329); o gate e o CI compilam e testam `integrations
   do deploy (#2165); o `handoff facts` traz o estado git em voo, com arquivos sujos, commits sem push,
   stashes e worktrees (#227); o citation-check passa a varrer `docs/standards/`, com 20 citações `§`
   mortas corrigidas (#2253); e o padrão de vazamento `home-slug` não acusa mais `--root` nem
-  `temp-root` quando `HOME=/root` (#2201).
+  `temp-root` quando o `HOME` é o do usuário root (#2201).
 
 ## 7.12.0
 

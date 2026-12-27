@@ -5,9 +5,10 @@ Three pattern sets, one scanner:
 * the GENERIC patterns below, safe to publish (Brazilian tax ids, Azure Databricks workspace
   hosts, Databricks personal access tokens, classic cluster ids, private keys, provider tokens with
   a fixed prefix, and hidden Unicode — zero-width, bidi and tag characters);
-* the PATH patterns, built at run time from `$HOME` — the home directory itself and the slug
-  Claude Code derives from it for project and scratchpad directories. No user name is ever written
-  into this file, and a machine with another `$HOME` finds nothing that only exists on this one;
+* the PATH patterns, built at run time from `$HOME` and `%USERPROFILE%` — the home directory
+  itself and the slug Claude Code derives from it for project and scratchpad directories. No user
+  name is ever written into this file, and a machine with another home finds nothing that only
+  exists on this one;
 * a private DENYLIST of organization-specific terms, one case-insensitive regex per line, read from
   `$QUENCHING_DENYLIST_FILE`, the file `shared.denylistFile` names in the local or user
   configuration layer, or `~/.config/quenching/denylist.txt`. It lives outside the repository on
@@ -262,14 +263,26 @@ def _home() -> str:
     return home if len(home) > 1 else ""
 
 
-def _homes() -> list[str]:
-    """`$HOME` as given and as the filesystem resolves it, longest first: git and the tools name
-    the real path when the home is reached through a symlink."""
-    home = _home()
-    if not home:
+def _profile_homes() -> list[str]:
+    """`%USERPROFILE%`, the home a Windows shell names even with no `HOME`, as given and with either
+    separator, doubled as JSON writes it included. A bare drive is no home."""
+    profile = os.environ.get("USERPROFILE", "").rstrip("/\\")
+    if len(profile) < 2 or profile.endswith(":"):
         return []
-    real = os.path.realpath(home).rstrip("/\\")
-    return sorted({home, real} if len(real) > 1 else {home}, key=len, reverse=True)
+    return list(dict.fromkeys((profile, profile.replace("\\", "/"),
+                               profile.replace("/", "\\"),
+                               profile.replace("/", "\\").replace("\\", "\\\\"))))
+
+
+def _homes(*, profile: bool = True) -> list[str]:
+    """`$HOME` as given and as the filesystem resolves it, and with `profile` the Windows home,
+    longest first: git and the tools name the real path when the home is reached through a
+    symlink."""
+    home = _home()
+    homes = {home, os.path.realpath(home).rstrip("/\\")} if home else set()
+    if profile:
+        homes.update(_profile_homes())
+    return sorted((h for h in homes if len(h) > 1), key=len, reverse=True)
 
 
 def _home_slug(home: str) -> str:
@@ -281,13 +294,16 @@ def _home_slug(home: str) -> str:
 
 
 def path_patterns() -> dict[str, re.Pattern[str]]:
-    """The home directory and its slug, as this process sees them; empty without a `$HOME`."""
-    home = _home()
-    if not home:
+    """The home directories and their slugs, as this process sees them; empty without a `$HOME`
+    or a `%USERPROFILE%`."""
+    homes = list(dict.fromkeys(h for h in (_home(), *_profile_homes()) if h))
+    if not homes:
         return {}
+    paths = "|".join(map(re.escape, homes))
+    slugs = "|".join(dict.fromkeys(map(_home_slug, homes)))
     return {
-        "home-path": re.compile(re.escape(home) + r"(?![\w.-])"),
-        "home-slug": re.compile(_SLUG_LEFT + _home_slug(home) + r"(?![\w.])"),
+        "home-path": re.compile(rf"(?:{paths})(?![\w.-])"),
+        "home-slug": re.compile(_SLUG_LEFT + rf"(?:{slugs})(?![\w.])"),
     }
 
 
@@ -329,6 +345,13 @@ def _masked(line: str, pats: dict[str, re.Pattern[str]]) -> str:
     return "".join(out)
 
 
+def unread_line(unread: list[str], shown: int = 20) -> str:
+    """The files a scan did not read, as one line of a report."""
+    more = f" … and {len(unread) - shown} more" if len(unread) > shown else ""
+    return (f"{len(unread)} file(s) not read, so not judged (not text, or past the size limit): "
+            f"{', '.join(unread[:shown])}{more}")
+
+
 def masked_name(text: str, pats: dict[str, re.Pattern[str]]) -> str:
     """`text`, a store path or a commit subject, with every match masked, each name in it judged
     on its own too: a pattern anchored to a whole name does not match inside a path."""
@@ -342,7 +365,7 @@ def normalize_paths(text: str, root: str | None = None) -> str:
     return _normalized(text, root)[0]
 
 
-def _normalized(text: str, root: str | None) -> tuple[str, int]:
+def _normalized(text: str, root: str | None, *, profile: bool = True) -> tuple[str, int]:
     """`normalize_paths` and how many excerpts it replaced."""
     count = 0
 
@@ -363,7 +386,7 @@ def _normalized(text: str, root: str | None) -> tuple[str, int]:
         for top in sorted(tops, key=len, reverse=True):
             rewrite(re.escape(top) + r"[/\\]", "")
             rewrite(re.escape(top) + r"(?![\w./\\-])", ".")
-    for home in _homes():
+    for home in _homes(profile=profile):
         rewrite(re.escape(home) + r"(?![\w.-])", "~")
         rewrite(_SLUG_LEFT + _home_slug(home) + r"(?:-[^/\s`'\")\]]*)?(?![\w.])", "<project>")
     return text, count
@@ -447,12 +470,22 @@ def guard_text(text: str, root: str | None = None,
     With the `previous` document, only the lines it does not already hold are judged, the
     model `pre-push` follows: a legacy spec that predates the gate stays writable, and what a
     write adds is still refused."""
-    clean = normalize_paths(text, root)
-    findings = scan_text("spec", clean, patterns(root, require_denylist=False))
-    if previous is not None and findings:
-        held = set(normalize_paths(previous, root).splitlines())
-        lines = clean.splitlines()
-        findings = [f for f in findings if lines[f.line - 1] not in held]
+    pats = patterns(root, require_denylist=False)
+
+    def judged(profile: bool) -> tuple[str, list[Finding]]:
+        clean = _normalized(text, root, profile=profile)[0]
+        findings = scan_text("spec", clean, pats)
+        if previous is not None and findings:
+            held = set(_normalized(previous, root, profile=profile)[0].splitlines())
+            lines = clean.splitlines()
+            findings = [f for f in findings if lines[f.line - 1] not in held]
+        return clean, findings
+
+    # The Windows home is rewritten only where the rest passes without it: a term of the list
+    # inside that path refuses, and rewriting first would take it out of sight.
+    clean, findings = judged(False)
+    if _profile_homes() and all(f.label in ("home-path", "home-slug") for f in findings):
+        return judged(True)
     return clean, findings
 
 
@@ -566,12 +599,84 @@ def _git(root: str, *args: str) -> str:
                           text=True, encoding="utf-8", errors="replace").stdout
 
 
+# What one scan reads of the files it did not use to read. The hooks' check is abandoned, and judges
+# nothing, after a time limit (`git.identity.LEAK_SECONDS`): no file may take it there.
+UNREAD_BUDGET = 2 * 1024 * 1024
+_WIDE_MARKS = ((b"\xff\xfe\0\0", "utf-32"), (b"\0\0\xfe\xff", "utf-32"),
+               (b"\xff\xfe", "utf-16"), (b"\xfe\xff", "utf-16"))
+
+
 def _is_binary(blob: bytes) -> bool:
     return b"\0" in blob[:8192]
 
 
-def scan_staged(root: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
-    """The index version of every staged file and the email that will sign the commit."""
+def _wide(blob: bytes) -> str:
+    """The codec `blob` opens with the mark of, or ""."""
+    return next((codec for mark, codec in _WIDE_MARKS if blob.startswith(mark)), "")
+
+
+def _unmarked_utf16(blob: bytes) -> str | None:
+    """`blob` read as UTF-16 with no mark, when what comes out reads as text."""
+    head = blob[:8192]
+    codec = "utf-16-le" if head[1::2].count(0) >= head[0::2].count(0) else "utf-16-be"
+    start = head.decode(codec, errors="replace")     # most binaries end here, whatever their size
+    printable = sum(char != "\ufffd" and (char.isprintable() or char in "\r\n\t")
+                    for char in start)
+    if printable < len(start) * 0.95:
+        return None
+    try:
+        return blob.decode(codec)
+    except UnicodeDecodeError:
+        return None
+
+
+def _texts(blob: bytes) -> list[str]:
+    """The readings of a blob that holds a NUL byte or a wide mark; [] for one that is not text.
+    With stray NULs, each stands once for a blank and once for nothing, which also reads ASCII
+    written as UTF-16 with no mark."""
+    if codec := _wide(blob):
+        return [blob.decode(codec, errors="replace")]
+    try:
+        text = blob.decode("utf-8")
+    except UnicodeDecodeError:
+        wide = _unmarked_utf16(blob)
+        return [] if wide is None else [wide]
+    return [text.replace("\0", " "), text.replace("\0", "")]
+
+
+class _Reader:
+    """Judges the content of the files of one scan. A file it does not read is named in `unread`."""
+
+    def __init__(self, pats: dict[str, re.Pattern[str]], unread: list[str] | None):
+        self.pats, self.unread, self.left = pats, [] if unread is None else unread, UNREAD_BUDGET
+
+    def skip(self, where: str) -> None:
+        self.unread.append(masked_name(where, self.pats))
+
+    def texts(self, where: str, blob: bytes) -> list[str]:
+        """The readings of `blob` within the budget; [] and `where` named when there is none."""
+        texts = _texts(blob) if len(blob) <= self.left else []
+        if texts:
+            self.left -= len(blob)
+        else:
+            self.skip(where)
+        return texts
+
+    def scan(self, where: str, blob: bytes) -> list[Finding]:
+        findings: list[Finding] = []
+        if not _is_binary(blob):
+            findings = scan_text(where, blob.decode("utf-8", errors="replace"), self.pats)
+            if not _wide(blob):
+                return findings
+        for text in self.texts(where, blob):
+            findings.extend(scan_text(where, text, self.pats))
+        return list(dict.fromkeys(findings))
+
+
+def scan_staged(root: str, pats: dict[str, re.Pattern[str]],
+                unread: list[str] | None = None) -> list[Finding]:
+    """The index version of every staged file and the email that will sign the commit. The files
+    not read are added to `unread`."""
     email = subprocess.run(["git", "config", "user.email"], cwd=root, capture_output=True,
                            text=True, encoding="utf-8", errors="replace").stdout
     findings = scan_text("git config user.email", email, pats)
@@ -580,9 +685,9 @@ def scan_staged(root: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
     # A gitlink names a commit: no content to read.
     blobs = [(meta.split()[3], path) for meta, path in zip(staged[::2], staged[1::2])
              if meta.split()[1] != "160000"]
+    reader = _Reader(pats, unread)
     for path, blob in _blobs(root, blobs):
-        if not _is_binary(blob):
-            findings.extend(scan_text(path, blob.decode("utf-8", errors="replace"), pats))
+        findings.extend(reader.scan(path, blob))
     return findings
 
 
@@ -662,13 +767,72 @@ def _added_lines(patch: str) -> list[str]:
     return added
 
 
+def _binary_changes(patch: str) -> Iterator[tuple[str, list[str], str]]:
+    """`(path, parent blobs, new blob)` of each file a patch shows as binary and does not delete."""
+    path, parents, new = "", [], ""
+    for row in patch.splitlines():
+        if row.startswith("diff --"):
+            _, kind, names = row.split(" ", 2)
+            path = names if kind != "--git" else names.rpartition(" b/")[2] or names
+            path, parents, new = path.strip('"'), [], ""
+        elif row.startswith("index "):
+            old, _, new = row.split()[1].partition("..")
+            parents = old.split(",")
+        elif row.startswith("Binary files ") and new and not _is_zero(new):
+            yield path, parents, new
+
+
+def _read_past(wanted: list[tuple[str, str]], new: str, path: str) -> int:
+    """Where the blobs after those of the file `path`, whose new blob is `new`, start."""
+    position = wanted.index((new, path)) + 1
+    while position < len(wanted) and wanted[position][1] == path:
+        position += 1
+    return position
+
+
+def _scan_binary(root: str, commit: str, patch: str, reader: _Reader) -> list[Finding]:
+    """The lines a commit adds in the files its patch shows as binary: those no parent holds."""
+    findings: list[Finding] = []
+    changes = list(_binary_changes(patch))
+    wanted = [(sha, path) for path, parents, new in changes
+              for sha in (new, *parents) if not _is_zero(sha)]
+    read = _blobs(root, wanted)     # one git process for the commit, however many files
+    for path, parents, new in changes:
+        where = f"commit {commit}: {path}"
+        try:
+            blobs = [next(read)[1] for sha in (new, *parents) if not _is_zero(sha)]
+        except (subprocess.CalledProcessError, StopIteration):  # a gitlink, or an object not here
+            reader.skip(where)
+            read.close()
+            wanted = wanted[_read_past(wanted, new, path):]
+            read = _blobs(root, wanted)
+            continue
+        texts = (reader.texts(where, blobs[0]) if _is_binary(blobs[0]) or _wide(blobs[0])
+                 else [blobs[0].decode("utf-8", errors="replace")])
+        if not texts:
+            continue
+        held: set[str] = set()
+        for old in blobs[1:]:
+            if len(old) > UNREAD_BUDGET:      # not decoded: each line of the new one is judged
+                continue
+            for text in _texts(old) if _is_binary(old) or _wide(old) else [
+                    old.decode("utf-8", errors="replace")]:
+                held.update(text.splitlines())
+        for text in texts:
+            added = "\n".join(line for line in text.splitlines() if line not in held)
+            findings.extend(scan_text(where, added, reader.pats))
+    read.close()
+    return list(dict.fromkeys(findings))
+
+
 def scan_push(root: str, hook_input: str, pats: dict[str, re.Pattern[str]],
-              remote: str | None = None) -> list[Finding]:
+              remote: str | None = None, unread: list[str] | None = None) -> list[Finding]:
     """Emails, messages and added lines of every commit named by `pre-push`'s stdin lines
     (`<local ref> <local sha> <remote ref> <remote sha>`); `remote` is the destination's name,
     the hook's first argument."""
     findings: list[Finding] = []
     seen: set[str] = set()
+    reader = _Reader(pats, unread)
     for line in hook_input.splitlines():
         fields = line.split()
         if len(fields) != 4:
@@ -679,20 +843,25 @@ def scan_push(root: str, hook_input: str, pats: dict[str, re.Pattern[str]],
             seen.add(sha)
             header = _git(root, "show", "-s", "--format=%ae%n%ce%n%B", sha)
             findings.extend(scan_text(f"commit {sha[:12]} (header)", header, pats))
-            added = _added_lines(
-                _git(root, "show", "--format=", "--unified=0", "--no-color", sha))
-            findings.extend(scan_text(f"commit {sha[:12]} (diff)", "\n".join(added), pats))
+            patch = _git(root, "-c", "core.quotePath=false", "show", "--format=",
+                         "--unified=0", "--no-color", "--full-index", "--src-prefix=a/",
+                         "--dst-prefix=b/", sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (diff)",
+                                      "\n".join(_added_lines(patch)), pats))
+            findings.extend(_scan_binary(root, sha[:12], patch, reader))
     return findings
 
 
-def scan_all(root: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
+def scan_all(root: str, pats: dict[str, re.Pattern[str]],
+             unread: list[str] | None = None) -> list[Finding]:
     """Every tracked file as it is in the working tree."""
     findings: list[Finding] = []
+    reader = _Reader(pats, unread)
     for path in _git(root, "ls-files", "-z").split("\0"):
         file = Path(root, path)
         if not path or not file.is_file():
+            if path and file.is_symlink():      # to a directory, or to nothing
+                reader.skip(path)
             continue
-        blob = file.read_bytes()
-        if not _is_binary(blob):
-            findings.extend(scan_text(path, blob.decode("utf-8", errors="replace"), pats))
+        findings.extend(reader.scan(path, file.read_bytes()))
     return findings
