@@ -70,7 +70,7 @@ AUTOMATIC = ("push", "individualCI", "batchedCI", *PR_EVENTS)
 # The response headers in the log of `az rest --debug`, the only way it shows them.
 _AZ_LOG = r"(?im)^INFO: cli\.azure\.cli\.core\.util: "
 _HEADERS_RE = re.compile(_AZ_LOG + r"Response headers:")
-_TOKEN_RE = re.compile(_AZ_LOG + r" *'x-ms-continuationtoken':")
+_TOKEN = "x-ms-continuationtoken"  # looked for anywhere in that log: `az` may change the line's shape
 _PR_RE = re.compile(r"^(?:Merge pull request #|Merged PR )(\d+)")
 
 
@@ -308,7 +308,7 @@ class Azure:
             raise Unanswered("the builds: the list has no `value`")
         if len(rows) >= AZURE_TOP:
             raise Unanswered(f"the builds since {since}: {AZURE_TOP} or more, so the list may be cut")
-        if _TOKEN_RE.search(log):
+        if _TOKEN in log.lower():
             self.cut = f"the builds since {since}: the list was cut at a continuation token"
         elif not _HEADERS_RE.search(log):
             self.cut = f"the builds since {since}: az showed no response headers, so the list may be cut"

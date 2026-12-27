@@ -528,6 +528,19 @@ class OnAzure(Proof):
         self.answer(self.build(2, "individualCI", self.merge), policies=listed)
         self.assertEqual("proved", self.proof()["state"])
 
+    def test_a_continuation_token_in_any_log_line_shape_is_never_proved(self):
+        headers = self.host.log
+        for line in ("INFO: cli.azure.cli.core.util:     X-MS-ContinuationToken: s3cret\n",
+                     "DEBUG: urllib3:     'x-ms-continuationtoken': 's3cret'\n",
+                     "  x-ms-continuationtoken=s3cret\n"):
+            with self.subTest(line=line):
+                self.host.log = headers + line
+                self.answer(self.build(2, "individualCI", self.merge))
+                got = self.proof(code=1)
+                self.assertEqual("unknown", got["state"], got)
+                self.assertIn("continuation token", got["reasons"][0])
+                self.assertNotIn("s3cret", json.dumps(got))
+
     def test_a_count_that_disagrees_is_unknown(self):
         self.answer(self.build(2, "individualCI", self.merge))
         self.host.answers["/build/builds?"]["count"] = 2
