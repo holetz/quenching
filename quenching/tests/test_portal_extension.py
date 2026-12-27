@@ -345,6 +345,26 @@ class Older(Served):
         self.assertEqual((["ran"], []), ([e["title"] for e in said["today"]], said["cards"]))
         self.assertEqual({"items": [], "unread": []}, self.get("/api/search", older, contract="1.1"))
 
+    def test_the_search_and_the_card_are_asked_from_1_2_on(self):
+        """Before 1.2 a panel's own `search` and `card` were any method of its own."""
+        called = []
+        own = type("Own", (Jobs,), {
+            "search": lambda self, ctx: called.append("search") or pm.Search((pm.SearchItem("jobs", "7", "Nightly"),)),
+            "card": lambda self, ctx: called.append("card") or pm.Card("Runs", (pm.CardRow("row"),))})()
+        for contract, asked, cards, items in (("1.0", [], [], []), ("1.1", [], [], []),
+                                              ("1.2", ["card", "search"], ["Runs"], ["Nightly"])):
+            with self.subTest(contract=contract):
+                called.clear()
+                shell = self.get("/api/shell", own, contract=contract)
+                search = self.get("/api/search", own, contract=contract)
+                self.assertEqual((asked, cards), (called, [c["title"] for c in shell["cards"]]))
+                self.assertEqual((items, []), ([i["title"] for i in search["items"]], search["unread"]))
+
+    def test_a_panel_mounted_with_no_version_counts_as_the_oldest(self):
+        own = type("Own", (Jobs,), {"section": "work", "search": lambda self, ctx: pm.Search(), "card": lambda self, ctx: None})()
+        guest = ex.Guest("acme", "jobs", own)
+        self.assertEqual((False, False), (guest.offers("search"), guest.offers("card")))
+
 
 def listing(search):
     """A panel of the extension whose search is `search()`."""
