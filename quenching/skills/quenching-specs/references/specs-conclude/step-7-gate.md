@@ -140,7 +140,7 @@ The one home of this rule; other surfaces cite it. It holds only when all of:
 - this step opens the PR itself (`autonomous`, or the `low` chain);
 - the spec is not a hotfix, whose full-scope gate above stays local.
 
-Then, instead of the local gate: over the base-carrying branch run every task's `verify:` and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>, expect_head=<pushed HEAD>)` leaves `pending`: it stays there, with no results, while the PR's head is another commit (`none` right after a push is re-read for a few minutes). The named check is judged by its own `results` entries, never by `state` alone.
+Then, instead of the local gate: over the base-carrying branch run every task's `verify:` (a test command through `cq specs verify-ran`, per [execution.md](.agents/quenching/references/specs-execute/execution.md) §The validation loop) and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>, expect_head=<pushed HEAD>)` leaves `pending`: it stays there, with no results, while the PR's head is another commit (`none` right after a push is re-read for a few minutes). The named check is judged by its own `results` entries, never by `state` alone.
 
 - `state` `green` and every entry of the named check `pass`: report `GATE: ci <headSha> success` and `GATE_EXIT: not-run`, and only then release the reservation.
 - The named check `fail`, or another check red beside its `pass`: report `GATE: ci <headSha> failure` and treat it as a red local gate; the PR stays unmerged.
