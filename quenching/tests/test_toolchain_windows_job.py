@@ -89,6 +89,21 @@ class TheRun(unittest.TestCase):
             out.flush()
             return code, raw.getvalue().decode("utf-8", "replace")
 
+    def test_every_focused_pattern_runs_in_order(self):
+        ran = []
+
+        def popen(argv, **_):
+            ran.append(argv[-1])
+            proc = mock.MagicMock(stdout=[b"Ran 1 test\n"], returncode=0)
+            proc.__enter__.return_value = proc
+            return proc
+
+        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")
+        with mock.patch.object(windows_job.subprocess, "Popen", popen), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(0, windows_job.run(REPO_ROOT))
+        self.assertEqual(list(windows_job.FOCUSED), ran)
+
     def test_green_red_and_no_test_at_all(self):
         self.assertEqual(0, self._run("pass")[0])
         self.assertNotEqual(0, self._run("self.fail('red')")[0])
