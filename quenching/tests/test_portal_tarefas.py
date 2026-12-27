@@ -244,7 +244,7 @@ class SpecFindings(okr_tests.VerbFixture):
         person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
         person.start()
         self.addCleanup(person.stop)
-        ident = GitBackend(self.path).create_spec("plans", CAPTURED.format(title="Alfa"))
+        ident = GitBackend(self.path).create_spec("plans", READY.format(title="Alfa"))
         self.ident = ident.rsplit("/", 1)[1].split(".")[0]
         self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
         self.fresh_read()

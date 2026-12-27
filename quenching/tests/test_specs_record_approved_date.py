@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 
 from test_specs_create_collapse import _Workspace
 from quenching.specs.commands import fields as fields_module
@@ -27,7 +28,7 @@ class TheApprovedRecordDate(_Workspace):
         person = mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"})   # `by=human` is a person's
         person.start()
         self.addCleanup(person.stop)
-        code, obj = self.run_new(title="plain", stdin="## Problem\n\nP.\n")
+        code, obj = self.run_new(title="plain", stdin=_ready.markdown())
         self.assertEqual(code, 0, obj)
         self.spec = max(self.backend.docs)
 

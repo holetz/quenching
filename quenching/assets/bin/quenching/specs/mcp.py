@@ -690,13 +690,10 @@ def _preflight_record(args: dict, root: str) -> dict | None:
     code, payload, stderr = run_core(["status", "--spec", _id(args, "spec", True)], root)
     if payload is None or code > 1:
         return payload or {"ok": False, "code": "mcp-core-failure", "message": stderr}
-    ready = payload.get("ready") or {}
-    # A declared epic has no ready gate: the core's own refusal says why it takes no approval.
-    if payload.get("phase") == "plans" and ready.get("applies", True) and not ready.get("ok"):
-        return {"ok": False, "code": "mcp-not-ready",
-                "message": "the ready gate is not met; fill the missing sections first",
-                "missing": ready.get("missing"), "malformed": ready.get("malformed")}
-    return None
+    from quenching.specs.parse.sections import approval_not_ready
+
+    refusal = approval_not_ready(payload.get("phase"), payload.get("ready") or {})
+    return {"ok": False, **refusal} if refusal else None
 
 
 # name -> (description, schema, argv builder, stdin builder, gate text builder, preflight)

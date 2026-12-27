@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 from test_specs_notes import Store
 from test_specs_store_loan import StoreCase
 from quenching.common.output import NoAbbrevParser, say
@@ -33,6 +34,10 @@ class Notes(Kept, Store):
     def setUp(self):
         super().setUp()
         self.note(self.a, "1", "first")
+        with mock.patch("sys.stdin", io.StringIO(_ready.markdown())), \
+                contextlib.redirect_stdout(io.StringIO()):   # ready, so the store is what refuses
+            self.assertEqual(0, cli.main(["--root", self.a, "section", "1",
+                                          ",".join(_ready.headings()), "--write"]))
 
     def notes(self, caller, person):
         with store_loan.acting(caller, person):

@@ -267,6 +267,16 @@ def ready_gate(schema: dict | None = None) -> dict:
     return {"sections": [], "warnWhenEmpty": []}
 
 
+def approval_not_ready(phase: str, ready: dict) -> dict | None:
+    """Why `approved` is not stamped on a spec below the ready gate, on the CLI and the MCP. A
+    declared epic has no ready gate: its own refusal says why it takes no approval."""
+    if phase != "plans" or not ready.get("applies", True) or ready.get("ok"):
+        return None
+    return {"code": "mcp-not-ready",
+            "message": "the ready gate is not met; fill the missing sections first",
+            "missing": ready.get("missing"), "malformed": ready.get("malformed")}
+
+
 def ready_report(info: dict, schema: dict | None = None) -> dict:
     """The ready gate applied to one spec. A FLOOR, not a verdict: nothing refuses on it
     any more — `execute` reports it and asks for the `approved` stamp inline.

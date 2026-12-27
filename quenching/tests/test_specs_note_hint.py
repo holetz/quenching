@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401
+import _ready
 import test_specs_notes as notes_suite
 from quenching.common.identity import SESSION_ENVS
 from quenching.git import window
@@ -106,6 +107,8 @@ class Hints(notes_suite.Store):
         self.linked()
         written = self.verb("section", "1", "Tasks", "--write", stdin=first)
         self.assertNotIn("noteHint", written)
+        self.verb("section", "1", ",".join(_ready.headings("Tasks")), "--write",
+                  stdin=_ready.markdown("Tasks"))
         self.verb("record", "1", "approved", "--set", "by=human-in-context", agent=False)
         same = self.verb("section", "1", "Tasks", "--write",
                          stdin=first)
