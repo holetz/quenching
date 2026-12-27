@@ -71,6 +71,10 @@ class Screen(unittest.TestCase):
         self.assertIn("/api/panels/${encodeURIComponent(item.panel)}/${encodeURIComponent(action.write)}", self.text)
         self.assertIsNone(re.search(r'"/api/panels/[a-z0-9-]+', self.text))
 
+    def test_a_spec_waiting_for_approval_leads_to_its_page(self):
+        self.assertIn('item.kind === "approval" ? tr("Ler e aprovar")', self.text)
+        self.assertNotIn('"approve"', self.text)
+
     def test_the_screen_is_served_from_its_own_path(self):
         portal = srv.Portal("/tmp", TOKEN, port=PORT, panels=[inicio.PANEL])
         status, headers, _ = portal.handle("GET", "/screens/inicio.js", {"Host": AUTH["Host"]})
