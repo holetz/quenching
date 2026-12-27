@@ -736,7 +736,7 @@ when the move changes no level, which writes nothing. A refusal or a rejected pu
 reads the remote once; when that does not settle it, the answer is `502 sp-host-save-unknown`, the ref is kept, and
 nothing sends it again or removes it. **The person checks the order before moving again.** The board's `version` is what
 stops a replayed request: there is no nonce, and no answer is kept, so a request replayed after the board has returned to
-the very order and levels it was made on moves the spec again, as that person. The `version` is judged on the fetch that
+the very ranking it was made on moves the spec again, as that person. The `version` is judged on the fetch that
 opens the write: a push that replays over another clone's write to other specs does not judge it again.
 
 **The trace.** Each spec the move changes gets one activity event with the person as `actor`, `via: host` and `host`, the
