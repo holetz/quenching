@@ -931,11 +931,17 @@ fi
 # --------------------------------------------------------------------------- #
 # Half 3 — the shipped prose cites only what a target can have.
 #
-# Two assertions over the prose the plugin SHIPS (skills, references, agents):
-#   - a markdown link to a `/docs/**.md` resolves against the published skeleton,
+# Three assertions over what the plugin SHIPS: the prose (skills, references, agents) and every
+# file `assets/` installs, of any type (all but `checks/`, `evals/` and the two READMEs):
+#   - a markdown link to a `/docs/**.md` in the prose resolves against the published skeleton,
 #     `quenching/assets/knowledge/`;
 #   - a bare `docs/standards/**.md` path names a standard a target can have: one the skeleton
 #     carries, or `automation/<name>.md`, born from `assets/templates/automation/<name>-standard.md`.
+#     Under `assets/` a link is read as such a path, since a template links what is born with it;
+#   - a standard only this repository has is not cited short either: as `<folder>/x.md`,
+#     `standards/<folder>/x.md`, or a file name that only `docs/standards/` carries. A short form
+#     that is a file beside the citer, or under `quenching/references/` or `quenching/`, is that
+#     file. A renamed or deleted standard is not known here.
 #
 # WHY THIS IS NOT A CORRECTION OF HALF 2. Half 2 is right that a shipped tree describes another
 # repository — it exempts `assets/knowledge/` and `assets/templates/` for exactly that reason. It
@@ -955,13 +961,14 @@ fi
 # Both spellings of the same promise are one claim: rooted at the repo (`/docs/...`) and
 # written relative to the citing file (`../../../docs/...`) normalize to the same tail.
 #
-# The instrument does not measure itself: this file is under `assets/checks/`, outside the two
-# trees swept, by construction rather than by exception.
+# The instrument does not measure itself: this file is under `assets/checks/`, which is not
+# installed and so not swept.
 # --------------------------------------------------------------------------- #
 if want 3; then
   echo "3. the shipped prose cites only what a target can have"
-  git ls-files -z -- 'quenching/skills' 'quenching/references' 'quenching/agents' | python3 -c '
-import os, re, sys
+  git ls-files -z -- 'quenching/skills' 'quenching/references' 'quenching/agents' \
+                     'quenching/assets' | python3 -c '
+import os, re, subprocess, sys
 
 skeleton = "quenching/assets/knowledge"
 templates = "quenching/assets/templates/automation"
@@ -969,6 +976,11 @@ templates = "quenching/assets/templates/automation"
 # is an address inside the page, never part of the claim that the page exists.
 LINK_RE = re.compile(r"\]\(([^)\s#]*docs/[A-Za-z0-9_./-]+\.md)(?:#[^)\s]*)?\)")
 BARE_RE = re.compile(r"docs/standards/[A-Za-z0-9_./-]+\.md")
+# A `.md` token standing alone, so a placeholder or a glob before it claims nothing.
+SHORT_RE = re.compile(r"(?<![A-Za-z0-9_./<>*{}-])[A-Za-z0-9_./-]+\.md(?![A-Za-z0-9_-]|\.[A-Za-z0-9])")
+ASSETS = "quenching/assets/"
+NOT_INSTALLED = (ASSETS + "checks/", ASSETS + "evals/", ASSETS + "README.md",
+                 ASSETS + "templates/README.md")
 
 
 def carried(tail):
@@ -980,22 +992,60 @@ def born(tail):
     return (folder == "standards/automation"
             and os.path.exists(os.path.join(templates, name[:-3] + "-standard.md")))
 
+def reachable(tail):
+    return carried(tail) or born(tail)
+
+
+shipped = [rel for rel in sys.stdin.buffer.read().decode("utf-8", "replace").split("\x00")
+           if rel.startswith(ASSETS) and not rel.startswith(NOT_INSTALLED)
+           or rel.endswith(".md") and not rel.startswith(ASSETS)]
+listed = subprocess.run(["git", "ls-files", "-z", "--", "docs/standards"],
+                        check=True, stdout=subprocess.PIPE).stdout.decode("utf-8", "replace")
+# The standards of this repository, and the file names that only they carry.
+standards = {rel[len("docs/"):] for rel in listed.split("\x00") if rel.endswith(".md")}
+names = {os.path.basename(tail) for tail in standards}
+names -= {os.path.basename(rel) for rel in shipped}
+names -= {os.path.basename(tail) for tail in standards if reachable(tail)}
+
+
+def short_claim(rel, cited):
+    # None: no standard is named. Otherwise whether a target finds what was cited.
+    path = cited.lstrip("/")
+    if "/" in path:
+        tail = path if path.startswith("standards/") else "standards/" + path
+        if tail not in standards:
+            return None
+    elif path in names:
+        tail = None
+    else:
+        return None
+    beside = (os.path.dirname(rel), "quenching/references", "quenching")
+    return (any(os.path.exists(os.path.join(base, path)) for base in beside)
+            or tail is not None and reachable(tail))
+
+
 findings, checked = [], 0
-for rel in sys.stdin.buffer.read().split(b"\x00"):
-    rel = rel.decode("utf-8", "replace")
-    if not rel.endswith(".md"):
-        continue
+for rel in shipped:
+    linked = not rel.startswith(ASSETS)
     with open(rel, encoding="utf-8", errors="replace") as handle:
         for number, line in enumerate(handle, 1):
-            for cited in LINK_RE.findall(line):
+            if linked:
+                for cited in LINK_RE.findall(line):
+                    checked += 1
+                    if not carried(cited.split("docs/", 1)[1]):
+                        findings.append((rel, number, cited))
+                # The link targets were judged above; what is left of the line holds the rest.
+                line = LINK_RE.sub("]", line)
+            for cited in BARE_RE.findall(line):
                 checked += 1
-                if not carried(cited.split("docs/", 1)[1]):
+                if not reachable(cited.split("docs/", 1)[1]):
                     findings.append((rel, number, cited))
-            # The link targets were judged above; what is left of the line holds the bare paths.
-            for cited in BARE_RE.findall(LINK_RE.sub("]", line)):
+            for cited in SHORT_RE.findall(BARE_RE.sub(" ", line)):
+                found = short_claim(rel, cited)
+                if found is None:
+                    continue
                 checked += 1
-                tail = cited.split("docs/", 1)[1]
-                if not carried(tail) and not born(tail):
+                if not found:
                     findings.append((rel, number, cited))
 
 for rel, number, cited in findings[:200]:
