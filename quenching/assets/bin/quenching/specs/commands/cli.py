@@ -768,6 +768,10 @@ def _add_record_promote_task(sub) -> None:
                     help="branch only: move a recorded `work` to a rebuilt branch (with --set "
                          "work=<new>), keeping the previous head in `supersedes` and REASON in "
                          "`reason`")
+    sp.add_argument("--revoke", metavar="REASON",
+                    help="approved only: take the approval back before the build starts, keeping "
+                         "the trail in `revoked` and `## Execution` (`--set by=human-in-context` "
+                         "when the person said it in the conversation)")
     sp.add_argument("--expect", metavar="VERSION",
                     help="approved only: stamp only if the title and sections still have this "
                          "version")

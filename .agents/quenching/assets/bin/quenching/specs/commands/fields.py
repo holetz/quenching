@@ -16,10 +16,10 @@ from quenching.common.workspace import CQ
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config, resolve_type_key
-from quenching.specs.parse import derive_info
+from quenching.specs.parse import derive_info, execution
 from quenching.specs.parse.epics import (DECLARED_LEVELS, declared_level, is_declared_epic,
                                          presentation_level)
-from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
+from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, scalar_break,
                                           set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title,
                                           set_heading_title, strip_frontmatter_keys)
@@ -30,6 +30,8 @@ from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES
                                     VERIFICATION_POLICIES, load_schema)
 
 RUN_VERDICTS = ("pass", "fail")
+# Whose word takes an approval back, and whose approves again after that: a person's alone.
+PERSON_BY = ("human", "human-in-context")
 
 
 def cmd_verification(args, root: str, out: Emitter) -> int:
@@ -369,6 +371,79 @@ def _reviewed_refusal(given: dict, fields: list[str]) -> dict | None:
     return None
 
 
+def _agent_says_human(by: str) -> bool:
+    """`by=human` from an agent's shell, which has nothing that asks the person."""
+    from quenching.mcp.server import in_tool_call
+    from quenching.specs.roles import env_agent
+    return by == "human" and env_agent() and not in_tool_call()
+
+
+def _revoke_refusal(args, info: dict, reason: str, by: str) -> dict | None:
+    """Why the approval of `info` cannot be revoked as asked, judged on the document alone."""
+    def no(code: str, message: str) -> dict:
+        return {"code": code, "message": message}
+
+    if args.name != "approved":
+        return no("sp-revoke-not-approval", f"--revoke takes back only `approved:`, not `{args.name}:`")
+    if args.supersede is not None or args.expect is not None:
+        return no("sp-revoke-flags", "--revoke goes with no --supersede and no --expect")
+    if any(pair.partition("=")[0].strip() != "by" for pair in args.set or []) or by not in PERSON_BY:
+        return no("sp-revoke-by", f"a revocation is a person's: --set takes only `by`, one of "
+                                  f"{', '.join(PERSON_BY)}")
+    from quenching.specs.roles import MAX_REASON
+    if not reason or scalar_break(reason) or len(reason) > MAX_REASON or has_email(reason):
+        return no("sp-revoke-reason", f"a revocation needs its reason: one line of at most "
+                                      f"{MAX_REASON} characters, with no e-mail")
+    if _agent_says_human(by):
+        return no("sp-approved-agent-human",
+                  f"an agent does not revoke as a person: they run `{CQ} specs record {info['id']} "
+                  "approved --revoke \"<reason>\"` in their own terminal; use "
+                  "`--set by=human-in-context` only if they already said so in this conversation")
+    if not info["frontmatter"].get("approved"):
+        return no("sp-revoke-not-approved", f"spec {info['id']} has no approval to revoke")
+    return None
+
+
+def _actor_id(root: str) -> str:
+    """The directory id of who runs this, or `""`."""
+    cfg = load_config(root)
+    if not cfg.get("people"):
+        return ""
+    from quenching.specs.directory import resolve_actor
+    return str((resolve_actor(root, cfg).get("actor") or {}).get("id") or "")
+
+
+def revoked_document(info: dict, reason: str, by: str, person: str, day: str) -> tuple[str, dict]:
+    """`(text, record)` of `info` with its approval revoked: `approved:` gone, `revoked:` holding
+    this revocation and one more line in `## Execution`."""
+    held = info["frontmatter"]["approved"]
+    held = held if isinstance(held, dict) else {"date": held}
+    record = {"date": day, "by": by, **({"person": person} if person else {}), "reason": reason,
+              "approvedDate": str(held.get("date") or ""), "approvedBy": str(held.get("by") or "human")}
+    text = set_frontmatter_record(info["text"], "revoked", record)
+    text = strip_frontmatter_keys(text, ("approved",))
+    line = (f"approval revoked: {day} by {person or by} — {reason} (the approval of "
+            f"{record['approvedDate'] or 'no date'} by {record['approvedBy']})")
+    return execution.append(derive_info(info, text), "Execution", line), record
+
+
+def _cmd_revoke(args, root: str, out: Emitter, backend, info: dict) -> int:
+    reason = args.revoke.strip()
+    given = [pair.partition("=")[2].strip() for pair in args.set or []]
+    by = given[-1] if given else "human"
+    refusal = _revoke_refusal(args, info, reason, by)
+    if refusal:
+        out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
+        return 2
+    text, record = revoked_document(info, reason, by, _actor_id(root),
+                                    datetime.date.today().isoformat())
+    backend.write_spec(info, text)
+    out.emit(args.json, {"ok": True, "id": info["id"], "record": "revoked", "value": record},
+             f"{info['id']} — approval revoked: {reason}")
+    return 0
+
+
 def cmd_record(args, root: str, out: Emitter) -> int:
     """Read or merge ONE frontmatter record, through the backend.
 
@@ -395,7 +470,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     fields = list(rspec.get("fields", []))
 
     verb = rspec.get("verb")
-    if verb and (args.set or getattr(args, "supersede", None) is not None):
+    revoke = getattr(args, "revoke", None)
+    if verb and (args.set or getattr(args, "supersede", None) is not None or revoke is not None):
         message = f"`{args.name}:` is written only by `cq specs {verb}`"
         out.emit(args.json, {"ok": False, "code": "sp-record-not-writable", "record": args.name,
                              "writtenBy": verb, "message": message}, f"refused: {message}")
@@ -409,7 +485,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     # Judged on the `info` written below, so the store's compare-and-swap covers whatever
     # changes after it.
-    expect = getattr(args, "expect", None)
+    expect = None if revoke is not None else getattr(args, "expect", None)
     if expect is not None and (refusal := _unapprovable(args, info, expect, root)):
         out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
         return 2
@@ -425,6 +501,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                              "record": args.name, "message": unreadable},
                  f"refused: {unreadable}")
         return 2
+    if revoke is not None:
+        return _cmd_revoke(args, root, out, backend, info)
     current = info["frontmatter"].get(args.name) or None
 
     supersede = getattr(args, "supersede", None)
@@ -553,10 +631,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         merged["supersedes"] = str(current.get("work", "")).strip()
         merged["reason"] = supersede.strip()
     if args.name == "approved":
-        from quenching.mcp.server import in_tool_call
-        from quenching.specs.roles import env_agent
         # The MCP asks the client before `human`; an agent's shell has nothing that asks.
-        if merged.get("by", "human") == "human" and env_agent() and not in_tool_call():
+        if _agent_says_human(merged.get("by", "human")):
             message = (f"an agent does not approve as a person: they run `{CQ} specs record "
                        f"{info['id']} approved --set=by=human` in their own terminal or use their "
                        "portal; use `by=human-in-context` only if they already said yes in this "
