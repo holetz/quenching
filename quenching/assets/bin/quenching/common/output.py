@@ -353,6 +353,15 @@ def fold_option(argv: list[str], parser: argparse.ArgumentParser, verbs, flag: s
     return head + rest if given and given[0] == values[0] else head + [values[0], *rest]
 
 
+#: Set around a read the portal borrows: nobody reads that answer, and `indent` takes Python's slow encoder.
+PLAIN: ContextVar[bool] = ContextVar("quenching_plain_json", default=False)
+
+
+def answer_json(obj: object) -> str:
+    """The JSON of one answer of a verb: indented as the CLI prints it, unindented under `PLAIN`."""
+    return json.dumps(obj, indent=None if PLAIN.get() else 2, ensure_ascii=False)
+
+
 def emit(as_json: bool, obj: dict, human: str, prefix: str = "") -> None:
     """One payload, two renderings, chosen by the caller and never by the payload.
 
@@ -361,7 +370,7 @@ def emit(as_json: bool, obj: dict, human: str, prefix: str = "") -> None:
     rather than module state because the receipt belongs to the pillar that resolves slugs, and a
     module every pillar imports has no business holding one pillar's mutable answer."""
     if as_json:
-        say(json.dumps(obj, indent=2, ensure_ascii=False))
+        say(answer_json(obj))
     else:
         say(prefix + human)
 
@@ -390,7 +399,7 @@ def refuse(payload: dict, as_json: bool, details: list[str] | None = None) -> in
     stdout is collecting answers. A caller whose remedy a person can follow as printed passes
     `details`, the items that remedy names (an empty list for none), and the text carries both."""
     if as_json:
-        say(json.dumps({"ok": False, **payload}, indent=2, ensure_ascii=False))
+        say(answer_json({"ok": False, **payload}))
         return REFUSAL
     say(f"refused: {payload['message']}", file=stderr())
     if details is not None:
@@ -431,8 +440,7 @@ def report_findings(as_json: bool, header: str, payload: dict, findings: list[di
                     label_key: str = "subject") -> int:
     errors = sum(1 for f in findings if f["severity"] == "error")
     if as_json:
-        say(json.dumps({"ok": errors == 0, **payload, "findings": findings},
-                         indent=2, ensure_ascii=False))
+        say(answer_json({"ok": errors == 0, **payload, "findings": findings}))
     else:
         say(f"{header} ({errors} error(s), {len(findings) - errors} warning(s))")
         for f in findings:

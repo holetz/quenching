@@ -19,7 +19,7 @@ from contextvars import ContextVar
 from quenching.common.config import find_repo_root, keeps_git_store, repository_document
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
-from quenching.common.output import own_streams, say
+from quenching.common.output import PLAIN, own_streams, say
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
@@ -360,6 +360,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         store = open_backend(root)[0] if reading else None
         lane = _WRITING.get()
         writable = READING_ONLY.set(False) if lane and lane.root == root and lane.admits(argv, stdin) else None
+        plain = PLAIN.set(True)
         try:
             if hasattr(store, "keep_derived"):      # a write derives every document it judges
                 store.keep_derived = True
@@ -373,6 +374,7 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:
+            PLAIN.reset(plain)
             if writable is not None:
                 READING_ONLY.reset(writable)
             if hasattr(store, "keep_derived"):
