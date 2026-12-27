@@ -14,6 +14,8 @@ from quenching.specs.parse.edit import upsert_section
 BLOCKS_IN_DISCOVERIES_BEFORE = 14
 
 DECISIONS_HEADING = "### Decisions during the build"
+# The section an older spec holds its lines in, and the block lines still go to.
+OLD_SECTION = "Discoveries"
 
 _ROUTES = (("blocked:", "Discoveries"), ("unblocked:", "Discoveries"), ("decision:", "Design"),
            ("claim:", "Execution"))
