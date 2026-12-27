@@ -717,6 +717,27 @@ class ProofFixtureTrees(unittest.TestCase):
     def test_cost_is_not_asked_of_a_target_without_layers(self):
         self.assertNotIn("pf-cost-undeclared", self._codes(layers={}, cost=None))
 
+    def test_a_merge_that_may_rest_on_the_local_gate_asks_which_command_it_is(self):
+        def found(enforce, scopes=None, ci="npm test"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                proof = {"cost": {"scopes": scopes}} if scopes else {}
+                for name, text in {
+                        ".agents/quenching.json": json.dumps({"shared": {"ci": {"enforce": enforce}}, "proof": proof}),
+                        ".gitlab-ci.yml": f"test:\n  script:\n    - {ci}\n", "package.json": "{}", "tests/.keep": ""}.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text, encoding="utf-8")
+                inventory, error = build_inventory(directory)
+                self.assertFalse(error)
+                return [item.message for item in run_checks(inventory) if item.code == "pf-cost-undeclared"]
+        for enforce in ("off", "when-present"):
+            message, = found(enforce)
+            self.assertIn("missing: scopes.ci;", message)
+            self.assertIn("the CI runs `npm test`", message)
+        self.assertNotIn("candidate", found("off", ci="echo hi")[0])
+        self.assertEqual([], found("required"))
+        self.assertEqual([], found("off", {"ci": "npm test"}))
+
     def test_readme_carries_the_declared_cost_contract(self):
         with self._target() as inventory:
             document = render_readme_document("", inventory)

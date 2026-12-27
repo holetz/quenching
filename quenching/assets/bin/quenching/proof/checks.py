@@ -2,7 +2,7 @@
 
 Each function consumes the frozen inventory model and returns findings without opening a second
 interpretation of the target. The checks deliberately grade declarations and structure only; the
-suite itself remains outside this pillar's execution boundary.
+suite itself runs only through `cq proof run`, never from a check.
 """
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import os
 import re
 import unicodedata
 
+from quenching.config import ci as ci_config
 from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
@@ -179,16 +180,27 @@ def _cost_missing(inventory: ProofInventory) -> list[str]:
     return missing
 
 
+# What a CI file writes before the command on its line.
+_CI_KEY = re.compile(r"^(?:-\s+)?(?:(?:run|script|bash|command):\s*)?")
+
+
 def check_cost_undeclared(inventory: ProofInventory) -> list[Finding]:
-    """Ask a target that declared layers what a run costs, like the generated README check."""
-    if not inventory.layers:
-        return []
+    """Ask a target that declared layers what a run costs, like the generated README check; and any
+    target whose merge may rest on the local gate which command that gate is."""
     missing = _cost_missing(inventory)
+    if not inventory.layers:
+        missing = [key for key in missing if key == "scopes.ci"
+                   and ci_config.read(inventory.repo_root)[0] != ci_config.DEFAULTS["enforce"]]
     if not missing:
         return []
-    return [_error("pf-cost-undeclared",
-                   f"the cost contract is undeclared; missing: {', '.join(missing)}",
-                   path=inventory.config_path)]
+    message = f"the cost contract is undeclared; missing: {', '.join(missing)}"
+    if not inventory.layers:
+        message += "; `shared.ci.enforce` lets a merge rest on the record of `cq proof run ci`, which has no command"
+    if "scopes.ci" in missing:
+        runs = next((item.command for item in inventory.ci if item.runs_gate), "")
+        if command := _CI_KEY.sub("", runs.split(" | ")[0]):
+            message += f"; the CI runs `{command}`, a candidate for `scopes.ci`"
+    return [_error("pf-cost-undeclared", message, path=inventory.config_path)]
 
 
 def check_temp_shared(inventory: ProofInventory) -> list[Finding]:

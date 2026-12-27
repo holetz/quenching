@@ -947,8 +947,7 @@ class AzureBoardsBackend(AzureReader, SpecBackend):
         """`id -> rev` of every work item the listing names, with no document body fetched.
 
         The `rev` is a top-level field of a work item, so the lean batch already carries it.
-        The sync cache diffs this against what it holds; an item that is not a spec is
-        included, because the lean batch cannot tell, and the cache drops it on its refetch."""
+        An item that is not a spec is included, because the lean batch cannot tell."""
         found = self._az("querying the project's work items (revisions)", "query",
                          "--project", self.project, "--wiql",
                          azure_query_wiql(self.project, self.area_path, self.discovery_tag),
@@ -1047,7 +1046,7 @@ class AzureBoardsBackend(AzureReader, SpecBackend):
         ops = azure_patch_body(self._raw.get(item_id, {}), desired, markdown=True,
                                parent=parent)
         # A field leaves the item by `remove`, which the API refuses on one that is not there.
-        # Asked of `info` too: a read served by the sync cache never fills `_raw`.
+        # Asked of `info` too: a read this adapter did not make never fills `_raw`.
         held = self._raw.get(item_id, {}).get("System.AssignedTo") \
             or info["frontmatter"].get("assignee")
         if assignee == "" and held:

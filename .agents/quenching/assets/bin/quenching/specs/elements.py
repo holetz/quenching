@@ -19,7 +19,8 @@ import re
 
 ELEMENTS_ROOT = "specs/artifacts"
 KINDS = {"milestone": "_milestones", "okr": "_okrs", "project": "_projects",
-         "step": "_steps", "finding": "_findings", "finding-closed": "_findings-closed"}
+         "step": "_steps", "finding": "_findings", "finding-closed": "_findings-closed",
+         "import-mark": "_import-marks"}
 # The list fields joined item by item, on the `id` of each item, instead of taken whole.
 KEYED = ("keyResults",)
 # The lists of ids two writers join as sets: what either added stays, what either removed leaves.
