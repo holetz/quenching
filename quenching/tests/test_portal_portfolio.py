@@ -245,6 +245,37 @@ class Unread(StoreCase):
         self.assertEqual(("?", "1 épico não lido", ()), (card.value, card.text, card.bar))
 
 
+class UnreadFeature(StoreCase):
+    """A spec whose only item lines the grammar does not read is still a feature, and its lines are in the floor."""
+
+    def add(self, text):
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def epic_over(self, tasks):
+        inner = self.add(f"---\ntitle: F\ndate: 2026-01-01\n---\n\n## Tasks\n\n{tasks}")
+        epic = self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] S1 F — spec: #{inner}\n")
+        row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == epic)
+        return inner, row, tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
+
+    def test_a_feature_with_only_unread_item_lines_is_a_feature_and_every_count_is_a_floor(self):
+        inner, row, page = self.epic_over(f"-  [ ] S1 Um — spec: #{self.alfa}\n* [ ] S2 Dois — spec: #{self.beta}\n")
+        self.assertEqual("story", self.cli("status", inner)["level"])      # what the store still answers
+        self.assertEqual(([inner], []), ([f["spec"] for f in page["features"]], page["loose_stories"]))
+        self.assertEqual((2, 0, 1), (row.get("unread_lines"), row["size"]["stories"], row["size"]["features"]))
+        self.assertEqual(0, sum(row["segments"].values()))
+        self.assertIn("2 linhas do épico não lidas", page["health"]["reason"])
+
+    def test_a_story_whose_text_only_mentions_a_spec_id_is_not_a_feature(self):
+        for tasks in (f"- [ ] 1.1 Ler a spec #{self.alfa}\n", f"-  [ ] 1.1 Ler a spec #{self.alfa}: spec #{self.beta}\n"):
+            with self.subTest(tasks=tasks):
+                inner, row, page = self.epic_over(tasks)
+                self.assertEqual(([], [inner]), (page["features"], [s["spec"] for s in page["loose_stories"]]))
+                self.assertEqual((1, 0), (row["size"]["stories"], row["size"]["features"]))
+                self.assertNotIn("unread_lines", row)
+
+
 class Delivery(StoreCase):
     """An archived story is delivered only when the verdict of its pull request says so."""
 

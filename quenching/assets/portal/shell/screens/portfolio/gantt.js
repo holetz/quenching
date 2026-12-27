@@ -4,7 +4,7 @@
 // por esta tela. A situação vai também no texto da linha, então a cor nunca a carrega sozinha.
 import {
   html, useState, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
-  LANGUAGE, tr, trn,
+  LANGUAGE, Checking, tr, trn,
 } from "/static/js/kit.js";
 import { BASE, specHref } from "/static/screens/portfolio/common.js";
 
@@ -310,6 +310,7 @@ export function GanttView({ tick }) {
       const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.map((r) => r.item.id))).size)
         : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !["done", "dropped"].includes(r.item.state)).length, 0));
       return html`
+      <${Checking} n=${d.checking} />
       <div class="toolbar">
         <span class="field">${tr("Linhas")} <${Segmented} label=${tr("Linhas")} options=${MODES} value=${active} onPick=${(m) => { setMode(m); setClosed(null); }} test="gantt-mode" /></span>
         ${active === "carga" ? html`<span class="field">${tr("Contar")} <${Segmented} label=${tr("Contar")} options=${[["epicos", tr("Épicos")], ["features", tr("Features")]]} value=${count} onPick=${setCount} /></span>

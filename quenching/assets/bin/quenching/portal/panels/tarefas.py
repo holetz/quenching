@@ -19,7 +19,7 @@ from functools import partial
 from typing import Any, Mapping
 from urllib.parse import quote
 
-from quenching.common.dates import today
+from quenching.common.dates import local_day, today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
@@ -28,9 +28,10 @@ from quenching.portal.panels import marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
-from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
+from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, state_of,
+                                             VERDICT_WORD, checking, pr_verdicts,
                                              partial as unfinished)
 from quenching.portal.words import day as written_day, noted, order, shown_day, tr, trn
 
@@ -72,7 +73,8 @@ _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Sp
            "approved": (noted("Spec aprovada"), "ok"), "branch": (noted("Construção iniciada"), "running"),
            "pr": (noted("PR aberto"), "running"), "merge": (noted("Mesclada"), "ok"),
            "reviewed": (noted("Revisada"), "running"), "revoked": (noted("Aprovação revogada"), "unknown")}
-
+#: An archived spec that is no delivery yet, by its verdict.
+_UNPROVEN = {"unmerged": noted("Spec arquivada sem merge"), "unread": noted("Spec arquivada, pull request não lido")}
 
 
 def _version(rows: list[dict]) -> str:
@@ -391,6 +393,10 @@ def _lane(member: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     return "" if state == "triage" and not member["spec"] else state
 
 
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
 class Tarefas(Panel):
     """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
 
@@ -530,8 +536,13 @@ class Tarefas(Panel):
         ]
         closed, why = self._delivered_since(ctx, DONE_DAYS)
         if closed is not None or why:
-            found.append(Metric(tr("Concluídas"), "—" if why else str(len(closed)), "",
-                                tr("nos últimos {n} dias", n=DONE_DAYS), f"{CQ} activity", unread=why))
+            doubts = self._closed_verdicts(ctx, closed)
+            count = len(closed or ()) - len(doubts)
+            text = tr("nos últimos {n} dias", n=DONE_DAYS)
+            if pending := checking(self.loan()):
+                text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", pending)
+            said = tr("ao menos {n}", n=count) if "unread" in doubts.values() else str(count)
+            found.append(Metric(tr("Concluídas"), "—" if why else said, "", text, f"{CQ} activity", unread=why))
         return tuple(found)
 
     def _everything(self, ctx: PortalContext) -> dict[str, dict]:
@@ -545,30 +556,40 @@ class Tarefas(Panel):
         store that keeps none."""
         since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
         try:
-            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_EVENTS))
+            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", _day_before(since), "--limit",
+                              str(MAX_EVENTS))
         except Refused as error:
             return None, "" if error.code == "sp-activity-unsupported" else error.message
         rows = self._everything(ctx)
         found: dict[str, tuple[dict, str]] = {}
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
-            if spec_id in rows and delivered(rows[spec_id]):
+            if spec_id in rows and delivered(rows[spec_id]) and local_day(str(event.get("at") or "")) >= since:
                 found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
         return list(found.values()), ""
 
+    def _closed_verdicts(self, ctx: PortalContext, closed: list[tuple[dict, str]] | None) -> dict[str, str]:
+        """The verdicts that keep a spec of `_delivered_since` out of the count."""
+        rows = {str(row["id"]): row for row, _ in closed or ()}
+        return pr_verdicts(partial(self._verb, ctx), rows, rows)
+
     def today(self, ctx: PortalContext) -> list[Event]:
         """What the store recorded today, one line per spec and kind, newest first."""
+        # The store files an event under its UTC day: ask from the day before and keep the local day's.
+        day = today()
         try:
-            feed = self._verb(ctx, "activity", "--since", today(), "--limit", "200")
+            feed = self._verb(ctx, "activity", "--since", _day_before(day), "--limit", "200")
         except Refused as error:
             if error.code == "sp-activity-unsupported":
                 return []
             raise
         rows = self._everything(ctx)
         found, seen = Events(), set()
-        if feed.get("omitted") and feed.get("events"):
-            found.since = str(feed["events"][0].get("at") or "")
-        for event in reversed(feed.get("events") or ()):
+        events = [e for e in feed.get("events") or () if local_day(str(e.get("at") or "")) >= day]
+        if feed.get("omitted") and events and len(events) == len(feed["events"]):
+            found.since = str(events[0].get("at") or "")
+        shown: list[tuple[dict, str, str]] = []
+        for event in reversed(events):
             spec_id = str(event.get("spec") or "")
             row = rows.get(spec_id) or {}
             kinds = [event.get("kind"), *(event.get("fields") or ())]
@@ -579,15 +600,24 @@ class Tarefas(Panel):
             if kind is None or not spec_id or (kind, spec_id) in seen:
                 continue
             seen.add((kind, spec_id))
+            shown.append((event, kind, spec_id))
+            if len(shown) == MAX_TODAY:
+                break
+        # The pull requests of the closings shown, and of no other.
+        verdicts = pr_verdicts(partial(self._verb, ctx), rows,
+                               (spec_id for _, kind, spec_id in shown if kind == "archive"))
+        for event, kind, spec_id in shown:
+            row = rows.get(spec_id) or {}
             title, state = tr(_EVENTS[kind][0]), _EVENTS[kind][1]
-            if kind == "archive" and not delivered(row):
-                title, state = tr("Spec abandonada"), "unknown"
+            if kind == "archive":
+                if not delivered(row):
+                    title, state = tr("Spec abandonada"), "unknown"
+                elif verdict := verdicts.get(spec_id):
+                    title, state = tr(_UNPROVEN[verdict]), "attention"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
                                f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
                                state))
-            if len(found) == MAX_TODAY:
-                break
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
@@ -669,11 +699,15 @@ class Tarefas(Panel):
         filtered = bool(project or epic or tag or kind or wanted or team or person or text)
         closed, why = (None, "") if filtered else self._delivered_since(ctx, DONE_DAYS)
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
+        doubts = self._closed_verdicts(ctx, closed)
         for card in done:
             self._name(card, titles, team_of, people, milestones)
+            if verdict := doubts.get(card["id"]):
+                card["verdict"] = verdict
         if closed is not None:
-            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "count": len(closed),
-                          "days": DONE_DAYS})
+            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [],
+                          "count": len(closed) - len(doubts), "days": DONE_DAYS,
+                          **({"floor": True} if "unread" in doubts.values() else {})})
         elif why:
             lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "days": DONE_DAYS,
                           "unread": why})
@@ -695,7 +729,7 @@ class Tarefas(Panel):
             "projects": projetos.listing(self._verb, ctx),
             "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
-            "epics_unread": unread, "partial": short,
+            "epics_unread": unread, "partial": short, "checking": checking(self.loan()),
             "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
@@ -805,7 +839,7 @@ class Tarefas(Panel):
             m = milestones.index[ident]
             row = m["rows"][str(status["id"])]
             serves.append({**milestones.chip(ident), "why": marcos.why(row), "situation": m["situation"],
-                           "forecast": m["forecast"]})
+                           "forecast": m["forecast"], "forecast_off": m["forecast_off"]})
         nodes, unscheduled = self._schedule_read(ctx)
         node = nodes.get(str(status["id"])) or {}
         planned = node.get("end") or node.get("target")
@@ -819,14 +853,16 @@ class Tarefas(Panel):
             if above:
                 epic = {"id": above[0], "title": titles.get(above[0], f"#{above[0]}"), "wave": 0}
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
+        links, verdict = self._links(ctx, str(status["id"]), {"phase": status.get("phase"),
+                                     "outcome": records.get("outcome"), "records": records}, rows, nodes)
         rights = self._rights(ctx, str(status["id"]))
         if missed and rights["can_approve"]:
             rights.update(can_approve=False, approve_how=tr("Uma seção desta spec não foi lida, e só se aprova o texto "
                                                          "inteiro: leia de novo antes de aprovar."))
         return {
-            "lane": "dropped" if gone else "blocked" if status.get("phase", "plans") == "plans" and blocked(status)
-                    else lane(status.get("stage"), marked(records)),
-            "trail": self._trail(status, records, gone),
+            "lane": "dropped" if gone else verdict or ("blocked" if status.get("phase", "plans") == "plans" and blocked(status)
+                    else lane(status.get("stage"), marked(records))),
+            "trail": self._trail(status, records, gone, verdict), "checking": checking(self.loan()),
             "epic": epic, "created": str(status.get("date") or ""),
             "commits": len({c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}),
             "age_days": age_days(status.get("date")), "team": team_of.get(team, team) if team else None,
@@ -837,7 +873,7 @@ class Tarefas(Panel):
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
-            "waiting": waiting, **self._links(ctx, str(status["id"]), rows, nodes),
+            "waiting": waiting, **links,
             **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
@@ -890,9 +926,11 @@ class Tarefas(Panel):
         return {"revoke_command": f'{CQ} record {status["id"]} approved --revoke "<motivo>"'}
 
     @staticmethod
-    def _trail(status: Mapping[str, Any], records: Mapping[str, Any], gone: bool) -> list[dict[str, str]]:
+    def _trail(status: Mapping[str, Any], records: Mapping[str, Any], gone: bool,
+               verdict: str | None = None) -> list[dict[str, str]]:
         """The steps of one spec, each `done`, `current` or `todo`, with the date its record carries or, on the build,
-        the tasks done; an empty note is a date the store does not hold."""
+        the tasks done; an empty note is a date the store does not hold. With a `verdict` the last step is not done: it
+        is the one the spec stands on, under the verdict's word."""
         at = lane(status.get("stage"), marked(records))
         order = [name for name, _ in LANES]
         tasks = progress(status.get("tasks"))
@@ -909,27 +947,33 @@ class Tarefas(Panel):
         for name, title in LANES:
             here = order.index(name) - order.index(at)
             state = "done" if here < 0 or at == "done" else "current" if here == 0 else "todo"
+            if verdict and name == "done":
+                state, title = "current", VERDICT_WORD[verdict]
             found.append({"step": name, "title": tr("Abandonada") if gone and name == "done" else tr(title),
                           "state": state,
                           "note": notes[name] if here <= 0 else ""})
         return found
 
-    def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict],
-               nodes: Mapping[str, dict]) -> dict[str, list[dict]]:
-        """What `spec_id` depends on and what waits for it, from the schedule's own edges."""
+    def _links(self, ctx: PortalContext, spec_id: str, own: Mapping[str, Any], rows: list[dict],
+               nodes: Mapping[str, dict]) -> tuple[dict[str, list[dict]], str | None]:
+        """What `spec_id` depends on and what waits for it, from the schedule's own edges, and the verdict of `spec_id`
+        itself, `own` its row: one read answers for all of them."""
         steps = {r["id"]: "blocked" if r["stage"] == "blocked" else r["lane"] for r in rows}
 
         needs = [str(d) for d in (nodes.get(spec_id) or {}).get("dependsOn") or ()]
         waiting = [i for i, n in nodes.items() if spec_id in map(str, n.get("dependsOn") or ())]
         closed = {i for i in (*needs, *waiting) if (nodes.get(i) or {}).get("phase") == "archive"}
         everything = self._everything(ctx) if closed else {}
+        held = {**everything, spec_id: own}
+        verdicts = pr_verdicts(partial(self._verb, ctx), held, (spec_id, *closed))
 
         def row(other: str) -> dict[str, str]:
             done = "dropped" if abandoned(everything.get(other) or {}) else "done"
             return {"id": other, "title": str((nodes.get(other) or {}).get("title") or ""),
-                    "lane": steps.get(other) or (done if other in closed else "")}
+                    "lane": steps.get(other) or verdicts.get(other) or (done if other in closed else "")}
 
-        return {"depends_on": [row(d) for d in needs], "dependents": [row(i) for i in waiting]}
+        return ({"depends_on": [row(d) for d in needs], "dependents": [row(i) for i in waiting]},
+                verdicts.get(spec_id))
 
     def epics(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """The open declared epics."""
@@ -1042,7 +1086,7 @@ class Tarefas(Panel):
             member.update(dropped=dropped, done=done, blocked=member["blocked"] and not dropped and not done,
                           lane=state)
             return {**member, "type": marcos.type_label(labels, kind), "type_id": kind,
-                    "level": row.get("level") or "story",
+                    "level": level_of(row) or "story",
                     "milestones": milestones.of(spec), "team": teams.get(team, team) if team else None,
                     "assignee": people.get(who, who) if who else None,
                     "tasks": member.get("tasks") or (progress(row.get("tasks")) if row.get("tasks") else None)}
@@ -1054,7 +1098,7 @@ class Tarefas(Panel):
                 loose.append({**member, "level": "story", "dropped": False, "type": None, "type_id": None, "milestones": [], "team": None,
                               "assignee": None, "tasks": None})
                 continue
-            level = (rows.get(spec) or archived.get(spec) or {}).get("level")
+            level = level_of(rows.get(spec) or archived.get(spec) or {})
             if level != "feature":
                 (releases if level == "release" else loose).append(story(member))
                 continue
@@ -1086,7 +1130,8 @@ class Tarefas(Panel):
             features.append({**story(member), "stories": inside, "about": words["about"], "criteria": words["criteria"],
                              "criteria_text": "" if words["criteria"] else words["accepted"],
                              **({"unread_sections": missed} if missed else {}),
-                             **({"malformedTasks": bad} if (bad := _malformed(comp.get("malformedTasks"))) else {}),
+                             **({"malformedTasks": bad} if (bad := _malformed(comp.get("malformedTasks")
+                                                             or (status.get("promote") or {}).get("malformedTasks"))) else {}),
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 

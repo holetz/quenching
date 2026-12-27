@@ -532,6 +532,10 @@ export function NotRead({ reason, retry }) {
     <button type="button" class="btn btn-small" onClick=${retry}>${tr("Ler de novo")}</button></div>`;
 }
 
+// PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.
+export const Checking = ({ n }) => (n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.",
+  "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.", n)}</p>` : null);
+
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 
 export const NO_BASIS = tr("sem base");
