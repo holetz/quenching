@@ -15,6 +15,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from test_specs_forecast import FeedBackend, run_verb, write_repo
+from quenching.common.dates import local_day
 from quenching.specs import context as ctx_mod
 from quenching.specs import contract
 from quenching.specs import forecast as fc
@@ -297,7 +298,7 @@ class TheVerb(Fixture):
     def test_the_activity_window_follows_the_snapshot_day_not_the_clock(self):
         _, obj = self.call()
         self.assertEqual((TODAY, fc.add_days(TODAY, -7)),
-                         (obj["day"], obj["activity"]["since"][:10]))
+                         (obj["day"], local_day(obj["activity"]["since"])))
 
     def test_a_small_budget_cuts_with_markers(self):
         _, obj = self.call(budget=500)

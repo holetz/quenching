@@ -10,8 +10,8 @@ history?}` — an agreed date, outside the story/feature/epic hierarchy. Dates a
 Iterations (sprints) left quenching with spec 2613: a `specs.iterations` list or an `iteration:`
 frontmatter key that remains is ignored, never refused, and `cq specs doctor` warns
 `sp-iterations-removed` (`iterations_leftover`). A spec references milestones by its `milestones`
-list; the older single `milestone` key is read too (`declared_milestones`). Every state here is derived at read time against a given day (UTC by default):
-nothing is written back.
+list; the older single `milestone` key is read too (`declared_milestones`). Every state here is derived at read time against a given day (the local day by
+default): nothing is written back.
 
 `read_milestones` never refuses: what is malformed is dropped or kept and reported as an issue,
 and `cq specs doctor` decides what each is worth."""
@@ -20,14 +20,10 @@ from __future__ import annotations
 import datetime as _dt
 import re
 
+from quenching.common.dates import today
 from quenching.specs.elements import shadowed, unite
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-
-
-def today() -> str:
-    """The UTC day every state is derived against unless the caller names one."""
-    return _dt.datetime.now(_dt.timezone.utc).date().isoformat()
 
 
 def _issue(code: str, key: str, message: str, **extra) -> dict:

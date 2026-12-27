@@ -20,8 +20,8 @@ of — costs **one finding in the registry and no authoring**:
 specs_write(verb="finding_new", title=<one line>, severity=<high|medium|low>, effect=<what goes wrong>, recommendation=<one line>, stage="build", spec=<id>)
 ```
 
-The exception is a **pre-existing error** diagnosed and proved on the base
-(`/docs/standards/workflows/task-execution.md` §Pre-existing errors): a declared `[fix-preexistente]`
+The exception is a **pre-existing error** diagnosed and proved on the base:
+a declared `[fix-preexistente]`
 task, whose own `files:` the executor honours as any other, or a spec captured with `specs_write(verb="create")`
 that the finding is then given to (`finding-set --spec`).
 

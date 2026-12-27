@@ -256,6 +256,23 @@ class SpecFindings(okr_tests.VerbFixture):
         self.assertEqual((["fica o nome"], []), (data["decisions"], data["discoveries"]))
         self.assertEqual({"open": 0, "list": f"cq specs findings --spec {self.ident}"}, data["findings"])
 
+    def test_a_decision_added_after_the_approval_is_marked_with_who_wrote_it(self):
+        def run(*argv):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(0, main(["--root", self.path, *argv]), argv)
+
+        run("discover", self.ident, "decision: aprovada")
+        run("record", self.ident, "approved", "--by", "human-in-context")
+        self.fresh_read()
+        self.assertEqual({}, self.panel.spec(self.ctx, {"id": self.ident})["after_approval"])
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+            run("discover", self.ident, "decision: B no escopo")
+        run("discover", self.ident, "decision: A cai")
+        self.fresh_read()
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual({"B no escopo": {"agent": True}, "A cai": {"agent": False}}, data["after_approval"])
+        self.assertEqual(["aprovada", "B no escopo", "A cai"], data["decisions"])
+
     def test_the_refusal_of_a_subject_and_the_new_screen_sentences_are_said_in_both_languages(self):
         for code, said in (("pt-BR", "`subject` é `risk` ou `decision`"), ("en", "`subject` is `risk` or `decision`")):
             with self.subTest(code), words.speaking(code):

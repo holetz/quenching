@@ -13,7 +13,7 @@ The rest of this step is read in one call — the post-merge close, the tree, th
 ```text
 specs_write(verb="reconcile", write=true)   # archives merged specs that pass promote's gate
 specs_read(verb="status", spec=<id>)
-specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths"])
+specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths", "guidance.execute"])
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
 git_read(verb="state", spec=<id>)   # `branch`, `isolation`
 ```
@@ -26,8 +26,14 @@ git worktree list
 # and the hook probe of 2b, in this same turn
 ```
 
+**`guidance.execute`** (`shared.guidance.execute`), when not null, is the project's focus and cautions,
+a criterion for the build's judgments.
+
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
+
+**An `afterApproval` block in that `status`:** before any code, name each of its decisions as added
+after the approval, saying `written by an agent, confirmed by no person` where `by.agent` is true.
 
 `git status --porcelain` non-empty on the base, or with `isolation.own` → first compare every path with the next open task's `files:`
 (`specs_read(verb="next")`) plus the deploy's mirrors and manifest: all inside → **adopt the diff

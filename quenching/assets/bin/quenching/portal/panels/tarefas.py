@@ -848,6 +848,10 @@ class Tarefas(Panel):
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
             "discoveries": [text for line in execution.old_notes(held) if (text := line[2:].strip())],
             "decisions": [line.split("decision:", 1)[1].strip() for line in execution.decision_lines(held)],
+            # By its text, each decision added after the approval: `{}`, or who wrote it.
+            "after_approval": {d["text"]: {**d.get("by", {}), **({"person": people.get(d["by"]["person"], d["by"]["person"])}
+                                                                if "person" in d.get("by", {}) else {})}
+                               for d in (status.get("afterApproval") or {}).get("decisions") or ()},
             **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),

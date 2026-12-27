@@ -245,6 +245,7 @@ class Outdated(unittest.TestCase):
                          {p["ecosystem"]: p["state"] for p in payload["ecosystems"]})
         self.assertTrue(payload["ok"])
         self.assertIn("not measured: `npm` is not installed", human(payload))
+        self.assertNotIn("BLOCKED", human(payload))
 
     def test_the_text_names_the_lock_only_where_there_are_two(self):
         self.write("package-lock.json")
@@ -645,6 +646,171 @@ class Outdated(unittest.TestCase):
         (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
         self.assertEqual({"cargo": "not-measured", "npm": "not-measured"},
                          {p["ecosystem"]: p["state"] for p in self.check()["ecosystems"]})
+
+    def unchecked(self) -> dict[str, list[str]]:
+        """Each dependency that was not checked, with the reasons."""
+        found: dict[str, list[str]] = {}
+        for entry in self.check()["unchecked"]:
+            for name in entry["dependencies"]:
+                found.setdefault(name, []).append(entry["reason"])
+        return found
+
+    def test_a_source_that_does_not_answer_leaves_every_name_unchecked(self):
+        self.write("uv.lock", "package-lock.json", ".github/workflows/ci.yml")
+        self.world.records = {}
+        self.assertEqual({"forked": ["no registry version"]}, self.unchecked())
+        self.world.osv_down = True
+        self.assertEqual({"web", "lint", "deep", "Own/act", "forked"}, set(self.unchecked()))
+        self.world.osv_down = False
+        for tool, names in (("npm", {"ui", "forked"}), ("git", {"Own/act", "forked"}),
+                            ("gh", {"Own/act", "forked"})):
+            self.world.missing = {tool}
+            with self.subTest(tool=tool):
+                self.assertEqual(names, set(self.unchecked()))
+
+    def test_a_failed_version_lookup_leaves_nothing_unchecked(self):
+        self.write("uv.lock", ".github/workflows/ci.yml")
+        self.world.missing = {"uv"}
+        self.world.releases = []
+        payload = self.check()
+        self.assertEqual({"not-measured"}, {part["state"] for part in payload["ecosystems"]})
+        self.assertEqual([], payload["unchecked"])
+
+    def test_what_the_check_cannot_read_is_named_by_dependency_or_by_file(self):
+        (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        (self.root / "uv.lock").write_text("", encoding="utf-8")
+        (self.root / "site").mkdir()
+        (self.root / "site" / "package-lock.json").write_text("{}", encoding="utf-8")
+        self.write(".github/workflows/ci.yml")
+        (self.root / ".github/workflows/ci.yml").write_text(
+            "steps:\n  - uses: own/tagged@v1\n", encoding="utf-8")
+        self.assertEqual({"Cargo.toml", "package.json", "uv.lock", "site/package-lock.json",
+                          "own/tagged"}, set(self.unchecked()))
+
+    def test_an_action_commit_without_a_version_tag_is_unchecked(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.tags = {"v2.0.0": TAG}
+        self.assertIn("carries no version tag", self.unchecked()["Own/act"][0])
+
+    def test_only_the_projects_own_path_packages_are_not_unchecked(self):
+        (self.root / "libs" / "mine").mkdir(parents=True)
+        package = '[[package]]\nname = "{}"\nversion = "1"\nsource = {}\n'
+        sources_of = {"mine": '{ directory = "libs/mine" }', "edited": '{ editable = "libs/mine" }',
+                      "outside": '{ editable = "../elsewhere" }', "copied": '{ directory = "../x" }',
+                      "fromgit": '{ git = "https://h.example/x" }', "wheel": '{ path = "a.whl" }'}
+        (self.root / "uv.lock").write_text("".join(package.format(*item) for item in
+                                                   sources_of.items()), encoding="utf-8")
+        self.assertEqual({"outside", "copied", "fromgit", "wheel"}, set(self.unchecked()))
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": {
+            "": {}, "node_modules/inner": {"link": True, "resolved": "libs/mine"},
+            "node_modules/outer": {"link": True, "resolved": "../elsewhere"}}}), encoding="utf-8")
+        self.assertEqual({"outside", "copied", "fromgit", "wheel", "outer"}, set(self.unchecked()))
+
+    def test_with_the_policy_an_unchecked_dependency_stops_and_is_named(self):
+        self.write("package-lock.json", policy="critical")
+        self.world.missing = {"npm"}
+        payload = self.check()
+        self.assertEqual((False, []), (payload["ok"], payload["blocking"]))
+        text = human(payload)
+        self.assertIn("BLOCKED by specs.release.blockVulnerabilityFrom", text)
+        self.assertIn("npm ui [package-lock.json]: `npm` is not installed", text)
+        self.assertIn("run `cq toolchain outdated` again", text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(1, main(["--root", str(self.root), "outdated"]))
+
+    def test_every_unchecked_case_stops_only_with_the_policy(self):
+        def cargo():
+            (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        def loose():
+            (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        def tagged():
+            self.write(".github/workflows/ci.yml")
+            (self.root / ".github/workflows/ci.yml").write_text(
+                "steps:\n  - uses: own/tagged@v1\n", encoding="utf-8")
+        def offline():
+            self.write("uv.lock")
+            self.world.osv_down = True
+        def private():
+            self.write(".github/workflows/ci.yml")
+            self.world.repository = {"full_name": "own/act", "private": True}
+        for case in (cargo, loose, tagged, offline, private):
+            for policy, ok in ((None, True), ("critical", False)):
+                with self.subTest(case=case.__name__, policy=policy):
+                    self.setUp()
+                    case()
+                    if policy:
+                        self.write(policy=policy)
+                    self.assertEqual(ok, self.check()["ok"])
+
+    def test_with_the_policy_a_clean_check_or_a_failed_version_lookup_goes_on(self):
+        self.write("uv.lock", ".github/workflows/ci.yml", policy="low")
+        self.assertTrue(self.check()["ok"])
+        self.world.missing = {"uv"}
+        self.assertTrue(self.check()["ok"])
+
+    def declare(self, exceptions, *, policy: str | None = "low",
+                name: str = ".agents/quenching.json") -> None:
+        release = ({"blockVulnerabilityFrom": policy} if policy else {}) | (
+            {} if exceptions is None else {"uncheckedExceptions": exceptions})
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"specs": {"release": release}}), encoding="utf-8")
+
+    def test_an_exception_lets_an_unchecked_dependency_through_and_is_named(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        self.declare([{"dependency": name, "reason": f"why {name}"} for name in ("web", "lint")])
+        payload = self.check()
+        self.assertEqual((False, ["deep"]),
+                         (payload["ok"], [n for e in payload["unchecked"] for n in e["dependencies"]]))
+        self.declare([{"dependency": name, "reason": f"why {name}"}
+                      for name in ("web", "lint", "deep", "gone")])
+        payload = self.check()
+        self.assertEqual((True, []), (payload["ok"], payload["unchecked"]))
+        self.assertEqual({"web", "lint", "deep"},
+                         {row["dependency"] for row in payload["exceptions"]["used"]})
+        text = human(payload)
+        self.assertIn("exception used: web [uv.lock], not checked: OSV did not answer: refused — "
+                      "why web", text)
+        self.assertIn("exception that matches nothing: gone — why gone", text)
+        (self.root / "uv.lock").unlink()
+        self.assertIn("exception that matches nothing: gone", human(self.check()))
+
+    def test_an_exception_never_covers_a_vulnerability_that_was_found(self):
+        self.write("uv.lock")
+        self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"})]
+        self.declare([{"dependency": "web", "reason": "accepted"}])
+        payload = self.check()
+        self.assertEqual((False, ["web 1.2.0: GHSA-1"]), (payload["ok"], payload["blocking"]))
+        self.assertEqual(["web"], [row["dependency"] for row in payload["exceptions"]["unused"]])
+
+    def test_an_exception_without_a_reason_is_refused(self):
+        for bad in ([{"dependency": "web"}], [{"dependency": "web", "reason": "  "}],
+                    [{"reason": "x"}], [{"dependency": "web", "reason": "x", "until": "2027"}],
+                    ["web"], {"web": "x"}):
+            with self.subTest(bad=bad):
+                self.declare(bad)
+                payload, refusal = check(str(self.root), NOW)
+                self.assertIsNone(payload)
+                self.assertEqual("sp-selective-config-invalid", refusal["code"])
+                self.assertIn("uncheckedExceptions", refusal["message"])
+        self.declare([{"dependency": "web"}], policy=None)
+        self.assertTrue(self.check()["ok"], "without the policy nothing changes")
+
+    def test_an_exception_of_the_local_or_user_file_is_not_read(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        everything = [{"dependency": name, "reason": "x"} for name in ("web", "lint", "deep")]
+        self.declare(None)
+        self.declare(everything, name=".agents/quenching.local.json")
+        self.declare(everything, name="user.json")
+        with mock.patch.dict("os.environ",
+                             {"QUENCHING_USER_CONFIG": str(self.root / "user.json")}):
+            payload = self.check()
+        self.assertFalse(payload["ok"])
+        self.assertEqual({"used": [], "unused": []}, payload["exceptions"])
 
     def test_only_a_declared_policy_blocks(self):
         self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity="MODERATE")]

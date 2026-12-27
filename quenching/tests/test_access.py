@@ -242,6 +242,43 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(self.family(), item["missingPatterns"])
         self.assertEqual(({}, {}), (item["userRules"], item["partialRules"]))
 
+    ANY = {"action": "*", "resource": "*", "effect": "allow"}
+
+    def over(self, *documents):
+        """`external_access` over the global files, the first one the file written."""
+        return opencode_rules.external_access(
+            [(at == 0, document) for at, document in enumerate(documents)], documents[0],
+            self.family(), self.home)
+
+    def test_an_allow_that_covers_the_pattern_leaves_nothing_missing(self):
+        for document in ({"permissions": [self.ANY]}, {"permission": "allow"},
+                         {"permission": {"external_directory": "allow"}},
+                         {"permission": {"external_directory": {"~/*": "allow", "/*": "allow"}}},
+                         {"permissions": [{**self.ANY, "effect": "deny"}, self.ANY]}):
+            with self.subTest(document=document):
+                self.assertEqual(([], {}), self.over(document))
+                self.assertEqual(([], {}), self.over({}, document))
+
+    def test_a_deny_or_ask_read_after_the_covering_allow_still_wins(self):
+        slots, _inside, _store = self.family()
+        for effect in ("deny", "ask"):
+            whole = {"action": "external_directory", "resource": "*", "effect": effect}
+            part = {**whole, "resource": slots.replace("*", "1/*")}
+            with self.subTest(effect=effect):
+                missing, lost = self.over({"permissions": [self.ANY, whole]})
+                self.assertEqual(([], self.family()), (missing, list(lost)))
+                missing, lost = self.over({"permissions": [self.ANY, part]})
+                self.assertEqual(([], [slots]), (missing, list(lost)))
+                # The order two files merge in is unknown, so a refusal of the other one counts.
+                missing, lost = self.over({"permissions": [self.ANY]}, {"permissions": [whole]})
+                self.assertEqual(([], self.family()), (missing, list(lost)))
+
+    def test_an_allow_that_covers_less_or_another_action_changes_nothing(self):
+        slots, _inside, _store = self.family()
+        for rule in ({**self.ANY, "action": "edit"}, {**self.ANY, "resource": slots.replace("*", "1")}):
+            with self.subTest(rule=rule):
+                self.assertEqual((self.family(), {}), self.over({"permissions": [rule]}))
+
     def test_no_deny_leaves_every_pattern_missing(self):
         item, text = self.opencode_under({})
         self.assertEqual(self.family(), item["missingPatterns"])

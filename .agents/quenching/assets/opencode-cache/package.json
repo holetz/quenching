@@ -1,0 +1,30 @@
+{
+  "name": "quenching-cache-opencode",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./rpc": "./src/rpc.ts",
+    "./tui": "./src/tui.tsx",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p gui/tsconfig.json",
+    "test": "node --experimental-strip-types tests/track.check.mjs && node --experimental-strip-types tests/handoff.check.mjs && node --experimental-strip-types tests/autocompact.check.mjs && node --experimental-strip-types tests/server.check.mjs && node tests/gui.check.mjs && node tests/surface.check.mjs"
+  },
+  "dependencies": {
+    "@opencode/plugin": "2.6.7"
+  },
+  "overrides": {
+    "tar": "^8.0.2"
+  },
+  "devDependencies": {
+    "@opentui/core": "^0.8.4",
+    "@opentui/solid": "^0.8.4",
+    "@types/node": "^22",
+    "solid-js": "^1.9",
+    "typescript": "^5"
+  }
+}

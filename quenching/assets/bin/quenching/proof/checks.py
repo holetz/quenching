@@ -114,6 +114,35 @@ def check_no_ci(inventory: ProofInventory) -> list[Finding]:
     return [_error("pf-no-ci", "no CI definition invokes the proof gate")]
 
 
+# What every hosted runner carries: a skip on the absence of one of these never happens there.
+HOSTED_TOOLS = frozenset({"az", "bash", "curl", "docker", "gh", "git", "jq", "node", "npm",
+                          "python", "python3", "sh"})
+
+
+def check_skip_tool(inventory: ProofInventory) -> list[Finding]:
+    """A required-layer test that skips without a tool no CI file names: a green pipeline may
+    hold a check that never ran. The tree shows the naming, not the run."""
+    if inventory.runner != "pytest" or not inventory.ci:
+        return []
+    required = {item.name for item in inventory.layers if item.required}
+    skipped: dict[str, list[tuple[str, str]]] = {}
+    for module in inventory.test_modules:
+        if module.layer in required:
+            for tool, test in module.tool_skips:
+                skipped.setdefault(tool, []).append((module.path, test))
+    # A conftest that asks for the tool may be what fails in CI without it.
+    asked = {tool for item in inventory.conftests for tool in item.probes}
+    findings: list[Finding] = []
+    for tool, tests in sorted(skipped.items()):
+        word = re.compile(rf"(?<!\w){re.escape(tool)}(?!\w)")
+        if "*" in asked or tool in HOSTED_TOOLS | asked or any(word.search(item.text) for item in inventory.ci):
+            continue
+        findings.append(Finding("pf-skip-tool", "warning",
+                                f"`{tool}`: {len(tests)} test(s) of a required layer skip when it "
+                                "is absent, and no CI file names it", path=tests[0][0]))
+    return findings
+
+
 def _ops_root_module(repo_root: str, operations_root: str) -> str | None:
     relative = os.path.relpath(operations_root, repo_root)
     if relative == os.pardir or relative.startswith(os.pardir + os.sep):
@@ -272,10 +301,11 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
         result["pf-untested-entrypoint"] = "not-applicable — ops is not configured"
     if inventory.runner == "unittest":
         result["pf-unmarked"] = "not-applicable — the tests are unittest, with no pytest markers"
+        result["pf-skip-tool"] = "not-applicable — only pytest skips are read"
     if inventory.runner == "other":
         reason = ("not-applicable — no Python test under the proof root, and the root holds "
                   "another language's manifest")
-        for code in ("pf-empty-layer", "pf-unmarked", "pf-untested-entrypoint"):
+        for code in ("pf-empty-layer", "pf-skip-tool", "pf-unmarked", "pf-untested-entrypoint"):
             result[code] = reason
     if inventory.ci and not any(item.runs_gate for item in inventory.ci):
         known = "known test runner" if inventory.runner == "other" else "Python test runner"
@@ -304,6 +334,7 @@ CHECK_REGISTRY = register_checks(
     ("scope-wide", check_scope_wide),
     ("task-wide", check_task_wide),
     ("readme-stale", check_readme_stale),
+    ("skip-tool", check_skip_tool),
 )
 
 

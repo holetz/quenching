@@ -7,7 +7,7 @@ tags: [architecture, aligns, commands, probe, convergence]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149; lineage in ADR 0004
+source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149, spec 3165; lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -197,6 +197,24 @@ The provider-owned specs front has no conductor row: its commands handle individ
 stages and retain their own authorization and verification boundaries. The same
 conduct-never-reimplement rule binds `/align`, which invokes only the rows listed
 above.
+
+## Advice about a target's configuration
+
+A valid configuration can still not fit the project. `cq config check` returns the advice as `review`
+rows, and the `flows` check shows them. The rule binds every row added there:
+
+- **Evidence or nothing.** A row carries local numbers and, only where its sample reaches the minimum
+  written for it, a proposal. A default never becomes advice by itself, and what was not read is not
+  answered.
+- **A removal changes no behaviour.** A key is proposed for removal only when its effective value is
+  the same without it. Seeded keys, `backend`, machine and private keys, guards, keys of rights and a
+  name close to a known one are never proposed for removal.
+- **Keys of rights are listed, never proposed.** A key that widens a permission or changes who may do
+  what appears apart, with its evidence and no value. No run writes it and no OK of a run covers it.
+- **A refusal is remembered** in the versioned key `shared.align.declined`, written only in a run that
+  got its OK. It reopens when the proposal differs, when the sample is at least twice the stored one,
+  or, for a guard, on the first case it exists for that is newer than any there was then.
+- **The read writes nothing**: no fetch, no optional git lock, no cache.
 
 ## Probe before the inventory
 

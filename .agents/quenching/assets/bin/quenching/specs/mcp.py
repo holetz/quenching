@@ -36,9 +36,9 @@ import json
 import os
 import re
 import sys
-from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
+from quenching.common.dates import today
 from quenching.common.version import VERSION
 from quenching.mcp import server, shorten
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
@@ -490,7 +490,7 @@ def _approved_by(args: dict) -> str:
         raise ToolArgs("`approved` takes in `fields` only `by` and today's `date`: pass `by` "
                        f"beside `name` ({', '.join(APPROVED_BY)}; default human, asked through "
                        "the client)")
-    if "date" in fields and fields["date"].strip() != date.today().isoformat():
+    if "date" in fields and fields["date"].strip() != today():
         raise ToolArgs("`approved` is dated today by the server: leave `date` out")
     inside = _choice(fields, "by", APPROVED_BY)
     if by and inside and by != inside:
@@ -514,7 +514,7 @@ def _w_record(args: dict) -> list[str]:
     if name == "approved":
         by = _approved_by(args)
         return ["record", _id(args, "spec", True), name,
-                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
+                "--set", f"date={today()}", "--set", f"by={by}",
                 *_override(args)]
     argv = ["record", _id(args, "spec", True), name, *_rec_fields(_by_as_field(args)),
             *_override(args)]
