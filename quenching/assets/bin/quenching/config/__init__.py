@@ -29,7 +29,7 @@ from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
-from quenching.config.schema import (REGISTRY, near_keys, schema as key_schema, scope_of,
+from quenching.config.schema import (REGISTRY, near_keys, registry_leaves, schema as key_schema,
                                      unknown_leaves, validate)
 from quenching.config.seed import (blocked_node, declares, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
@@ -319,6 +319,16 @@ def _layer_document(path: str) -> tuple[dict | None, str | None, list[str]]:
     return document, None, duplicates
 
 
+def _reported_unknown(document: dict, key: str) -> bool:
+    """Whether `check` reports `key`, or every leaf declared under it, as unknown. What it does not
+    report some code reads, named by the registry or not, and `unset` leaves it."""
+    reported = set(unknown_leaves(document))
+    under = [leaf for leaf, _ in registry_leaves(document)
+             if leaf == key or leaf.startswith(key + ".")]
+    return printable(key) in reported or bool(under) and all(printable(leaf) in reported
+                                                            for leaf in under)
+
+
 def _parse_value(raw: str):
     """A JSON value when it parses (`6`, `true`, `["a"]`), else the text itself."""
     try:
@@ -338,13 +348,12 @@ def cmd_set(args) -> int:
     unknown = {"code": "cq-config-key-unknown", "key": args.key,
                "message": f"{args.key} is not a configuration key",
                "remedy": "`cq config schema` lists every key"}
-    # `unset` also removes what the layer declares and no key names; never a block of real keys.
-    if spec is None and (not unset or any(name.startswith(args.key + ".") for name in REGISTRY)):
+    if spec is None and not unset:
         return refuse(unknown, args.json)
     if args.layer == "project" and (refused := _file_only(args.cmd, args)) is not None:
         return refused
-    # a mistyped private key, and an entry of a private catalog, keep their values unsaid
-    scope = scope_of(args.key) or REGISTRY.get(near_keys([args.key]).get(args.key), {}).get("scope")
+    # a mistyped private key keeps its value unsaid
+    scope = spec["scope"] if spec else REGISTRY.get(near_keys([args.key]).get(args.key), {}).get("scope")
     if args.layer == "local" and spec and scope == "project":
         return refuse({"code": "cq-config-scope-project", "key": args.key,
                        "message": f"{args.key} is a project key: the team's contract, which the "
@@ -377,7 +386,7 @@ def cmd_set(args) -> int:
                        + "; rewriting the file would delete the earlier one",
                        "remedy": "join the declarations of each key into one, then run it again"},
                       args.json, [])
-    if spec is None and not declares(document, args.key):
+    if spec is None and not _reported_unknown(document, args.key):
         return refuse(unknown, args.json)
     # names the node and never its value, which may be private
     node = blocked_node(document, args.key)

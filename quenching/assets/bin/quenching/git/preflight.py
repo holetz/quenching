@@ -35,7 +35,7 @@ from quenching.common.config import load_config as load_envelope
 from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
 from quenching.common.leak import shown_error
 from quenching.common.output import FINDINGS, OK, emit, refuse
-from quenching.common.remote import host_provider, remote_host, without_credentials
+from quenching.common.remote import other_forge, without_credentials
 from quenching.common.tools import spawn_argv
 from quenching.git import build_policy, required_checks
 from quenching.git.base import resolve_base
@@ -200,8 +200,9 @@ def _gh_auth(cwd: str, provider: str | None) -> dict:
         return _check("ghAuth", "ok" if code == 0 else "fail",
                       "az reaches the Azure DevOps PRs" if code == 0
                       else f"az does not reach the Azure DevOps PRs: {err.strip()}".rstrip(": "))
-    host = remote_host(origin_remote(cwd))
-    if provider is None and host and not host_provider(host):
+    # Skip only for a host that is certainly another one: an unknown host may be an SSH alias or a
+    # GitHub Enterprise server, and the PR flows call `gh` for it.
+    if provider is None and other_forge(origin_remote(cwd)):
         return _check("ghAuth", "skipped", "the origin's host is neither GitHub nor Azure DevOps: "
                                            "there is no PR route to authenticate")
     code, _out, err = _tool(cwd, _gh(), "auth", "status")

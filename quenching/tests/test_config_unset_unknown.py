@@ -90,6 +90,28 @@ class Unset(unittest.TestCase):
                 self.assertEqual((2, "cq-config-key-unknown"), (code, out["code"]), out)
         self.assertEqual(before, self.path("project").read_bytes())
 
+    def test_a_block_the_code_reads_without_naming_stays_refused(self):
+        document = {"specs": {"store": {"git": {"remote": "origin"}}},
+                    "shared": {"hooks": {"after": ["x"]}},
+                    "proof": {"cost": {"scopes": {"close": "make"}}},
+                    "permissions": {"allow": ["x"]}}
+        self.declare(document)
+        self.declare({"specs": document["specs"], "permissions": document["permissions"]}, "local")
+        before = [self.path(layer).read_bytes() for layer in ("project", "local")]
+        for key in ("specs.store", "specs.store.git", "shared.hooks.after", "proof.cost.scopes.close",
+                    "permissions", "permissions.allow"):
+            for layer in ("project", "local"):
+                with self.subTest(key=key, layer=layer):
+                    code, out = self.config("unset", key, "--layer", layer)
+                    self.assertEqual((2, "cq-config-key-unknown"), (code, out["code"]), out)
+        self.assertEqual(before, [self.path(layer).read_bytes() for layer in ("project", "local")])
+
+    def test_a_block_of_reported_leaves_goes_whole(self):
+        self.declare({"shared": {"nothing": {"a": 1, "b": {"c": 2}}, "other": 3}})
+        code, out = self.config("unset", "shared.nothing", "--layer", "project")
+        self.assertEqual(0, code, out)
+        self.assertEqual({"shared": {"other": 3}}, self.document())
+
     def test_set_stays_refused(self):
         self.declare({"shared": {"nothing": 1}})
         code, out = self.config("set", "shared.nothing", "2", "--layer", "project")

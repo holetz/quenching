@@ -178,6 +178,8 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         align = conductor()
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]
         self.assertLess(step.index("deploy --actions"), step.index("deploy --settle-actions"))
+        # A status run reads this step before conduct.md, so the step itself says it settles nothing.
+        self.assertLess(step.index("`status` run settles nothing"), step.index("deploy --settle-actions"))
         self.assertNotIn("--run-action", align)
         self.assertIn("never from the pending file", step)
         self.assertIn("`person` action", step)
