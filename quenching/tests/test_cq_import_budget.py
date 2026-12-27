@@ -61,11 +61,12 @@ def scratch_store(tmp: str) -> tuple[str, dict[str, str]]:
     return work, env
 
 
-def imported_modules(*argv: str, exit_code: int = 0, env: dict[str, str] | None = None) -> set[str]:
+def imported_modules(*argv: str, exit_code: int = 0, env: dict[str, str] | None = None,
+                     cwd: str | None = None) -> set[str]:
     # `-S` skips `site`: a bare interpreter loads `_distutils_hack`, `apport_python_hook` and
     # `usercustomize` that the gate's venv python does not, which moved the count by 2 (232 vs 230).
     result = subprocess.run([sys.executable, "-S", "-X", "importtime", str(CQ), *argv],
-                            capture_output=True, env=env or base_env(), timeout=120)
+                            capture_output=True, env=env or base_env(), timeout=120, cwd=cwd)
     # The exit says which path was measured: a refusal imports less than an answer.
     if result.returncode != exit_code:
         raise AssertionError(f"`cq {' '.join(argv)}` exited {result.returncode}, not {exit_code}: "
@@ -125,7 +126,8 @@ class CqImportBudget(unittest.TestCase):
             for verb, argv, exit_code in (("identity", ["identity", "--staged", "--root", work], 0),
                                           ("hooks", ["hooks", "--json"], 2)):
                 with self.subTest(verb=verb):
-                    modules = imported_modules("git", *argv, exit_code=exit_code, env=env)
+                    # `hooks` takes no `--root`: it answers for the directory it runs in.
+                    modules = imported_modules("git", *argv, exit_code=exit_code, env=env, cwd=work)
                     ceiling, package = HOOK_CEILINGS[verb]
                     self.assertLessEqual(len(modules), ceiling, f"{len(modules)} modules imported")
                     self.assert_git_budget(modules, verb, package)
