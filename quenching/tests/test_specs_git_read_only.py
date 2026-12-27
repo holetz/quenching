@@ -142,6 +142,7 @@ GIT_OTHER = {
     "pr probe": (READ, ["pr", "probe"]), "pr view": (READ, ["pr", "view", "--number", "7"]),
     "pr checks": (READ, ["pr", "checks", "--url", URL]),
     "release status": (READ, ["release", "status"]), "release proof": (READ, ["release", "proof"]),
+    "release files": (READ, ["release", "files"]),
     "window show": (READ, ["window", "show"]),
     "window check": (READ, ["window", "check", "--base", "main", "--head", "HEAD"]),
     "worktree slots": (READ, ["worktree", "slots"]), "identity": (READ, ["identity", "--staged"]),

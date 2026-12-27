@@ -13,9 +13,9 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
+from quenching.common.dates import today
 from quenching.common.output import FINDINGS, OK
 from quenching.session import active_time, spec_sessions
 from quenching.session.commands import cache
@@ -271,7 +271,7 @@ def record(found: dict) -> dict | None:
     return {"total": total, "elapsed": round(sum(e[1] for e in found.values()) / 60, 1),
             "sessions": len(found),
             "runtime": "+".join(sorted({RUNTIMES[e[2]] for e in found.values()})), "scope": "build",
-            "date": datetime.now(timezone.utc).date().isoformat(),
+            "date": today(),
             "permissionWait": "not-discounted" if any(e[3] for e in found.values()) else "none",
             "bySession": " ".join(f"{key}:{s}:{w}:{r}{u}"
                                   for key, (s, w, r, u) in sorted(found.items()))}

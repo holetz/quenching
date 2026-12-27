@@ -5,8 +5,8 @@ Loaded only when this sub-step runs, together with the step 5 loop in [step-5-im
 i. **A regression test's RED, and a red that is not this spec's, share one base-worktree procedure**, which this sub-step loads: `components_read(verb="read", path=".agents/quenching/references/specs-execute/execution.md", sections=["§The RED proof"])`. For a regression test, run only that procedure and record its `RED:` line.
 
    **A red that is not this spec's has its own route, never a dismissal** — a failing gate, a broken
-   test or drift found on the way, read per `/docs/standards/workflows/task-execution.md`
-   §Pre-existing errors. **Diagnose, then prove it on the base**: reproduce it in the base worktree
+   test or drift found on the way.
+   **Diagnose, then prove it on the base**: reproduce it in the base worktree
    (`git worktree add --detach .quenching/red <base>`, removed before returning, per
    [execution.md](.agents/quenching/references/specs-execute/execution.md) §The RED proof); no
    reproduction → it is this spec's own and the validation loop applies. Reproduced, the four criteria

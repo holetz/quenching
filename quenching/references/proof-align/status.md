@@ -50,7 +50,7 @@ Report one compact table:
 | Batch run | the last green full suite on the integration branch, or why there is none, as answered by `gate-contract.md` §The batch run, with its evidence |
 | Mechanical | `pf-readme-stale` |
 | Structural | `pf-unmarked`, `pf-stop-first`, `pf-loose-fixture`, `pf-fat-conftest`, `pf-no-floor`, and applicable `pf-order-unproven` findings |
-| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, and non-structural `pf-order-unproven` |
+| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, `pf-skip-tool`, and non-structural `pf-order-unproven` |
 | Catalog controls | the `controls` block — each catalog control id, its requirement ids with `present`, `missing`, `not-measured`, `refused` or `retired`, and the evidence paths. `present` is candidate evidence, never conformance; the block never changes `ok` or the exit code |
 
 Preserve each finding code, path, severity, evidence and disposition. If no layers are declared,

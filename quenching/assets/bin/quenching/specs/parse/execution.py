@@ -5,6 +5,7 @@ A block line stays in `## Discoveries`, a decision goes to `## Design` and the p
 lines `## Discoveries` held before this split are read where they are and never rewritten."""
 from __future__ import annotations
 
+import hashlib
 import re
 
 from quenching.specs.parse.edit import upsert_section
@@ -21,6 +22,7 @@ _ROUTES = (("blocked:", "Discoveries"), ("unblocked:", "Discoveries"), ("decisio
            ("claim:", "Execution"))
 _BLOCK = re.compile(r"^- (un)?blocked:")
 _DECISION = re.compile(r"^- (?:\d{4}-\d{2}-\d{2} — )?decision:")
+_DATE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) — ")
 _RECORD = re.compile(r"^- (?:files-added:|task \S+ unchecked:|reopened from the archive|effort:|"
                      r"claim:|release window abandoned)")
 
@@ -53,6 +55,46 @@ def record_lines(info: dict) -> list[str]:
 
 def decision_lines(info: dict) -> list[str]:
     return [line for line in _bullets(info, "Discoveries", "Design") if _DECISION.match(line)]
+
+
+def decision_text(line: str) -> str:
+    return line.split("decision:", 1)[1].strip()
+
+
+def decision_key(line: str) -> str:
+    """What the activity feed keeps of a decision line in place of its text: the date and the
+    spacing are left out, so a line moved between sections keeps its key."""
+    return hashlib.sha256(" ".join(decision_text(line).split()).encode("utf-8")).hexdigest()[:12]
+
+
+def added_after(lines: list[str], events: list[dict], approved: str) -> list[dict]:
+    """`[{date, by?, text}]` of the decision `lines` written after the approval dated `approved`,
+    from the spec's feed `events`. The order of the feed, `(at, id)`, decides against the event
+    that recorded the approval; with no such event, or for a line the feed never named, only a
+    later day does."""
+    events = sorted(events, key=lambda e: (e["at"], e.get("id", "")))
+    approval = next(((e["at"], e.get("id", "")) for e in reversed(events)
+                     if e["kind"] == "record" and "approved" in (e.get("fields") or ())), None)
+    wrote = {key: e for e in events for key in e.get("decisions") or ()}
+    out = []
+    for line in lines:
+        event = wrote.get(decision_key(line))
+        if event:
+            after = (event["at"], event.get("id", "")) > approval if approval \
+                else event["at"][:10] > approved
+            date = event["at"][:10]
+        else:
+            dated = _DATE.match(line)
+            date = dated.group(1) if dated else ""
+            after = date > approved
+        if not after:
+            continue
+        by = {}
+        if event:
+            by = {"by": {"agent": bool(event.get("agent")),
+                         **({"person": event["actor"]} if event.get("actor") else {})}}
+        out.append({"date": date, **by, "text": decision_text(line)})
+    return out
 
 
 def old_notes(info: dict) -> list[str]:

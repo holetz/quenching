@@ -26,7 +26,7 @@ from quenching.specs.commands.epic import cmd_epic_status, composition_view, ope
 from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.members import read_members
-from quenching.specs.parse import PHASES, derive_info, spec_handle
+from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
                                          open_block, parse_items, presentation_level,
                                          unblock_command)
@@ -398,7 +398,7 @@ STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "dat
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair")
+                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -559,6 +559,25 @@ def _repair(backend, info: dict) -> dict:
     return {"repair": repair.shown(held, doc)}
 
 
+def _after_approval(backend, info: dict, approved) -> dict:
+    """`{afterApproval: {count, decisions}}`, or `{}`. The feed is read only for an approved spec
+    that holds decision lines; a store with no feed leaves the dates alone to say."""
+    day = str((approved.get("date") if isinstance(approved, dict) else approved) or "")[:10]
+    lines = execution.decision_lines(info) if day else []
+    if not lines:
+        return {}
+    from datetime import date, timedelta
+    try:
+        # From the day before: the feed's days are UTC, the approval's is the writer's own.
+        since = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        events = backend.list_events(since)[0]
+    except (ValueError, BackendRefusal):
+        events = []
+    rows = execution.added_after(
+        lines, [e for e in events if str(e.get("spec")) == str(info["id"])], day)
+    return {"afterApproval": {"count": len(rows), "decisions": rows}} if rows else {}
+
+
 def _status_object(info: dict, backend, root: str, snap: dict | None, history=None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
     comp = derived = None
@@ -646,6 +665,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         **_steps(backend, info["id"]),
         **_open_block(info),
         **_repair(backend, info),
+        **_after_approval(backend, info, records.get("approved")),
         **_objectives(backend, specs_cfg),
         **_pending(backend),
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.

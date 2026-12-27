@@ -11,6 +11,10 @@ import os
 import re
 
 INSIDE = ".worktrees"
+# A slot returned to the pool stays locked under this reason: the client's own worktree cleanup
+# runs `git worktree remove` without `-f -f`, and git refuses a locked tree, so the warm `.venv`
+# survives. It carries no holder and is never the mutex: `acquire` swaps it for its own reason.
+FREE_REASON = "quenching: available"
 
 
 def inside_dir(primary: str) -> str:

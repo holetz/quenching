@@ -255,6 +255,23 @@ class SpecFindings(okr_tests.VerbFixture):
         self.assertEqual((["fica o nome"], []), (data["decisions"], data["discoveries"]))
         self.assertEqual({"open": 0, "list": f"cq specs findings --spec {self.ident}"}, data["findings"])
 
+    def test_a_decision_added_after_the_approval_is_marked_with_who_wrote_it(self):
+        def run(*argv):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(0, main(["--root", self.path, *argv]), argv)
+
+        run("discover", self.ident, "decision: aprovada")
+        run("record", self.ident, "approved", "--by", "human-in-context")
+        self.fresh_read()
+        self.assertEqual({}, self.panel.spec(self.ctx, {"id": self.ident})["after_approval"])
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+            run("discover", self.ident, "decision: B no escopo")
+        run("discover", self.ident, "decision: A cai")
+        self.fresh_read()
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual({"B no escopo": {"agent": True}, "A cai": {"agent": False}}, data["after_approval"])
+        self.assertEqual(["aprovada", "B no escopo", "A cai"], data["decisions"])
+
     def test_the_refusal_of_a_subject_and_the_new_screen_sentences_are_said_in_both_languages(self):
         for code, said in (("pt-BR", "`subject` é `risk` ou `decision`"), ("en", "`subject` is `risk` or `decision`")):
             with self.subTest(code), words.speaking(code):
@@ -686,12 +703,12 @@ class Reads(StoreCase):
     def test_decide_summary_and_inbox_list_what_waits_for_a_person(self):
         items = {i["spec"]: i for i in self.panel.decide(self.ctx, {})["items"]}
         self.assertEqual(set(items), {self.beta, self.gama})
-        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["approve", "note"]))
+        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["note"]))
         self.assertEqual((items[self.gama]["kind"], items[self.gama]["actions"]), ("decision", ["note"]))
         summary = self.panel.summary(self.ctx)
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
-        self.assertEqual(inbox[f"approval-{self.beta}"].action["write"], "approve")
+        self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
@@ -922,10 +939,7 @@ class ApproveOverHttp(OverHttp):
 
     def offered(self):
         decide, spec = self.call("GET", "decide")[1], self.call("GET", f"spec?id={self.beta}")[1]
-        inbox = {i.id: dict(i.action) for i in self.panel.inbox(self.ctx)}
-        item = next(i for i in decide["items"] if i["spec"] == self.beta)
-        return (spec["can_approve"], decide["can_approve"], "approve" in item["actions"],
-                inbox[f"approval-{self.beta}"].get("write")), (spec.get("approve_how"), decide.get("approve_how"))
+        return (spec["can_approve"], decide["can_approve"]), (spec.get("approve_how"), decide.get("approve_how"))
 
     def test_an_agent_running_the_server_approves_nothing_under_every_marker(self):
         held = self.backend.read_spec(self.beta)[0]["text"]
@@ -937,12 +951,12 @@ class ApproveOverHttp(OverHttp):
                 self.assertIn(f"cq specs record {self.beta} approved --set=by=human", got["message"])
             self.assertEqual(held, self.backend.read_spec(self.beta)[0]["text"], markers)
             flags, how = self.offered()
-            self.assertEqual((False, False, False, None), flags, markers)
+            self.assertEqual((False, False), flags, markers)
             self.assertIn(f"record {self.beta} approved", how[0])
             self.assertIn("cq portal serve", how[1])
 
     def test_a_person_running_the_server_approves_as_before(self):
-        self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
+        self.assertEqual(((True, True), (None, None)), self.offered())
         version = self.call("GET", f"spec?id={self.beta}")[1]["version"]
         status, got = self.call("POST", "approve", {"spec": self.beta, "version": version})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)

@@ -9,7 +9,7 @@ spec asks for are `effort`'s.
 
 The policy per class lives in `specs.classesOfService` (`{expedite: {wipLimit}, fixed-date:
 {leadDays}, intangible: {promoteAfterDays}}`); `read_policy` completes it with the defaults and
-never refuses. Everything else is derived at read time against a given day (UTC by default)."""
+never refuses. Everything else is derived at read time against a given day (the local day by default)."""
 from __future__ import annotations
 
 import datetime as _dt

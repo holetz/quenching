@@ -1,10 +1,17 @@
 """`cq git builds` — the build folders the project declares in `shared.buildDirs`, which live
-outside the repository. By default a listing: each folder's immediate children, their size, what
-keeps them and what this user does not own. `--delete` removes only the listed paths named one by
-one, each inspected again right before its removal.
+outside the repository, and the entries of the shared work area (`shared.workArea`). By default a
+listing: each folder's immediate children, their size, what keeps them and what this user does not
+own. `--delete` removes only the listed paths named one by
+one, each inspected again right before its removal and its size printed before the first one goes.
 
-Nothing here follows a symlink, raises a privilege or contacts a remote, and no git call writes in
-a repository it finds or runs a command its config names. A child holding uncommitted or unpushed git
+The work area is listed subject by subject, only in the store `cq git worktree link` made beside
+the repository, never in `.quenching/`. An entry is free once nothing changed in it for the days of
+`RETENTION`, and one of `specs/` only when its spec is archived too. A subject outside `RETENTION`
+belongs to the target that named it: its name is reported and nothing in it is offered.
+
+Nothing here follows a symlink or raises a privilege. No remote is contacted, except that the phase
+of the specs in the work area comes from the spec store, which may fetch its own branch. No git call
+writes in a repository it finds or runs a command its config names. A child holding uncommitted or unpushed git
 work stays, in any of its git directories (submodules and linked worktrees included), and so does
 one whose processes or mounts cannot be read. What another user (root) owns is only reported.
 Removal walks by directory descriptors, so a platform without them (Windows) only lists.
@@ -18,14 +25,17 @@ import time
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run, real_git_path
-from quenching.common.links import _is_link
+from quenching.common.links import _is_link, _store_names
 from quenching.common.output import FINDINGS, OK, emit, printable, refuse
+from quenching.common.workarea import LEGACY, SPEC_RE, declared as declared_area, primary_checkout
 from quenching.common.worktree_list import worktree_list
 from quenching.git.audit import NO_FETCH, SAFE, _inert_env
 from quenching.git.ignored import _unquoted, classify, declared_regenerable
-from quenching.git.slots import processes_in
+from quenching.git.slots import processes_in, spec_phases
 
 SHOWN = 5
+# Days with no change before an entry of each work-area subject can go.
+RETENTION = {"specs": 7, "etc": 30, "handoffs": 30, "improve": 30, "autopilot": 30, "slots": 30}
 
 
 def _euid() -> int | None:
@@ -80,6 +90,54 @@ def _declared_folder(value: str, primary: str, checkouts: list[str]) -> tuple[st
         if _within(real, checkout):
             return real, "inside-the-repository"
     return real, None
+
+
+def _work_area(cwd: str, relative: str, checkouts: list[str]) -> dict:
+    """The declared work area: its store, why it is refused, and the subjects no rule covers."""
+    area = {"declared": relative.replace(os.sep, "/"), "path": None, "refused": None,
+            "otherSubjects": []}
+    if relative.split(os.sep)[0] == LEGACY:
+        return {**area, "refused": "legacy-area"}
+    primary = primary_checkout(cwd)
+    names = _store_names(primary, relative)
+    if names is None:
+        return {**area, "refused": "git-unreadable"}
+    store, link = names[0], os.path.join(primary, relative)
+    if os.path.lexists(link) and os.path.realpath(link) != os.path.realpath(store):
+        return {**area, "path": link, "refused": "not-the-shared-store"}
+    if not os.path.lexists(store):
+        return {**area, "path": store, "refused": "not-created"}
+    area["path"], area["refused"] = _declared_folder(store, primary, checkouts)
+    if not area["refused"]:
+        try:
+            area["otherSubjects"] = sorted(set(os.listdir(area["path"])) - set(RETENTION))
+        except OSError:
+            area["refused"] = "unreadable"
+    return area
+
+
+def _subject_folders(area: dict) -> list[dict]:
+    """One folder per subject of the area that `RETENTION` covers and that exists."""
+    folders = []
+    for subject in RETENTION:
+        path = os.path.join(area["path"], subject)
+        if os.path.lexists(path):
+            why = "symlink" if _is_link(path) else \
+                None if os.path.isdir(path) else "not-a-directory"
+            folders.append({"declared": f"{area['declared']}/{subject}", "path": path,
+                            "refused": why, "entries": [], "subject": subject})
+    return folders
+
+
+def _retained(folder: dict, phases: dict[str, str | None], changed: float | None,
+              name: str) -> set[str]:
+    """Why the retention rule keeps one work-area entry."""
+    found = set()
+    if folder["subject"] == "specs" and phases.get(name) != "archive":
+        found.add("spec-open" if phases.get(name) else "spec-unknown")
+    if changed is None or time.time() - changed < RETENTION[folder["subject"]] * 86400:
+        found.add("changed-recently")
+    return found
 
 
 def _enclosing_repo(path: str) -> bool:
@@ -230,6 +288,7 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
              "notOwned": {"count": 0, "paths": []}}
     blockers: set[str] = set()
     newest, seen, repos, stored = top.st_mtime, set(), [], []
+    changed = newest
 
     def foreign(where, info) -> bool:
         if euid is None or info.st_uid == euid:
@@ -240,8 +299,12 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
         return True
 
     def count(info):
-        nonlocal newest
+        nonlocal newest, changed
         newest = max(newest, info.st_mtime)
+        # A copy or an unpacked archive keeps old modification times, and the inode's own time tells.
+        # Not for a file with other links: a cache linking it elsewhere touches that time too.
+        shared = stat.S_ISREG(info.st_mode) and info.st_nlink > 1
+        changed = max(changed, info.st_mtime, 0 if shared else info.st_ctime)
         if (info.st_dev, info.st_ino) not in seen:
             seen.add((info.st_dev, info.st_ino))
             entry["bytes"] += getattr(info, "st_blocks", 0) * 512 or info.st_size
@@ -293,47 +356,69 @@ def _inspect(path: str, common_here: str | None, rules: list[str]) -> dict:
         for gitdir in stored:
             blockers.update(_gitdir_blockers(gitdir))
     entry["modified"] = time.strftime("%Y-%m-%d", time.localtime(newest))
+    entry["changed"] = changed
     entry["blockers"] = sorted(blockers)
     return entry
 
 
 def survey(cwd: str, only: set[str] | None = None) -> dict:
-    """Every declared folder, refused or listed. Reads only. `only` limits the inspection to
-    those children, so a removal does not walk every other tree again."""
+    """Every declared folder and every covered subject of the work area, refused or listed. Reads
+    only. `only` limits the inspection to those children, so a removal does not walk every other
+    tree again."""
     config = load_config(cwd)
-    values = namespace(config, "shared").get("buildDirs")
+    shared = namespace(config, "shared")
+    values = shared.get("buildDirs")
     values = [v for v in values if isinstance(v, str) and v.strip()] \
         if isinstance(values, list) else []
-    folders = []
-    if values:
+    relative = declared_area(shared)
+    folders, area = [], None
+    if values or relative:
         checkouts, common = _git_cwd(cwd)
         primary = checkouts[1] if len(checkouts) > 1 else cwd
         rules = declared_regenerable(config)
+        if relative:
+            area = _work_area(cwd, relative, checkouts)
         for value in values:
             real, why = _declared_folder(value.strip(), primary, checkouts)
-            folder = {"declared": value, "path": real, "refused": why, "entries": []}
-            folders.append(folder)
-            if why:
-                continue
-            enclosed = _enclosing_repo(real)
-            try:
-                names = sorted(os.listdir(real))
-            except OSError:
-                folder["refused"] = "unreadable"
-                continue
-            for name in names:
-                if only is not None and os.path.join(real, name) not in only:
-                    continue
-                try:
-                    entry = _inspect(os.path.join(real, name), common, rules)
-                except Exception:   # noqa: BLE001 — what cannot be inspected is kept
-                    entry = {"path": os.path.join(real, name), "kind": "unknown", "bytes": 0,
-                             "modified": "-", "blockers": ["inspection-failed"],
-                             "notOwned": {"count": 0, "paths": []}}
-                if enclosed:
-                    entry["blockers"] = sorted({*entry["blockers"], "inside-a-repository"})
-                folder["entries"].append(entry)
-    return {"declared": values, "folders": folders}
+            if not why and area and area["path"] and \
+                    (_within(real, area["path"]) or _within(area["path"], real)):
+                why = "work-area"   # its entries go by the retention rule alone
+            folders.append({"declared": value, "path": real, "refused": why, "entries": []})
+        if area and not area["refused"]:
+            folders += _subject_folders(area)
+        for folder in folders:
+            if not folder["refused"]:
+                _list_children(cwd, folder, common, rules, only)
+    return {"declared": values, "workArea": area, "folders": folders}
+
+
+def _list_children(cwd: str, folder: dict, common: str | None, rules: list[str],
+                   only: set[str] | None) -> None:
+    """Fill `folder["entries"]` with its inspected children."""
+    real = folder["path"]
+    enclosed = _enclosing_repo(real)
+    try:
+        names = sorted(os.listdir(real))
+    except OSError:
+        folder["refused"] = "unreadable"
+        return
+    if only is not None:
+        names = [name for name in names if os.path.join(real, name) in only]
+    subject = folder.get("subject")
+    phases = spec_phases(cwd, [n for n in names if SPEC_RE.match(n)]) if subject == "specs" else {}
+    for name in names:
+        try:
+            entry = _inspect(os.path.join(real, name), common, rules)
+        except Exception:   # noqa: BLE001 — what cannot be inspected is kept
+            entry = {"path": os.path.join(real, name), "kind": "unknown", "bytes": 0,
+                     "modified": "-", "blockers": ["inspection-failed"],
+                     "notOwned": {"count": 0, "paths": []}}
+        changed = entry.pop("changed", None)
+        extra = {"inside-a-repository"} if enclosed else set()
+        if subject:
+            extra |= _retained(folder, phases, changed, name)
+        entry["blockers"] = sorted({*entry["blockers"], *extra})
+        folder["entries"].append(entry)
 
 
 def _open_nofollow(path: str) -> int:
@@ -419,18 +504,23 @@ def _supported() -> bool:
         {os.open, os.stat, os.unlink, os.rmdir} <= os.supports_dir_fd
 
 
-def delete(cwd: str, paths: list[str]) -> tuple[dict | None, dict]:
-    """`(refusal, result)`. Nothing is removed unless every path is one the listing shows."""
+def delete(cwd: str, paths: list[str], announce=None) -> tuple[dict | None, dict]:
+    """`(refusal, result)`. Nothing is removed unless every path is one the listing shows.
+    `announce` gets every named path with its size before the first removal."""
     if not _supported():
         return {"code": "git-builds-delete-unsupported",
                 "message": "this platform cannot remove without following symlinks; "
                            "remove by hand"}, {}
-    listed = {e["path"] for f in survey(cwd, set(paths))["folders"] for e in f["entries"]}
+    listed = {e["path"]: e for f in survey(cwd, set(paths))["folders"] for e in f["entries"]}
     unknown = [p for p in paths if p not in listed]
     if unknown:
         return {"code": "git-builds-not-listed", "paths": unknown,
                 "message": "not a path `cq git builds` lists: " + ", ".join(unknown)}, {}
-    result = {"removed": [], "partial": [], "refused": [], "kept": [], "failed": [],
+    named = [{key: listed[p][key] for key in ("path", "bytes", "modified")}
+             for p in dict.fromkeys(paths)]
+    if announce:
+        announce(named)
+    result = {"named": named, "removed": [], "partial": [], "refused": [], "kept": [], "failed": [],
               "freedBytes": 0, "unlinked": 0}
     for path in dict.fromkeys(paths):
         before = result["unlinked"]
@@ -477,8 +567,9 @@ def _size(number: int) -> str:
 
 
 def _listing_text(report: dict) -> str:
-    if not report["declared"]:
-        return "no build folders declared (`shared.buildDirs`)"
+    area = report["workArea"]
+    if not report["declared"] and not area:
+        return "no build folders (`shared.buildDirs`) nor work area (`shared.workArea`) declared"
     lines = []
     for folder in report["folders"]:
         refused = f" — refused: {folder['refused']}" if folder["refused"] else ""
@@ -489,7 +580,21 @@ def _listing_text(report: dict) -> str:
                 notes.append(f"{e['notOwned']['count']} not owned by you")
             lines.append(f"  {_size(e['bytes']):>10}  {e['modified']}  {printable(e['path'])}"
                          + (f"  [{', '.join(notes)}]" if notes else ""))
+    if area and area["refused"]:
+        lines.append(f"work area {printable(area['path'] or area['declared'])}"
+                     f" — refused: {area['refused']}")
+    elif area:
+        lines.append(f"work area {printable(area['path'])}")
+        if area["otherSubjects"]:
+            lines.append("  no rule covers, so not listed: "
+                         + ", ".join(printable(name) for name in area["otherSubjects"]))
     return "\n".join(lines)
+
+
+def _announce(named: list[dict]) -> None:
+    for entry in _clean(named):
+        print(f"named {_size(entry['bytes']):>10}  {entry['modified']}  {printable(entry['path'])}",
+              flush=True)
 
 
 def cmd_builds(args) -> int:
@@ -498,7 +603,7 @@ def cmd_builds(args) -> int:
         report = _clean(survey(cwd))
         emit(args.json, {"ok": True, **report}, _listing_text(report))
         return OK
-    refusal, result = delete(cwd, args.delete)
+    refusal, result = delete(cwd, args.delete, None if args.json else _announce)
     if refusal:
         return refuse(_clean(refusal), args.json)
     result = _clean(result)

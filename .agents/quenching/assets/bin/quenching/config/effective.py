@@ -72,9 +72,12 @@ def _leaves(prefix: str, value, defaults: dict):
             yield f"{prefix}.{name}", sub, default
 
 
-def effective(root: str) -> dict:
-    """The layers read and one row per effective key, sorted by key."""
-    repository, repo_info = _read_repository(root)
+def effective(root: str, repository: dict | None = None) -> dict:
+    """The layers read and one row per effective key, sorted by key.
+
+    `repository` stands in for the repository file, for a caller that asks what a change would do."""
+    read, repo_info = _read_repository(root)
+    repository = read if repository is None else repository
     user = _load_user_layer()
     user_info = {"name": "user", "path": user["path"], "present": user["present"],
                  "unparseable": user["unparseable"]}
