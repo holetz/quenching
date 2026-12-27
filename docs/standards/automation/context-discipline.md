@@ -4,7 +4,7 @@ title: Context discipline — open less, run for less time, and emit fewer turns
 description: The two halves of a run's integral `tokens × turns remaining` and the three ways to cut it — open less (the declared files rather than the folder, the cited sections rather than the file, N sections in ONE call, the block rather than the section where a section has blocks, and the rules/rationale marker convention), run for less time (the section boundary as a legitimate stopping point, with measured role budgets checked only at existing boundaries), and emit fewer turns per unit of work (the batching contract, and the ban on a turn that exists only to announce the next tool call); plus where rationale lives (under docs/, never in the installed surface) and the segmentation into more files, measured and refused
 resource: quenching/skills/**, quenching/references/**, quenching/assets/bin/quenching/components/**, quenching/assets/bin/quenching/specs/**, quenching/agents/**, scripts/measure_context_distribution.py
 tags: [automation, context, reading, cost, commands, references]
-timestamp: 2026-12-24
+timestamp: 2026-12-26
 audience: both
 authority: background
 source: read-by-section-not-by-file, narrow-the-execute-preamble, extensible-surface-and-budget-retirement, 2026-08-06, 2026-08-04, scope-the-handoff-rewrite; specs 1629 (2026-10-13), 1631, 1633 (2026-10-14), 1754 (2026-10-16), 1632, 1875 (2026-10-17); cross-harness cache measurement (2026-11-02); spec 2163 (2026-11-03), 2175 (2026-11-04), 461 (2026-11-25), 2421 (2026-12-12), 2588 (2026-12-17); lineage in ADR 0004
@@ -335,6 +335,9 @@ is write-only: a generator writes it and no task reads it, so it is listed with 
 no bytes and is never unresolved. A path the repository declares in `specs.estimate.writeOnly`
 (exact or `fnmatch`) gets the same treatment as `writeOnly: "declared by repo"`, which wins over the
 mirror reason; an Impact standard is counted even when declared. Missing/new files and undeclared task inputs remain unresolved.
+The small-tier projection, `cq specs estimate <id> --task`, applies the same discount to the task's
+`files:` and names each file it left out and why (the generated mirror, or the `writeOnly` glob that
+matched); the `pattern:` file always counts.
 The largest section is compared with the worker size estimate above. Total reading volume is
 not a context peak, and even complete declared-input coverage never proves the build fits:
 host/harness overhead, conditional references, outputs, generated code and iterations are excluded.
