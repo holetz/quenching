@@ -646,6 +646,66 @@ class Outdated(unittest.TestCase):
         self.assertEqual({"cargo": "not-measured", "npm": "not-measured"},
                          {p["ecosystem"]: p["state"] for p in self.check()["ecosystems"]})
 
+    def unchecked(self) -> dict[str, list[str]]:
+        """Each dependency that was not checked, with the reasons."""
+        found: dict[str, list[str]] = {}
+        for entry in self.check()["unchecked"]:
+            for name in entry["dependencies"]:
+                found.setdefault(name, []).append(entry["reason"])
+        return found
+
+    def test_a_source_that_does_not_answer_leaves_every_name_unchecked(self):
+        self.write("uv.lock", "package-lock.json", ".github/workflows/ci.yml")
+        self.world.records = {}
+        self.assertEqual({"forked": ["no registry version"]}, self.unchecked())
+        self.world.osv_down = True
+        self.assertEqual({"web", "lint", "deep", "Own/act", "forked"}, set(self.unchecked()))
+        self.world.osv_down = False
+        for tool, names in (("npm", {"ui", "forked"}), ("git", {"Own/act", "forked"}),
+                            ("gh", {"Own/act", "forked"})):
+            self.world.missing = {tool}
+            with self.subTest(tool=tool):
+                self.assertEqual(names, set(self.unchecked()))
+
+    def test_a_failed_version_lookup_leaves_nothing_unchecked(self):
+        self.write("uv.lock", ".github/workflows/ci.yml")
+        self.world.missing = {"uv"}
+        self.world.releases = []
+        payload = self.check()
+        self.assertEqual({"not-measured"}, {part["state"] for part in payload["ecosystems"]})
+        self.assertEqual([], payload["unchecked"])
+
+    def test_what_the_check_cannot_read_is_named_by_dependency_or_by_file(self):
+        (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        (self.root / "uv.lock").write_text("", encoding="utf-8")
+        (self.root / "site").mkdir()
+        (self.root / "site" / "package-lock.json").write_text("{}", encoding="utf-8")
+        self.write(".github/workflows/ci.yml")
+        (self.root / ".github/workflows/ci.yml").write_text(
+            "steps:\n  - uses: own/tagged@v1\n", encoding="utf-8")
+        self.assertEqual({"Cargo.toml", "package.json", "uv.lock", "site/package-lock.json",
+                          "own/tagged"}, set(self.unchecked()))
+
+    def test_an_action_commit_without_a_version_tag_is_unchecked(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.tags = {"v2.0.0": TAG}
+        self.assertIn("carries no version tag", self.unchecked()["Own/act"][0])
+
+    def test_only_the_projects_own_path_packages_are_not_unchecked(self):
+        (self.root / "libs" / "mine").mkdir(parents=True)
+        package = '[[package]]\nname = "{}"\nversion = "1"\nsource = {}\n'
+        sources_of = {"mine": '{ directory = "libs/mine" }', "edited": '{ editable = "libs/mine" }',
+                      "outside": '{ editable = "../elsewhere" }', "copied": '{ directory = "../x" }',
+                      "fromgit": '{ git = "https://h.example/x" }', "wheel": '{ path = "a.whl" }'}
+        (self.root / "uv.lock").write_text("".join(package.format(*item) for item in
+                                                   sources_of.items()), encoding="utf-8")
+        self.assertEqual({"outside", "copied", "fromgit", "wheel"}, set(self.unchecked()))
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": {
+            "": {}, "node_modules/inner": {"link": True, "resolved": "libs/mine"},
+            "node_modules/outer": {"link": True, "resolved": "../elsewhere"}}}), encoding="utf-8")
+        self.assertEqual({"outside", "copied", "fromgit", "wheel", "outer"}, set(self.unchecked()))
+
     def test_only_a_declared_policy_blocks(self):
         self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity="MODERATE")]
         self.write("uv.lock")

@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from quenching.common.ecosystems import ACTIONS, NPM, UV, declared
+from quenching.common.ecosystems import ACTIONS, NPM, UV, Declared, declared
 from quenching.specs.selective import SEVERITIES, load_vulnerability_policy
 from quenching.toolchain.sources import UNKNOWN, Answer, actions_answer, npm_answer, uv_answer
 
@@ -16,17 +16,30 @@ POLICY_KEY = "specs.release.blockVulnerabilityFrom"
 _READERS = {UV: uv_answer, NPM: npm_answer}
 
 
-def _ask(root: Path, ecosystem: str, exact: list[str], cutoff: str) -> Answer:
-    if ecosystem not in (*_READERS, ACTIONS):
-        return Answer(reasons=["this check reads uv, npm and GitHub Actions only"])
-    if not exact:
-        return Answer(reasons=["no action is pinned by SHA" if ecosystem == ACTIONS
-                               else "declared without a lock"])
-    if ecosystem == ACTIONS:
-        return actions_answer(root, exact, cutoff)
+def _ask(root: Path, ecosystem: str, item: Declared, cutoff: str) -> Answer:
     answer = Answer()
-    for lock in exact:
-        answer.add(_READERS[ecosystem](root, lock, cutoff))
+    exact = item.exact
+    if ecosystem not in (*_READERS, ACTIONS):
+        why = "this check reads uv, npm and GitHub Actions only"
+        answer.reasons.append(why)
+        for path in (*exact, *item.loose):
+            answer.skip(path, [path], why)
+        return answer
+    if ecosystem == ACTIONS:
+        for entry in item.loose:
+            path, _, use = entry.partition(": ")
+            answer.skip(path, [use.partition("@")[0]], "pinned by tag or branch, not by SHA")
+    else:
+        for path in item.loose:
+            answer.skip(path, [path], "declared without a lock")
+    if not exact:
+        answer.reasons.append("no action is pinned by SHA" if ecosystem == ACTIONS
+                              else "declared without a lock")
+    elif ecosystem == ACTIONS:
+        answer.add(actions_answer(root, exact, cutoff))
+    else:
+        for lock in exact:
+            answer.add(_READERS[ecosystem](root, lock, cutoff))
     return answer
 
 
@@ -44,8 +57,10 @@ def check(root: str, now: datetime | None = None) -> tuple[dict[str, Any] | None
     cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=WAIT_DAYS)).strftime(
         "%Y-%m-%dT%H:%M:%SZ")
     rows = []
+    unchecked = []
     for name, item in declared(root).items():
-        answer = _ask(Path(root), name, item.exact, cutoff)
+        answer = _ask(Path(root), name, item, cutoff)
+        unchecked += [{"ecosystem": name, **entry} for entry in answer.unchecked]
         rows.append({
             "ecosystem": name,
             "state": "not-measured" if answer.reasons else "measured",
@@ -59,7 +74,7 @@ def check(root: str, now: datetime | None = None) -> tuple[dict[str, Any] | None
                 for row in part["vulnerabilities"] if policy and _blocks(row, policy)]
     return {"ok": not blocking, "root": root, "waitDays": WAIT_DAYS, "publishedBefore": cutoff,
             "policy": {"key": POLICY_KEY, "from": policy}, "blocking": blocking,
-            "ecosystems": rows}, {}
+            "unchecked": unchecked, "ecosystems": rows}, {}
 
 
 def _place(row: dict[str, Any], part: dict[str, Any]) -> str:
