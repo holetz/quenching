@@ -112,6 +112,20 @@ class Unread(unittest.TestCase):
         self.commit()
         self.assertEqual([], self.push([], old))
 
+    def test_a_push_names_a_blob_it_cannot_read_and_judges_the_files_after_it(self):
+        self.stage("a.txt", b"\0gone\n")
+        self.stage("b.txt", TEXTS["stray.txt"])
+        sha = self.git("rev-parse", ":a.txt")
+        commit = self.commit()
+        patch = subprocess.run(["git", "show", "--format=", "--full-index", commit], cwd=self.root,
+                               check=True, capture_output=True, text=True).stdout
+        (self.root / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+        unread: list[str] = []
+        found = leak._scan_binary(str(self.root), commit[:12], patch,
+                                  leak._Reader(self.pats, unread))
+        self.assertEqual([("b.txt", 2)], self.labels(found))
+        self.assertEqual([f"commit {commit[:12]}: a.txt"], unread)
+
     def test_a_file_an_attribute_shows_as_binary_is_judged_in_a_push(self):
         (self.root / ".gitattributes").write_text("*.lock binary\n", encoding="utf-8")
         self.git("add", ".gitattributes")

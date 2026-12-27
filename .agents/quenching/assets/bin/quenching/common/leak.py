@@ -619,13 +619,15 @@ def _unmarked_utf16(blob: bytes) -> str | None:
     """`blob` read as UTF-16 with no mark, when what comes out reads as text."""
     head = blob[:8192]
     codec = "utf-16-le" if head[1::2].count(0) >= head[0::2].count(0) else "utf-16-be"
+    start = head.decode(codec, errors="replace")     # most binaries end here, whatever their size
+    printable = sum(char != "\ufffd" and (char.isprintable() or char in "\r\n\t")
+                    for char in start)
+    if printable < len(start) * 0.95:
+        return None
     try:
-        text = blob.decode(codec)
+        return blob.decode(codec)
     except UnicodeDecodeError:
         return None
-    start = text[:4096]
-    printable = sum(char.isprintable() or char in "\r\n\t" for char in start)
-    return text if printable >= len(start) * 0.95 else None
 
 
 def _texts(blob: bytes) -> list[str]:
@@ -780,16 +782,30 @@ def _binary_changes(patch: str) -> Iterator[tuple[str, list[str], str]]:
             yield path, parents, new
 
 
+def _read_past(wanted: list[tuple[str, str]], new: str, path: str) -> int:
+    """Where the blobs after those of the file `path`, whose new blob is `new`, start."""
+    position = wanted.index((new, path)) + 1
+    while position < len(wanted) and wanted[position][1] == path:
+        position += 1
+    return position
+
+
 def _scan_binary(root: str, commit: str, patch: str, reader: _Reader) -> list[Finding]:
     """The lines a commit adds in the files its patch shows as binary: those no parent holds."""
     findings: list[Finding] = []
-    for path, parents, new in _binary_changes(patch):
+    changes = list(_binary_changes(patch))
+    wanted = [(sha, path) for path, parents, new in changes
+              for sha in (new, *parents) if not _is_zero(sha)]
+    read = _blobs(root, wanted)     # one git process for the commit, however many files
+    for path, parents, new in changes:
         where = f"commit {commit}: {path}"
         try:
-            blobs = [blob for _, blob in
-                     _blobs(root, [(sha, path) for sha in (new, *parents) if not _is_zero(sha)])]
-        except subprocess.CalledProcessError:     # a gitlink, or an object this clone lacks
+            blobs = [next(read)[1] for sha in (new, *parents) if not _is_zero(sha)]
+        except (subprocess.CalledProcessError, StopIteration):  # a gitlink, or an object not here
             reader.skip(where)
+            read.close()
+            wanted = wanted[_read_past(wanted, new, path):]
+            read = _blobs(root, wanted)
             continue
         texts = (reader.texts(where, blobs[0]) if _is_binary(blobs[0]) or _wide(blobs[0])
                  else [blobs[0].decode("utf-8", errors="replace")])
@@ -805,6 +821,7 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader) -> list[Fi
         for text in texts:
             added = "\n".join(line for line in text.splitlines() if line not in held)
             findings.extend(scan_text(where, added, reader.pats))
+    read.close()
     return list(dict.fromkeys(findings))
 
 
