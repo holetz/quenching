@@ -26,9 +26,8 @@ from test_specs_git_backend import GitStoreFixture
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.commands import cli
-from quenching.specs.backends.base import MAX_ARTIFACT_BYTES, BackendRefusal
+from quenching.specs.backends.base import MAX_ARTIFACT_BYTES, BackendRefusal, SpecBackend
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.backends.github import GitHubBackend
 from quenching.specs.backends.memory import MemoryBackend
 
 
@@ -226,11 +225,10 @@ class Refusals(GitStoreFixture):
         self.assertEqual([], backend.list_artifacts(1))
 
     def test_a_backend_without_the_capability_refuses(self):
-        backend = GitHubBackend("owner/repo", ".", types={}, open_issues=0)
+        backend = SpecBackend()
         with self.assertRaises(BackendRefusal) as caught:
             backend.write_artifact(1, "h.md", "text\n")
         self.assertEqual("sp-artifact-unsupported", caught.exception.err["code"])
-        self.assertEqual("github", caught.exception.err["message"].split("'")[1])
 
 
 class MemoryEquivalence(unittest.TestCase):

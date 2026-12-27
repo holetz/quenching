@@ -226,7 +226,7 @@ class Move:
 
     def test_a_waiting_write_another_clone_disputes_stops_the_move_and_stays(self):
         tracker = self.pending_write()
-        self.edit_on_the_branch(20, self.MINE + "\n## Discoveries\n\n- theirs\n")
+        self.edit_on_the_branch(20, self.MINE + "\n## Design\n\n- theirs\n")
         there = self.commits()
         code, refusal = self.migrate("--write")
         self.assertEqual((2, "sp-git-stale-write"), (code, refusal["code"]), refusal)
@@ -241,12 +241,11 @@ class Move:
         self.assertEqual((there, held, tracker),
                          (self.commits(), self.pending(), self.config.read_bytes()))
 
-    def test_the_record_names_the_tracker_and_the_card_is_off(self):
+    def test_the_record_names_the_tracker_and_no_card_is_declared(self):
         report = self.moved()
         record = json.loads(self.stored(".migration.json"))
         self.assertEqual((self.BACKEND, self.PLACE), (record["provider"], record["source"]))
-        self.assertEqual({"provider": "none"},
-                         json.loads(self.stored("quenching.json"))["specs"]["card"])
+        self.assertNotIn("card", json.loads(self.stored("quenching.json"))["specs"])
         self.assertIn(f'"provider": "{self.BACKEND}"', report["configChange"]["cards"])
 
 

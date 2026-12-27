@@ -997,11 +997,19 @@ describe("o conteúdo de uma edição", () => {
     expect(() => wired.tool(call("edit", { filePath: file, oldString: "key", newString: "name" }))).not.toThrow()
   })
 
-  it("recusa a escrita em .specs/ com backend git", () => {
+  it("recusa a escrita em .specs/ com a store git, declarada ou não, e só onde há arquivo de configuração", () => {
     const root = repo("edit-specs")
-    writeFileSync(join(root, ".agents", "quenching.json"), '{"backend": "git"}')
-    const wired = guard(environment(), root)
-    expect(() => wired.tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))).toThrow(/backend: git/)
+    const config = join(root, ".agents", "quenching.json")
+    const write = () => guard(environment(), root).tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))
+    expect(write).not.toThrow()
+    for (const document of ['{"backend": "git"}', "{}", '{"backend": null}']) {
+      writeFileSync(config, document)
+      expect(write, document).toThrow(/the spec store is the `quenching` branch/)
+    }
+    for (const document of ['{"backend": "github"}', "[]", "{"]) {
+      writeFileSync(config, document)
+      expect(write, document).not.toThrow()
+    }
   })
 })
 

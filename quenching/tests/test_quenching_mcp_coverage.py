@@ -16,6 +16,10 @@ PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Coverage(unittest.TestCase):
+    def test_the_two_checks_of_the_upgrade_actions_are_reads(self):
+        for name in ("specs_tracker_store", "specs_card_choice"):
+            self.assertEqual("read", catalog.CATALOG[name].cls, name)
+
     def test_every_verb_the_skill_agent_and_reference_bodies_cite_has_a_tool(self):
         bodies = coverage.bodies(str(PLUGIN))
         self.assertTrue(any(label.startswith("agents") for label, _ in bodies))
