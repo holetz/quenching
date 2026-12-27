@@ -162,9 +162,9 @@ class ListingSurfaceTests(unittest.TestCase):
         needed = re.search(r"(?m)^    needs: \[(.*)\]$", notice).group(1).split(", ")
         self.assertEqual(sorted(jobs), sorted(needed))
         self.assertIn("always() && github.ref == 'refs/heads/develop'", notice)
-        self.assertIn('select(.value.result != "success")', notice)
+        self.assertIn('$2 != "success"', notice)
 
-    @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash")
     def test_a_refused_read_of_the_jobs_leaves_the_notice_with_the_jobs_only(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         script = textwrap.dedent(declared.split("\n  notice:\n", 1)[1].split("\n        run: |\n", 1)[1])
@@ -183,7 +183,7 @@ class ListingSurfaceTests(unittest.TestCase):
             gh.chmod(0o755)
             for page in ("", "- Gate: a step\n"):
                 env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], STUB_PAGE=page,
-                           NEEDS='{"gate": {"result": "failure"}}', RUN="run-url", GH_REPO="o/r", GITHUB_RUN_ID="1")
+                           NEEDS="gate failure\n", RUN="run-url", GH_REPO="o/r", GITHUB_RUN_ID="1")
                 done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertIn("issue create", done.stdout)

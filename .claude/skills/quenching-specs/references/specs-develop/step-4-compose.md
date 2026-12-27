@@ -30,6 +30,12 @@ test whose diff the task produces goes in its `files:`
 ([artifacts.md](.agents/quenching/references/specs-develop/artifacts.md) §Execution metadata): left
 out, the verifier fails the branch for scope.
 
+**New text in an agent or command body:** read `components_read(verb="bench")` and write in
+`## Impact` the headroom in tokens (4 characters each): an agent's `agentBudget` less its
+`agentTokens`, on the tightest harness; a specs flow's `budget` less `tokens`. Another command body
+has lint's 12 KiB (`sk-body-size`). Text that does not fit is shortened or paid for by a cut, under
+the same budget.
+
 **Human attention.** The `effort` read shows a default. Record nothing, except when the tasks name
 an action outside the system (a credential, an account, a purchase, a manual deploy: `act` above 0)
 or the spec shows a written reason to pass the default. Then give all three parts, each one of

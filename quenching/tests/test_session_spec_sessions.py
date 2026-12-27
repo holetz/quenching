@@ -210,6 +210,18 @@ class ConductorTests(unittest.TestCase):
         self.assertEqual((got["reads"], got["set"], got["by"], got["loose"], got["wrapped"]),
                          ("1", "", "", "", ""))
 
+    def test_a_command_continued_on_the_next_line_is_one_command(self):
+        for sid, command in (("acquire", "cq git worktree acquire --branch b \\\n  --spec 2"),
+                             ("claim", "cq specs claim acquire \\\n  2"),
+                             ("merge", "cq git pr merge --url u \\\n  --spec 2"),
+                             ("argument", "echo \\\ncq specs claim acquire 3")):
+            self.session(sid)
+            if sid == "merge":
+                self.claim(sid, "1")
+            self.call(sid, "shell", command=command)
+        got = self.specs()
+        self.assertEqual((got["acquire"], got["claim"], got["merge"], got["argument"]), ("2", "2", "", ""))
+
     def test_a_call_aimed_at_another_repository_is_no_evidence(self):
         aimed = {
             "root": ("quenching_specs_external",
