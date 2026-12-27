@@ -124,6 +124,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/turn.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/upgrade.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/version.py": "source",

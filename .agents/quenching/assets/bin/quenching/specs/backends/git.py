@@ -51,6 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
                                    normalize_paths, patterns, pending_findings, pending_refusal,
                                    scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
+from quenching.common.turn import turn
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
@@ -2819,6 +2820,13 @@ class GitBackend(SpecBackend):
             raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
+        with turn(self.repo_root) as waited:
+            if waited:                  # whoever had the turn moved the heads a read resolved
+                self._heads_hint = None
+            return self._swap_local(apply, message)
+
+    def _swap_local(self, apply, message) -> dict[str, str]:
+        """The compare-and-swap of `_store_local`: what decides who wrote, turn or no turn."""
         for attempt in range(MAX_ATTEMPTS):
             if attempt:
                 time.sleep(random.uniform(0, 0.01 * 2 ** attempt))
