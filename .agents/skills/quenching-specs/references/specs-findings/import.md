@@ -95,8 +95,8 @@ It matches the whole formula and nothing looser; the report says the shape and h
 
 ## 4. Write the answers, in this order
 
-Only this session writes, one call at a time. A run that fails or returns no answer marks nothing, and
-an `n` the answer leaves out takes no mark: those lines come back in the next wave. A second run of a wave that found the same thing gets
+Only this session writes, one call at a time. A run that fails or returns no answer marks nothing: its lines come back in the next wave.
+So does an `n` the answer leaves out. A second run of a wave that found the same thing gets
 `sp-finding-similar`, handled below.
 
 **First the findings.** One per `holds`; read the `where` of a `high` one yourself before it. A `holds`
