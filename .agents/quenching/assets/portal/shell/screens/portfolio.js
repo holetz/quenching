@@ -14,18 +14,22 @@ const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
 const FIRST = 10;
 
 const segments = (row) => [...["done", "build", "design", "blocked"].map((name) => [name, row.segments[name]]),
-  ["unknown", row.segments.unread || 0]];
-const unreadText = (row) => (row.segments.unread ? " · " + trn("{n} não lida", "{n} não lidas", row.segments.unread) : "");
+  ["unmerged", row.segments.unmerged || 0], ["unknown", row.segments.unread || 0]];
+const unreadText = (row) => (row.segments.unmerged ? " · " + tr("{n} sem merge", { n: row.segments.unmerged }) : "")
+  + (row.segments.unread ? " · " + trn("{n} não lida", "{n} não lidas", row.segments.unread) : "");
+const atLeast = (n) => (n ? tr("ao menos {n}", { n }) : "?");
+// Uma story não lida pode estar concluída: o que se conta como concluído é um piso.
+const doneCount = (segments, done) => (segments.unread ? atLeast(done) : done);
 const blockedText = (row) => (row.segments.blocked ? " · " + trn("{n} bloqueada", "{n} bloqueadas", row.segments.blocked) : "");
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 // Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
-const doneText = (row) => (!row.unread_lines ? tr("{done} de {total} concluídas", { done: row.segments.done, total: total(row) })
-  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: row.segments.done ? tr("ao menos {n}", { n: row.segments.done }) : "?", total: total(row) }) : "?");
+const doneText = (row) => (!row.unread_lines ? tr("{done} de {total} concluídas", { done: doneCount(row.segments, row.segments.done), total: total(row) })
+  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: atLeast(row.segments.done), total: total(row) }) : "?");
 const isDone = (row) => total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
 
 function Waves({ row, span }) {
   return html`<tr class="pf-open"><td colspan=${span}><ul class="pf-waves">${row.waves.map((w) => html`<li data-wave=${w.wave}>
-    <span>${waveName(w)}</span><${SegBar} parts=${segments(w)} /><span class="note" data-test="wave-numbers">${tr("{done} de {total}", { done: w.done, total: w.total })}${blockedText(w)}${unreadText(w)}</span></li>`)}</ul>
+    <span>${waveName(w)}</span><${SegBar} parts=${segments(w)} /><span class="note" data-test="wave-numbers">${tr("{done} de {total}", { done: doneCount(w.segments, w.done), total: w.total })}${blockedText(w)}${unreadText(w)}</span></li>`)}</ul>
     ${row.at_risk.length ? html`<details data-test="at-risk"><summary>${trn("{n} spec em espera ou bloqueada", "{n} specs em espera ou bloqueadas", row.at_risk.length)}</summary>
       <ul>${row.at_risk.map((m) => html`<li data-risk=${m.label}>${m.title}: ${m.reason}</li>`)}</ul></details>` : null}</td></tr>`;
 }
@@ -137,6 +141,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
         ${shown.length ? null : html`<tr><td colspan=${columns} class="muted">${rows.length ? tr("Nenhum épico com os filtros atuais.") : tr("Nenhum épico aberto neste store.")}</td></tr>`}</tbody></table></div>
     <div class="legend"><span><span class="swatch seg-done"></span>${tr("Stories concluídas")}</span><span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span>
       <span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span><span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span>
+      <span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span>
       <span class="end">${tr("A ordem é o ranking que a triagem e os agentes seguem.")}</span></div></section>`;
 }
 
