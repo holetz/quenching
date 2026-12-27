@@ -628,15 +628,33 @@ function Cited({ item, tick }) {
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
 // falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
+// Uma escrita que soma texto e cuja resposta se perdeu (`error.offline`): o portal não sabe se ela foi feita.
+export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto não grava outra vez.");
+
+// `once(send, body)` manda o corpo com um `form_key`: o mesmo corpo leva a mesma chave, e o servidor responde o que o
+// primeiro envio gravou. Um sucesso a esquece, e o mesmo texto escrito de novo de propósito é gravado.
+export function useSendKey() {
+  const last = useRef(null);
+  return async (send, body) => {
+    const sent = JSON.stringify(body);
+    if (!last.current || last.current.sent !== sent) last.current = { sent, key: crypto.randomUUID() };
+    const answer = await send({ ...body, form_key: last.current.key });
+    last.current = null;
+    return answer;
+  };
+}
+
 // A resposta a uma nota, desenhada por quem mostra a lista e fora dela: uma releitura que tira a nota da lista (respondida
 // ou lida em outro lugar) não leva o que se escreve.
 export function NoteReply({ note, agent, listed, onClose, onDone }) {
+  const once = useSendKey();
   if (!note) return null;
   return html`<${FormDialog} title=${tr("Responder")} action=${tr("Enviar")} onClose=${onClose}
     note=${(listed ? "" : tr("Esta nota saiu da lista enquanto você escrevia. ")) + (agent ? AGENT_WARNING : tr("Até 600 caracteres, sem e-mail. A resposta é pública onde o store é."))}
     fields=${[{ name: "text", label: tr("Resposta"), type: "textarea" }]}
     onSubmit=${async (v) => {
-      const sent = await writeNote("message", { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id });
+      const sent = await once((body) => writeNote("message", body), { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id })
+        .catch((error) => { throw error.offline ? new Error(UNSURE) : error; });
       onDone(sent.agent ? tr("Resposta gravada como nota de agente: nada foi encerrado.") : tr("Resposta gravada."));
     }} />`;
 }
