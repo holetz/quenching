@@ -17,8 +17,8 @@ const MONTH = [tr("jan"), tr("fev"), tr("mar"), tr("abr"), tr("mai"), tr("jun"),
 // Em inglês o ano vai inteiro: "Dec 26" seria um dia.
 const monthYear = (d) => `${MONTH[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(LANGUAGE === "en" ? 0 : 2)}`;
 const weekStart = (d) => (LANGUAGE === "en" ? `${MONTH[d.getUTCMonth()]} ${d.getUTCDate()}` : `${iso(d).slice(8)}.${iso(d).slice(5, 7)}`);
-export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), dropped: tr("Abandonada") };
-const FILL = { done: "ok", build: "running", design: "", blocked: "critical", dropped: "" };
+export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), unmerged: tr("Sem merge"), unread: tr("Não lida"), dropped: tr("Abandonada") };
+const FILL = { done: "ok", build: "running", design: "", blocked: "critical", unmerged: "attention", unread: "", dropped: "" };
 const MODES = [["marcos", tr("Marcos")], ["epicos", tr("Épicos")], ["times", tr("Times")], ["carga", tr("Carga")]];
 const NO_TEAM = tr("Sem time");
 const parse = (iso) => Date.parse(iso + "T00:00:00Z");
@@ -46,7 +46,7 @@ const span = (items) => {
   const dated = items.filter((i) => i.start);
   return dated.length ? { start: dated.map((i) => i.start).sort()[0], end: dated.map((i) => i.end).sort().pop() } : null;
 };
-const stateOf = (items) => ["blocked", "build", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
+const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
 
@@ -189,7 +189,7 @@ function Load({ data, axis, count, limit, filters, shut, toggle }) {
 
 export const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${tr("{group} (cor de destaque = concluído)", { group })}</span><span><span class="swatch seg-done"></span>${tr("Concluída")}</span>
   <span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span><span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span>
-  <span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span><span><span class="swatch-goal"></span>${tr("Marco")}</span><span><span class="step-mark"></span>${tr("Etapa humana")}</span>`;
+  <span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span><span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span><span><span class="swatch-goal"></span>${tr("Marco")}</span><span><span class="step-mark"></span>${tr("Etapa humana")}</span>`;
 
 // As barras em tabela: o que a linha do tempo diz por posição e cor, por escrito, com dependências, caminho crítico e atraso.
 function BarTable({ bars, steps }) {
