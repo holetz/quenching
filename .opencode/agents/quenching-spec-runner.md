@@ -5,7 +5,12 @@ model: "claude-agent/sonnet"
 permission:
   edit: allow
   webfetch: deny
-  bash: allow
+  bash:
+    "*": allow
+    ".agents/quenching/bin/cq *specs finding-return*--write*": deny
+    "./.agents/quenching/bin/cq *specs finding-return*--write*": deny
+    "python3 .agents/quenching/bin/cq *specs finding-return*--write*": deny
+    "python .agents/quenching/bin/cq *specs finding-return*--write*": deny
   "quenching_*": allow
 tools:
   task: false

@@ -1349,17 +1349,30 @@ class Deploy(unittest.TestCase):
             self.assertFalse((self.target / rel).exists(), rel)
         self.assertTrue(any("MCP" in w for w in payload["warnings"]))
 
+    def test_the_opencode_agent_that_runs_every_command_denies_the_send(self):
+        code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
+        self.assertEqual(0, code, payload)
+        agents = self.target / ".opencode/agents"
+        runner = (agents / "quenching-spec-runner.md").read_text(encoding="utf-8")
+        denied = "".join(f'    "{pattern}": deny\n' for pattern in access.RETURN_PATTERNS)
+        self.assertIn('  bash:\n    "*": allow\n' + denied, runner)
+        for path in agents.glob("*.md"):
+            if path.name != "quenching-spec-runner.md":
+                self.assertNotIn("finding-return", path.read_text(encoding="utf-8").split("---")[1])
+
     def test_opencode_gets_the_depth_and_the_cq_rules_but_no_sibling_path(self):
         code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code, payload)
         opencode = json.loads((self.target / "opencode.json").read_text())
         self.assertEqual(4, opencode["experimental"]["subagent_depth"])
         self.assertNotIn("external_directory", opencode["permission"])
-        self.assertEqual({p: "allow" for p in access.OPENCODE_BASH},
+        self.assertEqual({**dict.fromkeys(access.OPENCODE_BASH, "allow"),
+                          **dict.fromkeys(access.RETURN_PATTERNS, "ask")},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": [],
-                          "bash": list(access.OPENCODE_BASH)}, manifest["opencodeConfig"])
+                          "bash": list(access.OPENCODE_BASH),
+                          "ask": list(access.RETURN_PATTERNS)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
     def test_write_records_again_the_extras_a_merge_dropped_from_the_manifest(self):
