@@ -151,7 +151,7 @@ Computed from the sections and records on every read; the most advanced match wi
 | `approved` | an `approved` record in frontmatter |
 | `executing` | any `[x]` or `[!]` box |
 
-A human may approve before every section is filled, so `approved` sorts after `ready`. A filled
+`record <id> approved` refuses a spec below `ready`, whoever approves; `approved` sorts after it. A filled
 `## Handoff` changes no stage: a spec may declare post-merge validation there before it is built.
 
 ## `## Impact` — the one parsed declaration

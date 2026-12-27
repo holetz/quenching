@@ -2,8 +2,7 @@
 
 Front-neutral: every command body shells out to the same single entry point, `cq`, naming its
 front as the first argument. The fronts are `specs`, `git`, `knowledge`, `components`, `design`, `opensource`,
-`ops`, `proof`, `toolchain`, `delivery`, and `security`; `config`, `portal` and `mcp` are named the same
-way, and all resolve it the same way.
+`ops`, `proof`, `toolchain`, `delivery`, `security` and `portal`; all resolve it alike.
 
 ## Resolving the tool
 
