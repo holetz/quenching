@@ -1002,6 +1002,10 @@ stamping an approval.
   on them declares both on the branch. While the branch does not exist and nobody could say whether a
   tracker still holds specs, every write refuses `sp-store-tracker-unknown`
   ([spec-backend.md](../architecture/spec-backend.md)).
+- **A lost file that `HEAD` tracks.** With no configuration file in the working tree, a `rolePolicy`
+  in the version at `HEAD` that restricts (below, in mode `enforce` and refusing something the default
+  admits) refuses every guarded write with `sp-role-policy-unread`, until `git restore <file>` or a
+  commit of the deletion.
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when
