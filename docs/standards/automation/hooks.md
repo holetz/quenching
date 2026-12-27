@@ -400,7 +400,8 @@ every handler on every call.
 "Leading `VAR=value` assignments are stripped before matching", and the
 [permissions page](https://code.claude.com/docs/en/permissions) lists the wrappers it strips
 (`timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`) without `env`. So
-`guard-shell` names `Bash(env *)` itself. Measured on 2026-12-27 (CLI 2.1.358, Linux, `claude -p` in
+`guard-shell` and `deny-claude-coauthor` name `Bash(env *)` themselves: both search the whole command,
+so they read one behind `env`. Measured on 2026-12-27 (CLI 2.1.358, Linux, `claude -p` in
 a throwaway project whose hooks wrote a marker and denied the call):
 
 | Command | `Bash(env *)` | The program's own rule |
@@ -430,17 +431,37 @@ every call, so no command ran):
 A rule that names more than the program (`gh pr *`, `*/gh *`, `*/az *`, `az *repos pr *`) also started
 on a line with `$(…)` or backticks where `gh *` and `az *` did not. On every probed line where
 `Bash(gh pr *)` or `Bash(az *repos pr *)` started, `Bash(*/gh *)` or `Bash(*/az *)` started too, so
-`guard-shell` dropped the two narrow rules; `deny-claude-coauthor` keeps its `gh pr *`, so a `gh pr`
-call starts two processes. In the PowerShell tool (`pwsh` on Linux; Windows was not run) `gh *` and
+`guard-shell` dropped the two narrow rules, and `deny-claude-coauthor` dropped its `gh pr *` for
+the same pair, sharing `guard-shell`'s handlers (spec 3243). In the PowerShell tool (`pwsh` on Linux; Windows was not run) `gh *` and
 `az *` started on every line the narrow rules did, case was ignored, `gh.exe` started
-`PowerShell(gh *)`, and `& $gh pr merge 1` started no rule, the narrow ones included. No rule names a
-backslash path: not measured. Sources, read
+`PowerShell(gh *)`, and `& $gh pr merge 1` started no rule, the narrow ones included. Sources, read
 as search excerpts: the [permissions page](https://code.claude.com/docs/en/permissions) gives
 `PowerShell(…)` rules the shape of the Bash ones, resolves common aliases and ignores case; the
 [hooks reference](https://code.claude.com/docs/en/hooks) says a rule naming more than the program
 runs the hook on `$(…)`, backticks or `$VAR`. Neither excerpt mentions `.exe`: what is said of
 `gh.exe` here is measured only, and nothing was run on Windows. Cost: a call that started nothing before, as `gh --version`, pays one
 guard start, median 44 ms (30 runs), beside 30 ms for the command.
+
+**`.exe` names and backslash paths, in the Bash tool** (spec 3243). Both hooks name `Bash(*git.exe *)`
+and `Bash(*gh.exe *)`, and `Bash(*\git *)` and `Bash(*\gh *)`; `guard-shell` also names the two `az`
+twins. Measured on 2026-12-27 (CLI 2.1.358, Linux, `claude -p`, a logging handler per rule and one
+with no `if` denying every call, so no command ran; nothing was run on Windows):
+
+| Command | Rule that starts |
+| --- | --- |
+| `gh.exe --version`, `/mnt/c/tools/gh.exe …`, `"C:\Program Files\GitHub CLI\gh.exe" …`, `C:\tools\gh.exe …` | `Bash(*gh.exe *)`, not `Bash(gh *)` nor `Bash(*/gh *)` |
+| `"C:\Program Files\GitHub CLI\gh" --version` | `Bash(*\gh *)` |
+| `gh.exe` with no argument | none |
+
+Git Bash on Windows with these forms is read on paper only: the
+[hooks reference](https://code.claude.com/docs/en/hooks) gives `if` the permission-rule syntax, and
+neither it nor the [permissions page](https://code.claude.com/docs/en/permissions) mentions `.exe` or
+backslashes. **The limits.** A rule that starts a hook does not make the guard read the command:
+`guard-shell` reads none of the `gh.exe` or `az.exe` forms, and `deny-claude-coauthor` reads neither
+`gh.exe pr` nor `gh -R o/r pr`. No `PowerShell(…)` rule names a backslash path (on `pwsh`, Linux,
+`C:\tools\gh.exe pr view 1` started none of `gh *` or `*/gh *`). **Cost:** on a line the CLI cannot
+split, as `echo $(date)`, every rule that begins with `*` starts its own process, identical commands
+included, so the six new rules add six there.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
