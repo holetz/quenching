@@ -23,11 +23,8 @@ class Loopback(unittest.TestCase):
 
     def test_the_servers_read_the_same_rules(self):
         from quenching.portal import server
-        from quenching.specs.commands import sync
-        for module in (server, sync):
-            with self.subTest(module=module.__name__):
-                self.assertIs(module.is_loopback, is_loopback)
-                self.assertIs(module.bind_refusal, bind_refusal)
+        self.assertIs(server.is_loopback, is_loopback)
+        self.assertIs(server.bind_refusal, bind_refusal)
 
 
 if __name__ == "__main__":

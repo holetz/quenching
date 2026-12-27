@@ -20,9 +20,7 @@ on the spot has a commit and no file. Findings are read with `cq specs findings`
 `cq specs finding-new` and changed with `cq specs finding-set`.
 
 **The git store alone holds findings.** On any other the three verbs answer exit 2
-`sp-element-unsupported`; a flow says so once and does what it did before the registry. So
-`cq specs migrate --to github` and `--to azure` refuse a store that holds one, open or closed
-(`sp-migrate-findings`), and `--accept-loss` does not pass it.
+`sp-element-unsupported`; a flow says so once and does what it did before the registry.
 
 ## The file
 
