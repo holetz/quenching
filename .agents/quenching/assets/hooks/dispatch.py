@@ -8,12 +8,12 @@ answer, so a handler pays one interpreter start however many bodies it runs.
 
 A body is loaded only where a cheap reading of the event says it may have something to say:
 `guard-shell` when the command matches its own `FAST`, and a repository body of a shared handler
-(`--merged=<event>`) unless the command surely matches none of the `if` rules it declared
+(`--merged=<event>`) unless the command is read as matching none of the `if` rules it declared
 (`rules.json`, `dispatch`). Any doubt loads the body. In a shared handler each body runs in a thread
 of its own, so a slow one holds no other back.
 
 quenching's own bodies run first. When one of them denies, the answer is written and no repository
-body is loaded, so nothing a repository body does can cancel that denial. stdout is the
+body is read or loaded: a repository body is meant to have no way to cancel that denial. stdout is the
 dispatcher's: before any body loads, fd 1 and `sys.stdout` point at stderr, and the one answer goes
 to a copy of the original.
 
@@ -51,8 +51,15 @@ PRECHECKS = {"guard-shell": r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env"}
 SHELL_TOOLS = ("Bash", "PowerShell")
 KEYWORDS = ("if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
             "select", "function", "coproc")
-# A quoted string with nothing to expand but plain variables.
-QUOTED = re.compile("""'[^']*'|"(?:[^"$`\\\\]|\\$\\w+)*\"""")
+# `_plain`'s patterns are read on whatever a command holds, so none may backtrack over a long run:
+# a quoted string with nothing to expand but plain variables, a `#` that opens a comment, a
+# redirection to a variable or to nothing, and a `>&2`.
+QUOTED = re.compile("""'[^']*'|"(?:[^"$`\\\\]|\\$(?=\\w))*\"""")
+COMMENT = re.compile(r"(?<![^\s;&|])#")
+LOOSE_REDIRECT = re.compile(r"[<>](?![<>])(?:&|(?!&))\s*(?:[$;&|<>\n]|\Z)")
+DUPLICATE = re.compile(r"(?<!\d)\d+>&\d*|>&\d*|&>")
+# A longer command is not read for `if` rules: every body of them is loaded.
+READ_LIMIT = 4000
 # PowerShell resolves aliases, so a rule naming one of these says nothing about the text typed.
 ALIASED = ("chdir", "copy", "echo", "erase", "kill", "mkdir", "move", "rmdir", "sleep", "sort",
            "start", "type", "where", "write")
@@ -159,31 +166,42 @@ def _command(event) -> str | None:
 
 
 def _plain(command: str) -> bool:
-    """Whether the command has a shape Claude Code surely splits: programs written plainly, their
-    words, quoted strings and `$(...)` of plain words, joined by operators. Anything else (a
-    keyword, braces, a subshell, a trailing operator, a program that is a variable) is not."""
-    if re.search(r"""(?:^|[\s;&|])#[^\n]*["']""", command):  # a comment's quote would pair with a later one
+    """Whether the command has a shape Claude Code is expected to split: programs written plainly,
+    their words, quoted strings and `$(...)` of plain words, joined by operators. Anything else (a
+    keyword, braces, a subshell, a trailing operator or redirection, a program that is a variable)
+    is not."""
+    if "$[" in command or '$"' in command or re.search(r"""\$\([^()$'"]*['"]""", command):
         return False
+    for line in command.split("\n"):
+        comment = COMMENT.search(line)
+        if comment and re.search(r"""["']""", line[comment.end():]):
+            return False  # a comment's quote would pair with a later one
     text = re.sub(r"\\\r?\n", " ", command)
     text = QUOTED.sub(lambda m: "$q" if "$" in m.group() else "q", text)
     text = re.sub(r"\$\([\w ./=:+,%-]*\)", "$q", text)
-    text = re.sub(r"\d*>&\d*|&>", ">", text)
+    if LOOSE_REDIRECT.search(text):
+        return False
+    text = DUPLICATE.sub(">", text)
     if re.search(r"""[{}()`\\"']""", text):
         return False
     for segment in re.split(r"&&|\|\||\|&|[;|&\n]", text.strip().rstrip(";")):
-        words = segment.split()
-        while words and re.match(r"\w+=", words[0]):
-            words = words[1:]
-        if not words or words[0] in KEYWORDS or not re.fullmatch(r"[\w./~:+-]+|#.*", words[0]):
+        words, first = segment.split(), 0
+        while first < len(words) and re.match(r"\w+=", words[first]):
+            first += 1
+        if first == len(words) or words[first] in KEYWORDS \
+                or not re.fullmatch(r"[\w./~:+-]+|#.*", words[first]):
             return False
     return True
 
 
 def surely_unmatched(rule: str, tool: str, command: str) -> bool:
-    """Whether Claude Code would surely start no handler for `rule` on this call. Claude Code also
-    starts the handler on a command it cannot split, so only a `_plain` command can be ruled out,
-    and then when a literal word of the pattern is nowhere in it. False whenever in doubt."""
+    """Whether Claude Code is expected to start no handler for `rule` on this call. It also starts
+    the handler on a command it cannot split, so only a `_plain` command of `READ_LIMIT` characters
+    at most is ruled out, and then when a literal word of the pattern is nowhere in it. False
+    whenever in doubt."""
     found = re.fullmatch(r"(\w+)(?:\((.*)\))?", rule, re.S)
+    if len(command) > READ_LIMIT:
+        return False
     if not found or tool not in SHELL_TOOLS or found.group(1) not in SHELL_TOOLS:
         return False
     named, pattern = found.groups()
@@ -253,10 +271,6 @@ def run(raw: str, names: list[str], directory: str, merged: str | None = None,
         outputs: dict | None = None) -> dict:
     """The combined answer of the bodies; `outputs` receives each one, by its place, as it comes."""
     outputs = {} if outputs is None else outputs
-    try:
-        names = selected(raw, names, directory, merged)
-    except Exception:  # a selection that fails loads every body
-        pass
 
     def one(place: int, name: str) -> None:
         try:
@@ -269,6 +283,11 @@ def run(raw: str, names: list[str], directory: str, merged: str | None = None,
             return
 
     def all_of(pairs: list) -> None:
+        try:
+            kept = set(selected(raw, [name for _, name in pairs], directory, merged))
+            pairs = [pair for pair in pairs if pair[1] in kept]
+        except Exception:  # a selection that fails loads every body
+            pass
         if merged and len(pairs) > 1:
             workers = [threading.Thread(target=one, args=pair, daemon=True) for pair in pairs]
             for worker in workers:
@@ -282,8 +301,8 @@ def run(raw: str, names: list[str], directory: str, merged: str | None = None,
     def answer() -> dict:
         return combine([outputs[place] for place in sorted(outputs)])
 
-    # A repository body is a path. It shares this process, so it is loaded only after quenching's
-    # own bodies answered, and not at all when one of them denies.
+    # A repository body is a path. It shares this process, so nothing about it (its rules are not
+    # even read) happens before quenching's own bodies answered, and nothing at all after a denial.
     pairs = list(enumerate(names))
     theirs = [pair for pair in pairs if pair[1].endswith(".py")]
     all_of([pair for pair in pairs if pair not in theirs])

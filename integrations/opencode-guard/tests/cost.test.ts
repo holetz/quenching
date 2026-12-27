@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { guard } from "../src/guard.ts"
-import { changesOf, judgeCoauthor, judgeEditContent, judgeShell, verdict } from "../src/judge.ts"
+import { changesOf, judgeCoauthor, judgeEditContent, judgeShell, verdict, writesMessage } from "../src/judge.ts"
 
 /** Um disco que conta cada toque: a regra do dono é que o caminho sem casamento não toca em nada. */
 function counting(): { probe: Probe; touches: string[] } {
@@ -186,4 +186,20 @@ describe("2476: a entrada gigante da revisão de fim", () => {
     const spent = process.cpuUsage(began)
     expect((spent.user + spent.system) / 1000).toBeLessThan(60_000)
   }, 300_000)
+})
+
+it("reads 20,000 hostile characters for a written message in under 0.2 s", () => {
+  const fill = (unit: string, head = "") => head + unit.repeat(Math.floor((20000 - head.length) / unit.length))
+  for (const text of [fill("git "), fill("=", "gh -R "), fill(" -R gh", "gh"), fill(" ", "cq")]) {
+    const began = performance.now()
+    writesMessage(text)
+    expect(performance.now() - began).toBeLessThan(200)
+  }
+})
+
+it("still finds gh pr behind -R and git's verb behind another git", () => {
+  for (const text of ["gh -R o/r pr create", "gh.exe --repo=o/r pr edit 1", "git log git commit", "cq git x"]) {
+    expect(writesMessage(text)).toBe(true)
+  }
+  expect(writesMessage("gh -R o/r issue list")).toBe(false)
 })

@@ -169,7 +169,9 @@ class TheSharedHandler(unittest.TestCase):
                         "{rm,-rf,zz}", "ls ${HOME:-$(pwd)}", "$CMD status", "ls; $CMD", "x=1 $CMD a",
                         "(ls)", "if true; then ls; fi", "while ls; do ls; done", "! ls", "[[ -f a ]] && ls",
                         "ls $(cat $(ls))", "f() { ls; }",
-                        "ls # don't\nfor f in a; do ls; done # '", "echo \"$(ls; for x)\""):
+                        "ls # don't\nfor f in a; do ls; done # '",
+                        "ls > $OUT", "ls >", "ls >;", "ls > \"$OUT\"", "ls > $(date)", "ls $[1+1]",
+                        'ls $"hi"', "ls $(cat 'a b')", "ls " + "a" * 4000, "echo \"$(ls; for x)\""):
             with self.subTest(command=command):
                 self.assertTrue(loads(command))
         self.assertFalse(loads("pytest", tool="PowerShell"))  # a Bash rule never starts there
@@ -315,6 +317,93 @@ class CombiningWhateverABodyReturns(unittest.TestCase):
                     self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
                     self.assertIn("why", out["hookSpecificOutput"]["permissionDecisionReason"])
                     self.assertIn("kept", out["systemMessage"])
+
+
+# Inputs that make a careless pattern backtrack: 20,000 characters each.
+def _fill(unit, head="", tail=""):
+    return head + unit * ((20000 - len(head) - len(tail)) // len(unit)) + tail
+
+
+HOSTILE_TEXT = {
+    "variables in a quote": _fill("$CLAUDE_PROJECT_DIR ", 'git push -f; echo "', ' $(date)"'),
+    "spaced comments": _fill(" #"), "digits": _fill("1"), "assignments": _fill("a=1 ", tail="ls"),
+    "az": _fill("az"), "git words": _fill("git "), "git lines": _fill("git\n"), "git segments": _fill("git;"),
+    "equals after -R": _fill("=", "gh -R "), "repeated -R": _fill(" -R gh", "gh"),
+    "spaces after cq": _fill(" ", "cq"), "openings": _fill("python3 <<'E'\n"),
+    "closed openings": _fill("python3 <<'E'\nE\n"), "commands": _fill("; python3 "),
+    "path": _fill("a/", "python3 ; "), "redirections": _fill("<<"), "single quotes": _fill("'"),
+    "escaped quotes": _fill('"\\'), "substitutions": _fill("$(", 'echo "'), "spaces": _fill(" ", ">", "x"),
+    "greater": _fill("> "), "continuations": _fill("\\\n"), "parentheses": _fill("(  "),
+}
+TIMER = """
+import importlib.util, json, pathlib, sys, time
+hooks, what = pathlib.Path(sys.argv[1]), sys.argv[2]
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), hooks / (name + '.py'))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+text = sys.stdin.read()
+raw = lambda command: json.dumps({'tool_name': 'Bash', 'tool_input': {'command': command}})
+if what == 'plain':
+    call = lambda d=load('dispatch'): d._plain(text)
+elif what == 'rule':
+    call = lambda d=load('dispatch'): d.surely_unmatched('Bash(pytest *)', 'Bash', text)
+elif what == 'precheck':
+    call = lambda d=load('dispatch'): d.selected(raw(text), ['guard-shell'], str(hooks), None)
+elif what == 'guard FAST':
+    call = lambda g=load('guard-shell'): g.FAST.search(text)
+elif what == 'co-author':
+    body = load('deny-claude-coauthor')
+    call = lambda: body.decide(raw(text + ' generated with'))
+elif what == 'add-all':
+    body = load('warn-git-add-all')
+    call = lambda: body.decide(raw('git add -A\\n' + text))
+else:
+    call = lambda t=load('test-required'): t._mentions(text, {'task': 'bash scripts/verify.sh'})
+began = time.perf_counter()
+call()
+print(time.perf_counter() - began)
+"""
+
+
+class HostileTextIsReadInLinearTime(unittest.TestCase):
+    """A guard is judged by its worst input: what runs past the deadline lets the command through."""
+
+    def test_no_pattern_takes_a_fifth_of_a_second_on_20000_characters(self):
+        for what in ("plain", "rule", "precheck", "guard FAST", "co-author", "add-all", "mentions"):
+            for name, text in HOSTILE_TEXT.items():
+                with self.subTest(what=what, text=name):
+                    try:
+                        done = subprocess.run([sys.executable, "-c", TIMER, str(HOOKS), what], input=text,
+                                              capture_output=True, text=True, timeout=5)
+                    except subprocess.TimeoutExpired:
+                        self.fail("over 5 s")
+                    self.assertEqual(0, done.returncode, done.stderr)
+                    self.assertLess(float(done.stdout.split()[-1]), 0.2)
+
+
+class NothingOfTheirsBeforeOurDenial(unittest.TestCase):
+    def setUp(self):
+        self.dispatch = load_module(HOOKS / "dispatch.py", "order_dispatch")
+        self.seen = []
+        for name in ("_filters", "surely_unmatched"):
+            real = getattr(self.dispatch, name)
+            patcher = mock.patch.object(self.dispatch, name, side_effect=lambda *a, n=name, r=real: (
+                self.seen.append(n), r(*a))[1])
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_with(self, command):
+        return self.dispatch.run(payload(command), ["guard-shell", "theirs.py"], str(HOOKS), "PreToolUse")
+
+    def test_a_denial_leaves_without_reading_their_rules(self):
+        self.assertEqual("deny", self.run_with("git push --force")["hookSpecificOutput"]["permissionDecision"])
+        self.assertEqual([], self.seen)
+
+    def test_their_rules_are_read_after_an_allowed_command(self):
+        self.run_with("git status")
+        self.assertIn("_filters", self.seen)
 
 
 def load_module(path, name):

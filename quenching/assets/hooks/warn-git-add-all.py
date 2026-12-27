@@ -17,6 +17,7 @@ stream; input that is not JSON or does not tokenize keeps the regex's verdict.
 Runs under Claude Code and the GitHub Copilot harness, from bash, PowerShell or cmd — the deploy
 launches it through one polyglot `python -c` line. Fails open: any crash prints `{}`.
 """
+import bisect
 import json
 import re
 import shlex
@@ -34,38 +35,71 @@ GIT = re.compile("git")
 GIT_ANY_CASE = re.compile("git", re.I)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # A here-document with a quoted delimiter that Python or Node reads: its lines are that program's
-# source, which the shell never runs.
-SOURCE_BODY = re.compile(r"""^([^\n]*?(?:^|[;&|(])[ \t]*(?:[\w./-]*/)?(?:python[0-9.]*|node)(?=[ \t<])"""
-                         r"""[^\n;&|]*<<-?[ \t]*(['"])(\w+)\2[^\n]*)\n(?s:.*?)^[ \t]*\3$""", re.M)
-def _unquoted(before: str) -> bool:
-    """Whether the text after `before` is outside every quote and comment."""
-    quote, at = "", 0
-    while at < len(before):
-        char = before[at]
+# source, which the shell never runs. Read line by line and segment by segment, so no pattern runs
+# over more than one of them.
+SOURCE_WORD = re.compile(r"(?:^|\()[ \t]*(?:[\w./-]*/)?(?:python[0-9.]*|node)(?=[ \t<])")
+QUOTED_HEREDOC = re.compile(r"""<<-?[ \t]*(['"])(\w+)\1""")
+
+
+def _quote_after(text: str, quote: str) -> str:
+    """The quote open after `text`, given the one open before it; "#" inside a comment."""
+    at = 0
+    while at < len(text):
+        char = text[at]
         if char == "\\" and quote != "'":
             at += 1
         elif quote:
             quote = "" if char == quote else quote
         elif char in "'\"":
             quote = char
-        elif char == "#" and (at == 0 or before[at - 1] in " \t\n;&|("):
-            at = before.find("\n", at)
-            if at < 0:
-                return False
+        elif char == "#" and (at == 0 or text[at - 1] in " \t;&|("):
+            return "#"
         at += 1
-    return not quote and "$'" not in before  # `\'` does not close a `$'...'`
+    return quote
+
+
+def _source_opening(line: str) -> tuple[int, str] | None:
+    """Where in `line` a Python or Node here-document opens, and its delimiter."""
+    offset = 0
+    for segment in re.split(r"[;&|]", line):
+        word = SOURCE_WORD.search(segment)
+        found = None
+        if word:
+            for found in QUOTED_HEREDOC.finditer(segment, word.end()):
+                pass
+        if found:
+            return offset + found.start(), found.group(2)
+        offset += len(segment) + 1
+    return None
 
 
 def _without_sources(command: str) -> str:
-    """The command less the bodies of `SOURCE_BODY`, only where the shell reads the opening as one:
-    outside quotes and comments, and in no other here-document."""
-    kept, done, stripped = "", 0, 0
-    for found in SOURCE_BODY.finditer(command):
-        head = kept + command[done:found.start()]
-        before = head + command[found.start():command.rfind("<<", found.start(), found.start(2))]
-        if before.count("<<") == stripped and _unquoted(before):
-            kept, done, stripped = head + found.group(1), found.end(), stripped + 1
-    return kept + command[done:]
+    """The command less the bodies of those here-documents, only where the shell reads the opening
+    as one: outside quotes and comments, with no `$'...'` (whose `\\'` does not close it) and no
+    other here-document before it."""
+    if "<<" not in command:
+        return command
+    lines = command.split("\n")
+    closers: dict[str, list[int]] = {}
+    for number, line in enumerate(lines):
+        closers.setdefault(line.lstrip(" \t"), []).append(number)
+    kept, quote, clean, at = [], "", True, 0
+    while at < len(lines):
+        line, end = lines[at], None
+        kept.append(line)
+        opening = _source_opening(line) if clean else None
+        if opening:
+            start, delimiter = opening
+            before, later = line[:start], closers.get(delimiter, [])
+            found = bisect.bisect_right(later, at)
+            if found < len(later) and "<<" not in before and "$'" not in before \
+                    and not _quote_after(before, quote):
+                end = later[found]
+        quote = _quote_after(line, quote)
+        quote = "" if quote == "#" else quote
+        clean = clean and "$'" not in line and line.count("<<") == (end is not None)
+        at = at + 1 if end is None else end + 1
+    return "\n".join(kept)
 
 
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
@@ -172,12 +206,16 @@ def _bypass(words: list[str]) -> bool:
 def _fast(raw: str, stretch: re.Pattern, rest: re.Pattern, git: re.Pattern) -> bool:
     """Whether some stretch of `raw` holds `git` followed by `rest`, which may run one character
     past the stretch (the separator that ends it) and reads `$` only at the end of `raw`."""
+    match = None
     for found in stretch.finditer(raw):
         first = git.search(raw, found.start(), found.end())
         if first is None:
             continue
-        match = rest.search(raw, first.end())
-        if match and match.start() <= found.end():
+        if match is None or match.start() < first.end():  # else it is still the next one
+            match = rest.search(raw, first.end())
+            if match is None:
+                return False
+        if match.start() <= found.end():
             return True
     return False
 
