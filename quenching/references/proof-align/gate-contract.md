@@ -193,7 +193,8 @@ What surrounds the skip may change it, so the check is silent when:
 
 Known limits, not read, where a report can be wrong: a hook that deselects tests
 (`pytest_collection_modifyitems`), the code under test, a helper outside the tests root or imported
-only by another helper, a plugin or a runner setting, a runner image that already has the tool, and a
+only by another helper, a `skip` in the `__init__.py` of a parent package of an imported helper (with
+`from tests.kit.need import a`, `tests/kit/__init__.py` is not read), a plugin or a runner setting, a runner image that already has the tool, and a
 package that installs the tool under another name.
 
 ## Finding codes
