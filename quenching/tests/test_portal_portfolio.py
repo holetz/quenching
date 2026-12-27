@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -24,6 +24,7 @@ from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from test_portal_honest_read import Refusing
+from test_portal_marcos import in_another_day
 
 CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
 BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
@@ -322,6 +323,7 @@ class Checking(StoreCase):
 
 class Gantt(StoreCase):
     def test_the_bars_edges_and_critical_path_are_the_schedules(self):
+        in_another_day(self)
         data = self.panel.gantt(self.ctx, {})
         schedule = self.cli("schedule", "--all")
         bars = {b["id"]: b for b in data["bars"]}
@@ -336,7 +338,7 @@ class Gantt(StoreCase):
             self.assertEqual(bar["critical"], bar["id"] in schedule["criticalPath"])
         self.assertIn({"from": self.alfa, "to": self.beta}, data["edges"])
         self.assertEqual(data["zoom"], "week")
-        self.assertEqual(data["today"], datetime.now(timezone.utc).date().isoformat())
+        self.assertEqual(data["today"], date.today().isoformat())
         self.assertIsNone(data["reason"])
 
     def test_the_bars_are_grouped_by_epic_with_the_state_of_each(self):

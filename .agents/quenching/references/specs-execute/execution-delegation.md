@@ -41,6 +41,9 @@ or per section of tasks, never per task (§The cost of delegating, and when it i
 - the task declares `files:` — the sub-agent gets a bounded scope, not the whole repo;
 - the task writes nothing under `/docs/`.
 
+A brief that sends the executor to a real target carries the rule **What may leave a real target** of
+[step 4](.agents/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md).
+
 Pin it to the session model, with one exception: **the `haiku` rung is a model downgrade decided
 per task, inside the one sub-agent that owns the file or the section — not a spawn per task.** When
 `specs_read(verb="estimate", spec=<id>, task=<tid>)` reports `smallTierEligible: true` — an
