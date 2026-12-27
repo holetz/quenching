@@ -12,12 +12,18 @@ editable copy, whatever wrote it — the retired `cq components translate` inclu
 conflict for the human to settle, and nothing is written. The legacy `openspec-*` skills and
 `opsx/` commands are not this migration's and stay where they are.
 
-Without `--write` it only plans: exit 0 with `conformant: true` when there is nothing to do, exit
+A router refuses, as a conflict of its family, what grouping would lose: a member that declares
+`hooks:`, a shortcut that holds more than the pointer to its reference or a frontmatter key its
+generated form does not carry, a Skill-tool call to a member that has no sure new spelling, and an
+agent under `.claude/`, `.agents/` or `.opencode/` `agents/` whose `skills:` preload list names a
+member. A file that is not UTF-8 and holds a link the run would break is a conflict too.
+
+Without `--write` it only plans, with the same refusals and the same `rewrites`: exit 0 with `conformant: true` when there is nothing to do, exit
 1 with the operations otherwise. Two editable copies that disagree are a conflict: reported, and
 nothing is written. `--write` first reads every file it will rewrite and checks every move and
 removal, so a refusal comes before anything changes; then it applies the plan with `git mv` and
-`git rm`, so history follows the moved files, then rewrites the citations inside them. Grouping a family under a router also
-recomputes every relative Markdown link the run would break. A pending edit stays out of the
+`git rm`, so history follows the moved files, then rewrites the citations inside them and every
+relative Markdown link the run would break. A pending edit stays out of the
 index: there the file only changes path, the rewrite stays on disk, and `unstaged` names it for the
 person to `git add`. Only with a router does a file the move rewrites, a member's `SKILL.md`, go in
 whole, named in `stagedWithEdits`. A file that cannot be
@@ -35,7 +41,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -300,6 +306,62 @@ def _final_files(plan: Plan) -> dict[str, str]:
     return {moved.get(rel, rel): rel for rel in sorted(plan.tracked) if rel not in plan.removed}
 
 
+_POINTER_LINE = re.compile(r"(?:Read|Load|Follow)\s+(?:\[(?P<label>[^\]\n]*)\]\()?[`<]?(?P<path>[^\s`()<>\[\]]+)"
+                           r"[`>]?\)?(?:\s+(?:whole\s+)?and\s+follow\s+it)?\.?")
+_FRONTMATTER = re.compile(r"---\n.*?^---(?:\n|\Z)", re.DOTALL | re.MULTILINE)
+
+
+def _body_start(text: str) -> int:
+    front = _FRONTMATTER.match(text)
+    return front.end() if front else 0
+
+
+def _declares_hooks(text: str) -> bool:
+    return any(key_name(line) == "hooks" for line in text[:_body_start(text)].splitlines())
+
+
+def _folders(files: Iterable[str]) -> set[str]:
+    return {parent.as_posix() for rel in files for parent in Path(rel).parents}
+
+
+def _only_points(text: str, family: str, flow: str,
+                 moments: list[tuple[str, str, set[str]]]) -> bool:
+    """Whether a shortcut's body is nothing, or the one line that loads its own reference: the path
+    ends in `<family>/references/<flow>.md` or `<family>-flows/<flow>.md` and resolves, from the
+    repository root or from the shortcut's folder and through folders that exist, to the reference
+    file, and a link label is exactly that path as written, its file name, the member name or the
+    flow name. Any other text may be an instruction of its own. `moments` is the shortcut, the
+    reference and the folders, as they are today and as the layout move leaves them."""
+    lines = [line.strip() for line in text[_body_start(text):].splitlines() if line.strip()]
+    if not lines:
+        return True
+    found = _POINTER_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
+    if not found:
+        return False
+    path, label = found["path"], found["label"]
+    return (path.endswith((f"/{family}-flows/{flow}.md", f"/{family}/references/{flow}.md"))
+            and label in (None, path, posixpath.basename(path), f"{family}-{flow}", flow)
+            and any(posixpath.normpath(posixpath.join(folder, path)) == reference
+                    and _walks(folder, path, folders.__contains__)
+                    for shortcut, reference, folders in moments
+                    for folder in ("", posixpath.dirname(shortcut))))
+
+
+# The router replaces `name` and `description`; the rest is what quenching wrote on its own typed
+# shortcuts. `hooks` is refused on its own.
+_SHORTCUT_KEYS = ("name", "description", "argument-hint", "allowed-tools", "disable-model-invocation",
+                  "hooks")
+
+
+def _extra_keys(text: str) -> list[str]:
+    """The top-level frontmatter keys of a shortcut that would be dropped with it and change how
+    its flow runs. A top-level line that is no `key: value` is named whole."""
+    block = textwrap.dedent("\n".join(text[:_body_start(text)].splitlines()[1:-1]))
+    found = [key_name(line) or line.strip() for line in block.splitlines()
+             if line.strip() and not line.startswith((" ", "\t", "#", "- "))]
+    return [key for key in found if key not in _SHORTCUT_KEYS]
+
+
 def build_routers(plan: Plan) -> list[dict]:
     """The families of the target's own skills that earn a router, read off the layout the plan
     leaves: per family its `kind` (`new` or `existing`), `router`, `members`, `flows`, the `grant`
@@ -322,6 +384,7 @@ def build_routers(plan: Plan) -> list[dict]:
                         "relpath": src[len(commands):] if src.startswith(commands) else f"{name}/SKILL.md",
                         "frontmatter": parse_frontmatter(text)})
     by_name = {entry["command"].lstrip("/"): entry for entry in entries}
+    today, after = _folders(final.values()), _folders(final)
     routers = []
     for family, item in compute_families(entries).items():
         if not item["candidate"]:
@@ -334,10 +397,32 @@ def build_routers(plan: Plan) -> list[dict]:
         if item["kind"] == "new" and os.path.lexists(plan.repo / router):
             conflicts.append({"path": router, "with": family, "why": "the file exists but is not tracked"})
         for member, flow in zip(members, item["flows"]):
+            target = f"{skills}{family}/references/{flow}.md"
             if by_name[member]["unread"]:
                 conflicts.append({"path": by_name[member]["path"], "with": family,
                                   "why": f"its `allowed-tools` cannot be read: {by_name[member]['unread']}"})
-            target = f"{skills}{family}/references/{flow}.md"
+            if _declares_hooks(by_name[member]["text"]):
+                conflicts.append({"path": by_name[member]["path"], "with": family,
+                                  "why": "declares `hooks:`, which stop running once it is no skill"})
+            if item["kind"] == "existing":
+                folder = f"{skills}{member}/"
+                extra = [src for dst, src in final.items()
+                         if dst.startswith(folder) and dst != folder + "SKILL.md"]
+                conflicts += [{"path": src, "with": family,
+                               "why": "a file of the shortcut, which grouping deletes"}
+                              for src in extra]
+                path = by_name[member]["path"]
+                moments = [moment for dst, src in final.items()
+                           if _reference_home(dst, family) == target
+                           for moment in ((path, src, today), (folder + "SKILL.md", dst, after))]
+                if not _only_points(by_name[member]["text"], family, flow, moments):
+                    conflicts.append({"path": by_name[member]["path"], "with": family,
+                                      "why": "the shortcut holds instructions of its own; move them "
+                                             "into its reference and leave one `Read <reference>` line"})
+                conflicts += [{"path": by_name[member]["path"], "with": family,
+                               "why": f"its frontmatter declares `{printable(key)}`, which is lost "
+                                      "when the shortcut is deleted"}
+                              for key in _extra_keys(by_name[member]["text"])]
             if item["kind"] == "new":
                 unread = _unreadable_grant(by_name[member]["text"],
                                            by_name[member]["frontmatter"].get("allowed-tools", ""))
@@ -368,16 +453,17 @@ def _table_flows(router_text: str) -> set[str]:
     return set(TABLE_ROW_RE.findall(router_text))
 
 
+def _reference_home(path: str, family: str) -> str | None:
+    """Where a reference of the family ends up: beside the router, wherever it is today."""
+    home = f"{SKILLS.as_posix()}/{family}/references/"
+    for old in (home, f".agents/references/{family}-flows/", f".claude/references/{family}-flows/"):
+        if path.startswith(old):
+            return home + path[len(old):]
+    return None
+
+
 def _existing_refs(final: dict[str, str], family: str) -> set[str]:
-    """Where the family's references end up: beside the router, wherever they are today."""
-    out = set()
-    for path in final:
-        for old in (f".agents/references/{family}-flows/", f".claude/references/{family}-flows/"):
-            if path.startswith(old):
-                out.add(f"{SKILLS.as_posix()}/{family}/references/{path[len(old):]}")
-        if path.startswith(f"{SKILLS.as_posix()}/{family}/references/"):
-            out.add(path)
-    return out
+    return {home for path in final if (home := _reference_home(path, family))}
 
 
 def invocation(path: str) -> str | None:
@@ -851,25 +937,34 @@ def _map_links(text: str, change: Callable[[str], str]) -> str:
             at = end
         return out + block[at:]
 
-    front = re.match(r"---\n.*?^---(?:\n|\Z)", text, re.DOTALL | re.MULTILINE)
-    body = front.end() if front else 0
+    body = _body_start(text)
     return text[:body] + rewrite_prose(text[body:], rewrite)
 
 
-def read_links(plan: Plan, places: dict[str, str], gone: set[str],
-               writes: Writes) -> dict[str, list[str | None]]:
-    """Before anything moves: for each tracked `.md`, under the path it ends at, what each of its
-    links must say after the run. None is a link the run does not own."""
+def _own_files(plan: Plan, gone: set[str], rels: list[str]) -> list[str]:
+    """The files of `rels` that outlive the run and that the run may rewrite: regular files the
+    deploy and the bridge do not own."""
     repo = plan.repo
     deployed_files, deployed_skills = _deployed(repo)
     bridged = tuple(f"{CLAUDE.as_posix()}/skills/{name}/" for name in _bridged(repo))
+    return [rel for rel in rels
+            if rel not in gone and not rel.startswith(bridged)
+            and not (repo / rel).is_symlink() and (repo / rel).is_file()
+            and not _owned_by_deploy(rel, deployed_files, deployed_skills)]
+
+
+def read_links(plan: Plan, places: dict[str, str], gone: set[str],
+               writes: Writes) -> tuple[dict[str, list[str | None]], list[dict]]:
+    """Before anything moves: for each tracked `.md`, under the path it ends at, what each of its
+    links must say after the run. None is a link the run does not own. Also the conflicts: a file
+    that is not UTF-8 and holds a link the run would break."""
+    repo = plan.repo
     made = {parent.as_posix() for new in places.values() for parent in Path(new).parents}
     links: dict[str, list[str | None]] = {}
-    for rel in _tracked(repo, Path(".")):
+    conflicts: list[dict] = []
+    for rel in _own_files(plan, gone, _tracked(repo, Path("."))):
         path = repo / rel
-        if (not rel.endswith(".md") or rel in gone or rel.startswith(bridged)
-                or path.is_symlink() or not path.is_file()
-                or _owned_by_deploy(rel, deployed_files, deployed_skills)):
+        if not rel.endswith(".md"):
             continue
         unread = None
         try:
@@ -891,11 +986,12 @@ def read_links(plan: Plan, places: dict[str, str], gone: set[str],
 
         _map_links(text, note)
         if unread:
-            if broken:
-                writes.fail(places.get(rel, rel), None, unread)
+            conflicts += [{"path": rel, "with": destination,
+                           "why": "the run would break this link, and the file is not UTF-8"}
+                          for destination in broken]
         elif any(found):
             links[places.get(rel, rel)] = found
-    return links
+    return links, conflicts
 
 
 def write_links(links: dict[str, list[str | None]], writes: Writes) -> None:
@@ -910,27 +1006,177 @@ def write_links(links: dict[str, list[str | None]], writes: Writes) -> None:
             writes.save(rel, new)
 
 
-def _rewrite_citations(repo: Path, family: str, members: list[str], flows: list[str],
-                       paths: dict[str, str], writes: Writes) -> None:
-    """`/<family>-<flow>` and `/<family>:<flow>` become `/<family> <flow>`, and a moved path
-    becomes its new one, in every `.md` the target wrote — never a file the deploy owns."""
+def _member_names(entry: dict) -> dict[str, tuple[str, str]]:
+    """Each spelling a member answers to, with the family and flow that replace it."""
+    family = entry["family"]
+    return {name: (family, flow)
+            for member, flow in zip(entry["members"], entry["flows"])
+            for name in (member, f"{family}:{flow}", f"{family}:{flow.replace('-', ':')}")}
+
+
+def _rewrite_calls(text: str, names: dict[str, tuple[str, str]]) -> tuple[str, list[str]]:
+    """`text` with each Skill-tool call of a member turned into a call of its router, and the calls
+    that have no sure new spelling. Only two forms are sure, both with a quoted name and, at most,
+    one plain string of arguments: `Skill(…)` and the JSON object. A permission rule such as
+    `Skill(name)` is never rewritten: naming the router there would widen it to every flow."""
+    name = "(?P<name>" + "|".join(map(re.escape, sorted(names, key=len, reverse=True))) + ")"
+    end = r"(?![\w-]|:[\w-])"
+    mention = re.compile(r"(?:\bSkill\(\s*(?:skill\s*[=:]\s*)?|\bskill[\"']?\s*[:=]\s*)[\"']?/?"
+                         + name + end)
+    call = re.compile(r"(?P<head>\bSkill\(\s*(?:skill\s*(?P<sep>[=:])\s*)?)(?P<q>[\"'])/?" + name
+                      + r"(?P=q)(?:(?P<comma>\s*,\s*)(?P<kw>args\s*[=:]\s*)?(?P<aq>[\"'])"
+                      r"(?P<args>[^\"'\\\n]*)(?P=aq))?(?P<tail>\s*\))")
+    record = re.compile(r'(?P<head>\{\s*"skill"\s*:\s*)"/?' + name + r'"(?:(?P<comma>\s*,\s*"args"\s*:\s*)'
+                        r'"(?P<args>[^"\\\n]*)")?(?P<tail>\s*\})')
+
+    def as_call(found: re.Match) -> str:
+        family, flow = names[found["name"]]
+        args = f"{flow} {found['args']}" if found["args"] else flow
+        quote_, kw, comma = found["q"], found["kw"], found["comma"]
+        if comma is None:
+            comma, kw = ", ", "args: " if found["sep"] == ":" else "args="
+        inner = found["aq"] or quote_
+        return f"{found['head']}{quote_}{family}{quote_}{comma}{kw or ''}{inner}{args}{inner}{found['tail']}"
+
+    def as_record(found: re.Match) -> str:
+        family, flow = names[found["name"]]
+        args = f"{flow} {found['args']}" if found["args"] else flow
+        comma = found["comma"] or ', "args": '
+        return f'{found["head"]}"{family}"{comma}"{args}"{found["tail"]}'
+
+    body = _body_start(text)
+    sure = [found.span() for form in (call, record) for found in form.finditer(text, body)]
+    unsure = [text[found.start():].splitlines()[0][:80] for found in mention.finditer(text)
+              if not any(start <= found.start() < stop for start, stop in sure)]
+    return text[:body] + record.sub(as_record, call.sub(as_call, text[body:])), unsure
+
+
+_AGENT_FILE = re.compile(r"(?:^|/)\.(?:claude|agents|opencode)/agents?/.+\.md$")
+
+
+def _preloaded(rel: str, text: str, names: dict[str, tuple[str, str]]) -> list[str]:
+    """The members the `skills:` list of an agent in one of `_AGENT_FILE`'s folders preloads. A router there would preload other content,
+    so no entry has a sure new spelling."""
+    if not _AGENT_FILE.search(rel):
+        return []
+    entries = (entry.strip("\"'") for entry in _split_tools(parse_frontmatter(text).get("skills")))
+    return [entry for entry in entries if entry in names]
+
+
+def read_calls(plan: Plan, places: dict[str, str], gone: set[str],
+               entry: dict) -> tuple[set[str], list[dict]]:
+    """Before anything moves: the files, under the path they end at, that call a member of `entry`,
+    and the conflicts: a call that cannot be rewritten for sure, or an agent file that preloads one."""
+    names = _member_names(entry)
+    found = subprocess.run(["git", "-C", str(plan.repo), "grep", "-z", "-l", "-I", "-F",
+                            *(arg for name in names for arg in ("-e", name))],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if found.returncode not in (0, 1):
+        found.check_returncode()
+    calls: set[str] = set()
+    conflicts: list[dict] = []
+    for rel in _own_files(plan, gone, [name for name in found.stdout.split("\0") if name]):
+        try:
+            text, readable = (plan.repo / rel).read_text(encoding="utf-8"), True
+        except UnicodeDecodeError:
+            text, readable = (_bytes(plan.repo / rel) or b"").decode("utf-8", "replace"), False
+        except OSError:
+            conflicts.append({"path": rel, "with": entry["family"],
+                              "why": "names a member and cannot be read"})
+            continue
+        new, unsure = _rewrite_calls(text, names)
+        conflicts += [{"path": rel, "with": entry["family"],
+                       "why": f"preloads `{printable(name)}` in `skills:`, and a router there "
+                              "would preload other content"}
+                      for name in _preloaded(rel, text, names)]
+        conflicts += [{"path": rel, "with": entry["family"],
+                       "why": f"`{printable(line)}` has no sure rewrite"} for line in unsure]
+        if new != text:
+            if readable and rel.endswith(".md"):
+                calls.add(places.get(rel, rel))
+            else:
+                conflicts.append({"path": rel, "with": entry["family"],
+                                  "why": "calls a member, and only a UTF-8 `.md` is rewritten"})
+    return calls, conflicts
+
+
+def _cited(rel: str) -> bool:
+    """Where the citations of a grouped family are rewritten."""
+    return rel.endswith(".md") and (rel == "AGENTS.md" or rel.startswith(
+        (SKILLS.as_posix() + "/", (AGENTS / "references").as_posix() + "/")))
+
+
+def _cite(text: str, entry: dict, paths: dict[str, str]) -> str:
+    """A moved path becomes its new one, and `/<family>-<flow>` becomes `/<family> <flow>`."""
+    family = entry["family"]
+    for old, dst in sorted(paths.items(), key=lambda item: -len(item[0])):
+        text = text.replace(old, dst)
+    for member, flow in sorted(zip(entry["members"], entry["flows"]), key=lambda pair: -len(pair[0])):
+        for form in {f"/{member}", f"/{family}:{flow}", f"/{family}:{flow.replace('-', ':')}"}:
+            text = re.sub(r"(?<![\w/.:-])" + re.escape(form) + r"(?![\w:-])",
+                          f"/{family} {flow}", text)
+    return text
+
+
+def preview_rewrites(plan: Plan, chosen: list[dict], places: dict[str, str], gone: set[str],
+                     links: dict[str, list[str | None]], calls: set[str]) -> list[dict]:
+    """The paths, invocations, calls and links the run changes, per file under the path it ends at,
+    worked out from today's files: a plan and a write report the same."""
+    repo = plan.repo
+    final = list(_final_files(plan))
+    moved = {op["to"] for op in plan.ops if op["op"] == "move" and op["to"].endswith(".md")}
+    citations = []
+    for entry in chosen:
+        if entry["kind"] == "existing":
+            paths = {f".{root}/references/{entry['family']}-flows/":
+                     f"{SKILLS.as_posix()}/{entry['family']}/references/"
+                     for root in ("agents", "claude")}
+        else:
+            carried, _ = _group_moves(final, entry)
+            paths = {old: new for old, new in carried.items() if old in final}
+        citations.append((entry, _member_names(entry), paths))
+    layout = {op["from"]: op["to"] for op in plan.ops if op["op"] == "move"}
+    rewrites = []
+    for rel in _own_files(plan, gone, _tracked(repo, Path("."))):
+        if not rel.endswith(".md"):
+            continue
+        try:
+            old = (repo / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        dst = places.get(rel, rel)
+        new = rewrite_text(old, plan.renames) if layout.get(rel, rel) in moved else old
+        for entry, names, paths in citations:
+            if dst in calls or _cited(dst):
+                new = _rewrite_calls(new, names)[0]
+            if _cited(dst):
+                new = _cite(new, entry, paths)
+        if dst in links:
+            following = iter(links[dst])
+            new = _map_links(new, lambda destination: next(following) or destination)
+        if new != old:
+            rewrites.append({"path": dst, "changes": _changes(old, new)})
+    return sorted(rewrites, key=lambda item: item["path"])
+
+
+def _rewrite_citations(repo: Path, entry: dict, paths: dict[str, str], calls: set[str],
+                       writes: Writes) -> None:
+    """The member calls in every file of `calls`, and the citations in every `.md` the target wrote
+    under `.agents/` and in `AGENTS.md` — never a file the deploy owns."""
     deployed_files, deployed_skills = _deployed(repo)
-    listed = subprocess.run(["git", "-C", str(repo), "ls-files", "-z", "--",
-                             SKILLS.as_posix(), (AGENTS / "references").as_posix(), "AGENTS.md"],
-                            check=True, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.split("\0")
-    ordered = sorted(zip(members, flows), key=lambda pair: -len(pair[0]))
-    for rel in sorted(name for name in listed if name.endswith(".md")):
+    listed = _git(repo, "ls-files", "-z", "--", SKILLS.as_posix(),
+                  (AGENTS / "references").as_posix(), "AGENTS.md").split("\0")
+    names = _member_names(entry)
+    held = {rel for rel in calls if os.path.lexists(repo / rel)}
+    for rel in sorted({name for name in listed if name.endswith(".md")} | held):
         if _owned_by_deploy(rel, deployed_files, deployed_skills):
             continue
-        text = new = writes.read(rel)
+        text = writes.read(rel)
         if text is None:
             continue
-        for old, dst in sorted(paths.items(), key=lambda item: -len(item[0])):
-            new = new.replace(old, dst)
-        for member, flow in ordered:
-            for form in {f"/{member}", f"/{family}:{flow}", f"/{family}:{flow.replace('-', ':')}"}:
-                new = re.sub(r"(?<![\w/.:-])" + re.escape(form) + r"(?![\w:-])",
-                             f"/{family} {flow}", new)
+        new = _rewrite_calls(text, names)[0]
+        if _cited(rel):
+            new = _cite(new, entry, paths)
         if new != text:
             writes.save(rel, new)
 
@@ -941,7 +1187,7 @@ def _edited(repo: Path, index: str) -> list[str]:
                                   index=index).split("\0") if name]
 
 
-def apply_router(repo: Path, entry: dict, writes: Writes) -> None:
+def apply_router(repo: Path, entry: dict, calls: set[str], writes: Writes) -> None:
     """Group one family under its router with `git mv`, so history follows every member."""
     family, members, flows = entry["family"], entry["members"], entry["flows"]
     home = f"{SKILLS.as_posix()}/{family}"
@@ -975,7 +1221,7 @@ def apply_router(repo: Path, entry: dict, writes: Writes) -> None:
         router = repo / home / "SKILL.md"
         router.write_text(_router_skill(family, described, entry["grant"]), encoding="utf-8")
         _git(repo, "add", "-f", "--", router.relative_to(repo).as_posix())
-    _rewrite_citations(repo, family, members, flows, paths, writes)
+    _rewrite_citations(repo, entry, paths, calls, writes)
 
 
 CONFLICT_REMEDY = ("settle each pair by hand (keep one of the two copies, rename a skill under the "
@@ -990,7 +1236,7 @@ def add_arguments(sp) -> None:
     sp.add_argument("--target", default=".", help="the repository to migrate")
     sp.add_argument("--write", action="store_true", help="apply the plan with git mv / git rm")
     sp.add_argument("--router", action="append", default=[], metavar="FAMILY",
-                    help="with --write, group this family's skills under one router "
+                    help="group this family's skills under one router; without --write, plan it "
                          "(repeatable; a family not named is not touched)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
@@ -1010,45 +1256,66 @@ def cmd_migrate(args, _root: str) -> int:
                        "message": "no router candidate with that name: "
                                   + ", ".join(unknown),
                        "remedy": "name a family listed in `routers` of the plan"}, args.json, [])
+    try:
+        if plan.ops:
+            places, gone = _places(plan, [])
+            plan.conflicts += read_links(plan, places, gone, Writes(repo, set(), {}))[1]
+        for entry in routers:
+            places, gone = _places(plan, [entry])
+            found = (read_links(plan, places, gone, Writes(repo, set(), {}))[1]
+                     + read_calls(plan, places, gone, entry)[1])
+            entry["conflicts"] += [c for c in found if c not in plan.conflicts + entry["conflicts"]]
+    except subprocess.CalledProcessError as error:
+        return refuse({"code": "ct-migrate-git", "command": shell_line(error.cmd),
+                       "message": f"git failed: {without_credentials(error.stderr).strip()}",
+                       "remedy": "nothing was written; settle the git error, then rerun"}, args.json, [])
     chosen = [entry for entry in routers if entry["family"] in args.router]
-    if args.write:
-        plan.conflicts += [c for entry in chosen for c in entry["conflicts"]]
+    plan.conflicts += [c for entry in chosen for c in entry["conflicts"] if c not in plan.conflicts]
     if args.write and plan.conflicts:
         return refuse({"code": "ct-migrate-conflict", "conflicts": plan.conflicts,
                        "message": "the plan has conflicts; nothing was written",
                        "remedy": CONFLICT_REMEDY + ", then rerun"}, args.json,
                       conflict_lines(plan.conflicts))
     writes = Writes(repo, set(), {})
-    if args.write and (plan.ops or chosen):
+    refused: list[str] = []
+    rewrites: list[dict] = []
+    if not plan.conflicts and (plan.ops or chosen):
         places, gone = _places(plan, chosen)
         marks = _marked(repo)
         refused, edited = rehearse(plan, places, gone, marks)
-        if refused:
+        if refused and args.write:
             return refuse({"code": "ct-migrate-git", "refused": refused,
                            "message": "part of the plan cannot run; nothing was written",
                            "remedy": "settle each file named (commit or undo an edit, move a file away), then rerun"},
                           args.json, refused)
         writes = Writes(repo, edited, marks)
-        preread(plan, gone, bool(chosen), writes)
         try:
-            links = read_links(plan, places, gone, writes) if chosen else {}
-            apply(plan, writes, whole=bool(chosen))
-            for entry in chosen:
-                apply_router(repo, entry, writes)
-            write_links(links, writes)
+            if args.write:
+                preread(plan, gone, bool(chosen), writes)
+            links = read_links(plan, places, gone, writes)[0]
+            calls = set().union(*(read_calls(plan, places, gone, entry)[0] for entry in chosen))
+            rewrites = preview_rewrites(plan, chosen, places, gone, links, calls)
+            if args.write:
+                apply(plan, writes, whole=bool(chosen))
+                for entry in chosen:
+                    apply_router(repo, entry, calls, writes)
+                write_links(links, writes)
         except subprocess.CalledProcessError as error:
             return refuse({"code": "ct-migrate-git", "command": shell_line(error.cmd),
                            "message": f"git failed mid-migration: {without_credentials(error.stderr).strip()}",
                            "remedy": "inspect `git status` in the target; the index holds "
                                      "what was applied so far"}, args.json, [])
     pending = [] if args.write else plan.ops
-    unwritten = writes.left()
+    unwritten = writes.left() if args.write else []
     # The run may have deleted a file after naming it: no suggested line cites a path that is gone.
     unstaged = sorted(rel for rel in writes.unstaged if os.path.lexists(repo / rel))
-    payload = {"ok": not plan.conflicts and not unwritten, "target": str(repo),
-               "conformant": not plan.ops and not plan.conflicts,
+    payload = {"ok": not plan.conflicts and not unwritten and not refused, "target": str(repo),
+               "conformant": not plan.ops and not plan.conflicts and not refused,
                "operations": plan.ops, "conflicts": plan.conflicts,
-               "renames": plan.renames, "routers": routers, "written": bool(args.write and (plan.ops or chosen))}
+               "renames": plan.renames, "rewrites": rewrites, "routers": routers,
+               "written": bool(args.write and (plan.ops or chosen))}
+    if refused:
+        payload["refused"] = refused
     if args.write:
         payload["routers"] = [entry for entry in routers if entry not in chosen]
         payload["applied"] = [entry["family"] for entry in chosen]
@@ -1064,12 +1331,17 @@ def cmd_migrate(args, _root: str) -> int:
     lines = [f"components migrate — {repo}",
              "  conformant, nothing to align" if payload["conformant"] else
              f"  operations: {len(plan.ops)}  conflicts: {len(plan.conflicts)}"
-             + ("  (written)" if payload["written"] else "")]
+             + ("  (written)" if payload["written"] else "")
+             + ("  (--write is refused)" if refused else "")]
     for op in plan.ops:
         lines.append("  " + " ".join(f"{k}={printable(v)}" for k, v in op.items()))
     for entry in routers:
         lines.append(f"  router {entry['kind']}: {entry['router']} ({len(entry['members'])} members;"
                      f" apply with --write {shell_line(['--router', entry['family']])})")
+    for item in rewrites:
+        lines += [f"  rewrite: {printable(item['path'])}: {printable(change['from'])} -> "
+                  f"{printable(change['to'])}" for change in item["changes"]]
+    lines += [f"  refused: {printable(line)}" for line in refused]
     for rel in unstaged:
         lines.append(f"  not staged: {writes.unstaged_line(rel)}")
     for rel in sorted(writes.untouched):
@@ -1084,4 +1356,4 @@ def cmd_migrate(args, _root: str) -> int:
     for line in conflict_lines(plan.conflicts):
         lines.append(f"  conflict: {printable(line)}")
     emit(args.json, payload, "\n".join(lines))
-    return FINDINGS if pending or plan.conflicts or unwritten else OK
+    return FINDINGS if pending or plan.conflicts or unwritten or refused else OK
