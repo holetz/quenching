@@ -28,6 +28,14 @@ JOBS = ["Gate (Python 3.11)", "Gate (Python 3.13)",
 SKIPPED = "quenching/tests/test_design.py::DesignFront::test_compiles"
 MERGE = "5c580db6441e76440e11a21bdb263bcbcf15591d"
 STAMP = "2026-12-25T22:19:11.0000000Z "
+CUT = "2026-12-25T22:20:00Z"  # when a part of a cancelled run ended
+BEFORE, AFTER = "2026-12-25T22:19:00Z", "2026-12-25T22:20:05Z"
+
+
+def job(name: str, conclusion: str | None, started: str | None = BEFORE, ended: str | None = CUT,
+        attempt: int = 1) -> dict:
+    return {"name": name, "conclusion": conclusion, "started_at": started, "completed_at": ended,
+            "run_attempt": attempt}
 
 
 def log(head: str, base: str | None, *, skipped: int = 1, extra: str = "") -> str:
@@ -199,6 +207,41 @@ class TheProof(unittest.TestCase):
         self.assertVerdict(2, f"2 of 3 jobs read in cancelled run {RUN + 1}")
         self.cancelled_jobs[0]["conclusion"] = "failure"
         self.assertVerdict(1, f"red in cancelled run {RUN + 1} of the same tree: Ruff")
+
+    def cancelled_run(self, *jobs: dict) -> None:
+        self.runs = [self.run, dict(self.run, id=RUN + 1, conclusion="cancelled")]
+        self.cancelled_jobs = list(jobs)
+
+    def assertRed(self, names: str) -> None:
+        proof = self.assertVerdict(1, f"of the same tree: {names}")
+        self.assertEqual([f"red in cancelled run {RUN + 1} of the same tree: {names}"],
+                         proof["reasons"])
+
+    def test_a_part_that_failed_before_the_run_was_cancelled_stays_red(self):
+        self.cancelled_run(job("Part 1", "failure", ended=BEFORE), job("Part 2", "cancelled"))
+        self.assertRed("Part 1")
+
+    def test_a_summary_that_only_told_of_the_cancellation_is_not_red(self):
+        self.cancelled_run(job("Part 1", "cancelled"), job("Part 2", "cancelled", ended=AFTER),
+                           job("Summary", "failure", started=AFTER))
+        self.assertVerdict(0, "proved")
+
+    def test_a_failed_part_beside_a_red_summary_names_the_part_alone(self):
+        self.cancelled_run(job("Part 1", "failure", ended=BEFORE), job("Part 2", "cancelled"),
+                           job("Summary", "failure", started=AFTER))
+        self.assertRed("Part 1")
+
+    def test_a_red_stays_when_the_times_do_not_show_it_started_later(self):
+        for started, ended in ((None, CUT), (AFTER, None), (CUT, CUT)):
+            with self.subTest(started=started, ended=ended):
+                self.cancelled_run(job("Part 1", "cancelled", ended=ended),
+                                   job("Summary", "failure", started=started))
+                self.assertRed("Summary")
+
+    def test_a_later_attempt_is_not_excused_by_an_earlier_cancellation(self):
+        self.cancelled_run(job("Part 1", "cancelled"),
+                           job("Summary", "failure", started=AFTER, attempt=2))
+        self.assertRed("Summary")
 
     def test_a_gate_that_was_not_whole(self):
         self.log = log(self.head, self.base).replace("parallel, measured", "parallel, affected scope")
