@@ -659,7 +659,8 @@ There are two ways in, and a portal with neither, or with both, refuses to run (
   §Security guarantees.
 - **`embed`** takes `caller`, a function the host gives. It is asked on every request, static files included, and its
   answer replaces the token, `Host` and `Origin` checks. **The host proves who is calling, and checks the `Origin` of
-  a request that changes something:** a session in a cookie or a proxy is otherwise open to another site. The core
+  a request that changes something:** a session in a cookie or a proxy is otherwise open to another site (a host given a
+  write of the core also declares its `origin`, which the core checks). The core
   still needs `application/json` and keeps the size, shape and CSP rules. The host owns the socket and calls
   `Portal.handle`, a function of the request, on a worker thread, beside routes of its own.
 
@@ -691,15 +692,67 @@ shows or logs and keeps only as told below. An extension's write needs all its a
 
 **An action of the core in `Caller.actions` is refused** (`500 sp-portal-core-action`), for every request of that caller.
 Ignored, a host that already sent `approve` would gain writes on the day the core takes them. Writes on the core will
-need a choice of their own that a host makes in `embed`, which does not exist yet: `Caller.actions` alone never turns
+need a choice of their own that a host makes in `embed` (below): `Caller.actions` alone never turns
 them on, in this contract or in a later one.
 
-**The work screens only read** (`403 sp-read-only`), whatever the host allows, until spec 3080 writes as the caller. The
-refusal is made twice: by the server, for every write of a core panel, every role-policy action and `POST /api/send`, and
-under the store, where `store_loan.acting` turns on the transport's read-only guard for that request. No request of a
-caller pushes. Configuração and Deploy change the installation and are never served (`sp-portal-core`); `core` chooses
-among the others; the files of a screen that is not mounted are not served either. No answer names where the project is
-on disk.
+**The work screens only read** (`403 sp-read-only`), whatever the host allows, unless the host is given a write of the
+core (§The one write of the core a host may be given). The refusal is made twice: by the server, for every write of a
+core panel, every role-policy action and `POST /api/send`, and under the store, where `store_loan.acting` turns on the
+transport's read-only guard for that request. No request of a caller sends the shared pending writes of the clone.
+Configuração and Deploy change the installation and are never served (`sp-portal-core`); `core` chooses among the
+others; the files of a screen that is not mounted are not served either. No answer names where the project is on disk.
+
+### The one write of the core a host may be given
+
+The write is `rank` (Tarefas and Portfólio), and no other. Approval, notes, captures, milestones and `/api/send` stay
+refused. It needs all of these, each absent by default:
+
+| Who decides | What |
+|---|---|
+| the host | `embed(..., writes=("rank",), origin="https://host", name="Portal")` (`sp-portal-writes`, `sp-portal-origin`, `sp-portal-name`) |
+| the host, per request | `Caller.writes` holds `rank` and `Caller.person` is an id of `specs.people` (`403 sp-portal-not-allowed`) |
+| the repository | `specs.hostWrites` lists `rank`; an absent key means none (`sp-host-writes-off`) |
+| the role policy | the person holds a role that admits `prioritize`, strictly: `mode: warn` or `off`, the agent leniency and `--as-role` do not apply |
+
+**Identity refuses** an empty person, an id that `specs.people` declares twice, an id that matches more than one person or
+none, and a repository with no directory. **The host proves who is calling; quenching cannot verify it.** A host that maps
+a sign-in to the wrong id writes as that person.
+
+**Origin.** A host with writes declares its public `origin`, and every `POST` to it must carry exactly that `Origin`
+(`403 sp-portal-bad-origin`), absent included. The `name` is what the store keeps beside the person.
+
+**What the server is, matters.** A server that runs inside an agent writes for nobody (`sp-host-agent-run`); the check
+reads the environment of the server process, so it says nothing about who drives the browser.
+
+**Order of a write** (`store_loan.writing`): one at a time for a clone; fetch, and a fetch that fails refuses; judge the
+repository, the person and the role on what was fetched, again before each push attempt; run the panel's write, which may
+only be `record <id> priority --set=level=<n>`; push once; answer. No card is updated. The write of the request goes to a
+pending ref of its own (`refs/quenching/pending-host/<branch>/<token>`), built on the fetched tip: the shared
+`refs/quenching/pending/<branch>`, which holds what other sessions wrote, is never read into it, moved or sent. A move
+that would change a spec another session has a pending write on is refused, naming the spec (`sp-host-pending-foreign`).
+
+**The answer says only what is known.** `result` is `saved` when the remote is known to hold the write, and `unchanged`
+when the move changes no level, which writes nothing. A refusal or a rejected push keeps nothing. A push with no answer
+reads the remote once; when that does not settle it, the answer is `502 sp-host-save-unknown`, the ref is kept, and
+nothing sends it again or removes it. **The person checks the order before moving again.** The board's `version` is what
+stops a replayed request: there is no nonce, and no answer is kept, so a request replayed after the board has returned to
+the very ranking it was made on moves the spec again, as that person. The `version` is judged on the fetch that
+opens the write: a push that replays over another clone's write to other specs does not judge it again.
+
+**The trace.** Each spec the move changes gets one activity event with the person as `actor`, `via: host` and `host`, the
+name of the host. The git commit and the push use the identity and the credential of the server, so git does not say who
+wrote. The server prints one line on its error stream for each write and refusal (`cq portal: host write:`), with the
+person id (`-` when it is not an id, such as an e-mail), the write, the spec, the result and the changed specs. A move
+that changed nothing has only that line. A request with no caller has none. A `sp-host-save-unknown` adds one more line,
+`cq portal: sp-host-save-unknown: cause=<code>`: the code of what left the result unknown, never git's text.
+
+**Screens** of a host with writes read what the remote holds, without the shared pending writes, so that the `version` a
+move sends is the one the write judges. `writable` is true only for who may use the write, `denied` names every other
+write, and `hosted` tells the screen not to blame the role for them.
+
+**Switching it off:** restart the host without the grant, or with `read_only=True`; remove the repository key or the
+person from `specs.people`, effective at the next write, which fetches first; revoke the server's push credential, the
+only one of these that stops a compromised server.
 
 **Nothing kept between requests passes from one person to another.** What an extension's panel answered (the answered
 forms, the summaries being computed) passes only between requests whose id, person, actions and credential are all the

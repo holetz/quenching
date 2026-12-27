@@ -215,3 +215,16 @@ finding without translating a private vocabulary invented by one implementation:
 | `op-no-router` | The repository has no single declared router for its normalized operations surface. | `error` |
 | `op-registry-malformed` | The registry file is unreadable as a registry: its generated zone is duplicated or has unpaired markers, or the file is not valid UTF-8. | `error` |
 | `op-unreadable-script` | A Python entry point cannot be read or parsed, so no other check analysed it. A BOM and a coding cookie are read as Python reads them. | `error` |
+
+**What arms a write, and where it lands**, for `op-unarmed-write`. Besides the known flag names, a
+`store_true` flag the script tests with `if not args.<flag>:` to return, raise or exit: preview by
+default, whatever the flag is called. That guard is silent only over a write it clearly covers: after
+it where it stands directly in the module or function, or in a module function called nowhere but in
+such places. A guarded script with any other write outside is in the grouped warning, neither an error
+nor silent. Each write call is judged by its receiver, and a local name by what its own function, or
+an enclosing one, gives it. What lives in the script (`sys.*`, a container or hash it builds, a local
+file it opens, a process's pipes, the answer of an HTTP handler) is silent. A client, session, cursor,
+connection, volume, spark or HTTP library object, or a remote path, is one `error` per file when the
+script has no guard. Anything else, and any file that starts a process through `os`, `subprocess` or
+asyncio, since a command line tool can write remotely, is one `warn` for the whole repository with the
+count and the paths.

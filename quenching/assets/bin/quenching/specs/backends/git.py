@@ -33,6 +33,7 @@ import subprocess
 import tempfile
 import time
 import zlib
+from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 from datetime import datetime
 from urllib.parse import unquote, urlsplit
 
@@ -92,6 +93,8 @@ CREATE_DEADLINE_S = 30
 _OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
+#: Where the writes of one request of a host wait for their one push. No sync of the clone reads or sends it.
+HOST_PENDING_PREFIX = "refs/quenching/pending-host/"
 
 # A push the remote turned down because someone else moved the branch first — the one failure
 # that is retried. Anything else (auth, network, a protected branch) refuses at once.
@@ -438,7 +441,7 @@ class GitBackend(SpecBackend):
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
-        self._actor_memo: tuple[str | None, dict] | None = None
+        self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
     def card(self):
@@ -742,6 +745,8 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
+    #: The `name` of the host whose request writes through this instance, carried by its events.
+    host_name: str | None = None
     #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
     undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
@@ -2320,10 +2325,12 @@ class GitBackend(SpecBackend):
             changes[path] = text
 
     def author(self) -> str | None:
-        """Who an element's history names: the directory person, else git's author name."""
+        """Who an element's history names: the directory person, else git's author name, which is
+        never given where a host answers for the person of the request."""
+        from quenching.specs.directory import ACTING
         person = self._event_actor().get("actor") or {}
-        if person.get("id"):
-            return person["id"]
+        if person.get("id") or ACTING.get() is not None:
+            return person.get("id")
         code, out = self._idents["GIT_AUTHOR_IDENT"]
         name = out.partition("<")[0].strip() if code == 0 else ""
         return name if name and "@" not in name else None
@@ -2538,7 +2545,7 @@ class GitBackend(SpecBackend):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
-                    override=override))
+                    override=override, host=self.host_name))
             if spec_id in wrote:
                 if len(events) == first:
                     events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
@@ -2556,11 +2563,14 @@ class GitBackend(SpecBackend):
 
     def _event_actor(self) -> dict:
         """`match_actor` over the directory (the branch's `specs.people`, else the repository
-        file's) with the identity `_guard_identity` already read — once per instance and
-        `QUENCHING_ACTOR` value. Only the person id and `via` reach an event."""
-        from quenching.specs.directory import ACTOR_ENV, match_actor, read_directory
-        override = os.environ.get(ACTOR_ENV)
-        if self._actor_memo is not None and self._actor_memo[0] == override:
+        file's) with the identity `_guard_identity` already read — once per instance,
+        `QUENCHING_ACTOR` value and person of the request. A request a host answers for is that
+        person, by id (`via: host`), or nobody: never the identity of the process. Only the person
+        id and `via` reach an event."""
+        from quenching.specs.directory import ACTING, ACTOR_ENV, match_actor, read_directory
+        acting = ACTING.get()
+        key = (os.environ.get(ACTOR_ENV), acting)
+        if self._actor_memo is not None and self._actor_memo[0] == key:
             return self._actor_memo[1]
         specs = None
         text = self._config_text()
@@ -2575,14 +2585,19 @@ class GitBackend(SpecBackend):
             specs = obj.get("specs") if isinstance(obj, dict) else None
         people_raw = specs.get("people") if isinstance(specs, dict) else None
         people = read_directory({"people": people_raw or []})[0]
+        if acting is not None:
+            person = next((p for p in people if p["id"] == acting), None)
+            found = {"actor": person, "via": "host" if person else None, "ambiguous": []}
+            self._actor_memo = (key, found)
+            return found
         if "GIT_AUTHOR_IDENT" not in self._idents:
             code, out, _ = self._git("var", "GIT_AUTHOR_IDENT")
             self._idents["GIT_AUTHOR_IDENT"] = (code, out.decode("utf-8", "replace"))
         code, ident = self._idents["GIT_AUTHOR_IDENT"]
         name = ident.partition("<")[0].strip() if code == 0 else ""
         email = identity.ident_email(ident) if code == 0 else ""
-        found = match_actor(people, override=override, name=name or None, email=email or None)
-        self._actor_memo = (override, found)
+        found = match_actor(people, override=key[0], name=name or None, email=email or None)
+        self._actor_memo = (key, found)
         return found
 
     def _merged_events(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
@@ -3109,7 +3124,9 @@ class GitBackend(SpecBackend):
                                f"pushing branch '{self.branch}' to '{self.remote}' failed: "
                                f"{said.strip() or code}; nothing was written",
                                remote=self.remote,
-                               **({"unanswered": True} if code == GIT_NO_ANSWER else {}))
+                               **({"unanswered": True} if code == GIT_NO_ANSWER else {}),
+                               # the remote said no word: not holding it yet is no proof it never will
+                               **({"unconfirmed": True} if unsure else {}))
         raise _refusal("sp-git-cas-exhausted",
                        f"branch '{self.branch}' kept moving — {attempts} attempts were "
                        "rejected; nothing was written", attempts=attempts)
@@ -3541,15 +3558,23 @@ class GitBackend(SpecBackend):
                  if ":" in line}
         return sorted(found - {None})
 
-    def push(self, drop: tuple = (), collapse: bool = True) -> dict:
+    def drop_pending(self) -> None:
+        """Take back every unsent write of this instance's own pending ref, a host request's."""
+        if self.pending_ref.startswith(HOST_PENDING_PREFIX):
+            self._git("update-ref", "-d", self.pending_ref)
+            self._tip_memo = None
+
+    def push(self, drop: tuple = (), collapse: bool = True, judge=None) -> dict:
         """Send every pending write of the clone; `drop` discards those specs' local writes
         first and answers them as `discarded`, with what the branch keeps of them as `kept`. `collapse` also rewrites a branch that holds more
         than one commit when nothing is pending (`cq specs push`); the code-side sync points
-        pass False."""
+        pass False. `judge` runs before each attempt to push and writes nothing: it raises the
+        refusal of a write that may no longer be sent."""
+        apply = None if judge is None else lambda snapshot: (judge() or {}, None)
         self._discarded: list[dict] = []
         self._left: list[dict] = []
         dropped = tuple(int(d) for d in drop)
-        self._store(None, "", drop=dropped, collapse=collapse)
+        self._store(apply, "", drop=dropped, collapse=collapse)
         result = self.last_sync or {"commit": None, "history": "unchanged"}
         discarded, kept = self._discarded, self._left
         for _ in range(MAX_ATTEMPTS):
@@ -3557,7 +3582,7 @@ class GitBackend(SpecBackend):
             if not self._contended or time_left() == 0:
                 break
             try:
-                self._store(None, "", collapse=False)
+                self._store(apply, "", collapse=False)
             except BackendRefusal as refused:      # the first push landed: a warning, no error
                 message = ("the remote has what was sent first; the writes made meanwhile stayed "
                            f"pending: {refused.err['message']}")
@@ -3829,6 +3854,24 @@ def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
 
 
 _STORES: dict[tuple[str, str], GitBackend] = {}
+#: The store the request of a host reads and writes through, in place of the process's (`store_loan.acting`).
+LENT: ContextVar[GitBackend | None] = ContextVar("quenching_lent_store", default=None)
+
+
+def lent_store(root: str) -> GitBackend | None:
+    """The store lent to this request for the repository at `root`, or None."""
+    held = LENT.get()
+    return held if held is not None and held.repo_root == os.path.abspath(find_repo_root(root)) else None
+
+
+def host_store(shared: GitBackend, token: str, host: str | None) -> GitBackend:
+    """A store over `shared`'s repository whose unsent writes are its own, under `token`, with its own writer of
+    the activity feed, no card and no fetch on a read: it reads what the remote held when last fetched."""
+    own = GitBackend(shared.repo_root, shared.remote, shared.branch, remote_url=shared.remote_url, card=None)
+    own.pending_ref = f"{HOST_PENDING_PREFIX}{own.branch}/{token}"
+    own.host_name, own.fetch_on_read = host, False
+    own._writer_id = activity.writer_token(f"host\0{token}")
+    return own
 
 
 def origin_url(repo: str) -> str | None:
@@ -3849,6 +3892,8 @@ def origin_url(repo: str) -> str | None:
 def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBackend | None, dict]:
     """The `git` store for this repository — one instance per repository and process, so the
     config loader and the commands share the one fetch."""
+    if mirror_dir is None and (held := lent_store(root)) is not None:
+        return held, {}
     repo = find_repo_root(root)
     key = (os.path.abspath(repo), mirror_dir or "")
     if key in _STORES:
