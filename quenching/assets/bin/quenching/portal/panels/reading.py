@@ -117,11 +117,39 @@ def lines_unread(count: int) -> str:
     return trn("{n} linha do épico não lida", "{n} linhas do épico não lidas", count)
 
 
-def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | None,
-           missed: list[str]) -> dict[str, str]:
+def _milestone_name(due_of: Mapping[str, Any], milestones: Callable[[], Mapping[str, Any]] | None) -> str | None:
+    """The milestone `due_of` took its date from, by its name (else its id), or None for a date of its own. `due_of` is
+    a listing row or a `service` block."""
+    if due_of.get("dueVia") != "milestone":
+        return None
+    ident = str(due_of.get("dueMilestone") or due_of.get("milestone"))
+    declared = milestones().get("milestones") or () if milestones else ()
+    return next((str(m["name"]) for m in declared if str(m.get("id")) == ident and m.get("name")), ident)
+
+
+def once(read: Callable[[], Mapping[str, Any]]) -> Callable[[], Mapping[str, Any]]:
+    """`read`, made at most one time and only when asked; a refused one answers empty from then on."""
+    held: list[Mapping[str, Any]] = []
+
+    def answer() -> Mapping[str, Any]:
+        if not held:
+            try:
+                held.append(read())
+            except Refused:
+                held.append({})
+        return held[0]
+
+    return answer
+
+
+def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | None, missed: list[str],
+           due_of: Mapping[str, Any] | None = None,
+           milestones: Callable[[], Mapping[str, Any]] | None = None) -> dict[str, str]:
     """An epic's health as `{key, reason}`, the same on every screen. `items` are the ids of its members, stories and
     releases with the state of each (`done`, `dropped`, `blocked`, `unread` or any other), `nodes` the schedule's, `due`
-    the epic's own date and `missed`, in words, what else could not be read. With nothing late or blocked, a read that
+    the date the screen shows for the epic and `missed`, in words, what else could not be read. `due_of` says where
+    `due` came from, and `milestones` reads them, asked only for the name of the one it came from. An open member whose
+    planned end (`end`, else `target`) is after `due` is a risk. With nothing late, at risk or blocked, a read that
     came back incomplete is `unread`: it could not be judged. What was not read is in the reason under any key."""
     def shown(ids: list[str]) -> str:
         first = ", ".join(f"#{i}" if i.isdigit() else i for i in ids[:3])
@@ -133,12 +161,29 @@ def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | N
     past = [i for i in states if (n := nodes.get(i) or {}) and (day := n.get("target") or n.get("end")) and str(day)[:10] < today()]
     slips = {i: days for i in states if (days := int((nodes.get(i) or {}).get("slipDays") or 0)) > 0}
     worst = max(slips.values(), default=0)
+    beyond = {i: str(day)[:10] for i in states if due
+              and (day := (n := nodes.get(i) or {}).get("end") or n.get("target")) and str(day)[:10] > str(due)[:10]}
+    expired = bool(due and states and due < today())
+    name = _milestone_name(due_of or {}, milestones) if beyond or expired else None
+    planned = ""
+    if beyond:
+        said = {"due": written_day(due), "list": shown(list(beyond)), "day": written_day(max(beyond.values()))}
+        planned = trn("{n} spec termina depois do prazo do épico, {due} ({list}, em {day})",
+                      "{n} specs terminam depois do prazo do épico, {due} ({list}, até {day})", len(beyond),
+                      **said) if name is None else \
+            trn("{n} spec termina depois do prazo do marco {milestone}, {due} ({list}, em {day})",
+                "{n} specs terminam depois do prazo do marco {milestone}, {due} ({list}, até {day})", len(beyond),
+                milestone=name, **said)
+    ended = ""
+    if expired:
+        ended = tr("o épico venceu em {day}", day=written_day(due)) if name is None else \
+            tr("o prazo do marco {milestone} venceu em {day}", milestone=name, day=written_day(due))
     late = [trn("{n} spec com a data vencida ({list})", "{n} specs com a data vencida ({list})", len(past),
                 list=shown(past))
             if past else "",
             trn("{n} spec escorregando {days} ({list})", "{n} specs escorregando até {days} ({list})", len(slips),
                 days=trn("{n} dia", "{n} dias", worst), list=shown(list(slips))) if slips else "",
-            tr("o épico venceu em {day}", day=written_day(due)) if due and states and due < today() else ""]
+            ended]
     held = [i for i, state in states.items() if state == "blocked"]
     stuck = trn("{n} spec bloqueada ({list})", "{n} specs bloqueadas ({list})", len(held),
                 list=shown(held)) if held else ""
@@ -146,9 +191,9 @@ def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | N
     unread = [trn("{n} spec não lida ({list})", "{n} specs não lidas ({list})", len(lost), list=shown(lost)) if lost
               else "",
               *missed]
-    if any(late) or stuck or any(unread):
-        return {"key": "late" if any(late) else "risk" if stuck else "unread",
-                "reason": "; ".join(r for r in (*late, stuck, *unread) if r)}
+    if any(late) or planned or stuck or any(unread):
+        return {"key": "late" if any(late) else "risk" if planned or stuck else "unread",
+                "reason": "; ".join(r for r in (*late, planned, stuck, *unread) if r)}
     undated = sum(1 for found in dates.values() if not found)
     if not states:
         reason = tr("nenhuma spec em aberto")

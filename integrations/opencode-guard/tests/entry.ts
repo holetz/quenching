@@ -25,10 +25,15 @@ export interface Answer {
 export async function entry(env: Env, directory: string, session: Partial<GuardContext["session"]> = {}) {
   const hooks: Record<string, (event: unknown) => unknown> = {}
   const hook = async (name: unknown, callback: unknown) => void (hooks[String(name)] = callback as never)
-  const quiet = async () => undefined
+  /** As entradas de instrução que o host recebeu, a não ser que `session` troque a superfície. */
+  const entries = new Map<string, string>()
+  const entry = {
+    put: async ({ key, value }: { key: string; value: string }) => void entries.set(key, value),
+    remove: async ({ key }: { key: string }) => void entries.delete(key),
+  }
   const wired = await register({
     location: { directory }, permission: { hook }, shell: { hook }, tool: { hook },
-    session: { get: async () => ({}), instructions: { entry: { put: quiet, remove: quiet } }, hook, ...session },
+    session: { get: async () => ({}), instructions: { entry }, hook, ...session },
   } as unknown as GuardContext, env)
   let calls = 0
   /** Só o pedido de permissão, como o de uma chamada que não passou por `execute.before`. */
@@ -49,5 +54,5 @@ export async function entry(env: Env, directory: string, session: Partial<GuardC
     }
     return permission(options.resources ?? split(command), { source: { type: "tool", messageID } })
   }
-  return { wired, shell, permission }
+  return { wired, shell, permission, entries }
 }

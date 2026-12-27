@@ -47,9 +47,10 @@ and one root command spans the eight aligned fronts. The `security` and `git` ax
 | target-declared toolchain surface | `quenching-toolchain` | `/quenching-align toolchain` |
 | target-declared delivery surface | `quenching-delivery` | `/quenching-align delivery` |
 | license, community and governance artifacts | `quenching-opensource` | `/quenching-align opensource` |
+| the git, release and specs flows — a check over live answers, no tree of its own | `quenching-specs` | `/quenching-align flows` |
 | *(pillar)* — read-only security questions | `quenching-security` | **none** |
 | *(pillar)* — a repository's own git facts | `/quenching-git` | **none** |
-| **all eight aligned fronts** | *(root)* | **`/quenching-align`** |
+| **all eight aligned fronts, then `flows`** | *(root)* | **`/quenching-align`** |
 
 **The probe comes before the inventory.** Each implemented align opens by running its front's own verifier
 (`cq knowledge validate`, `cq design doctor`, `cq components doctor`/`lint`, `cq ops doctor`, `cq proof doctor`, `cq toolchain doctor`, `cq delivery doctor`, `cq opensource doctor`); a clean
@@ -68,8 +69,9 @@ the probe found it work:
 | `toolchain` | probes manifests, locks, language pins and tool configuration, applies only bounded repairs, and leaves build policy with the target owner; status is the read-only view |
 | `delivery` | probes provider-equivalent workflows, reports pipeline reachability and provenance, and leaves provider, environment, promotion, publication and permission policy with the target owner; status is the read-only view |
 | `opensource` | aggregates every owner's catalog answers into the baseline level, writes only the license, community and governance artifacts it owns from pinned templates, and leaves the license, maintainers, contact and funding to the owner; status is the read-only view |
+| `flows` | reads what `cq git`, `cq config` and `cq specs` already answer: checks required to merge, the CI proving one tree twice, guards and hooks off, a release stuck half way, keys nothing reads; says which answers the host refused, and asks for most changes one by one |
 
-The cross-front `/quenching-align` conducts the eight aligned fronts in dependency order on one nested OK and **loops
+The cross-front `/quenching-align` conducts the eight aligned fronts and then `flows` in dependency order on one nested OK and **loops
 across fronts**, because they feed each other: a spec's distillation is glossary work the
 `docs` front must then index; the design front installs product/design standards; the components front creates the rule and registry that the `docs`
 listings must carry.
@@ -87,7 +89,7 @@ That contract lives once, in
 
 **One folder per skill** — each `skills/<name>/SKILL.md` carries both the description that routes to
 it and the body that runs. A router (`quenching-specs`, `quenching-git`, `quenching-knowledge` and `quenching-components`) keeps its flows in its own `references/`, so its rows below are flows, not
-extra skills. A front (`design`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`, `security`) is no skill: it is an argument of `/quenching-align`, and its text lives in `references/<front>-align/`, published by the front's own module. The tables below are the manual, and the count is a property of their rows rather than a
+extra skills. A front (`design`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`, `flows`, `security`) is no skill: it is an argument of `/quenching-align`, and its text lives in `references/<front>-align/`, published by the front's own module (`flows` by `quenching-specs`). The tables below are the manual, and the count is a property of their rows rather than a
 second structural inventory: the `5` in this heading is the manual's canonical displayed total, while
 [`tests/test_readme_surface.py`](tests/test_readme_surface.py) reads it and fails the suite whenever
 these tables and `skills/**` disagree
@@ -191,6 +193,13 @@ Actions pinned by SHA. A release shows it before the tests, and it runs on deman
 | `/quenching-align status opensource` | Reports every owner's catalog answers, the OSPS baseline level reached and `os-*` findings without writing. |
 | the readiness part of `/quenching-align status opensource` | Assesses secrets in tree and history, internal identifiers (SaaS tenants included), the owner's declared terms, attribution and the owner's license, consent and provenance evidence before a repository goes public, read-only; reports blockers, warnings and unmeasured coverage and never approves publication. |
 
+### The flows check — how the target branches, checks, releases and tracks work
+
+| Command | Does |
+| --- | --- |
+| `/quenching-align flows` | Compares the target's git, release and specs flows with what quenching recommends, over reads that already exist. A configuration key goes under the one OK; a guard, a rename, a branch rule, a hook or a release asks for its own yes. Edits no workflow. |
+| `/quenching-align status flows` | The same table, read-only: finding, conformant, not applicable or not answered, with the host's reason. |
+
 ### The security pillar — read-only repository security questions
 
 | Command | Does |
@@ -257,7 +266,7 @@ all run it.
 
 | Command | Does |
 | --- | --- |
-| `/quenching-align` | The one door of every front: `align [front]` converges the eight aligned fronts on ONE confirmation, or only the named one, in dependency order; `status [front]` reads a front or all of them and ends on the security audit. It never reimplements a front's verifier. |
+| `/quenching-align` | The one door of every front: `align [front]` converges the eight aligned fronts and the `flows` check on ONE confirmation, or only the named one, in dependency order; `status [front]` reads a front or all of them and ends on the security audit. It never reimplements a front's verifier. |
 
 The `specs` front has ten commands and a flow worth reading as a whole, so it gets its own section
 below.

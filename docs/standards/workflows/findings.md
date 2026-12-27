@@ -182,8 +182,8 @@ took between the two keeps its new place, and the report says "copied, not marke
 
 **Three locks**, which stop a mistake and not an agent with a free shell:
 
-1. No tool serves the verb and no generated grant names it. No skill, agent or reference but
-   `/quenching-align` calls it.
+1. No tool serves the verb and no generated grant names it. No skill or agent but `/quenching-align`
+   calls it, by its reference `align/findings-return.md`.
 2. Without `--write` it prints what would leave and a digest; `--write` takes that digest (`--plan`)
    and the person's yes (`--by human-in-context`).
 3. It refuses (`sp-finding-return-context`) in a tool call, in a linked worktree and while this
