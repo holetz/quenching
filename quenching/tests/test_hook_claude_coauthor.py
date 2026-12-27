@@ -9,6 +9,7 @@ crashed guard must never block a session.
 
 import _paths  # noqa: F401
 import atexit
+import fnmatch
 import json
 import os
 import pathlib
@@ -91,10 +92,27 @@ class TheCoauthorHook(unittest.TestCase):
         hooks = modules["quenching-specs"]["owned"]["hooks"]
         hook = next(h for h in hooks if h["name"] == "deny-claude-coauthor")
         rules = [f"{tool}({command})" for tool in ("Bash", "PowerShell")
-                 for command in ("git *", "gh pr *", "*cq git *")]
+                 for command in ("git *", "*/git *", "gh *", "*/gh *", "*cq git *")]
+        rules.insert(4, "Bash(env *)")
         self.assertEqual({"name": "deny-claude-coauthor", "event": "PreToolUse",
                           "matcher": "Bash|PowerShell|bash|powershell", "timeout": 30, "if": rules}, hook)
         self.assertTrue((HANDLER.parent / (hook["name"] + ".py")).is_file())
+
+    def test_a_declared_rule_names_every_written_form(self):
+        for tool, command in (("Bash", "/usr/bin/git commit -m x"), ("Bash", "/usr/bin/gh pr create"),
+                              ("Bash", "gh -R o/r pr create"), ("Bash", "env -i gh pr create"),
+                              ("PowerShell", "/usr/bin/git commit -m x"), ("PowerShell", "/usr/bin/gh pr create"),
+                              ("PowerShell", "gh -R o/r pr create")):
+            with self.subTest(tool=tool, command=command):
+                self.assertTrue(named(tool, command))
+
+
+def named(tool: str, command: str) -> bool:
+    """Whether an `if` rule of the hook names `command`; `fnmatch` stands in for the harness wildcard."""
+    hooks = [h for m in json.loads(MODULES.read_text())["modules"] for h in m.get("owned", {}).get("hooks", [])]
+    rules = next(h for h in hooks if h["name"] == "deny-claude-coauthor")["if"]
+    return any(fnmatch.fnmatchcase(command, rule[len(tool) + 1:-1])
+               for rule in rules if rule.startswith(tool + "("))
 
 
 if __name__ == "__main__":

@@ -32,20 +32,22 @@ from quenching.deploy.settings import MARKER  # noqa: E402
 DENY = ["deny-claude-coauthor"]
 GUARD = ["guard-shell"]
 BOTH = [*DENY, "warn-git-add-all", *GUARD]
+SHARED = [*DENY, *GUARD]
 EDITS = {None: ["guard-edits"]}
 # The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
 HANDLERS = {
     "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
                    "Bash(*git *push*)": GUARD, "Bash(*git *branch*)": GUARD,
                    "PowerShell(*git *push*)": GUARD, "PowerShell(*git *branch*)": GUARD,
-                   "Bash(gh pr *)": DENY, "Bash(*cq git *)": DENY,
-                   "PowerShell(gh pr *)": DENY, "PowerShell(*cq git *)": DENY,
+                   "Bash(*cq git *)": DENY, "PowerShell(*cq git *)": DENY,
                    "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
                    "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
-                   "Bash(env *)": GUARD,
+                   "Bash(env *)": SHARED,
                    "PowerShell(*worktree add*)": GUARD,
+                   **{f"{tool}({rule})": SHARED for tool in ("Bash", "PowerShell")
+                      for rule in ("gh *", "*/git *", "*/gh *")},
                    **{f"{tool}({rule})": GUARD for tool in ("Bash", "PowerShell")
-                      for rule in ("gh *", "az *", "*/git *", "*/gh *", "*/az *")}, **EDITS},
+                      for rule in ("az *", "*/az *")}, **EDITS},
     "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",
                       "warn-deploy-health", "spec-pointer"]},
     "SubagentStop": {None: ["report-check"]},

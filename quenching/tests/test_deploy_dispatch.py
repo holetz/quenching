@@ -73,7 +73,7 @@ class Dispatch(unittest.TestCase):
         self.assertTrue(hook["command"].endswith(
             '" --deadline=25 deny-claude-coauthor warn-git-add-all guard-shell'), hook["command"])
         other = entries[("PreToolUse", SHELLS, "Bash(gh *)")]
-        self.assertTrue(other["command"].endswith('" --deadline=25 guard-shell'), other["command"])
+        self.assertTrue(other["command"].endswith('" --deadline=25 deny-claude-coauthor guard-shell'), other["command"])
         self.assertNotIn(("PreToolUse", SHELLS, None), entries)
 
     def test_the_declared_timeout_reaches_the_generated_settings(self):

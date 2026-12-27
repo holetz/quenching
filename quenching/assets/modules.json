@@ -26,10 +26,15 @@
             "timeout": 30,
             "if": [
               "Bash(git *)",
-              "Bash(gh pr *)",
+              "Bash(*/git *)",
+              "Bash(gh *)",
+              "Bash(*/gh *)",
+              "Bash(env *)",
               "Bash(*cq git *)",
               "PowerShell(git *)",
-              "PowerShell(gh pr *)",
+              "PowerShell(*/git *)",
+              "PowerShell(gh *)",
+              "PowerShell(*/gh *)",
               "PowerShell(*cq git *)"
             ]
           },
