@@ -653,7 +653,6 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     if (source / "references").is_dir():
         sweep.append(PAYLOAD + "/references")
     whole("assets/templates", translate.reference_document)
-    whole("assets/translation")
     # The git hooks: inert until a clone points `core.hooksPath` at them. Their Python bodies travel
     # with them; `commit-msg` also borrows the agent identity list of the co-authorship guard.
     whole("assets/githooks")
