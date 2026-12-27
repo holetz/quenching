@@ -15,7 +15,7 @@ from urllib.parse import quote
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Search, SearchItem, Summary, said_by
 from quenching.portal.panels import marcos
-from quenching.portal.panels.reading import abandoned, lane, marked, spec_ref
+from quenching.portal.panels.reading import abandoned, checking, lane, marked, spec_ref
 from quenching.portal.panels.tarefas import CONFLICT_MARKERS
 from quenching.portal.words import language, noted, order, tr, trn
 
@@ -185,7 +185,8 @@ class Okrs(Panel):
         return found
 
     def okrs(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
-        """Every objective as `cq specs okrs` answers it, each contribution with its spec's title, step and epic."""
+        """Every objective as `cq specs okrs` answers it, each contribution with its spec's title, step and epic. The
+        step of one the verb did not prove delivered is its `verdict`."""
         payload = self._verb(ctx, "okrs")
         objectives = payload.get("okrs") or []
         ids = sorted({str(c["spec"]) for o in objectives for r in o.get("keyResults") or () if isinstance(r, dict)
@@ -198,7 +199,8 @@ class Okrs(Panel):
             spec = str(found["spec"])
             seen = specs.get(spec) or {"title": "", "step": "unread", "epic": None}
             by = str(found.get("by") or "")
-            return {**found, "spec": spec, "by": people.get(by, by), **seen}
+            verdict = {"step": found["verdict"]} if "verdict" in found else {}
+            return {**found, "spec": spec, "by": people.get(by, by), **seen, **verdict}
 
         def result(found: Mapping[str, Any]) -> dict[str, Any]:
             rows = [row(r) for r in found.get("contributions") or ()]
@@ -217,7 +219,7 @@ class Okrs(Panel):
                                 if isinstance(o.get("period"), dict) else "", o["id"]))
         return {"objectives": out, "unreadable": [str(i) for i in payload.get("unreadable") or ()],
                 "unreadableContributions": [str(i) for i in payload.get("unreadableContributions") or ()],
-                "writable": not ctx.read_only,
+                "writable": not ctx.read_only, "checking": checking(self.loan()),
                 "people": [{"id": k, "name": v} for k, v in people.items()], "cli": f"{CQ} okrs --json"}
 
     # ── writes ───────────────────────────────────────────────────────────────────────────
