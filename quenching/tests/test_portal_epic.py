@@ -430,6 +430,47 @@ assert.match(by("feature-detail")[0].text.replace(/\\s+/g, " "), /Critérios de 
 assert.doesNotMatch(said(), /ao menos/);
 """.replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[0] == "section" and argv[1] == self.broken and "Validation" in argv[2].split(","))
 
+    def with_a_wait(self, extra: str = "") -> str:
+        """A third feature whose one story waits for a person (`gama`, a blocked task)."""
+        feature = self.add(f"---\ntitle: Feature C\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                           f"- [ ] C1 Gama — spec: #{self.gama}\n{extra}")
+        self.epic = self.add("---\ntitle: Com espera\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                             f"- [ ] F1 Feature C — spec: #{feature}\n")
+        return feature
+
+    def test_a_wait_on_a_story_inside_a_feature_is_the_epics_and_the_features(self):
+        self.with_a_wait()
+        data = self.read(lambda argv: False)
+        self.assertEqual([self.gama], [w["spec"] for w in data["waiting"]])
+        self.assertEqual([self.gama], [w["spec"] for w in data["features"][0]["waiting"]])
+        self.assertNotIn("malformedTasks", data["features"][0])
+        self.draw("""
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Esperando você 1 decisão /);
+assert.doesNotMatch(said(), /ao menos|nada espera|linha não lida/);
+assert.equal(by("feature-lines").length, 0);
+""", lambda argv: False)
+
+    def test_a_line_not_read_inside_a_feature_is_named_and_the_stories_are_a_floor(self):
+        feature = self.with_a_wait("- [] sem caixa\n")
+        data = self.read(lambda argv: False)
+        self.assertEqual(1, len(data["features"][0]["malformedTasks"]))
+        self.assertIn("1 linha do épico não lida", data["health"]["reason"])
+        self.draw(f"""
+assert.match(by("feature-lines")[0].text.replace(/\\s+/g, " "), /Na feature #{feature}:.*sem caixa/);
+assert.match(said(), /ao menos 1 story/);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /de ao menos 1 .*1 linha não lida.*Esperando você ao menos 2 decisões/);
+""", lambda argv: False)
+
+    def test_with_a_feature_not_read_no_wait_found_is_not_nothing_waiting(self):
+        self.draw("""
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Esperando você \\? não se sabe se algo espera/);
+assert.doesNotMatch(said(), /nada espera por você|0 decisões/);
+""", lambda argv: argv[:2] == ["status", self.broken])
+        self.node(GRAPH + """
+await draw(epicOf(four, []), 900);
+assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Esperando você 0 decisões nada espera por você/);
+""")
+
     def test_an_epic_that_does_not_open_is_still_an_error(self):
         with self.assertRaises(pm.Refused):
             self.read(lambda argv: argv[:2] == ["status", self.epic])
