@@ -21,14 +21,15 @@ from quenching.specs.config import load_config
 from quenching.specs.members import read_members
 from quenching.specs.milestone_scope import ScopeIndex, read_infos
 from quenching.specs.parse.deps import deps_of
-from quenching.specs.parse.epics import member_state, parse_items, presentation_level, still_open
+from quenching.specs.parse.epics import (block_of, block_said, inherited_blocks, member_state,
+                                         parse_items, presentation_level, still_open)
 from quenching.specs.parse.records import is_revoked, revoked_line
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.commands.effort import agent_history
 from quenching.specs.schema import is_abandoned
 from quenching.specs.service import order_front
-from quenching.specs.steps import block_of, block_said, inherited_blocks, said
+from quenching.specs.steps import said
 
 
 def _descend(index: ScopeIndex, root: str) -> list[str]:

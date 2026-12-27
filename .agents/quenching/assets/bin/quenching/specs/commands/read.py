@@ -25,10 +25,10 @@ from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, open_rows, pr_states
 from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
-from quenching.specs.members import read_members
+from quenching.specs.members import open_blocks, read_members
 from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
-                                         open_block, parse_items, presentation_level,
+                                         block_of, hold_blocked, open_block, parse_items, presentation_level,
                                          unblock_command)
 from quenching.specs.parse.records import (is_revoked, revoked_line, spec_item, spec_records,
                                            spec_tags, sweep_owed, unreadable_evidence, unreadable_reason)
@@ -272,7 +272,6 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     if not (flt or pflt):
         batch = backend.read_specs([s["id"] for s in specs])
         reach = load_scope(backend, cfg)
-    from quenching.specs.commands.steps import open_blocks
     inherited = open_blocks(backend) if specs else {}
     for s in specs:
         # ASKED OF THE BACKEND, never of the path. This was the last command reading
@@ -468,7 +467,6 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
         snap = None if no_fetch or not any(f.split(".")[0] == "claim" for f in fields) \
             else claims.snapshot(root)
         history = _agent_history(backend)
-        from quenching.specs.commands.steps import open_blocks
         inherited = open_blocks(backend)
         rows = [_project(_status_object(got[i], backend, root, snap, history, inherited), fields)
                 if got.get(i)
@@ -532,7 +530,6 @@ def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
 
 def _open_block(info: dict, inherited: dict) -> dict:
     """`{openBlock: {reason, close}}`, its own or inherited, or `{}`."""
-    from quenching.specs.steps import block_of
     held = block_of(info, inherited)
     return {} if held is None else {"openBlock": {"reason": held[1], "close": unblock_command(held[0])}}
 
@@ -596,7 +593,6 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
                    inherited: dict | None = None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim;
     `inherited` the blocks `open_blocks` read once for several specs."""
-    from quenching.specs.commands.steps import hold_blocked, open_blocks
     inherited = open_blocks(backend) if inherited is None else inherited
     comp = derived = None
     if has_links(info) or is_declared_epic(info):

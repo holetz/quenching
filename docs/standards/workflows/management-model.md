@@ -862,7 +862,7 @@ blocked task and beside any human step on the spec or its epic; `status` and the
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
 the member `blocked`; `next` does not offer it. An open composite's block holds all it reaches, at any
 depth, inside the run's scope or not, and every reading says so through one rule
-(`steps.inherited_blocks`): `next` in its four forms, `status`, `status --epic`, the listed rows and
+(`parse.epics.inherited_blocks`): `next` in its four forms, `status`, `status --epic`, the listed rows and
 `waiting`, each naming the composite's `unblocked:` command. It is never
 archived as `done`: `promote` refuses `sp-open-block` (`--force` does not waive it, `abandoned`
 stays free), `status` says it, and `reconcile` leaves a merged one `needs-human`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.

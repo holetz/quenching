@@ -22,21 +22,20 @@ from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.config import load_config
 from quenching.specs.contract import CONTRACTS, envelope
-from quenching.specs.members import origin_url, own_repo, read_members
+from quenching.specs.members import open_blocks, origin_url, own_repo, read_members
 from quenching.specs.parse import derive_info
 from quenching.specs.parse.deps import find_cycle_through
 from quenching.specs.parse.edit import upsert_section
 from quenching.specs.parse.epics import (closed_past, composition_edges, derive_epic, given_up, group_titles, is_remote, still_open,
                                          local_key, member_key, next_label, parse_items,
                                          is_declared_epic, open_block, presentation_level, pr_number,
-                                         render_item, split_ref, unblock_command)
+                                         render_item, split_ref, block_of, block_said, hold_blocked, unblock_command)
 from quenching.specs.parse.fields import scalar_break
 from quenching.specs.parse.records import unreadable_reason
 from quenching.specs.parse.sections import parse_sections
 from quenching.specs.parse.tasks import (malformed_field, malformed_lines,
                                          malformed_tasks_error)
 from quenching.specs.parse.text import HEADING_RE, mask_comments, split_lines
-from quenching.specs.steps import block_of, block_said
 
 LABEL_RE = re.compile(r"^[A-Za-z0-9][\w.-]*$")
 GROUP_NUMBER_RE = re.compile(r"^\d+\.\s*")
@@ -750,8 +749,9 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
                               root)
     if code is not None:
         return code
-    from quenching.specs.commands.steps import hold_blocked, open_blocks, unheld
-    d = hold_blocked(info, d, open_blocks(backend))
+    from quenching.specs.commands.steps import unheld
+    opened = {k: v for k, v in infos.items() if v.get("phase") == "plans"} if infos else None
+    d = hold_blocked(info, d, open_blocks(backend, opened))
     d = {**d, "ready": unheld(backend, root, d["ready"])[0]}
     view = composition_view(info, d)
     blocked = view["blocked"]
@@ -821,7 +821,6 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     named = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
     waits = holding_waits(root, named)
     # Its own open block holds every member; else the one of a composite that reaches the member.
-    from quenching.specs.commands.steps import open_blocks
     inherited = open_blocks(backend)
     own = block_of(info, inherited)
     asked = {i["label"]: held for i in d["items"]      # label -> (the composite that asks, its reason)

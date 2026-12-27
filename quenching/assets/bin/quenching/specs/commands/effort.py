@@ -373,7 +373,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
         notes = notes_model.parse_notes(backend.read_log("notes"))
     except BackendRefusal:
         notes = []      # only the git store holds notes
-    from quenching.specs.commands.steps import open_blocks
+    from quenching.specs.members import open_blocks
     listed = backend.list_specs("plans")
     held = {str(s["id"]): s for s in listed}
     # A question may sit on a spec already archived.

@@ -13,9 +13,8 @@ from __future__ import annotations
 from datetime import date
 
 from quenching.specs.okrs import writable
-from quenching.specs.parse.epics import open_block, parse_items, unblock_command
+from quenching.specs.parse.epics import reach
 from quenching.specs.parse.fields import has_email, scalar_break
-from quenching.specs.parse.refs import is_remote
 from quenching.specs.projects import links
 
 STATES = ("proposed", "open", "done", "dropped")
@@ -90,46 +89,6 @@ def said(row: dict) -> str:
             f"{'waits for ' + str(row['owner']) if row['owner'] else 'no owner'}"
             f"{', due ' + row['due'] if row['due'] else ''}"
             f"{', proposed' if row['state'] == 'proposed' else ''})")
-
-
-def reach(ids: list[str], read) -> set[str]:
-    """`ids` and every local spec their composition lists, at any depth: a step on an epic holds
-    its stories. `read(ids)` gives `{id: info}`."""
-    seen, front = set(ids), list(ids)
-    while front:
-        found, front = read(front), []
-        for info in found.values():
-            for item in parse_items(info) if info else ():
-                member = str(item["spec"] or "").strip().removeprefix("#")
-                if member and not is_remote(member) and member not in seen:
-                    seen.add(member)
-                    front.append(member)
-    return seen
-
-
-def inherited_blocks(infos: dict[str, dict], read) -> dict[str, tuple[str, str]]:
-    """`{spec: (the composite whose open block holds it, its reason)}`: the ONE rule of an inherited
-    block. `infos` is every open spec (only an open one holds); `read` as in `reach`, asked only
-    below a blocked one."""
-    found: dict[str, tuple[str, str]] = {}
-    for holder in sorted(infos):
-        if (why := open_block(infos[holder])) is not None:
-            for spec in reach([holder], read) - {holder}:
-                found.setdefault(spec, (holder, why))
-    return found
-
-
-def block_of(info: dict, inherited: dict[str, tuple[str, str]]) -> tuple[str, str] | None:
-    """`(holder, reason)` of the block that holds an open spec: its own, else an inherited one."""
-    if info.get("phase") != "plans":
-        return None
-    if (why := open_block(info)) is not None:
-        return str(info["id"]), why
-    return inherited.get(str(info["id"]))
-
-
-def block_said(holder: str, why: str) -> str:
-    return f"blocked: {why} — once answered: `{unblock_command(holder)}`"
 
 
 def by_spec(items: list[dict], read) -> dict[str, list[dict]]:

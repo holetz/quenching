@@ -28,22 +28,20 @@ from quenching.specs.commands.read import scope_filters
 from quenching.specs.config import load_config
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
 from quenching.specs.commands import promote
-from quenching.specs.commands.steps import (hold_blocked, holding_waits, open_blocks, unheld,
-                                            unread_note, waits_by_spec, waits_of)
-from quenching.specs.members import read_members
+from quenching.specs.commands.steps import (holding_waits, unheld, unread_note, waits_by_spec,
+                                            waits_of)
+from quenching.specs.members import open_blocks, read_members
 from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
-from quenching.specs.parse.epics import (given_up, has_links, is_declared_epic,
-                                         parse_items, task_after_problems,
-                                         still_open, unblock_command)
+from quenching.specs.parse.epics import (block_of, block_said, given_up, has_links, is_declared_epic, parse_items, task_after_problems, still_open, unblock_command, hold_blocked)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.records import is_revoked
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
                                          operational_entries, spec_progress)
 from quenching.specs.schema import load_schema
-from quenching.specs.steps import block_of, block_said, said
+from quenching.specs.steps import said
 
 
 CRITICALITY_RANK = {"critical": 0, "high": 1, "medium": 2, "normal": 2, "low": 3}

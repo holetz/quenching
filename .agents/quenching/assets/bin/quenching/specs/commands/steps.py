@@ -19,7 +19,6 @@ from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import element_path, revise, valid_id
 from quenching.specs.okrs import printable, writable
-from quenching.specs.parse.epics import _groups
 from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
 
@@ -73,35 +72,6 @@ def holding_waits(root: str, waits: dict[str, list[dict]], snap: dict | None = N
     except Exception:  # noqa: BLE001 — whatever stops the read, the step holds
         return waits
     return {k: v for k, v in waits.items() if k not in building}
-
-
-def open_blocks(backend, infos: dict[str, dict] | None = None) -> dict[str, tuple[str, str]]:
-    """`steps.inherited_blocks` over the store. `infos`: every open spec, when the caller read them."""
-    if infos is None:
-        listed = backend.list_specs("plans")
-        batch = backend.read_specs([s["id"] for s in listed])
-        infos = {str(s["id"]): batch[str(s["id"])] for s in listed if batch.get(str(s["id"]))}
-    more = reader(backend)
-
-    def read(ids: list[str]) -> dict:
-        return {**{i: infos[i] for i in ids if i in infos}, **more([i for i in ids if i not in infos])}
-
-    return model.inherited_blocks(infos, read)
-
-
-def hold_blocked(info: dict, derived: dict, inherited: dict) -> dict:
-    """`derived` of the composite `info` with what a block holds counted `blocked`: its own block
-    holds every open member, another composite's the member it reaches."""
-    own = model.block_of(info, inherited)
-    for item in (*derived["items"], *derived.get("under", ())):
-        if item["status"] not in ("ready", "in-progress", "not-ready", "waiting"):
-            continue
-        held = own or inherited.get(str(item["spec"]))
-        if held:
-            item.update(status="blocked", inherited=model.block_said(*held))
-    ready = [i for i in derived["ready"] if i["status"] != "blocked"]
-    return {**derived, "ready": ready,
-            "groups": _groups(info, derived["items"], derived.get("under", []))}
 
 
 def unheld(backend, root: str, items: list[dict], snap: dict | None = None) -> tuple[list, dict]:
