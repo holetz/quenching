@@ -102,7 +102,7 @@ skipped by scope.
   the conformant stop below does not end the run.
 - **one-time offers**, unless `shared.align.declined` holds the code: `docs-work-area`, no
   `shared.workArea` (`knowledge-align/align.md` §5b); `proof-machine-guard`, no `config machine` on
-  the `AGENTS.md` test command (`proof-align/gate-contract.md` §The machine guard). Ask by it
+  the `AGENTS.md` test command (`proof-align/gate-contract.md` §The machine guard). Ask each there
   before a conformant stop; unattended: one report line each, nothing asked or recorded.
 
 **Not applicable**: no declared root or conventional signal. **Skipped**: out by scope or an earlier

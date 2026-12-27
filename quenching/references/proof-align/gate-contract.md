@@ -124,7 +124,7 @@ pipeline.
 Report every `undetermined` entry of the doctor's `conditional` beside this answer, so a clean probe
 does not read as a gate that was seen.
 
-The align edits neither `AGENTS.md` nor the CI: the owner decides.
+For this the align edits neither `AGENTS.md` nor the CI: the owner decides.
 
 ## The batch run
 
