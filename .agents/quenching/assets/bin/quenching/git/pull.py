@@ -910,8 +910,8 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True, sweep: bool = F
     elif by_name:
         owned = re.match(rf"(?:.+/)?{re.escape(sid)}-", head) is not None
     else:
-        other = re.match(r"(?:.+/)?(\d+)-", head)
-        owned = other is None or other.group(1) == sid
+        named = re.match(r"(?:.+/)?(\d+)-", head)
+        owned = named is None or named.group(1) == sid
     if not owned:
         bad = {"code": "git-pr-spec-head-mismatch",
                "message": f"spec {sid} does not own branch {head}"
