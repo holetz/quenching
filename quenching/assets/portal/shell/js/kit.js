@@ -157,7 +157,7 @@ async function request(path, method, body, quiet) {
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
     const message = reply.status === 401 && !(data && data.code === "sp-portal-no-caller") ? tr("A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu.")
-      : (data && data.created ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
+      : (data && (data.created || data.partial) ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
         || tr("O servidor respondeu {status}.", { status: reply.status });
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }

@@ -141,6 +141,15 @@ await sendForm();
 await sendForm();""")]
                     self.assertEqual(lost["form_key"], again["form_key"])
 
+    def test_a_write_done_in_part_is_said_with_what_was_written(self):
+        self.shell("""
+const partly = "O remoto não respondeu — já gravado: o time de #1.";
+routes["/w"] = [[409, { code: "sp-git-fetch-failed", message: partly, partial: true }]];
+await assert.rejects(api("/w", { method: "POST", body: {} }), (e) => e.message === partly);
+routes["/w"] = [[409, { code: "sp-git-fetch-failed", message: "do servidor" }]];
+await assert.rejects(api("/w", { method: "POST", body: {} }), (e) => e.message === "O remoto não respondeu.");
+""")
+
 
 class WrittenOnce(revisao_tests.Portal, Screens):
     def setUp(self):

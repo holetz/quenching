@@ -651,6 +651,8 @@ class PartlyWritten(unittest.TestCase):
                 said = reading.partial(pm.Refused(409, code, "gone"), "o time de #1").message
                 self.assertIn("já gravado: o time de #1", said)
                 self.assertNotIn("nada foi gravado", said)
+                # the page shows this sentence instead of its own one of the code, which names nothing written
+                self.assertTrue(reading.partial(pm.Refused(409, code, "gone"), "o time de #1").extra["partial"])
 
 
 if __name__ == "__main__":
