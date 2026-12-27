@@ -103,7 +103,9 @@ class InitAndCheck(unittest.TestCase):
         self.assertEqual(0, self.run_cli("init", "--write")[0])
         self.assertEqual(seed.seed_document(str(self.repo)), json.loads(self.file.read_text()))
         code, out, _ = self.run_cli("check", "--json")
-        self.assertEqual((0, []), (code, json.loads(out)["missing"]))
+        payload = json.loads(out)
+        self.assertEqual((0, []), (code, payload["missing"]))
+        self.assertEqual([], [r for r in payload["review"] if "proposal" in r])
 
     def test_init_refuses_an_existing_file(self):
         self.file.parent.mkdir()
@@ -176,6 +178,17 @@ class InitAndCheck(unittest.TestCase):
         code, out, _ = self.run_cli("check", "--json")
         self.assertEqual((0, ["backend"]), (code, json.loads(out)["ignored"]))
         self.assertIn("changes nothing", self.run_cli("check")[1])
+
+    def test_review_rows_leave_the_exit_code_alone(self):
+        self.run_cli("init", "--write")
+        document = json.loads(self.file.read_text())
+        document["shared"]["portal"] = {"language": "pt-BR"}
+        self.file.write_text(json.dumps(document))
+        code, out, _ = self.run_cli("check", "--json")
+        self.assertEqual((0, True), (code, json.loads(out)["ok"]))
+        self.assertEqual(["shared.portal.language"],
+                         [r["key"] for r in json.loads(out)["review"] if "proposal" in r])
+        self.assertIn("shared.portal.language", self.run_cli("check")[1])
 
     def test_check_refuses_when_the_file_is_absent(self):
         self.assertEqual(2, self.run_cli("check")[0])

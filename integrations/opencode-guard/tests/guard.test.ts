@@ -983,6 +983,20 @@ describe("a chamada de shell pela entrada do plugin", () => {
     expect((await shell(`cd ${linked} && git switch feature`, { resources: ["git switch feature"] })).decision).toBe("allow")
   })
 
+  it("recusa criar e assumir uma branch no principal com vaga registrada, salvo o prefixo da pessoa", async () => {
+    const { root } = checkout("raw-creation")
+    const { shell } = await entry(environment(), root)
+    const create = "git switch -c novo"
+    expect((await shell(create)).decision).toBe("allow") // a worktree `-linked` não é vaga
+    execFileSync("git", ["-C", root, "worktree", "add", "-q", "-b", "slotted", `${root}-slot-1`], { stdio: "pipe" })
+    const refused = await shell(create)
+    expect(refused).toMatchObject({ decision: "deny", by: "execute.before" })
+    expect(refused.text).toContain("cq git worktree acquire")
+    expect(refused.text).not.toContain("QUENCHING_PRIMARY_BRANCH")
+    expect((await shell(`QUENCHING_PRIMARY_BRANCH=1 ${create}`)).decision).toBe("allow")
+    expect((await shell("QUENCHING_PRIMARY_BRANCH=1 git switch feature")).decision).toBe("deny")
+  })
+
   it("julga no `workdir` da chamada", async () => {
     const { root, linked } = checkout("raw-workdir")
     mkdirSync(join(root, "sub"))

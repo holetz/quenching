@@ -254,9 +254,10 @@ def build_parser() -> argparse.ArgumentParser:
                          "(the default JSON: the result and their counts)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
-    sp = sub.add_parser("builds", help="the build folders `shared.buildDirs` declares: list each "
-                                        "one's children with sizes; remove only the listed "
-                                        "paths named by --delete")
+    sp = sub.add_parser("builds", help="the build folders `shared.buildDirs` declares and the "
+                                        "entries of the shared work area: list each one's "
+                                        "children with sizes; remove only the listed paths "
+                                        "named by --delete")
     sp.add_argument("--delete", action="append", metavar="PATH",
                     help="remove this listed path, after the human confirmed it; repeat for each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")

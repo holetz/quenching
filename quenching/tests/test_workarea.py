@@ -13,6 +13,7 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.common.links import _exclude_link
 from quenching.common.workarea import WorkAreaRefusal, declared, ensure, slug, subject_parts
 from quenching.components.harness import workarea_findings
 from quenching.git.workarea import cmd_workarea
@@ -169,6 +170,118 @@ class Declared(Repo):
             code = cmd_workarea(SimpleNamespace(subject="specs", spec=None, slug=None, json=True))
         self.assertEqual(code, 2)
         self.assertEqual(json.loads(out.getvalue())["code"], "git-workarea-spec-required")
+
+
+class AnOldCheckout(Repo):
+    """A checkout without the key and the ignore rule that holds the area's link."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.main, ".gitignore"), "w", encoding="utf-8") as stream:
+            stream.write(".quenching/\n")
+        _config(self.main, {})
+        self.commit()
+        self.old = self.worktree("old")
+        _config(self.main, {"workArea": ".tmp"})
+        with open(os.path.join(self.main, ".gitignore"), "a", encoding="utf-8") as stream:
+            stream.write("/.tmp\n")
+        self.commit()
+
+    def status(self, path):
+        return subprocess.run(["git", "-C", path, "status", "--porcelain"], check=True,
+                              capture_output=True, text=True).stdout
+
+    def exclude(self):
+        with open(os.path.join(self.main, ".git", "info", "exclude"), encoding="utf-8") as stream:
+            return stream.read().splitlines()
+
+    def hold_the_link(self):
+        os.symlink(os.path.join(self.base, "repo.tmp"), os.path.join(self.old, ".tmp"))
+
+    def test_it_stays_clean_once_the_primary_links_the_area(self):
+        self.hold_the_link()
+        self.assertEqual(self.status(self.old), "?? .tmp\n")
+        ensure(self.main, "handoffs")
+        self.assertEqual(self.status(self.old), "")
+
+    def test_it_stays_clean_once_a_worktree_links_the_area(self):
+        new = self.worktree("new")
+        self.assertIsNone(_link(new)[1])
+        self.hold_the_link()
+        self.assertEqual(self.status(self.old), "")
+
+    def test_the_line_is_written_once(self):
+        ensure(self.main, "handoffs")
+        ensure(self.main, "handoffs")
+        self.assertIsNone(_link(self.worktree("new"))[1])
+        self.assertEqual(self.exclude().count("/.tmp"), 1)
+
+    def test_a_name_with_glob_characters_ignores_only_itself(self):
+        self.assertIsNone(_exclude_link(self.main, "[a] *"))
+        for name, code in (("[a] *", 0), ("a b", 1)):
+            with self.subTest(name=name):
+                done = subprocess.run(["git", "-C", self.main, "check-ignore", "-q", "--", name])
+                self.assertEqual(done.returncode, code)
+
+    def test_only_the_area_is_excluded(self):
+        _config(self.main, {"workArea": ".tmp", "sharedPaths": [".cache"]})
+        self.assertIsNone(_link(self.main)[1])
+        self.assertIn("/.tmp", self.exclude())
+        self.assertNotIn("/.cache", self.exclude())
+
+
+class LegacyFolders(Repo):
+    def setUp(self):
+        super().setUp()
+        _config(self.main, {"workArea": ".tmp"})
+        self.commit()
+
+    def keep(self, checkout, *parts):
+        path = os.path.join(checkout, ".quenching", *parts)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as stream:
+            stream.write("kept")
+        return path
+
+    def test_the_subject_folder_is_named_and_its_files_stay(self):
+        kept = self.keep(self.main, "specs", "7", "draft.md")
+        self.keep(self.main, "specs", "8", "other.md")
+        payload = ensure(self.main, "specs", spec="7")
+        self.assertEqual(payload["legacy"], [os.path.dirname(kept)])
+        self.assertTrue(os.path.isfile(kept))
+        self.assertEqual(os.listdir(payload["path"]), [])
+
+    def test_the_checkout_and_the_primary_are_both_read(self):
+        wt = self.worktree()
+        mine = self.keep(wt, "handoff", "a.md")
+        primary = self.keep(self.main, "handoff", "b.md")
+        self.assertEqual(ensure(wt, "handoffs")["legacy"],
+                         [os.path.dirname(mine), os.path.dirname(primary)])
+
+    def test_a_dated_subject_is_named_whole(self):
+        kept = self.keep(self.main, "improve", "2020-01-01", "map.md")
+        self.assertEqual(ensure(self.main, "improve")["legacy"],
+                         [os.path.dirname(os.path.dirname(kept))])
+
+    def test_nothing_left_or_no_subject_names_nothing(self):
+        self.keep(self.main, "gate", "log")
+        self.assertEqual(ensure(self.main, "handoffs")["legacy"], [])
+        self.assertEqual(ensure(self.main)["legacy"], [])
+
+    def test_undeclared_names_nothing(self):
+        _config(self.main, {})
+        self.keep(self.main, "handoff", "a.md")
+        self.assertEqual(ensure(self.main, "handoffs")["legacy"], [])
+
+    def test_the_verb_says_the_files_were_not_moved(self):
+        kept = self.keep(self.main, "handoff", "a.md")
+        cwd = os.getcwd()
+        os.chdir(self.main)
+        self.addCleanup(os.chdir, cwd)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cmd_workarea(SimpleNamespace(subject="handoffs", spec=None, slug=None, json=False))
+        self.assertIn(f"not moved: {os.path.dirname(kept)}", out.getvalue())
 
 
 class HandoffFallback(Repo):

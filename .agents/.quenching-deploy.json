@@ -180,6 +180,8 @@
 
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/review.py": "source",
+
     ".agents/quenching/assets/bin/quenching/config/schema.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/seed.py": "source",
@@ -838,6 +840,48 @@
 
     ".agents/quenching/assets/modules.json": "source",
 
+    ".agents/quenching/assets/opencode-cache/LICENSE": "source",
+
+    ".agents/quenching/assets/opencode-cache/NOTICE.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/README.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/gui/init.js": "source",
+
+    ".agents/quenching/assets/opencode-cache/gui/plugin.toml": "source",
+
+    ".agents/quenching/assets/opencode-cache/package.json": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/autocompact.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff-brief.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff-template.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/i18n.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/logic.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/message.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/prices.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/types.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/cq.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/handoff.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/rpc.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/track.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/tui.tsx": "source",
+
     ".agents/quenching/assets/opencode-guard/README.md": "source",
 
     ".agents/quenching/assets/opencode-guard/package.json": "source",
@@ -853,6 +897,32 @@
     ".agents/quenching/assets/opencode-guard/src/rules.ts": "source",
 
     ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/LICENSE": "source",
+
+    ".agents/quenching/assets/opencode-quota/NOTICE.md": "source",
+
+    ".agents/quenching/assets/opencode-quota/README.md": "source",
+
+    ".agents/quenching/assets/opencode-quota/gui/init.js": "source",
+
+    ".agents/quenching/assets/opencode-quota/gui/plugin.toml": "source",
+
+    ".agents/quenching/assets/opencode-quota/package.json": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/core/usage.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/cq.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/fetch.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/rpc.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/token.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/tui.tsx": "source",
 
     ".agents/quenching/assets/opensource/controls.json": "source",
 

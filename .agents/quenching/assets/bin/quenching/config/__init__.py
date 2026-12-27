@@ -1,6 +1,7 @@
 """The `config` pillar's own entry point — views over the configuration layers, and the seed.
 
-`export` prints the repository layer through the active provider, `init` seeds the file and `check` lists what it lacks.
+`export` prints the repository layer through the active provider, `init` seeds the file and `check` lists what it lacks
+and, in `review`, what does not fit how the repository is used.
 `schema` prints the key registry; `set` and `unset` are the only writers of one key in one layer. `show --effective` prints every key with
 its effective value and the layer that supplied it (`default`, `user`, `repository`, `branch`)."""
 from __future__ import annotations
@@ -258,8 +259,13 @@ def cmd_check(args) -> int:
         named["ignored"] = ["backend"]
         human += "\n" + STORE_KEY_IGNORED
     found = bool(missing or unknown or malformed)
+    from quenching.config.review import review_rows    # deferred: it loads the store and git
+    rows = review_rows(root, document)     # advice with its numbers, never part of the exit code
+    if rows:
+        human += "\nreview:\n" + "\n".join(f"  {_terminal_safe(json.dumps(r, ensure_ascii=False))}"
+                                            for r in rows)
     emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing,
-                     "unknown": unknown, **named}, human)
+                     "unknown": unknown, "review": rows, **named}, human)
     return FINDINGS if found else OK
 
 
