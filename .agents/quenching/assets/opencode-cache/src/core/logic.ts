@@ -52,22 +52,10 @@ function modelKey(model: string): string | null {
   return m[3] ? `${m[1]}-${m[2]}-${m[3]}` : `${m[1]}-${m[2]}`
 }
 
-/** USD per million tokens for one request; `write` is set only by a host that publishes it. */
+/** USD per million tokens for one request; `write` is set only where the source has it. */
 export type Price = { input: number; read: number; write?: number }
-/** Where a price comes from: quenching's table (`priceOf`) or what the host says the model costs. */
+/** Where a price comes from: quenching's table (`priceOf`). */
 export type PriceSource = (model: string, prefix: number) => Price | null
-/** One row of a host's own cost list, normalised: `above` is the prompt size the row starts at. */
-export type HostCost = { input: number; cacheRead: number; cacheWrite?: number; above?: number }
-
-/** A price source over a host's cost rows (largest `above` the prompt reaches wins); null when it has none. */
-export function hostPrice(rows: readonly HostCost[] | undefined): PriceSource {
-  const usable = (rows ?? []).filter(r => [r.input, r.cacheRead].every(n => Number.isFinite(n) && n >= 0))
-    .sort((a, b) => (a.above ?? 0) - (b.above ?? 0))
-  return (_model, prefix) => {
-    const row = usable.filter(r => prefix >= (r.above ?? 0)).pop() ?? usable[0]
-    return row ? { input: row.input, read: row.cacheRead, write: row.cacheWrite } : null
-  }
-}
 
 export function priceOf(model: string, prefix: number): Price | null {
   const key = modelKey(model)
