@@ -218,7 +218,8 @@ finding without translating a private vocabulary invented by one implementation:
 
 **What arms a write, and where it lands**, for `op-unarmed-write`. Besides the known flag names, a
 `store_true` flag the script tests with `if not args.<flag>:` to return, raise or exit: preview by
-default, whatever the flag is called. Each write call is judged by its receiver. What lives in the
+default, whatever the flag is called. It arms only a write that comes after that guard, or that
+stands in another function. Each write call is judged by its receiver. What lives in the
 script (`sys.*`, a container or hash it builds, a local file it opens, a process's pipes, the answer of
 an HTTP handler) is silent. A client, session, cursor, connection, volume, spark or HTTP library
 object, or a remote path, is one `error` per file. Anything else, and any file that starts a process,

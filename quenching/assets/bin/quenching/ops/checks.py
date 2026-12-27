@@ -371,8 +371,8 @@ def _leaves(statement: ast.stmt) -> bool:
             and _call_name(statement.value.func) == "exit")
 
 
-def _previews_by_default(tree: ast.AST) -> bool:
-    """A `store_true` flag of the script that it reads as `if not args.<flag>:` to leave."""
+def _preview_guards(tree: ast.AST) -> list[ast.If]:
+    """Each `if not args.<flag>:` that leaves, on a `store_true` flag of the script."""
     flags: set[str] = set()
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or _call_name(node.func) != "add_argument":
@@ -384,11 +384,26 @@ def _previews_by_default(tree: ast.AST) -> bool:
             continue
         long = next((name for name in names if name.startswith("--")), names[0])
         flags.add(keywords.get("dest") or long.lstrip("-").replace("-", "_"))
-    return any(
-        isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)
+    return [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)
         and isinstance(node.test.op, ast.Not) and isinstance(node.test.operand, ast.Attribute)
-        and node.test.operand.attr in flags and _leaves(node.body[-1])
-        for node in ast.walk(tree))
+        and node.test.operand.attr in flags and _leaves(node.body[-1])]
+
+
+def _unguarded_calls(tree: ast.AST) -> list[ast.Call]:
+    """The calls no preview guard holds back: not after it in its scope, nor in another function."""
+    owner: dict[ast.AST, ast.AST] = {}
+    for function in ast.walk(tree):  # outer functions come first, so the innermost one stays
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            owner.update((node, function) for node in ast.walk(function) if node is not function)
+    guards = _preview_guards(tree)
+    return [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and not any(
+            node.lineno > guard.end_lineno if owner.get(node) is owner.get(guard)
+            else owner.get(node) is not None
+            for guard in guards)]
 
 
 # A receiver, or what it is bound to, that reaches outside the machine.
@@ -461,15 +476,13 @@ def _process_names(tree: ast.AST) -> set[str]:
     return names
 
 
-def _write_reach(tree: ast.AST) -> str | None:
-    """`external` when a write of the script certainly leaves it, `unknown` when it cannot be told
+def _write_reach(tree: ast.AST, calls: list[ast.Call]) -> str | None:
+    """`external` when one of `calls` certainly writes outside the script, `unknown` when it cannot be told
     (a process it starts included: a command line tool can write remotely), else None."""
     processes = _process_names(tree)
     bound = _bindings(tree)
     reach: set[str] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
+    for node in calls:
         if ast.unparse(node.func) in processes:
             reach.add("unknown")
         elif _call_name(node.func) in _WRITE_METHODS:
@@ -487,9 +500,9 @@ def check_unarmed_write(inventory: Inventory) -> list[Finding]:
         tree = _tree(inventory, entry)
         if tree is None or not _has_session_or_client_import(tree) or not _has_write_call(tree):
             continue
-        if _has_parser_and_arming_flag(tree) or _previews_by_default(tree):
+        if _has_parser_and_arming_flag(tree):
             continue
-        reach = _write_reach(tree)
+        reach = _write_reach(tree, _unguarded_calls(tree))
         if reach == "external":
             findings.append(_finding(
                 "op-unarmed-write",

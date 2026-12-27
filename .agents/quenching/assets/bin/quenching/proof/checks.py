@@ -189,7 +189,7 @@ def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
     relative_root = os.path.relpath(operations.root, inventory.repo_root).replace(os.sep, "/")
     basenames = Counter(entry.path.rsplit("/", 1)[-1] for entry in operations.entry_points)
     findings: list[Finding] = []
-    mentioned: list[str] = []
+    untold: list[str] = []
     for entry in operations.entry_points:
         if not entry.module:
             continue
@@ -202,17 +202,19 @@ def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
         stem = entry.module.rsplit(".", 1)[-1]
         if any(text == stem or text.endswith("." + stem) and " " not in text for text in refs.loaded):
             continue
-        if stem in words:
-            mentioned.append(entry.path)
+        if refs.computed or stem in words:
+            untold.append(entry.path)
             continue
         findings.append(_error("pf-untested-entrypoint",
                                f"operations entry point `{entry.module}` is not imported by a test",
                                path=entry.path))
-    if mentioned:
+    if untold:
+        why = ("the tests import modules by a computed name, which may reach them" if refs.computed
+               else "their name is only mentioned in a string of the tests")
         findings.append(Finding(
             "pf-untested-entrypoint", "warning",
-            f"{len(mentioned)} operations entry point(s) are only mentioned by name in a string of "
-            f"the tests, which does not say whether one runs them: {', '.join(sorted(mentioned))}"))
+            f"{len(untold)} operations entry point(s) cannot be told tested or not, since {why}: "
+            f"{', '.join(sorted(untold))}"))
     return findings
 
 

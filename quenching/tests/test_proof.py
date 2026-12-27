@@ -629,6 +629,28 @@ class ProofFixtureTrees(ProofTarget):
         self.assertIn("1 operations entry point(s)", found[0][1])
         self.assertEqual(["error"], [severity for severity, _ in self._untested('X = "rotated"')])
 
+    def test_a_computed_import_puts_what_is_left_in_the_one_warning(self):
+        for test in ("import importlib\nfor name in FILES: importlib.import_module(name)",
+                     'import importlib\nimportlib.import_module(f"scripts.{NAME}")',
+                     "import importlib, pytest\n@pytest.fixture\ndef mod(request):\n"
+                     "    return importlib.import_module(request.param)",
+                     "import runpy\ndef load(name): runpy.run_path(name)\n"
+                     "for path in FILES: load(path)"):
+            with self.subTest(test):
+                found = self._untested(test)
+                self.assertEqual(["warning"], [severity for severity, _ in found])
+                self.assertIn("computed name", found[0][1])
+
+    def test_a_loader_given_a_spelled_module_keeps_the_error(self):
+        for test in ('import importlib\nimportlib.import_module("other")',
+                     'import runpy\nSCRIPT = ROOT / "other.py"\nrunpy.run_path(str(SCRIPT))',
+                     "import importlib.util\ndef load(name):\n"
+                     '    path = ROOT / f"{name}.py"\n'
+                     "    return importlib.util.spec_from_file_location(name, path)\n"
+                     'load("other")'):
+            with self.subTest(test):
+                self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
+
     def test_silent_untested_entrypoint_reports_not_applicable_without_ops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

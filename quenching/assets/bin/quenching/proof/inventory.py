@@ -79,6 +79,96 @@ def _called(node: ast.Call) -> str:
     return getattr(node.func, "attr", getattr(node.func, "id", ""))
 
 
+def _bindings(tree: ast.AST) -> dict[str, list[ast.expr]]:
+    bound: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                bound.setdefault(ast.unparse(target), []).append(node.value)
+    return bound
+
+
+def _spells(node: ast.AST, bound: dict[str, list[ast.expr]], seen: tuple[str, ...] = ()) -> bool:
+    """A literal module or file: itself, the end of a path, or a name bound only to one."""
+    if isinstance(node, ast.Constant):
+        return True
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        return _spells(node.right, bound, seen)
+    if isinstance(node, ast.Call) and _called(node) in {"Path", "str", "join", "joinpath", "resolve"}:
+        last = node.args[-1] if node.args else getattr(node.func, "value", None)
+        return last is not None and _spells(last, bound, seen)
+    if not isinstance(node, (ast.Name, ast.Attribute)):
+        return False
+    name = ast.unparse(node)
+    values = bound.get(name, [])
+    return name not in seen and bool(values) and all(
+        _spells(value, bound, (*seen, name)) for value in values)
+
+
+def _reads(node: ast.AST, bound: dict[str, list[ast.expr]]) -> set[str]:
+    """The names `node` is built from, through what each is bound to."""
+    pending, found = [node], set()
+    while pending:
+        for item in ast.walk(pending.pop()):
+            if isinstance(item, ast.Name) and item.id not in found:
+                found.add(item.id)
+                pending.extend(bound.get(item.id, []))
+    return found
+
+
+def _loader_target(call: ast.Call) -> ast.expr | None:
+    by_path = _called(call) == "spec_from_file_location"
+    if len(call.args) > by_path:
+        return call.args[by_path]
+    keys = {"location"} if by_path else {"name", "path_name", "mod_name"}
+    return next((item.value for item in call.keywords if item.arg in keys), None)
+
+
+def _computed_import(trees: list[ast.AST]) -> bool:
+    """A test loads a module it spells nowhere, so it may reach any file. A helper that loads what
+    its parameter names is judged where it is called."""
+    shared: dict[str, list[ast.expr]] = {}
+    modules = []
+    for tree in trees:
+        bound = _bindings(tree)
+        for name, values in bound.items():
+            shared.setdefault(name, []).extend(values)
+        modules.append((tree, bound))
+    calls = []
+    for tree, bound in modules:
+        imported = {alias.asname or alias.name for node in ast.walk(tree)
+                    if isinstance(node, ast.ImportFrom) for alias in node.names}
+        scope = {**{name: shared[name] for name in imported if name in shared}, **bound}
+        owner: dict[ast.AST, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        for function in ast.walk(tree):
+            if isinstance(function, _Functions):
+                owner.update((node, function) for node in ast.walk(function) if node is not function)
+        calls += [(node, owner.get(node), scope) for node in ast.walk(tree)
+                  if isinstance(node, ast.Call)]
+    helpers: set[str] = set()
+    while True:
+        known, computed = len(helpers), False
+        for node, function, scope in calls:
+            if _called(node) in _LOADERS:
+                targets = [_loader_target(node)]
+            elif isinstance(node.func, ast.Name) and node.func.id in helpers:
+                targets = [*node.args, *(item.value for item in node.keywords)]
+            else:
+                continue
+            targets = [item for item in targets if item is not None]
+            if not targets or any(_spells(item, scope) for item in targets):
+                continue
+            if (function is not None and not function.name.startswith("test")
+                    and not any(map(_is_fixture_decorator, function.decorator_list))
+                    and {item.arg for item in ast.walk(function.args) if isinstance(item, ast.arg)}
+                    & set().union(*(_reads(item, scope) for item in targets))):
+                helpers.add(function.name)
+            else:
+                computed = True
+        if len(helpers) == known:
+            return computed
+
+
 def _references(trees: list[ast.AST]) -> References:
     """What `trees` import, spell and load; a function of theirs that calls a loader is one."""
     loaders = set(_LOADERS)
@@ -103,7 +193,8 @@ def _references(trees: list[ast.AST]) -> References:
               for argument in (*node.args, *(keyword.value for keyword in node.keywords))
               for item in ast.walk(argument)
               if isinstance(item, ast.Constant) and isinstance(item.value, str)}
-    return References(frozenset(names), frozenset(strings), frozenset(loaded))
+    return References(frozenset(names), frozenset(strings), frozenset(loaded),
+                      _computed_import(trees))
 
 
 def _is_fixture_decorator(node: ast.AST) -> bool:

@@ -66,6 +66,8 @@ class References:
     strings: frozenset[str] = frozenset()
     #: Strings given to a loader, such as `import_module`, or to a function that calls one.
     loaded: frozenset[str] = frozenset()
+    #: A test loads a module by a name no literal spells.
+    computed: bool = False
 
 
 @dataclass(frozen=True)

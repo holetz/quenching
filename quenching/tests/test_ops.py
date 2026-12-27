@@ -635,6 +635,25 @@ class UnarmedWrite(unittest.TestCase):
         self.assertEqual([("error", "run0.py")], self._found(
             head + "if args.go_now:\n    pass\nrequests.write(1)\n"))
 
+    def test_the_flag_arms_only_a_write_after_its_guard_or_in_another_function(self):
+        head = ("import argparse\np = argparse.ArgumentParser()\n"
+                "p.add_argument('--go-now', action='store_true')\nargs = p.parse_args()\n")
+        guard = "if not args.go_now:\n    raise SystemExit(0)\n"
+        inside = "def main():\n    if not args.go_now:\n        return\n"
+        for source in (guard + "requests.write(1)\n",
+                       "def push():\n    requests.write(1)\n" + guard + "push()\n",
+                       inside + "    requests.write(1)\n",
+                       "def push():\n    requests.write(1)\n" + inside + "    push()\n",
+                       "import sys\nsys.path.insert(0, 'x')\n" + guard):
+            with self.subTest(source):
+                self.assertEqual([], self._found(head + source))
+        for source in ("requests.write(1)\n" + guard,
+                       "def main():\n    requests.write(1)\n    if not args.go_now:\n        return\n",
+                       inside + "requests.write(1)\n",
+                       "if not args.go_now:\n    requests.write(1)\n    raise SystemExit(0)\n"):
+            with self.subTest(source):
+                self.assertEqual([("error", "run0.py")], self._found(head + source))
+
     def test_a_write_that_stays_in_the_script_is_silent(self):
         for source in ("import sys\nsys.path.insert(0, 'x')\n", "seen = set()\nseen.update([1])\n",
                        "a.setdefault('k', set()).update([1])\n",
