@@ -6,6 +6,8 @@ Read from commits and trees of the remote, never from the working tree.
   `Cargo.toml`, `VERSION`), and compared by `X.Y.Z` with the version tag nearest to that tip.
   `behind` needs a lower file that carried a tag's own version at one of the last `FOLLOWED` tags, so
   a file that never followed the tags is `unknown`, like one that cannot be read.
+* **A declined row**: `shared.align.declined` of the repository file holding `flow-changelog-shared`
+  is the person's answer: `changelog.declined` says so, the state stays and it is no finding.
 * **The changelog**: of the last `WINDOW` pull requests on the first-parent line of the base, how
   many edited the root `CHANGELOG.md`. `shared` is at least half of `MINIMUM` or more; it counts edits
   and knows nothing of conflicts. A fragment folder, or no changelog, is silent; a shallow clone or a
@@ -22,7 +24,8 @@ import os
 import re
 import tomllib
 
-from quenching.common.config import GitFlowRefusal, check_flow_branches, load_config
+from quenching.common.config import (GitFlowRefusal, check_flow_branches, load_config,
+                                      repository_document)
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.git.base import branch_flow
@@ -217,6 +220,15 @@ def _refs(repo: str, remote: str) -> tuple[dict[str, str], dict[str, str]]:
     return heads, tags
 
 
+def _declined(repo: str, code: str) -> bool:
+    """Whether the repository file's `shared.align.declined` answers the row `code`."""
+    try:
+        entries = repository_document(repo)[0]["shared"]["align"]["declined"]
+        return any(str(entry).split("|")[0] == code for entry in entries)
+    except (KeyError, TypeError):
+        return False
+
+
 def release_files(repo: str, remote: str) -> dict:
     """The payload; raises `StatusRefusal` or `GitFlowRefusal`."""
     if remote not in _git(repo, "remote").split():
@@ -240,7 +252,8 @@ def release_files(repo: str, remote: str) -> dict:
     found = versions(repo, heads[flow["releaseBranch"]], tags)
     merged_back = flow["releaseBranch"] if flow["base"] != flow["releaseBranch"] else None
     log = changelog(repo, heads[flow["base"]], merged_back)
-    finding = log["state"] == "shared" or any(row["state"] == "behind" for row in found["versions"])
+    log["declined"] = _declined(repo, "flow-changelog-shared")
+    finding = (log["state"] == "shared" and not log["declined"]) or any(row["state"] == "behind" for row in found["versions"])
     return {"ok": not finding, "base": flow["base"], "releaseBranch": flow["releaseBranch"],
             "changelog": log, **found}
 

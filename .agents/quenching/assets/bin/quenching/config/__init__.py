@@ -30,7 +30,7 @@ from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
 from quenching.config.schema import REGISTRY, near_keys, schema as key_schema, unknown_leaves, validate
-from quenching.config.seed import (blocked_node, missing_keys, seed_document, set_leaf,
+from quenching.config.seed import (blocked_node, declares, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
 
 
@@ -194,6 +194,15 @@ def cmd_init(args) -> int:
     return OK
 
 
+def _declared_answer(args, key: str, path: str, document: dict, named: dict) -> int:
+    """`check <key>`: exit 0 when the repository file declares it, 1 when it does not. Nothing
+    else in the file changes the answer, so an upgrade action can ask about one key."""
+    found = declares(document, key)
+    emit(args.json, {"ok": found, "path": posix_path(path), "key": key, "declared": found, **named},
+         f"{key}: {'declared' if found else 'not declared'} in {config_name(path)}")
+    return OK if found else FINDINGS
+
+
 def cmd_check(args) -> int:
     if (refused := _file_only("check", args)) is not None:
         return refused
@@ -210,6 +219,9 @@ def cmd_check(args) -> int:
             "message": f"{config_name(hidden)}: {UNREADABLE}",
             "remedy": "fix or remove what is there; `cq config init --write` seeds the file", **named,
         }, args.json)
+    key = getattr(args, "key", None)
+    if key and not os.path.isfile(path):
+        return _declared_answer(args, key, path, {}, named)
     if not os.path.isfile(path):
         return refuse({
             "code": "cq-config-absent", "config": path,
@@ -230,6 +242,8 @@ def cmd_check(args) -> int:
             "message": f"{config_name(path)} is not a JSON object{why}",
             "remedy": "fix the file by hand; check reads only a valid object", **named,
         }, args.json)
+    if key:
+        return _declared_answer(args, key, path, document, named)
     declared = denylist_declaration(root)
     if declared and declared["layer"] == "repository":
         return refuse({
@@ -320,19 +334,26 @@ def cmd_set(args) -> int:
     unset = args.cmd == "unset"
     dry_run = bool(getattr(args, "dry_run", False))
     spec = REGISTRY.get(args.key)
-    if spec is None:
-        return refuse({"code": "cq-config-key-unknown", "key": args.key,
-                       "message": f"{args.key} is not a configuration key",
-                       "remedy": "`cq config schema` lists every key"}, args.json)
+    unknown = {"code": "cq-config-key-unknown", "key": args.key,
+               "message": f"{args.key} is not a configuration key",
+               "remedy": "`cq config schema` lists every key"}
+    # `unset` also removes what the layer declares and no key names; never a block of real keys.
+    if spec is None and (not unset or any(name.startswith(args.key + ".") for name in REGISTRY)):
+        return refuse(unknown, args.json)
     if args.layer == "project" and (refused := _file_only(args.cmd, args)) is not None:
         return refused
-    if args.layer == "local" and spec["scope"] == "project":
+    if spec is None:
+        near = near_keys([args.key]).get(args.key)
+        scope = REGISTRY.get(near, {}).get("scope")
+    else:
+        scope = spec["scope"]
+    if args.layer == "local" and spec and scope == "project":
         return refuse({"code": "cq-config-scope-project", "key": args.key,
                        "message": f"{args.key} is a project key: the team's contract, which the "
                                   "local layer cannot set",
                        "remedy": "write it with --layer project"}, args.json)
     # `unset` stays open: it is how a versioned declaration is removed.
-    private = args.layer == "project" and spec["scope"] == "private"
+    private = args.layer == "project" and scope == "private"
     if private and not unset:
         return refuse({"code": "cq-config-scope-private", "key": args.key,
                        "message": f"{args.key} is a private key: the versioned file would publish "
@@ -358,6 +379,8 @@ def cmd_set(args) -> int:
                        + "; rewriting the file would delete the earlier one",
                        "remedy": "join the declarations of each key into one, then run it again"},
                       args.json, [])
+    if spec is None and not declares(document, args.key):
+        return refuse(unknown, args.json)
     # names the node and never its value, which may be private
     node = blocked_node(document, args.key)
     if node is not None:
@@ -514,7 +537,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="project: .agents/quenching.json (the team's contract); local: "
                              ".agents/quenching.local.json (this checkout, kept out of git)")
         vp.add_argument("--json", action="store_true", help="machine-readable output")
-    kp = sub.add_parser("check", help="list the seeded keys the file lacks")
+    kp = sub.add_parser("check", help="list the seeded keys the file lacks; with a key, say only "
+                                      "whether the file declares it")
+    kp.add_argument("key", nargs="?", help="a dotted key: exit 0 declared, 1 not declared")
     kp.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 

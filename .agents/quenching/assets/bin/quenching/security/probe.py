@@ -536,7 +536,7 @@ def leak_check(root: Path) -> QuestionResult:
     evidence: list[dict[str, object]] = [{"path": ".agents/quenching.json", "key": LEAK_KEY}]
     if found["hooksPath"]:
         evidence.append({"path": found["hooksPath"], "key": "core.hooksPath"})
-    details: dict[str, object] = {"leakCheck": found["mode"]}
+    details: dict[str, object] = {"leakCheck": found["mode"], "declared": found["declared"]}
     if found["warnings"]:
         details["warnings"] = found["warnings"]
     if found["active"]:
