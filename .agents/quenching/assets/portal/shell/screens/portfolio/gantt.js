@@ -84,7 +84,7 @@ function groupsOf(data, mode, filters) {
     const done = work.filter((s) => s.state === "done").length;
     const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
     return { item: { ...f, start: range && range.start, end: range && range.end, state,
-      tasks: work.length ? { done, total: work.length } : f.tasks }, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
+      tasks: work.length ? { done, total: work.length } : f.tasks }, units: work.length ? work : null, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? tr("Release") : tr("Story"), i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
   const rowsOf = (members) => members.filter((i) => i && i.level !== "epic" && keep(i))
@@ -93,9 +93,12 @@ function groupsOf(data, mode, filters) {
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   const groupBar = (rows) => {
     const range = span(rows.map((r) => r.item));
-    const work = rows.filter((r) => r.item.level !== "release" && r.item.state !== "dropped");
-    const done = work.filter((r) => r.item.state === "done").length;
-    return range && { ...range, share: work.length ? done / work.length : 0 };
+    // A contagem do Portfólio: cada story uma vez, uma feature valendo pelas dela.
+    const found = new Map();
+    rows.forEach((r) => (r.units || (r.item.level !== "release" && r.item.state !== "dropped" ? [r.item] : []))
+      .forEach((s) => found.set(s.id || s, s.state)));
+    const done = [...found.values()].filter((s) => s === "done").length;
+    return range && { ...range, share: found.size ? done / found.size : 0 };
   };
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {

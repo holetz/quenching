@@ -279,6 +279,25 @@ class PushTransportRetry(GitStoreFixture):
         self.assertIn("http.postBuffer=1048576000", calls[1])
         self.assertIn("http.version=HTTP/1.1", calls[1])
 
+    def test_a_localized_git_is_still_retried(self):
+        backend = self._backend()
+        real, pushes = git_mod.common_git.run_network, []
+
+        def run(argv, **kw):
+            if "push" not in argv:
+                return real(argv, **kw)
+            pushes.append(argv)
+            if len(pushes) > 1:
+                return subprocess.CompletedProcess(argv, 0, b"", b"")
+            english = (kw.get("env") or os.environ).get("LC_ALL") == "C"
+            said = "the remote end hung up unexpectedly" if english else "a conexao caiu"
+            return subprocess.CompletedProcess(argv, 128, b"", f"fatal: {said}".encode())
+
+        with mock.patch.dict(os.environ, {"LC_ALL": "pt_BR.UTF-8"}), \
+                mock.patch.object(git_mod.common_git, "run_network", side_effect=run):
+            code, _said = backend._push(None, "0" * 40)
+        self.assertEqual((0, 2), (code, len(pushes)))
+
     def test_a_second_transport_failure_names_the_retry(self):
         backend = self._backend()
         failure = (128, b"", "fatal: the remote end hung up unexpectedly")

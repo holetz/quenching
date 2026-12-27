@@ -64,6 +64,15 @@ assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "blocked");
 """)
 
+    def test_the_epic_bar_of_the_gantt_counts_the_stories_of_a_feature(self):
+        run("portfolio/gantt.js", """
+const item = (id, state) => ({id, level: "story", state, features: ["1"], epics: [], start: "2026-01-05", end: "2026-01-09"});
+const items = {1: {id: "1", level: "feature", state: "build", features: [], epics: ["7"]},
+               2: item("2", "done"), 3: item("3", "build")};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.equal(group.bar.share, 0.5);
+""")
+
     def test_the_blocked_chip_of_the_board_keeps_a_blocked_release(self):
         run("tarefas.js", """
 const [, say, test] = COUNTS.find(([id]) => id === "blocked");
