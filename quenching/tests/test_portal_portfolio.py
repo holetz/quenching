@@ -204,9 +204,11 @@ class CountsOfARow(StoreCase):
         return next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == epic)
 
     def test_the_story_total_is_the_one_the_progress_counts(self):
-        bare = self.add("---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Problem\n\nx\n")
+        # the store's index does not list a story it does not hold: only the feature's composition does
+        feature = self.add("---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                           f"- [ ] S1 Um — spec: #{self.alfa}\n- [ ] S2 Sumida — spec: #999\n")
         epic = self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
-                        f"- [ ] S1 Um — spec: #{self.alfa}\n- [ ] S2 Vazia — spec: #{bare}\n")
+                        f"- [ ] S1 F — spec: #{feature}\n")
         row = self.row(epic)
         self.assertEqual((2, 2), (sum(row["segments"].values()), row["size"]["stories"]))
 
