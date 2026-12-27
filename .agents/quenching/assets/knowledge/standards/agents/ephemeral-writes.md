@@ -42,7 +42,7 @@ own top and refuses its store there (`sp-store-nested-repository`); other tools 
 
 ## Declaring the durable-ignored area
 
-The root harness (`AGENTS.md`; `CLAUDE.md` is legacy) may carry one line:
+The root harness (`AGENTS.md`; `CLAUDE.md` is legacy for hosts before Claude Code 2.1.277) may carry one line:
 
 ```
 Ephemeral writes: <path> — the contract is /docs/standards/agents/ephemeral-writes.md
@@ -59,6 +59,13 @@ history and backup. A worktree carries only tracked files, so the ignored destin
 unless the target also declares it as the work area (§The work area) or another target-owned
 mechanism makes it shared. The policy for the path (retention, backup, sensitivity) stays the
 target's.
+
+## The plugin's own fixed paths
+
+The plugin writes a few fixed paths under `.quenching/` on its own account: `.quenching/documentation/` and
+`.quenching/red/` (the base worktree of a regression proof). They are the plugin's, not a choice of destination by an agent and
+not the durable-ignored area a target declares; the routing test above does not apply to them. A
+target whose declared durable-ignored area is `.quenching/` shares the directory, never the meaning.
 
 ## The work area
 
