@@ -2,12 +2,10 @@
 depends on (spec 3063). It reports; only the target's own policy makes it answer exit 1."""
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from quenching.common.config import CONFIG_FILES, DEFAULT_PROVIDER, active_provider
 from quenching.common.ecosystems import (ACTIONS, NPM, UV, Declared, declared, ecosystem_of)
 from quenching.specs.selective import (SEVERITIES, load_unchecked_exceptions,
                                        load_vulnerability_policy)
@@ -91,19 +89,10 @@ def check(root: str, now: datetime | None = None,
             snapshot = revision.materialize(root, sha, folder)
         except revision.Unreadable as failed:
             return None, {"code": "tc-revision-unreadable", "rev": rev, "message": str(failed)}
-        hidden = [f"{path}: {why}" for path, why in snapshot.unreadable.items()
-                  if any(path == name or path.endswith(f"/{name}") for name in CONFIG_FILES)]
-        if hidden:
-            return None, {"code": "tc-revision-unreadable", "rev": rev,
-                          "message": f"at {sha[:12]}, {'; '.join(hidden)}"}
-        # Another provider holds no file in the commit, so it is asked about the repository.
-        provider = active_provider()[0]
-        committed = provider is not None and provider.name == DEFAULT_PROVIDER
-        payload, refusal = _check(root, now, str(snapshot.root) if committed else root, snapshot)
-        if refusal and "message" in refusal:
-            refusal = {**refusal, "message": refusal["message"].replace(
-                str(snapshot.top) + os.sep, f"{sha[:12]}:")}
-        return payload, refusal
+        if why := revision.hidden(snapshot):
+            return None, {"code": "tc-revision-unreadable", "rev": rev, "message": why}
+        payload, refusal = _check(root, now, revision.policy_root(snapshot, root), snapshot)
+        return payload, revision.named(refusal, snapshot)
 
 
 def _check(root: str, now: datetime | None, policy_root: str,
