@@ -18,7 +18,7 @@ from quenching.common.git import unattended
 from quenching.common.lent import borrow, lend
 from quenching.portal.extension import CONTRACT, Extension, HostRefused, Section
 from quenching.portal.panel import (Action, Caller, Event, InboxItem, Link, Metric, NotSetUp, Panel, PortalContext,
-                                    Refused, Request, Summary)
+                                    Refused, Request, Search, SearchItem, Summary)
 from quenching.portal.server import STORE, Portal, make_server, respond, url_of
 from quenching.portal.words import Words
 
@@ -74,5 +74,6 @@ def serve(root: str, *, host: str = "127.0.0.1", port: int = 0, extensions: Iter
 
 
 __all__ = ["CONTRACT", "Action", "Caller", "Event", "Extension", "HostRefused", "InboxItem", "Link", "Metric",
-           "NotSetUp", "Panel", "Portal", "PortalContext", "Refused", "Request", "Section", "Summary", "Words", "embed",
+           "NotSetUp", "Panel", "Portal", "PortalContext", "Refused", "Request", "Search", "SearchItem", "Section",
+           "Summary", "Words", "embed",
            "respond", "serve", "url_of"]

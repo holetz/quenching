@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Event, InboxItem, Link, Metric, NotSetUp, Panel,
-                                    PortalContext, Summary)
+                                    PortalContext, Search, SearchItem, Summary)
 from quenching.portal.words import tr
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
@@ -212,6 +212,16 @@ class Guest(Panel):
     def unknown(self, reason: str = "", **more: Any) -> dict[str, Any]:
         return Summary("unknown", source=self.source, reason=reason, **more).payload()
 
+    def offers(self, name: str) -> bool:
+        """Whether the panel declares its own `name` (`search`): one that does not is never asked."""
+        return self.panel is not None and getattr(type(self.panel), name) is not getattr(Panel, name)
+
+    def lost(self, question: str, reason: str = "", text: str = "", partial: bool = False) -> Any:
+        """What `question` answers when the panel gave nothing: it failed, is late or holds too many threads."""
+        if question == "found":
+            return [], [{"panel": self.id, "what": self.title, "why": reason or text}]
+        return self.unknown(reason, text=text, partial=partial), [], []
+
     def _summary(self, ctx: PortalContext) -> dict[str, Any]:
         if self.panel is None:
             return self.unknown(tr("não foi montado: {rule}", rule=self.rule))
@@ -235,6 +245,26 @@ class Guest(Panel):
         except FAILURES as exc:  # noqa: BLE001 — one panel's failure is its own state
             tell(f"panel {self.id}: summary", exc)
             return self.unknown(tr("o resumo falhou: {kind}", kind=type(exc).__name__))
+
+    def found(self, ctx: PortalContext) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+        """`(items, unread)` of the panel for the search, as plain JSON. What it did not give is named in `unread`."""
+        try:
+            if why := self.panel.available(ctx):
+                return ([], []) if isinstance(why, NotSetUp) else self.lost("found", str(why))
+            said = self.panel.search(ctx)
+            if not isinstance(said, Search) or isinstance(said.unread, str):
+                raise TypeError("not a Search")
+            items, cut = self._items(said.items, SearchItem, "id", "title", "href", "text", "kind")
+            kinds = list(islice(said.unread, MAX_ITEMS))
+            if not all(isinstance(kind, str) for kind in kinds):
+                raise TypeError("Search.unread must be text")
+            unread = [{"panel": self.id, "what": kind, "why": ""} for kind in kinds]
+            if cut:
+                unread += self.lost("found", tr("uma lista foi cortada em {n} itens", n=MAX_ITEMS))[1]
+            return items, plain(unread)
+        except FAILURES as exc:  # noqa: BLE001 — one panel's failure costs its own items
+            tell(f"panel {self.id}: search", exc)
+            return self.lost("found", tr("a busca falhou: {kind}", kind=type(exc).__name__))
 
     def _items(self, found: Any, kind: type, *texts: str) -> tuple[list[dict[str, Any]], bool]:
         """The first `MAX_ITEMS` of `found`, and whether it held more."""

@@ -195,6 +195,30 @@ class InboxItem:
 
 
 @dataclass(frozen=True)
+class SearchItem:
+    """One item a panel offers to the search: its panel, a stable id, the title, where the shell opens it, a line of
+    `text` and the word of its kind."""
+
+    panel: str
+    id: str
+    title: str
+    href: str = ""
+    text: str = ""
+    kind: str = ""
+
+    def payload(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Search:
+    """What a panel offers to the search: its items, and in `unread` the kinds it has not read, in its own words."""
+
+    items: tuple[SearchItem, ...] = ()
+    unread: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class PortalContext:
     """What a panel may read about the request: the project root, its store, whether writes are off, the language the
     portal answers in and, under an embedding host, who is asking. An extension's panel gets no store."""
@@ -267,6 +291,10 @@ class Panel:
         """What happened in the panel's front today, for the home screen."""
         return []
 
+    def search(self, ctx: PortalContext) -> Search:  # noqa: ARG002
+        """The items the panel lists for the search, from what it already holds: never a new read of its source."""
+        return Search()
+
     def renew(self, ctx: PortalContext) -> None:
         """A person asked to read again: drop what an extension's panel keeps between reads. Quick, and reads nothing."""
 
@@ -309,5 +337,5 @@ def check(panel: object, sections: tuple[str, ...] = SECTIONS) -> str | None:
 
 __all__ = [
     "ACTIONS", "SECTIONS", "STATES", "Action", "Caller", "Event", "InboxItem", "Link", "Metric", "NotSetUp", "Panel",
-    "PortalContext", "Read", "Refused", "Request", "Run", "Summary", "check", "heaviest", "weight",
+    "PortalContext", "Read", "Refused", "Request", "Run", "Search", "SearchItem", "Summary", "check", "heaviest", "weight",
 ]

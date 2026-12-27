@@ -8,6 +8,7 @@ import pathlib
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -89,10 +90,12 @@ class Contract(Case):
             "dayMonth", "longDate", "clock", "ago", "daysSince", "plural", "formatNumber", "parseNumber",
             "LANGUAGE", "words"}, names)
         self.assertLessEqual({"id", "title", "section", "order", "screen", "style", "source", "cli", "icon", "links",
-                              "available", "summary", "inbox", "today", "renew", "reads", "writes"}, set(dir(pm.Panel)))
+                              "available", "summary", "inbox", "today", "renew", "reads", "writes", "search", "card"}, set(dir(pm.Panel)))
         for kind, fields in ((pm.Summary, "state waiting text source reason metrics overlap partial unset"),
                              (pm.InboxItem, "panel id title state href since kind text action unread"),
                              (pm.PortalContext, "root project read_only caller language"), (pm.Action, "run action also"),
+                             (pm.CardRow, "text state href detail"), (pm.Card, "title rows unread"),
+                             (pm.SearchItem, "panel id title href text kind"), (pm.Search, "items unread"),
                              (pm.Caller, "id actions person credential"), (pm.Request, "method target headers"),
                              (ex.Extension, "name contract panels sections files"), (ex.Section, "id title order")):
             self.assertLessEqual(set(fields.split()), set(kind.__dataclass_fields__), kind.__name__)
@@ -324,6 +327,129 @@ class Served(Case):
         odd = type("Odd", (Jobs,), {"inbox": lambda self, ctx: [pm.InboxItem("jobs", "1", "t", unread="yes")]})()
         summary, items, _ = self.one(odd).answers(CTX)
         self.assertEqual((True, []), (summary["partial"], items))
+
+
+def listing(search):
+    """A panel of the extension whose search is `search()`."""
+    return type("Listed", (Jobs,), {"search": lambda self, ctx: search()})()
+
+
+class Listing(pm.Panel):
+    id, title, section = "core", "Core", "work"
+
+    def search(self, ctx):
+        return pm.Search((pm.SearchItem("core", "1", "Of the core", "#/core"),))
+
+
+class Searched(Served):
+    def search(self, panel, core=None):
+        return self.get("/api/search", panel, core or Listing())
+
+    def of_the_core_and(self, said):
+        """The core's item is there whatever the extension did; the rest of the answer."""
+        self.assertEqual("Of the core", said["items"][0]["title"])
+        return said["items"][1:], [(u["panel"], u["what"], u["why"]) for u in said["unread"]]
+
+    def test_items_and_kinds_not_read_of_both(self):
+        found = pm.Search((pm.SearchItem("jobs", "7", "Nightly", "#/jobs", "daily", "Job"),), ("Datasets",))
+        items, unread = self.of_the_core_and(self.search(listing(lambda: found)))
+        self.assertEqual(([found.items[0].payload()], [("jobs", "Datasets", "")]), (items, unread))
+
+    def test_a_search_that_raises_is_named_and_takes_nothing_else(self):
+        def boom():
+            raise RuntimeError("secret")
+        for search in (boom, lambda: None, lambda: pm.Search((pm.SearchItem("core", "1", "not mine"),)),
+                       lambda: pm.Search(unread="Datasets")):
+            with self.subTest(search=search):
+                items, unread = self.of_the_core_and(self.search(listing(search)))
+                self.assertEqual(([], [("jobs", "Jobs")]), (items, [u[:2] for u in unread]))
+                self.assertIn("a busca falhou", unread[0][2])
+                self.assertNotIn("secret", unread[0][2])
+
+    def test_a_search_that_hangs_is_left_behind(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(server, "GUEST_WAIT", 0.05):
+            items, unread = self.of_the_core_and(self.search(listing(lambda: release.wait(30) and None)))
+        self.assertEqual(([], [("jobs", "Jobs", "não respondeu em 0.05 s")]), (items, unread))
+
+    def test_a_search_that_returns_too_much_is_cut_and_says_so(self):
+        def endless():
+            return pm.Search(pm.SearchItem("jobs", str(n), "t") for n in range(50 * ex.MAX_ITEMS))
+        items, unread = self.of_the_core_and(self.search(listing(endless)))
+        self.assertEqual(ex.MAX_ITEMS, len(items))
+        self.assertEqual([("jobs", "Jobs", f"uma lista foi cortada em {ex.MAX_ITEMS} itens")], unread)
+
+    def test_a_core_search_that_fails_is_named_too(self):
+        def boom(self, ctx):
+            raise ValueError
+        said = self.search(Jobs(), type("Broken", (Listing,), {"search": boom})())
+        self.assertEqual(([], [("core", "Core")]), (said["items"], [(u["panel"], u["what"]) for u in said["unread"]]))
+
+
+def carding(card):
+    """A panel of the extension whose card is `card()`."""
+    return type("Carded", (Jobs,), {"card": lambda self, ctx: card()})()
+
+
+class Shown(Core):
+    def card(self, ctx):
+        return pm.Card("Of the core", (pm.CardRow("row", href="#/core"),))
+
+
+class Carded(Served):
+    def shell(self, panel, core=None):
+        return self.get("/api/shell", panel, core or Shown())
+
+    def of_the_core_and(self, said):
+        """The core's summary, queue and card are whole whatever the extension did; the rest of the cards."""
+        self.assertEqual(1, said["panels"][0]["summary"]["waiting"])
+        self.assertIn("core", [item["panel"] for item in said["inbox"]])
+        self.assertEqual(("Of the core", "row"), (said["cards"][0]["title"], said["cards"][0]["rows"][0]["text"]))
+        return said["cards"][1:]
+
+    def test_a_card_of_each_and_none_where_none_is_given(self):
+        row = pm.CardRow("Nightly", "attention", "#/jobs", "02:00")
+        cards = self.of_the_core_and(self.shell(carding(lambda: pm.Card("Next runs", (row,)))))
+        self.assertEqual([{"panel": "jobs", "title": "Next runs", "rows": [row.payload()], "unread": "", "note": ""}],
+                         cards)
+        self.assertEqual([], self.of_the_core_and(self.shell(carding(lambda: None))))
+        self.assertEqual([], self.of_the_core_and(self.shell(Jobs())))
+
+    def test_a_card_that_raises_is_named_and_takes_nothing_else(self):
+        def boom():
+            raise RuntimeError("secret")
+        for card in (boom, lambda: {"title": "x"}, lambda: pm.Card("x", (pm.InboxItem("jobs", "1", "t"),)),
+                     lambda: pm.Card("x", (pm.CardRow("t", "odd"),))):
+            with self.subTest(card=card):
+                said = self.shell(carding(card))
+                [drawn] = self.of_the_core_and(said)
+                self.assertEqual(("jobs", []), (drawn["panel"], drawn["rows"]))
+                self.assertIn("o cartão falhou", drawn["unread"])
+                self.assertNotIn("secret", drawn["unread"])
+                self.assertEqual("ok", said["panels"][-1]["summary"]["state"], "its summary stands")
+
+    def test_a_card_that_hangs_leaves_the_summary_of_its_panel(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(server, "GUEST_WAIT", 0.5):
+            said = self.shell(carding(lambda: release.wait(30) and None))
+        [drawn] = self.of_the_core_and(said)
+        self.assertEqual("não respondeu em 0.5 s", drawn["unread"])
+        self.assertEqual("ok", said["panels"][-1]["summary"]["state"])
+
+    def test_a_card_that_returns_too_much_is_cut_and_says_so(self):
+        def endless():
+            return pm.Card("x", (pm.CardRow(str(n)) for n in range(50 * ex.MAX_ROWS)))
+        [drawn] = self.of_the_core_and(self.shell(carding(endless)))
+        self.assertEqual(ex.MAX_ROWS, len(drawn["rows"]))
+        self.assertEqual(f"o cartão foi cortado em {ex.MAX_ROWS} linhas", drawn["note"])
+
+    def test_a_core_card_that_fails_is_named_too(self):
+        def boom(self, ctx):
+            raise ValueError
+        said = self.shell(Jobs(), type("Broken", (Core,), {"card": boom})())
+        self.assertEqual([("core", "o cartão falhou: ValueError")], [(c["panel"], c["unread"]) for c in said["cards"]])
 
 
 class Person(unittest.TestCase):
