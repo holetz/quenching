@@ -154,8 +154,8 @@ def _claude(root: Path, seen: dict, deadline: _Deadline) -> list:
 
 def measure(root: Path, database: Path, seen: dict | None = None, limit: float = 0) -> tuple[dict, dict]:
     """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
-    `seen` is filled for `clock_of`, with the specs each session's own calls work, and with the count of rows passed over. Past `limit` seconds
-    nothing is measured, and the source is `time-limit`.
+    `seen` is filled for `clock_of`, with the specs each session's own calls work and with the count of
+    rows passed over. Past `limit` seconds nothing is measured, and the source is `time-limit`.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     seen = {} if seen is None else seen
