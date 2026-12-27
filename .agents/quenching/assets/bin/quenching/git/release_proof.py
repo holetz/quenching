@@ -16,9 +16,13 @@ Git says what is the same content; the host says which runs happened on it. No l
 * **A cancelled or unfinished run can hide a red.** A job that ended red in one that counts makes the content
   `not-proved`, and the run enters `red` with those `jobs`. On GitHub every attempt is read and a job is
   judged by the last one that ended it, because a re-run cancelled before the job, or still running,
-  answered nothing about the earlier red. A summary job that runs always ends red when its parts were cancelled: it counts too,
-  and a re-run of that run clears it. Jobs not read whole are `unknown`. On Azure DevOps the list names no
+  answered nothing about the earlier red. Jobs not read whole are `unknown`. On Azure DevOps the list names no
   job, so a cancelled or unfinished build that counts is `unknown`.
+* **A summary of a cancellation is not a red.** In a cancelled run, a red job that started after a cancelled
+  job of the same attempt ended only told of the cancellation, as a summary job that always runs does. With
+  a time missing, or equal times, it stays red. A job stopped by its own timeout also ends `cancelled`, so a
+  later job that depends on it, runs anyway and really fails may be excused: accepted, because a green run of
+  every required check is still needed to prove.
 * **`repeated`** lists each workflow that ended green on the content more than once, by push or PR,
   with the minutes of each run. It does not depend on the verdict.
 
@@ -75,10 +79,13 @@ def _json(argv: list[str], what: str):
         raise Unanswered(f"{what}: {argv[0]} returned an unreadable payload") from None
 
 
+def _when(stamp: object) -> datetime:
+    return datetime.fromisoformat(re.sub(r"\.\d+", "", str(stamp)).replace("Z", "+00:00"))
+
+
 def _minutes(start: object, end: object) -> float | None:
     try:
-        begun, ended = (datetime.fromisoformat(re.sub(r"\.\d+", "", str(at)).replace("Z", "+00:00"))
-                        for at in (start, end))
+        begun, ended = _when(start), _when(end)
     except ValueError:
         return None
     return round((ended - begun).total_seconds() / 60, 1)
@@ -101,6 +108,14 @@ def _run(rid: object, workflow: str, event: str, commit: str, status: bool, conc
          start: object, end: object) -> dict:
     return {"id": rid, "workflow": workflow, "event": event, "commit": commit, "completed": status,
             "conclusion": conclusion, "minutes": _minutes(start, end) if status else None}
+
+
+def _told_of_the_cancellation(job: dict, jobs: list[dict]) -> bool:
+    """Whether the job started after a cancelled job of its attempt ended. Without both times, no."""
+    ends = [_when(other["completed_at"]) for other in jobs
+            if other.get("conclusion") in CANCELLED and other.get("completed_at")
+            and other.get("run_attempt") == job.get("run_attempt")]
+    return bool(ends and job.get("started_at")) and _when(job["started_at"]) > min(ends)
 
 
 def _ending(run: dict) -> str:
@@ -162,9 +177,12 @@ class GitHub:
         jobs = page.get("jobs") if isinstance(page, dict) else None
         if not isinstance(jobs, list) or page.get("total_count") != len(jobs):
             raise Unanswered(f"{what}: the list did not come whole")
+        cancelled = run["completed"] and run["conclusion"] in CANCELLED
         last: dict[str, tuple[int, bool]] = {}
         for job in jobs:
             if job.get("conclusion") in (*GREEN, *RED):
+                if cancelled and job["conclusion"] in RED and _told_of_the_cancellation(job, jobs):
+                    continue
                 name, ended = str(job.get("name")), (job.get("run_attempt") or 0, job["conclusion"] in RED)
                 last[name] = max(last.get(name, ended), ended)
         return sorted(name for name, (_attempt, red) in last.items() if red)

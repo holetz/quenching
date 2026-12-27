@@ -15,6 +15,8 @@ from test_git_inventory import Flow, git
 
 CI = ".github/workflows/ci.yml"
 AZURE_URL = "https://dev.azure.com/acme-org/widget/_git/widget-repo"
+CUT = "2026-01-01T10:10:00Z"  # when a part of a cancelled run ended
+BEFORE, AFTER = "2026-01-01T10:05:00Z", "2026-01-01T10:10:05Z"
 
 
 class Host:
@@ -144,11 +146,12 @@ class OnGitHub(Proof):
 
     def cancelled_beside_a_green_one(self, *rows: tuple, total: int | None = None, running: bool = False) -> None:
         """An older green run, and a newer one cancelled, or `running`, with the jobs `rows` (name,
-        conclusion, attempt)."""
+        conclusion, attempt, and where it matters started, ended)."""
         self.promote()
         newer = run(2, "push", None, status="in_progress") if running else run(2, "push", "cancelled")
         self.answer(merge=runs(newer), head=runs(run(1, "pull_request")))
-        listed = [{"name": n, "conclusion": c, "run_attempt": a} for n, c, a in rows]
+        listed = [dict(zip(("name", "conclusion", "run_attempt", "started_at", "completed_at"), row))
+                  for row in rows]
         self.host.answers = {"/runs/2/jobs": {"total_count": len(rows) if total is None else total, "jobs": listed},
                              **self.host.answers}
 
@@ -175,6 +178,39 @@ class OnGitHub(Proof):
                 self.setUp()
                 self.cancelled_beside_a_green_one(*rows)
                 self.assertEqual(state, self.proof(code=0 if state == "proved" else 1)["state"])
+
+    def assertJobs(self, rows: tuple, red: list[str], *, running: bool = False) -> None:
+        """A green run beside one holding `rows`: proved, or not proved naming the jobs `red`."""
+        self.setUp()
+        self.cancelled_beside_a_green_one(*rows, running=running)
+        got = self.proof(code=1 if red else 0)
+        self.assertEqual(("not-proved" if red else "proved", [(2, red)] if red else []),
+                         (got["state"], [(r["id"], r["jobs"]) for r in got["red"]]))
+
+    def test_a_red_job_that_only_told_of_the_cancellation_is_not_counted(self):
+        failed = ("Part 1", "failure", 1, BEFORE, BEFORE)
+        cut = ("Part 2", "cancelled", 1, BEFORE, CUT)
+        summary = ("Summary", "failure", 1, AFTER, AFTER)
+        cases = {"a part failed before the run was cancelled": ((failed, cut), ["Part 1"]),
+                 "only cancelled parts and a red summary": (
+                     (("Part 1", "cancelled", 1, BEFORE, CUT), ("Part 2", "cancelled", 1, BEFORE, AFTER), summary), []),
+                 "both at once": ((failed, cut, summary), ["Part 1"]),
+                 "a summary with no start": ((cut, ("Summary", "failure", 1, None, AFTER)), ["Summary"]),
+                 "no cancelled job with an end": ((("Part 2", "cancelled", 1, BEFORE, None), summary), ["Summary"]),
+                 "equal times": ((cut, ("Summary", "failure", 1, CUT, AFTER)), ["Summary"]),
+                 "a later attempt": ((cut, ("Summary", "failure", 2, AFTER, AFTER)), ["Summary"]),
+                 "an excused red answers no earlier one": (
+                     (("Summary", "failure", 1, BEFORE, BEFORE), ("Part 2", "cancelled", 2, BEFORE, CUT),
+                      ("Summary", "failure", 2, AFTER, AFTER)), ["Summary"]),
+                 "red, repeated green, then cancelled": (
+                     (failed, ("Part 1", "success", 2, BEFORE, BEFORE), ("Part 2", "cancelled", 2, BEFORE, CUT)), [])}
+        for name, (rows, red) in cases.items():
+            with self.subTest(name=name):
+                self.assertJobs(rows, red)
+
+    def test_an_unfinished_run_reads_its_red_summary_as_today(self):
+        self.assertJobs((("Part 1", "cancelled", 1, BEFORE, CUT), ("Summary", "failure", 1, AFTER, AFTER)),
+                        ["Summary"], running=True)
 
     def test_the_jobs_of_a_cancelled_run_read_in_part_or_not_at_all_are_unknown(self):
         self.cancelled_beside_a_green_one(("Gate", "cancelled", 1), total=2)
