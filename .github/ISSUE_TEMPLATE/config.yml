@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Specs are created by the tool
-    url: https://github.com/holetz/claude-quenching/blob/main/CONTRIBUTING.md
+    url: https://github.com/holetz/quenching/blob/main/CONTRIBUTING.md
     about: Specs are not issues; /quenching-specs create writes them on the git branch of the spec store. Open a bug report or a feature request here; maintainers turn accepted ones into specs.

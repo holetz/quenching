@@ -9,7 +9,7 @@ tags:
 timestamp: 2026-12-26
 audience: human
 authority: current
-source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front; command bodies under quenching/skills/; spec 2160
+source: quenching/README.md §The eight fronts, the non-converging axes, and the one align per front; command bodies under quenching/skills/; spec 2160
 maintainer: Israel Holetz
 ---
 

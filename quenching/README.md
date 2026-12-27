@@ -17,7 +17,7 @@ for Impeccable and editorial media, and a human-arbitrated import path for an Im
 projection, genres, and non-web adapters.
 
 **Core fronts** (maintained actively): `knowledge`, `specs`, `git` and `components`. **Non-core
-fronts** (`design`, `ops`, `proof`, `toolchain`, `delivery`, `security`): human-only commands under
+fronts** (`design`, `ops`, `proof`, `toolchain`, `delivery`, `security`, `opensource`): human-only commands under
 the same names, with reduced maintenance — defect fixes, no new features. quenching is not a
 security boundary: the documentation makes no claim that an assistant cannot write through an
 available shell or Python interpreter.
@@ -222,7 +222,7 @@ Actions pinned by SHA. A release shows it before the tests, and it runs on deman
 | `/quenching-git conflict-resolve` | Finishes a merge or rebase already stopped on a conflict: reads each side's intention in the sources, resolves hunk by hunk keeping both, runs the target's gate, and ends the operation — stopping uncommitted when the gate fails because of the resolution. |
 | `/quenching-git merge` | Merges a branch home on one of four strategies, offered and never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
-| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and the old entries of the shared work area, and deletes only the paths the human confirms. |
+| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk. It also assesses the live worktrees and slots: an eligible worktree is removed, and an archived spec's slot released, only after the human picks it and confirms it is inactive. Nothing is pruned that the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and the old entries of the shared work area, and deletes only the paths the human confirms. |
 | `/quenching-git release` | Conducts one release by stages the configuration turns on: selects the specs, tests them behind a cost gate and the release window, promotes them by PR, publishes the `## X.Y.Z` changelog entry, the annotated tag and the provider's release (a GitHub Release, or on Azure DevOps the tag and its link), and returns the primary to the integration branch. `cq git release status` says where it stands, so any session resumes it. The merge into the primary asks for its own declaration. Runs only when named. |
 | `/quenching-git promote` | The promote stage of a release, alone: under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |

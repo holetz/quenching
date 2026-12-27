@@ -286,6 +286,9 @@ says it is recorded nowhere. `--spec` never closes such a window. A remote that 
 that fails or is killed and a corrupt object close nothing: `git-window-git`, since the window nobody
 read may be valid.
 
+A ref that points at a blob, or whose `window.json` is a folder, is such a `git-window-git`: `cq`
+does not close it.
+
 **The unit is the file.** Two specs that change different files of one folder do not wait for each other;
 measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
 that is a whole folder is not covered as one: two files of it collide in the promotion's cherry-pick,
@@ -454,12 +457,11 @@ the version artifacts. Each spec's review already happened in its entry PR; the 
 chooses when the accumulation becomes a version. A target repository runs the same sequence through
 `/quenching-git release`, whose stages promote, publish and return.
 
-## The consumer changes nothing
+## The consumer names a ref
 
-A consumer deploys from a release tag. The HUD's marketplace accepts a `ref` — branch, tag or
-commit — and resolves through the host's default branch in its absence; that default is now
-`develop`, which carries unpublished work under the version label of the last release. So every
-install instruction names the ref: `holetz/quenching#main` in `/plugin marketplace add` (and
-`holetz/quenching@main` in a `uvx git+…` source) for what was published, or a release tag for one
-exact version. Whoever installs that way keeps receiving what `main` carries, without
-touching anything.
+A consumer deploys from a release tag with `cq deploy`; there is no marketplace plugin
+([ADR 0017](../../decisions/0017-install-only-by-deploy.md)). A source named with no ref resolves
+through the host's default branch, which is `develop` and carries unpublished work under the version
+label of the last release. So every install instruction names the ref: a release tag for one exact
+version, or `holetz/quenching@main` in a `uvx git+…` source for what was published. A target stays on
+what it deployed until it is deployed again.
