@@ -10,7 +10,7 @@ action it is (`specs/roles.py`), which the server checks before running it. A wr
 shell then shows it `unknown` with that reason instead of calling it.
 
 A project extends the portal with panels of its own (`extension.py`), under the contract version declared there. What
-an extension may rest on is written in `docs/standards/architecture/specs-portal.md` §The extension contract.
+an extension may rest on: the exports of `host.py` and the kit, and `Panel`'s attributes.
 """
 from __future__ import annotations
 

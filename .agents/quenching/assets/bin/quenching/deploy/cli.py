@@ -16,8 +16,9 @@ from pathlib import Path, PurePosixPath
 
 from quenching.common import access
 from quenching.common import upgrade
-from quenching.common.git import real_git_path
-from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked_part, _outside,
+from quenching.common import workarea
+from quenching.common.git import _git_run, real_git_path
+from quenching.common.links import (_exclude_link, _git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
 from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
                                      is_bytecode, read_manifest)
@@ -1059,7 +1060,7 @@ def _link_refusal(target: Path, rels: set[str]) -> dict | None:
     if found:
         return {"code": "ct-deploy-git-folder",
                 "conflicts": [{"path": path, "why": why} for path, why in found.items()],
-                "message": "the deploy never touches git's own folder, where a file can run as a "
+                "message": "the deploy puts no file in git's own folder, where a file can run as a "
                            "hook, so nothing was written or deleted: "
                            + "; ".join(f"{path} ({why})" for path, why in found.items()),
                 "remedy": ("after review, delete each path named from the record that lists it "
@@ -1226,7 +1227,17 @@ def _write_upgrade(target: Path, keep: list[str] | None) -> None:
         _replace(path, upgrade.pending_text(keep).encode("utf-8"))
 
 
-def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
+def _ignore_work_area(target: Path) -> str | None:
+    """Ignore `.quenching` in the target's `info/exclude` once, never its `.gitignore`: the deploy
+    and the tool write there. None when git ignores it now or there is no repository, else why not."""
+    code, prefix, _stderr = _git_run(str(target), "rev-parse", "--show-prefix")
+    if code != 0 or _git_run(str(target), "check-ignore", "--quiet", "--", workarea.LEGACY)[0] == 0:
+        return None
+    failed = _exclude_link(str(target), prefix.strip() + workarea.LEGACY, "the tool's own files")
+    return failed and f"`{workarea.LEGACY}` could not be added to info/exclude: {failed}"
+
+
+def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> str | None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
     owned = set(_owned_hashes(target, previous))
@@ -1293,6 +1304,7 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     _unlink_owned(target, PENDING)
     if _contained(target, marker):
         marker.unlink(missing_ok=True)
+    return _ignore_work_area(target)
 
 
 def _reopen_warning(changes: list[dict]) -> str | None:
@@ -1755,8 +1767,10 @@ def main(argv: list[str], before_write=None) -> int:
     if refusal:
         return refuse(refusal, args.json, [])
     if args.write:
-        write(target, built, result, args.prune_legacy)
+        unignored = write(target, built, result, args.prune_legacy)
         written = True
+        if unignored:
+            result["warnings"] = [*result["warnings"], unignored]
         reopen = _reopen_warning(result["changes"]) if previous else None
         if reopen:
             result["warnings"] = [*result["warnings"], reopen]

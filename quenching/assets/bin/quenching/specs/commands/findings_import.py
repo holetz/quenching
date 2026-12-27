@@ -143,6 +143,7 @@ def _backlog(backend, root: str, since: str | None, cap: int | None) -> tuple[di
             for key, same in sorted(keys.items()) if len(same) > 1],
         "runs": {"count": len(runs), "lines": sum(r.get("lines", 0) for r in runs.values()),
                  "held": sum(r.get("held", 0) for r in runs.values()),
+                 "measured": len(tokens),
                  "tokens": sum(tokens) if tokens else None}}
     return counts, pending
 

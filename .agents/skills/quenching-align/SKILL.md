@@ -11,18 +11,18 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Task, Skill, AskUserQuestion
 
 **Launcher.** On POSIX the skill calls `cq`; on Windows it calls `cq.cmd`, the sibling the deploy installs beside `bin/cq`.
 
-**Input**: `$ARGUMENTS` — an optional flow, `status`, then an optional front. `align` is the
-default flow; a front is an argument, never a skill of its own.
+**Input**: `$ARGUMENTS` — optional `status`, then optional front. `align` is the default flow; a
+front is an argument, never a skill.
 
 | Input | Flow |
 | --- | --- |
-| *(empty)* or `<front>` | **align** — converge every applicable front, or only the named one |
-| `status` or `status <front>` | **status** — the read-only report of every front, or only the named one, plus the security audit |
+| *(empty)* or `<front>` | **align** — converge the applicable fronts, or the named one |
+| `status` or `status <front>` | **status** — read-only report of the fronts, or the named one, plus the security audit |
 
-The fronts are those of §Execution order, plus `security`, status only. A first word that is neither
-`status` nor a front is a scope (a path inside a front), and the flow is `align`.
+The fronts are §Execution order's, plus `security`, status only. Any other first word is a scope (a
+path inside a front) of `align`.
 
-Every `cq` call and `quenching` tool below resolves per
+`cq` calls and `quenching` tools resolve per
 [tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) §Resolving the tool.
 
 ## Execution order
@@ -33,23 +33,23 @@ The one declaration of the order: a front runs after its `Depends on`.
 | --- | --- | --- |
 | `knowledge` — `/docs/` | `.agents/quenching/references/knowledge-align/align.md` | applicability |
 | `design` — `/.design/` | `.agents/quenching/references/design-align/align.md` | `knowledge` |
-| `components` — `.agents/` and the Claude bridge | `.agents/quenching/references/components-align/align.md` | `design` |
-| `ops` — operations surface | `.agents/quenching/references/ops-align/align.md` | `components` |
-| `proof` — verification surface | `.agents/quenching/references/proof-align/align.md` | `ops` |
-| `toolchain` — toolchain surface | `.agents/quenching/references/toolchain-align/align.md` | `proof` |
-| `delivery` — delivery surface | `.agents/quenching/references/delivery-align/align.md` | `toolchain` |
-| `opensource` — community, license and governance artifacts | `.agents/quenching/references/opensource-align/align.md` | `delivery` |
+| `components` — `.agents/`, Claude bridge | `.agents/quenching/references/components-align/align.md` | `design` |
+| `ops` — operations | `.agents/quenching/references/ops-align/align.md` | `components` |
+| `proof` — verification | `.agents/quenching/references/proof-align/align.md` | `ops` |
+| `toolchain` — toolchain | `.agents/quenching/references/toolchain-align/align.md` | `proof` |
+| `delivery` — delivery | `.agents/quenching/references/delivery-align/align.md` | `toolchain` |
+| `opensource` — community and governance files | `.agents/quenching/references/opensource-align/align.md` | `delivery` |
 | `flows` — the git, release and specs flows | `.agents/quenching/references/flows-align/align.md` | `opensource` |
 
 Before the first front, read `cq modules --json` once (`tool-resolution.md` §Routing into another
-module). `enabled: false` makes a front `not-installed: <module>`: skipped and named in the report,
-its dependants resting on the nearest earlier front that ran.
+module). `enabled: false` makes a front `not-installed: <module>`: skipped, named in the report, its
+dependants on the nearest earlier one that ran.
 
 `specs` and `git` have no row: `flows` reads their live answers.
 
-Before probing, read `specs_read(verb="config")`. An absent `shared.profiles.installed` means every
-front is eligible; a declared list limits the run to the fronts it names, and
-`flows` is in when it names `flows`, `specs` or `git`. Report the others as skipped by profile.
+Before probing, read `specs_read(verb="config")`. Without `shared.profiles.installed` every front
+is eligible; a declared list limits the run to its fronts, and `flows` is in when it names `flows`,
+`specs` or `git`. Report the rest as skipped by profile.
 
 ## Workflow
 
@@ -70,9 +70,9 @@ on). Take what to do from this output alone, never from the pending file.
 
 ### Applicability
 
-Probe every declared front before inventory and plan from the answers; until the OK, read no
-reference but those named below. `$ARGUMENTS` naming a front, or a path in one, probes it alone and
-marks the others skipped by scope.
+Probe every declared front before inventory and plan from the answers; until the OK, read only the
+references named below. A front, or a path in one, in `$ARGUMENTS` probes it alone; the others are
+skipped by scope.
 
 - **`knowledge`** — `.agents/quenching/bin/cq knowledge validate`; record counts, project memory, harness files.
 - **`design`** — `.agents/quenching/bin/cq design status` when installed; else `design align --check --json`, only
@@ -89,34 +89,38 @@ marks the others skipped by scope.
 - **`delivery`** — `.agents/quenching/bin/cq delivery doctor`.
 - **`opensource`** — `.agents/quenching/bin/cq opensource doctor`.
 - **`flows`** — with a git remote, `flows-align/align.md` §The probe §The checks. Its findings enter
-  the plan with their §The remedies, those that take their own yes in a block apart.
+  the plan with their §The remedies, own-yes ones apart.
 
-- **configuration** (not a front) — run `.agents/quenching/bin/cq config check`. Exit 2 `cq-config-absent` puts
+- **configuration** (not a front) — `.agents/quenching/bin/cq config check`. Exit 2 `cq-config-absent` puts
   "seed `.agents/quenching.json` with `.agents/quenching/bin/cq config init --write`" in the plan, under the
-  Authorization OK and before the first front. Any other exit 2 puts its `remedy` there. Exit 1: report `missing`; `unknown`, `near` and
+  Authorization OK, before the first front; any other exit 2, its `remedy`. Exit 1: report `missing`; `unknown`, `near` and
   `malformed` are `flows`'s, reported here when it is out. Never rewrite a human-edited file. Exit 0 conforms.
-- **leaked secrets** (not a front, only with `security` installed) — follow
+- **leaked secrets** (not a front, only with `security` installed) —
   `.agents/quenching/references/security-align/leak-offer.md`, never under the batch OK.
 - **findings to return** (not a front, only on a run of every front and with `quenching-specs`
   installed) — `.agents/quenching/references/align/findings-return.md` §The probe. A `digest` is work:
   the conformant stop below does not end the run.
+- **one-time offers**, each only when its front is probed, unless `shared.align.declined` holds the
+  code: `knowledge`'s `docs-work-area`, no `shared.workArea` (`knowledge-align/align.md` §5b);
+  `proof`'s `proof-machine-guard`, no `config machine` on the `AGENTS.md` test command (`proof-align/gate-contract.md` §The machine guard). Ask each there
+  before a conformant stop; unattended: one report line each, nothing asked or recorded.
 
-**Not applicable**: the probe found no declared root or conventional signal. **Skipped**: excluded
-by scope or an earlier hard failure. **Conformant**: present, with no findings.
+**Not applicable**: no declared root or conventional signal. **Skipped**: out by scope or an earlier
+hard failure. **Conformant**: present, no findings.
 
 If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
 listed, report *"all applicable fronts conformant — nothing to
-align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human and
-ending with §The findings line below. An undeclared front is adoption work, not drift.
+align"* and stop before any plan, naming each `sk-unused` skill as left for the human and ending with
+§The findings line. An undeclared front is adoption work, not drift.
 
 ### A run with work, and a status run
 
 Unless the run stops above, and on every `status` run, first read
-`.agents/quenching/references/align/conduct.md` whole: every later step is there.
+`.agents/quenching/references/align/conduct.md` whole.
 
 ### The findings line
 
-Every report of this flow, the early "nothing to align" stop included, ends with the findings line:
+Every report, the early stop included, ends with the findings line:
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The findings line"])`,
 then `specs_read(verb="findings", count=true)`. It asks nothing and stops nothing.
 

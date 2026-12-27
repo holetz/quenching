@@ -3,7 +3,7 @@
 import {
   html, useState, useRef, useKeptFocus, api, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag,
   LevelTag, StepPill, Dialog, LEVEL_WORD, ago, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort,
-  minutesText, NO_BASIS, FormDialog, writeNote, useSendKey, UNSURE, may, RoleNote, tr, trn, formatNumber,
+  minutesText, NO_BASIS, FormDialog, writeNote, useSendKey, UNSURE, may, RoleNote, Checking, tr, trn, formatNumber,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -217,7 +217,8 @@ function Marcos({ spec, onLink, retry }) {
     ${spec.milestones.length ? html`<div class="spec-marcos">${spec.milestones.map((m) => html`<div class="spec-marco" key=${m.id}>
       <span class="marco-head"><strong>${m.name}</strong><strong class="num">${dayMonth(m.due)}</strong></span>
       <span class="muted">${m.why}</span>
-      ${m.situation ? html`<span class=${"tone-text tone-" + m.situation.tone}>${m.situation.word.toLowerCase()}${m.forecast && m.forecast.chance !== null ? tr(" · {chance}% de chance na data", { chance: m.forecast.chance }) : ""}</span>` : null}</div>`)}</div>`
+      ${m.situation ? html`<span class=${"tone-text tone-" + m.situation.tone}>${m.situation.word.toLowerCase()}${m.forecast && m.forecast.chance !== null ? tr(" · {chance}% de chance na data", { chance: m.forecast.chance }) : ""}</span>` : null}
+      ${m.forecast_off ? html`<span class="muted" data-test="forecast-off">${m.forecast_off}</span>` : null}</div>`)}</div>`
       : html`<p class="note">${tr("Não atende a nenhum marco.")}</p>`}
     <${Steps} items=${spec.steps} />
     ${spec.schedule_unread ? html`<${NotRead} reason=${spec.schedule_unread} retry=${retry} />` : null}
@@ -506,6 +507,7 @@ export function SpecView({ id, tick }) {
           ${unwrittenLine(s) ? html`<span data-test="unwritten">${unwrittenLine(s)}</span>` : null}
         </div>
         <${Trail} steps=${s.trail} /><//>
+      <${Checking} n=${s.checking} />
       <${Revoked} spec=${s} />
       <${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => { setWait(s.waiting); setAsking("note"); }} />
       ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}

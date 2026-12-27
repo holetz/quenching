@@ -35,7 +35,7 @@ from quenching.knowledge.schema import EXEMPT, GLOSSARY_REL, LINK_RE, RESERVED
 
 # The bundle's one generated listing. Pinned to this path rather than discovered, because it is the
 # only `<!-- BEGIN GENERATED -->` zone that exists: a second one is speculative generalization for a
-# population of one (`standards/architecture/generated-listings.md`).
+# population of one.
 GENERATED_LISTING_REL = "standards/index.md"
 
 # The zone is what sits AFTER the opening comment closes, so the row mold inside that comment —

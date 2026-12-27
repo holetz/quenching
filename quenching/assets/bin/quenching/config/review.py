@@ -5,7 +5,7 @@ numbers and, only where its sample is large enough, a `proposal` with the `decli
 remembers a refusal. A key that widens a permission or changes who may do what is listed (`part:
 "rights"`) and never carries a proposal. A refusal stored in `shared.align.declined` as
 `<code>|<key>|<proposal>|<sample>`, a guard's with `|<newest case>`, keeps its row out until the
-evidence changes. `docs/standards/architecture/align-surface.md` holds the rule.
+evidence changes.
 """
 from __future__ import annotations
 

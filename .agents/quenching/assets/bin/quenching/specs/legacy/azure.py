@@ -211,7 +211,7 @@ class AzureReader:
         `uniqueName` (the UPN/e-mail), NEVER `displayName` — measured on this org (task 6.1):
         `--assigned-to` refuses a display name outright (`is an unknown identity`) and only
         resolves a UPN. Reading `displayName` back would read a value this same backend could
-        never write again, failing the same-fact-read-back test `spec-backend.md` sets."""
+        never write again, failing the same-fact-read-back test."""
         out: dict = {}
         tags = declared_tags(self._raw_tags(item), self.discovery_tag)
         if tags:

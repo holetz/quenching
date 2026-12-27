@@ -16,13 +16,13 @@ import json
 import os
 import re
 import secrets
-import shlex
 import tempfile
 import time
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
+from quenching.common.output import shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import require_store_writes
 
@@ -294,7 +294,7 @@ class Store:
             rules = _gate_rules(f"{out}\n{err}")
             named = f"; rules: {', '.join(rules)}" if rules else ""
             # A dry run runs the hook and publishes nothing, and the push guard lets it through.
-            again = shlex.join(["git", "push", "--dry-run", lease, *target])
+            again = shell_line(["git", "push", "--dry-run", lease, *target])
             # git records a negative code for a hook it could not start
             said = ("did not run (git could not start it: check its interpreter)" if pre_push < 0
                     else f"refused the push (exit {pre_push}){named}")

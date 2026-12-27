@@ -101,6 +101,12 @@ def _declared(command: str | None) -> re.Pattern[str] | None:
     return re.compile(r"(?<![\w./-])" + r"\s+".join(map(re.escape, words)) + r"(?![\w./-])")
 
 
+def runs_declared(line: str, ci_command: str | None) -> bool:
+    """The line runs the declared `ci` scope."""
+    declared = _declared(ci_command)
+    return bool(declared and declared.search(line))
+
+
 def _runs(line: str, runners: re.Pattern[str]) -> bool:
     return bool(runners.search(line)) and not _SKIPS_TESTS.search(line)
 

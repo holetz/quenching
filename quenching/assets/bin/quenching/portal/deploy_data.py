@@ -16,8 +16,9 @@ import contextlib
 import hashlib
 import io
 import json
-import shlex
 import threading
+
+from quenching.common.output import shell_line
 
 # One deploy at a time in this process: the central server holds every project in one process,
 # so this is also one project at a time.
@@ -51,8 +52,8 @@ def version_jump(installed, version) -> dict:
 
 def _command(root: str, modules: list[str]) -> str:
     """The `cq deploy` a human runs to apply the plan from a terminal."""
-    return " ".join(["cq", "deploy", "--target", shlex.quote(root),
-                     "--modules", shlex.quote(",".join(modules) or "core"), "--write"])
+    return shell_line(["cq", "deploy", "--target", root,
+                       "--modules", ",".join(modules) or "core", "--write"])
 
 
 def _registry_names() -> tuple[list[str] | None, dict | None]:

@@ -1,4 +1,9 @@
 {
+ "Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.": "Checking {n} PR with the provider: specs with no answer show as not read. Reload the page to see the answers.",
+ "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.": "Checking {n} PRs with the provider: specs with no answer show as not read. Reload the page to see the answers.",
+ "Sem previsão: há story ainda não lida.": "No forecast: a story is not read yet.",
+ "Sem previsão: há story com pull request sem merge e story ainda não lida.": "No forecast: a story's pull request is not merged and another story is not read yet.",
+ "Sem previsão: há story com pull request sem merge.": "No forecast: a story's pull request is not merged.",
  "{done} de ao menos {total} concluídas": "{done} of at least {total} done",
  "Cobre os registros desde as {time}.": "Covers the records since {time}.",
  " (agente)": " (agent)",
@@ -678,6 +683,8 @@
  "Aprovação revogada em {date}: {reason}": "Approval revoked on {date}: {reason}",
  "Para revogar a aprovação antes da construção:": "To revoke the approval before the build:",
  "Spec aprovada": "Spec approved",
+ "Spec arquivada sem merge": "Spec archived, not merged",
+ "Spec arquivada, pull request não lido": "Spec archived, pull request not read yet",
  "Spec capturada": "Spec captured",
  "Spec concluída": "Spec done",
  "Specs": "Specs",

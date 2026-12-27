@@ -347,5 +347,5 @@ def drop_frontmatter_record(text: str, key: str) -> str:
 
 
 # The four STATE frontmatter keys — never records, each with a faithful native counterpart
-# in at least one backend (`spec-backend.md` §A native value is the same fact).
+# in at least one backend.
 FIELD_KEYS = ("tags", "assignee", "start", "target")

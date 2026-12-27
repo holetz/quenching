@@ -7,13 +7,18 @@ average cost stored there, and part 1 starts with the cost of the steps that are
 figures move the balance only: a stale or missing one never drops or repeats a test.
 
     python -m scripts.toolchain.shard split --part 1/2 --manifest FILE [--whole] [TARGET...]
-    python -m scripts.toolchain.shard check MANIFEST...
+    python -m scripts.toolchain.shard seal --manifest FILE --data FILE --coverage FILE
+    python -m scripts.toolchain.shard check [--full] [--coverage DIR] MANIFEST...
     python -m scripts.toolchain.shard weigh --runs ID[:ATTEMPT]... [--write]
 
 `split` expands each directory target into its test files, writes the manifest and prints the files
 of the part, one per line. `--whole` gives part 1 everything (a run that measures coverage).
 `check` exits 1 unless the manifests hold every part once, agree on the selection and the commit,
-and their files are disjoint and add up to the selection. `weigh` computes the stored figures from
+and their files are disjoint and add up to the selection. `--full` is the full gate: no part may be
+empty, the selection is every test file of the tree and the commit is the one checked out.
+`seal` copies a measured part's coverage data to `--coverage` and writes its sha256 in the manifest;
+`check --coverage DIR` wants exactly the sealed file of every part in that folder, because
+`coverage combine` takes fewer files in silence. `weigh` computes the stored figures from
 the logs of `ci-develop.yml` runs (read with `gh`), prints for each run its parts as they ran and as
 the new figures split that run's own durations, and with `--write` stores the figures with the
 runs and the command they came from. Stdlib only.
@@ -22,6 +27,7 @@ runs and the command they came from. Stdlib only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -30,6 +36,7 @@ import subprocess
 import sys
 
 PART = re.compile(r"([1-9]\d*)/([1-9]\d*)")
+SUITE = "quenching/tests"
 WEIGHTS = pathlib.Path(__file__).with_name("shard_weights.json")
 TEST_DEF = re.compile(r"(?m)^\s*(?:async\s+)?def test")
 # One line of `gh run view --log`: job, step, timestamp, text.
@@ -109,6 +116,53 @@ def check(manifests: list[dict]) -> list[str]:
     extra = sorted(set(ran) - set(first["selection"]))
     if extra:
         problems.append(f"in a part and not selected: {', '.join(extra)}")
+    return problems
+
+
+def check_full(manifests: list[dict], root: pathlib.Path) -> list[str]:
+    """What the full gate asks beyond `check`: the whole suite of this checkout, in every part."""
+    problems = [f"part {doc['part']} holds no test file" for doc in manifests if not doc["files"]]
+    if any(doc["selection"] != expand([SUITE], root) for doc in manifests):
+        problems.append(f"the selection is not every test file under {SUITE}")
+    if any(not doc["head"] or doc["head"] != _head(root) for doc in manifests):
+        problems.append("the parts ran another commit than the one checked out")
+    return problems
+
+
+def seal(manifest: pathlib.Path, data: pathlib.Path, coverage: pathlib.Path) -> None:
+    content = data.read_bytes()
+    if not content:
+        raise ValueError(f"{data} is empty")
+    document = json.loads(manifest.read_text(encoding="utf-8"))
+    document["coverage"] = {"name": coverage.name, "sha256": hashlib.sha256(content).hexdigest()}
+    coverage.write_bytes(content)
+    _write_manifest(manifest, document)
+
+
+def check_coverage(manifests: list[dict], folder: pathlib.Path) -> list[str]:
+    """What is wrong with the coverage files the parts sealed; every file there must be one."""
+    problems = []
+    sealed = []
+    for doc in manifests:
+        entry = doc.get("coverage")
+        if not entry:
+            problems.append(f"part {doc['part']} sealed no coverage file")
+            continue
+        sealed.append(entry["name"])
+        try:
+            content = (folder / entry["name"]).read_bytes()
+        except OSError:
+            problems.append(f"part {doc['part']}: no coverage file {entry['name']}")
+            continue
+        if not content:
+            problems.append(f"part {doc['part']}: the coverage file {entry['name']} is empty")
+        elif hashlib.sha256(content).hexdigest() != entry["sha256"]:
+            problems.append(f"part {doc['part']}: {entry['name']} is not the file the part sealed")
+    if len(set(sealed)) != len(sealed):
+        problems.append("two parts sealed a coverage file of the same name")
+    found = {path.name for path in folder.iterdir()} if folder.is_dir() else set()
+    if extra := sorted(found - set(sealed)):
+        problems.append(f"coverage files of no part: {', '.join(extra)}")
     return problems
 
 
@@ -198,7 +252,7 @@ def report_weights(names: list[str], root: pathlib.Path, write: bool) -> int:
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         print(f"shard weigh: {exc}", file=sys.stderr)
         return 2
-    files = expand(["quenching/tests"], root)
+    files = expand([SUITE], root)
     figures = weigh(runs, files, root)
     for name, run in zip(names, runs):
         numbers = sorted(run)
@@ -223,6 +277,10 @@ def _head(root: pathlib.Path) -> str:
     return done.stdout.strip()
 
 
+def _write_manifest(path: pathlib.Path, document: dict) -> None:
+    path.write_text(json.dumps(document, separators=(",", ":")) + "\n", encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="shard", description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", default=".", type=pathlib.Path)
@@ -233,7 +291,12 @@ def main(argv: list[str] | None = None) -> int:
     splitter.add_argument("--seed", default="")
     splitter.add_argument("--whole", action="store_true")
     splitter.add_argument("targets", nargs="*")
+    sealer = sub.add_parser("seal")
+    for name in ("--manifest", "--data", "--coverage"):
+        sealer.add_argument(name, type=pathlib.Path, required=True)
     checker = sub.add_parser("check")
+    checker.add_argument("--full", action="store_true")
+    checker.add_argument("--coverage", type=pathlib.Path, metavar="DIR")
     checker.add_argument("manifests", nargs="*")
     weigher = sub.add_parser("weigh")
     weigher.add_argument("--runs", nargs="+", required=True, metavar="ID[:ATTEMPT]")
@@ -244,11 +307,23 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "weigh":
         return report_weights(args.runs, root, args.write)
 
+    if args.action == "seal":
+        try:
+            seal(args.manifest, args.data, args.coverage)
+        except (OSError, ValueError) as exc:
+            print(f"shard seal: {exc}", file=sys.stderr)
+            return 1
+        return 0
+
     if args.action == "check":
         try:
             # An empty argument is an output the workflow declares and no leg of its matrix fills.
             manifests = [json.loads(text) for text in args.manifests if text]
             problems = check(manifests)
+            if args.full:
+                problems += check_full(manifests, root)
+            if args.coverage:
+                problems += check_coverage(manifests, args.coverage)
         except (ValueError, KeyError, TypeError) as exc:
             problems = [f"unreadable manifest: {exc!r}"]
             manifests = []
@@ -274,8 +349,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.manifest:
         manifest = {"part": index, "of": parts, "head": _head(root), "seed": args.seed,
                     "selection": files, "files": mine}
-        args.manifest.write_text(json.dumps(manifest, separators=(",", ":")) + "\n",
-                                 encoding="utf-8")
+        _write_manifest(args.manifest, manifest)
     for name in mine:
         print(name)
     return 0

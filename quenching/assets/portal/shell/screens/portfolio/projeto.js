@@ -3,6 +3,7 @@
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
 import {
   html, useState, useResource, ResourceView, Page, Card, Kpi, Select, dayMonth, EffortTotals, NotesCard, tr, trn,
+ Checking,
 } from "/static/js/kit.js";
 import { BASE } from "/static/screens/portfolio/common.js";
 import { scale, Frame, GroupRow, SpecRow, StepGroup, Keys, STATE } from "/static/screens/portfolio/gantt.js";
@@ -85,7 +86,7 @@ export function ProjetoView({ tick, item }) {
       lead=${tr("Os épicos, marcos e specs de um projeto numa linha do tempo, com o que já foi feito e o que falta.")}
       actions=${data && data.projects.length > 1 && data.selected
         ? html`<${Select} label=${tr("Projeto")} value=${data.selected.id} options=${data.projects.map((p) => [p.id, p.name])} onPick=${pick} test="project-pick" />` : null}>
-    <${ResourceView} resource=${{ ...res, data }}>${(d) => (d.selected ? html`<${Project} p=${d.selected} today=${d.today} tick=${tick} />`
+    <${ResourceView} resource=${{ ...res, data }}>${(d) => (d.selected ? html`<${Checking} n=${d.checking} /><${Project} p=${d.selected} today=${d.today} tick=${tick} />`
       : html`<${Card} data-test="no-project"><h2>${tr("Nenhum projeto declarado")}</h2>
           <p>${tr("Um projeto liga épicos, features, marcos e specs.")} ${tr("Crie um com {command}.", { command: html`<code>cq specs project-set</code>` })}</p><//>`)}<//><//>`;
 }
