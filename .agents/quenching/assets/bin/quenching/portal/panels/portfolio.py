@@ -17,7 +17,7 @@ from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, partial, person_of, progress, spec_ref,
-                                              wave_title)
+                                              shown_reason, wave_title)
 from quenching.portal.words import noted, tr, trn
 
 STORE = "portal.store"
@@ -604,21 +604,28 @@ class Portfolio(Panel):
         return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases, gone)
                        for n, e in enumerate(self._epics_of(specs), 1)], gone
 
-    def _flow(self, ctx: PortalContext) -> dict:
-        """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive."""
+    def _flow(self, ctx: PortalContext) -> tuple[dict, str]:
+        """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive. With why it was refused, "" when
+        it was not; a refusal is not held, so the next read asks again."""
         held = self._history.get(ctx.root)
         if held is None or time.monotonic() - held[0] > FLOW_SECONDS:
             try:
                 held = (time.monotonic(), self._verb(ctx, "flow"))
-            except Refused:
-                return {}
+            except Refused as error:
+                return {}, shown_reason(error.message)
             self._history[ctx.root] = held
-        return held[1]
+        return held[1], ""
 
     def _indicators(self, ctx: PortalContext, specs: Mapping[str, dict]) -> list[dict[str, str]]:
-        """The numbers over the table. One the store has too little history for is left out."""
-        flow, found = self._flow(ctx), []
+        """The numbers over the table. One the store has too little history for is left out; one whose history was not
+        read keeps its place, with why."""
+        (flow, why), found = self._flow(ctx), []
+
+        def lost(label: str) -> dict[str, str]:
+            return {"label": label, "value": "—", "unread": why}
         weeks = (flow.get("throughput") or {}).get("perWeek") or []
+        if why:
+            found += [lost(tr("Entregas em 4 semanas")), lost(tr("Lead time mediano"))]
         if (flow.get("throughput") or {}).get("status") == "ok" and len(weeks) >= 8:
             last, before = sum(weeks[-4:]), sum(weeks[-8:-4])
             found.append({"label": tr("Entregas em 4 semanas"), "value": str(last),
@@ -636,7 +643,9 @@ class Portfolio(Panel):
         found.append({"label": tr("Espera por decisão"), "value": str(ready),
                       "text": tr("spec pronta sem aprovação") if ready == 1 else tr("specs prontas sem aprovação")})
         aging = flow.get("aging") or {}
-        if cycle.get("status") == "ok":
+        if why:
+            found.append(lost(tr("Acima do prazo habitual")))
+        elif cycle.get("status") == "ok":
             found.append({"label": tr("Acima do prazo habitual"), "value": str(int(aging.get("overSle") or 0)),
                           "text": tr("de {n} em andamento · habitual {days} d", n=int(aging.get("count") or 0),
                                      days=cycle.get("sleDays"))})

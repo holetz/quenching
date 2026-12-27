@@ -238,6 +238,28 @@ class Unread(StoreCase):
         self.assertEqual(("?", "1 épico não lido", ()), (card.value, card.text, card.bar))
 
 
+class HistoryNotRead(StoreCase):
+    def test_the_three_numbers_keep_their_place_with_a_clean_reason_and_are_asked_again(self):
+        class NoFlow:
+            refused = True
+
+            def verb(self, root, argv, stdin=None):
+                if argv[0] == "flow" and self.refused:
+                    return 2, {"ok": False, "code": "sp-git-fetch",
+                               "message": "https://forge.example/acme/specs.git was refused at /opt/mirror"}
+                return store_loan.verb(root, argv, stdin)
+
+        loan = NoFlow()
+        panel = portfolio.Portfolio(loan=loan)
+        shown = panel.portfolio(self.ctx, {})["indicators"]
+        self.assertEqual(["Entregas em 4 semanas", "Lead time mediano", "Espera por decisão", "Acima do prazo habitual"],
+                         [i["label"] for i in shown])
+        self.assertEqual({("—", "<url> was refused at <path>")},
+                         {(i["value"], i["unread"]) for i in shown if "unread" in i})
+        loan.refused = False
+        self.assertEqual(["Espera por decisão"], [i["label"] for i in panel.portfolio(self.ctx, {})["indicators"]])
+
+
 class Checking(StoreCase):
     def test_the_page_says_when_prs_are_still_being_asked(self):
         class Asking:
