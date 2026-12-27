@@ -167,7 +167,7 @@ shipped test reminder is waiting for them (`/quenching-align proof`).
 recommended) and **B** (keep the skills loose). A declined family is not touched and is offered
 again on the next pass. A family with `conflicts` (a `quenching-*` name, a taken destination, a
 shortcut with no reference or with content of its own, a member with `hooks:`, a Skill-tool call
-with no sure rewrite) is listed and cannot be answered A until the human settles it.
+with no sure rewrite, an agent that preloads a member in `skills:`) is listed and cannot be answered A until the human settles it.
 A migrate **conflict** (two editable copies that disagree) is listed and never confirmed: `--write`
 refuses while one stands, so it is a human's to settle first.
 Wait for the single confirmation; code-coupled items each await their own.

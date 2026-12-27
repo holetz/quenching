@@ -1375,6 +1375,29 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
                 self.git("rm", "-q", rel)
                 self.commit()
 
+    def test_an_agent_that_preloads_a_member_is_refused(self):
+        self.add_family()
+        rel = ".claude/agents/runner.md"
+        for skills, entry in (("skills: [bi-alfa, other]", "bi-alfa"),
+                              ("skills: ['bi:beta']", "bi:beta"),
+                              ('skills: "other, bi-gama"', "bi-gama"),
+                              ("skills:\n  - other\n  - bi-alfa", "bi-alfa"),
+                              ('skills:\n  - "bi-beta"', "bi-beta")):
+            with self.subTest(skills):
+                self.write(rel, f"---\nname: runner\n{skills}\n---\nBody.\n")
+                self.commit()
+                ((found, why),) = self.refused_both_ways("--router", "bi")
+                self.assertEqual(rel, found)
+                self.assertIn(f"`{entry}`", why)
+
+    def test_a_name_that_only_contains_a_member_or_stands_in_the_body_is_not_refused(self):
+        self.add_family()
+        self.write(".claude/agents/runner.md", "---\nname: runner\nskills: [bi-alfa-x, my-bi-beta]\n"
+                   "---\nskills: [bi-alfa]\n")
+        self.commit()
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual((0, []), (code, payload["conflicts"]))
+
     def test_the_plan_shows_the_links_the_write_rewrites(self):
         self.add_linked_family()
         self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md) and /bi-alfa\n")

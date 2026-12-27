@@ -13,8 +13,8 @@ conflict for the human to settle, and nothing is written. The legacy `openspec-*
 `opsx/` commands are not this migration's and stay where they are.
 
 A router refuses, as a conflict of its family, what grouping would lose: a member that declares
-`hooks:`, a shortcut that holds more than the pointer to its reference, and a Skill-tool call to a
-member that has no sure new spelling. A file that is not UTF-8 and holds a link the run would break
+`hooks:`, a shortcut that holds more than the pointer to its reference, a Skill-tool call to a
+member that has no sure new spelling, and an agent whose `skills:` preload list names a member. A file that is not UTF-8 and holds a link the run would break
 is a conflict too.
 
 Without `--write` it only plans, with the same refusals and the same `rewrites`: exit 0 with `conformant: true` when there is nothing to do, exit
@@ -1009,10 +1009,22 @@ def _rewrite_calls(text: str, names: dict[str, tuple[str, str]]) -> tuple[str, l
     return text[:body] + record.sub(as_record, call.sub(as_call, text[body:])), unsure
 
 
+_AGENT_FILE = re.compile(r"(?:^|/)\.(?:claude|agents|opencode)/agents?/.+\.md$")
+
+
+def _preloaded(rel: str, text: str, names: dict[str, tuple[str, str]]) -> list[str]:
+    """The members an agent's `skills:` list preloads. A router there would preload other content,
+    so no entry has a sure new spelling."""
+    if not _AGENT_FILE.search(rel):
+        return []
+    entries = (entry.strip("\"'") for entry in _split_tools(parse_frontmatter(text).get("skills")))
+    return [entry for entry in entries if entry in names]
+
+
 def read_calls(plan: Plan, places: dict[str, str], gone: set[str],
                entry: dict) -> tuple[set[str], list[dict]]:
     """Before anything moves: the files, under the path they end at, that call a member of `entry`,
-    and the conflicts: a call that cannot be rewritten for sure."""
+    and the conflicts: a call that cannot be rewritten for sure, or an agent that preloads one."""
     names = _member_names(entry)
     found = subprocess.run(["git", "-C", str(plan.repo), "grep", "-z", "-l", "-I", "-F",
                             *(arg for name in names for arg in ("-e", name))],
@@ -1031,6 +1043,10 @@ def read_calls(plan: Plan, places: dict[str, str], gone: set[str],
                               "why": "names a member and cannot be read"})
             continue
         new, unsure = _rewrite_calls(text, names)
+        conflicts += [{"path": rel, "with": entry["family"],
+                       "why": f"preloads `{printable(name)}` in `skills:`, and a router there "
+                              "would preload other content"}
+                      for name in _preloaded(rel, text, names)]
         conflicts += [{"path": rel, "with": entry["family"],
                        "why": f"`{printable(line)}` has no sure rewrite"} for line in unsure]
         if new != text:
