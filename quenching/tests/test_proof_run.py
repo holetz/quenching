@@ -217,8 +217,9 @@ class TheDeclaration(Target):
         env, argv = proof_run.split("run --only=<path>", "a b; $(id) 'c")
         self.assertEqual(({}, ["run", "--only=a b; $(id) 'c"]), (env, argv))
 
-    # A script with white space, one without, and one behind a joined option.
-    SCRIPTS = ("bash -c 'echo <path>'", "bash -c 'echo;<path>'", "bash -ce 'echo;<path>'", "bash -c -- 'echo <path>'")
+    # A script with white space, one without, one that is the target alone, and two behind other forms of the option.
+    SCRIPTS = ("bash -c 'echo <path>'", "bash -c 'echo;<path>'", "bash -c <path>", "bash -lc <path>",
+               "bash -ce 'echo;<path>'", "bash -c -- 'echo <path>'")
 
     def test_a_target_that_would_be_the_whole_script_of_a_shell_is_refused(self):
         for command in ("bash -c <path>", "bash -lc <path>", "bash -ce <path>", "bash -c -e <path>", "sh -c -- <path>",
