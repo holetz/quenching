@@ -199,7 +199,8 @@ class Scans(LeakEnv):
             pathlib.Path(self.repo, name).write_text(body, encoding="utf-8")
         git(self.repo, "add", ".")
         found = leak.scan_staged(self.repo, leak.patterns())
-        self.assertEqual([("a b.txt", 2, "denylist:1"), ("e.txt", 2, "azure-databricks-host")],
+        self.assertEqual([("a b.txt", 2, "denylist:1"), ("d.bin", 1, "denylist:1"),
+                          ("e.txt", 2, "azure-databricks-host")],
                          [(f.where, f.line, f.label) for f in found])
 
     def test_push_scans_headers_and_added_lines_of_unpublished_commits(self):
@@ -308,12 +309,13 @@ class Scans(LeakEnv):
         found = leak.scan_staged(self.repo, leak.patterns(generic_only=True))
         self.assertEqual([(f.where, f.label) for f in found], [("a.txt", "home-path")])
 
-    def test_all_scans_tracked_files_and_skips_binaries(self):
+    def test_all_scans_tracked_files_one_holding_a_nul_byte_included(self):
         pathlib.Path(self.repo, "bin.dat").write_bytes(b"\0" + DATABRICKS_HOST.encode())
         pathlib.Path(self.repo, "c.md").write_text(f"{HOME}/secret\n", encoding="utf-8")
         git(self.repo, "add", ".")
         found = leak.scan_all(self.repo, leak.patterns(generic_only=True))
-        self.assertEqual([(f.where, f.label) for f in found], [("c.md", "home-path")])
+        self.assertEqual([(f.where, f.label) for f in found],
+                         [("bin.dat", "azure-databricks-host"), ("c.md", "home-path")])
 
 
 if __name__ == "__main__":
