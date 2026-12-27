@@ -88,6 +88,8 @@
     }
   },
   "roleIssues": [],
+  "hostWrites": [],
+  "repeatedPeople": [],
   "legacyPath": null,
   "card": {}
 }
