@@ -379,16 +379,35 @@ def taken_back(sid: str, others: dict, local: dict, proven: dict, documents: dic
                     for h in holders)}
 
 
-def give_up(info: dict, text: str, keys: set, clock) -> tuple[str, dict]:
-    """`(text, what the record lost)`: the record in `text` without `keys`, and with no session left
-    there is no record."""
+def give_up(info: dict, text: str, keys: set) -> tuple[str, dict | None]:
+    """`(text, record)`: the record in `text` without `keys`, and with no session left there is no
+    record. A kept entry, `date` and `scope` stay as stored, and no clock is read: only what sums or
+    names the kept entries changes."""
     old = record_of({**info, "frontmatter": parse_frontmatter(text)}, "agentTime")
     rest = {key: entry for key, entry in stored_entries(old).items() if key not in keys}
-    new = record(shares(rest, {}, clock(set(rest)))) if rest else None
-    lost = {"sessions": len(stored_entries(old)) - len(rest), "was": old["total"],
-            "total": new["total"] if new else None}
-    return (set_frontmatter_record(text, "agentTime", new) if new
-            else drop_frontmatter_record(text, "agentTime")), lost
+    if not rest:
+        return drop_frontmatter_record(text, "agentTime"), None
+    sums = {"total": round(sum(e[0] for e in rest.values()) / 60, 1),
+            "elapsed": round(sum(e[1] for e in rest.values()) / 60, 1), "sessions": len(rest),
+            "runtime": "+".join(sorted({RUNTIMES[e[2]] for e in rest.values()})),
+            "permissionWait": "not-discounted" if any(e[3] for e in rest.values()) else "none"}
+    new = {**old, **{k: v for k, v in sums.items() if k in old},
+           "bySession": " ".join(item for item in old["bySession"].split()
+                                 if item.split(":")[0] in rest)}
+    return set_frontmatter_record(text, "agentTime", new), new
+
+
+def field_changes(pending: list) -> list:
+    """Every record field each pending write changes: what a dry run lists and a write does."""
+    rows = []
+    for info, text in pending:
+        old = record_of(info, "agentTime")
+        new = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime")
+        fields = {k: {"was": old.get(k), "now": new.get(k)} for k in {**old, **new}
+                  if old.get(k) != new.get(k)}
+        if fields:
+            rows.append({"id": str(info["id"]), "fields": fields})
+    return rows
 
 
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
@@ -472,11 +491,31 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             unmeasured.setdefault(reason, []).append(sid)
     moved: list = []
     texts = {str(info["id"]): (info, text) for info, text in pending}
-    for (holder, taker), keys in moves.items():
-        info, text = texts.get(holder) or (documents[holder], documents[holder]["text"])
-        text, lost = give_up(info, text, keys, lambda kept_keys: clock_of(kept_keys, seen))
+    gone: dict = {}             # holder -> session keys it loses
+    for (holder, _), keys in moves.items():
+        gone.setdefault(holder, set()).update(keys)
+    for holder, keys in gone.items():
+        measured_here = holder in texts
+        info = texts[holder][0] if measured_here else documents[holder]
+        text, rest = give_up(info, info["text"], keys)
+        if measured_here:
+            # Its own measure runs over what is left, as if the take-back had come first.
+            left_over = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime")
+            new = combine(left_over, sessions.get(holder, []), args.replace, False,
+                          lambda keys: clock_of(keys, seen))[0]
+            if new:
+                text, rest = set_frontmatter_record(text, "agentTime", new), new
+            measured = [m for m in measured if m["id"] != holder]
+            if rest:
+                measured.append({"id": holder, **{k: rest.get(k) for k in (*MEASURED, "permissionWait")},
+                                 "was": changes(record_of(info, "agentTime"), rest)})
         texts[holder] = (info, text)
-        moved.append({"from": holder, "to": taker, **lost})
+    for (holder, taker), keys in moves.items():
+        info, text = texts[holder]
+        now = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime").get("total")
+        moved.append({"from": holder, "to": taker, "sessions": len(keys),
+                      "was": record_of(info, "agentTime")["total"],
+                      "total": float(now) if now else None})
     pending = list(texts.values())
     written = 0
     if args.write and pending:
@@ -499,11 +538,11 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
     payload = {"ok": True, "write": bool(args.write), "written": written, "measured": measured,
                "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable,
                "overwrite": overwritten, "elsewhere": elsewhere, "moved": moved,
-               "skipped": seen["skipped"]}
+               "skipped": seen["skipped"], "changes": field_changes(pending)}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
              + (_was(m["was"]) if "was" in m else "")
-             + ("  (permission wait not discounted)" if m["permissionWait"] != "none" else "")
+             + ("  (permission wait not discounted)" if m["permissionWait"] == "not-discounted" else "")
              for m in measured]
     lines += [f"  {k['id']:<8}kept, {KEPT[k['why']]}: stored {k['total']} min / {k['sessions']} "
               f"session(s), here {k['here']['total']} min / {k['here']['sessions']}"
@@ -519,7 +558,9 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
     lines += [f"  {m['from']:<8}{m['sessions']} session(s) {'moved' if args.write else 'would move'} "
               f"to {m['to']}, whose calls name it: was {m['was']} min total, now {m['total'] or 0} min"
               for m in moved]
-    lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(measured)}; "
+    lines += [f"  {c['id']:<8}agentTime.{name}: {f['was'] or '-'} -> {f['now'] or '-'}"
+              for c in payload["changes"] for name, f in c["fields"].items()]
+    lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(pending)}; "
                  f"kept: {len(kept)}; unmeasured: "
                  + (", ".join(f"{why} {len(found)}" for why, found in unmeasured.items()) or "0"))
     if seen["skipped"]:

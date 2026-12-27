@@ -291,7 +291,7 @@ carries no host, user, path or session id. Copies of one transcript under two pr
 session, the union of what they hold. `total` and `sessions` sum the entries. `elapsed` sums each
 entry's share of the clock: exact while the machine that measures still holds every session counted,
 and otherwise it can overcount, when two machines worked at the same minutes or a deleted transcript
-overlapped another session.
+overlapped another session. A take-back can leave it lower, as below.
 
 **A recorded session changes only with `--replace`, except to grow.** A plain write adds a session
 or grows one, so a second machine adds its own and measuring twice counts nothing twice. It never
@@ -355,7 +355,10 @@ moves: it enters that record and leaves every record that held it, in one write,
 `moved`; a record left with no session is dropped. The order of planning and building does not
 matter. It stays where it is when the evidence is inherited or only a signal, names two specs, when
 this machine reads it shorter than the holder stored it, or when the record that would take it is
-kept. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
+kept. A record that loses a session keeps every other entry as stored, `date` too, and no clock is
+read for it: its numbers are the sums of what is left, so a kept session that overlapped the moved
+one does not get those minutes back. A dry run and a write list every field they change, old and
+new, on every record they write. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
 OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.

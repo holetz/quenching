@@ -164,10 +164,55 @@ class AgentTimeTests(unittest.TestCase):
         self.assertEqual((got["written"], got["elsewhere"], got["moved"]),
                          (2, [], [{"from": self.ids[1], "to": self.ids[0], "sessions": 1,
                                   "was": "20.0", "total": 10.0}]), got)
+        # s1 keeps the share it had: the minutes s0 covered are not counted to it.
         self.assertEqual((built["total"], built["elapsed"], planned["total"], planned["elapsed"]),
-                         ("10.0", "10.0", "10.0", "10.0"))
+                         ("10.0", "10.0", "10.0", "5.0"))
         _, again = self.run_verb("--all", "--write")
         self.assertEqual((again["written"], again["moved"]), (0, []), again)
+
+    def test_a_take_back_leaves_every_kept_entry_and_reads_no_new_clock(self):
+        self.planned_then_built()
+        kept = self.stored(self.ids[1])
+        # The kept session s1 went on working, and no longer names the spec.
+        self.store([(0, 10), (5, 45)])
+        self.titled(self.ids[1], "s0")
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_v2 SET title = '' WHERE id = 's1'")
+        db.commit()
+        db.close()
+        self.claim("s0", self.ids[0])
+        self.run_verb(self.ids[0], "--write")
+        entry = next(e for e in kept["bySession"].split() if e.split(":")[2] == "300")
+        self.assertEqual(self.stored(self.ids[1]),
+                         {**kept, "total": "10.0", "elapsed": "5.0", "sessions": "1", "bySession": entry})
+
+    def test_a_dry_run_lists_every_field_the_write_changes(self):
+        for extra in ((), ("--all",)):
+            with self.subTest(extra):
+                self.setUp()
+                self.planned_then_built()
+                target = extra or (self.ids[0],)
+                before = {sid: self.stored(sid) or {} for sid in self.ids}
+                _, dry = self.run_verb(*target)
+                _, done = self.run_verb(*target, "--write")
+                after = {sid: self.stored(sid) or {} for sid in self.ids}
+                diff = {sid: {k: {"was": before[sid].get(k), "now": after[sid].get(k)}
+                              for k in {**before[sid], **after[sid]}
+                              if before[sid].get(k) != after[sid].get(k)} for sid in self.ids}
+                self.assertEqual(dry["changes"], done["changes"], dry)
+                self.assertEqual({c["id"]: c["fields"] for c in dry["changes"]}, diff)
+                self.assertEqual((done["written"], done["moved"]), (dry["written"] + 2, dry["moved"]))
+
+    def test_the_text_of_a_dry_run_lists_the_fields_old_and_new(self):
+        self.planned_then_built()
+        parser, _ = cli.build_parser()
+        args = parser.parse_args(["agent-time", self.ids[0], "--opencode-db", str(self.db)])
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            agent_time.cmd_agent_time(args, str(self.repo), agent_time.Emitter())
+        for line in ("agentTime.total: 20.0 -> 10.0", "agentTime.sessions: 2 -> 1",
+                     "agentTime.total: - -> 10.0", "would write: 2;"):
+            self.assertIn(line, buffer.getvalue())
 
     def test_a_record_left_with_no_session_is_dropped(self):
         self.store([(0, 10)])
