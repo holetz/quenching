@@ -167,7 +167,7 @@ other clones without `cq specs push`.
   instance of its own, so no read waits on the network; a concurrent `cq specs push` or an agent's is settled by the
   store itself (compare-and-swap on the pending ref, `--force-with-lease` with retry).
 - **Only the store branch**, never a code branch. The push adds no permission: it carries what was already written
-  under the role policy. A read-only portal, a tracker backend and a clone with no `origin` send nothing and say nothing.
+  under the role policy. A read-only portal and a clone with no `origin` send nothing and say nothing.
 - **A failure loses nothing.** The writes stay pending; `/api/shell` carries `unsent` (`{sending, since, code,
   message}`) and the shell says they are only in this clone, why in one line, and offers to try again
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
@@ -571,8 +571,8 @@ Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned
 does not name. echarts is not vendored.
 
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
-`host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
-`cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+`host`, `port`, the reason and the way out, under `cq portal serve` and its alias
+(`quenching/common/loopback.py`'s `bind_refusal`).
 
 ## The extension contract
 
@@ -586,7 +586,10 @@ of quenching: the major moves when something an extension uses is taken away or 
 added. An `Extension` names the one it was written for, and mounts when the major is the same and its minor is not
 newer; anything else refuses to start (`sp-portal-contract`) and says which side to update. The contract is what
 `quenching.portal.host` exports, the attributes of `Panel` and the exports of the kit that `test_portal_extension.py`
-lists; the rest may change in any version.
+lists; the rest may change in any version. `Panel.search` and `Panel.card` are asked only of an extension that declares
+1.2 or later, by the version read once at load, and a missing or unreadable version counts as the oldest: under an older
+one, a method of the panel with either name is its own and is never called. The core's panels are asked whatever an
+extension declares.
 
 | Declared | Rule |
 | --- | --- |

@@ -17,18 +17,23 @@ the holders' pids, up to `QUENCHING_TEST_SLOT_TIMEOUT` seconds (`acquire` then r
 pytest plugin never turns that into a serial run of the whole suite: it waits `EXTRA_CYCLES` more
 cycles, then fails with a clear message.
 
+Every run takes a slot: a serial one takes one, with no gate registration, so many one-file runs do
+not shrink a gate's share, and it waits `SERIAL_TIMEOUT` seconds in total. An xdist worker, a nested
+run and a run that only lists something take none.
+
 Waiting gates are served in arrival order. Each takes a numbered ticket file, locked like a slot,
 and only the oldest live ticket may take slots; `queue.lock` makes reading the queue and taking them
 one step. A dead waiter's ticket is unlocked by the kernel and the next scan removes it.
 
-Load it with `-p scripts.toolchain.slots`; `scripts/toolchain/test.py` and the gate do. The
-`unittest` fallback path does not, and simply runs without a budget.
+`pyproject.toml` loads it in every pytest of this repository; `scripts/toolchain/test.py` and the gate
+also name it. The `unittest` fallback path does not, and simply runs without a budget.
 
 Knobs (all optional):
 
 * `QUENCHING_TEST_SLOTS` — total slots, default the physical core count;
 * `QUENCHING_TEST_SLOT_ROOT` — where the slot files live;
-* `QUENCHING_TEST_SLOT_TIMEOUT` — seconds to wait for a free slot (default 300).
+* `QUENCHING_TEST_SLOT_TIMEOUT` — seconds to wait for a free slot (default 300 per cycle for a gate,
+  480 in total for a serial run).
 """
 
 from __future__ import annotations
@@ -52,11 +57,20 @@ TIMEOUT_ENV = "QUENCHING_TEST_SLOT_TIMEOUT"
 HELD_ENV = "QUENCHING_TEST_SLOTS_HELD"
 HAS_XDIST = importlib.util.find_spec("xdist") is not None
 DEFAULT_TIMEOUT = 300.0
+SERIAL_TIMEOUT = 480.0  # the whole wait of a serial run
 EXTRA_CYCLES = 3  # further waits of the plugin before it fails instead of going serial
 _POLL = 0.2
+_HOLD_POLL = 5.0  # between two reads of a machine that holds
+HELD_EXIT = 75  # EX_TEMPFAIL, as `cq config machine --wait`
+OFF_SWITCH = ("to turn the guard off: .agents/quenching/bin/cq config set "
+              "shared.machineGuard.enabled false --layer local")
 _STALE_SECONDS = 5.0
 _QUEUE_WAIT = 1.0
 _TICKET = re.compile(r"wait-(\d+)-")
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+# Options under which pytest only lists something: no slot and no reading.
+_LISTINGS = ("collectonly", "help", "version", "showfixtures", "show_fixtures_per_test", "markers")
 
 
 @dataclasses.dataclass
@@ -258,6 +272,7 @@ class Place:
 
     path: pathlib.Path | None = None
     fd: int = -1
+    said: str = ""  # the reason of the wait last said; only a change of reason is said again
 
     def release(self) -> None:
         if self.fd < 0:
@@ -342,6 +357,7 @@ class Held:
     slots: list[Slot]
     gate: Gate | None = None
     exported: str | None = None
+    hold: object = None  # the machine reading that kept this run from taking a slot
 
     def __len__(self) -> int:
         return len(self.slots)
@@ -375,20 +391,31 @@ def _take(root: pathlib.Path, total: int, want: int) -> list[Slot]:
     return held
 
 
+def _any_free(root: pathlib.Path, total: int) -> bool:
+    probe = _take(root, total, 1)
+    for slot in probe:
+        slot.release()
+    return bool(probe)
+
+
 def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: int | None = None,
             timeout: float | None = None, stream=None, fair: bool = False,
-            place: Place | None = None) -> Held:
+            place: Place | None = None, register: bool = True, read=None,
+            announced_wait: float | None = None) -> Held:
     """Hold up to `limit` slots (or this gate's share), waiting when none is free.
 
     `fair` also cuts an explicit `limit` to the share. A caller that retries passes its own `place`
-    and releases it; otherwise the ticket lasts for this call."""
+    and releases it; otherwise the ticket lasts for this call. `register=False` leaves no gate
+    registration. `read` answers the state of the machine: the head of the queue asks it before
+    taking a free slot, outside the queue lock, and takes none while it says `hold`; a hold that
+    waiting cannot cure ends the wait at once."""
     out = sys.stderr if stream is None else stream
     declared = total is None and declared_total()
     total = total if total is not None else total_slots()
     root = root if root is not None else slot_root()
     timeout = timeout if timeout is not None else float(
         os.environ.get(TIMEOUT_ENV, DEFAULT_TIMEOUT))
-    gate = _register(root)
+    gate = _register(root) if register else None
     want = limit
     if want is None or fair:
         fair_share = share(total, live_gates(root), declared)
@@ -396,36 +423,65 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
     want = max(1, min(want, total))
     deadline = time.monotonic() + timeout
     held: list[Slot] = []
-    waited = False
+    hold = None
+    next_read = 0.0
     own = place is None
     place = Place() if place is None else place
     try:
         while True:
+            free = False
             with _queue(root) as locked:
                 ahead = _ahead(root, place) if locked else None
                 if ahead == 0:
-                    held = _take(root, total, want)
-                    if held:
-                        place.release()
-            if held or time.monotonic() >= deadline:
+                    if read is None:
+                        held = _take(root, total, want)
+                        if held:
+                            place.release()
+                    else:
+                        free = _any_free(root, total)
+            if free:
+                if time.monotonic() >= next_read:
+                    reading = read()
+                    hold = reading if reading.state == "hold" else None
+                    next_read = time.monotonic() + (_HOLD_POLL if hold else 0)
+                if hold is None:
+                    # Still the head: a newcomer's ticket is always a later one.
+                    with _queue(root) as locked:
+                        if locked:
+                            held = _take(root, total, want)
+                            if held:
+                                place.release()
+            elif locked:
+                hold, next_read = None, 0.0  # read again as soon as a slot is free
+            if held or time.monotonic() >= deadline or (hold is not None and hold.free):
                 break
-            if not waited:
-                holders = ", ".join(f"pid {pid}" for pid in _holders(root)) or "unknown"
-                queued = f"; {ahead} gate(s) ahead in the queue" if ahead else ""
-                print(f"[slots] no free slot ({holders}){queued}; waiting up to {timeout:.0f} s",
-                      file=out, flush=True)
-                waited = True
+            # The figures of a hold move at every read, so they are no part of its reason.
+            if hold is not None:
+                reason = _NUMBER.sub("#", "; ".join(hold.reasons))
+            else:
+                reason = "slots" if locked and not free else place.said
+            if reason != place.said:
+                seconds = timeout if announced_wait is None else announced_wait
+                if hold is not None:
+                    print(f"machine-hold: waiting up to {seconds:.0f} s for: "
+                          f"{'; '.join(hold.reasons)}; {OFF_SWITCH}", file=out, flush=True)
+                else:
+                    holders = ", ".join(f"pid {pid}" for pid in _holders(root)) or "unknown"
+                    queued = f"; {ahead} run(s) ahead in the queue" if ahead else ""
+                    print(f"[slots] no free slot ({holders}){queued}; waiting up to "
+                          f"{seconds:.0f} s", file=out, flush=True)
+                place.said = reason
             time.sleep(_POLL)
     finally:
         if own:
             place.release()
-    print(f"[slots] {len(held)} of {total} slot(s) under {root}", file=out, flush=True)
     if not held:
         # An empty result is never released by its caller, so its registration would stay live
         # (and shrink every peer's share) until the process exits; drop it with the wait.
         if gate is not None:
             gate.release()
-        return Held([])
+        return Held([], hold=hold)
+    print(f"[slots] {len(held)} of {total} slot(s) under {root}", file=out, flush=True)
     held_result = Held(held, gate)
     held_result.exported = str(len(held))
     os.environ[HELD_ENV] = held_result.exported
@@ -438,37 +494,80 @@ def acquire(limit: int | None = None, root: pathlib.Path | None = None, total: i
 # `pytest_xdist_auto_num_workers` is where the budget is taken; an explicit `-n N` is clamped in
 # `pytest_configure`, including the worker list xdist already materialised.
 # --------------------------------------------------------------------------- #
-def _budget(config, want: int | None = None) -> int:
+def _machine_reader():
+    """The read of the machine guard for this repository; None on CI, or when it cannot be imported.
+
+    A CI runner holds one gate, and a hold there only spends the job's time limit."""
+    if os.environ.get("CI"):
+        return None
+    package = str(REPO_ROOT / "quenching" / "assets" / "bin")
+    if package not in sys.path:
+        sys.path.append(package)
+    try:
+        from quenching.common import machine
+    except Exception:  # no guard, so nothing is held
+        return None
+    return lambda: machine.read(root=str(REPO_ROOT))
+
+
+def _budget(config, want: int | None = None, serial: bool = False) -> int:
+    """The slots this process holds, taken once. 0 for a run that takes none: nested, only listing,
+    or ended by the machine guard (`config._quenching_hold`, which `pytest_configure` raises)."""
     cached = getattr(config, "_quenching_held", None)
     if cached is not None:
         return len(cached)
+    option = getattr(config, "option", None)
+    if (getattr(config, "_quenching_hold", None) is not None
+            or any(getattr(option, name, False) for name in _LISTINGS)):
+        return 0
     inherited = os.environ.get(HELD_ENV, "")
     if inherited.isdigit() and int(inherited) > 0:
         config._quenching_slots = 0
         return 0
+    cycles = 1 if serial else EXTRA_CYCLES + 1
+    timeout = float(os.environ.get(TIMEOUT_ENV, SERIAL_TIMEOUT if serial else DEFAULT_TIMEOUT))
+    read = _machine_reader()
     place = Place()  # kept across the cycles, so a retry does not go to the back of the queue
     try:
-        held = acquire(limit=want, fair=True, place=place)
         # A timeout with no slot never means "run the whole suite serially": wait more cycles,
         # then fail with a clear message.
-        for cycle in range(EXTRA_CYCLES):
-            if len(held):
+        for _ in range(cycles):
+            held = acquire(limit=1 if serial else want, fair=True, place=place, timeout=timeout,
+                           register=not serial, read=read, announced_wait=timeout * cycles)
+            if len(held) or (held.hold is not None and held.hold.free):
                 break
-            print(f"[slots] still no slot; retry {cycle + 1} of {EXTRA_CYCLES}", file=sys.stderr,
-                  flush=True)
-            held = acquire(limit=want, fair=True, place=place)
     finally:
         place.release()
     if not len(held):
+        if held.hold is not None:
+            config._quenching_hold = held.hold
+            config._quenching_waited = timeout * cycles
+            return 0
         try:
             from pytest import UsageError as failure
         except ImportError:  # the budget is a plugin hook, but stay clear without pytest too
             failure = RuntimeError
         raise failure(
-            f"no test slot became free after {EXTRA_CYCLES + 1} wait cycle(s) under "
+            f"no test slot became free after {cycles} wait cycle(s) under "
             f"{slot_root()}; raise {TIMEOUT_ENV} or retry when the other gates finish")
     config._quenching_held = held
     return len(held)
+
+
+def _stop_on_hold(config) -> None:
+    """End the run with the guard's exit when the machine kept it from taking a slot.
+
+    Raised from `pytest_configure`: from the `auto` hook the exit would be a traceback."""
+    hold = getattr(config, "_quenching_hold", None)
+    if hold is None:
+        return
+    import pytest
+
+    reasons = "; ".join(hold.reasons)
+    said = (f"waiting cannot cure it, free {'; '.join(hold.free)} ({reasons})" if hold.free
+            else f"still held after {config._quenching_waited:.0f} s: {reasons}")
+    print(f"machine-hold: {said}; {OFF_SWITCH}", file=sys.stderr, flush=True)
+    pytest.exit("no test slot was taken", returncode=HELD_EXIT)
 
 
 def xdist_auto_num_workers(config) -> int:  # pragma: no cover - exercised by real runs
@@ -477,8 +576,8 @@ def xdist_auto_num_workers(config) -> int:  # pragma: no cover - exercised by re
     return _budget(config)
 
 
-# Without xdist the hookspec does not exist and pluggy refuses an unknown hook at collection. A
-# serial run needs no budget either, so both the hook and the acquisition are absent there.
+# Without xdist the hookspec does not exist and pluggy refuses an unknown hook at collection, so the
+# hook is absent there.
 # `tryfirst`: xdist registers its own answer after this plugin, so without it xdist answers `auto`
 # first, with every CPU, and the budget only ever sees an explicit `-n`.
 if HAS_XDIST:
@@ -489,12 +588,15 @@ if HAS_XDIST:
 
 
 def pytest_configure(config) -> None:  # pragma: no cover - exercised by real runs
-    if hasattr(config, "workerinput") or not HAS_XDIST:
+    if hasattr(config, "workerinput"):
         return
-    requested = getattr(config.option, "numprocesses", None)
+    requested = getattr(config.option, "numprocesses", None) if HAS_XDIST else None
     if requested in (None, 0):
-        return  # a serial run asks for no workers, so it reserves no budget
+        _budget(config, serial=True)
+        _stop_on_hold(config)
+        return
     budget = _budget(config, want=requested if isinstance(requested, int) else None)
+    _stop_on_hold(config)
     if isinstance(requested, int) and requested > budget:
         config.option.numprocesses = budget
         if getattr(config.option, "tx", None):
