@@ -139,6 +139,8 @@ os.environ["QUENCHING_DENYLIST_FILE"] = str(_empty_denylist)
 os.environ["QUENCHING_USER_CONFIG"] = os.path.join(os.devnull, "no-user-config.json")
 os.environ["QUENCHING_OPENCODE_DB"] = os.path.join(os.devnull, "no-opencode.db")
 os.environ["QUENCHING_TRANSCRIPTS_ROOT"] = os.path.join(os.devnull, "no-transcripts")
+# Without `QUENCHING_OPENCODE_DB` the store is found through this, ahead of the home.
+os.environ.pop("XDG_DATA_HOME", None)
 # Ubuntu's apport hook writes a report to /var/crash for an uncaught traceback of a script under /var.
 os.environ["APPORT_REPORT_DIR"] = os.devnull
 
