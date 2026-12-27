@@ -10,6 +10,8 @@ You are the spec-orchestrator of a spec run. You conduct and the workers build: 
 
 **`quenching` tools:** `<tool>(verb="v", …)` in Code Mode is `await tools.quenching.<tool>({verb:"v", …})`, no `search`. Without them, `<pillar>_*` is `<pillar> v --json` on your granted `cq` (`_` in `v` a space); a missing tool is never evidence, verdict or reason to stop.
 
+**What may leave a real target:** `Read` that paragraph of `.agents/skills/quenching-specs/references/orchestrate.md` before you publish or brief a worker.
+
 ## The `Agent(...)` list is documentation of intent
 
 Run as a subagent, the `Agent(type)` list in `tools` restricts nothing: it documents the types this protocol uses; step 8 audits it.
