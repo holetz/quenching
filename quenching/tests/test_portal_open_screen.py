@@ -528,6 +528,22 @@ await type(box, "");
 assert.ok(!one("note-text"), "an empty field has nothing to keep");
 """)
 
+    def test_the_form_and_its_notice_name_what_is_written(self):
+        self.typing(self.SPEC + """
+routes[P] = [spec({ waiting: null })];
+await draw(SpecView, { id: "1" }, 0);
+assert.match(said(), /Nota sobre a #1/);
+assert.match(said(), /começa com .*decision:.* é registrado como decisão/);
+assert.equal(one("note-save").text.trim(), "Registrar nota");
+for (const [text, notice] of [["o prazo é curto", /Nota registrada na #1/], ["decision: fica sexta", /Decisão registrada na #1/]]) {
+  routes["/api/panels/tarefas/note"] = [{ ok: true }];
+  await type(one("note-text"), text);
+  await submit(by("note-form", root)[0]);
+  await rest();
+  assert.match(said(), notice);
+}
+""")
+
     def test_a_reason_typed_for_a_milestone_is_not_sent_for_another(self):
         self.typing("""
 const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
