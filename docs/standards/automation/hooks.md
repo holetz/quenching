@@ -339,6 +339,10 @@ recognised as quenching's by its marker path, so `cq deploy --check` reports `se
 `--write` replaces it in place; a key the user added to any handler it replaces stays (`async`,
 `asyncRewake` and `once` only where all of them had it).
 
+**No pattern may backtrack over a long run.** A hook past the harness timeout lets the call through,
+so each pattern the dispatcher and the shell bodies read a command with is timed on 20,000 hostile
+characters (`test_hook_dispatch.py`).
+
 **A body is loaded only if it may have something to say.** Compiling and running `guard-shell.py`
 costs about 10 ms, the other bodies under 1 ms each, so the dispatcher loads `guard-shell` only when
 its own `FAST` pattern matches the command, and `test-required` reaches the shell tokenizer only when
@@ -346,18 +350,20 @@ a word of a scope is there. Every shipped body refilters on its own (`test_hook_
 
 **Repository bodies with `if`.** A body of `shared.dispatch.bodies` may not refilter, so its rules
 still hold: the deploy writes them to `rules.json` (`dispatch`), with the shells of a narrower
-matcher, and the dispatcher skips the body only when the command surely matches none. The reading is
+matcher, and the dispatcher skips the body only when it reads the command as matching none. The reading is
 meant to start at least where Claude Code does: a body is skipped only for a command of plain shape
 (programs written plainly, words, quoted strings, `$(…)` of plain words, joined by operators) that
 holds none of a rule's literal words. It runs whenever the answer is not sure: a shell keyword,
-braces, a subshell, a trailing operator, a program that is a variable, a substitution or variable on
-a rule that names more than the program, a heredoc, a PowerShell alias, no `CLAUDE_CODE_ENTRYPOINT`,
+braces, a subshell, a trailing operator or redirection, a redirection to a variable, `$[`, `$"`, a
+program that is a variable, a substitution or variable on a rule that names more than the program, a
+command of more than 4,000 characters, a heredoc, a PowerShell alias, no `CLAUDE_CODE_ENTRYPOINT`,
 a tool other than `Bash` and `PowerShell`. A harness that ignores `if` keeps running it.
 
-**A repository body cannot cancel a denial of quenching's own.** The dispatcher runs quenching's
-bodies first and, when one denies, writes the answer without loading a repository body (its own
-denial would only add a reason; a body that records refused calls does not see that one). stdout is
-the dispatcher's: before any body loads, fd 1 and `sys.stdout` point at stderr, and the answer goes
+**A repository body is meant not to cancel a denial of quenching's own.** The dispatcher runs
+quenching's bodies first and, when one denies, writes the answer without reading the repository
+bodies' rules or loading one (its own denial would only add a reason; a body that records refused
+calls does not see that one). stdout is the dispatcher's: before any body loads, fd 1 and
+`sys.stdout` point at stderr, and the answer goes
 to a copy of the original, so a `print`, a closed or swapped `sys.stdout` and a child process change
 nothing. What a repository body can still take away, by ending the process or by holding the
 interpreter lock past the deadline, is an `ask`, a warning or another repository body's denial. It
