@@ -1058,7 +1058,7 @@ def _link_refusal(target: Path, rels: set[str]) -> dict | None:
     if found:
         return {"code": "ct-deploy-git-folder",
                 "conflicts": [{"path": path, "why": why} for path, why in found.items()],
-                "message": "the deploy never touches git's own folder, where a file can run as a "
+                "message": "the deploy puts no file in git's own folder, where a file can run as a "
                            "hook, so nothing was written or deleted: "
                            + "; ".join(f"{path} ({why})" for path, why in found.items()),
                 "remedy": ("after review, delete each path named from the record that lists it "
