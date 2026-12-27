@@ -791,13 +791,17 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader) -> list[Fi
         except subprocess.CalledProcessError:     # a gitlink, or an object this clone lacks
             reader.skip(where)
             continue
+        texts = (reader.texts(where, blobs[0]) if _is_binary(blobs[0]) or _wide(blobs[0])
+                 else [blobs[0].decode("utf-8", errors="replace")])
+        if not texts:
+            continue
         held: set[str] = set()
         for old in blobs[1:]:
+            if len(old) > UNREAD_BUDGET:      # not decoded: each line of the new one is judged
+                continue
             for text in _texts(old) if _is_binary(old) or _wide(old) else [
                     old.decode("utf-8", errors="replace")]:
                 held.update(text.splitlines())
-        texts = (reader.texts(where, blobs[0]) if _is_binary(blobs[0]) or _wide(blobs[0])
-                 else [blobs[0].decode("utf-8", errors="replace")])
         for text in texts:
             added = "\n".join(line for line in text.splitlines() if line not in held)
             findings.extend(scan_text(where, added, reader.pats))
