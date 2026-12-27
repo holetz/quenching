@@ -98,6 +98,13 @@ def _file_only(verb: str, args) -> int | None:
 
 
 def cmd_machine(args) -> int:
+    from quenching.mcp.server import in_tool_call      # local: the server imports the pillars
+    if args.wait is not None and in_tool_call():
+        return refuse({
+            "code": "cf-machine-wait-in-tool-call",
+            "message": "`wait` would stop the MCP server, which answers one call at a time; run "
+                       "`.agents/quenching/bin/cq config machine --wait` in the shell",
+        }, args.json)
     root = resolve_root(args.root)
     if args.wait is None:
         reading = machine.read(root, gpu=args.gpu)

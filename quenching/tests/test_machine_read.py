@@ -18,6 +18,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import machine
 from quenching.config import main as config_main
+from quenching.mcp import server
 
 Usage = namedtuple("Usage", "total used free")
 GB = 2**30
@@ -312,6 +313,17 @@ class TheVerb(TheWait):
         payload = json.loads(out)
         self.assertEqual((code, payload["state"]), (1, "hold"))
         self.assertEqual(set(payload), {"ok", "state", "reasons", "free", "signals"})
+
+    def test_inside_a_tool_call_wait_is_refused_without_sleeping_and_the_read_answers(self):
+        self.pressure("io", 90)
+        token = server._TOOL_CALL.set(True)
+        self.addCleanup(server._TOOL_CALL.reset, token)
+        code, out, _ = self.run_verb("--wait", "--json")
+        payload = json.loads(out)
+        self.assertEqual((code, payload["code"], self.clock.now),
+                         (2, "cf-machine-wait-in-tool-call", 0))
+        self.assertIn("cq config machine --wait", payload["message"])
+        self.assertEqual(self.run_verb()[0], 1)
 
     def test_wait_is_silent_when_not_held(self):
         self.assertEqual(self.run_verb("--wait"), (0, "", ""))

@@ -28,6 +28,8 @@ re-prioritizes work that is already running**.
   clear for 20 s. When the time ends still held (default 300 s) it says so and exits **75**.
 - A hold that waiting cannot cure (room on the disk) answers at once, exit 75, naming what to free.
 - With `CI` set (non-empty) `--wait` never holds.
+- Waiting is for the shell. The MCP server answers one call at a time, so a tool call with `wait`
+  is refused at once (`cf-machine-wait-in-tool-call`); the plain read answers there.
 - A project's own test command takes one line: `cq config machine --wait && <test command>`. The
   `machine-hold:` line tells an exit of the guard from a red test.
 
