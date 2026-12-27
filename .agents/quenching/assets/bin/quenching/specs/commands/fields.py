@@ -9,7 +9,6 @@ from __future__ import annotations
 import datetime
 import json
 import re
-import sys
 
 from quenching.common.output import say as print
 from quenching.common.config import GitFlowRefusal
@@ -17,7 +16,7 @@ from quenching.common.workspace import CQ
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
-from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.commands.output import Emitter, read_one, stderr
 from quenching.specs.config import load_config, resolve_type_key
 from quenching.specs.parse import derive_info, execution
 from quenching.specs.parse.epics import (DECLARED_LEVELS, declared_level, is_declared_epic,
@@ -499,7 +498,7 @@ def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: s
             store.swap(info["id"], None, mine)
         except claims.ClaimError as refused:
             print(f"warning: the revocation's lease stays until it expires: {refused}",
-                  file=sys.stderr)
+                  file=stderr())
     return seen["record"]
 
 

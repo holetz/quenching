@@ -168,6 +168,7 @@ _WHY = {
          "cq specs status {status['id']} --json",
          "cq specs show {status['id']} --json",
          'cq specs record {spec_id} approved --set=by=human',
+         'cq specs record {status[\'id\']} approved --revoke "<motivo>"',
         ],
         'specs/commands/delegate.py': [
          '.agents/quenching/bin/cq specs show {spec_id} --full',

@@ -130,10 +130,6 @@ class TheRevocation(RevokeFixture):
                                 self.cli("record", self.one, "revoked", *argv))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TheBuildStarted(RevokeFixture):
     """Each sign of a started build refuses, writing nothing."""
 
@@ -454,3 +450,7 @@ class TheFlows(unittest.TestCase):
         for words in ("`revoked` needs a person", "whatever its `complexity`",
                       "`--autonomous` does not cover it"):
             self.assertIn(words, text)
+
+
+if __name__ == "__main__":
+    unittest.main()
