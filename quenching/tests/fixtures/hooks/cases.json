@@ -23710,6 +23710,54 @@
       }
     },
     {
+      "name": "shell: env -S, a push written as words is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S git push -f"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env -S, a push in one quoted word goes unread",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S \"git push -f\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env -S, a clean in one quoted word is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S \"git clean -ff\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
       "name": "shell: a lone surrogate in a secret copy destination keeps the denial",
       "body": "guard-shell",
       "branch": "plan/7-x",
