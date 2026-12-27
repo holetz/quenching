@@ -33,6 +33,33 @@ await search("jobs");
 assert.match(tagged("li").filter((n) => n.attrs.role === "option")[0].text, /Jobs[^]*Engineering/);
 """)
 
+    def test_the_search_finds_what_a_panel_lists_and_says_what_it_did_not_search(self):
+        self.shell("""
+routes["/api/panels/tarefas/board"] = [{ columns: [], epics: [] }];
+routes["/api/search"] = [{ items: [{ panel: "jobs", id: "7", title: "Nightly load", text: "02:00", kind: "Job", href: "#/jobs/7" }],
+  unread: [{ panel: "jobs", what: "Datasets", why: "" }, { panel: "runs", what: "Runs", why: "não respondeu em 5 s" }] }];
+await open(host(guest("jobs", "Jobs")));
+await search("nightly");
+assert.match(tagged("li").filter((n) => n.attrs.role === "option")[0].text, /Nightly load[^]*02:00[^]*Job/);
+assert.match(one("palette-missed").text, /Não foi buscado: Datasets; Runs \(não respondeu em 5 s\)/);
+const input = tagged("input")[0];
+input.value = "zzz";
+input.on.input[1].call(input, { type: input.on.input[0], target: input });
+await rest();
+assert.match(said(), /Nada no que foi buscado para “zzz”/);
+assert.doesNotMatch(said(), /Nada encontrado/);
+""")
+
+    def test_a_search_that_did_not_answer_is_never_nothing_found(self):
+        self.shell("""
+routes["/api/panels/tarefas/board"] = [{ columns: [], epics: [] }];
+routes["/api/search"] = [[500, { message: "o portal falhou" }]];
+await open(host(guest("jobs", "Jobs")));
+await search("zzz");
+assert.match(said(), /Não foi buscado: o portal falhou/);
+assert.doesNotMatch(said(), /Nada encontrado/);
+""")
+
     def test_the_page_says_that_the_portal_changed_its_language_or_does_not_speak_the_declared_one(self):
         for language, said in (("{ code: 'pt-BR', refused: false }", "doesNotMatch(said(), /idioma|Recarregar/)"),
                                ("{ code: 'en', refused: false }", "match(said(), /O idioma do portal mudou para en\\.[^]*Recarregar a página/)"),

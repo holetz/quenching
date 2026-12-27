@@ -303,8 +303,8 @@ class Core(pm.Panel):
 
 
 class Served(Case):
-    def get(self, path, panel, core=None):
-        portal = server.Portal(str(self.dir), "t", extensions=(acme(panel),), panels=[core or Core()])
+    def get(self, path, panel, core=None, **over):
+        portal = server.Portal(str(self.dir), "t", extensions=(acme(panel, **over),), panels=[core or Core()])
         status, _, body = portal.handle("GET", path, {"host": "127.0.0.1:0", "x-quenching-token": "t"})
         self.assertEqual(200, status, body)
         return json.loads(body)
@@ -327,6 +327,23 @@ class Served(Case):
         odd = type("Odd", (Jobs,), {"inbox": lambda self, ctx: [pm.InboxItem("jobs", "1", "t", unread="yes")]})()
         summary, items, _ = self.one(odd).answers(CTX)
         self.assertEqual((True, []), (summary["partial"], items))
+
+
+class Older(Served):
+    def test_an_extension_written_for_1_1_works_unchanged(self):
+        """Only what 1.1 had: a summary, an inbox item and an event, with no search, card or unread mark."""
+        older = type("Older", (Jobs,), {
+            "summary": lambda self, ctx: pm.Summary("attention", 1, "one waits"),
+            "inbox": lambda self, ctx: [pm.InboxItem("jobs", "1", "waits", action={"label": "Go", "write": "repair"})],
+            "today": lambda self, ctx: [pm.Event("2026-01-01T00:00:00Z", "ran")]})()
+        said = self.get("/api/shell", older, contract="1.1")
+        summary = said["panels"][-1]["summary"]
+        self.assertEqual(("attention", 1, "one waits", False, ""),
+                         tuple(summary[k] for k in ("state", "waiting", "text", "partial", "reason")))
+        item = next(i for i in said["inbox"] if i["panel"] == "jobs")
+        self.assertEqual(({"label": "Go", "write": "repair"}, False), (item["action"], item["unread"]))
+        self.assertEqual((["ran"], []), ([e["title"] for e in said["today"]], said["cards"]))
+        self.assertEqual({"items": [], "unread": []}, self.get("/api/search", older, contract="1.1"))
 
 
 def listing(search):

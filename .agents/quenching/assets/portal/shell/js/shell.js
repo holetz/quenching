@@ -215,6 +215,7 @@ function Palette({ data, close }) {
   const input = useRef(null);
   const tarefas = data.panels.find((p) => p.id === "tarefas");
   const board = useResource(tarefas && !tarefas.summary.reason ? "/api/panels/tarefas/board" : "", 0);
+  const panels = useResource("/api/search", 0);    // o que os painéis listam para a busca, pedido ao abrir
   // antes do paint: nenhuma tecla se perde; ao fechar, o foco volta para onde estava
   useLayoutEffect(() => {
     const before = document.activeElement;
@@ -228,20 +229,27 @@ function Palette({ data, close }) {
     })));
     const cards = board.data ? board.data.columns.flatMap((c) => c.cards) : [];
     const epics = board.data ? board.data.epics : [];
-    return { pages, specs: [
+    const listed = panels.data ? panels.data.items.map((i) => ({
+      id: `found-${i.panel}-${i.id}`, title: i.title, text: i.text, group: i.kind || (data.panels.find((p) => p.id === i.panel) || {}).title || i.panel,
+      href: i.href || link(i.panel),
+    })) : [];
+    return { pages, listed, specs: [
       ...epics.map((e) => ({ id: "epic-" + e.id, title: e.title, text: "#" + e.id, group: tr("Épico"), href: link("tarefas", "epic:" + e.id) })),
       ...cards.map((c) => ({ id: "spec-" + c.id, title: c.title, text: "#" + c.id, group: tr("Spec"), href: link("tarefas", "spec:" + c.id) })),
     ] };
-  }, [data, board.data]);
+  }, [data, board.data, panels.data]);
   const matched = useMemo(() => {
     const q = plain(query.trim());
     if (!q) return entries.pages;
-    return [...entries.pages, ...entries.specs].filter((e) => plain(`${e.title} ${e.text} ${e.group}`).includes(q));
+    return [...entries.pages, ...entries.specs, ...entries.listed].filter((e) => plain(`${e.title} ${e.text} ${e.group}`).includes(q));
   }, [query, entries]);
   const typed = Boolean(query.trim());
   const found = typed ? matched.slice(0, MAX_FOUND) : matched;
   // as specs que não se leram não são "nada encontrado": a busca diz que não as procurou, e por quê
   const unread = typed && tarefas ? tarefas.summary.reason || (board.error && board.error.message) : "";
+  const missed = !typed ? "" : panels.error ? panels.error.message
+    : ((panels.data && panels.data.unread) || []).map((u) => (u.why ? `${u.what} (${u.why})` : u.what)).join("; ");
+  const loading = board.loading || panels.loading;
   const go = (entry) => { if (entry) { location.hash = entry.href; close(); } };
   const keys = (event) => {
     if (event.key === "Escape") { event.preventDefault(); close(); }
@@ -261,11 +269,13 @@ function Palette({ data, close }) {
         ${found.length ? found.map((e, i) => html`<li role="option" id=${domId(e)} aria-selected=${i === index} key=${e.id}
             class=${i === index ? "active" : ""} onClick=${() => go(e)} onMouseEnter=${() => setIndex(i)}>
             <span class="menu-text"><strong>${e.title}</strong>${e.text ? html`<span>${e.text}</span>` : null}</span><span class="menu-age">${e.group}</span></li>`)
-          : html`<li class="none" role="option" aria-disabled="true">${board.loading ? tr("Buscando…")
-            : unread ? tr("Nenhuma tela encontrada para “{query}”.", { query }) : tr("Nada encontrado para “{query}”.", { query })}</li>`}
+          : html`<li class="none" role="option" aria-disabled="true">${loading ? tr("Buscando…")
+            : unread ? tr("Nenhuma tela encontrada para “{query}”.", { query })
+            : missed ? tr("Nada no que foi buscado para “{query}”.", { query }) : tr("Nada encontrado para “{query}”.", { query })}</li>`}
       </ul>
       ${found.length < matched.length ? html`<p class="palette-note" role="status" data-test="palette-more">${tr("Mostrando {shown} de {total}", { shown: found.length, total: matched.length })}</p>` : null}
       ${unread ? html`<p class="palette-note" role="status" data-test="palette-unread">${tr("As specs não foram buscadas: {unread}", { unread })}</p>` : null}
+      ${missed ? html`<p class="palette-note" role="status" data-test="palette-missed">${tr("Não foi buscado: {what}", { what: missed })}</p>` : null}
     </div></div>`;
 }
 
