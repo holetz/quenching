@@ -101,7 +101,8 @@ def materialize(repo: str, sha: str, folder: str, *, only=is_read) -> Snapshot:
         link = mode == _LINK
         if link and posixpath.basename(path) in (".agents", ".claude"):
             _linked_home(repo, sha, oid, path, prefix)
-        if not only(path):
+        # A folder below the top has its own workflows, as it has in the checkout.
+        if not only(path.removeprefix(prefix)):
             continue
         name = path_text(path)
         if name.startswith(prefix):

@@ -957,9 +957,11 @@ class Revision(unittest.TestCase):
 
     def test_a_folder_of_the_repository_reads_its_own_part_under_the_top_s_block(self):
         self.put("site/uv.lock", self.VULNERABLE)
+        self.put("site/.github/workflows/ci.yml", WORKFLOW)
         self.commit("site")
         code, payload = self.cli("--rev", "HEAD", root=self.root / "site")
-        self.assertEqual((1, ["uv.lock"]), (code, payload["ecosystems"][0]["sources"]))
+        self.assertEqual((1, {"github-actions": [".github/workflows/ci.yml"], "uv": ["uv.lock"]}),
+                         (code, {part["ecosystem"]: part["sources"] for part in payload["ecosystems"]}))
 
     def test_a_configuration_file_that_cannot_be_read_refuses(self):
         blob = self.git("rev-parse", "HEAD:.agents/quenching.json")
