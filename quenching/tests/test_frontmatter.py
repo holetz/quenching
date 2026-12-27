@@ -73,7 +73,7 @@ class AtomicWriter(unittest.TestCase):
             target = pathlib.Path(tmp) / "nested" / "spec.md"
             target.parent.mkdir()
             target.write_text("old\n", encoding="utf-8")
-            with mock.patch("quenching.common.io.tempfile.mkstemp",
+            with mock.patch("tempfile.mkstemp",
                             wraps=tempfile.mkstemp) as mkstemp:
                 write_text(str(target), "new\n")
 
