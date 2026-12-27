@@ -10,7 +10,7 @@ and `status` carry a spec's tags, the panel does not offer one.
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any, Mapping
 
 from quenching.common.lent import borrow
@@ -737,7 +737,7 @@ class Portfolio(Panel):
                           [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
-            "today": datetime.now(timezone.utc).date().isoformat(),
+            "today": marcos.today(),
             "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }
