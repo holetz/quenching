@@ -111,7 +111,7 @@ class World:
             settings = pathlib.Path(cwd, ".npmrc")
             lines = settings.read_text(encoding="utf-8").split() if settings.is_file() else []
             return 0, json.dumps({"registry": self.registry,
-                                  **dict(line.split("=", 1) for line in lines)}), ""
+                                  **dict(line.split("=", 1) for line in lines if "=" in line)}), ""
         if argv[:2] == ["npm", "audit"]:
             asked = json.loads(pathlib.Path(cwd, "package-lock.json").read_text(encoding="utf-8"))
             self.public |= {place.rpartition("node_modules/")[2] for place, item
@@ -194,12 +194,12 @@ class Outdated(unittest.TestCase):
     def test_npm_waits_and_stops_at_latest_and_reads_each_version_in_its_range(self):
         self.write("package-lock.json")
         self.world.audit = {"vulnerabilities": {"ui": {"via": [
-            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+            {"url": "https://github.com/advisories/GHSA-9999-9999-9999", "severity": "critical",
              "range": ">=2.0.0 <2.0.1"}, "reached-through-another"]}}}
         part = self.part()
         self.assertEqual([("ui", "1.0.0", "1.1.0", "minor"), ("ui", "1.0.0", "2.0.0", "major")],
                          self.moves(part))
-        self.assertEqual([("GHSA-9", "2.0.0", "critical", "2.0.1")],
+        self.assertEqual([("GHSA-9999-9999-9999", "2.0.0", "critical", "2.0.1")],
                          [(r["id"], r["current"], r["severity"], r["fixedIn"])
                           for r in part["vulnerabilities"]])
         self.assertEqual(["package-lock.json: forked (no registry version)"], part["notCompared"])
@@ -211,10 +211,10 @@ class Outdated(unittest.TestCase):
         self.write("package-lock.json", policy="critical")
         (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
         self.world.audit = {"vulnerabilities": {"next-auth": {"via": [
-            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+            {"url": "https://github.com/advisories/GHSA-9999-9999-9999", "severity": "critical",
              "range": "<5.0.0-beta.30"}]}}}
         payload = self.check()
-        self.assertEqual((False, ["next-auth 5.0.0-beta.1: GHSA-9"]),
+        self.assertEqual((False, ["next-auth 5.0.0-beta.1: GHSA-9999-9999-9999"]),
                          (payload["ok"], payload["blocking"]))
 
     def test_an_action_is_placed_by_its_commit_and_asked_by_its_own_name(self):
@@ -531,7 +531,7 @@ class Outdated(unittest.TestCase):
         self.world.registry = None
         part = self.part()
         self.assertEqual((set(), "not-measured"), (self.world.public, part["state"]))
-        self.assertIn("does not tell its registry", part["reasons"][0])
+        self.assertIn("`npm config list` failed", part["reasons"][0])
 
     def test_a_private_registry_is_not_sent_to_osv(self):
         self.write("uv.lock")
@@ -1158,7 +1158,7 @@ class ReleasedNpmrc(unittest.TestCase):
         self.put("package-lock.json", AUDIT_LOCK)
         self.commit("npm")
         self.put(".npmrc", f"registry=http://127.0.0.1:{own}/\n"
-                           f"//127.0.0.1:{own}/:_authToken={TOKEN}\n")
+                           f"//127.0.0.1:{own}/:_authToken={TOKEN} # ci token\n")
         home = self.root.parent / "home"
         home.mkdir()
         env = {name: value for name, value in os.environ.items()
@@ -1175,11 +1175,59 @@ class ReleasedNpmrc(unittest.TestCase):
         self.assertTrue(received["other"], "the redirect never reached the second host")
         self.assertNotIn(TOKEN, "".join(received["other"]))
         self.assertEqual(0, code, payload)
-        self.assertIn("refused: Bearer (hidden)", text)
+        self.assertNotIn("refused", text)   # not a word of the registry's answer
+        self.assertIn("failed with E403", text)
         self.assertNotIn(TOKEN, text)
         self.assertNotIn("127.0.0.1", text)
         warnings.warn(f"token test ran against npm {version}: the fake registry received the token "
                       "and the second host did not", stacklevel=1)
+
+    def test_nothing_a_registry_says_reaches_the_output(self):
+        """Spec 3189: a registry that repeats the token in every field npm can hand on."""
+        self.release()
+        upper = "EFAKETOKEN0123456789"   # a token that looks like an error code
+        self.put(".npmrc", f"//r.example/:_authToken={TOKEN} ;ci\n")
+        said = {"name": TOKEN, "title": TOKEN, "severity": TOKEN, "source": TOKEN,
+                "url": f"https://github.com/advisories/{TOKEN}", "range": f"<99.0.0-{TOKEN}"}
+        audit = {"vulnerabilities": {name: {"name": TOKEN, "via": [said, TOKEN]}
+                                     for name in ("ui", TOKEN)}}
+        views = {"ui": {"versions": [f"9.0.0+{TOKEN}", f"1.5.0.{TOKEN}", TOKEN],
+                        "dist-tags": {"latest": "9.9.9", TOKEN: TOKEN},
+                        "time": {f"9.0.0+{TOKEN}": OLD, f"1.5.0.{TOKEN}": OLD, TOKEN: TOKEN}}}
+        refusal = {"message": TOKEN, "code": upper, "statusCode": TOKEN, "body": TOKEN,
+                   "error": {"code": upper, "summary": TOKEN, "detail": TOKEN}}
+        hostile = {"advisories": {}, "a refused audit": {"audit": refusal},
+                   "a refused view": {"view": refusal}, "a refused config": {"config": refusal}}
+        run = self.world.run
+        for label, refused in hostile.items():
+            def spy(argv, cwd, **more):
+                for step, body in refused.items():
+                    if argv[:2] == ["npm", step]:
+                        return 1, json.dumps(body), f"npm error code {upper}\nnpm error {TOKEN}\n"
+                return run(argv, cwd, **more)
+            for arguments in (("--rev", "HEAD"), ()):
+                with self.subTest(label, arguments=arguments):
+                    self.world.audit, self.world.views = audit, views
+                    with mock.patch.object(sources, "run", spy):
+                        code, payload = self.cli(*arguments)
+                    text = json.dumps(payload) + human(payload)
+                    self.assertNotIn(TOKEN, text)
+                    self.assertNotIn(upper, text)
+                    self.assertEqual(1, code, payload)   # found or unchecked, never a pass
+                    if not refused:
+                        self.assertEqual(
+                            [("unknown", "ui", "unknown", "unknown", "")] * 2,
+                            [(row["id"], row["name"], row["severity"], row["fixedIn"], row["url"])
+                             for row in payload["ecosystems"][0]["vulnerabilities"]])
+
+    def test_two_advisories_with_unreadable_ids_are_two_rows(self):
+        self.release()
+        via = [{"url": "x/first", "severity": "low", "range": "<3.0.0"},
+               {"url": "x/second", "severity": "critical", "range": "<3.0.0"}]
+        self.world.audit = {"vulnerabilities": {"ui": {"via": via}}}
+        _code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual({"low", "critical"}, {row["severity"] for row
+                                               in payload["ecosystems"][0]["vulnerabilities"]})
 
 
 class Versions(unittest.TestCase):

@@ -185,8 +185,14 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   used when git does not track it: linked in place, never copied, printed or reported. Where no
   symbolic link can be made (some Windows setups) it is not used, and the run says why: what only it
   reaches is `unchecked`. A file with a credential tied to no registry host is not used either, so a
-  token goes only to the host it names. The file's secret values are removed from every text the run
-  returns, and for the checkout's file so are the registries it names.
+  token goes only to the host it names.
+- **Nothing `npm` or a registry says is copied into what the run returns**, with `--rev` or without:
+  either may repeat the token it was sent, and no value is searched for and hidden. A vulnerability
+  keeps the name and version of the lock, and an advisory id, a severity and a `fixedIn` only in their
+  known shapes: else the word `unknown`, which still blocks. A newer version is proposed only when it
+  is a plain release or a usual pre-release word. A failed call is a fixed sentence with npm's error
+  code, when it is a known one, and the command that shows the rest to the person. No registry that
+  `npm` reports is named.
 - **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
   name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
   - `uv`: a package the lock takes from a registry other than PyPI;
