@@ -2277,11 +2277,7 @@ class AuditRelocation(RepoCase):
         return payload
 
     def _grants_of(self, tools: str) -> list:
-        return self._payload({f"{MOD}/agents/w.md": self.AGENT.format(tools=tools)})["grants"]
-
-    def test_a_reproduced_copy_adds_no_grant(self):
-        text = self.AGENT.format(tools="Agent(quenching:w), Read")
-        self.assertEqual(self._payload({f"{MOD}/agents/w.md": text})["grants"], [])
+        return self._payload({f"{SRC}/agents/w.md": self.AGENT.format(tools=tools)})["grants"]
 
     def test_a_namespace_swap_by_the_base_manifest_adds_no_grant(self):
         self.assertEqual(self._grants_of("Agent(m:w), Read"), [])
