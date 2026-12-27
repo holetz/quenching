@@ -22,14 +22,15 @@ from urllib.parse import quote
 from quenching.common.dates import today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
+                                    shown_reason)
 from quenching.portal.panels import marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
-                                             abandoned, delivered, moved, partial as unfinished, shown_reason)
+                                             abandoned, delivered, moved, partial as unfinished)
 from quenching.portal.words import day as written_day, noted, order, shown_day, tr, trn
 
 STORE = "portal.store"
@@ -235,9 +236,9 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
     value = body.get(name)
     text = value.strip() if isinstance(value, str) else ""
     if not text:
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` é obrigatório", name=name))
     if len(text) > limit:
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is longer than {limit} characters")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` passa de {limit} caracteres", name=name, limit=limit))
     return text
 
 
@@ -418,10 +419,9 @@ class Tarefas(Panel):
     @staticmethod
     def _refuse(payload: Mapping[str, Any]):
         code = str(payload.get("code") or "sp-portal-verb")
-        message = shown_reason(payload.get("message") or payload.get("error") or code, code)
+        message = str(payload.get("message") or payload.get("error") or code)
         if any(m in code for m in CONFLICT_MARKERS):
-            raise Refused(409, code, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
-                                        message=message))
+            raise Refused(409, code, message)
         if "unknown" in code or "not-found" in code or code.endswith("-no-spec"):
             raise Refused(404, code, message)
         if "read-only" in code or "role" in code:
@@ -1269,8 +1269,7 @@ class Tarefas(Panel):
         except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
             if not (payload := getattr(refused, "err", None)):
                 raise
-            raise Refused(409, str(payload.get("code")), tr("o remoto do store não respondeu, e sem ele não dá para "
-                          "conferir o que mudou: nada foi gravado")) from None
+            raise Refused(409, str(payload.get("code")), str(payload.get("message"))) from None
 
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):

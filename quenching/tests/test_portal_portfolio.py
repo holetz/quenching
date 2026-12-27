@@ -16,6 +16,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
+from quenching.portal.panel import shown_reason
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, portfolio, reading, tarefas
@@ -256,7 +257,7 @@ class HistoryNotRead(StoreCase):
         shown = panel.portfolio(self.ctx, {})["indicators"]
         self.assertEqual(["Entregas em 4 semanas", "Lead time mediano", "Espera por decisão", "Acima do prazo habitual"],
                          [i["label"] for i in shown])
-        self.assertEqual({("—", reading.shown_reason(""))},
+        self.assertEqual({("—", shown_reason(""))},
                          {(i["value"], i["unread"]) for i in shown if "unread" in i})
         loan.refused = False
         self.assertEqual(["Espera por decisão"], [i["label"] for i in panel.portfolio(self.ctx, {})["indicators"]])

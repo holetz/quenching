@@ -20,7 +20,7 @@ from test_portal_send import SendCase
 from test_portal_revisao import PORT, TOKEN
 from quenching.portal import server as srv
 from quenching.portal import words
-from quenching.portal.panels.reading import shown_reason
+from quenching.portal.panel import shown_reason
 from quenching.portal.panels import portfolio
 from quenching.common import git as common_git
 from quenching.common.remote import without_credentials
@@ -206,14 +206,15 @@ class Unattended(SendCase):
         with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": ssh, "GIT_SSH_VARIANT": "simple"}):
             refused = store_loan.verb(self.a, ["push"], None)[1]["message"]
             self.assertIn("forge.example", refused)     # `cq specs` itself names the remote
-            for language, said in (("pt-BR", "sem permissão; o detalhe está no terminal do portal"),
-                                   ("en", "no permission; the details are in the portal's terminal")):
+            for language, said in (("pt-BR", "o remoto recusou o acesso: confira a credencial e a permissão no repositório; o detalhe está no terminal do portal"),
+                                   ("en", "the remote refused the access: check the credential and the permission on the "
+                                          "repository; the detail is in the portal's terminal")):
                 with words.speaking(language):
-                    self.assertEqual(said, shown_reason(refused))
+                    self.assertEqual(said, shown_reason(refused, "sp-portal-auth"))
             store_loan.send_soon(self.a, 0)
             self.settle()
             shown = self.shell()
-        self.assertEqual(("sp-portal-auth", shown_reason(refused)),
+        self.assertEqual(("sp-portal-auth", shown_reason(refused, "sp-portal-auth")),
                          (shown["unsent"]["code"], shown["unsent"]["message"]))
         self.assertNotIn("forge.example", json.dumps(shown))
 

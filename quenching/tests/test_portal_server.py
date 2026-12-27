@@ -19,7 +19,7 @@ from quenching.common import lent
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal import words
-from quenching.portal.panels.reading import shown_reason
+from quenching.portal.panel import shown_reason
 from quenching.specs.backends.memory import MemoryBackend
 
 TOKEN = "t0ken"
@@ -81,7 +81,7 @@ class Notes(pm.Panel):
 
     @staticmethod
     def _refuse(ctx, body):
-        raise pm.Refused(409, "sp-extra", "no", {"remedy": "do y", "plan": {"id": "p2"}})
+        raise pm.Refused(409, "sp-extra", words.tr("no"), {"remedy": "do y", "plan": {"id": "p2"}})
 
     def _add(self, ctx, body):
         if not body.get("text"):
@@ -134,7 +134,7 @@ class Case(unittest.TestCase):
 
 
 class ShownReason(unittest.TestCase):
-    """A screen gets the sentence of a cause and none of the refusal's words; the terminal gets the words."""
+    """A screen gets the sentence of a code and none of the refusal's words; the terminal gets the words."""
 
     def said(self, message, code="", language="en"):
         out = io.StringIO()
@@ -142,32 +142,26 @@ class ShownReason(unittest.TestCase):
             reason = shown_reason(message, code)
         return reason.partition(";")[0], out.getvalue()
 
-    def test_each_cause_has_one_sentence_and_no_piece_of_the_refusal(self):
-        for message, code, cause in (
-                ("git@host.example: Permission denied (publickey).\nfatal: Could not read from remote repository.",
-                 "sp-git-fetch-failed", "no permission"),
-                ("ssh: connect to 'host.example:acme/specs.git': Could not resolve host", "", "no network to the "
-                 "remote repository"),
-                ("fatal: '/srv/my repos/acme specs.git' does not appear to be a git repository", "", "not found"),
-                ("ssh: connect to host host.example port 22: Connection timed out", "", "the answer timed out"),
-                ("! [rejected] quenching -> quenching (non-fast-forward)", "", "conflict with another write"),
-                ("unexpected /srv/my repos of host.example", "", "the store refused the request"),
-                ("anything at all", "sp-git-stale-write", "conflict with another write")):
-            with self.subTest(message=message):
-                reason, told = self.said(message, code)
-                self.assertEqual(cause, reason)
-                self.assertIn(" ".join(message.split()), told)
+    def test_each_code_has_one_sentence_whatever_the_refusal_says_and_an_unknown_one_is_hidden_too(self):
+        for code, said in (("sp-portal-auth", "the remote refused the access: check the credential and the permission "
+                            "on the repository"),
+                           ("sp-git-stale-write", "the store changed after it was read: reload and try again"),
+                           ("sp-never-heard-of", "the store refused the request"), ("", "the store refused the request")):
+            for message in ("Permission denied for git@host.example", "fatal: '/srv/my repos' is not there"):
+                with self.subTest(code=code, message=message):
+                    reason, told = self.said(f"{message} {code}", code)
+                    self.assertEqual(said, reason)
+                    self.assertIn(message, told)
 
-    def test_the_sentence_is_in_the_language_of_the_page_and_is_not_judged_twice(self):
-        with contextlib.redirect_stderr(io.StringIO()):
-            first = shown_reason("Permission denied")
-        self.assertEqual("sem permissão; o detalhe está no terminal do portal", first)
-        with contextlib.redirect_stderr(io.StringIO()) as out:
-            self.assertEqual((first, ""), (shown_reason(first), out.getvalue()))
+    def test_a_sentence_of_the_portal_stays_and_is_not_printed(self):
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            self.assertEqual("um prazo", shown_reason(words.tr("um prazo"), "sp-x"))
+        self.assertEqual("", out.getvalue())
 
-    def test_a_long_refusal_is_read_only_from_its_two_ends(self):
-        reason, told = self.said("@/a. " * 8000 + "Connection refused")
-        self.assertEqual("no network to the remote repository", reason)
+    def test_a_long_refusal_is_printed_from_its_two_ends(self):
+        _, told = self.said("@/a. " * 8000 + "Connection refused")
+        self.assertIn("Connection refused", told)
         self.assertLess(len(told), 2200)
 
 
@@ -300,7 +294,7 @@ class Refresh(Case):
     def test_a_store_that_did_not_answer_is_said(self):
         notice = {"code": "sp-store-read-refused", "refusal": "sp-git-fetch-failed", "message": "no"}
         self.portal.store.read_notice = lambda: notice
-        self.assertEqual({**notice, "message": shown_reason("no")}, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
+        self.assertEqual({**notice, "message": shown_reason("no", "sp-git-fetch-failed")}, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
 
     def test_the_gates_of_a_post_hold(self):
         for headers, status in ((HOST, 403), ({**HOST, **ORIGIN}, 401), ({**AUTH, **ORIGIN}, 415)):

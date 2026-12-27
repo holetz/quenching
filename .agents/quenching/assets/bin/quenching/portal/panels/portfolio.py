@@ -19,7 +19,7 @@ from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, 
                                     SearchItem, Summary)
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
-                                              shown_reason, wave_title)
+                                              wave_title)
 from quenching.portal.words import noted, tr, trn
 
 STORE = "portal.store"
@@ -197,11 +197,10 @@ class Portfolio(Panel):
         code, payload = self.loan().verb(ctx.root, list(argv), None)
         if code != 0 or payload.get("ok") is False:
             name = str(payload.get("code") or "sp-portal-verb")
-            message = shown_reason(payload.get("message") or payload.get("error") or name, name)
+            message = str(payload.get("message") or payload.get("error") or name)
             # `sp-scope-conflict` and friends are bad requests, not a lost race.
             if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
-                raise Refused(409, name, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
-                                            message=message))
+                raise Refused(409, name, message)
             raise Refused(422, name, message)
         return payload
 

@@ -76,11 +76,10 @@ from quenching.common.lent import borrow
 from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, printable, refuse, stdout
 from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRefused, mount, plain, tell
-from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, check,
-                                    weight)
+from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, _log, check,
+                                    shown_reason, weight)
 from quenching.portal.panels import all_panels
-from quenching.portal.panels.reading import shown_reason
-from quenching.portal.words import language as spoken, speaking, tr
+from quenching.portal.words import Written, language as spoken, speaking, tr
 
 STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
@@ -148,20 +147,22 @@ def _error(status: int, code: str, message: str, extra: dict | None = None) -> t
     return _json(status, {**(extra or {}), "ok": False, "code": code, "error": message, "message": message})
 
 
-def _again(refused: Refused) -> Refused:
+def _again(refused: Refused, guest: bool = False) -> Refused:
     """The same refusal as the page reads it, which is what may be kept: with no traceback, whose frames would keep the
-    whole form. One that the code of a project built wrong is a failure."""
+    whole form. A `guest`'s words are the project's own and go as they are; one its code built wrong is a failure."""
     try:
         if not isinstance(refused.status, int) or not 400 <= refused.status <= 599:
             raise ValueError("a refusal is a 4xx or a 5xx")
-        return Refused(refused.status, plain(refused.code), plain(refused.message), plain(refused.extra))
+        message, extra = (refused.given, refused.given_extra) if guest else (refused.message, refused.extra)
+        return Refused(refused.status, plain(refused.code), Written(plain(message)), plain(extra))
     except Exception as exc:  # noqa: BLE001 — named in the answer and on stderr
         tell("a refusal", exc)
-        return Refused(500, "sp-portal-failure", f"a refusal could not be answered: {type(exc).__name__}")
+        return Refused(500, "sp-portal-failure", Written(f"a refusal could not be answered: {type(exc).__name__}"))
 
 
-def _refusal(refused: Refused) -> tuple[int, dict, bytes]:
-    said = _again(refused)
+def _refusal(refused: Refused, guest: bool = False) -> tuple[int, dict, bytes]:
+    """The one way a `Refused` leaves the server: `shown_reason` already answered what it says."""
+    said = _again(refused, guest)
     return _error(said.status, said.code, said.message, said.extra)
 
 
@@ -392,7 +393,10 @@ class Portal:
         """The request of the person the host names. Whatever fails is answered here without its message, which may be
         about somebody else, and never reaches the host's own server."""
         try:
-            caller = self.caller_of(Request(method, target, dict(headers)))
+            try:
+                caller = self.caller_of(Request(method, target, dict(headers)))
+            except Refused as refused:
+                return _refusal(refused, True)      # the host's own words
             if not isinstance(caller, Caller):
                 return _error(401, "sp-portal-no-caller", "the host of this portal did not say who is calling")
             held = _CALLER.set(caller)
@@ -711,8 +715,8 @@ class Portal:
                         today.extend(event.payload() for event in events)
                         since = max(since, getattr(events, "since", ""))
                     except Exception as exc:  # noqa: BLE001 — named where its events would be
-                        why = exc.message if isinstance(exc, Refused) else type(exc).__name__
-                        missed.append({"panel": rows[-1]["title"], "reason": shown_reason(why)})
+                        why = exc.message if isinstance(exc, Refused) else shown_reason(type(exc).__name__)
+                        missed.append({"panel": rows[-1]["title"], "reason": why})
                     if type(panel).card is not Panel.card:
                         cards.extend(self._card(panel, ctx))
         for guest, question in asked:
@@ -832,7 +836,7 @@ class Portal:
                     answer = {**answer, **self._store_read(), **self._denied()}
                 return _validated(headers, answer)
         except Refused as refused:
-            return _refusal(refused)
+            return _refusal(refused, isinstance(panel, Guest))
         except FAILURES as exc:  # noqa: BLE001 — see `_broke`
             return self._broke(panel, name, exc)
 
@@ -860,7 +864,7 @@ class Portal:
         except Refused as refused:
             if not refused.extra.get("created"):
                 raise
-            said = _again(refused)
+            said = _again(refused, guest)
             created = said.extra.get("created", [])
             self._keep(kept, sent, said, created if isinstance(created, list) else [created])
             raise _again(said) from None
@@ -935,6 +939,7 @@ class Portal:
         if refused := guest and self._ungranted(action):
             return _error(403, *refused)
         warning = None
+        _log.cache_clear()      # what this write is refused for is printed, said before or not
         # a core write checks its further actions itself; an extension's has them checked here
         for named in (action.action, *(action.also if guest else ())):
             if self.lender is None or named not in ACTIONS:
@@ -942,14 +947,18 @@ class Portal:
             said, refusal = self.lender.guard(named, self.root)
             warning = warning or said
             if refusal:
-                return _json(403, {"ok": False, **{k: v for k, v in refusal.items() if k != "exit"}})
+                return _refusal(Refused(403, str(refusal.get("code") or "sp-role-forbidden"),
+                                        str(refusal.get("message") or ""),
+                                        {k: v for k, v in refusal.items() if k not in ("ok", "exit", "code", "message")}))
         try:
             with panel.writing if guest else self.lock:
                 payload = self._once((panel_id, name), lambda: action.run(self.context(guest), data), data, guest)
         except Refused as refused:
-            return _refusal(refused)
+            return _refusal(refused, guest)
         except FAILURES as exc:  # noqa: BLE001 — see `_broke`
-            return self._broke(panel, name, exc)
+            if guest or not (err := getattr(exc, "err", None)):
+                return self._broke(panel, name, exc)
+            return _refusal(Refused(409, str(err.get("code")), str(err.get("message"))))      # a refusal of the store
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it

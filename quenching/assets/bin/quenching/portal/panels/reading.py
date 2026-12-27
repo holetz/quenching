@@ -2,15 +2,11 @@
 to, the title of a wave, its age. No panel of its own; every value comes from a `cq specs` payload."""
 from __future__ import annotations
 
-import contextlib
 import re
-import sys
 from datetime import date
-from functools import lru_cache
 from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
-from quenching.common.leak import shown_error
 from quenching.portal.panel import Refused
 from quenching.portal.words import day as written_day, language, noted, tr, trn
 from quenching.specs.parse.epics import organises_work
@@ -30,61 +26,13 @@ _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,
 
 Verb = Callable[..., dict]
 
-#: What a screen may say of a refusal: one sentence for each known cause, and none of the refusal's own words, which
-#: carry the address of a remote and paths of this machine in more shapes than a pattern can list.
-_SAID = {
-    "permission": noted("sem permissão; o detalhe está no terminal do portal"),
-    "timeout": noted("o prazo da resposta se esgotou; o detalhe está no terminal do portal"),
-    "not-found": noted("não encontrado; o detalhe está no terminal do portal"),
-    "network": noted("sem rede até o repositório remoto; o detalhe está no terminal do portal"),
-    "conflict": noted("conflito com outra gravação; o detalhe está no terminal do portal"),
-    "other": noted("o store recusou o pedido; o detalhe está no terminal do portal"),
-}
-#: `(cause, marks of its code, marks of its text)`, asked in this order: git ends a refused key with the same "could
-#: not read from remote repository" as a lost network.
-_CAUSES = (
-    ("permission", ("sp-portal-auth", "sp-git-read-only"),
-     ("permission denied", "authentication failed", "access denied", "could not read username",
-      "could not read password", "terminal prompts disabled", "error: 401", "error: 403")),
-    ("timeout", ("sp-git-deadline", "sp-git-push-unanswered"), ("timed out", "timeout")),
-    ("not-found", ("not-found", "no-spec"),
-     ("not found", "no such file", "does not exist", "does not appear to be a git repository")),
-    ("network", (), ("could not resolve host", "could not connect", "connection refused", "connection reset",
-                     "network is unreachable", "no route to host", "unable to access",
-                     "could not read from remote repository")),
-    ("conflict", ("stale", "changed", "conflict", "cas-exhausted"), ("conflict", "non-fast-forward")),
-)
-#: How much of a refusal is read, half from each end: git says the cause last.
-_READ = 2000
-
-
-@lru_cache(maxsize=64)          # a page that polls says each refusal once
-def _log(line: str) -> None:
-    with contextlib.suppress(Exception):
-        print(f"quenching portal: refused: {line}", file=sys.stderr)
-
-
-def shown_reason(message: object, code: str = "") -> str:
-    """The sentence a screen shows for a refusal: the one of its cause. Its own words go to the portal's terminal."""
-    text = str(message)
-    if any(text == tr(said) for said in _SAID.values()):
-        return text
-    if len(text) > _READ:
-        text = text[:_READ // 2] + " … " + text[-_READ // 2:]
-    _log(f"{code}: {shown_error(' '.join(text.split()))}")
-    low = text.lower()
-    cause = next((cause for cause, codes, marks in _CAUSES
-                  if any(m in code for m in codes) or any(m in low for m in marks)), "other")
-    return tr(_SAID[cause])
-
-
 def spec_ref(value: object, name: str = "id") -> str:
     """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
     text = str(value).strip().lstrip("#") if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
     if not text:
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` é obrigatório", name=name))
     if not _SPEC_REF.match(text):
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is not a valid spec id")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` não é um id de spec", name=name))
     return text
 
 

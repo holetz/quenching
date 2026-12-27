@@ -12,7 +12,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from test_specs_git_backend import _sh
 from test_portal_revisao import Portal
 from test_specs_notes import PEOPLE
-from quenching.portal.panels.reading import shown_reason
+from quenching.portal.panel import shown_reason
 from quenching.specs import store_loan
 from quenching.specs.backends.git import GitBackend
 

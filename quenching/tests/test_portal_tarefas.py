@@ -23,7 +23,7 @@ from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal import words
 from quenching.portal.panels import all_panels, tarefas
-from quenching.portal.panels.reading import shown_reason
+from quenching.portal.panel import shown_reason
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
