@@ -52,11 +52,15 @@ ended stops the release.
 the JUnit report `ci.yml` keeps, so a run without one, or whose report expired, proves nothing for a
 skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
 
+The runs of a tree are asked by head commit, one reading for each commit of the clone that has the
+tree, never from the workflow's newest runs: an older red or unfinished run of the same content counts
+too. A run on a commit the clone lacks is not seen.
+
 Three cases that look green are not a proof:
 
 - the commit answers fewer check runs than it counts (`total_count`): could not tell, and a red one
   among those read is still not proved. The same holds for the job list of a cancelled or unfinished
-  run;
+  run, and a run list of one head shorter than its count could not tell either;
 - a cancelled or unfinished run of the same tree holds a job whose last attempt that ended it ended it
   red: not proved. A repeat cancelled before the job, or still running, answers nothing about an
   earlier red; an unfinished run with no red changes nothing, and only a completed green run proves.
