@@ -127,6 +127,7 @@ class Ranked(Portal):
     def test_the_rank_is_offered_and_no_other_write_of_the_core(self):
         board = self.board()
         self.assertTrue(board["writable"])
+        self.assertTrue(board["hosted"])
         self.assertNotIn("tarefas/rank", board["denied"])
         for write in ("tarefas/approve", "tarefas/capture", "tarefas/note", "tarefas/effort"):
             self.assertIn(write, board["denied"])

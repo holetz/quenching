@@ -947,7 +947,8 @@ class Portal:
                     missing = [who(a) for a in (write.action, *write.also) if guard and a in ACTIONS and who(a)]
                 if missing:
                     denied[f"{panel.id}/{name}"] = tr(" e ").join(dict.fromkeys(missing))
-        return {"denied": denied} if denied else {}
+        hosted = {"hosted": True} if self.writes and not self.read_only else {}     # no screen blames the role
+        return {"denied": denied, **hosted} if denied else {}
 
     def _denied_hosted(self, panel: Panel) -> dict:
         """`{"<panel>/<write>": "<who may>"}` of a core panel under a host with writes: every write the person of this

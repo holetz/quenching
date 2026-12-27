@@ -1017,6 +1017,7 @@
  "o remoto não aceitou a gravação, e nada foi salvo; recarregue e tente de novo": "the remote did not take the write, and nothing was saved; reload and try again",
  "o store mudou depois da leitura, e nada foi salvo; recarregue e tente de novo": "the store changed after it was read, and nothing was saved; reload and try again",
  "a gravação não foi salva; o detalhe está no terminal do portal": "the write was not saved; the detail is on the portal's terminal",
+ "Por este portal você não pode {what}.": "Through this portal you cannot {what}.",
  "ninguém enquanto a gravação pelo portal não for permitida": "nobody until writing through the portal is allowed",
  "ninguém: este portal só lê": "nobody: this portal only reads",
  "no caminho crítico": "on the critical path",

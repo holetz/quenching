@@ -223,6 +223,13 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   its base text leaves an empty pending commit, which `status` reports as nothing pending and the
   next sync retires without pushing. The leak guard and the identity check run before that commit,
   and `_store` stays the one path that moves the pending ref or the branch.
+- **A host's write has a pending ref of its own.** A write made for a person through a host (`store_loan.writing`,
+  [specs-portal.md](specs-portal.md) §The one write of the core a host may be given) builds on the fetched tip and moves
+  `refs/quenching/pending-host/<branch>/<token>`, with a writer token of its own in the activity feed. It never moves or
+  sends the shared pending ref, and `cq specs push` never sends a host's ref. It is deleted once the push is accepted or
+  refused, and kept only when the push got no answer that a second read could settle. A spec the shared ref holds a write
+  on is refused to the host (`sp-host-pending-foreign`). An event of such a write carries the person as `actor`,
+  `via: host` and the optional key `host`.
 - **Reads see their own writes.** A read lays the pending commit over the remote tip, also under
   `QUENCHING_SPECS_NO_FETCH`. When a fetch brought a new tip, the read replays the pending changes
   onto it **in memory** and never moves the ref; only a write persists the replay. A conflict is
