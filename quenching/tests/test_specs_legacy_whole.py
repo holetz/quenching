@@ -7,7 +7,7 @@ import sys
 import unittest
 
 from _legacy_store import CQ, DOCS, AzureStore, GitHubStore, hybrid_split, hybrid_wrap_part
-from quenching.specs.backends.hybrid import GH_PART_MAX
+from _legacy_hybrid import GH_PART_MAX
 
 #: The branch as a server that rewrites it leaves it: another tree, or nothing.
 HOOKS = {

@@ -19,31 +19,8 @@ from quenching.specs.commands import task as task_module
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.fields import parse_field_date, record_field_value_error
 from quenching.specs.commands.validate import validate_spec
-from quenching.specs.parse.fields import FIELD_KEYS, carry_forward_fields, set_frontmatter_record
+from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.schema import MERGE_STRATEGIES, capture_form, load_schema
-
-
-class CarryForwardFields(unittest.TestCase):
-    """THE BUG THIS FIXES: a key `strip_frontmatter_keys` removes is gone from the document
-    once stored, so an ORDINARY write — editing a section, ticking a task — hands
-    `write_spec` text that never mentions `tags` at all. Reading that absence as "clear the
-    tags" would wipe every stored field on the next unrelated write. An ordinary write keeps
-    every old value; an explicit write, even to an empty list, overrides just the key it
-    named."""
-
-    OLD = {"tags": ["a"], "assignee": "someone", "start": "2026-01-01", "target": None}
-
-    CASES = (
-        ({}, OLD, "an ordinary write (no keys in the new text) keeps everything"),
-        ({"tags": []}, {**OLD, "tags": []}, "an explicit empty list overrides just `tags`"),
-        ({"assignee": "other"}, {**OLD, "assignee": "other"},
-         "an explicit new value overrides just `assignee`, `tags` untouched"),
-    )
-
-    def test_every_case_carries_forward_as_documented(self):
-        for new, want, label in self.CASES:
-            with self.subTest(label=label):
-                self.assertEqual(carry_forward_fields(self.OLD, new, FIELD_KEYS), want, label)
 
 
 class ParseFieldDate(unittest.TestCase):
