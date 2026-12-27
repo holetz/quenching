@@ -258,7 +258,7 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
             target = Target(self, json.dumps({"permission": {"bash": {own: effect}}}))
             target.deploy()
             self.assertEqual([*OURS, own], list(target.doc["permission"]["bash"]), effect)
-            self.assertEqual([], target.recorded["ask"])
+            self.assertNotIn("ask", target.recorded)
 
     def test_an_earlier_deny_never_becomes_an_ask(self):
         target = Target(self, json.dumps({"permission": {"*": "deny", "bash": {}}}))
@@ -270,6 +270,24 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         target.deploy()
         left = mcpfiles.opencode_strip(target.text, target.recorded)
         self.assertNotIn("finding-return", left)
+
+    def test_an_empty_file_records_every_ask_it_got(self):
+        extras = {"bash": OURS, "ask": ASKS}
+        self.assertEqual(ASKS, mcpfiles.written_extras(None, extras)["ask"])
+
+    def test_a_record_without_ask_reads_and_removal_takes_only_what_was_written(self):
+        older = {"subagentDepth": None, "denyTools": [], "externalDirectory": [], "bash": OURS}
+        held = json.dumps({"permission": {"bash": {**dict.fromkeys(OURS, "allow"), ASKS[0]: "ask",
+                                                   "mine *": "ask"}}})
+        left = json.loads(mcpfiles.opencode_strip(held, older))["permission"]["bash"]
+        self.assertEqual([ASKS[0], "mine *"], list(left))
+        target = Target(self, json.dumps({"permission": {"bash": {
+            **dict.fromkeys(OURS, "allow"), "mine *": "ask"}}}))
+        target.recorded = older
+        target.deploy()
+        self.assertEqual(ASKS, target.recorded["ask"])
+        left = json.loads(mcpfiles.opencode_strip(target.text, target.recorded))
+        self.assertEqual({"mine *": "ask"}, left["permission"]["bash"])
 
     def test_the_output_names_the_rule_and_the_allows_without_effect(self):
         target = Target(self, json.dumps({"permission": {"bash": {f"{CQ} git push*": "deny"}}}))

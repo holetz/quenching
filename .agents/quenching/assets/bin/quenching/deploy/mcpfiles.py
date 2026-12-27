@@ -274,9 +274,11 @@ def written_extras(text: str | None, extras: dict, recorded: dict | None = None)
     after = json.loads(json.dumps(document))
     _opencode_extras(after, extras)
     before, now = _held(document, "bash"), _held(after, "bash")
-    out["ask"] = [p for p in extras.get("ask") or []
-                  if (p not in before and now.get(p) == "ask")
-                  or (p in (recorded.get("ask") or []) and before.get(p) == "ask")]
+    asked = [p for p in extras.get("ask") or []
+             if (p not in before and now.get(p) == "ask")
+             or (p in (recorded.get("ask") or []) and before.get(p) == "ask")]
+    if asked:
+        out["ask"] = asked
     return out
 
 

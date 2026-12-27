@@ -44,6 +44,7 @@ def launcher(path) -> list[str]:
     `bin/cq` runs under this interpreter, as a POSIX shebang would run it.
     """
     return [sys.executable, str(path)] if os.name == "nt" else [str(path)]
+from test_deploy_opencode_permission import decide  # noqa: E402
 
 
 class Deploy(unittest.TestCase):
@@ -1359,6 +1360,40 @@ class Deploy(unittest.TestCase):
         for path in agents.glob("*.md"):
             if path.name != "quenching-spec-runner.md":
                 self.assertNotIn("finding-return", path.read_text(encoding="utf-8").split("---")[1])
+
+    def test_the_runners_deny_refuses_the_send_and_no_usual_command(self):
+        """The generated patterns matched against the whole command text, the last rule winning.
+
+        It does not prove how the client splits or analyses a command before it matches: which
+        parts of a compound line it asks about, or what it refuses as impossible to analyse."""
+        code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
+        self.assertEqual(0, code, payload)
+        project = json.loads((self.target / "opencode.json").read_text(encoding="utf-8"))
+        front = (self.target / ".opencode/agents/quenching-spec-runner.md").read_text(
+            encoding="utf-8").split("---")[1]
+        rules = re.findall(r'^    "(.*)": (allow|ask|deny)$', front.split("\n  bash:\n")[1], re.M)
+        runner = {**project, "permissions": [
+            {"action": "shell", "resource": resource, "effect": effect}
+            for resource, effect in rules]}
+        cq = ".agents/quenching/bin/cq"
+        for call in (cq, f"./{cq}", f"python3 {cq}", f"python {cq}"):
+            for send in (f"{call} specs finding-return --write --plan 0",
+                         f"{call} --root . specs finding-return --plan 0 --write"):
+                self.assertEqual("ask", decide(project, send), send)
+                self.assertEqual("deny", decide(runner, send), send)
+            for dry in (f"{call} specs finding-return --json",
+                        f"{call} --root . specs finding-return"):
+                self.assertEqual("allow", decide(project, dry), dry)
+                self.assertEqual("allow", decide(runner, dry), dry)
+        for usual in ("python3 - <<'E'\nprint(1)\nE",
+                      'echo "$(git rev-parse HEAD)"',
+                      "for f in a b; do cat $f | head -1; done",
+                      'eval "$SETUP"',
+                      "cd x && cmd | tail -5",
+                      "f() { case $1 in a) echo a ;; esac; }; f a",
+                      "sleep 1 & wait",
+                      "echo " + "x" * 3072):
+            self.assertEqual("allow", decide(runner, usual), usual)
 
     def test_opencode_gets_the_depth_and_the_cq_rules_but_no_sibling_path(self):
         code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
