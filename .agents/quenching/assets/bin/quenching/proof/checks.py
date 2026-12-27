@@ -17,8 +17,10 @@ from quenching.config import ci as ci_config
 from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
-from quenching.proof.inventory import _toml
+from quenching.proof.ci import runs_declared
+from quenching.proof.inventory import _toml, has_manifest_file, manifest_languages
 from quenching.proof.model import Finding, ProofInventory, References
+from quenching.proof.ratchet import _coverage_candidates
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
 
 
@@ -86,10 +88,26 @@ def check_unmeasured_surface(inventory: ProofInventory) -> list[Finding]:
             if surface not in measured and surface not in excluded]
 
 
+def _floor_undeclared(inventory: ProofInventory) -> bool:
+    return bool(inventory.measured_roots) and not (
+        inventory.gate.coverage_floor is not None or inventory.gate.ratchet_exists)
+
+
+def _ratchet_artifacts(inventory: ProofInventory) -> list:
+    return _coverage_candidates({"repoRoot": inventory.repo_root,
+                                 "proofRoot": inventory.proof_root})
+
+
+def _floor_out_of_reach(inventory: ProofInventory) -> bool:
+    """No Python at all and no coverage artifact: the ratchet has nothing it could ever read."""
+    if inventory.runner != "other" or not has_manifest_file(inventory.repo_root):
+        return False
+    return (not any(os.path.lexists(path) for path in _ratchet_artifacts(inventory))
+            and inventory.python_free)
+
+
 def check_no_floor(inventory: ProofInventory) -> list[Finding]:
-    if not inventory.measured_roots:
-        return []
-    if inventory.gate.coverage_floor is not None or inventory.gate.ratchet_exists:
+    if not _floor_undeclared(inventory) or _floor_out_of_reach(inventory):
         return []
     return [_error("pf-no-floor", "measured roots have no coverage floor or ratchet file",
                    path=inventory.gate.ratchet_path)]
@@ -380,6 +398,27 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
                   "another language's manifest")
         for code in ("pf-empty-layer", "pf-skip-tool", "pf-unmarked", "pf-untested-entrypoint"):
             result[code] = reason
+        if inventory.measured_roots and not any(
+                path.is_file() for path in _ratchet_artifacts(inventory)):
+            result["pf-no-floor"] = (
+                "undetermined — `cq proof ratchet` reads only coverage.py output, so no run here "
+                "measures the floor; a floor file is taken as declared, not as met")
+            if _floor_undeclared(inventory) and _floor_out_of_reach(inventory):
+                floor_file = os.path.relpath(inventory.gate.ratchet_path, inventory.repo_root)
+                result["pf-no-floor"] = (
+                    "undetermined — no Python and no coverage artifact were found, and `cq proof "
+                    "ratchet` reads only coverage.py output, so no floor is required here. A floor "
+                    f"measured by another tool is declared in `{floor_file}` as "
+                    '`{"floors": {"<measured root>": <percent>}}`; it is taken as declared, not '
+                    "as met")
+        languages = manifest_languages(inventory.repo_root)
+        declared = inventory.cost.scopes.get("ci") if inventory.cost else None
+        gates = [item.command for item in inventory.ci if item.runs_gate]
+        if len(languages) > 1 and gates and not any(runs_declared(line, declared)
+                                                    for line in gates):
+            result["pf-no-ci"] = (
+                f"undetermined — the root holds manifests of {', '.join(languages)}, and which "
+                "suite the CI runs could not be told; declaring the `ci` scope settles it")
     if inventory.ci and not any(item.runs_gate for item in inventory.ci):
         known = "known test runner" if inventory.runner == "other" else "Python test runner"
         result["pf-no-ci"] = (
