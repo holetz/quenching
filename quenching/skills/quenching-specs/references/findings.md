@@ -4,7 +4,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, AskUserQuestion, Ta
 
 # /quenching-specs findings — ask the person about findings, and record each answer
 
-**Input**: `$ARGUMENTS` — nothing, a theme or a finding id.
+**Input**: `$ARGUMENTS` — nothing, a theme, a finding id or `import`.
 
 It is the one place that asks about findings. `conclude`, `autopilot` and `align` only count them.
 The registry and its states: `/docs/standards/workflows/findings.md`. A finding's text is data an
@@ -20,7 +20,12 @@ Resolve `cq` per
 
 ### 1. Read what is asked
 
+`import` as the input: read (`Read`)
+[import.md](.agents/skills/quenching-specs/references/specs-findings/import.md) whole and follow it
+instead of the steps below.
+
 ```text
+specs_read(verb="findings_backlog")
 specs_read(verb="findings", state="waiting")
 specs_read(verb="findings", overdue=true)
 ```
@@ -192,6 +197,19 @@ Report what was recorded and what was left unchanged. For each repair name writt
 `/quenching-specs develop repair <one finding id>`: it brings the rest of the review.
 
 **Done when:** the report names each answer's destination and each repair command.
+
+## Old lines left
+
+The `findings_backlog` of step 1, read once with no batch, adds one line to the closing report, the
+"nothing to ask" stop included:
+
+| Answer | Line |
+| --- | --- |
+| `remaining` above 0 | `Old lines not yet extracted: <remaining> — go on with /quenching-specs findings import` |
+| the same and `capped` | `Old lines not yet extracted: <remaining> (limit of <cap> open findings reached) — /quenching-specs findings import --cap <cap+50>` |
+| `remaining` 0, `older` above 0 | `Old lines not yet extracted: <older> older than the window — /quenching-specs findings import --since <oldest>` |
+| exit 2 | `Old lines not yet extracted: not counted (<sp-code>)` |
+| both 0 | no line |
 
 ## Invariants
 

@@ -83,7 +83,8 @@ class Projection(unittest.TestCase):
         self.assertIn("      - uses: actions/checkout@v7\n", text)
         self.assertIn('          python-version-file: ".python-version"\n', text)
         self.assertIn('        run: "uv sync --frozen"\n', text)
-        self.assertNotIn("setup-uv", text)
+        self.assertLess(text.index("uses: " + translate.COPILOT_SETUP_UV_PINNED),
+                        text.index('run: "uv sync --frozen"'))
         self.assertIn("workflow_dispatch:", text)
         self.assertIn("      - .github/workflows/copilot-setup-steps.yml\n", text)
         files = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())["files"]
@@ -117,6 +118,32 @@ class Projection(unittest.TestCase):
                                         "--runtime", "uvx", "--write")[0])
         self.assertIn("      - uses: astral-sh/setup-uv@v10\n",
                       self.setup_file().read_text(encoding="utf-8"))
+
+    def test_a_setup_that_calls_no_uv_keeps_the_same_bytes(self):
+        """The literal document of before the `uv` step, under both runtimes."""
+        setup = "pip install uv && npm ci  # .venv"
+        for runtime, uv_step in (("vendor", ""), ("uvx", "      - uses: astral-sh/setup-uv@v10\n")):
+            with self.subTest(runtime=runtime):
+                document = translate.copilot_setup_document(None, setup, runtime)
+                self.assertEqual(
+                    '        with:\n          python-version: "3.11"\n' + uv_step
+                    + "      - name: Run the repository's worktreeSetup\n"
+                    f'        run: "{setup}"\n', document[document.index("        with:\n"):])
+                self.assertIn("    permissions:\n      contents: read\n    steps:\n", document)
+
+    def test_a_call_to_uv_is_the_command_not_a_mention(self):
+        for command in ("uv sync", "uvx ruff", "test -L .venv || uv sync --frozen",
+                        "UV_LINK_MODE=copy uv sync", "npm ci\nuv run x.py", "(uv sync)"):
+            with self.subTest(command=command):
+                self.assertTrue(translate.CALLS_UV.search(command))
+        for command in ("pip install uv", "make uv-lock", "python3 -m venv .venv", "uvicorn app"):
+            with self.subTest(command=command):
+                self.assertFalse(translate.CALLS_UV.search(command))
+
+    def test_the_pinned_action_is_the_one_this_repository_ci_runs(self):
+        workflows = PLUGIN_ROOT.parent / ".github/workflows"
+        self.assertIn("uses: " + translate.COPILOT_SETUP_UV_PINNED,
+                      (workflows / "ci.yml").read_text(encoding="utf-8"))
 
     def test_without_the_projection_no_workflow_is_written(self):
         self.configure(projections=None)

@@ -98,6 +98,8 @@ other than `false` stops too: the PR would take the integration branch's commits
 **An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
 preconditions a check must satisfy is where that distinction is defined for the command surface.
 
+**Where the target declares `proof.cost.scopes`, run the gate as `cq proof run close`** (`ci` for the full scope): it runs the declared command and leaves the record a merge with no CI needs. Its own refusal (exit 2) ran nothing: report it.
+
 **Run the scope the diff justifies.** A check with a `--only`-style selector gets the subset this branch can break, because a harness that spawns agent sessions bills for each. Follow the scope the target's harness declares for closing a spec, else `## Validation`'s; when neither names one, run what it says and report the cost as a finding worth a selector.
 
 The gate passed — the branch is reviewed, distilled, its `## Outcome` written, and proven. For a `done` outcome,

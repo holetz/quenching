@@ -11,8 +11,10 @@ remove. Three tiers, one script:
 ``--affected`` is the branch's selection without the heavy layer, for a turn that edited many files.
 
 ``--affected`` and explicit paths also check the paths the changed files cite, before any test: the
-gate's citation check would otherwise refuse a made-up path only at the close. A path made up in an
-untracked file is only warned about, since the gate does not read that file.
+gate's citation check would otherwise refuse a made-up path only at the close. An untracked file git
+does not ignore is refused too in a linked worktree, where it is the build's own new file, and
+anywhere when it is named as a target; any other one is only warned about, as a draft of the primary
+checkout the gate does not read.
 
 ``--affected`` falls back to the whole suite whenever :mod:`scripts.toolchain.affected` cannot
 answer, and says which reason it hit. The heavy (`integration`) layer is filtered unless
@@ -49,6 +51,8 @@ BASE_ENV = "QUENCHING_TEST_BASE"
 WORKERS_ENV = "QUENCHING_TEST_WORKERS"
 CITATION_EXAMPLES = 3
 HAS_XDIST = importlib.util.find_spec("xdist") is not None
+LOCK = "uv.lock"
+SYNC = "uv sync --frozen"
 
 
 def default_base(root: pathlib.Path) -> str:
@@ -74,21 +78,57 @@ def _asks_for_workers(extra: list[str]) -> bool:
 VENV_PYTHONS = (".venv/bin/python", ".venv/Scripts/python.exe")
 
 
-def interpreter(root: pathlib.Path) -> tuple[str, bool, str | None]:
-    """The python that runs pytest, whether it has xdist, and the `[test]` note to print.
+def primary_checkout(root: pathlib.Path) -> pathlib.Path | None:
+    """The repository's primary checkout, the first worktree git lists; None when git cannot say."""
+    try:
+        proc = subprocess.run(["git", "worktree", "list", "--porcelain"], cwd=root,
+                              capture_output=True, text=True)
+    except OSError:
+        return None
+    if proc.returncode:
+        return None
+    for line in proc.stdout.splitlines():
+        if line.startswith("worktree "):
+            return pathlib.Path(line[len("worktree "):])
+    return None
 
-    The current one when it has xdist; else the worktree's `.venv` when it answers
-    `import pytest, xdist`; else the current one, serial, saying so."""
-    if HAS_XDIST:
-        return sys.executable, True, None
+
+def same_lock(root: pathlib.Path, other: pathlib.Path) -> bool:
+    """Whether both checkouts hold a byte-identical `uv.lock`; a missing one is a difference."""
+    try:
+        return (root / LOCK).read_bytes() == (other / LOCK).read_bytes()
+    except OSError:
+        return False
+
+
+def venv_with_xdist(checkout: pathlib.Path) -> str | None:
+    """The python of this checkout's `.venv`, when it answers `import pytest, xdist`."""
     for rel in VENV_PYTHONS:
-        candidate = root / rel
+        candidate = checkout / rel
         if not candidate.is_file():
             continue
         probe = subprocess.run([str(candidate), "-c", "import pytest, xdist"], capture_output=True)
         if probe.returncode == 0:
-            return str(candidate), True, f"interpreter: {candidate} ({sys.executable} has no xdist)"
-    return sys.executable, False, f"serial: {sys.executable} has no xdist"
+            return str(candidate)
+    return None
+
+
+def interpreter(root: pathlib.Path) -> tuple[str, bool, str | None]:
+    """The python that runs pytest, whether it has xdist, and the `[test]` note to print.
+
+    The current one when it has xdist; else the worktree's `.venv`; else the primary checkout's,
+    only under the same `uv.lock`; else the current one, serial, naming the command that makes a
+    `.venv`."""
+    if HAS_XDIST:
+        return sys.executable, True, None
+    python = venv_with_xdist(root)
+    if not python:
+        primary = primary_checkout(root)
+        if primary and same_lock(root, primary):
+            python = venv_with_xdist(primary)
+    if python:
+        return python, True, f"interpreter: {python} ({sys.executable} has no xdist)"
+    return sys.executable, False, f"serial: {sys.executable} has no xdist; run `{SYNC}`"
 
 
 def build(targets: list[str], with_integration: bool, extra: list[str],
@@ -141,24 +181,58 @@ def bash() -> str:
     return "bash"
 
 
-def check_citations(root: pathlib.Path, base: str | None) -> int:
+def check_citations(root: pathlib.Path, base: str | None, targets: list[str]) -> int:
     """The citation check over the diff's files; over the whole tree when the diff is unreadable.
 
-    Only a file the gate reads (committed or in the index) refuses the run. An untracked one is
-    warned about: it may be the task's new file, or a draft the gate will never read."""
+    A committed or indexed file refuses the run, and so does an untracked one that will be committed:
+    any in a linked worktree, elsewhere a named target. The rest is warned about, so a person's
+    draft in the primary checkout stops nobody's tests."""
+    untracked = untracked_paths(root)
     try:
         changed = affected.changed_paths(root, base)
     except ValueError:
-        return refuse_citations(citation_check(root, ["--half", "2"]))
-    untracked = untracked_paths(root)
+        changed = sorted(untracked)
+        tracked = citation_check(root, ["--half", "2"])
+    else:
+        tracked = citation_check(root, ["--paths-stdin"], [
+            path for path in changed if path not in untracked and (root / path).is_file()])
+    refused = refuse_citations(tracked)
+    if refused:
+        return refused
     # An untracked nested repository is listed as a directory: only regular files hold text.
-    files = [path for path in changed if (root / path).is_file()]
-    refused = refuse_citations(citation_check(
-        root, ["--paths-stdin"], [path for path in files if path not in untracked]))
-    drafts = [path for path in files if path in untracked]
-    if not refused and drafts:
+    new = [path for path in changed if path in untracked and (root / path).is_file()]
+    named = {(root / target.split("::")[0]).resolve() for target in targets}
+    every = bool(new) and linked_worktree(root)
+    judged = [path for path in new if every or (root / path).resolve() in named]
+    if judged:
+        proc = citation_check(root, ["--paths-stdin"], judged)
+        refused = refuse_citations(proc)
+        if refused:
+            explain_untracked(proc, judged)
+            return refused
+    drafts = [path for path in new if path not in judged]
+    if drafts:
         warn_citations(citation_check(root, ["--paths-stdin"], drafts))
-    return refused
+    return 0
+
+
+def linked_worktree(root: pathlib.Path) -> bool:
+    """Whether `root` is in a linked worktree; yes when git cannot answer, so the file is judged."""
+    proc = subprocess.run(["git", "rev-parse", "--git-dir", "--git-common-dir"],
+                          cwd=root, capture_output=True, text=True)
+    dirs = {(root / line).resolve() for line in proc.stdout.splitlines()}
+    return bool(proc.returncode) or len(dirs) != 1
+
+
+def explain_untracked(proc: subprocess.CompletedProcess[bytes], judged: list[str]) -> None:
+    """Which untracked files refused the run, and how a draft leaves the check."""
+    output = proc.stdout.decode("utf-8", "replace")
+    for path in judged:
+        if f" {path}: " in output:
+            print(f"[test] untracked, judged: {path}", file=sys.stderr)
+    print("[test] an untracked file that will be committed is judged; a draft leaves the check by "
+          "moving it out of the checkout or listing it in the file that "
+          "`git rev-parse --git-path info/exclude` names", file=sys.stderr)
 
 
 def untracked_paths(root: pathlib.Path) -> set[str]:
@@ -235,7 +309,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     base = args.base or os.environ.get(BASE_ENV) or default_base(root)
     if args.affected or args.targets:
-        refused = check_citations(root, base)
+        refused = check_citations(root, base, args.targets)
         if refused:
             return refused
     targets, fallback = plan(root, base, args.affected, args.targets)
@@ -257,7 +331,10 @@ def main(argv: list[str] | None = None) -> int:
     entry = take_gate_lock(root, targets)
     try:
         env = {**os.environ, gate_lock.HELD_ENV: entry} if entry else None
-        return subprocess.call(argv, cwd=root, env=env)
+        code = subprocess.call(argv, cwd=root, env=env)
+        if not xdist:
+            print(f"[test] {note}", file=sys.stderr)  # a cut output keeps the last line
+        return code
     finally:
         if entry:
             gate_lock.release(gate_lock.lock_root(root), entry)

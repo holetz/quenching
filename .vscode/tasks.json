@@ -7,18 +7,21 @@
     {
       "label": "quenching: gate",
       "type": "shell",
-      "command": "bash scripts/verify_repo.sh",
+      "command": ".agents/quenching/bin/cq proof run ci",
       "options": {
         "cwd": "${workspaceFolder}"
-      },
-      "group": {
-        "kind": "test",
-        "isDefault": true
       },
       "problemMatcher": [],
       "presentation": {
         "reveal": "always",
         "panel": "dedicated"
+      },
+      "windows": {
+        "command": ".agents\\quenching\\bin\\cq.cmd proof run ci"
+      },
+      "group": {
+        "kind": "test",
+        "isDefault": true
       }
     },
     {

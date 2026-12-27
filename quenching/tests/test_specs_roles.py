@@ -111,6 +111,11 @@ class TheAction(unittest.TestCase):
         self.assertEqual("prioritize", action_of("milestone-order", ns(ids="b,a")))
         self.assertIn("milestone-order", roles.OVERRIDE_VERBS)
 
+    def test_the_return_of_findings_is_a_capture_only_when_it_sends(self):
+        self.assertEqual("capture", action_of("finding-return", ns(write=True)))
+        self.assertIsNone(action_of("finding-return", ns(write=False)))
+        self.assertIn("finding-return", roles.COVERS["capture"])
+
     def test_effort_is_an_assignment_to_write_or_clear_and_nothing_to_read(self):
         def effort(**given):
             return action_of("effort", ns(**{"agent": None, "decide": None, "review": None,

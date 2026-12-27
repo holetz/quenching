@@ -1,5 +1,5 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 7b79e2d3e8e55427812134004a63cadea01322d8e63a70efa1e75f1e98d76a06 -->
+<!-- source_sha256: 6691271510bf75d00e3eed16209ae8c1ba69bc7571006b877145c161b7f96cfc -->
 
 <!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->

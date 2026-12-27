@@ -33,6 +33,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("specs", "delegate"): "creates a GitHub cloud-agent task: the human's delegation, and the "
                            "briefing is a remote write no agent grant may reach",
     ("specs", "claim", "take"): "taking a live lease is the human's call only; no agent grant may reach it",
+    ("specs", "finding-return"): "publishes in quenching's own store: an align a person runs sends it "
+                                 "after their yes, and no agent grant may reach it",
     ("git", "worktree", "adopt"): "the SessionStart hook runs it before the MCP server is connected, "
                                   "and the orchestrator's grant is the CLI; it prepares one checkout",
     ("git", "hooks"): "writes this clone's core.hooksPath, a machine-local git setting the "
@@ -41,6 +43,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
                                       "seed runs it and no agent grant needs it",
     ("git", "worktree", "migrate"): "removes this machine's free sibling slots once, after the "
                                     "operator turned `location: inside` on",
+    ("proof", "run"): "runs the project's own test command, for as long as it takes: whoever runs the "
+                      "gate has a shell, and no tool of the server executes a target's code",
 }
 
 # The bodies the coverage holds for, relative to the plugin root (`quenching/`): the references
@@ -92,7 +96,10 @@ def covered() -> set[tuple[str, ...]]:
 
 
 # A verb no generated grant may reach, through a tool or through the shell residue below.
-DENIED = {("specs", "claim", "take")}
+DENIED = {("specs", "claim", "take"), ("specs", "finding-return")}
+# A verb a generated grant holds only when the source grant names it: a wider prefix keeps the
+# grants it always expanded to.
+NAMED_ONLY = {("proof", "run")}
 # A verb only the git hooks run: no generated grant names it, and a grant of its whole group stays
 # as it is.
 HOOK_ONLY = {("git", "leak")}
@@ -119,6 +126,8 @@ def _residue(path: tuple[str, ...], parser, tools: set) -> tuple[list[tuple[str,
         return [path], True
     out, whole = [], True
     for child, sub in children:
+        if child in NAMED_ONLY:
+            continue
         paths, child_whole = _residue(child, sub, tools)
         out.extend(paths)
         whole = whole and child_whole
@@ -143,7 +152,9 @@ def cli_residue(prefix: tuple[str, ...],
         for pillar in catalog.router().PILLARS:
             out.extend(path for path in cli_residue((pillar,), mount) or [] if path not in out)
         return out
-    if prefix[0] in ROUTER_VERBS or prefix == ("mcp",):
+    # Read before the pillar's parser: the reviewer is granted `proof run` in a target that did not
+    # install the proof module too.
+    if prefix[0] in ROUTER_VERBS or prefix == ("mcp",) or prefix in NAMED_ONLY:
         return [prefix]
     if prefix[0] not in catalog.router().PILLARS:
         return None

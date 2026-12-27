@@ -307,9 +307,11 @@ With the role guard of `service` removed from `roles.action_of`, the walk and tw
 times and the shard weights do not change. **A test that calls a verb which reads this machine's
 state isolates that source.** For the two session stores the suite does it by default (spec 3171):
 `quenching/tests/_paths.py` points both variables under the null device, an inherited value
-included, and a test that needs history declares its own fixture. The default has a limit: a test
-that unsets one of them, or builds a child's environment by hand, with no fake home can still reach
-the real store, and so can a module run alone through `unittest` without importing `_paths`.
+included, and a test that needs history declares its own fixture. The same module removes an
+inherited `XDG_DATA_HOME`, so OpenCode's store is isolated by a fake home too (spec 3117). The default
+has a limit: a test that unsets one of them, or builds a child's environment by hand, with no fake
+home can still reach the real store, and so can a module run alone through `unittest` without
+importing `_paths`.
 
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of
@@ -364,6 +366,17 @@ file a reader opens cannot drift apart.
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
+
+### Running a declared scope
+
+`cq proof run <task|close|ci>` runs the declared command, keeps its whole output in
+`.quenching/gate/<scope>.log` and prints only the end, so a session does not pay for the log. Declare
+`"rerun"` beside `scopes` with the command that repeats only what failed (`npx jest
+--onlyFailures`): a red run names it.
+
+On a clean tree, `close` and `ci` also leave the record that `cq git pr merge` accepts where the
+project does not demand CI (`shared.ci.enforce`): `ci` for any branch, `close` only for the
+integration branch.
 
 ### The PR check as the closing check
 

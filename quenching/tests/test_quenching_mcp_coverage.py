@@ -245,6 +245,13 @@ class Coverage(unittest.TestCase):
                              or path == ("specs", "claim") for path in whole))
         self.assertEqual(coverage.cli_residue(("specs", "claim", "take")), [])
 
+    def test_running_the_gate_reaches_only_the_grant_that_names_it(self):
+        self.assertEqual([("proof", "run")], coverage.cli_residue(("proof", "run")))
+        self.assertEqual([], coverage.cli_residue(("proof",)))
+        self.assertNotIn(("proof", "run"), coverage.cli_residue(()))
+        self.assertEqual([("proof",)], coverage.cli_residue(("proof",), frozenset({"specs"})))
+        self.assertEqual([], catalog.verb_names(("proof", "run")))
+
     def test_a_prefix_that_names_no_verb_is_left_to_the_caller(self):
         self.assertIsNone(coverage.cli_residue(("specs", "bogus")))
         self.assertIsNone(coverage.cli_residue(("nopillar",)))
@@ -263,6 +270,16 @@ class Coverage(unittest.TestCase):
                 self.assertNotIn("take", translate.transform_tools(tools, True))
                 permissions = translate.opencode_permissions(tools)
                 self.assertFalse(any("take" in key for key in permissions))
+
+    def test_the_return_of_findings_reaches_no_tool_and_no_generated_grant(self):
+        path = ("specs", "finding-return")
+        self.assertIn(path, coverage.EXCEPTIONS)
+        self.assertIn(path, coverage.DENIED)
+        self.assertFalse([name for name in catalog.tool_names() if "finding_return" in name])
+        for prefix in ((), ("specs",), path):
+            with self.subTest(prefix):
+                self.assertNotIn(path, coverage.cli_residue(prefix))
+                self.assertNotIn(("specs",), coverage.cli_residue(prefix))
 
 
 if __name__ == "__main__":
