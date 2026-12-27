@@ -364,21 +364,222 @@ def _has_parser_and_arming_flag(tree: ast.AST) -> bool:
     return has_parser and has_flag
 
 
+def _leaves(statement: ast.stmt) -> bool:
+    if isinstance(statement, (ast.Return, ast.Raise)):
+        return True
+    return (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call)
+            and _call_name(statement.value.func) == "exit")
+
+
+def _preview_guards(tree: ast.AST) -> list[ast.If]:
+    """Each `if not args.<flag>:` that leaves, on a `store_true` flag of the script."""
+    flags: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_name(node.func) != "add_argument":
+            continue
+        keywords = {item.arg: getattr(item.value, "value", None) for item in node.keywords}
+        names = [arg.value for arg in node.args
+                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+        if keywords.get("action") != "store_true" or not names or not names[0].startswith("-"):
+            continue
+        long = next((name for name in names if name.startswith("--")), names[0])
+        flags.add(keywords.get("dest") or long.lstrip("-").replace("-", "_"))
+    return [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)
+        and isinstance(node.test.op, ast.Not) and isinstance(node.test.operand, ast.Attribute)
+        and node.test.operand.attr in flags and _leaves(node.body[-1])]
+
+
+_FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _owners(tree: ast.AST, kinds: tuple[type, ...]) -> dict[ast.AST, ast.AST]:
+    """The innermost function of `kinds` holding each node."""
+    owner: dict[ast.AST, ast.AST] = {}
+    for function in ast.walk(tree):  # outer functions come first, so the innermost one stays
+        if isinstance(function, kinds):
+            owner.update((node, function) for node in ast.walk(function) if node is not function)
+    return owner
+
+
+def _uncovered_calls(tree: ast.Module, guards: list[ast.If]) -> list[ast.Call]:
+    """The calls no guard clearly covers. A guard covers what comes after it where it stands directly
+    in the module or function, and a module function called nowhere but in covered places."""
+    owner = _owners(tree, (*_FUNCTIONS, ast.Lambda))
+    top = [node for scope in ast.walk(tree) if isinstance(scope, (ast.Module, *_FUNCTIONS))
+           for node in scope.body if node in guards]
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    called = {call.func for call in calls}
+
+    def covered(node: ast.AST, seen: frozenset) -> bool:
+        function = owner.get(node)
+        if any(owner.get(guard) is function and node.lineno > guard.end_lineno for guard in top):
+            return True
+        if function not in tree.body or function in seen or function.decorator_list:
+            return False
+        uses = [item for item in ast.walk(tree)
+                if isinstance(item, ast.Name) and item.id == function.name]
+        return bool(uses) and all(
+            use in called and covered(use, seen | {function}) for use in uses)
+
+    return [call for call in calls if not covered(call, frozenset())]
+
+
+# A receiver, or what it is bound to, that reaches outside the machine.
+_EXTERNAL = re.compile(r"client|session|cursor|connection|conn\b|volume|spark|workspace|dbutils|bucket"
+                       r"|blob|s3|requests|httpx|dbfs:|abfss?:|/Volumes/", re.I)
+_REMOTE_PATH = re.compile(r"s3:|dbfs:|abfss?:|/Volumes/")
+# What builds a value that lives and dies with the script.
+_LOCAL_VALUES = frozenset({
+    "BytesIO", "Counter", "NamedTemporaryFile", "OrderedDict", "StringIO", "TemporaryFile", "defaultdict",
+    "deque", "dict", "list", "md5", "open", "set", "sha1", "sha256", "sha512",
+})
+_CONTAINERS = (ast.Dict, ast.DictComp, ast.List, ast.ListComp, ast.Set, ast.SetComp)
+
+
+def _is_local_value(value: ast.expr) -> bool:
+    if isinstance(value, _CONTAINERS):
+        return True
+    if not isinstance(value, ast.Call):
+        return False
+    if _call_name(value.func) == "setdefault" and len(value.args) == 2:
+        return _is_local_value(value.args[1])
+    return _call_name(value.func) in _LOCAL_VALUES
+
+
+def _bindings(tree: ast.AST, owner: dict) -> dict[tuple, list[ast.expr | None]]:
+    """What each name is given in each function, and each attribute anywhere. None marks a name
+    given some other way, such as a parameter or a loop variable."""
+    bound: dict[tuple, list[ast.expr | None]] = {}
+    targets: set[ast.AST] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            pairs = [(target, node.value) for target in node.targets]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            pairs = [(node.target, node.value)]
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            pairs = [(node.optional_vars, node.context_expr)]
+        else:
+            continue
+        for target, value in pairs:
+            if isinstance(target, (ast.Name, ast.Attribute)):
+                scope = owner.get(target) if isinstance(target, ast.Name) else None
+                bound.setdefault((scope, ast.unparse(target)), []).append(value)
+                targets.add(target)
+    for node in ast.walk(tree):
+        if node not in targets and (isinstance(node, ast.arg) or isinstance(node, ast.Name)
+                                    and isinstance(node.ctx, ast.Store)):
+            name = node.arg if isinstance(node, ast.arg) else node.id
+            bound.setdefault((owner.get(node), name), []).append(None)
+    return bound
+
+
+def _bound_to(receiver: ast.expr, owner: dict, bound: dict) -> list[ast.expr]:
+    """The values of `receiver` where it is read: its own function's, else an enclosing one's."""
+    text = ast.unparse(receiver)
+    scope = owner.get(receiver) if isinstance(receiver, ast.Name) else None
+    while scope is not None and (scope, text) not in bound:
+        scope = owner.get(scope)
+    values = bound.get((scope, text), [])
+    return [] if None in values else values
+
+
+def _destination(call: ast.Call, owner: dict, bound: dict) -> str:
+    """`local`, `external` or `unknown`: where one write call lands."""
+    if not isinstance(call.func, ast.Attribute):
+        return "unknown"
+    receiver = call.func.value
+    text = ast.unparse(receiver)
+    if text.startswith(("sys.", "self.wfile")) or text.endswith((".stdin", ".stdout", ".stderr")):
+        return "local"
+    values = _bound_to(receiver, owner, bound) or (
+        [receiver] if isinstance(receiver, ast.Call) else [])
+    sources = [ast.unparse(value) for value in values]
+    if values and all(map(_is_local_value, values)) and not any(
+            _REMOTE_PATH.search(source) or source.startswith("open(") and _EXTERNAL.search(source)
+            for source in sources):
+        return "local"
+    return "external" if any(map(_EXTERNAL.search, (text, *sources))) else "unknown"
+
+
+_PROCESS_CALLS = {
+    "os": re.compile(r"system|popen|startfile|(posix_)?spawn\w*|exec[lv]\w*"),
+    "subprocess": re.compile(r"run|call|check_call|check_output|Popen|getoutput|getstatusoutput"),
+}
+# Methods of asyncio and of its event loop, under whatever name they are reached.
+_ASYNC_PROCESS = frozenset({
+    "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell",
+})
+
+
+def _process_names(tree: ast.AST) -> set[str]:
+    """How the script spells a call that starts a process through `os` or `subprocess`."""
+    modules: dict[str, str] = {}
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update((alias.asname or alias.name, alias.name) for alias in node.names
+                           if alias.name in _PROCESS_CALLS)
+        elif isinstance(node, ast.ImportFrom) and node.module in _PROCESS_CALLS:
+            pattern = _PROCESS_CALLS[node.module]
+            for alias in node.names:
+                if alias.name == "*":
+                    names.update(pattern.pattern.split("|") if node.module == "subprocess"
+                                 else ("system", "popen"))
+                elif pattern.fullmatch(alias.name):
+                    names.add(alias.asname or alias.name)
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id in modules
+                and _PROCESS_CALLS[modules[node.value.id]].fullmatch(node.attr)):
+            names.add(ast.unparse(node))
+    return names
+
+
+def _write_reach(tree: ast.AST, calls: list[ast.Call]) -> str | None:
+    """`external` when one of `calls` certainly writes outside the script, `unknown` when it cannot be told
+    (a process it starts included: a command line tool can write remotely), else None."""
+    processes = _process_names(tree)
+    owner = _owners(tree, (*_FUNCTIONS, ast.Lambda))
+    bound = _bindings(tree, owner)
+    reach: set[str] = set()
+    for node in calls:
+        if ast.unparse(node.func) in processes or _call_name(node.func) in _ASYNC_PROCESS:
+            reach.add("unknown")
+        elif _call_name(node.func) in _WRITE_METHODS:
+            reach.add(_destination(node, owner, bound))
+    return next((item for item in ("external", "unknown") if item in reach), None)
+
+
 def check_unarmed_write(inventory: Inventory) -> list[Finding]:
     """Potential external writes need a parser flag that visibly arms them."""
     findings: list[Finding] = []
+    untold: list[str] = []
     for entry in inventory.entry_points:
         if entry.language != "python":
             continue
         tree = _tree(inventory, entry)
         if tree is None or not _has_session_or_client_import(tree) or not _has_write_call(tree):
             continue
-        if not _has_parser_and_arming_flag(tree):
+        if _has_parser_and_arming_flag(tree):
+            continue
+        guards = _preview_guards(tree)
+        reach = _write_reach(tree, _uncovered_calls(tree, guards))
+        if reach == "external" and not guards:
             findings.append(_finding(
                 "op-unarmed-write",
                 f"entry point `{entry.path}` can write through a session/client without an arming flag",
                 path=entry.path, entry_point=entry.path,
             ))
+        elif reach:
+            untold.append(entry.path)
+    if untold:
+        findings.append(Finding(
+            "op-unarmed-write", "warning",
+            f"{len(untold)} entry point(s) may write outside without being armed, through a receiver "
+            f"or a process that cannot be told local from remote, or past what a preview guard "
+            f"clearly covers: {', '.join(sorted(untold))}"))
     return findings
 
 

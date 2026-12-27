@@ -340,8 +340,11 @@ own skill; the `git` router drops the warn-level hook of `commit`, since it only
 ### The description of a router
 
 The description is resident in every request, in every harness that lists skills, so it is the
-cheapest thing a router carries: **at most 250 characters** of the parsed value, which
-`sk-description-budget` binds on a router like on any skill; on the plugin's own source it is an **error** for a router, and a warn on a target.
+cheapest thing a router carries: **at most 250 characters** of the parsed value besides the flow names
+it lists, which `sk-description-budget` binds on a router like on any skill; on the plugin's own source it
+is an **error** for a router, and a warn on a target. The names and their separators are not charged, for
+a router with many flows could not both name them and fit; the portable and metadata caps count the full
+text, and this repository's own routers keep 250 of the full text (`test_router_descriptions.py`).
 
 1. **First sentence, in English:** the domain and every flow of the table by name
    (`Run one components flow: rules, command-new, agent-new, …`). `sk-router-description` (error) reports a

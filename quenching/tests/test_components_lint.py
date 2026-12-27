@@ -1173,6 +1173,24 @@ class UnresolvedRoutes(unittest.TestCase):
              if f["code"] == "sk-description-budget"], ["warn"])
 
 
+class RouterBudget(unittest.TestCase):
+    def test_the_flow_names_are_not_charged_against_the_budget(self):
+        flows = [f"flow-number-{index:02d}" for index in range(20)]
+        body = "| Flow | Reference |\n| --- | --- |\n" + "".join(
+            f"| `{flow}` | [references/{flow}.md](references/{flow}.md) |\n" for flow in flows)
+        with tempfile.TemporaryDirectory() as tmp:
+            router = ops_router(tmp, "")
+            router["body"] = body
+            router["bodyLines"] = len(body.splitlines())
+            names = ", ".join(flows)
+            for filler, expected in ((200, []), (300, ["error"])):
+                with self.subTest(filler=filler):
+                    router["frontmatter"]["description"] = names + "x" * filler
+                    self.assertEqual(expected, [
+                        f["severity"] for f in lint_command(router, BASE, plugin_source=True)
+                        if f["code"] == "sk-description-budget"])
+
+
 def ops_router(tmp: str, description: str) -> dict:
     skill = pathlib.Path(tmp) / "skills" / "quenching-git"
     skill.mkdir(parents=True, exist_ok=True)

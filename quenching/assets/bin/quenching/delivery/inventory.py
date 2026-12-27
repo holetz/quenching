@@ -15,6 +15,7 @@ from quenching.delivery.probe import probe_delivery, workflow_artifacts
 
 _TOP_LEVEL = re.compile(r"^[\"']?([A-Za-z_][A-Za-z0-9_.-]*)[\"']?:(?:\s*(.*?))?\s*$")
 _RUSTUP_SETUP = re.compile(r"(?:^|&&|\|\||;|\n)\s*rustup\s+(?:toolchain\s+install|default|show\s+active-toolchain)\b")
+_UV_SETUP = re.compile(r"\b(?:curl|wget|irm)\b[^\n|;]*astral\.sh/uv/(?:[\w.]+/)?install\.(?:sh|ps1)")
 _MAPPING = re.compile(r"^\s+([A-Za-z_][A-Za-z0-9_.-]*):(?:\s*(.*?))?\s*$")
 _LIST = re.compile(r"^\s*-\s*([^\s#]+)")
 _AZURE_JOB = re.compile(r"^\s*-\s*(?:job|deployment|phase):\s*([^\s#]+)")
@@ -159,14 +160,15 @@ def _azure_templates(lines: list[str],
     return found
 
 
-def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[str], set[str], list[str]]:
+def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[str], set[str], list[str], list[str]]:
     """What the stage and job templates of a pipeline bring, read transitively: the entries of the
     pipeline that bring jobs or could not be read, the stage and job names they declare, and the
     templates that could not be read (another repository's, an expression, a file that is not there,
-    or one whose names are not plain text)."""
+    or one whose names are not plain text), then those of them that were not read."""
     entries: list[str] = []
     names: set[str] = set()
     unread: list[str] = []
+    opaque: list[str] = []
     seen: set[str] = set()
 
     def visit(path: str, value: str) -> bool:
@@ -183,7 +185,10 @@ def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[s
         declared = [_strip_comment(name).strip(" '\"") for name in _AZURE_NAME.findall("\n".join(body))]
         names.update(name for name in declared if name and "${{" not in name)
         nested = [visit(ref, inner) for inner in _azure_templates(body)]
-        if any("${{" in name for name in declared) or not declared and classify(text) == UNKNOWN and not nested:
+        if any("${{" in name for name in declared):
+            opaque.append(value)
+            return True
+        if not declared and classify(text) == UNKNOWN and not nested:
             unread.append(value)
             return True
         return bool(declared) or any(nested) or bool(_block(body, "steps"))
@@ -191,7 +196,7 @@ def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[s
     for value in dict.fromkeys(_azure_templates(lines)):
         if visit(relative, value):
             entries.append(value)
-    return entries, names, sorted(set(unread))
+    return entries, names, sorted({*unread, *opaque}), sorted(set(unread))
 
 
 def _azure_runtime_values(lines: list[str]) -> list[str]:
@@ -239,6 +244,26 @@ def _azure_checkouts(root: Path, relative: str, lines: list[str], seen: set[str]
         found += nested
         unread = unread or missed
     return found, unread
+
+
+def _azure_step_setup(root: Path, relative: str, lines: list[str], seen: set[str]) -> tuple[bool, bool]:
+    """Whether a steps template of a job, read transitively, sets a runtime up, and whether one of
+    them could not be read."""
+    setup = unread = False
+    for value in _azure_templates(lines, ("steps",)):
+        ref = None if is_dynamic(value) else local_ref(relative, value)
+        if ref in seen:
+            continue
+        text = _read(root / ref)[0] if ref else None
+        if text is None:
+            unread = True
+            continue
+        seen.add(ref)
+        body = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        nested, missed = _azure_step_setup(root, ref, body, seen)
+        setup = setup or nested or _job(body, "", "azure-pipelines").setup
+        unread = unread or missed
+    return setup, unread
 
 
 def _azure_has_source(root: Path, relative: str, lines: list[str]) -> bool | None:
@@ -526,7 +551,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         checkout=any(action.startswith("actions/checkout@") for action in actions)
         or kind == "gitlab-ci",
         setup=any(re.match(r"^(?:[^/@]+/)?setup-", action) for action in actions)
-        or any(_RUSTUP_SETUP.search(command) for command in commands)
+        or any(_RUSTUP_SETUP.search(command) or _UV_SETUP.search(command) for command in commands)
         or kind == "gitlab-ci" and any(re.match(r"^\s*(?:image|before_script):", line)
                                         for line in lines)
         or kind == "azure-pipelines" and any(
@@ -600,13 +625,16 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
     assert text is not None
     lines = text.splitlines()
     job_blocks = _provider_job_blocks(lines, kind)
-    templates, included, unread = (_azure_included(root, relative, lines)
-                                   if kind == "azure-pipelines" else ([], set(), []))
+    templates, included, unread, missing = (_azure_included(root, relative, lines)
+                                            if kind == "azure-pipelines" else ([], set(), [], []))
     details = tuple(_job(block, name, kind) for name, block in job_blocks)
     if kind == "azure-pipelines":
         sources = [_azure_has_source(root, relative, block) for _name, block in job_blocks]
         details = tuple(replace(job, checkout=source is True, checkout_unknown=source is None)
                         for job, source in zip(details, sources))
+        setups = [_azure_step_setup(root, relative, block, set()) for _name, block in job_blocks]
+        details = tuple(replace(job, setup=job.setup or found, setup_unknown=unknown)
+                        for job, (found, unknown) in zip(details, setups))
     jobs = tuple(sorted([name for name, _ in job_blocks] + [f"template:{ref}" for ref in templates]))
     concurrency = _block(lines, "concurrency")
     return Workflow(
@@ -631,6 +659,7 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         permission_grants=_permission_grants(lines),
         included=tuple(sorted(included)),
         unread_templates=tuple(unread),
+        missing_templates=tuple(missing),
     )
 
 

@@ -757,14 +757,19 @@ def lint_command(cmd: dict, base: str, named_by: set[str] | None = None,
                            characters=len(description), cap=CAP_DESCRIPTION_PORTABLE, **where))
 
     # A router's description names its flows and nothing more; the map of triggers per flow lives
-    # in the body, so the 250 budget binds a router too (`sk-router-description` binds its flows).
-    if len(description) > CAP_DESCRIPTION_BUDGET:
+    # in the body, so the 250 budget binds a router too. The names `sk-router-description` demands
+    # are not charged: a router with many flows could not pass both.
+    flows = router_flows(cmd)
+    named = [flow for flow in flows if _names_flow(description, flow)]
+    charged = len(description) - len(", ".join(named))
+    if charged > CAP_DESCRIPTION_BUDGET:
+        besides = " besides the flow names" if named else ""
         out.append(finding("sk-description-budget",
-                           "error" if plugin_source and router_flows(cmd) else "warn",
-                           f"description is {len(description)} characters, over the "
+                           "error" if plugin_source and flows else "warn",
+                           f"description is {charged} characters{besides}, over the "
                            f"{CAP_DESCRIPTION_BUDGET} budget — put the key use case first and "
                            "trim the rest",
-                           characters=len(description), cap=CAP_DESCRIPTION_BUDGET, **where))
+                           characters=charged, cap=CAP_DESCRIPTION_BUDGET, **where))
 
     # Both codes below judge ROUTING FROM PROSE, so both are scoped to a description
     # that is actually in context. For a typed-only command there is no listing for a
@@ -1007,13 +1012,16 @@ def router_grant_findings(cmd: dict, flows: dict[str, str], where: dict) -> list
                     **where)]
 
 
+def _names_flow(description: str, flow: str) -> bool:
+    return bool(re.search(r"(?<![a-z0-9-])" + re.escape(flow) + r"(?![a-z0-9-])", description))
+
+
 def router_description_findings(cmd: dict, flows: dict[str, str], where: dict) -> list[dict]:
     """`sk-router-description` (error): a flow of the router's table that the description does not
     name. The description is the only text always in context, so a flow it omits is a flow the
     user's wording cannot reach."""
     description = str(cmd["frontmatter"].get("description", ""))
-    missing = [f for f in flows
-               if not re.search(r"(?<![a-z0-9-])" + re.escape(f) + r"(?![a-z0-9-])", description)]
+    missing = [f for f in flows if not _names_flow(description, f)]
     if not missing:
         return []
     shown = ", ".join(f"`{f}`" for f in missing)
