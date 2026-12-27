@@ -800,7 +800,8 @@ class Tarefas(Panel):
             row = m["rows"][str(status["id"])]
             serves.append({**milestones.chip(ident), "why": marcos.why(row), "situation": m["situation"],
                            "forecast": m["forecast"]})
-        node = self._schedule_nodes(ctx).get(str(status["id"])) or {}
+        nodes, unscheduled = self._schedule_read(ctx)
+        node = nodes.get(str(status["id"])) or {}
         planned = node.get("end") or node.get("target")
         service = status.get("service") or {}
         people, team_of = marcos.people_names(config), marcos.team_names(config)
@@ -830,7 +831,8 @@ class Tarefas(Panel):
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
-            "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
+            "waiting": waiting, **self._links(ctx, str(status["id"]), rows, nodes),
+            **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
@@ -886,12 +888,9 @@ class Tarefas(Panel):
                           "note": notes[name] if here <= 0 else ""})
         return found
 
-    def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict]) -> dict[str, list[dict]]:
+    def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict],
+               nodes: Mapping[str, dict]) -> dict[str, list[dict]]:
         """What `spec_id` depends on and what waits for it, from the schedule's own edges."""
-        try:
-            nodes = {str(n["id"]): n for n in self._verb(ctx, "schedule", "--all").get("nodes") or ()}
-        except Refused:
-            return {"depends_on": [], "dependents": []}
         steps = {r["id"]: "blocked" if r["stage"] == "blocked" else r["lane"] for r in rows}
 
         needs = [str(d) for d in (nodes.get(spec_id) or {}).get("dependsOn") or ()]
@@ -1067,17 +1066,21 @@ class Tarefas(Panel):
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 
-    def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
-        """The schedule's nodes by id and, in words, why there are none (a dependency cycle leaves it without any)."""
+    def _schedule_read(self, ctx: PortalContext) -> tuple[dict[str, dict], str]:
+        """The schedule's nodes by id and why it was refused, "" when it was not. A refused schedule still answers
+        what it can (a dependency cycle leaves it without dates)."""
         code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
-        why = tr("dependências em ciclo, {list}",
-                 list=" → ".join("#" + str(i) for i in payload["cycle"])) if payload.get("cycle") else \
-            str(payload.get("message") or payload.get("error") or tr("o cronograma não respondeu"))
-        return {str(n["id"]): n for n in payload.get("nodes") or ()}, [tr("datas não lidas: {why}",
-                                                                          why=why)] if code else []
+        why = ""
+        if code or payload.get("ok") is False:
+            why = tr("dependências em ciclo, {list}",
+                     list=" → ".join("#" + str(i) for i in payload["cycle"])) if payload.get("cycle") else \
+                shown_reason(payload.get("message") or payload.get("error") or tr("o cronograma não respondeu"))
+        return {str(n["id"]): n for n in payload.get("nodes") or ()}, why
 
-    def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
-        return self._dates(ctx)[0]
+    def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
+        """`_schedule_read`, with the reason as the epic's health says it."""
+        nodes, why = self._schedule_read(ctx)
+        return nodes, [tr("datas não lidas: {why}", why=why)] if why else []
 
     @staticmethod
     def _detail(features: list[dict], loose: list[dict], nodes: Mapping[str, dict], waits: list[dict]) -> None:
