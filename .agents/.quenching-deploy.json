@@ -106,6 +106,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/scopes.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/slot_paths.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",
@@ -425,6 +427,8 @@
     ".agents/quenching/assets/bin/quenching/proof/ratchet.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/readme.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/proof/run.py": "source",
 
     ".agents/quenching/assets/bin/quenching/security/__init__.py": "source",
 

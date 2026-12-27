@@ -99,7 +99,12 @@ def _cost(raw: Any) -> tuple[dict | None, dict]:
                 return _refusal(f"`cost.scopes.{key}` must be a non-empty command")
             resolved[key] = value.strip()
         result["scopes"] = dict(sorted(resolved.items()))
-    unknown = sorted(set(raw) - {"tempRoot", "workers", "scopes"})
+    rerun = raw.get("rerun")
+    if rerun is not None:
+        if not isinstance(rerun, str) or not rerun.strip():
+            return _refusal("`cost.rerun` must be the command that repeats only what failed")
+        result["rerun"] = rerun.strip()
+    unknown = sorted(set(raw) - {"tempRoot", "workers", "scopes", "rerun"})
     if unknown:
         return _refusal(f"`cost.{unknown[0]}` is not a key of the cost contract")
     return result, {}
