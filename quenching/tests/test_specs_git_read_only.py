@@ -93,6 +93,7 @@ OTHER = {
     "export": ("reads: writes a local directory", ["export", "--all", "--out", "{out}"]),
     "mcp": ("server: each tool is a verb above", None),
     "serve": ("server: the portal refuses through store_loan", None),
+    "verify-ran": ("filters a shell stream: opens no repository and no store", None),
 }
 READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
