@@ -12,7 +12,8 @@ from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.legacy.hybrid import (MARKER_REMEDY, SPEC_LABEL, filled, hybrid_join, hybrid_part_total,
                                            hybrid_title_join, hybrid_unwrap, hybrid_unwrap_part,
-                                           marker_displaced, unreadable_fields)
+                                           marker_displaced,
+                                           marker_quoted, unreadable_fields)
 from quenching.specs.parse import PHASES, declared_tags, derive_info
 
 
@@ -100,6 +101,8 @@ class GitHubReader:
     def __init__(self, repo: str, cwd: str) -> None:
         self.repo = repo
         self.cwd = cwd
+        #: Numbers of the ordinary issues that only quote the spec marker, filled by the listing.
+        self.quoting: list[int] = []
         # descriptor, issue number, first chunk, how many parts the marker declares,
         # issue title, native fields, the issue's own labels and when it was last updated
         self._rows: list[tuple[dict, int, str, int, str, dict, list[str], str | None]] | None = None
@@ -213,6 +216,8 @@ class GitHubReader:
         if displaced:
             raise _unread(f"{_numbers(displaced)}: the text holds the hidden marker of a spec, and "
                           f"not at its start; {MARKER_REMEDY}", issues=sorted(displaced))
+        self.quoting = sorted(number for number, issue in issues
+                              if marker_quoted(issue.get("body"), self._by_tool(issue)))
         for number, issue in blank.items():
             if said[number][1].strip() or self._by_tool(issue):
                 raise _unread(f"issue #{number} holds a spec, and its text came back empty",
