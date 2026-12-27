@@ -9,6 +9,9 @@ https://docs.github.com/en/rest/branches/branches#get-a-branch
 `present`: at least one check is required, named in `contexts` · `absent`: both reads answered and
 none is · `unreadable`: nothing is claimed, and `why` says what the host answered. A ruleset may let
 somebody bypass it; these reads do not say who, so `present` never means "nobody can".
+
+With `mark_partial`, a `present` row carries `partial`, the why, when `contexts` may not be every
+required check: a full page of rules, a read that did not answer, or a required check with no name.
 """
 from __future__ import annotations
 
@@ -43,6 +46,18 @@ def _by_ruleset(rules: list) -> list[str]:
             for name in _names((rule.get("parameters") or {}).get("required_status_checks"))]
 
 
+def _unnamed(rules: list) -> bool:
+    """Whether an entry of the rules may require a check that `_by_ruleset` cannot name."""
+    for rule in rules:
+        if not isinstance(rule, dict):
+            return True
+        if rule.get("type") == "required_status_checks":
+            checks = (rule.get("parameters") or {}).get("required_status_checks")
+            if not isinstance(checks, list) or len(_names(checks)) != len(checks):
+                return True
+    return False
+
+
 def _by_protection(branch: dict) -> list[str] | None:
     """The classic checks; None when GitHub says the branch is protected and leaves the block out."""
     protection = branch.get("protection")
@@ -54,8 +69,9 @@ def _by_protection(branch: dict) -> list[str] | None:
     return [*(required.get("contexts") or []), *_names(required.get("checks"))]
 
 
-def read(tool: Tool, cwd: str, gh: str, branch: str) -> dict:
-    """`{branch, state, contexts}` plus `why` when unreadable. `tool` is preflight's runner."""
+def read(tool: Tool, cwd: str, gh: str, branch: str, *, mark_partial: bool = False) -> dict:
+    """`{branch, state, contexts}` plus `why` when unreadable or `partial` when maybe not whole.
+    `tool` is preflight's runner."""
     ref = quote(branch, safe="")
     rules, rules_why = _get(tool, cwd, gh, f"rules/branches/{ref}?per_page={PAGE}")
     if not rules_why and not isinstance(rules, list):
@@ -65,11 +81,14 @@ def read(tool: Tool, cwd: str, gh: str, branch: str) -> dict:
     if classic is None and not summary_why:
         summary_why = "GitHub did not say what the branch protection requires"
     contexts = sorted({*(_by_ruleset(rules) if rules else []), *(classic or [])})
-    if contexts:
-        return {"branch": branch, "state": "present", "contexts": contexts}
     if rules and len(rules) >= PAGE:
         rules_why = "the list of rules may be incomplete"
     why = "; ".join(dict.fromkeys(w for w in (rules_why, summary_why) if w))
+    if contexts:
+        partial = mark_partial and (why or (
+            "a rule may require a check it does not name" if _unnamed(rules or []) else ""))
+        return {"branch": branch, "state": "present", "contexts": contexts,
+                **({"partial": partial} if partial else {})}
     if why:
         return {"branch": branch, "state": "unreadable", "contexts": [], "why": why}
     return {"branch": branch, "state": "absent", "contexts": []}

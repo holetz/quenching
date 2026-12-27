@@ -244,6 +244,42 @@ class OnGitHub(Proof):
         self.cancelled_beside_a_green_one(("Gate", None, 1), total=2, running=True)
         self.assertEqual("unknown", self.proof(code=1)["state"])
 
+    def a_green_gate(self, rules: list | None = None, branch: object = None) -> None:
+        self.answer(merge=runs(run(2, "push")))
+        self.host.answers["/jobs"] = jobs(Gate="success")
+        if rules is not None:
+            self.host.answers["/rules/branches/main"] = rules
+        if branch is not None:
+            self.host.answers["/branches/main"] = branch
+
+    def test_required_checks_that_may_not_be_whole_never_prove(self):
+        self.promote()
+        gate = {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Gate"}]}}
+        classic = {"protected": True, "protection": {"required_status_checks": {"contexts": ["Gate"]}}}
+        other = {"type": "deletion"}
+        cases = {
+            "a full page of rules": ([gate, *[other] * 99], None, "may be incomplete"),
+            "the protection not answered": ([gate], (1, "", "gh: HTTP 502"), "HTTP 502"),
+            "the protection left out": ([gate], {"protected": True}, "did not say"),
+            "rules in an unknown shape": ({"message": "x"}, classic, "unknown shape"),
+            "a check with no name": ([gate, {**gate, "parameters": {"required_status_checks": [{}]}}], None, "name"),
+            "checks in an unknown shape": ([gate, {**gate, "parameters": {}}], None, "name"),
+        }
+        for name, (rules, branch, said) in cases.items():
+            with self.subTest(name=name):
+                self.a_green_gate(rules, branch)
+                got = self.proof(code=1)
+                self.assertEqual("unknown", got["state"], got)
+                self.assertIn(said, got["reasons"][0])
+                self.host.answers["/jobs"] = jobs(Gate="failure")
+                self.assertEqual("not-proved", self.proof(code=1)["state"])
+
+    def test_a_page_of_rules_short_of_full_still_proves(self):
+        self.promote()
+        gate = {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Gate"}]}}
+        self.a_green_gate([gate, *[{"type": "deletion"}] * 98])
+        self.assertEqual("proved", self.proof()["state"])
+
     def test_only_the_required_check_proves(self):
         self.promote()
         cases = {"another job": jobs(Lint="success"), "skipped": jobs(Gate="skipped"), "red": jobs(Gate="failure")}
@@ -465,6 +501,32 @@ class OnAzure(Proof):
                 self.assertIn(said, got["reasons"][0])
                 self.answer(self.build(2, "individualCI", self.merge, result="failed"))
                 self.assertEqual("not-proved", self.proof(code=1)["state"])
+
+    def test_policies_that_may_not_be_whole_never_prove(self):
+        def policy(definition: object = 5, **over: object) -> dict:
+            return {"id": 1, "isEnabled": True, "isBlocking": True,
+                    "type": {"id": release_proof.build_policy.BUILD_POLICY},
+                    "settings": {"buildDefinitionId": definition, "scope": [
+                        {"repositoryId": "r-1", "refName": "refs/heads/main", "matchKind": "Exact"}]}, **over}
+        cases = {"a full page": ([policy()] * 100, None), "a count that disagrees": ([policy()], 2),
+                 "a malformed one beside": ([policy(), "?"], None),
+                 "one naming no pipeline": ([policy(), policy(None)], None)}
+        for name, (listed, count) in cases.items():
+            with self.subTest(name=name):
+                self.answer(self.build(2, "individualCI", self.merge), policies=listed)
+                if count:
+                    self.host.answers["/policy/configurations?"]["count"] = count
+                got = self.proof(code=1)
+                self.assertEqual("unknown", got["state"], got)
+                self.assertIn("build polic", got["reasons"][0])
+                self.host.answers["/build/builds?"] = {"value": []}
+                self.assertEqual("not-proved", self.proof(code=1)["state"])
+
+    def test_a_page_of_policies_short_of_full_still_proves(self):
+        self.answer(self.build(2, "individualCI", self.merge))
+        listed = self.host.answers["/policy/configurations?"]["value"] * 99
+        self.answer(self.build(2, "individualCI", self.merge), policies=listed)
+        self.assertEqual("proved", self.proof()["state"])
 
     def test_a_count_that_disagrees_is_unknown(self):
         self.answer(self.build(2, "individualCI", self.merge))
