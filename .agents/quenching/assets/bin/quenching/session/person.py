@@ -343,6 +343,8 @@ def read_opencode(cwd: Path, marks: dict, now: int, running: str | None = None,
                     out["other-repository"] += 1
                 elif row.id == root or row.updated > now - RECENT_MS:
                     out["running"] += 1
+                elif row.updated < now - WINDOW_MS:
+                    out["older"] += 1       # none of its turns is in the window: not opened
                 else:
                     said.extend(_opencode_said(db, tables, row.id, now - WINDOW_MS, reading.turns_out))
         finally:
