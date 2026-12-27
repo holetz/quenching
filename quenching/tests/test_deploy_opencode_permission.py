@@ -20,6 +20,7 @@ from quenching.deploy import cli, mcpfiles  # noqa: E402
 
 ARGV = ["python3", ".agents/quenching/assets/bin/cq", "mcp"]
 OURS = list(access.OPENCODE_BASH)
+ASKS = list(access.RETURN_PATTERNS)
 CQ = ".agents/quenching/bin/cq"
 COMMANDS = [CQ, f"{CQ} specs list", f"{CQ} git push origin main", f"./{CQ} git push",
             f"python3 {CQ} git push", f"python {CQ} doctor", f"{CQ} rm -rf x",
@@ -216,7 +217,7 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         target.recorded = {**target.recorded, "bash": [*target.recorded["bash"], "old-cq *"]}
         self.assertTrue(target.plan(check=True)["files"])
         target.deploy()
-        self.assertEqual([*OURS, "mine *"], list(target.doc["permission"]["bash"]))
+        self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
         self.assertEqual(OURS, target.recorded["bash"])
 
     def test_an_ask_on_an_installed_allow_is_the_users(self):
@@ -227,6 +228,48 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         target.deploy()
         self.assertEqual("ask", target.doc["permission"]["bash"][f"{CQ} *"])
         self.assertNotIn(f"{CQ} *", target.recorded["bash"])
+
+    def test_the_send_asks_after_the_allows_and_the_dry_run_stays_free(self):
+        target = Target(self)
+        target.deploy()
+        self.assertEqual([*OURS, *ASKS], list(target.doc["permission"]["bash"]))
+        for command in (f"{CQ} specs finding-return --write --plan ab",
+                        f"python3 {CQ} specs finding-return --plan ab --write"):
+            self.assertEqual("ask", decide(target.doc, command))
+        self.assertEqual("allow", decide(target.doc, f"{CQ} specs finding-return --json"))
+        self.assertEqual(ASKS, target.recorded["ask"])
+        before = target.text
+        self.assertEqual([], target.plan(check=True)["files"])
+        target.deploy()
+        self.assertEqual(before, target.text)
+
+    def test_an_installed_file_gains_the_ask_and_keeps_the_users_order(self):
+        target = Target(self, json.dumps({"permission": {"edit": "ask", "bash": {
+            **dict.fromkeys(OURS, "allow"), "mine *": "allow"}}}))
+        target.recorded = {"subagentDepth": None, "denyTools": [], "externalDirectory": [],
+                           "bash": OURS}
+        target.deploy()
+        self.assertEqual(["edit", "bash"], list(target.doc["permission"]))
+        self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
+
+    def test_a_rule_of_the_users_for_the_verb_stays_alone(self):
+        own = f"{CQ} specs finding-return*"
+        for effect in ("allow", "ask", "deny"):
+            target = Target(self, json.dumps({"permission": {"bash": {own: effect}}}))
+            target.deploy()
+            self.assertEqual([*OURS, own], list(target.doc["permission"]["bash"]), effect)
+            self.assertEqual([], target.recorded["ask"])
+
+    def test_an_earlier_deny_never_becomes_an_ask(self):
+        target = Target(self, json.dumps({"permission": {"*": "deny", "bash": {}}}))
+        target.deploy()
+        self.assertEqual("deny", decide(target.doc, f"{CQ} specs finding-return --write"))
+
+    def test_leaving_opencode_takes_the_recorded_ask_out(self):
+        target = Target(self)
+        target.deploy()
+        left = mcpfiles.opencode_strip(target.text, target.recorded)
+        self.assertNotIn("finding-return", left)
 
     def test_the_output_names_the_rule_and_the_allows_without_effect(self):
         target = Target(self, json.dumps({"permission": {"bash": {f"{CQ} git push*": "deny"}}}))
