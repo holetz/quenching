@@ -41,7 +41,7 @@ import shutil
 import subprocess
 import tempfile
 import textwrap
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -320,21 +320,31 @@ def _declares_hooks(text: str) -> bool:
     return any(key_name(line) == "hooks" for line in text[:_body_start(text)].splitlines())
 
 
-def _only_points(text: str, family: str, flow: str) -> bool:
-    """Whether a shortcut's body is nothing, or the one line that loads its own reference, a link
-    label being no more than that reference, its member or its flow. Any other text may be an
-    instruction of its own."""
+def _folders(files: Iterable[str]) -> set[str]:
+    return {parent.as_posix() for rel in files for parent in Path(rel).parents}
+
+
+def _only_points(text: str, family: str, flow: str,
+                 moments: list[tuple[str, str, set[str]]]) -> bool:
+    """Whether a shortcut's body is nothing, or the one line that loads its own reference: the path
+    ends in `<family>/references/<flow>.md` or `<family>-flows/<flow>.md` and resolves, from the
+    repository root or from the shortcut's folder and through folders that exist, to the reference
+    file, and a link label is exactly that path as written, its file name, the member name or the
+    flow name. Any other text may be an instruction of its own. `moments` is the shortcut, the
+    reference and the folders, as they are today and as the layout move leaves them."""
     lines = [line.strip() for line in text[_body_start(text):].splitlines() if line.strip()]
     if not lines:
         return True
     found = _POINTER_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
-    references = (f"/{family}-flows/{flow}.md", f"/{family}/references/{flow}.md")
-    if not found or not found["path"].endswith(references):
+    if not found:
         return False
-    label = (found["label"] or "").strip("`")
-    return (found["label"] is None
-            or label in (found["path"], flow, f"{family}-{flow}", f"{flow}.md", f"references/{flow}.md")
-            or label.endswith(references) and len(label.split()) == 1)
+    path, label = found["path"], found["label"]
+    return (path.endswith((f"/{family}-flows/{flow}.md", f"/{family}/references/{flow}.md"))
+            and label in (None, path, posixpath.basename(path), f"{family}-{flow}", flow)
+            and any(posixpath.normpath(posixpath.join(folder, path)) == reference
+                    and _walks(folder, path, folders.__contains__)
+                    for shortcut, reference, folders in moments
+                    for folder in ("", posixpath.dirname(shortcut))))
 
 
 # The router replaces `name` and `description`; the rest is what quenching wrote on its own typed
@@ -374,6 +384,7 @@ def build_routers(plan: Plan) -> list[dict]:
                         "relpath": src[len(commands):] if src.startswith(commands) else f"{name}/SKILL.md",
                         "frontmatter": parse_frontmatter(text)})
     by_name = {entry["command"].lstrip("/"): entry for entry in entries}
+    today, after = _folders(final.values()), _folders(final)
     routers = []
     for family, item in compute_families(entries).items():
         if not item["candidate"]:
@@ -386,6 +397,7 @@ def build_routers(plan: Plan) -> list[dict]:
         if item["kind"] == "new" and os.path.lexists(plan.repo / router):
             conflicts.append({"path": router, "with": family, "why": "the file exists but is not tracked"})
         for member, flow in zip(members, item["flows"]):
+            target = f"{skills}{family}/references/{flow}.md"
             if by_name[member]["unread"]:
                 conflicts.append({"path": by_name[member]["path"], "with": family,
                                   "why": f"its `allowed-tools` cannot be read: {by_name[member]['unread']}"})
@@ -399,7 +411,11 @@ def build_routers(plan: Plan) -> list[dict]:
                 conflicts += [{"path": src, "with": family,
                                "why": "a file of the shortcut, which grouping deletes"}
                               for src in extra]
-                if not _only_points(by_name[member]["text"], family, flow):
+                path = by_name[member]["path"]
+                moments = [moment for dst, src in final.items()
+                           if _reference_home(dst, family) == target
+                           for moment in ((path, src, today), (folder + "SKILL.md", dst, after))]
+                if not _only_points(by_name[member]["text"], family, flow, moments):
                     conflicts.append({"path": by_name[member]["path"], "with": family,
                                       "why": "the shortcut holds instructions of its own; move them "
                                              "into its reference and leave one `Read <reference>` line"})
@@ -407,7 +423,6 @@ def build_routers(plan: Plan) -> list[dict]:
                                "why": f"its frontmatter declares `{printable(key)}`, which is lost "
                                       "when the shortcut is deleted"}
                               for key in _extra_keys(by_name[member]["text"])]
-            target = f"{skills}{family}/references/{flow}.md"
             if item["kind"] == "new":
                 unread = _unreadable_grant(by_name[member]["text"],
                                            by_name[member]["frontmatter"].get("allowed-tools", ""))
@@ -438,16 +453,17 @@ def _table_flows(router_text: str) -> set[str]:
     return set(TABLE_ROW_RE.findall(router_text))
 
 
+def _reference_home(path: str, family: str) -> str | None:
+    """Where a reference of the family ends up: beside the router, wherever it is today."""
+    home = f"{SKILLS.as_posix()}/{family}/references/"
+    for old in (home, f".agents/references/{family}-flows/", f".claude/references/{family}-flows/"):
+        if path.startswith(old):
+            return home + path[len(old):]
+    return None
+
+
 def _existing_refs(final: dict[str, str], family: str) -> set[str]:
-    """Where the family's references end up: beside the router, wherever they are today."""
-    out = set()
-    for path in final:
-        for old in (f".agents/references/{family}-flows/", f".claude/references/{family}-flows/"):
-            if path.startswith(old):
-                out.add(f"{SKILLS.as_posix()}/{family}/references/{path[len(old):]}")
-        if path.startswith(f"{SKILLS.as_posix()}/{family}/references/"):
-            out.add(path)
-    return out
+    return {home for path in final if (home := _reference_home(path, family))}
 
 
 def invocation(path: str) -> str | None:

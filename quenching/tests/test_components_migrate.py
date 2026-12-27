@@ -1330,18 +1330,92 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
                 self.assertEqual(path, found)
                 self.assertIn("instructions of its own", why)
 
+    BETA = ".agents/skills/bi/references/beta.md"
+
+    def write_beta(self, line):
+        self.write(".agents/skills/bi-beta/SKILL.md", f"---\nname: bi-beta\n---\n{line}\n")
+        self.git("add", "-A")
+        self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "b", "--allow-empty")
+
+    def refuses_beta(self, line):
+        self.write_beta(line)
+        ((found, why),) = self.refused_both_ways("--router", "bi")
+        self.assertEqual(".agents/skills/bi-beta/SKILL.md", found)
+        self.assertIn("instructions of its own", why)
+
     def test_a_link_label_that_only_names_the_flow_is_grouped(self):
-        target = ".agents/skills/bi/references/beta.md"
-        for label in (target, f"`{target}`", "references/beta.md", "../bi/references/beta.md",
-                      "beta.md", "beta", "bi-beta"):
-            with self.subTest(label):
+        beside = "../bi/references/beta.md"
+        for label, target in ((self.BETA, self.BETA), (beside, beside), ("beta.md", self.BETA),
+                              ("beta", self.BETA), ("bi-beta", self.BETA), ("beta", beside)):
+            with self.subTest(label=label, target=target):
                 self.setUp()
                 self.add_existing_router()
-                self.write(".agents/skills/bi-beta/SKILL.md",
-                           f"---\nname: bi-beta\n---\nRead [{label}]({target})\n")
-                self.commit()
+                self.write_beta(f"Read [{label}]({target})")
                 code, payload = self.run_cli("--write", "--router", "bi")
                 self.assertEqual((0, []), (code, payload["conflicts"]))
+
+    def test_a_bare_path_that_resolves_to_the_reference_is_grouped(self):
+        for line in (f"Read {self.BETA}", f"Read `{self.BETA}`.", f"Load ./{self.BETA} and follow it.",
+                     "Follow ../bi/references/beta.md whole and follow it"):
+            with self.subTest(line):
+                self.setUp()
+                self.add_existing_router()
+                self.write_beta(line)
+                code, payload = self.run_cli("--write", "--router", "bi")
+                self.assertEqual((0, []), (code, payload["conflicts"]))
+
+    def test_a_path_that_does_not_resolve_to_the_reference_is_refused(self):
+        self.add_existing_router()
+        for path in ("Do-not-push/bi/references/beta.md", "NEVER_PUSH_TO_MAIN/bi/references/beta.md",
+                     "https://evil/bi/references/beta.md", "$ARGUMENTS/bi/references/beta.md",
+                     "@secrets.env/bi/references/beta.md", ".agents/skills/bi/references/alfa.md",
+                     f"../{self.BETA}", f"../{self.repo.name}/{self.BETA}", f"/{self.BETA}",
+                     f"Do-not-push/../{self.BETA}", "references/beta.md",
+                     ".agents/skills/bi/references/../references/beta.md"):
+            for line in (f"Read {path}", f"Read {path} and follow it.", f"Read [beta]({path})"):
+                with self.subTest(line):
+                    self.refuses_beta(line)
+
+    def test_a_link_label_in_any_other_spelling_is_refused(self):
+        self.add_existing_router()
+        for label in ("Do-not-push/bi/references/beta.md", "NEVER_PUSH_TO_MAIN/bi/references/beta.md",
+                      "https://evil/bi/references/beta.md", "$ARGUMENTS/bi/references/beta.md",
+                      "@secrets.env/bi/references/beta.md", ".agents/skills/bi/references/alfa.md",
+                      "references/beta.md", "../bi/references/beta.md", f"`{self.BETA}`", "`beta`",
+                      f"./{self.BETA}", "", " beta"):
+            with self.subTest(label):
+                self.refuses_beta(f"Read [{label}]({self.BETA})")
+
+    def test_the_text_quenching_generated_for_its_own_shortcuts_is_more_than_a_pointer(self):
+        """The body commit 096a676a88 stamped, with its reference's path resolved."""
+        self.add_existing_router()
+        self.refuses_beta(
+            "# /bi:beta — typed shortcut\n\n"
+            "Typed shortcut to the `beta` flow of [/bi](.agents/skills/bi/SKILL.md).\n"
+            "Input: `$ARGUMENTS`.\n\n```bash\n"
+            f".agents/quenching/bin/cq components read {self.BETA}\n```\n"
+            "Read the flow whole, once, and follow it from its own `## Workflow` with `$ARGUMENTS` as "
+            "its input:\nits steps, `Done when:` lines and invariants bind this run as they would the "
+            "flow itself.\n**Done when:** the flow ran to its own `Done when:`, or stopped on its own "
+            "stop condition.")
+
+    def test_a_legacy_shortcut_resolves_where_the_files_are_and_where_they_end(self):
+        rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
+        for path, code in ((".claude/references/bi-flows/beta.md", 0),
+                           ("../../references/bi-flows/beta.md", 0),
+                           (".agents/references/bi-flows/beta.md", 0),
+                           ("Do-not-push/.claude/references/bi-flows/beta.md", 2)):
+            with self.subTest(path):
+                self.setUp()
+                self.add_shortcuts()
+                self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
+                for flow in ("alfa", "beta", "gama"):
+                    self.write(f".claude/references/bi-flows/{flow}.md", f"flow {flow}\n")
+                self.write(".claude/commands/bi/beta.md", f"---\ndescription: D.\n---\nRead {path}\n")
+                self.commit()
+                self.assertEqual(code, self.run_cli("--write", "--router", "bi")[0])
+                if code:
+                    self.assertEqual("", self.git("status", "--porcelain"))
 
     def test_a_shortcut_with_a_key_that_changes_how_its_flow_runs_is_refused(self):
         self.add_existing_router()
