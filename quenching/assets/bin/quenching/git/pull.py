@@ -446,6 +446,13 @@ def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> 
     return None if has_links(info) and _release_pr(base, head, sid) else bad
 
 
+def _release_of(base: str, head: str):
+    """The `other` proof of a composite's release PR, as the merge already judges it."""
+    def judge(info: dict, bad: dict) -> dict | None:
+        return None if has_links(info) and _release_pr(base, head, str(info["id"])) else bad
+    return judge
+
+
 def unreviewed(spec: str | None, head: str | None, base: str, branch: str) -> dict | None:
     """The refusal of a repair whose review does not cover `head`; None for any other spec."""
     if not spec:
@@ -802,8 +809,8 @@ def _stamp(spec: str, number: int, url: str) -> dict:
     return {"ok": True, "value": quiet.seen.get("value")}
 
 
-def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
-                  sweep: bool = False) -> dict | None:
+def _spec_vs_head(spec: str, head: str, *, by_name: bool = True, sweep: bool = False,
+                  other=None) -> dict | None:
     """Refuse BEFORE any PR exists: the spec must exist and own `head`.
 
     The spec owns the branch its `branch.work` record names; before that record exists, the
@@ -811,7 +818,8 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
     `worktree add`, where the convention need not carry the id but a name carrying ANOTHER spec's
     id is still refused. With `sweep`, a spec whose archive would refuse `sp-unswept` is refused
     here too, while the conclude that owes the `swept` record is still running (spec 2313).
-    `None` means the pair is fine."""
+    `other(info, refusal)` is a caller's further proof for a head the spec does not own: `None`
+    accepts it. `None` means the pair is fine."""
     quiet = _Quiet()
     backend, err = open_backend(find_repo_root(os.getcwd()))
     info, err2 = (None, err) if err else read_one(backend, spec, quiet)
@@ -832,9 +840,11 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
         other = re.match(r"(?:.+/)?(\d+)-", head)
         owned = other is None or other.group(1) == sid
     if not owned:
-        return {"code": "git-pr-spec-head-mismatch",
-                "message": f"spec {sid} does not own branch {head}"
-                           + (f" (its branch record is {work})" if work else "")}
+        bad = {"code": "git-pr-spec-head-mismatch",
+               "message": f"spec {sid} does not own branch {head}"
+                          + (f" (its branch record is {work})" if work else "")}
+        if bad := other(info, bad) if other else bad:
+            return bad
     if sweep and sweep_owed(info.get("frontmatter") or {}):
         return {"code": "git-pr-unswept",
                 "message": f"spec {sid} is approved by orchestrator-forced and carries no `swept` "
@@ -899,6 +909,10 @@ def _record(args) -> int:
                        "message": "--number must be positive and --url the PR's https webUrl "
                                   "(never an /_apis/ URL)"}, args.json)
     bad = _spec_vs_head(args.spec, args.head)
+    if bad and bad["code"] == "git-pr-spec-head-mismatch":   # only then are the PR's ends read
+        _, _, base, _, fork = _view(url)
+        if not fork:
+            bad = _spec_vs_head(args.spec, args.head, other=_release_of(base, args.head))
     if bad:
         return refuse(bad, args.json)
     real = _real_head(number, url)
@@ -1122,7 +1136,8 @@ def _create(args) -> int:
         return refuse({"code": "git-pr-work-item-invalid",
                        "message": "--work-item must be positive"}, args.json)
     if args.spec:
-        bad = _spec_vs_head(args.spec, args.head, sweep=True)
+        bad = _spec_vs_head(args.spec, args.head, sweep=True,
+                            other=_release_of(args.base, args.head))
         if bad:
             return refuse(bad, args.json)
     if args.body == "-":
