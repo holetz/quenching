@@ -364,21 +364,143 @@ def _has_parser_and_arming_flag(tree: ast.AST) -> bool:
     return has_parser and has_flag
 
 
+def _leaves(statement: ast.stmt) -> bool:
+    if isinstance(statement, (ast.Return, ast.Raise)):
+        return True
+    return (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call)
+            and _call_name(statement.value.func) == "exit")
+
+
+def _previews_by_default(tree: ast.AST) -> bool:
+    """A `store_true` flag of the script that it reads as `if not args.<flag>:` to leave."""
+    flags: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_name(node.func) != "add_argument":
+            continue
+        keywords = {item.arg: getattr(item.value, "value", None) for item in node.keywords}
+        names = [arg.value for arg in node.args
+                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+        if keywords.get("action") != "store_true" or not names or not names[0].startswith("-"):
+            continue
+        long = next((name for name in names if name.startswith("--")), names[0])
+        flags.add(keywords.get("dest") or long.lstrip("-").replace("-", "_"))
+    return any(
+        isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)
+        and isinstance(node.test.op, ast.Not) and isinstance(node.test.operand, ast.Attribute)
+        and node.test.operand.attr in flags and _leaves(node.body[-1])
+        for node in ast.walk(tree))
+
+
+# A receiver, or what it is bound to, that reaches outside the machine.
+_EXTERNAL = re.compile(r"client|session|cursor|connection|conn\b|volume|spark|workspace|dbutils|bucket"
+                       r"|blob|s3|requests|httpx|dbfs:|abfss?:|/Volumes/", re.I)
+_REMOTE_PATH = re.compile(r"s3:|dbfs:|abfss?:|/Volumes/")
+# What builds a value that lives and dies with the script.
+_LOCAL_VALUES = frozenset({
+    "BytesIO", "Counter", "NamedTemporaryFile", "OrderedDict", "StringIO", "TemporaryFile", "defaultdict",
+    "deque", "dict", "list", "md5", "open", "set", "sha1", "sha256", "sha512",
+})
+_CONTAINERS = (ast.Dict, ast.DictComp, ast.List, ast.ListComp, ast.Set, ast.SetComp)
+
+
+def _is_local_value(value: ast.expr) -> bool:
+    if isinstance(value, _CONTAINERS):
+        return True
+    if not isinstance(value, ast.Call):
+        return False
+    if _call_name(value.func) == "setdefault" and len(value.args) == 2:
+        return _is_local_value(value.args[1])
+    return _call_name(value.func) in _LOCAL_VALUES
+
+
+def _bindings(tree: ast.AST) -> dict[str, list[ast.expr]]:
+    """What each name or attribute of the script is given, by its source text."""
+    bound: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            pairs = [(target, node.value) for target in node.targets]
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            pairs = [(node.target, node.value)]
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            pairs = [(node.optional_vars, node.context_expr)]
+        else:
+            continue
+        for target, value in pairs:
+            if isinstance(target, (ast.Name, ast.Attribute)):
+                bound.setdefault(ast.unparse(target), []).append(value)
+    return bound
+
+
+def _destination(call: ast.Call, bound: dict[str, list[ast.expr]]) -> str:
+    """`local`, `external` or `unknown`: where one write call lands."""
+    if not isinstance(call.func, ast.Attribute):
+        return "unknown"
+    receiver = call.func.value
+    text = ast.unparse(receiver)
+    if text.startswith(("sys.", "self.wfile")) or text.endswith((".stdin", ".stdout", ".stderr")):
+        return "local"
+    values = bound.get(text) or ([receiver] if isinstance(receiver, ast.Call) else [])
+    sources = [ast.unparse(value) for value in values]
+    if values and all(map(_is_local_value, values)) and not any(map(_REMOTE_PATH.search, sources)):
+        return "local"
+    return "external" if any(map(_EXTERNAL.search, (text, *sources))) else "unknown"
+
+
+def _process_names(tree: ast.AST) -> set[str]:
+    """How the script spells a call that starts a process."""
+    names = {"os.system", "os.popen"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.update(f"{alias.asname or alias.name}.{verb}" for alias in node.names
+                         if alias.name == "subprocess"
+                         for verb in ("run", "call", "check_call", "check_output", "Popen"))
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            names.update(alias.asname or alias.name for alias in node.names)
+    return names
+
+
+def _write_reach(tree: ast.AST) -> str | None:
+    """`external` when a write of the script certainly leaves it, `unknown` when it cannot be told
+    (a process it starts included: a command line tool can write remotely), else None."""
+    processes = _process_names(tree)
+    bound = _bindings(tree)
+    reach: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        if ast.unparse(node.func) in processes:
+            reach.add("unknown")
+        elif _call_name(node.func) in _WRITE_METHODS:
+            reach.add(_destination(node, bound))
+    return next((item for item in ("external", "unknown") if item in reach), None)
+
+
 def check_unarmed_write(inventory: Inventory) -> list[Finding]:
     """Potential external writes need a parser flag that visibly arms them."""
     findings: list[Finding] = []
+    untold: list[str] = []
     for entry in inventory.entry_points:
         if entry.language != "python":
             continue
         tree = _tree(inventory, entry)
         if tree is None or not _has_session_or_client_import(tree) or not _has_write_call(tree):
             continue
-        if not _has_parser_and_arming_flag(tree):
+        if _has_parser_and_arming_flag(tree) or _previews_by_default(tree):
+            continue
+        reach = _write_reach(tree)
+        if reach == "external":
             findings.append(_finding(
                 "op-unarmed-write",
                 f"entry point `{entry.path}` can write through a session/client without an arming flag",
                 path=entry.path, entry_point=entry.path,
             ))
+        elif reach:
+            untold.append(entry.path)
+    if untold:
+        findings.append(Finding(
+            "op-unarmed-write", "warning",
+            f"{len(untold)} entry point(s) without an arming flag write through a receiver or a "
+            f"process that cannot be told local from remote: {', '.join(sorted(untold))}"))
     return findings
 
 
