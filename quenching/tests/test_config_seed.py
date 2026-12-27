@@ -42,7 +42,7 @@ class SeedDocument(unittest.TestCase):
         self.assertEqual({k for k, v in host.DEFAULTS.items() if v is not None},
                          set(shared["workHost"]))
         self.assertNotIn("chat", doc["specs"])   # the old portal's chat left (spec 2695)
-        self.assertEqual("git", doc["backend"])
+        self.assertNotIn("backend", doc)         # the store is not a choice (spec 3131)
         self.assertIn("installed", shared["profiles"])
 
     def test_restated_defaults_equal_their_owners(self):
@@ -168,6 +168,14 @@ class InitAndCheck(unittest.TestCase):
                 typo = f"{head}.{last[:-1]}"
                 if schema.scope_of(typo) is None:
                     self.assertIn(typo, schema.near_keys([typo]), key)
+
+    def test_check_says_that_the_store_key_is_ignored_and_does_not_fail_over_it(self):
+        self.run_cli("init", "--write")
+        self.assertNotIn("ignored", json.loads(self.run_cli("check", "--json")[1]))
+        self.file.write_text(json.dumps({"backend": "git", **json.loads(self.file.read_text())}))
+        code, out, _ = self.run_cli("check", "--json")
+        self.assertEqual((0, ["backend"]), (code, json.loads(out)["ignored"]))
+        self.assertIn("changes nothing", self.run_cli("check")[1])
 
     def test_check_refuses_when_the_file_is_absent(self):
         self.assertEqual(2, self.run_cli("check")[0])

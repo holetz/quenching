@@ -103,6 +103,7 @@ READS = [
     ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
+    ["card-choice"],
 ]
 
 

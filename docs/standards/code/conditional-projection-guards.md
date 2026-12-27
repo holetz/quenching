@@ -2,7 +2,7 @@
 type: standard
 title: A conditional projection's guard must fail loudly, and must not name a field the contract can drop
 description: A projection that falls back to "store it whole" when its shape check refuses is invisible on the way down — so the guard must be asserted against the shape the contract writes TODAY, and a contract change that removes a frontmatter key has to be traced into every guard that named it, because the failure is a silent loss of a capability rather than an error anyone sees
-resource: quenching/assets/bin/quenching/specs/backends/hybrid.py
+resource: quenching/assets/bin/quenching/specs/legacy/hybrid.py
 tags: [code, projections, guards, contract-change, silent-failure]
 timestamp: 2026-08-23
 audience: both
@@ -30,7 +30,8 @@ A shape check that enumerates frontmatter keys is **coupled to the contract**, a
 thing that changes. Measured on this repository: `hybrid_title_split` required the first two keys to
 be `["slug", "title"]`. When `slug:` left the frontmatter, the check went on passing its own
 assertions — it was still a true statement about documents nobody writes any more — and returned
-`None` for every spec captured afterwards. The native title mapping, the one native value in the
+`None` for every spec captured afterwards. (That projection left with the tracker stores in spec 3131;
+the rule stays for the next one.) The native title mapping, the one native value in the
 system that something reads back, silently stopped applying. No test covered the new template
 against the guard, because each was correct in isolation.
 
