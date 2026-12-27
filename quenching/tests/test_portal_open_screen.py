@@ -151,6 +151,56 @@ assert.match(one("summary-failed").text, /Jobs não está mais configurado desde
 """)
 
 
+class SummaryNotRead(Open):
+    def test_the_bell_names_the_panel_whose_summary_failed_or_came_partial(self):
+        self.shell("""
+await open(portal());
+const bell = () => one("notices").attrs["aria-label"];
+assert.equal(bell(), "Avisos: nada espera por você");
+assert.doesNotMatch(one("notices").text, /[?]/);
+for (const summary of [{}, { state: "ok", reason: "", partial: true }]) {
+  routes["/api/shell"] = [portal("jobs", summary)];
+  await refresh();
+  assert.equal(bell(), "Avisos: Não foi lido: Jobs.");
+  assert.match(one("notices").text, /[?]/);
+}
+await click(one("notices"));
+assert.match(one("notices-menu").text, /Não foi lido: Jobs\\./);
+assert.doesNotMatch(one("notices-menu").text, /Nada espera/);
+routes["/api/shell"] = [portal("jobs", { unset: true, reason: "no profile", partial: true })];
+await refresh();
+assert.equal(bell(), "Avisos: nada espera por você");
+assert.match(one("notices-menu").text, /Nada espera por você/);
+""")
+
+    def test_the_home_names_it_in_the_lead_the_queue_and_over_the_cards(self):
+        self.node("""
+const { default: Inicio } = await import(ROOT + "/screens/inicio.mjs");
+const draw = async (summary) => {
+  render(null, page);
+  routes["/api/shell"] = [{ inbox: [], today: [], read_only: true, panels: [{ id: "portfolio", title: "Portfólio", order: 1,
+    summary: { state: "ok", reason: "", metrics: [{ label: "Avanço dos épicos", value: "0%", bar: [["done", 1], ["todo", 2]] }], ...summary } }] }];
+  await show(html`<${Inicio} tick=${0} />`);
+};
+for (const summary of [{ partial: true }, { state: "unknown", reason: "OSError", metrics: [] }]) {
+  await draw(summary);
+  assert.match(words(), /não foi lido: Portfólio/);
+  assert.match(by("queue")[0].text, /Não foi lido: Portfólio\\./);
+  assert.match(by("numbers-missing")[0].text, /Faltam números de: Portfólio\\./);
+  assert.doesNotMatch(words(), /nada espera/i);
+}
+for (const summary of [{}, { state: "unknown", reason: "no profile", unset: true, partial: true }]) {
+  await draw(summary);
+  assert.match(words(), /nada espera por você/);
+  assert.match(by("queue")[0].text, /Nada espera por você\\./);
+  assert.equal(by("numbers-missing").length, 0);
+}
+await draw({});
+const bar = page.all((n) => (n.attrs.class || "").startsWith("segbar"))[0].attrs;
+assert.equal(bar["aria-label"], "1 concluídas, 2 por concluir");
+""")
+
+
 class OneRetry(Open):
     """Every part that failed is read again by one press, whichever part holds the button."""
 
