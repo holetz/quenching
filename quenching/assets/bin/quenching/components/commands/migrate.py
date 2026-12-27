@@ -13,9 +13,10 @@ conflict for the human to settle, and nothing is written. The legacy `openspec-*
 `opsx/` commands are not this migration's and stay where they are.
 
 A router refuses, as a conflict of its family, what grouping would lose: a member that declares
-`hooks:`, a shortcut that holds more than the pointer to its reference, a Skill-tool call to a
-member that has no sure new spelling, and an agent whose `skills:` preload list names a member. A file that is not UTF-8 and holds a link the run would break
-is a conflict too.
+`hooks:`, a shortcut that holds more than the pointer to its reference or a frontmatter key its
+generated form does not carry, a Skill-tool call to a member that has no sure new spelling, and an
+agent under `.claude/`, `.agents/` or `.opencode/` `agents/` whose `skills:` preload list names a
+member. A file that is not UTF-8 and holds a link the run would break is a conflict too.
 
 Without `--write` it only plans, with the same refusals and the same `rewrites`: exit 0 with `conformant: true` when there is nothing to do, exit
 1 with the operations otherwise. Two editable copies that disagree are a conflict: reported, and
@@ -305,7 +306,7 @@ def _final_files(plan: Plan) -> dict[str, str]:
     return {moved.get(rel, rel): rel for rel in sorted(plan.tracked) if rel not in plan.removed}
 
 
-_POINTER_LINE = re.compile(r"(?:Read|Load|Follow)\s+(?:\[[^\]\n]*\]\()?[`<]?(?P<path>[^\s`()<>\[\]]+)"
+_POINTER_LINE = re.compile(r"(?:Read|Load|Follow)\s+(?:\[(?P<label>[^\]\n]*)\]\()?[`<]?(?P<path>[^\s`()<>\[\]]+)"
                            r"[`>]?\)?(?:\s+(?:whole\s+)?and\s+follow\s+it)?\.?")
 _FRONTMATTER = re.compile(r"---\n.*?^---(?:\n|\Z)", re.DOTALL | re.MULTILINE)
 
@@ -320,14 +321,35 @@ def _declares_hooks(text: str) -> bool:
 
 
 def _only_points(text: str, family: str, flow: str) -> bool:
-    """Whether a shortcut's body is nothing, or the one line that loads its own reference. Any
-    other text may be an instruction of its own."""
+    """Whether a shortcut's body is nothing, or the one line that loads its own reference, a link
+    label being no more than that reference, its member or its flow. Any other text may be an
+    instruction of its own."""
     lines = [line.strip() for line in text[_body_start(text):].splitlines() if line.strip()]
     if not lines:
         return True
     found = _POINTER_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
-    return bool(found) and found["path"].endswith((f"/{family}-flows/{flow}.md",
-                                                   f"/{family}/references/{flow}.md"))
+    references = (f"/{family}-flows/{flow}.md", f"/{family}/references/{flow}.md")
+    if not found or not found["path"].endswith(references):
+        return False
+    label = (found["label"] or "").strip("`")
+    return (found["label"] is None
+            or label in (found["path"], flow, f"{family}-{flow}", f"{flow}.md", f"references/{flow}.md")
+            or label.endswith(references) and len(label.split()) == 1)
+
+
+# The router replaces `name` and `description`; the rest is what quenching wrote on its own typed
+# shortcuts. `hooks` is refused on its own.
+_SHORTCUT_KEYS = ("name", "description", "argument-hint", "allowed-tools", "disable-model-invocation",
+                  "hooks")
+
+
+def _extra_keys(text: str) -> list[str]:
+    """The top-level frontmatter keys of a shortcut that would be dropped with it and change how
+    its flow runs. A top-level line that is no `key: value` is named whole."""
+    block = textwrap.dedent("\n".join(text[:_body_start(text)].splitlines()[1:-1]))
+    found = [key_name(line) or line.strip() for line in block.splitlines()
+             if line.strip() and not line.startswith((" ", "\t", "#", "- "))]
+    return [key for key in found if key not in _SHORTCUT_KEYS]
 
 
 def build_routers(plan: Plan) -> list[dict]:
@@ -381,6 +403,10 @@ def build_routers(plan: Plan) -> list[dict]:
                     conflicts.append({"path": by_name[member]["path"], "with": family,
                                       "why": "the shortcut holds instructions of its own; move them "
                                              "into its reference and leave one `Read <reference>` line"})
+                conflicts += [{"path": by_name[member]["path"], "with": family,
+                               "why": f"its frontmatter declares `{printable(key)}`, which is lost "
+                                      "when the shortcut is deleted"}
+                              for key in _extra_keys(by_name[member]["text"])]
             target = f"{skills}{family}/references/{flow}.md"
             if item["kind"] == "new":
                 unread = _unreadable_grant(by_name[member]["text"],
@@ -1013,7 +1039,7 @@ _AGENT_FILE = re.compile(r"(?:^|/)\.(?:claude|agents|opencode)/agents?/.+\.md$")
 
 
 def _preloaded(rel: str, text: str, names: dict[str, tuple[str, str]]) -> list[str]:
-    """The members an agent's `skills:` list preloads. A router there would preload other content,
+    """The members the `skills:` list of an agent in one of `_AGENT_FILE`'s folders preloads. A router there would preload other content,
     so no entry has a sure new spelling."""
     if not _AGENT_FILE.search(rel):
         return []
@@ -1024,7 +1050,7 @@ def _preloaded(rel: str, text: str, names: dict[str, tuple[str, str]]) -> list[s
 def read_calls(plan: Plan, places: dict[str, str], gone: set[str],
                entry: dict) -> tuple[set[str], list[dict]]:
     """Before anything moves: the files, under the path they end at, that call a member of `entry`,
-    and the conflicts: a call that cannot be rewritten for sure, or an agent that preloads one."""
+    and the conflicts: a call that cannot be rewritten for sure, or an agent file that preloads one."""
     names = _member_names(entry)
     found = subprocess.run(["git", "-C", str(plan.repo), "grep", "-z", "-l", "-I", "-F",
                             *(arg for name in names for arg in ("-e", name))],
@@ -1268,7 +1294,7 @@ def cmd_migrate(args, _root: str) -> int:
     # The run may have deleted a file after naming it: no suggested line cites a path that is gone.
     unstaged = sorted(rel for rel in writes.unstaged if os.path.lexists(repo / rel))
     payload = {"ok": not plan.conflicts and not unwritten and not refused, "target": str(repo),
-               "conformant": not plan.ops and not plan.conflicts,
+               "conformant": not plan.ops and not plan.conflicts and not refused,
                "operations": plan.ops, "conflicts": plan.conflicts,
                "renames": plan.renames, "rewrites": rewrites, "routers": routers,
                "written": bool(args.write and (plan.ops or chosen))}
@@ -1289,7 +1315,8 @@ def cmd_migrate(args, _root: str) -> int:
     lines = [f"components migrate — {repo}",
              "  conformant, nothing to align" if payload["conformant"] else
              f"  operations: {len(plan.ops)}  conflicts: {len(plan.conflicts)}"
-             + ("  (written)" if payload["written"] else "")]
+             + ("  (written)" if payload["written"] else "")
+             + ("  (--write is refused)" if refused else "")]
     for op in plan.ops:
         lines.append("  " + " ".join(f"{k}={printable(v)}" for k, v in op.items()))
     for entry in routers:
@@ -1313,4 +1340,4 @@ def cmd_migrate(args, _root: str) -> int:
     for line in conflict_lines(plan.conflicts):
         lines.append(f"  conflict: {printable(line)}")
     emit(args.json, payload, "\n".join(lines))
-    return FINDINGS if pending or plan.conflicts or unwritten else OK
+    return FINDINGS if pending or plan.conflicts or unwritten or refused else OK

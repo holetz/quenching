@@ -405,9 +405,12 @@ target's own files. A family not named is not touched, and align offers it again
 
 **What grouping would lose is refused**, as a conflict of the family, before anything is written: a
 member that declares `hooks:`; a shortcut of an existing router that holds any other file, or a body
-that is more than one line loading its own reference; a Skill-tool call to a member with no sure
-new spelling; and an agent whose `skills:` preload list names a member, never rewritten because the
-router would preload other content. A `Skill(…)` or `{"skill": …}` call with a quoted name and at most one plain string of
+that is more than one line loading its own reference, a link label being only that reference, its
+member or its flow; a shortcut frontmatter key other than `name`, `description`, `argument-hint`,
+`allowed-tools` and `disable-model-invocation`; a Skill-tool call to a member with no sure
+new spelling; and an agent file under `.claude/agents/`, `.agents/agents/` or `.opencode/agents/`
+(or `agent/`) whose `skills:` preload list names a member, never rewritten because the router would
+preload other content. A `Skill(…)` or `{"skill": …}` call with a quoted name and at most one plain string of
 arguments is rewritten to call the router with the flow in its arguments. Everything else, a permission
 rule included, is refused: naming the router there would widen it to every flow. A file that is not
 UTF-8 and holds a link the run would break is refused too. Without `--write` the run names the same

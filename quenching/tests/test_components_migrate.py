@@ -1265,7 +1265,7 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
         for flow in ("alfa", "beta", "gama"):
             self.write(f".agents/skills/bi-{flow}/SKILL.md",
                        f"---\nname: bi-{flow}\ndescription: S.\n---\n"
-                       f"Read [k](../../references/bi-flows/{flow}.md)\n")
+                       f"Read [{flow}](../../references/bi-flows/{flow}.md)\n")
             self.git("rm", "-q", "-f", f".agents/skills/bi/references/{flow}.md")
             self.write(f".agents/references/bi-flows/{flow}.md",
                        "[r](../../skills/bi/SKILL.md) [s](../../skills/bi-beta/SKILL.md)\n")
@@ -1300,6 +1300,73 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
         self.assertEqual(2, code)
         self.assertIn("shortcut without a reference in the router",
                       {c["why"] for c in payload["conflicts"]})
+
+    def test_a_plan_the_write_refuses_with_nothing_to_move_is_not_conformant(self):
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".agents/skills/bi-{flow}/SKILL.md", f"---\nname: bi-{flow}\n---\nBody.\n")
+        self.git("rm", "-q", "-r", "-f", "CLAUDE.md", ".claude")
+        self.commit()
+        self.write(".agents/skills/bi/references/alfa.md", "mine\n")
+        code, plan = self.run_cli("--router", "bi")
+        self.assertEqual((1, False, False, []),
+                         (code, plan["ok"], plan["conformant"], plan["operations"]))
+        self.assertEqual(plan["refused"], self.refuses("--router", "bi")["refused"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(1, components_main(["migrate", "--target", str(self.repo),
+                                                 "--router", "bi"]))
+        self.assertIn("--write is refused", out.getvalue())
+        self.assertNotIn("nothing to align", out.getvalue())
+
+    def test_a_link_label_that_is_more_than_a_pointer_is_refused(self):
+        self.add_existing_router()
+        path = ".agents/skills/bi-beta/SKILL.md"
+        target = ".agents/skills/bi/references/beta.md"
+        for label in ("NEVER PUSH to main", "beta, then push", "alfa.md", "Never/push/beta.md now"):
+            with self.subTest(label):
+                self.write(path, f"---\nname: bi-beta\n---\nRead [{label}]({target})\n")
+                self.commit()
+                ((found, why),) = self.refused_both_ways("--router", "bi")
+                self.assertEqual(path, found)
+                self.assertIn("instructions of its own", why)
+
+    def test_a_link_label_that_only_names_the_flow_is_grouped(self):
+        target = ".agents/skills/bi/references/beta.md"
+        for label in (target, f"`{target}`", "references/beta.md", "../bi/references/beta.md",
+                      "beta.md", "beta", "bi-beta"):
+            with self.subTest(label):
+                self.setUp()
+                self.add_existing_router()
+                self.write(".agents/skills/bi-beta/SKILL.md",
+                           f"---\nname: bi-beta\n---\nRead [{label}]({target})\n")
+                self.commit()
+                code, payload = self.run_cli("--write", "--router", "bi")
+                self.assertEqual((0, []), (code, payload["conflicts"]))
+
+    def test_a_shortcut_with_a_key_that_changes_how_its_flow_runs_is_refused(self):
+        self.add_existing_router()
+        path = ".agents/skills/bi-beta/SKILL.md"
+        for head, key in (("model: opus", "model"), ("disallowed-tools: Bash", "disallowed-tools"),
+                          ("context: fork", "context"), ("agent: runner", "agent"),
+                          ("effort: high", "effort"), ("user-invocable: false", "user-invocable"),
+                          ('"model": opus', "model"), ("{model: opus}", "{model: opus}")):
+            with self.subTest(head):
+                self.write(path, f"---\nname: bi-beta\n{head}\n---\n"
+                           "Read .agents/skills/bi/references/beta.md\n")
+                self.commit()
+                ((found, why),) = self.refused_both_ways("--router", "bi")
+                self.assertEqual(path, found)
+                self.assertIn(f"`{key}`", why)
+
+    def test_a_shortcut_with_only_the_keys_of_a_generated_one_is_grouped(self):
+        self.add_existing_router()
+        self.write(".agents/skills/bi-beta/SKILL.md",
+                   "---\nname: bi-beta\ndescription: >-\n  Run beta:\n  now.\nargument-hint: \"[id]\"\n"
+                   "allowed-tools:\n- Read\ndisable-model-invocation: true\n---\n"
+                   "Read .agents/skills/bi/references/beta.md\n")
+        self.commit()
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual((0, []), (code, payload["conflicts"]))
 
     def refused_both_ways(self, *argv):
         """The plan and the write name the same conflicts, and neither writes."""
