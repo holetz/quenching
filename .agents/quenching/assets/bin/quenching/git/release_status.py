@@ -27,6 +27,10 @@ A stage counts as done only when every enabled stage before it is, so the previo
 never reads as this one's; `signal` keeps what was seen either way. `next` is the first enabled
 stage not done, None when the release is over.
 
+`vulnerabilityCheck` says the release owes `cq toolchain outdated` before `next`: with
+`blockVulnerabilityFrom` declared and `select` off, no stage would run it. It is due before `test`
+and `promote`, and before `publish` where nothing is promoted; this verb never runs it.
+
 It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives; a clone
 without that remote has none) and the store; it writes nothing else. A branch flow declared with a
 wrong type is refused, never read as the trunk flow. A git call that fails is a refusal, never an
@@ -52,7 +56,8 @@ from quenching.specs.commands.testcost import ARTIFACT
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import RELEASE_TITLE, parse_items
 from quenching.specs.parse.records import record_of
-from quenching.specs.selective import load_release_stages, release_commands
+from quenching.specs.selective import (load_release_stages, load_vulnerability_policy,
+                                     release_commands)
 
 
 class StatusRefusal(Exception):
@@ -352,6 +357,9 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     config, error = load_release_stages(repo)
     if config is None:
         raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
+    policy, error = load_vulnerability_policy(repo)
+    if error:
+        raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
     cfg = load_config(repo, detect_provider_info=False)
     check_flow_branches(cfg)   # the answer every release verb gives, before the flow-shape check
     malformed = window._malformed_flow(cfg)
@@ -391,6 +399,8 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
         elif (flow["flow"] == "integration" and pub["commitsAfter"] == 0
               and not signals["return"][1]["contained"]):
             pending = "return"
+    due = ("test", "promote") + (() if enabled["promote"][0] else ("publish",))
+    check = policy is not None and not enabled["select"][0] and pending in due
     run, templates = release_commands({"run": config["run"]},
                                       str(conductor["info"]["id"]) if conductor else None)
     settings = {k: config[k] for k in ("testIndex", "executorRoot", "run", "workItemType")} | run
@@ -398,7 +408,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
             "members": conductor["members"] if conductor else [],
             "flow": flow["flow"], "promotion": promotion, "base": flow["base"],
             "releaseBranch": flow["releaseBranch"], "stages": stages,
-            "next": pending,
+            "next": pending, "vulnerabilityCheck": check,
             "settings": settings | ({"templates": templates} if templates else {}),
             "findings": findings}
 
