@@ -635,7 +635,9 @@ reads the Claude subscription token and sends it only to its provider; a test ho
 ## What deploy does not do
 
 - It does not run the per-user bootstrap or edit anything outside the target, the bootstrap
-  included: it only writes the script.
+  included: it only writes the script. The one exception is a `/.quenching` line in the repository's
+  `info/exclude` (the common git directory, which a linked worktree keeps elsewhere), added by a
+  `--write` when git does not ignore that folder yet; the target's `.gitignore` is never edited.
 - It does not install `/docs/` or call an align; the target runs its own
   `quenching-knowledge` skill (flow `align`) after the surface exists. `AGENTS.md` names that next step when the bundle is absent.
 - It does not touch `.claude/settings.local.json` or the user's `~/.claude`, and edits
