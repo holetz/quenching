@@ -962,6 +962,8 @@
 
     ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
 
+    ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
