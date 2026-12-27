@@ -5,7 +5,7 @@
 // que mudou desde a carga responde 409, mostrado e recarregado.
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
-  Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, LANGUAGE, tr, trn,
+  Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, tr, trn,
 } from "/static/js/kit.js";
 import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";

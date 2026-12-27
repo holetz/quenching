@@ -7,6 +7,7 @@ from datetime import date
 from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
+from quenching.common.leak import shown_error
 from quenching.portal.panel import Refused
 from quenching.portal.words import day as written_day, language, noted, tr, trn
 from quenching.specs.parse.epics import organises_work
@@ -25,6 +26,20 @@ _NUMBER = {code: re.compile(rf"^\s*(?:\d+[.)]\s*)?(?:{word}\s+\d+\s*[—–:-]\s
 _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
 
 Verb = Callable[..., dict]
+
+#: What `shown_error` leaves in a refusal that a screen must not: a remote's address and a path of this machine.
+_ADDRESS = re.compile(r"""\b[a-z][a-z0-9+.-]*://[^\s'"]+|\b[\w.-]+@[\w.-]+:[^\s'"]+""", re.IGNORECASE)
+_HOST = re.compile(r"""(\bhost(?:name)?:? +['"]?)[\w-]+(?:\.[\w-]+)+""", re.IGNORECASE)
+_PATH = re.compile(r"""(['"])(?:~?/|[A-Za-z]:[\\/]|\\\\)[^'"]*\1|(?<![\w.<>-])(?:~/|/(?=[\w.-])|[A-Za-z]:[\\/]|\\\\)[^\s'":,;)]*""")
+#: The length of a reason on a screen.
+_REASON = 200
+
+
+def shown_reason(message: object) -> str:
+    """A refusal's own sentence as a screen may show it: one short line with no local path and no remote address."""
+    text = _ADDRESS.sub("<url>", shown_error(" ".join(str(message).split())))
+    text = _PATH.sub("<path>", _HOST.sub(r"\1<url>", text))
+    return text if len(text) <= _REASON else text[:_REASON - 1] + "…"
 
 
 def spec_ref(value: object, name: str = "id") -> str:

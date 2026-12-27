@@ -106,7 +106,8 @@ def weight(state: str) -> int:
 @dataclass(frozen=True)
 class Metric:
     """One number of the home screen: its label, the number as the panel read it, the words beside and under it, and
-    where it came from. `bar` is `(state, count)` pairs drawn as one segmented bar; `waits` says a person is awaited."""
+    where it came from. `bar` is `(state, count)` pairs drawn as one segmented bar; `waits` says a person is awaited.
+    `unread`, why the number was not read, stands in its place."""
 
     label: str
     value: str
@@ -116,6 +117,7 @@ class Metric:
     href: str = ""
     bar: tuple[tuple[str, int], ...] = ()
     waits: bool = False
+    unread: str = ""
 
 
 @dataclass(frozen=True)

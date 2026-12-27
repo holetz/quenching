@@ -29,7 +29,7 @@ from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
-                                             abandoned, delivered, moved, partial as unfinished)
+                                             abandoned, delivered, moved, partial as unfinished, shown_reason)
 from quenching.portal.words import day as written_day, noted, order, shown_day, tr, trn
 
 STORE = "portal.store"
@@ -520,10 +520,10 @@ class Tarefas(Panel):
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
         ]
-        closed = self._delivered_since(ctx, DONE_DAYS)
-        if closed is not None:
-            found.append(Metric(tr("Concluídas"), str(len(closed)), "", tr("nos últimos {n} dias", n=DONE_DAYS),
-                                f"{CQ} activity"))
+        closed, why = self._delivered_since(ctx, DONE_DAYS)
+        if closed is not None or why:
+            found.append(Metric(tr("Concluídas"), "—" if why else str(len(closed)), "",
+                                tr("nos últimos {n} dias", n=DONE_DAYS), f"{CQ} activity", unread=why))
         return tuple(found)
 
     def _everything(self, ctx: PortalContext) -> dict[str, dict]:
@@ -531,21 +531,22 @@ class Tarefas(Panel):
         archived one, so no reading of the archive outlives its request."""
         return {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
-    def _delivered_since(self, ctx: PortalContext, days: int) -> list[tuple[dict, str]] | None:
+    def _delivered_since(self, ctx: PortalContext, days: int) -> tuple[list[tuple[dict, str]] | None, str]:
         """`(row, at)` of the specs delivered now whose latest archiving falls in the last `days`, newest first, each
-        once; the home count and the Concluída cards are both this list. None on a store that keeps no activity feed."""
+        once; the home count and the Concluída cards are both this list. None with why the feed was not read, "" on a
+        store that keeps none."""
         since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
         try:
             feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_EVENTS))
-        except Refused:
-            return None
+        except Refused as error:
+            return None, "" if error.code == "sp-activity-unsupported" else shown_reason(error.message)
         rows = self._everything(ctx)
         found: dict[str, tuple[dict, str]] = {}
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
             if spec_id in rows and delivered(rows[spec_id]):
                 found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
-        return list(found.values())
+        return list(found.values()), ""
 
     def today(self, ctx: PortalContext) -> list[Event]:
         """What the store recorded today, one line per spec and kind, newest first."""
@@ -656,13 +657,16 @@ class Tarefas(Panel):
         lanes = [{"lane": name, "title": tr(title), "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(project or epic or tag or kind or wanted or team or person or text)
-        closed = None if filtered else self._delivered_since(ctx, DONE_DAYS)
+        closed, why = (None, "") if filtered else self._delivered_since(ctx, DONE_DAYS)
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
         for card in done:
             self._name(card, titles, team_of, people, milestones)
         if closed is not None:
             lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "count": len(closed),
                           "days": DONE_DAYS})
+        elif why:
+            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "days": DONE_DAYS,
+                          "unread": why})
         subjects, default_subject = self._subjects(ctx, config)
         # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
         # typed `epic` is no card, so the type is never offered.
