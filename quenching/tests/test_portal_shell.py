@@ -133,10 +133,10 @@ class Page(unittest.TestCase):
             self.assertIn(f'"{code}":', kit)
         self.assertIn("refusalText(data && data.code, data && (data.message || data.error))", kit)
 
-    def test_a_question_listed_in_decidir_is_answered_not_turned_into_a_discovery(self):
+    def test_a_question_listed_in_decidir_is_answered_not_turned_into_a_new_note(self):
         screen = (SHELL / "screens" / "tarefas" / "detail.js").read_text("utf-8")
         row = screen.split("const row = (d, item, group)")[1].split("return html`<${Page}")[0]
-        self.assertIn('item.note ? tr("Nota") : tr("Descoberta")', row)
+        self.assertIn('item.note ? tr("Nota") : tr("Anotar")', row)
         self.assertIn("wait=${item}", row)
 
     def test_the_okrs_screen_talks_only_to_its_panel_and_tells_measured_from_estimated_without_colour(self):

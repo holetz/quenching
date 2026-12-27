@@ -77,7 +77,8 @@ from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, printable, refuse, stdout
 from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRefused, mount, plain, tell
 from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel, PortalContext, Refused, Request,
-                                    _log, check, said_by, shown_reason, weight)
+                                    _log, check, kept_reason, said_by, shown_reason,
+                                    weight)
 from quenching.portal.panels import all_panels
 from quenching.portal.words import Written, language as spoken, noted, speaking, tr
 
@@ -984,8 +985,11 @@ class Portal:
         state = read(self.root) if read and not ctx.read_only else None
         if not state:
             return {}
-        why = state.get("message")
-        return {"unsent": {**state, "message": shown_reason(why, str(state.get("code"))) if why else ""}}
+        why, code = state.get("message"), str(state.get("code"))
+        said = kept_reason(why, code) if why else ""
+        if said and code != "sp-git-pending-unclosed":      # that one was received: its sentence stays
+            said = tr("gravado neste clone e ainda não enviado ao remoto: {reason}", reason=said)
+        return {"unsent": {**state, "message": said}}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)
