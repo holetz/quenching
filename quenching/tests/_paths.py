@@ -20,6 +20,10 @@ device too, an inherited value included, so by default a test reads no session h
 a test that needs one declares its own fixture. A test that unsets a variable, or hands a child a
 hand-built environment, with no fake home still reaches the real store.
 
+**Crash reports.** `$APPORT_REPORT_DIR` is the null device, an inherited value included: a child that
+a test crashes on purpose still prints its traceback, and Ubuntu's apport cannot create a report
+folder there, so it files nothing. The machine's apport configuration is untouched.
+
 **The temp root.** A run that did not come through the gate (`scripts/verify_repo.sh`) resolves one
 here, through the same `scripts.toolchain.tmproot` the gate calls, and points `TMPDIR`/`TEMP`/`TMP`
 at a per-run directory under it so workers, `git` children and every `tempfile` call share it. The
@@ -135,6 +139,8 @@ os.environ["QUENCHING_DENYLIST_FILE"] = str(_empty_denylist)
 os.environ["QUENCHING_USER_CONFIG"] = os.path.join(os.devnull, "no-user-config.json")
 os.environ["QUENCHING_OPENCODE_DB"] = os.path.join(os.devnull, "no-opencode.db")
 os.environ["QUENCHING_TRANSCRIPTS_ROOT"] = os.path.join(os.devnull, "no-transcripts")
+# Ubuntu's apport hook writes a report to /var/crash for an uncaught traceback of a script under /var.
+os.environ["APPORT_REPORT_DIR"] = os.devnull
 
 # The Copilot client exports its home to every child, so a suite started from inside it would read
 # the operator's real store; the gate unsets these too. A test that needs one declares it itself.

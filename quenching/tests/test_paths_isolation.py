@@ -37,5 +37,14 @@ class SessionStoreTests(unittest.TestCase):
             self.assertFalse(store.exists(), store)
 
 
+class CrashReportTests(unittest.TestCase):
+    def test_importing_paths_points_apport_reports_at_the_null_device(self):
+        env = dict(os.environ, APPORT_REPORT_DIR="/operator/crash")
+        code = "import _paths, os; print(os.environ.get('APPORT_REPORT_DIR'))"
+        done = subprocess.run([sys.executable, "-c", code], cwd=TESTS, env=env,
+                              capture_output=True, text=True, check=True)
+        self.assertEqual(done.stdout.strip(), os.devnull)
+
+
 if __name__ == "__main__":
     unittest.main()
