@@ -25,6 +25,7 @@ from quenching.proof.model import (
     GateConfig,
     Layer,
     ProofInventory,
+    References,
     TestModule,
 )
 
@@ -68,6 +69,41 @@ def _imports(tree: ast.AST) -> tuple[str, ...]:
         elif isinstance(node, ast.ImportFrom) and node.module:
             values.add(node.module)
     return tuple(sorted(values))
+
+
+_LOADERS = frozenset({"import_module", "run_module", "run_path", "spec_from_file_location",
+                      "__import__"})
+
+
+def _called(node: ast.Call) -> str:
+    return getattr(node.func, "attr", getattr(node.func, "id", ""))
+
+
+def _references(trees: list[ast.AST]) -> References:
+    """What `trees` import, spell and load; a function of theirs that calls a loader is one."""
+    loaders = set(_LOADERS)
+    names: set[str] = set()
+    strings: set[str] = set()
+    for tree in trees:
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names.add(node.module)
+                names.update(f"{node.module}.{alias.name}" for alias in node.names)
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                strings.add(node.value)
+            elif (isinstance(node, _Functions) and not node.name.startswith("test")
+                  and any(isinstance(item, ast.Call) and _called(item) in _LOADERS
+                          for item in ast.walk(node))):
+                loaders.add(node.name)
+    loaded = {item.value
+              for tree in trees for node in ast.walk(tree)
+              if isinstance(node, ast.Call) and _called(node) in loaders
+              for argument in (*node.args, *(keyword.value for keyword in node.keywords))
+              for item in ast.walk(argument)
+              if isinstance(item, ast.Constant) and isinstance(item.value, str)}
+    return References(frozenset(names), frozenset(strings), frozenset(loaded))
 
 
 def _is_fixture_decorator(node: ast.AST) -> bool:
@@ -533,6 +569,7 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
     fixtures: list[Fixture] = []
     conftests: list[Conftest] = []
     sources: list[Path] = []
+    trees: list[ast.AST] = []
     for directory, dirnames, filenames in os.walk(proof_root):
         dirnames[:] = sorted(name for name in dirnames if name not in _SKIP_DIRS)
         for filename in sorted(filenames):
@@ -542,6 +579,7 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
             sources.append(absolute)
             relative = _rel(str(absolute), proof_root)
             tree = _parse(absolute)
+            trees.append(tree)
             imports = _imports(tree)
             definitions = _fixture_definitions(tree)
             fixture_names = tuple(definitions)
@@ -582,6 +620,7 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
         measured_roots=measured,
         exclusions=exclusions,
         source_surfaces=_source_surfaces(repo_root, proof_root),
+        references=_references(trees),
     ), {}
 
 

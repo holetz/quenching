@@ -283,6 +283,13 @@ The gate treats `pf-untested-entrypoint` as conditional on the target declaring 
 front. A repository without that front records the condition as not applicable; it does not create
 a synthetic operations test to make the proof count look complete.
 
+**What counts as evidence** is read from the Python files under the proof root, and from nothing that
+runs: an import of the module under a package root the project declares (setuptools `package-dir` and
+`where`, pytest `pythonpath`); a string with its dotted name, its path, its file name when unique
+among the entry points, or its console script; its name given to a loader or to a function of the
+tests that calls one. A name only mentioned in a string is doubt: those entry points are one warning
+with the count, never one error each.
+
 ## Why the name is `proof` and not `tests`
 
 `tests` names an implementation location; `proof` names the evidence the location is responsible

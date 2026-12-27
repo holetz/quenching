@@ -58,6 +58,17 @@ class TestModule:
 
 
 @dataclass(frozen=True)
+class References:
+    """What the Python files under the proof root name, as evidence that a test reaches a module."""
+
+    #: Absolute imports, `from a import b` as `a` and `a.b`.
+    names: frozenset[str] = frozenset()
+    strings: frozenset[str] = frozenset()
+    #: Strings given to a loader, such as `import_module`, or to a function that calls one.
+    loaded: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class Fixture:
     name: str
     path: str
@@ -165,6 +176,8 @@ class ProofInventory:
     source_surfaces: tuple[str, ...] = ()
     runner: str = "pytest"
     order_proof: str | None = None
+    #: Not in the payload.
+    references: References = field(default_factory=References)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "layers", tuple(sorted(self.layers, key=lambda item: item.name)))
