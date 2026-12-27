@@ -91,6 +91,14 @@ class Governance(unittest.TestCase):
         self.declare(git={"leakCheck": "warn"})
         self.assertEqual(0, self.doctor()[0])
 
+    def test_a_file_that_cannot_be_read_declares_no_leak_check(self):
+        self.declare()
+        (self.root / ".agents" / "quenching.json").write_text("{", encoding="utf-8")
+        code, payload = self.doctor()
+        self.assertFalse(payload["governance"]["declared"]["leakCheck"])
+        self.assertEqual([], payload["governance"]["findings"])
+        self.assertEqual("block", governance.leak_mode(str(self.root))[0])
+
     def test_nothing_declared_exits_0_with_no_finding(self):
         code, payload = self.doctor()
         self.assertEqual(0, code)

@@ -155,6 +155,15 @@ class Git(GuardEnv):
             GitBackend(clone).create_spec("plans", spec("clean"))
         self.assertEqual(caught.exception.err["code"], "sp-identity-allowlist-invalid")
 
+    def test_an_allowlist_the_file_does_not_tell_refuses_the_store_write(self):
+        clone = self.clone("a")
+        self.declare(clone, None)
+        with self.assertRaises(BackendRefusal) as caught:
+            GitBackend(clone).create_spec("plans", spec("clean"))
+        self.assertEqual(caught.exception.err["code"], "sp-identity-allowlist-invalid")
+        self.assertIn("nothing was written", caught.exception.err["message"])
+        self.assertEqual(self.remote_log_or_empty(), [])
+
     def remote_log_or_empty(self) -> list[str]:
         try:
             return self.remote_log()

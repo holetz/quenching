@@ -218,6 +218,13 @@ tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed a
 on; at `block` it is refused. The hook refuses on exit 10 alone: a check that is missing, fails or
 passes 60 seconds is one line on stderr, under `block` too.
 
+**A configuration that cannot be read counts as `block`**, because it may declare it: the file is
+there and unreadable, or `shared` or `shared.git` is not an object. The warning and the refusal name
+that file as the cause, and `cq doctor` reports no `leakCheck` control for it. The scan still refuses
+on a finding alone. In the shipped hooks the identity check reads the same file first and stops the
+hook with its own one line, so the leak check says nothing there; `cq git leak` called by a
+repository's own hooks is where the `block` shows.
+
 **`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
 first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
 10 the leak one. Any other code is no answer (a `cq` without the flag, a killed process), and the hook
