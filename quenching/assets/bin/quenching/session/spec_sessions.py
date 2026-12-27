@@ -63,6 +63,10 @@ _CD = re.compile(r"(?:^|&&|;)[ \t]*cd[ \t]+(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)", 
 _SHELL_VAR = re.compile(r"(?:^|;|&&)[ \t]*(?:export[ \t]+)?(\w+)=(\"[^\"\n$]*\"|'[^'\n]*'|[^\s;&|$\"']+)",
                         re.MULTILINE)
 _SHELL_TOOLS = ("bash", "shell", "powershell")
+# What decides whether a backslash before a newline continues the line: a comment or a quoted string
+# is read whole, and an escaped character opens neither.
+_CONTINUED = re.compile(r"""(?P<join>\\\n)|\\.|(?<![^\s;&|()<>])\#[^\n]*|(?P<quoted>\$'(?:\\.|[^'\\])*'|'[^']*'"""
+                        r"""|"(?:\\.|[^"\\])*")""", re.DOTALL)
 VERIFIER = "spec-verifier"
 # Spares decoding every other call: what the text of a call that counts always holds. Plain
 # substrings, far cheaper than a pattern over a whole line; `task`, `record` and `promote` are verbs,
@@ -95,7 +99,10 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
 
 def _shell_calls(command: str) -> list:
     """`(acts, id, target directory or None)` of the `cq` commands of one shell command."""
-    command = command.replace("\\\n", " ")       # a line continued with a backslash is one command
+    # A line continued with a backslash is one command. Inside quotes it is text: neither joined nor a
+    # new line, where a command would be read.
+    command = _CONTINUED.sub(lambda m: " " if m["join"] else
+                             m[0].replace("\\\n", "\\\x00") if m["quoted"] else m[0], command)
     if "cq" not in command or "<<" in command:      # a heredoc's lines are not commands
         return []
     values = {name: value.strip("\"'") for name, value in _SHELL_VAR.findall(command)}
