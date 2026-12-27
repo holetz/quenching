@@ -61,10 +61,10 @@ neither a test nor an explicit not-applicable record. Without an operations fron
 apply.
 
 In a project of another language `conditional` also says what the front cannot measure. Under
-`pf-no-floor`: `cq proof ratchet` reads only coverage.py output, so a floor file is declared, never
+`pf-no-floor`: the ratchet reads only coverage.py output, so a floor file is declared, never
 measured, and the finding still applies without one. Under `pf-no-ci`, `undetermined`: the root holds
-manifests of several languages and CI does not run the declared `ci` scope. The text output of
-`cq proof status` prints these notes there.
+manifests of several languages and CI does not run the declared `ci` scope. The text output of the
+status verb prints these notes there.
 
 ### 6. The gate is cheap without being narrower
 
