@@ -1,7 +1,7 @@
 """Each changelog fragment says how its gain reaches a target repository, in one `Targets:` line.
 
 The rule is this repository's own, stated in `docs/standards/ci-cd/versioning-release.md`. The
-fragments that were in `develop` when it landed are named in a closed list and never read.
+fragments the tag 12.3.0 holds are named in a closed list and never read.
 """
 
 from __future__ import annotations
@@ -32,6 +32,13 @@ PREFIXES = {
 }
 
 
+# What a refusal shows: the line to write, and when each form is the true one.
+FORMS = (("Targets: deploy", "texts or `cq` behaviour, nothing for the target to do"),
+         ("Targets: align <front>: <finding code>", "an align front reports what the target has to change"),
+         ("Targets: upgrade action <id>", "the upgrade applies it, from quenching/assets/upgrades/<id>.json"),
+         ("Targets: none — <why>", "nothing reaches a target"))
+
+
 def _has_code(root: Path, front: str, code: str) -> bool:
     """A finding code of `front`: its prefix, and a literal of its module (or `finding_code` there)."""
     prefix, rest = code.split("-", 1)
@@ -59,6 +66,18 @@ def problem(text: str, root: Path) -> str | None:
     if action and not (root / "quenching/assets" / "upgrades" / f"{action}.json").is_file():
         return f"no upgrade action {action!r}"
     return None
+
+
+def refusal(folder: Path, exempt: set[str], root: Path) -> str | None:
+    """What to tell the author of the fragments of `folder` that break the rule, or None."""
+    broken = [f"{folder.name}/{path.name}: {why}" for path in sorted(folder.glob("*.md"))
+              if path.name not in exempt and (why := problem(path.read_text(encoding="utf-8"), root))]
+    if not broken:
+        return None
+    return "\n".join((*broken, "", "Write in each fragment exactly one of these lines, at the start of its own line:",
+                      *(f"  {line}  ({when})" for line, when in FORMS),
+                      "See docs/standards/ci-cd/versioning-release.md "
+                      "§This repository writes one fragment per spec."))
 
 
 class Grammar(unittest.TestCase):
@@ -125,11 +144,24 @@ class Fragments(unittest.TestCase):
 
     def test_every_fragment_outside_the_closed_list_states_its_targets(self):
         exempt = set(EXEMPT.read_text(encoding="utf-8").split())
-        broken = {path.name: why for path in sorted((ROOT / "changelog.d").glob("*.md"))
-                  if path.name not in exempt
-                  and (why := problem(path.read_text(encoding="utf-8"), ROOT))}
-        self.assertEqual({}, broken, "docs/standards/ci-cd/versioning-release.md "
-                                     "§This repository writes one fragment per spec")
+        if told := refusal(ROOT / "changelog.d", exempt, ROOT):
+            self.fail(told)
+
+    def test_the_refusal_names_the_fragment_and_shows_the_four_forms(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "changelog.d"
+            folder.mkdir()
+            for name, text in (("1.md", "- Exempt.\n"), ("2.md", "- No line.\n"),
+                               ("3.md", "Targets: deploy\n")):
+                (folder / name).write_text(text, encoding="utf-8")
+            told = refusal(folder, {"1.md"}, ROOT)
+            self.assertIn("changelog.d/2.md: expected one `Targets:` line, found 0", told)
+            for form in ("Targets: deploy", "Targets: align <front>: <finding code>",
+                         "Targets: upgrade action <id>", "Targets: none — <why>"):
+                self.assertIn(form, told)
+            self.assertNotIn("1.md", told)
+            self.assertNotIn("3.md", told)
+            self.assertIsNone(refusal(folder, {"1.md", "2.md"}, ROOT))
 
     def test_the_closed_list_names_only_fragments_that_exist(self):
         for name in EXEMPT.read_text(encoding="utf-8").split():
