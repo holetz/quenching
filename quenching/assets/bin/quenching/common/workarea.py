@@ -22,7 +22,8 @@ checkout has no link for it yet, the link to the shared sibling store (the same 
 `cq git worktree link` runs), so the first write already lands where every worktree sees it. The
 link is also ignored in the common `info/exclude`, so a checkout of a branch cut before the
 declaration stays clean. A real directory where the link would be is used as it is, with a warning: it is never moved or
-removed here. `cq git workarea` prints what `ensure` returns.
+removed here. `legacy` names the folders the subject left in `.quenching/` before the declaration,
+which stay where they are. `cq git workarea` prints what `ensure` returns.
 """
 from __future__ import annotations
 
@@ -156,6 +157,16 @@ def _link_state(primary: str, relative: str) -> tuple[str, str | None]:
     return "created", _area_warning(primary, relative)
 
 
+def legacy_folders(repo: str, subject: str, parts: list[str]) -> list[str]:
+    """The folders the same subject left in `.quenching/` before the area was declared, in this
+    checkout and in the primary. Only `specs` has one per key; the other subjects are named whole,
+    because their key is a date. Reads only."""
+    names = parts if subject == "specs" else [LEGACY_NAMES.get(subject, subject)]
+    checkouts = dict.fromkeys(os.path.realpath(c) for c in (repo, primary_checkout(repo)))
+    folders = [os.path.join(checkout, LEGACY, *names) for checkout in checkouts]
+    return [native_path(folder) for folder in folders if os.path.isdir(folder)]
+
+
 def ensure(repo: str, subject: str | None = None, *, spec: str | None = None,
            slug_text: str | None = None) -> dict:
     """The subject's folder, created; the payload `cq git workarea` prints. Raises
@@ -170,10 +181,11 @@ def ensure(repo: str, subject: str | None = None, *, spec: str | None = None,
     parts = subject_parts(subject, spec=spec, slug_text=slug_text,
                           is_declared=is_declared) if subject else []
     payload = {"ok": True, "declared": is_declared, "area": relative.replace(os.sep, "/"),
-               "root": native_path(root), "subject": subject, "link": None}
+               "root": native_path(root), "subject": subject, "link": None, "legacy": []}
     if is_declared:
         state, warning = _link_state(primary_checkout(repo), relative)
         payload["link"] = state
+        payload["legacy"] = legacy_folders(repo, subject, parts) if subject else []
         if warning:
             payload["warning"] = warning
     path = os.path.join(root, *parts)
