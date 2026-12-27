@@ -1004,8 +1004,9 @@ stamping an approval.
   ([spec-backend.md](../architecture/spec-backend.md)).
 - **A lost file that `HEAD` tracks.** With no configuration file in the working tree, a `rolePolicy`
   in the version at `HEAD` that restricts (below, in mode `enforce` and refusing something the default
-  admits) refuses every guarded write with `sp-role-policy-unread`, until `git restore <file>` or a
-  commit of the deletion.
+  admits) refuses every guarded write with `sp-role-policy-unread`, until the file is back
+  (`git restore --source=HEAD --staged --worktree -- :/<file>`, which also undoes a staged deletion)
+  or the deletion is committed.
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when

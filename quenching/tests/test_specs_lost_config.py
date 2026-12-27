@@ -573,11 +573,61 @@ class AFileThatHeadStillTracks(Hosted):
     def test_a_lost_file_that_restricts_in_head_refuses_until_it_is_back_or_its_loss_committed(self):
         self.store_branch()
         self.committed(STRICT)
-        self.refused(self.open_portal(), "sp-role-policy-unread", "git restore .agents/quenching.json")
+        self.refused(self.open_portal(), "sp-role-policy-unread",
+                     "git restore --source=HEAD --staged --worktree -- :/.agents/quenching.json")
         _sh(self.path, "rm", "--quiet", "--cached", ".agents/quenching.json")
         _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "drop it")
         self.new_process()
         self.assertEqual(0, self.cli("new", "x")[0])
+
+    def restore(self, message, folder):
+        """Run the command the refusal prints, in `folder`, with real git."""
+        command = message.split("`")[1]
+        self.real_run(command, shell=True, cwd=folder, check=True, capture_output=True)
+
+    def test_the_printed_command_brings_the_file_back_from_every_lost_state(self):
+        self.store_branch()
+        below = os.path.join(self.path, "src")
+        os.makedirs(below)
+        # Restricts `approve` alone, so the write that must pass afterwards is admitted.
+        document = json.dumps({"backend": "git", "specs": {"rolePolicy": {"actions": {"approve": ["po"]}}}})
+        for name in (".agents/quenching.json", ".claude/quenching.json"):
+            path = os.path.join(self.path, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write(document)
+            _sh(self.path, "add", name)
+            _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "declare")
+            for staged in (False, True):
+                for folder in (self.path, below):
+                    with self.subTest(name, staged=staged, below=folder == below):
+                        _sh(self.path, "rm", "--quiet", name) if staged else os.remove(path)
+                        self.new_process()
+                        code, answer = self.cli("new", "x")
+                        self.assertEqual((2, "sp-role-policy-unread"), (code, answer.get("code")), answer)
+                        self.restore(answer["message"], folder)
+                        self.assertTrue(os.path.isfile(path))
+                        self.assertEqual("", _sh(self.path, "status", "--porcelain", "--", name))
+                        self.new_process()
+                        self.assertEqual(0, self.cli("new", "x")[0])
+            _sh(self.path, "rm", "--quiet", name)
+            _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "drop")
+
+    def test_the_printed_command_names_a_folder_below_the_top_from_the_top(self):
+        """`find_repo_root` does not answer such a folder once its file is gone, so it is given."""
+        app, other = (os.path.join(self.path, name) for name in ("app", "other"))
+        path = os.path.join(app, ".agents", "quenching.json")
+        os.makedirs(os.path.dirname(path))
+        os.makedirs(other)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"specs": STRICT}, handle)
+        pathlib.Path(app, "main.py").write_text("", encoding="utf-8")   # `app` outlives the removal
+        _sh(self.path, "add", "app")
+        _sh(self.path, "commit", "--quiet", "--no-verify", "-m", "declare")
+        _sh(self.path, "rm", "--quiet", "app/.agents/quenching.json")
+        with mock.patch.object(config_mod, "find_repo_root", return_value=app):
+            self.restore(config_mod._lost_restriction(app)["message"], other)
+        self.assertTrue(os.path.isfile(path))
 
     def test_a_lost_file_that_restricted_nothing_refuses_nothing(self):
         self.store_branch()

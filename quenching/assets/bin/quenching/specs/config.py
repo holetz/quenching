@@ -494,11 +494,14 @@ def _lost_restriction(root: str) -> dict | None:
         return None
     if not isinstance(document, dict) or not restricts(repository_values(document).get("rolePolicy")):
         return None
+    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
+    # brings back a deletion that is already staged.
+    pathspec = f":/{_git(repo, 'rev-parse', '--show-prefix').strip()}{name}"
+    restore = shell_line(["git", "restore", "--source=HEAD", "--staged", "--worktree", "--", pathspec])
     return {"code": "sp-role-policy-unread", "exit": 2, "config": name,
             "message": f"{name} is gone from the working tree and its version in HEAD restricts "
                        "these writes; nothing was written — run "
-                       f"`{shell_line(['git', 'restore', name])}`, or commit the deletion if it was "
-                       "meant"}
+                       f"`{restore}`, or commit the deletion if it was meant"}
 
 
 def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict | None = None) -> dict:
