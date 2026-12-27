@@ -186,6 +186,17 @@ class TheCycleStart(unittest.TestCase):
                          fc.cycle_start(info, self.EVENTS, "execute"))
         self.assertEqual(("2026-10-30", "captured"), fc.cycle_start(info, [], "captured"))
 
+    def test_after_a_revocation_the_commitment_is_the_approval_in_force(self):
+        revoked = event(1, "2026-11-07T12:00:00Z", "record", "approved")
+        revoked["fields"] = ["approved", "revoked"]
+        again = event(1, "2026-11-08T12:00:00Z", "record", "approved")
+        info = spec(1, phase="plans", approved={"date": "2026-11-09", "by": "human"})
+        evs = [*self.EVENTS, revoked, again]
+        self.assertEqual(("2026-11-08", "approved-event"),
+                         fc.cycle_start(info, evs, "commitment"))
+        self.assertEqual((None, None), fc.cycle_start(spec(1, phase="plans"),
+                                                      [*self.EVENTS, revoked], "commitment"))
+
     def test_execute_falls_back_to_the_commitment_and_nothing_reads_none(self):
         info = spec(1, phase="plans", approved={"date": "2026-11-04", "by": "human"})
         self.assertEqual(("2026-11-04", "approved"), fc.cycle_start(info, [], "execute"))

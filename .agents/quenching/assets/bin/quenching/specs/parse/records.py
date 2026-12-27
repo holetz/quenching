@@ -43,6 +43,12 @@ def spec_records(fm: dict, schema: dict | None = None) -> dict:
     return {k: (fm.get(k) or None) for k in record_keys(schema)}
 
 
+def revoked_line(fm: dict) -> str:
+    """`revoked on <date>: <reason>`, as status and the waiting list say it."""
+    held = fm["revoked"] if isinstance(fm["revoked"], dict) else {}
+    return f"revoked on {held.get('date') or 'no date'}: {held.get('reason') or 'no reason recorded'}"
+
+
 def is_revoked(fm: dict) -> bool:
     """Whether the spec's approval stands taken back: `revoked:` with no `approved:` after it."""
     return bool(fm.get("revoked")) and not fm.get("approved")

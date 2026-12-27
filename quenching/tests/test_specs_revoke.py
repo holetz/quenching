@@ -15,12 +15,14 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
-from quenching.specs import claims, mcp
+from quenching.specs import claims, contract, mcp
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REASON = "o desenho mudou depois da conversa"
+READY = ("Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design",
+         "Alternatives Considered", "Open Decisions", "Risks", "Tasks")
 
 
 class RevokeFixture(steps_test.VerbFixture):
@@ -350,3 +352,52 @@ class OverMcp(RevokeFixture):
         payload, failed, asked = self.call({"spec": int(self.one), "name": "approved",
                                             "revoke": REASON, "by": "human-in-context"}, False)
         self.assertEqual((False, "human-in-context", []), (failed, payload["value"]["by"], asked))
+
+
+class TheReaders(RevokeFixture):
+    """What status, next and the waiting list answer for a spec that is ready and then revoked."""
+
+    def setUp(self):
+        super().setUp()
+        for heading in READY:
+            body = ("### 1. A\n\n- [ ] 1.1 Fazer\n      files: a.txt\n      verify: true\n"
+                    if heading == "Tasks" else "Preenchida.\n")
+            with mock.patch("sys.stdin", io.StringIO(body)):
+                code, said = self.cli("section", self.one, heading, "--write")
+            self.assertEqual(0, code, said)
+
+    def status(self) -> dict:
+        code, said = self.fresh("status", self.one, "--contract", "management/v1")
+        self.assertEqual((0, []), (code, contract.validate(said, "specStatus")), said)
+        return said
+
+    def test_it_reads_as_not_approved_and_says_it_was_revoked(self):
+        self.assertEqual("ready", self.status()["stage"])
+        self.approve()
+        approved = self.status()
+        self.assertNotIn("revoked", approved)
+        self.assertEqual(0, self.revoke()[0])
+        said = self.status()
+        self.assertEqual(("ready", None, REASON), (said["stage"], said["records"]["approved"],
+                                                   said["revoked"]["reason"]), said)
+        step = self.fresh("next", self.one)[1]
+        self.assertEqual((None, REASON), (step["approved"], step["revoked"]["reason"]), step)
+        waits = [i for g in self.fresh("waiting")[1]["groups"] for i in g["items"]]
+        self.assertEqual(["approval"], [i["kind"] for i in waits], waits)
+        self.assertIn(REASON, waits[0]["reason"])
+        self.approve()
+        said = self.status()
+        self.assertNotIn("revoked", said)
+        self.assertEqual(REASON, said["records"]["revoked"]["reason"])
+
+    def test_the_additions_count_only_while_approved_and_from_the_latest_approval(self):
+        self.approve()
+        self.assertEqual(0, self.cli("discover", self.one, "decision: antes da retirada")[0])
+        self.assertIn("afterApproval", self.status())
+        self.assertEqual(0, self.revoke()[0])
+        self.assertNotIn("afterApproval", self.status())
+        self.approve()
+        self.assertNotIn("afterApproval", self.status())
+        self.assertEqual(0, self.cli("discover", self.one, "decision: depois da nova")[0])
+        self.assertEqual(["depois da nova"],
+                         [d["text"] for d in self.status()["afterApproval"]["decisions"]])

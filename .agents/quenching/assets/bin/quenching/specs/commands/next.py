@@ -38,6 +38,7 @@ from quenching.specs.parse.epics import (given_up, has_links, is_declared_epic,
                                          open_block, parse_items, task_after_problems,
                                          still_open, unblock_command)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
+from quenching.specs.parse.records import is_revoked
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
                                          operational_entries, spec_progress)
@@ -505,6 +506,8 @@ def cmd_next(args, root: str, out: Emitter) -> int:
     base = {"id": info["id"], "phase": info["phase"], "folder": info["folder"],
             "stage": info["stage"], "verification": info["verification"],
             "approved": info["frontmatter"].get("approved") or None,
+            **({"revoked": info["frontmatter"]["revoked"]}
+               if is_revoked(info["frontmatter"]) else {}),
             "blocked": [{"id": t["id"], "text": t["text"], "reason": t["reason"]}
                         for t in info["tasks"] if t["blocked"]]}
     if (why := open_block(info)) is not None:
