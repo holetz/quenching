@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
