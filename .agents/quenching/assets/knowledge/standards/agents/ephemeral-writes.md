@@ -62,8 +62,8 @@ target's.
 
 ## The plugin's own fixed paths
 
-The plugin writes a few fixed paths under `.quenching/` on its own account: `.quenching/documentation/` and
-`.quenching/red/` (the base worktree of a regression proof). They are the plugin's, not a choice of destination by an agent and
+The plugin writes a few fixed paths under `.quenching/` on its own account, such as `.quenching/red/`
+(the base worktree of a regression proof) and `.quenching/gate/` (the record of a gate run). They are the plugin's, not a choice of destination by an agent and
 not the durable-ignored area a target declares; the routing test above does not apply to them. A
 target whose declared durable-ignored area is `.quenching/` shares the directory, never the meaning.
 
@@ -117,7 +117,7 @@ Nothing is moved, renamed or removed. From the moment a checkout has the declara
   longer its `.quenching/`.
 
 These paths stay in each checkout's `.quenching/`, declared key or not, because the plugin fixes
-them: `bootstrap/`, `gate/`, `hooks/`, `coverage/`, `red/`, `documentation/`, the
+them: `bootstrap/`, `gate/`, `red/`, the
 `git-*-cache.json` caches and the `deploy-*.json` state. `.quenching/` itself is not a value for the
 key: linked into every checkout, it would hold a link to itself through `slots/`.
 

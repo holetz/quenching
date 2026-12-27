@@ -27,7 +27,8 @@ the most visible product of the whole front, and it is the one part no validator
 For the `specs` front that section is
 `quenching/references/specs-develop/report-mold.md`
 §The report mold, cited by the `/quenching-specs` flows that print a report (`create`, `develop`,
-`execute`, `conclude` and `triage`). Its §The session-size line is the last line of the body of
+`execute`, `conclude` and `triage`). The
+`orchestrate` and `autopilot` reports end on its §The residual sheet. Its §The session-size line is the last line of the body of
 `develop`, `execute` and `conclude`: the session's peak context against its budget.
 
 The mold is **literal**: it carries the rendered block the body copies and substitutes into, not a

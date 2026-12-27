@@ -3,9 +3,9 @@
 With `shared.ci.enforce` relaxed, the merge stands the local gate in for CI. A flag the caller
 declares proves nothing, so the gate itself writes `.quenching/gate/record.json` when it ends:
 the HEAD sha it ran on, its own exit, the scope it ran and whether the tree was clean. The merge
-accepts it only for the PR's head, with exit 0, a clean tree and a scope the base accepts:
-`full`, and also `affected` for a PR into the integration branch
-(`quenching.config.ci.proven_exit` reads it; the keys below are that contract).
+accepts it only for the PR's head, with exit 0 and a clean tree
+(`quenching.config.ci.proven_exit` reads it; the keys below are that contract). The scope must also
+be one the base accepts: `full`, and also `affected` for a PR into the integration branch.
 
     python -m scripts.toolchain.gate_record clear
     python -m scripts.toolchain.gate_record write --exit N [--scope full|affected]

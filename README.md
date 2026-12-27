@@ -82,9 +82,9 @@ installs into no repository sits beside it: the OpenCode guard
 
 **Core fronts** — maintained actively, with reliability, adoption and cost as priorities:
 `knowledge`, `specs`, `git` and `components`. **Non-core fronts** — `design`, `ops`, `proof`,
-`toolchain`, `delivery`, `security` and `opensource`: they stay in the surface under the same names, are
-human-only (`disable-model-invocation: true`) and receive reduced maintenance, meaning defect fixes
-but no new features. Type the command name to use one.
+`toolchain`, `delivery`, `security` and `opensource`: they have no skill of their
+own, each is an argument of `/quenching-align` (`/quenching-align design`; `security` through
+`status` only), and they receive reduced maintenance, meaning defect fixes but no new features.
 
 ### Fronts
 
