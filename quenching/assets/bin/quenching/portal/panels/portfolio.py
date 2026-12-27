@@ -260,18 +260,23 @@ class Portfolio(Panel):
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
                     "progress": None, "segments": _count([]), "health": "unread", "health_reason": error.message, "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
-        judged, missed = [], []
+        judged, missed, inside = [], [], []      # `inside`: the stories of features the epic's next step names
         members = [{**m, "state": _state(m, specs, gone), "release": m["spec"] in releases}
                    for m in (*epic["members"], *epic["under"])]
         for m in members:
-            under = stories_of.get(m["spec"] or "", ())
-            states, read = self._stories(ctx, m["spec"], under, specs, gone) if under else ({}, True)
-            if not read:
+            under = stories_of.get(m["spec"] or "", [])
+            states, found = self._stories(ctx, m["spec"], under, specs, gone) \
+                if under or (specs.get(m["spec"] or "") or {}).get("level") == "feature" else ({}, {})
+            if found is None:
                 missed.append(tr("stories da feature #{id} não lidas", id=m["spec"]))
+            for s, state in states.items():
+                story = (found or {}).get(s)
+                if story and s not in gone and (state == "unmerged" or story["status"] == "missing"):
+                    inside.append({**story, "state": state})
             judged += [(m["spec"] or m["label"], m["state"]), *states.items()]
             m["stories"] = ({s: (state, state == "blocked") for s, state in states.items()
                              if s not in releases and s not in gone}
-                            if under else None)
+                            if states else None)
             m["carried"] = {s: state for s, state in states.items() if s in releases}
         # The releases the epic holds, its own and those of its features: no count takes them, the health does.
         carried = {s: state for m in members for s, state in m["carried"].items()}
@@ -289,24 +294,27 @@ class Portfolio(Panel):
         found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
-                "due_is": "epic" if due else "member", "next": _next_step(members, specs),
+                "due_is": "epic" if due else "member", "next": _next_step([*members, *inside], specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
                 "progress": epic["progress"], **({"unread_lines": unread} if unread else {})}
 
     def _stories(self, ctx: PortalContext, composite: str, listed: list[str], specs: Mapping[str, dict],
-                 gone: set[str]) -> tuple[dict[str, str], bool]:
-        """`({spec: state}, read)` of the specs `composite` lists, each by its verdict there. When the composition was
-        not read, an archived one is `unread`: the archive alone says nothing."""
+                 gone: set[str]) -> tuple[dict[str, str], dict[str, dict] | None]:
+        """`({spec: state}, members)` of the specs `composite` lists, each by its verdict there. `listed` are the ones
+        the store's index names, which skips a spec that does not exist: the composition adds those. When it was not
+        read `members` is None and an archived one is `unread`: the archive alone says nothing."""
         try:
             found = {m["spec"]: m for m in self._epic(ctx, composite)["members"] if m["spec"]}
-            read = True
         except Refused:
-            found, read = {}, False
-        return {s: _state(found.get(s) or {
+            found = None
+        held = found or {}
+        listed = [*listed, *(s for s, m in held.items() if m["status"] == "missing" and s not in listed)]
+        return {s: _state(held.get(s) or {
             "spec": s, "stage": (specs.get(s) or {}).get("stage"),
-            "status": None if s in specs else "done" if read else "unverified"}, specs, gone) for s in listed}, read
+            "status": None if s in specs else "unverified" if found is None else "done"}, specs, gone)
+            for s in listed}, found
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:

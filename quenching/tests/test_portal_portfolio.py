@@ -281,6 +281,11 @@ class Delivery(StoreCase):
         self.assertEqual({"text": "Fazer o merge de Enviada", "spec": self.sent}, row["next"])
         self.assertNotEqual("on-time", row["health"])
 
+    def test_an_unmerged_story_of_a_feature_is_the_next_step_of_the_epic(self):
+        self.deliver(self.story)
+        row = self.row({self.story: "OPEN"})
+        self.assertEqual({"text": "Fazer o merge de Dentro", "spec": self.story}, row["next"])
+
     def test_an_unverified_story_is_not_read_never_the_next_step_and_is_not_judged(self):
         self.deliver(self.sent, self.story)
         row = self.row({self.story: "MERGED"})
