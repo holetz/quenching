@@ -4,7 +4,7 @@ title: Command surface naming
 description: How the plugin's commands are named and namespaced — one file per entry point, where the path is the identity; the module prefix each front publishes under and the full command and agent mapping; the design namespace for DTCG source and projections; the proof namespace for the verification surface rather than its test artifact; the seventh namespace (`git`, a pillar rather than a front) and its coexistence with a target's own `git` category; the components front's four sibling contexts, each named for the artifact it mints, and the rule that keeps a front-level verb off an artifact-level context; and the one-segment skill name of a target repository
 resource: quenching/skills/**, quenching/agents/**, quenching/assets/modules.json
 tags: [naming, commands, taxonomy]
-timestamp: 2026-11-03
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: rename-command-surface, 2026-07-21, 2026-07-24, collapse-skills-into-commands, 2026-07-26, correct-command-citation-form, spec 1635 (module extraction), spec 1637 (the `quenching-opensource` module), spec 2118 (one-segment target skill names); spec 2160 (install only by deploy); lineage in ADR 0004 and ADR 0013
@@ -84,7 +84,9 @@ exactly one module:
 | `quenching-security` | — (front: `/quenching-align security`) | — |
 | `quenching-opensource` | — (front: `/quenching-align opensource`) | — |
 
-`quenching-specs` also owns the root `align`, because it is the mandatory module and `align` only
+`quenching-specs` also carries the text of `/quenching-align flows`, a check with no module of its own:
+it reads the `git` and `specs` pillars, and every install has it. `quenching-specs` also owns the root
+`align`, because it is the mandatory module and `align` only
 conducts the modules that are installed.
 
 - **The map has one home.** The front-to-module assignment is the `owned` record of each module in

@@ -159,6 +159,23 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # than intercepting Skill calls. This assertion therefore proves declaration/stage order,
         # not runtime invocation order.
 
+    def test_the_conductor_is_small_and_each_front_carries_its_own_text(self):
+        """12,288 bytes is what a session loads for every align, one front or all of them."""
+        path = ROOT / "skills" / "quenching-align" / "SKILL.md"
+        copies = [ROOT.parent / home / "skills" / "quenching-align" / "SKILL.md" for home in (".agents", ".claude")]
+        for installed in (path, *copies):
+            self.assertLessEqual(len(installed.read_bytes()), 12288, installed)
+        # Spec 3166: the offer is in the module that has the audit, and the conductor names it.
+        offer = "references/security-align/leak-offer.md"
+        self.assertIn(f".agents/quenching/{offer}", path.read_text(encoding="utf-8"))
+        text = (ROOT / offer).read_text(encoding="utf-8")
+        assert_tool_call(self, text, "security_read", verb="audit")
+        assert_tool_call(self, text, "config_write", verb="set", contains=('key="shared.git.leakCheck"',))
+        self.assertIn("Under the conductor", path.read_text(encoding="utf-8"))
+        for reference in sorted((ROOT / "references").glob("*-align/align.md")):
+            with self.subTest(front=reference.parent.name):
+                self.assertIn("Under the conductor", heading_titles(reference.read_text(encoding="utf-8")))
+
     def test_conductor_handles_upgrade_actions_before_the_first_front(self):
         align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]

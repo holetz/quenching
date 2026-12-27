@@ -10,6 +10,20 @@ Runs from a clean checkout on `releaseBranch`, not BEHIND `<remote>` (`git_read(
 - `signal.pending` with `newCommits` → name it (`unknown`: its `reason`), ask whether to publish
   it, and go on to the new version either way.
 
+**The CI's proof comes before a new version.** Ask whether the CI already judged this content:
+```text
+git_read(verb="release_proof", commit="HEAD")
+```
+- `proved` → the tag waits for no CI run on the primary, and a full suite the target's standard asks
+  for before the tag is not run again here. What the standard asks beyond that suite still runs.
+- `red` has a run → **stop before `release_tag`**: name the run and, when it was cancelled or is still
+  running after a job ended red, its `jobs`. Fixing it, or a re-run that ends green, clears it. `autonomous` returns `needs-human:`.
+- Anything else, a refusal included → everything the target's standard asks for runs, as if nothing
+  had been read.
+
+Say in the confirmation and in the report which proof the release took: the runs by id, or that it ran
+here and the `reasons`.
+
 **a. Draft.** First name `signal.newerTags` (maybe abandoned) and ask once; `autonomous`
 reports it.
 ```text

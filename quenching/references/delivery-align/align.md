@@ -19,6 +19,11 @@ every `delivery_*` call as `root`. Resolve `cq` per
 §Resolving the tool. Branch on JSON and exit code: `0` is conformant, `1` carries findings, and
 `2` is a refusal.
 
+## Under the conductor
+
+It runs after `toolchain`, on the run's OK, which never covers provider, environment, promotion,
+publication or permission policy.
+
 ## Workflow
 
 ### 1. Probe before inventory

@@ -19,7 +19,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.common import doctor
 from quenching.config import main as config_main
-from quenching.config import autonomy, host, seed
+from quenching.config import autonomy, host, schema, seed
 from quenching.knowledge import config as knowledge_config
 from quenching.session.commands import context as context_mod
 
@@ -140,6 +140,34 @@ class InitAndCheck(unittest.TestCase):
                          (code, payload["ok"], payload["unknown"]))
         _, text, _ = self.run_cli("check")
         self.assertIn("shared.autonomy.maxWorker", text)
+
+    def test_check_names_the_known_key_an_unknown_one_is_close_to(self):
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps({"backend": "git", "shared": {
+            "autonomy": {"maxWorker": 8}, "worktreeSlot": {"max": 3}, "zzz": 1,
+            "worktreeGuard": True, "git": {"integrationbranch": "develop"}}}))
+        code, out, _ = self.run_cli("check", "--json")
+        payload = json.loads(out)
+        self.assertEqual(1, code)
+        self.assertEqual({"shared.autonomy.maxWorker": "shared.autonomy.maxWorkers",
+                          "shared.worktreeSlot.max": "shared.worktreeSlots.max",
+                          "shared.git.integrationbranch": "shared.git.integrationBranch",
+                          "shared.worktreeGuard": "shared.git.worktreeGuard"}, payload["near"])
+        self.assertIn("shared.zzz", payload["unknown"])
+        _, text, _ = self.run_cli("check")
+        self.assertIn("shared.autonomy.maxWorkers?", text)
+
+    def test_a_typo_in_two_segments_is_still_near(self):
+        self.assertEqual({"shared.gti.protectBranchs": "shared.git.protectBranches"},
+                         schema.near_keys(["shared.gti.protectBranchs", "shared.zzz.protectBranchs"]))
+
+    def test_every_known_key_is_found_from_a_one_letter_typo(self):
+        for key in schema.REGISTRY:
+            head, _, last = key.rpartition(".")
+            if head and len(last) > 3:
+                typo = f"{head}.{last[:-1]}"
+                if schema.scope_of(typo) is None:
+                    self.assertIn(typo, schema.near_keys([typo]), key)
 
     def test_check_refuses_when_the_file_is_absent(self):
         self.assertEqual(2, self.run_cli("check")[0])

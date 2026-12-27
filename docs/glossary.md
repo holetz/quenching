@@ -131,6 +131,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   half of a `/quenching-specs develop` pass: it takes a spec from wherever its derived stage leaves
   it to a closed ten-section ready set, filling what is absent and sharpening what is thin, and it
   never overturns what a human settled.
+- [**Conducted pillar check**](standards/architecture/align-surface.md) — a row of the align conductor
+  over what a pillar already answers, with no tree, route or doctor of its own; `flows` is the one there is.
 - [**Context (components)**](standards/naming/command-surface.md) — one of the four sibling contexts
   under the `components` front — `command/`, `agent/`, `hook/`, `harness/` — each named for the
   artifact it mints, none a sub-type of another. A front-level verb sits at the front's own root
