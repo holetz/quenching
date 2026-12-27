@@ -94,6 +94,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/loopback.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/machine.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/moved_slots.py": "source",
@@ -292,9 +294,13 @@
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_proof.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/repair_head.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/required_checks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
@@ -958,6 +964,8 @@
 
     ".agents/quenching/references/align/evidence-doctrine.md": "source",
 
+    ".agents/quenching/references/align/findings-return.md": "source",
+
     ".agents/quenching/references/align/sweep-doctrine.md": "source",
 
     ".agents/quenching/references/align/tool-resolution.md": "source",
@@ -975,6 +983,10 @@
     ".agents/quenching/references/components-command-new/doctrine.md": "source",
 
     ".agents/quenching/references/components-command-new/taxonomy.md": "source",
+
+    ".agents/quenching/references/flows-align/align.md": "source",
+
+    ".agents/quenching/references/flows-align/status.md": "source",
 
     ".agents/quenching/references/front-align/mold.md": "source",
 
