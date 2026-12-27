@@ -78,9 +78,7 @@ class FlowsFront(unittest.TestCase):
     def test_the_files_are_read_after_the_status_fetched(self):
         probe = self.align.split("## The probe", 1)[1].split("## The checks", 1)[0]
         self.assertLess(probe.index('verb="release_status"'), probe.index('verb="release_files"'))
-        self.assertLess(probe.index('verb="release_status"'), probe.index('verb="release_proof"'))
-        self.assertIn("`release_files` and `release_proof`, which run after `release_status`",
-                      " ".join(probe.split()))
+        self.assertIn("after `release_status`", " ".join(probe.split()))
 
     def test_the_guard_keys_exist(self):
         for key in re.findall(r"`(shared\.git\.\w+)`", self.rows["flow-guard-off"][1]):

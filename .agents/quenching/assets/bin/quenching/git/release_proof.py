@@ -28,9 +28,8 @@ Git says what is the same content; the host says which runs happened on it. No l
 
 `state` is `proved`, `not-proved` or `unknown` (the host did not answer, or not enough); `reasons`
 says why for the last two. Without `--commit` it judges the last merge into the primary of the remote,
-which is what a promotion or a PR put there; the release asks about `HEAD`. It asks `ls-remote` once and
-fetches only when this clone lags the primary of the remote or does not hold the commit asked about, so it
-adds no fetch after `release status`. It writes nothing else.
+which is what a promotion or a PR put there; the release asks about `HEAD`. It fetches the remote and
+writes nothing else.
 
 Exit 0 proved · 1 not proved or unknown · 2 refusal."""
 from __future__ import annotations
@@ -317,23 +316,6 @@ def _host(repo: str, remote: str, provider: str | None, primary: str) -> "GitHub
     return Azure(repo, primary, origin_remote(repo)) if provider == "azure-boards" else None
 
 
-def _holds(repo: str, remote: str, primary: str, commit: str | None) -> bool:
-    """Whether the clone has the remote's primary as it is now, and the commit asked about. A remote
-    that does not answer is not held, so the fetch says why."""
-    ref = f"refs/heads/{primary}"
-    code, out, _err = _git_run(repo, "ls-remote", "--", remote, ref)
-    now = {name: sha for sha, _, name in (line.partition("\t") for line in out.splitlines())}.get(ref)
-    if code != 0 or now != _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/{primary}").strip():
-        return False
-    if not commit:
-        return True
-    if not _git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{commit}^{{commit}}").strip():
-        return False
-    # Only the primary was compared, so another remote-tracking ref may be old.
-    name = _git(repo, "rev-parse", "--symbolic-full-name", "--end-of-options", commit).split()
-    return not any(n.startswith("refs/remotes/") and n != f"refs/remotes/{remote}/{primary}" for n in name)
-
-
 def _render(payload: dict) -> str:
     lines = [f"{payload['state']}: {payload['commit'][:9]} (tree {payload['tree'][:9]})"
              + (f", the same content as the PR head {payload['head'][:9]}" if payload["head"] else "")]
@@ -361,11 +343,10 @@ def cmd_proof(args) -> int:
         primary = branch_flow(repo, cfg, remote=remote)["releaseBranch"]
     except GitFlowRefusal as exc:
         return emit_err(args.json, exc.err)
+    code, _out, err = _git_run(repo, "fetch", "--quiet", "--no-tags", "--", remote)
+    if code != 0:
+        return refused("git-release-fetch-failed", f"could not fetch {remote}: {err.strip()}")
     tip = f"refs/remotes/{remote}/{primary}"
-    if not _holds(repo, remote, primary, args.commit):
-        code, _out, err = _git_run(repo, "fetch", "--quiet", "--no-tags", "--", remote)
-        if code != 0:
-            return refused("git-release-fetch-failed", f"could not fetch {remote}: {err.strip()}")
     wanted = args.commit or _git(repo, "rev-list", "--first-parent", "--merges", "-1", tip).strip() or tip
     sha = _git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{wanted}^{{commit}}").strip()
     if not sha:
