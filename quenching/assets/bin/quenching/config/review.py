@@ -15,15 +15,15 @@ import json
 import os
 import time
 
-from quenching.common.config import (GitFlowRefusal, config_path, find_repo_root, posix_path)
+from quenching.common.config import (GitFlowRefusal, config_path, find_repo_root, load_config,
+                                     posix_path, resolve_flow)
 from quenching.common.frontmatter import parse_frontmatter
-from quenching.common.git import _git_run
+from quenching.common.git import _git_run, origin_head_branch
+from quenching.common.slot_paths import FREE_REASON, slot_number
 from quenching.common.worktree_list import worktree_list
 from quenching.config.effective import effective
 from quenching.config.schema import REGISTRY, near_keys, registry_leaves, unknown_leaves
-from quenching.config.seed import flatten, seed_document, unset_leaf
-from quenching.git.base import branch_flow
-from quenching.git.slots import limits, survey
+from quenching.config.seed import flatten, read_repository, seed_document, unset_leaf
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import NO_FETCH_ENV, open_git_backend
 
@@ -245,7 +245,8 @@ def _guards(root: str, document: dict) -> list[dict]:
         trees = worktree_list(root)
         if not trees:
             return []
-        flow = branch_flow(root)
+        flow = resolve_flow(load_config(root, detect_provider_info=False), origin_head_branch(root),
+                            (_read(root, "config", "init.defaultBranch") or "").strip() or None)
     except GitFlowRefusal:
         return [{"code": "flow-guard-off", "notAnswered": "git"}]
     rows = []
@@ -258,16 +259,17 @@ def _guards(root: str, document: dict) -> list[dict]:
 
 def _slots(root: str) -> list[dict]:
     try:
-        found = survey(root)
+        trees = worktree_list(root)
     except GitFlowRefusal:
         return []
-    slots = found["slots"]
+    slots = [t for t in trees[1:] if slot_number(trees[0]["path"], t["path"]) is not None]
     if not slots:
         return []
-    limit = limits(found["primary"])["max"]      # the primary checkout's, its local layer included
+    primary = trees[0]["path"]      # the pool's limit is the primary checkout's, its local layer in
+    limit = _value(primary, read_repository(primary) or {}, "shared.worktreeSlots.max")
     return [{"key": "shared.worktreeSlots.max", "part": "told",
              "evidence": {"limit": limit, "slots": len(slots),
-                          "free": sum(s["state"] == "free" for s in slots)}}]
+                          "free": sum(t["locked"] in (None, FREE_REASON) for t in slots)}}]
 
 
 def _declined(row: dict, document: dict) -> bool:
