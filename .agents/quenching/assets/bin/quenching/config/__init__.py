@@ -290,18 +290,18 @@ def _exclude_local(repo: str) -> str | None:
     if not common:
         return None
     path = os.path.join(real_git_path(repo, common), "info", "exclude")
-    line = "/" + LOCAL_CONFIG_FILE.replace(os.sep, "/")
+    line = ("/" + LOCAL_CONFIG_FILE.replace(os.sep, "/")).encode()
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, "rb") as fh:     # bytes: the person's own lines may not be UTF-8
             current = fh.read()
     except FileNotFoundError:
-        current = ""
+        current = b""
     if line in current.splitlines():
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(("\n" if current and not current.endswith("\n") else "")
-                 + f"# quenching: this checkout's local configuration layer\n{line}\n")
+    with open(path, "ab") as fh:
+        fh.write((b"\n" if current and not current.endswith(b"\n") else b"")
+                 + b"# quenching: this checkout's local configuration layer\n" + line + b"\n")
     return path
 
 

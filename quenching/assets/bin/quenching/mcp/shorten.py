@@ -13,8 +13,8 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 
+from quenching.common.output import shell_line
 from quenching.mcp import server
 from quenching.specs.parse.sections import OMITTED_NOTICE, canonical_headings, section_spans
 from quenching.specs.parse.text import body_after_frontmatter, split_lines
@@ -46,7 +46,7 @@ def _call(tool: str, verb: str, **args) -> str:
 
 def _cli(root: str | None, *words: str) -> str:
     where = ["--root", root] if root else []
-    return shlex.join(["cq", *words, *where])
+    return shell_line(["cq", *words, *where])
 
 
 def _weight(text: str) -> int:

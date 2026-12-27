@@ -157,6 +157,13 @@ class Projection(unittest.TestCase):
         self.assertEqual((2, "ct-deploy-source"), (code, payload["code"]))
         self.assertIn("alwaysApply", payload["message"])
 
+    def test_a_rule_that_is_not_utf8_is_named_by_the_refusal(self):
+        self.rule().write_bytes(b"---\npaths:\n  - a\n---\ncaf\xe9\n")
+        code, payload = self.deploy("--modules", "specs", "--harness", "claude", "--write")
+        self.assertEqual((2, "ct-deploy-source"), (code, payload["code"]), payload)
+        self.assertIn("rule guard is not UTF-8", payload["message"])
+        self.assertIn(".agents/rules/guard.md", payload["remedy"])
+
     def test_a_rule_name_that_is_not_a_flat_slug_refuses(self):
         self.rule(name="Guard Rule")
         code, payload = self.deploy("--modules", "specs", "--write")

@@ -215,7 +215,8 @@ def _ignore_warning(repo: str, relative: str) -> str | None:
     return f"'{relative}' is not covered by git check-ignore"
 
 
-def _exclude_link(repo: str, relative: str) -> str | None:
+def _exclude_link(repo: str, relative: str,
+                  comment: str = "the link to the shared work area") -> str | None:
     """Ignore the link at `relative` in the common git dir's `info/exclude`, once: a checkout of a
     branch without the ignore rule would show it as untracked. No trailing slash, because a link is
     not a directory to git. None on success, else why it could not be written."""
@@ -236,7 +237,7 @@ def _exclude_link(repo: str, relative: str) -> str | None:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "ab") as stream:
             stream.write((b"\n" if current and not current.endswith(b"\n") else b"")
-                         + b"# quenching: the link to the shared work area\n" + line + b"\n")
+                         + f"# quenching: {comment}\n".encode() + line + b"\n")
     except OSError as exc:
         return str(exc)
     return None
