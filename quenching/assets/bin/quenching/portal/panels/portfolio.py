@@ -419,13 +419,13 @@ class Portfolio(Panel):
         ahead = sorted((due, ident, name) for ident, name, due, delivered in self._declared(ctx)
                        if due and not delivered)
         today = marcos.today()
-        rows = []
-        for due, ident, name in ahead:
-            if len(rows) == NEXT_MILESTONES:
-                break
-            if not marcos.done_by_stories(self._verb, ctx, ident):
-                rows.append(CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
-                                    tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due)))
+        rows: list[CardRow] = []
+        while ahead and len(rows) < NEXT_MILESTONES:      # as many scopes as the card still misses, never every one
+            nearest, ahead = ahead[:NEXT_MILESTONES - len(rows)], ahead[NEXT_MILESTONES - len(rows):]
+            over = marcos.done_by_stories(self._verb, ctx, [ident for _, ident, _ in nearest])
+            rows += [CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
+                             tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due))
+                     for due, ident, name in nearest if ident not in over]
         return Card(tr("Próximos marcos"), tuple(rows)) if rows else None
 
     # ── reads ────────────────────────────────────────────────────────────────────────────

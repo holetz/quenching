@@ -748,7 +748,7 @@ class HomeCard(MarcosCase):
 
         with mock.patch.object(portfolio, "NEXT_MILESTONES", 1):
             portfolio.Portfolio(loan=Counting()).card(self.ctx)
-        self.assertEqual([a for a in asked if a[0] == "milestones" and len(a) > 1], [("milestones", "primeiro")])
+        self.assertEqual([a for a in asked if a[0] in ("milestones", "scopes") and len(a) > 1], [("scopes", "primeiro")])
 
 
 if __name__ == "__main__":
