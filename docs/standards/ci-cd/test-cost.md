@@ -325,6 +325,12 @@ the per-file durations of 22 green jobs, 3 parts end under the 8-minute target b
 25% longer; 4 stay at 6.8 minutes then, for 27.2 runner minutes against 23.4. A promotion now asks for
 13 jobs instead of 5, so the queue bar of the light gate holds here too, with the same way out: 3 parts.
 
+**Measured** on 2026-12-27, before the merge, over 4 manual runs on the spec's branches: 380, 403, 428
+and 538 s, a median of 415 s with one run over the target. The jobs of the gate took 34 to 38 runner
+minutes, more than simulated; one whole 3.13 gate took 13.5 minutes in the same hour. In 3 of the 4,
+part 1 of 3.13 ended last. On one commit and one seed the parts and a whole run held the same 10,297
+tests and 9 skips, and 91.923% of coverage against 91.929%.
+
 ## The evidence
 
 Measured in spec 2181 on this plugin's own suite, before and after: with `-n auto` the suite went
