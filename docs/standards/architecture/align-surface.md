@@ -7,7 +7,7 @@ tags: [architecture, aligns, commands, probe, convergence]
 timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149, spec 3165; lineage in ADR 0004; spec 3219
+source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149, spec 3165; lineage in ADR 0004; spec 3219, spec 3216
 maintainer: quenching
 ---
 
@@ -46,6 +46,10 @@ A clean run reads the skill up to its conformant stop and no further: the author
 turns, the re-probe, the report and the status flow are in `align/conduct.md`, read only by a run with
 work or a `status` run. In the flows front, `§The checks` says what is a finding and `§The remedies`
 what is done about one.
+
+**A one-time offer is not drift, and a conformant run still hears it.** The conductor asks a pending
+one before it stops, a refusal is kept in `shared.align.declined` as a bare code (`docs-work-area`,
+the work-area offer), and an unattended run says it in one line of its report and records nothing.
 
 ## The axis contract
 

@@ -98,6 +98,8 @@ Branch as sweep-doctrine §Probe before the inventory prescribes:
 | exit 0 and nothing out-of-band, but `vision/` holds no `<area>.md` (one `Glob` of `/docs/vision/*.md`, `index.md` aside) | Skip to step 7b, the only step with work, then end with step 9. |
 | any signal shows work | Continue to step 2. |
 
+**A pending work-area offer outlives a STOP**: run step 5b before the report.
+
 **No bundle at all** (no `index.md` / `okf_version`) is not a failure — it is the
 install case, and step 4 scaffolds it.
 **Done when:** the three signals are in hand and the run has either stopped or committed to a pass.
@@ -221,12 +223,14 @@ was skipped.
 
 ### 5b. Offer the shared work area — pass 1 only, its own choice
 One-shot, like step 5; skip it on later passes. Ask **once**, and only when
-`.agents/quenching.json` declares no `shared.workArea`. A declared key is read and left.
+`.agents/quenching.json` declares no `shared.workArea`. A declared key is read and left, and so is a
+`shared.align.declined` that holds `docs-work-area`, or an offer the conductor already made this run.
 
 The offer is a decision of its own, on its own decision sheet
 ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1). The batch
 OK of step 3 never covers it, a cycle authorization does not answer it, and it is never listed as an
-item of the plan: silence is a no. A sub-agent returns `needs-human:` carrying it.
+item of the plan: silence is a no. An unattended run or a sub-agent says the pending offer in one
+line of its report, asks nothing and records nothing.
 
 Say what a yes does, before the answer:
 
@@ -251,11 +255,13 @@ On a yes, make exactly three edits, then report them:
 what it is and ask for another one: a real directory there is not linked. Do not run
 `git_write(verb="workarea")` here: the first real use creates the folder and the link.
 
-**Declining is a complete answer**: nothing becomes non-conformant, and it is not re-offered in the
-same run.
+**Declining is a complete answer**: nothing becomes non-conformant. On an explicit no, keep the list
+already in `shared.align.declined`, add `docs-work-area`, and write it with
+`.agents/quenching/bin/cq config set --layer project shared.align.declined "<JSON list>"`; no
+answer writes nothing.
 
-**Done when:** the offer was made once, apart from the batch OK, and answered; or the key was
-already declared, or the pass is >1, and this step was skipped.
+**Done when:** the offer was made once, apart from the batch OK, and answered or, unattended,
+reported; or the key was already declared or declined, or the pass is >1, and this step was skipped.
 
 ### 6. Run the content stages that have work, in order
 Invoke the first through the `Skill` tool under its **registry name**, `quenching-knowledge import-memory`;
