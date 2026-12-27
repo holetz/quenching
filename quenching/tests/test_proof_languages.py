@@ -88,7 +88,12 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
                            ("svc/pyproject.toml", ""), ("requirements-dev.txt", ""),
                            (".github/scripts/release.py", ""), ("vendor/lib.py", ""),
                            ("bin/tool", "#!/usr/bin/env python3\n"),
-                           ("coverage.json", "{}"), ("coverage/coverage.json", "{}")):
+                           ("coverage.json", "{}"), ("coverage/coverage.json", "{}"),
+                           ("SConstruct", ""), ("lib/SConscript", ""),
+                           ("requirements/base.txt", ""),
+                           ("environment.yml", "dependencies:\n  - python=3.12\n"),
+                           ("env/environment.yaml", "dependencies: [Python]\n"),
+                           ("bin/run", "#!/usr/bin/env pypy3\n")):
             with self.subTest(name=name):
                 codes = _read("package.json", "npm test", {"measuredRoots": ["src"]},
                               {"src/a.js": "", name: text})[1]
@@ -104,6 +109,24 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
                 make(root)
                 self.assertIn("pf-no-floor", {item.code for item in
                                               run_checks(build_inventory(directory)[0])})
+
+    def test_a_directory_named_like_a_manifest_keeps_the_floor_an_error(self):
+        codes = _read("README.md", "make test", {"measuredRoots": ["src"]},
+                      {"src/a.go": "", "go.mod/.keep": ""})[1]
+        self.assertIn("pf-no-floor", codes)
+
+    def test_a_floor_the_ratchet_measured_is_not_called_unmeasured(self):
+        report = {"files": {"src/b.py": {"summary": {"covered_lines": 1, "num_statements": 2}}},
+                  "totals": {"percent_covered": 50}}
+        with tempfile.TemporaryDirectory() as directory:
+            _tree(Path(directory), "go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                  {"src/b.py": "a = 1\nb = 2\n", "coverage.json": json.dumps(report),
+                   ".coverage-floor.json": json.dumps({"floors": {"src": 90}})})
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(1, main(["--root", directory, "ratchet"]))
+            self.assertIn("pf-floor-regressed", output.getvalue())
+            conditional = conditional_status(build_inventory(directory)[0])
+            self.assertNotIn("pf-no-floor", conditional)
 
     def test_without_a_manifest_the_floor_stays_an_error(self):
         codes = _read("README.md", "make test", {"measuredRoots": ["src"]}, {"src/a.go": ""})[1]

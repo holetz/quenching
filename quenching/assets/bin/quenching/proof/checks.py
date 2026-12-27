@@ -18,7 +18,7 @@ from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
 from quenching.proof.ci import runs_declared
-from quenching.proof.inventory import _toml, manifest_languages
+from quenching.proof.inventory import _toml, has_manifest_file, manifest_languages
 from quenching.proof.model import Finding, ProofInventory, References
 from quenching.proof.ratchet import _coverage_candidates
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
@@ -93,13 +93,16 @@ def _floor_undeclared(inventory: ProofInventory) -> bool:
         inventory.gate.coverage_floor is not None or inventory.gate.ratchet_exists)
 
 
+def _ratchet_artifacts(inventory: ProofInventory) -> list:
+    return _coverage_candidates({"repoRoot": inventory.repo_root,
+                                 "proofRoot": inventory.proof_root})
+
+
 def _floor_out_of_reach(inventory: ProofInventory) -> bool:
     """No Python at all and no coverage artifact: the ratchet has nothing it could ever read."""
-    if inventory.runner != "other":
+    if inventory.runner != "other" or not has_manifest_file(inventory.repo_root):
         return False
-    candidates = _coverage_candidates({"repoRoot": inventory.repo_root,
-                                       "proofRoot": inventory.proof_root})
-    return (not any(os.path.lexists(path) for path in candidates)
+    return (not any(os.path.lexists(path) for path in _ratchet_artifacts(inventory))
             and inventory.python_free)
 
 
@@ -395,7 +398,8 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
                   "another language's manifest")
         for code in ("pf-empty-layer", "pf-skip-tool", "pf-unmarked", "pf-untested-entrypoint"):
             result[code] = reason
-        if inventory.measured_roots:
+        if inventory.measured_roots and not any(
+                path.is_file() for path in _ratchet_artifacts(inventory)):
             result["pf-no-floor"] = (
                 "undetermined — `cq proof ratchet` reads only coverage.py output, so no run here "
                 "measures the floor; a floor file is taken as declared, not as met")

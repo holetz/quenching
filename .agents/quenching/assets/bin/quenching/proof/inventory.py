@@ -669,7 +669,8 @@ def manifest_languages(repo_root: str) -> list[str]:
 _PYTHON_SUFFIXES = (".py", ".pyw", ".pyi", ".pyx", ".ipynb")
 _PYTHON_FILES = frozenset({"pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini", "Pipfile",
                            "Pipfile.lock", "poetry.lock", "uv.lock", ".coveragerc",
-                           ".python-version"})
+                           ".python-version", "SConstruct", "SConscript"})
+_CONDA_FILES = ("environment.yml", "environment.yaml")
 
 
 def _raise(error: OSError) -> None:
@@ -691,16 +692,25 @@ def python_free(repo_root: str) -> bool:
             for name in filenames:
                 path = Path(directory) / name
                 if (name.lower().endswith(_PYTHON_SUFFIXES) or name in _PYTHON_FILES
-                        or (name.startswith("requirements") and name.endswith(".txt"))
+                        or (name.endswith(".txt") and (name.startswith("requirements")
+                                                      or path.parent.name == "requirements"))
                         or not path.is_file()):
                     return False
                 with path.open("rb") as handle:
                     first = handle.readline(128)
-                if first.startswith(b"#!") and (b"python" in first or b"uv run" in first):
+                if first.startswith(b"#!") and any(
+                        word in first for word in (b"python", b"pypy", b"uv run")):
+                    return False
+                if name in _CONDA_FILES and b"python" in path.read_bytes().lower():
                     return False
     except OSError:
         return False
     return True
+
+
+def has_manifest_file(repo_root: str) -> bool:
+    """A manifest of another language that is a file, not a folder of that name."""
+    return any(path.is_file() for name in _FOREIGN_MANIFESTS for path in Path(repo_root).glob(name))
 
 
 def _has_pytest_files(repo_root: str) -> bool:

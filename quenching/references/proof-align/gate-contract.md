@@ -62,9 +62,10 @@ neither a test nor an explicit not-applicable record. Without an operations fron
 apply.
 
 In a project of another language `conditional` also says what the front cannot measure. Under
-`pf-no-floor`: the ratchet reads only coverage.py output, so a floor file is declared, never
-measured. The finding is dropped, and the note says how to declare that file, only when all of this
-holds: the project reads as another language; no Python source, script or manifest exists outside
+`pf-no-floor`, only while there is no coverage artifact the ratchet would read: the ratchet reads only
+coverage.py output, so no run there measures the floor, and a floor file is taken as declared, not as
+met. The finding is dropped, and the note says how to declare that file, only when all of this
+holds: the project reads as another language, from a manifest that is a file; no Python source, script or manifest exists outside
 environments and the deployed quenching payload; every file and folder could be read, with no linked
 folder; and there is no floor and no coverage artifact the ratchet would read. A declared floor means
 no finding at all. Without one, Python anywhere, a coverage artifact or an unreadable tree keeps the
