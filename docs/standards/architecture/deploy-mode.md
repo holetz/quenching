@@ -43,7 +43,7 @@ for deployment; this verb installs the tool surface. It never invokes a model, n
 | `.claude/agents/quenching-<name>.md` | Claude subagents | generated when the `claude` harness is selected |
 | `.opencode/agents/quenching-<name>.md` | OpenCode subagents, `mode: subagent` | generated when the `opencode` harness is selected |
 | `.github/agents/quenching-<name>.agent.md` | Copilot subagents, the native custom-agent format | generated when the repository declares `shared.projections: ["github"]` |
-| `.github/workflows/copilot-setup-steps.yml` | Copilot cloud-agent setup: the target's Python, `uv` on the `uvx` runtime and `shared.worktreeSetup` verbatim | generated when the repository declares `shared.projections: ["github"]` |
+| `.github/workflows/copilot-setup-steps.yml` | Copilot cloud-agent setup: the target's Python, `uv` on the `uvx` runtime or for a setup that calls it, and `shared.worktreeSetup` verbatim | generated when the repository declares `shared.projections: ["github"]` |
 | `REVIEW.md` | Copilot code review's instruction: points at `/docs/standards/index.md` and `/docs/glossary.md` | target; seeded only when absent, with the `github` projection and an OKF standards index |
 | `.mcp.json` | Claude Code project MCP registration | target; the `quenching` entry merged when the `claude` harness is selected |
 | `.codex/config.toml` | Codex MCP registration, the `[mcp_servers.quenching]` table | target; the table merged when the `codex` harness is selected, every other table left as it is |
@@ -803,9 +803,11 @@ The same `github` key writes `.github/workflows/copilot-setup-steps.yml`: one jo
 `copilot-setup-steps`, `contents: read`, `workflow_dispatch` plus the file's own path triggers, and
 the steps that make a cloud session usable — checkout, the Python the target declares
 (`.python-version`, else a `pyproject.toml` with `requires-python`, else the 3.11 floor), `uv` when
-the deploy runtime is `uvx` (its launcher needs it) and the declared `shared.worktreeSetup`
-verbatim. It is a projection of declarations, not a harness: the path and the job name are dated
-client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
+the deploy runtime is `uvx` (its launcher needs it) or the declared setup calls `uv` or `uvx` (the
+runner carries neither), and the declared `shared.worktreeSetup` verbatim. A setup that calls `uv`
+gets the action pinned by commit SHA, the one this repository's CI runs; the call is read in command
+position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of
+declarations, not a harness: the path and the job name are dated client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
 deletes it on the next `--write`. The client only runs it from the default branch.
 
 The key also **seeds** `REVIEW.md` at the root when the target carries the OKF bundle
