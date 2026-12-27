@@ -861,10 +861,11 @@ def _textconv_commits(root: str, shas: list[str], declared: subprocess.Popen) ->
     if b"default" in drivers:           # it converts a path with no `diff` attribute
         drivers.add(b"unspecified")
     log = ask("-c", "log.diffMerges=separate", "log", "--no-walk", "--stdin", "-m", "--root",
-              "--no-renames", "--name-only", "-z", "--format=%x01%H", fed="\n".join(shas).encode())
+              "--no-renames", "--name-only", "-z", "--format=%x00%x00%H", fed="\n".join(shas).encode())
     changed: dict[str, set[bytes]] = {}
-    for part in log.split(b"\x01")[1:]:
-        sha, _, names = part.partition(b"\0")
+    # A name is never empty and holds no NUL, so two NULs in a row are only the start of a header.
+    for part in log.split(b"\0\0")[1:]:
+        sha, _, names = part.lstrip(b"\0").partition(b"\0")
         changed.setdefault(sha.decode(), set()).update(
             name for name in names.removeprefix(b"\n").split(b"\0") if name)
     paths = set().union(*changed.values())
@@ -882,33 +883,37 @@ def scan_push(root: str, hook_input: str, pats: dict[str, re.Pattern[str]],
     the hook's first argument."""
     findings: list[Finding] = []
     reader = _Reader(pats, unread)
-    # A budget of their own: the bytes a filter replaced take none from what is judged without them.
-    replaced = _Reader(pats, reader.unread)
+    show = ("-c", "core.quotePath=false", "show", "--format=", "--unified=0", "--no-color",
+            "--full-index", "--src-prefix=a/", "--dst-prefix=b/")
+    binaries: dict[str, tuple] = {}
     # Asked while the commits are listed, so a push waits for no process of its own.
     with subprocess.Popen(_TEXTCONV_KEYS, cwd=root, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as declared:
         shas = list(dict.fromkeys(
             sha for fields in map(str.split, hook_input.splitlines()) if len(fields) == 4
             for sha in _commits_to_push(root, fields[1], fields[3], remote)))
+        for sha in shas:
+            header = _git(root, "show", "-s", "--format=%ae%n%ce%n%B", sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (header)", header, pats))
+            patch = _git(root, *show, sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (diff)",
+                                      "\n".join(_added_lines(patch)), pats))
+            findings.extend(_scan_binary(root, sha[:12], patch, reader))
+            if "\nBinary files " in patch:
+                binaries[sha] = tuple(_binary_changes(patch))
+        # The bytes a filter replaced are read only for a push nothing above refuses: reading them
+        # can take long enough to leave a push unjudged, or fail.
+        if findings:
+            return findings
         converting = _textconv_commits(root, shas, declared)
+    # A budget of their own: they take none from what is judged without them.
+    replaced = _Reader(pats, reader.unread)
     for sha in shas:
-        header = _git(root, "show", "-s", "--format=%ae%n%ce%n%B", sha)
-        findings.extend(scan_text(f"commit {sha[:12]} (header)", header, pats))
-        show = ("-c", "core.quotePath=false", "show", "--format=", "--unified=0", "--no-color",
-                "--full-index", "--src-prefix=a/", "--dst-prefix=b/", sha)
-        patch = _git(root, *show)
-        added = scan_text(f"commit {sha[:12]} (diff)", "\n".join(_added_lines(patch)), pats)
-        findings.extend(added)
-        findings.extend(_scan_binary(root, sha[:12], patch, reader))
         if sha in converting:
-            # What the filter converted stays judged above; the bytes it replaced are judged too.
-            raw = _git(root, *show, "--no-textconv")
-            known = {(f.label, f.excerpt) for f in added}
-            findings.extend(f for f in scan_text(f"commit {sha[:12]} (diff)",
-                                                 "\n".join(_added_lines(raw)), pats)
-                            if (f.label, f.excerpt) not in known)
-            findings.extend(_scan_binary(root, sha[:12], raw, replaced,
-                                         tuple(_binary_changes(patch))))
+            raw = _git(root, *show, "--no-textconv", sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (diff)",
+                                      "\n".join(_added_lines(raw)), pats))
+            findings.extend(_scan_binary(root, sha[:12], raw, replaced, binaries.get(sha, ())))
     return findings
 
 
