@@ -4,7 +4,7 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
@@ -396,6 +396,25 @@ matches two rules starts two processes, whose identical denies the harness combi
 check cannot be written as such rules declares no `if`. A harness that ignored the field would run
 every handler on every call.
 
+**A command behind `env`.** The [hooks reference](https://code.claude.com/docs/en/hooks) says
+"Leading `VAR=value` assignments are stripped before matching", and the
+[permissions page](https://code.claude.com/docs/en/permissions) lists the wrappers it strips
+(`timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`) without `env`. So
+`guard-shell` names `Bash(env *)` itself. Measured on 2026-12-27 (CLI 2.1.358, Linux, `claude -p` in
+a throwaway project whose hooks wrote a marker and denied the call):
+
+| Command | `Bash(env *)` | The program's own rule |
+| --- | --- | --- |
+| `env -i gh pr merge 1`, also after `ls &&` | runs | `Bash(gh pr *)` runs too |
+| `env FOO=1 git push` | runs | `Bash(git *)` runs too |
+| `env -i gh -R o/r pr merge 1`, `env -i /usr/bin/gh pr merge 1` | runs | `Bash(gh pr *)` does not |
+| `/usr/bin/env -i gh pr merge 1` | does not | `Bash(gh pr *)` runs |
+| `FOO=1 git push` | does not | `Bash(git *)` runs |
+
+That CLI looks past `env` in fact, which neither page promises: the rule covers what the program's own
+rule misses, and every `env …` command if that reading changes. Cost: one more hook start, median 36 ms (30
+runs, `env FOO=1 ls`), only on a command that has an `env …` part.
+
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
 their parent died. So the dispatcher bounds itself: stdin and every body run on a worker thread,
@@ -545,7 +564,9 @@ both guards replace the rules above by one: they deny `gh pr create`, `gh pr new
 `origin/HEAD` points at (`main` and `master` when the clone does not say), except the declared `integrationBranch`,
 and the declared `releaseBranch` (`main` when that is not a name), compared without `refs/heads/` on either side; a new PR naming no base goes into the default
 branch and is denied too. A PR into any other branch, a commit and a push pass, and the denial lifts once the key is
-corrected and `cq deploy --write` rewrites `rules.json`. The denial names the configuration file the deploy reads,
+corrected and `cq deploy --write` rewrites `rules.json`. **A padded name.** An `integrationBranch`, `releaseBranch`
+or `promotion` with blanks around it is judged twice by the PR rules, as written and trimmed (as `cq` reads it), and one
+refusal is enough: until the key is corrected, a PR only one of the two readings refuses is refused. The denial names the configuration file the deploy reads,
 the legacy `.claude/quenching.json` while it exists. In the hook, a brace expansion among the words of a new PR is
 also denied while the flow cannot be read. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
@@ -557,11 +578,11 @@ with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (als
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. An option before the program (`env -i`) still hides it from every rule but the push, the branch deletion, the clean one and, when the option is `-C` or `--chdir`, the branch-switch one. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
+destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. In Claude Code the hook starts only for a command one of its `if` rules matches; `Bash(env *)` starts it for `env …`, as measured above. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
 copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
-plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
+plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*`, `*.env*` and `env *` for `Bash` and `*worktree add*` for
 `PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
@@ -601,12 +622,14 @@ variable pass. A slot deleted but not pruned still counts as registered.
 **Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
 quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is
 judged too). After a `cd` to a directory that does not exist, a switch joined by anything but `&&`
-is also judged where the shell stayed. A constant text given to `sh -c` or `bash -c` is judged as a
+is also judged where the shell stayed. A `~user` is that user's home; the OpenCode guard finds it in
+`/etc/passwd` and also judges the text with the name left as written, so it may refuse a switch the
+hook lets pass. A constant text given to `sh -c` or `bash -c` is judged as a
 command, from the directory of its segment, its denials only. The body of a here-document whose
 group is piped to a shell is that shell's input. Known limits, both bodies: a script written and run
 in the same call; a `"$( )"` or a backtick is read where the call starts, not after its `cd`; a
 branch named by a substitution (`git checkout $(…)`); `eval`, `xargs`, `coproc`, `find -exec`,
-`env -i`/`-u`/`-S`, a process substitution. A guard against accidents, not against a way around.
+`env -S`, a process substitution. A guard against accidents, not against a way around.
 
 **Text bodies.** The search for substitutions inside double quotes skips the body of a closed
 here-document with a quoted delimiter only where its reader is known not to run it: it is written to a

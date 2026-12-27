@@ -238,6 +238,7 @@ class EditRules(unittest.TestCase):
         self.assertEqual(list(guard.IMPORT_MEMORY), edits["importMemory"])
         self.assertEqual(list(guard.FORK_ALLOWED), edits["forkAllowed"])
         self.assertEqual({"source": guard.FORK.pattern, "flags": "m"}, edits["fork"])
+        self.assertEqual({"source": guard.FORK_KEYED.pattern, "flags": "m"}, edits["forkKeyed"])
         self.assertEqual({"source": guard.HAIKU.pattern, "flags": "i"}, edits["haiku"])
         self.assertEqual(list(leak_patterns.GENERIC_PATTERNS), list(edits["leak"]["patterns"]))
         for label, pattern in leak_patterns.GENERIC_PATTERNS.items():
