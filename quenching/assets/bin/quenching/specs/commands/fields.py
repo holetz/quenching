@@ -558,6 +558,11 @@ def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
             info = backend.read_spec_fetched(int(info["id"])) or info
         except (AttributeError, BackendRefusal):
             pass
+    return revoked_refusal(info)
+
+
+def revoked_refusal(info: dict) -> dict | None:
+    """Why nothing of a build is written on `info`: its approval stands taken back."""
     if not is_revoked(info["frontmatter"]):
         return None
     return {"code": "sp-record-revoked",
@@ -753,7 +758,9 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
         return 2
-    if args.name == "branch" and (refusal := _branch_after_revocation(root, backend, info)):
+    # A `pr` is judged on the document read above, with no fetch of its own.
+    if ((args.name == "branch" and (refusal := _branch_after_revocation(root, backend, info)))
+            or (args.name == "pr" and (refusal := revoked_refusal(info)))):
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
         return 2

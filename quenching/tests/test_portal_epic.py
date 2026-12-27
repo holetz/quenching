@@ -211,6 +211,18 @@ assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Triagem Libera Ga
 """, EPIC=self.panel.epic(self.ctx, {"id": self.epic}))
 
 
+class Delivery(Screens):
+    def test_an_unmerged_story_and_an_unread_one_have_their_own_words_and_the_done_count_is_a_floor(self):
+        self.node(GRAPH + """
+const stories = [member("S1", 1, { lane: "unmerged" }), member("S2", 1, { lane: "unread" }), member("S3", 1, { lane: "done", done: true })];
+await draw(epicOf(stories, []), 900);
+const said = words().replace(/\\s+/g, " ");
+assert.match(said, /Sem merge/);
+assert.match(said, /Não lida/);
+assert.match(said, /ao menos 1 de 3/);
+""")
+
+
 class Health(unittest.TestCase):
     """The rule itself: what weighs more, the reason in words and what could not be judged."""
 

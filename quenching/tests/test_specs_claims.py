@@ -19,6 +19,7 @@ from unittest import mock
 import _paths  # noqa: F401 — must precede the `quenching` import
 from quenching.specs import claims
 from quenching.specs.commands import claim as claim_cmd
+from quenching.specs.commands import reconcile as reconcile_cmd
 from quenching.specs.commands.cli import build_parser
 from quenching.specs.commands.output import Emitter
 
@@ -507,6 +508,72 @@ class RefusedByAHook(ClaimFixture):
                       "refs/other\nexit 1")
         code, got = self.claim(self.a, "acquire", "7", "--session", "s1")
         self.assertEqual((1, "lost"), (code, got["reason"]))
+
+
+class PaddedIds(ClaimFixture):
+    """`0042` and `42` are one lease, the refs an older version wrote under a padded id included."""
+
+    def setUp(self):
+        super().setUp()
+        self.a, self.b = self.clone("a"), self.clone("b")
+
+    def padded(self, root: str, spec_id: str = "0042", session: str = "s1", at=None) -> None:
+        store = claims.Store(root)
+        holder = claims.holder_of(claims.machine_id(root), session)
+        lease = claims.new_lease(spec_id, holder, None, 45, at or claims.now())
+        _sh(root, "push", "--quiet", "origin", f"{store.make(lease)}:refs/quenching/claims/{spec_id}")
+
+    def refs(self) -> list[str]:
+        return sorted(claims.Store(self.a).heads())
+
+    def test_a_padded_id_and_the_plain_one_are_one_lease(self):
+        code, got = self.claim(self.a, "acquire", "0042", "--session", "s1")
+        self.assertEqual((0, "42", ["42"]), (code, got["spec"], self.refs()), got)
+        code, got = self.claim(self.b, "acquire", "42", "--session", "s2")
+        self.assertEqual((1, "held"), (code, got["reason"]), got)
+
+    def test_a_lease_under_a_padded_ref_is_seen_renewed_and_released_in_place(self):
+        self.padded(self.a)
+        self.claim(self.a, "acquire", "142", "--session", "s1")   # another spec ending alike
+        for spec_id in ("42", "0042"):
+            code, got = self.claim(self.b, "acquire", spec_id, "--session", "s2")
+            self.assertEqual((1, "held"), (code, got["reason"]), got)
+        self.assertTrue(claims.reading(claims.snapshot(self.b, max_age=0), "42")["live"])
+        for action in ("renew", "acquire"):
+            code, got = self.claim(self.a, action, "42", "--session", "s1")
+            self.assertEqual((0, ["0042", "142"]), (code, self.refs()), got)
+        code, got = self.claim(self.a, "release", "42", "--session", "s1")
+        self.assertEqual((0, ["142"]), (code, self.refs()), got)
+
+    def test_the_two_leases_the_defect_left_are_both_released_and_a_take_leaves_one(self):
+        self.padded(self.a, "42")
+        self.padded(self.a, "0042")
+        self.assertEqual(0, self.claim(self.a, "release", "42", "--session", "s1")[0])
+        self.assertEqual([], self.refs())
+        self.padded(self.a, "42")
+        self.padded(self.b, "0042", "s2")
+        self.assertEqual(0, self.claim(self.a, "renew", "0042", "--session", "s1")[0])
+        self.assertEqual(0, self.claim(self.b, "renew", "42", "--session", "s2")[0])
+        self.assertEqual(0, self.claim(self.a, "release", "42", "--session", "s1")[0])
+        self.assertEqual(["0042"], self.refs())
+        self.padded(self.a, "42")
+        self.assertEqual(0, self.claim(self.a, "take", "42", "--session", "s1")[0])
+        self.assertEqual(1, len(self.refs()), self.refs())
+
+    def test_the_reconcile_deletes_a_padded_lease_and_a_reader_finds_it_by_the_id(self):
+        self.padded(self.a, "0042")
+        self.assertEqual(["42"], sorted(claims.snapshot(self.a, max_age=0)["leases"]))
+        backend = mock.Mock()
+        backend.read_specs.side_effect = lambda ids: {i: {"id": 42} for i in ids}
+        for unproven, left, action in (({"42"}, ["0042"], "kept"), (set(), [], "released")):
+            with mock.patch.object(reconcile_cmd, "terminal", return_value=True):
+                got = reconcile_cmd._release_terminal_claims(backend, self.a, "origin", True, unproven)
+            self.assertEqual((action, left), (got["released"][0]["action"], self.refs()), got)
+
+    def test_a_lapsed_padded_lease_does_not_hold_the_spec(self):
+        self.padded(self.a, at=claims.now() - datetime.timedelta(hours=3))
+        code, got = self.claim(self.b, "acquire", "42", "--session", "s2")
+        self.assertEqual((0, ["0042"]), (code, self.refs()), got)
 
 
 if __name__ == "__main__":

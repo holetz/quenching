@@ -161,6 +161,7 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .top-menu .dot { margin-top: 6px; }
 .dot-ok { background: var(--fill-ok); }
 .dot-critical { background: var(--fill-critical); }
+.dot-attention { background: var(--fill-attention); }
 .dot-running, .dot-accent { background: var(--primary); }
 
 /* ---- the frame: side navigation and content panel ---- */
@@ -333,7 +334,7 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 .seg-build, .seg-running { background: var(--primary); }
 .seg-design { background: var(--accent-pale); }
 .seg-blocked, .seg-critical { background: var(--fill-critical); }
-.seg-attention { background: var(--fill-attention); }
+.seg-attention, .seg-unmerged { background: var(--fill-attention); }
 .seg-unknown, .seg-todo { background: var(--track); }
 .progress { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .track { flex: 1; min-width: 24px; height: 4px; border-radius: 2px; background: var(--track); overflow: hidden; }
@@ -632,6 +633,8 @@ h3 + .rows { margin-top: 6px; }
 .bar-design i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px 0 0 4px; background: var(--accent-pale); }
 .bar-design span { position: relative; }
 .bar-blocked { background: #c00000; color: #ffffff; }
+.bar-unmerged { background: var(--fill-attention); color: #2b1d00; }
+.bar-unread { background: var(--track); color: var(--text); box-shadow: inset 0 0 0 1px var(--muted); }
 .bar-critical { outline: 2px solid var(--text); outline-offset: 1px; }
 .gantt-epic { position: absolute; top: 15px; height: 14px; border-radius: 3px; background: var(--pressed); overflow: hidden; }
 .gantt-epic span { display: block; height: 100%; background: var(--primary); }
