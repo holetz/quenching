@@ -101,6 +101,9 @@ NAMED_ONLY = {("proof", "run")}
 # A verb only the git hooks run: no generated grant names it, and a grant of its whole group stays
 # as it is.
 HOOK_ONLY = {("git", "leak")}
+# A verb with a tool that a flow still calls through the shell, for its exit code and its silence:
+# a grant naming exactly it survives a narrowed deploy.
+SHELL_TOO = {("config", "machine")}
 
 
 def _children(parser, path: tuple[str, ...]) -> list[tuple[tuple[str, ...], object]]:
@@ -145,6 +148,8 @@ def cli_residue(prefix: tuple[str, ...],
              | {("specs", *path) for path in specs_mcp.COVERS.values()})
     if mount is not None:
         tools = {tool for tool in tools if tool[0] in mount}
+    if prefix in SHELL_TOO:
+        return [prefix]
     if not prefix:
         out: list[tuple[str, ...]] = [(verb,) for verb in (*ROUTER_VERBS, "mcp")]
         for pillar in catalog.router().PILLARS:

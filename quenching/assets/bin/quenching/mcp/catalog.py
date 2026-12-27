@@ -115,7 +115,7 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "window open", "window close"),
     "git_window_show": Row("git", ("window", "show"), "read", open_world=True),
     "git_window_check": Row("git", ("window", "check"), "read", open_world=True),
-    **_rows("config", "read", "show", "check", "host"),
+    **_rows("config", "read", "show", "check", "host", "machine"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),
     **_rows("ops", "write", "registry"),

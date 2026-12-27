@@ -106,11 +106,12 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
-- `private` — one person's, on one machine, and a leak if committed: `shared.denylistFile`. The local
+- `private` — one person's, on one machine, and a leak or wrong for others if committed: `shared.denylistFile`. The local
   layer wins, then the primary checkout's local layer, then the user layer. In the versioned file it
   is refused: `cq config check` exits 2, `show` leaves the value out and names the key in `warnings`,
   and every store write stops ([security-pillar.md](../architecture/security-pillar.md) §The leak
-  gate).
+  gate). `shared.machineGuard` is `private` too, because it describes a machine: the same three
+  layers, and a block in the versioned file is ignored ([machine-guard.md](machine-guard.md)).
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
@@ -607,6 +608,7 @@ explicit flag wins over the key.
 | `shared.quota` | `{warnPercent, dangerPercent: integers 1–100, intervalSeconds: integer ≥ 60, showSonnet: boolean}` | `70` / `90` / `300` / `true` | the `quenching-quota` OpenCode plugin's 5-hour and weekly band, through `cq config show --effective`; one usage reading is reused for `intervalSeconds`, never under 60 s |
 | `shared.autonomy.maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot` (see the autonomy block); the launch ceiling lives only there |
 | `shared.workHost` | `{target, dockerContext, runner, remoteRoot, syncFlags, syncExclude, pullBack, protectedPaths, minFreeGb}` | disabled | `cq config host --plan`; see [work-host.md](work-host.md) |
+| `shared.machineGuard` | `{enabled, waitSeconds, ioPressurePercent, memoryPressurePercent, cpuPressurePercent, minMemoryMb, minDiskMb, minRamDiskMb, maxTemperatureC, maxGpuPercent}` | on | `cq config machine`; see [machine-guard.md](machine-guard.md) |
 | `shared.mcp` | `{mount: "all"\|"specs"\|"core"\|<pillars>, command: [strings], cliFallback: boolean}` | absent; the whole MCP server (`all`) is registered with a resolved direct Python prefix, and the grants keep only the `cq` verbs no MCP tool replaces (`cliFallback: false`) | `cq deploy`; read from the repository document only, never the merged envelope |
 | `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |

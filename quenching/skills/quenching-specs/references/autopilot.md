@@ -256,6 +256,12 @@ merge as above. `stopped` → §A stopped repair.
 the epic with the word `autonomous`, the base branch and the deadline (≤ 1,500 characters), its
 brief ordered the same way: the fixed sentence and the word `autonomous` first, the epic id, the
 base branch, the deadline and the decision last, with `maxWorkers=<n>` (the ceiling above) beside the epic id.
+**Ask the machine before a runner this session launches.** In economy mode, before each
+`quenching-spec-runner` launch, run the guard with a shell timeout above 330 s:
+`.agents/quenching/bin/cq config machine --wait` <!-- cli: the exit code is the answer -->
+Exit 0 launches. Exit 75: launch
+nothing, and ask again when a worker returns; with no worker running, launch ONE and say why the
+machine reads `hold`, quoting the `machine-hold:` line. The orchestrator asks for its own workers.
 Apply **Liveness** to every worker, in either mode. A spec returned `blocked` with a `needs-human:`
 note takes the resume rule of the invariants: answered inside the measured window, it goes back to
 the same agent by `SendMessage`; else it moves to the human composite. `failed` or `continue` is

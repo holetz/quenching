@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 
+from quenching.common.machine import DEFAULTS as MACHINE_GUARD
 from quenching.common.output import printable
 from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
@@ -532,6 +533,47 @@ _k("ops.router", "string", None, "ops", "project", "cq ops",
 _k("ops.registry", "string", None, "ops", "project", "cq ops registry",
    ("Ops registry", "The registry of operational commands."),
    ("Registro de operações", "O registro dos comandos operacionais."))
+
+_k("shared.machineGuard.enabled", "boolean", MACHINE_GUARD["enabled"], "ops", "private",
+   "cq config machine",
+   ('Machine guard', 'Ask whether the machine can take heavy work before starting it.'),
+   ('Guarda da máquina', 'Pergunta se a máquina aguenta trabalho pesado antes de começar.'))
+_k("shared.machineGuard.waitSeconds", "number", MACHINE_GUARD["waitSeconds"], "ops", "private",
+   "cq config machine",
+   ('Guard wait (seconds)', 'How long `--wait` waits for a hold to clear.'),
+   ('Espera da guarda (segundos)', 'Quanto o `--wait` espera a máquina liberar.'), minimum=0)
+_k("shared.machineGuard.ioPressurePercent", "number", MACHINE_GUARD["ioPressurePercent"], "ops", "private",
+   "cq config machine",
+   ('Disk pressure limit (%)', 'Holds when disk pressure is over this.'),
+   ('Limite de pressão de disco (%)', 'Segura quando a pressão de disco passa disto.'), minimum=0)
+_k("shared.machineGuard.memoryPressurePercent", "number", MACHINE_GUARD["memoryPressurePercent"], "ops", "private",
+   "cq config machine",
+   ('Memory pressure limit (%)', 'Unset: shown, never holds.'),
+   ('Limite de pressão de memória (%)', 'Sem valor: é mostrada e nunca segura.'), minimum=0)
+_k("shared.machineGuard.cpuPressurePercent", "number", MACHINE_GUARD["cpuPressurePercent"], "ops", "private",
+   "cq config machine",
+   ('CPU pressure limit (%)', 'Unset: shown, never holds.'),
+   ('Limite de pressão de CPU (%)', 'Sem valor: é mostrada e nunca segura.'), minimum=0)
+_k("shared.machineGuard.minMemoryMb", "number", MACHINE_GUARD["minMemoryMb"], "ops", "private",
+   "cq config machine",
+   ('Free memory floor (MB)', 'Unset: the smaller of 4 GB and 15% of the total.'),
+   ('Mínimo de memória livre (MB)', 'Sem valor: o menor entre 4 GB e 15% do total.'), minimum=0)
+_k("shared.machineGuard.minDiskMb", "number", MACHINE_GUARD["minDiskMb"], "ops", "private",
+   "cq config machine",
+   ('Free disk floor (MB)', 'Holds under this; waiting does not cure it.'),
+   ('Mínimo de disco livre (MB)', 'Segura abaixo disto; esperar não resolve.'), minimum=0)
+_k("shared.machineGuard.minRamDiskMb", "number", MACHINE_GUARD["minRamDiskMb"], "ops", "private",
+   "cq config machine",
+   ('Free RAM disk floor (MB)', 'Unset: the smaller of 1.5 GB and 15% of its size.'),
+   ('Mínimo livre no disco em RAM (MB)', 'Sem valor: o menor entre 1,5 GB e 15% do tamanho.'), minimum=0)
+_k("shared.machineGuard.maxTemperatureC", "number", MACHINE_GUARD["maxTemperatureC"], "ops", "private",
+   "cq config machine",
+   ('Temperature limit (°C)', "Unset: 74 on NVMe, 10 under each other sensor's critical value."),
+   ('Limite de temperatura (°C)', 'Sem valor: 74 no NVMe e 10 abaixo do crítico dos demais sensores.'), minimum=0)
+_k("shared.machineGuard.maxGpuPercent", "number", MACHINE_GUARD["maxGpuPercent"], "ops", "private",
+   "cq config machine",
+   ('GPU limit (%)', 'Use or memory of the GPU, read only with `--gpu`.'),
+   ('Limite de GPU (%)', 'Uso ou memória da GPU, lida só com `--gpu`.'), minimum=0)
 
 _k("shared.mcp", "object", None, "ops", "project", "cq deploy",
    ("MCP registration", "Overrides the mount and the Python prefix of the MCP server deploy always registers; edit in the file."),
