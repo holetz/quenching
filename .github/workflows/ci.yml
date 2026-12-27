@@ -60,7 +60,7 @@ jobs:
         if: matrix.python-version == '3.11'
         env:
           PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
-        run: uv run pytest quenching/tests -q -p randomly -n auto --randomly-seed=${{ github.run_id }}
+        run: QUENCHING_TEST_SLOTS="$(nproc)" uv run pytest quenching/tests -q -p randomly -n auto --randomly-seed=${{ github.run_id }}
       # The report names the failing tests and the time of each file, so it matters most on a red run.
       - name: Keep the junit report
         if: always()

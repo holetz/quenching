@@ -954,6 +954,8 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
+    ".agents/quenching/assets/upgrades/3119-specs-to-git.json": "source",
+
     ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
 
     ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
@@ -1590,6 +1592,12 @@
       "Bash(.agents/quenching/bin/cq:*)",
       "Bash(python .agents/quenching/bin/cq:*)",
       "Bash(python3 .agents/quenching/bin/cq:*)"
+    ],
+    "ask": [
+      "Bash(./.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python .agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python3 .agents/quenching/bin/cq *specs *finding-return*--write*)"
     ]
   },
   "opencodeConfig": {
@@ -1602,6 +1610,12 @@
       "./.agents/quenching/bin/cq *",
       "python3 .agents/quenching/bin/cq *",
       "python .agents/quenching/bin/cq *"
+    ],
+    "ask": [
+      ".agents/quenching/bin/cq *specs *finding-return*--write*",
+      "./.agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python3 .agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python .agents/quenching/bin/cq *specs *finding-return*--write*"
     ]
   }
 }

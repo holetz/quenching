@@ -102,8 +102,7 @@ target has not said so. The target says so once, after checking its script:
 The declaration silences the warning and changes nothing else: the setup runs on every acquire
 either way.
 
-**This hook prepares only the code-isolation worktree.** Specs live on the `quenching` branch (or,
-deprecated, in the selected tracker), so no persistent specs worktree exists and this command is
+**This hook prepares only the code-isolation worktree.** Specs live on the `quenching` branch so no persistent specs worktree exists and this command is
 never used to host, archive, or migrate a spec document.
 
 ## A moved repository is detected, never repaired
@@ -141,4 +140,5 @@ checker without making the code worktree part of the provider contract.
 
 The conclusion is deliberately narrow: one declarative command, displayed before execution, run
 once when the worktree is cut. It does not select a provider, name a specs root, or
-create a persistent store.
+create a persistent store. Where the specs live is not a setting: they are on the `quenching`
+branch.

@@ -414,7 +414,8 @@ and discuss under. The spec on the branch stays the source of truth.
   not start with it (a blank line, a BOM or a note above it) is `sp-gh-item-unreadable` or
   `sp-az-item-unreadable`, naming every such item and what to do. A quotation stops nothing when it is
   code (a fenced or indented block, or a span between backticks) and the item has no `spec:` label and
-  no discovery tag. An item that starts with the card's marker is a card.
+  no discovery tag, and the report of the migration names each item that only quotes it. An item that
+  starts with the card's marker is a card.
   **What the hosts cannot tell is not caught**, and the last lines of the report say it, beside the
   count and the IDs that moved. On Azure: an assignee or a date that was lost, because a field with no
   value is left out of the answer; an ID that both queries omit. On GitHub: a spec whose text a person

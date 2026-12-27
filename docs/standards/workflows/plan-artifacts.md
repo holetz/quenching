@@ -35,8 +35,7 @@ those needs.
 ## One spec is one document
 
 A spec is one canonical document for its entire lifecycle. Phases enrich it; they never split it.
-The git store keeps it as `specs/<id>.md` on the `quenching` branch (a deprecated tracker backend
-keeps it in the issue body or work-item description). The ID is the identity outside the document;
+It is kept as `specs/<id>.md` on the `quenching` branch. The ID is the identity outside the document;
 the capture date is stamped once into the document's `date:` and never rewritten. A tracker card
 beside it is a projection and never holds the plan.
 
@@ -64,7 +63,7 @@ reads does not belong in a spec.
 
 **`date` is here because nothing else holds it honestly.** An issue's `created_at` is when the
 ISSUE was made, not the capture date of the spec. So the date stays declared in the document,
-where every backend reads the same fact. The ID is deliberately absent: identity is already owned by the store, so mirroring it would
+where every reader finds the same fact. The ID is deliberately absent: identity is already owned by the store, so mirroring it would
 reopen the duplicate-truth problem rather than solve one.
 
 **`verification` is OPTIONAL, and absent means the default** (`per-section`), applied on read by
@@ -300,7 +299,7 @@ unforeseen case, its reason in one clause. The figures behind them are kept here
 | a `verify:` covers what its own task can break | on a 13-task run the same three selftests ran at the close of section 1 and again at task 5.1, with no script changed in between |
 | a `verify:` over prose normalizes markup and whitespace, and is seen failing first | a check passed over an untouched target because the phrase wrapped across a line, and again because `**` sat between two words |
 | a filled `## Handoff` does not mean `executing` | a spec with post-merge validation declared there and no task yet was reported as under construction |
-| an external backend runs on the vendor's `gh` or `az` | the alternative was one HTTP client per tracker inside this plugin, with its auth, paging and errors |
+| the card and the migration's reader run on the vendor's `gh` or `az` | the alternative was one HTTP client per tracker inside this plugin, with its auth, paging and errors |
 
 ## The template is duplicated on purpose
 
