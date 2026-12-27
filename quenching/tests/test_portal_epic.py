@@ -1,5 +1,7 @@
 """The epic screen of the project portal (spec 3031): a dependency graph that fits, what each member depends on and
 frees, and a health that gives its reason. The screen runs in node over the small DOM of `test_portal_honest_read`."""
+import json
+import os
 import re
 import unittest
 from unittest import mock
@@ -224,7 +226,8 @@ class Health(unittest.TestCase):
                 (["1", "3"], None, ("late", "1 spec com a data vencida (#1)")),
                 (["2"], None, ("late", "1 spec escorregando 8 dias (#2)")),
                 (["2", "4"], None, ("late", "2 specs escorregando até 8 dias (#2, #4)")),
-                (["3"], "2026-06-01", ("late", "o épico venceu em 01.06.2026")),
+                (["3"], "2026-06-01", ("late", "o épico venceu em 01.06.2026; "
+                                        "1 spec termina depois do prazo do épico, 01.06.2026 (#3, em 01.07.2026)")),
                 (["3", "5"], None, ("on-time", "nada atrasado nem bloqueado; 1 sem data")),
                 (["5"], None, ("undated", "nenhuma spec em aberto tem data")),
                 ([], "2026-06-01", ("on-time", "nenhuma spec em aberto"))):
@@ -234,6 +237,24 @@ class Health(unittest.TestCase):
                          self.judge([("1", "build"), ("5", "blocked")], nodes))
         self.assertEqual(("risk", "4 specs bloqueadas (#5, #6, #7 e mais 1)"),
                          self.judge([(i, "blocked") for i in "5678"]))
+
+    def test_a_member_planned_past_a_due_date_ahead_is_a_risk_with_both_dates(self):
+        nodes = {"1": {"target": "2026-07-09", "end": "2026-08-02"}, "2": {"target": "2026-08-05"},
+                 "3": {"target": "2026-07-10"}, "4": {"target": "2026-09-01"}, "5": {"target": "2026-09-01", "phase": "archive"}}
+        self.assertEqual(("risk", "1 spec termina depois do prazo do épico, 10.07.2026 (#1, em 02.08.2026)"),
+                         self.judge([("1", "design"), ("3", "design")], nodes, "2026-07-10"))
+        self.assertEqual(("risk", "2 specs terminam depois do prazo do épico, 10.07.2026 (#1, #2, até 05.08.2026); "
+                          "1 spec bloqueada (#3)"),
+                         self.judge([("1", "design"), ("2", "design"), ("3", "blocked")], nodes, "2026-07-10"))
+        self.assertEqual("on-time", self.judge([("3", "design")], nodes, "2026-07-10")[0])
+        self.assertEqual("on-time", self.judge([("3", "design"), ("4", "done"), ("4", "dropped"), ("5", "design")],
+                                               nodes, "2026-07-10")[0])
+        self.assertEqual(("on-time", "nada atrasado nem bloqueado"), self.judge([("1", "design")], nodes))
+
+    def test_a_due_date_passed_is_late_and_still_says_what_was_planned_past_it(self):
+        self.assertEqual(("late", "o épico venceu em 01.06.2026; "
+                          "1 spec termina depois do prazo do épico, 01.06.2026 (#1, em 01.07.2026)"),
+                         self.judge([("1", "design")], {"1": {"target": "2026-07-01"}}, "2026-06-01"))
 
     def test_what_is_done_dropped_or_archived_is_never_late(self):
         nodes = {i: {"target": "2026-06-10", "slipDays": 3} for i in "123"}
@@ -269,6 +290,36 @@ class HealthOnTheScreens(store.StoreCase, Screens):
         key, reason = self.both(self.epic)
         self.assertEqual("late", key)
         self.assertTrue(reason.startswith(f"1 spec com a data vencida (#{self.beta})"), reason)
+
+    def test_a_member_planned_past_the_epics_own_date_is_a_risk_then_late(self):
+        self.cli("target", self.alfa, "2999-02-01")
+        planned = "1 spec termina depois do prazo do épico, {} (#%s, em 01.02.2999)" % self.alfa
+        self.cli("due", self.epic, "2999-01-01")
+        key, reason = self.both(self.epic)
+        self.assertEqual("risk", key)
+        self.assertIn(planned.format("01.01.2999"), reason)
+        self.cli("due", self.epic, "2020-01-01")
+        key, reason = self.both(self.epic)
+        self.assertEqual("late", key)
+        self.assertTrue(reason.startswith("o épico venceu em 01.01.2020; " + planned.format("01.01.2020")), reason)
+
+    def test_a_date_that_comes_from_a_milestone_is_judged_and_named(self):
+        def declare(due):
+            with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+                json.dump({"specs": {"milestones": [{"id": "primeiro", "name": "Primeira data", "due": due}]}}, handle)
+
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        declare("2999-01-01")
+        self.cli("target", self.alfa, "2999-02-01")
+        self.assertTrue(self.cli("milestone", self.epic, "--add", "primeiro")["ok"])
+        for due, key, opening in (
+                ("2999-01-01", "risk", "1 spec termina depois do prazo do marco Primeira data, 01.01.2999"),
+                ("2020-01-01", "late", "o prazo do marco Primeira data venceu em 01.01.2020; 1 spec termina depois "
+                 "do prazo do marco Primeira data, 01.01.2020")):
+            declare(due)
+            found, reason = self.both(self.epic)
+            self.assertEqual(key, found, reason)
+            self.assertTrue(reason.startswith(opening), reason)
 
     def test_a_blocked_story_of_a_feature_is_seen_on_both(self):
         self.backend.create_spec("plans", FEATURE.format(title="Feature A", a=self.alfa, b=self.gama))

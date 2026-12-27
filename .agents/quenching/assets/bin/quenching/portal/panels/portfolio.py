@@ -279,7 +279,7 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
-        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [])
+        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [], summary, lambda: self._verb(ctx, "milestones"))
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
