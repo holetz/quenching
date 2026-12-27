@@ -123,7 +123,7 @@ def _touched(repo: str, sha: str) -> list[str]:
 
 def _applied_sources(repo: str, base: str, tip: str = "HEAD") -> set[str]:
     """The integration shas the promotion branch already carries, by trailer."""
-    return set().union(*(copied_from(repo, body, strict=True) for body in _out(
+    return set().union(*(copied_from(repo, body) for body in _out(
         repo, "log", "--format=%B%x1e", f"{base}..{tip}").split("\x1e")))
 
 
