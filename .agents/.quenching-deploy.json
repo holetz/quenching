@@ -74,6 +74,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/home.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
@@ -91,6 +93,8 @@
     ".agents/quenching/assets/bin/quenching/common/links.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/loopback.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/machine.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
 
@@ -292,9 +296,13 @@
 
     ".agents/quenching/assets/bin/quenching/git/release_parser.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_proof.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/repair_head.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/required_checks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
@@ -502,8 +510,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/backends/github.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/backends/hybrid.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/backends/lean_cache.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",
@@ -517,6 +523,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/agent_time.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/card_choice.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/claim.py": "source",
 
@@ -541,6 +549,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/fields.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/finding_return.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
 
@@ -604,6 +614,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/verify_ran.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/completeness.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
@@ -617,6 +629,8 @@
     ".agents/quenching/assets/bin/quenching/specs/effort.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/finding_return.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
 
@@ -671,6 +685,8 @@
     ".agents/quenching/assets/bin/quenching/specs/parse/records.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/refs.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/parse/run_counts.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/sections.py": "source",
 
@@ -940,6 +956,8 @@
 
     ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
 
+    ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
@@ -947,6 +965,8 @@
     ".agents/quenching/references/align/convergence.md": "source",
 
     ".agents/quenching/references/align/evidence-doctrine.md": "source",
+
+    ".agents/quenching/references/align/findings-return.md": "source",
 
     ".agents/quenching/references/align/sweep-doctrine.md": "source",
 
@@ -965,6 +985,10 @@
     ".agents/quenching/references/components-command-new/doctrine.md": "source",
 
     ".agents/quenching/references/components-command-new/taxonomy.md": "source",
+
+    ".agents/quenching/references/flows-align/align.md": "source",
+
+    ".agents/quenching/references/flows-align/status.md": "source",
 
     ".agents/quenching/references/front-align/mold.md": "source",
 

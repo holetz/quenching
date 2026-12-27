@@ -226,9 +226,16 @@ notes and times one pair of reads: it went from 1.02 s to 0.59 s.
 
 ## The light gate runs in parts
 
-`ci-develop.yml` runs the suite in 2 parallel jobs and sums them in one, named `Gate light`, the
+`ci-develop.yml` runs the suite in 4 parallel jobs and sums them in one, named `Gate light`, the
 check a ruleset requires and the merge reads. `QUENCHING_GATE_PART=i/n` picks a part; without it the
 gate is whole, on every machine.
+
+- **The matrix of the `suite` job is the one place that sets the number of parts**; the job name and
+  `QUENCHING_GATE_PART` take `n` from `strategy.job-total`. The job declares one manifest output per
+  part and `shard check` skips the empty ones, so lowering the number changes that line alone.
+- **A queue wait above 60 s at the 90th percentile of the four-part runs means going to 3 parts**: more
+  jobs per run wait for a runner of the account. Before the change, over 25 runs of 2026-12-26, a part
+  waited 9 s on average and 36 s at most.
 
 - **The unit is the test file**, so fixtures shared by a class or a module stay in one job. Files are
   placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
@@ -307,9 +314,11 @@ With the role guard of `service` removed from `roles.action_of`, the walk and tw
 times and the shard weights do not change. **A test that calls a verb which reads this machine's
 state isolates that source.** For the two session stores the suite does it by default (spec 3171):
 `quenching/tests/_paths.py` points both variables under the null device, an inherited value
-included, and a test that needs history declares its own fixture. The default has a limit: a test
-that unsets one of them, or builds a child's environment by hand, with no fake home can still reach
-the real store, and so can a module run alone through `unittest` without importing `_paths`.
+included, and a test that needs history declares its own fixture. The same module removes an
+inherited `XDG_DATA_HOME`, so OpenCode's store is isolated by a fake home too (spec 3117). The default
+has a limit: a test that unsets one of them, or builds a child's environment by hand, with no fake
+home can still reach the real store, and so can a module run alone through `unittest` without
+importing `_paths`.
 
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of

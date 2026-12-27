@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -91,13 +92,17 @@ class PushVerb(GitStoreFixture):
         self.assertEqual("sp-git-stale-write", caught.exception.err["code"])
         self.assertEqual(pending, self.unsent(self.backend))
 
-    def test_a_repository_without_the_git_store_refuses(self):
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = push_mod.cmd_push(argparse.Namespace(json=True, drop=None),
-                                     self.clone("plain"), Emitter())
-        self.assertEqual(2, code)
-        self.assertEqual("sp-push-no-store", json.loads(buf.getvalue())["code"])
+    def test_a_repository_that_names_another_store_refuses(self):
+        plain = pathlib.Path(self.clone("plain"))
+        (plain / ".agents").mkdir()
+        for named, code in (("github", "sp-store-tracker-retired"), ("files", "sp-backend-removed"),
+                            ("nowhere", "sp-config-unknown-backend")):
+            (plain / ".agents" / "quenching.json").write_text(json.dumps({"backend": named}), encoding="utf-8")
+            with self.subTest(named), contextlib.redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(2, push_mod.cmd_push(argparse.Namespace(json=True, drop=None),
+                                                      str(plain), Emitter()))
+                self.assertEqual(code, json.loads(buf.getvalue())["code"])
+                self.assertEqual((False, code), tuple(push_mod.sync_store(str(plain)).get(k) for k in ("ok", "code")))
 
     def test_status_reports_the_pending_specs_and_since_when(self):
         self.write(2, "pending")

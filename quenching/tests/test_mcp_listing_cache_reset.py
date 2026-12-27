@@ -37,8 +37,8 @@ class ListingCacheReset(unittest.TestCase):
         backends_mod.reset_listing_cache()
         self.assertIs(backends_mod._BACKEND_CACHE["/r"], self.backend)
 
-    def test_a_backend_marked_after_a_short_listing_is_forgotten_on_the_next_verb(self):
-        self.backend._forget_on_reset = True
+    def test_a_store_nobody_could_choose_is_asked_again_on_the_next_verb(self):
+        self.backend.undecided = {"code": "sp-store-tracker-unknown"}
         server.dispatch(lambda argv: 0, ["x"])
         self.assertNotIn("/r", backends_mod._BACKEND_CACHE)
         self.assertIn("/no-hook", backends_mod._BACKEND_CACHE)

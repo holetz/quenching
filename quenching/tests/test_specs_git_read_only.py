@@ -55,6 +55,7 @@ WRITES = {
     ("finding-new",): ["finding-new", "--title", "One", "--severity", "low", "--effect", "it breaks",
                        "--recommendation", "repair it", "--stage", "session"],
     ("finding-set",): ["finding-set", "20261226-00000001", "--reopen", "again"],
+    ("finding-return",): ["finding-return", "--write", "--plan", "x", "--by", "human-in-context"],
     ("repair-set",): ["repair-set", "1", "--open", "20261226-00000001"],
     ("findings-mark",): ["findings-mark", "--held", "0"],
     ("findings-move",): ["findings-move", "1"],
@@ -93,6 +94,7 @@ OTHER = {
     "export": ("reads: writes a local directory", ["export", "--all", "--out", "{out}"]),
     "mcp": ("server: each tool is a verb above", None),
     "serve": ("server: the portal refuses through store_loan", None),
+    "verify-ran": ("filters a shell stream: opens no repository and no store", None),
 }
 READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
@@ -102,6 +104,7 @@ READS = [
     ["find", "--branch", "x"],
     ["effort", "1"], ["people"], ["teams"], ["whoami"], ["roles"], ["areas"], ["flow"], ["forecast", "--items", "1"],
     ["handoff", "facts"], ["claim", "list"],
+    ["card-choice"],
 ]
 
 
@@ -138,7 +141,8 @@ GIT_OTHER = {
     "history diff": (READ, ["history", "diff", "HEAD"]),
     "pr probe": (READ, ["pr", "probe"]), "pr view": (READ, ["pr", "view", "--number", "7"]),
     "pr checks": (READ, ["pr", "checks", "--url", URL]),
-    "release status": (READ, ["release", "status"]), "window show": (READ, ["window", "show"]),
+    "release status": (READ, ["release", "status"]), "release proof": (READ, ["release", "proof"]),
+    "window show": (READ, ["window", "show"]),
     "window check": (READ, ["window", "check", "--base", "main", "--head", "HEAD"]),
     "worktree slots": (READ, ["worktree", "slots"]), "identity": (READ, ["identity", "--staged"]),
     "leak": (READ, ["leak", "--staged"]),
