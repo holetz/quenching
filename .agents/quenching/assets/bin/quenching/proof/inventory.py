@@ -654,9 +654,63 @@ def _source_surfaces(repo_root: str, proof_root: str) -> tuple[str, ...]:
 
 
 # A manifest of another language at the repository root.
-_FOREIGN_MANIFESTS = ("package.json", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts",
-                      "Cargo.toml", "Gemfile", "composer.json", "mix.exs",
-                      "*.sln", "*.slnx", "*.csproj")
+_FOREIGN_MANIFESTS = {"package.json": "Node", "go.mod": "Go", "pom.xml": "JVM",
+                      "build.gradle": "JVM", "build.gradle.kts": "JVM", "Cargo.toml": "Rust",
+                      "Gemfile": "Ruby", "composer.json": "PHP", "mix.exs": "Elixir",
+                      "*.sln": ".NET", "*.slnx": ".NET", "*.csproj": ".NET"}
+
+
+def manifest_languages(repo_root: str) -> list[str]:
+    """The languages whose manifest the root holds, Python aside."""
+    return sorted({language for name, language in _FOREIGN_MANIFESTS.items()
+                   if any(Path(repo_root).glob(name))})
+
+
+_PYTHON_SUFFIXES = (".py", ".pyw", ".pyi", ".pyx", ".ipynb")
+_PYTHON_FILES = frozenset({"pyproject.toml", "setup.cfg", "tox.ini", "pytest.ini", "Pipfile",
+                           "Pipfile.lock", "poetry.lock", "uv.lock", ".coveragerc",
+                           ".python-version", "SConstruct", "SConscript"})
+_CONDA_FILES = ("environment.yml", "environment.yaml")
+
+
+def _raise(error: OSError) -> None:
+    raise error
+
+
+def python_free(repo_root: str) -> bool:
+    """No Python source, script or manifest anywhere, and every file of the tree was read.
+
+    Stricter than the runner reading: only environments, `.git` and the deployed quenching payload
+    are left out, and a link to a folder or anything unreadable answers False."""
+    try:
+        for directory, dirnames, filenames in os.walk(repo_root, onerror=_raise):
+            dirnames[:] = [name for name in dirnames
+                           if name != ".git" and name not in _ENV_DIRS
+                           and not (name == "quenching" and Path(directory).name == ".agents")]
+            if any(os.path.islink(os.path.join(directory, name)) for name in dirnames):
+                return False
+            for name in filenames:
+                path = Path(directory) / name
+                if (name.lower().endswith(_PYTHON_SUFFIXES) or name in _PYTHON_FILES
+                        or (name.endswith(".txt") and (name.startswith("requirements")
+                                                      or path.parent.name == "requirements"))
+                        or not path.is_file()):
+                    return False
+                with path.open("rb") as handle:
+                    first = handle.readline(128)
+                if first.startswith(b"#!") and any(
+                        word in first for word in (b"python", b"pypy", b"uv run")):
+                    return False
+                if name in _CONDA_FILES and b"python" in path.read_bytes().lower():
+                    return False
+    except OSError:
+        return False
+    return True
+
+
+def has_manifest_file(repo_root: str) -> bool:
+    """A manifest of another language that is a file, not a folder of that name."""
+    return any(path.is_file() for name in _FOREIGN_MANIFESTS for path in Path(repo_root).glob(name))
 
 
 def _has_pytest_files(repo_root: str) -> bool:
@@ -685,7 +739,7 @@ def _runner(repo_root: str, gate: GateConfig, tests: list[TestModule],
         return "pytest"
     if tests:
         return "unittest" if "unittest" in imports else "pytest"
-    foreign = any(any(Path(repo_root).glob(name)) for name in _FOREIGN_MANIFESTS)
+    foreign = manifest_languages(repo_root)
     return "other" if foreign and not _has_pytest_files(repo_root) else "pytest"
 
 

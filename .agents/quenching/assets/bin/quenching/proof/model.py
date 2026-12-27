@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from quenching.common.front import Finding
@@ -193,6 +194,12 @@ class ProofInventory:
         object.__setattr__(self, "measured_roots", _sorted_strings(self.measured_roots))
         object.__setattr__(self, "exclusions", _sorted_strings(self.exclusions))
         object.__setattr__(self, "source_surfaces", _sorted_strings(self.source_surfaces))
+
+    @cached_property
+    def python_free(self) -> bool:
+        """`inventory.python_free` of this tree, walked once per inventory and only if asked."""
+        from quenching.proof import inventory  # it imports this module
+        return inventory.python_free(self.repo_root)
 
     def as_dict(self) -> dict[str, Any]:
         return {

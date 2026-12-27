@@ -70,12 +70,16 @@ def _human_inventory(payload: dict) -> str:
             f"  CI definitions: {len(payload['ci'])}")
 
 
+def _notes(payload: dict) -> list[str]:
+    return [f"  [note ] {code} — {text}" for code, text in sorted(payload["conditional"].items())]
+
+
 def _human_doctor(payload: dict) -> str:
     lines = [f"proof doctor — {payload['root']} ({len(payload['findings'])} finding(s))"]
     for finding in payload["findings"]:
         lines.append(f"  [{finding['severity']:<5}] {finding.get('path', '-')} — "
                      f"{finding['message']} ({finding['code']})")
-    lines += [f"  [note ] {code} — {text}" for code, text in sorted(payload["conditional"].items())]
+    lines += _notes(payload)
     if not payload["findings"]:
         lines.append("  OK — no findings; the suite was not run.")
     return "\n".join(lines)
@@ -155,13 +159,14 @@ def _status_payload(payload: dict) -> dict:
     }
 
 
-def _human_status(payload: dict) -> str:
-    return (f"proof status — {payload['root']}\n"
+def _human_status(payload: dict, runner: str) -> str:
+    notes = _notes(payload) if runner == "other" else []
+    return "\n".join([(f"proof status — {payload['root']}\n"
             f"  layers: {len(payload['layers'])}\n"
             f"  fixture library: {payload['fixtureLibrary']['fixtures']} fixture(s)\n"
             f"  findings: {', '.join(f'{key}={value}' for key, value in payload['findings'].items()) or '(none)'}\n"
             "  suite: not run\n"
-            f"  {summary_line(payload['controls'])}")
+            f"  {summary_line(payload['controls'])}"), *notes])
 
 
 def main(argv: list[str]) -> int:
@@ -238,5 +243,5 @@ def main(argv: list[str]) -> int:
     assert payload is not None
     summary = _status_payload(payload)
     summary["controls"] = owner_controls("proof", root)
-    emit(as_json, summary, _human_status(summary))
+    emit(as_json, summary, _human_status(summary, payload["runner"]))
     return 0 if summary["ok"] else 1
