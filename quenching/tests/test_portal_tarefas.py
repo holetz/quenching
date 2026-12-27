@@ -272,6 +272,21 @@ class SpecFindings(okr_tests.VerbFixture):
         self.assertEqual({"B no escopo": {"agent": True}, "A cai": {"agent": False}}, data["after_approval"])
         self.assertEqual(["aprovada", "B no escopo", "A cai"], data["decisions"])
 
+    def test_a_revoked_approval_is_shown_with_its_date_who_and_reason(self):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, main(["--root", self.path, "record", self.ident, "approved", "--by", "human-in-context"]))
+        self.fresh_read()
+        approved = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertIn(f'record {self.ident} approved --revoke', approved["revoke_command"])
+        self.assertNotIn("revoked", approved)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, main(["--root", self.path, "record", self.ident, "approved", "--revoke", "mudou",
+                                      "--by", "human-in-context"]))
+        self.fresh_read()
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual({"date": datetime.date.today().isoformat(), "who": "", "reason": "mudou"}, data["revoked"])
+        self.assertEqual((False, None), (data["approved"], data.get("revoke_command")))
+
     def test_the_refusal_of_a_subject_and_the_new_screen_sentences_are_said_in_both_languages(self):
         for code, said in (("pt-BR", "`subject` é `risk` ou `decision`"), ("en", "`subject` is `risk` or `decision`")):
             with self.subTest(code), words.speaking(code):

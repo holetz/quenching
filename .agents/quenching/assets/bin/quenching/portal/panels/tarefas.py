@@ -69,7 +69,7 @@ MAX_EVENTS = 100_000
 _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Spec concluída"), "ok"),
            "approved": (noted("Spec aprovada"), "ok"), "branch": (noted("Construção iniciada"), "running"),
            "pr": (noted("PR aberto"), "running"), "merge": (noted("Mesclada"), "ok"),
-           "reviewed": (noted("Revisada"), "running")}
+           "reviewed": (noted("Revisada"), "running"), "revoked": (noted("Aprovação revogada"), "unknown")}
 
 
 
@@ -560,7 +560,8 @@ class Tarefas(Panel):
             kinds = [event.get("kind"), *(event.get("fields") or ())]
             if row.get("phase") != "archive":   # reopened since: it is not concluded now
                 kinds = [k for k in kinds if k != "archive"]
-            kind = next((k for k in kinds if k in _EVENTS), None)
+            # A revocation also names `approved`, the record it removed.
+            kind = "revoked" if "revoked" in kinds else next((k for k in kinds if k in _EVENTS), None)
             if kind is None or not spec_id or (kind, spec_id) in seen:
                 continue
             seen.add((kind, spec_id))
@@ -827,6 +828,7 @@ class Tarefas(Panel):
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
+            **self._revocation(status, records, tasks, people),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
             # None when a section was not read: nobody approves a text the screen did not show.
             "version": None if missed else approval_version(status["id"], status.get("title", ""), stored, ctx.root),
@@ -852,6 +854,21 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    @staticmethod
+    def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
+        """`revoked`, when the approval stands taken back, and `revoke_command` while an approval can still be: the
+        portal has no button for it."""
+        if revoked := status.get("revoked"):
+            revoked = revoked if isinstance(revoked, dict) else {}
+            who = str(revoked.get("person") or "")
+            return {"revoked": {"date": str(revoked.get("date") or ""), "who": people.get(who, who),
+                                "reason": str(revoked.get("reason") or "")}}
+        started = any(records.get(n) for n in ("branch", "pr", "merge")) or status.get("claim") \
+            or any(str(t.get("state", " ")).strip() for t in tasks)
+        if not records.get("approved") or started or status.get("phase", "plans") != "plans":
+            return {}
+        return {"revoke_command": f'{CQ} record {status["id"]} approved --revoke "<motivo>"'}
 
     @staticmethod
     def _trail(status: Mapping[str, Any], records: Mapping[str, Any], gone: bool) -> list[dict[str, str]]:
