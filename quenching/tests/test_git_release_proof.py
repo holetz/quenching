@@ -132,6 +132,9 @@ class OnGitHub(Proof):
         git(self.repo, "fetch", "-q", "origin")
         self.assertEqual(0, self.fetches())
         self.assertEqual(0, self.fetches("--commit", self.merge))
+        self.assertEqual(0, self.fetches("--commit", "origin/main"))
+        git(self.repo, "push", "-q", "origin", "develop")
+        self.assertEqual(1, self.fetches("--commit", "origin/develop"))
         git(self.repo, "update-ref", "refs/remotes/origin/main", self.head)
         self.assertEqual(1, self.fetches())
 

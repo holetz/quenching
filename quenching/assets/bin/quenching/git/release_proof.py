@@ -325,8 +325,13 @@ def _holds(repo: str, remote: str, primary: str, commit: str | None) -> bool:
     now = {name: sha for sha, _, name in (line.partition("\t") for line in out.splitlines())}.get(ref)
     if code != 0 or now != _git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{remote}/{primary}").strip():
         return False
-    return not commit or bool(_git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options",
-                                   f"{commit}^{{commit}}").strip())
+    if not commit:
+        return True
+    if not _git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{commit}^{{commit}}").strip():
+        return False
+    # Only the primary was compared, so another remote-tracking ref may be old.
+    name = _git(repo, "rev-parse", "--symbolic-full-name", "--end-of-options", commit).split()
+    return not any(n.startswith("refs/remotes/") and n != f"refs/remotes/{remote}/{primary}" for n in name)
 
 
 def _render(payload: dict) -> str:
