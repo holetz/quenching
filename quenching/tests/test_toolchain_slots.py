@@ -189,6 +189,7 @@ class RealRun(unittest.TestCase):
                    if key not in (slots.HELD_ENV, slots.SLOTS_ENV, "PYTEST_ADDOPTS",
                                   "PYTEST_XDIST_AUTO_NUM_WORKERS")}
             env[slots.ROOT_ENV] = str(pathlib.Path(tmp) / "slots")
+            env["CI"] = "1"  # a busy machine does not hold the test
             env["PYTHONPATH"] = str(REPO_ROOT)
             if declared:
                 env[slots.SLOTS_ENV] = declared
@@ -208,6 +209,68 @@ class RealRun(unittest.TestCase):
 
     def test_auto_takes_the_whole_of_a_declared_budget(self):
         self.assertEqual("3 of 3", self.taken("auto", declared="3"))
+
+
+@unittest.skipUnless(importlib.util.find_spec("pytest"), "needs pytest")
+class FromTheRepository(unittest.TestCase):
+    """A bare pytest from the repository root, loaded by `pyproject.toml` alone."""
+
+    CASE = ("quenching/tests/test_toolchain_slots.py", "-k", "test_linux_follows_xdg_then_home")
+
+    def run_pytest(self, *argv, reading_of=None, extra_env=None, command=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {key: value for key, value in os.environ.items()
+                   if key not in (slots.HELD_ENV, slots.SLOTS_ENV, slots.TIMEOUT_ENV, "PYTEST_ADDOPTS",
+                                  "PYTEST_XDIST_AUTO_NUM_WORKERS", "PYTHONPATH", "CI")}
+            env[slots.ROOT_ENV] = str(pathlib.Path(tmp) / "slots")
+            if reading_of is None:
+                env["CI"] = "1"
+                command = command or [sys.executable, "-m", "pytest"]
+            else:
+                # The guard itself is faked inside the child, so no real machine is read.
+                fake = ("import sys, pytest; sys.path.insert(0, 'quenching/assets/bin'); "
+                        "from quenching.common import machine; "
+                        f"machine.read = lambda **kw: machine.Reading(*{reading_of!r}); "
+                        "sys.path.insert(0, '.'); sys.exit(pytest.main(sys.argv[1:]))")
+                command = [sys.executable, "-c", fake]
+            env.update(extra_env or {})
+            return subprocess.run(
+                [*command, "-p", "no:cacheprovider", "-p", "no:randomly", *argv, *self.CASE],
+                cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=120)
+
+    def test_a_bare_run_holds_one_slot(self):
+        done = self.run_pytest()
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("[slots] 1 of ", done.stderr)
+
+    def test_the_pytest_script_loads_the_plugin_too(self):
+        script = pathlib.Path(sys.executable).with_name("pytest.exe" if os.name == "nt" else "pytest")
+        if not script.is_file():
+            self.skipTest("no pytest script beside this interpreter")
+        done = self.run_pytest(command=[str(script)])
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("[slots] 1 of ", done.stderr)
+
+    def test_a_collect_only_run_takes_none(self):
+        done = self.run_pytest("--collect-only")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertNotIn("[slots]", done.stderr)
+
+    def test_a_hold_ends_the_run_with_exit_75(self):
+        incurable = ("hold", ("disk room",), {}, ("10 MB or more",))
+        for workers in ([], ["-n", "auto"] if slots.HAS_XDIST else []):
+            with self.subTest(workers=workers):
+                done = self.run_pytest(*workers, reading_of=incurable)
+                self.assertEqual(75, done.returncode, done.stdout + done.stderr)
+                self.assertIn("machine-hold: waiting cannot cure it, free 10 MB or more", done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+
+    def test_a_hold_still_there_at_the_end_of_the_wait_exits_75(self):
+        done = self.run_pytest(reading_of=("hold", ("disk pressure",)),
+                               extra_env={slots.TIMEOUT_ENV: "0.3"})
+        self.assertEqual(75, done.returncode, done.stdout + done.stderr)
+        self.assertIn("machine-hold: waiting up to 0 s for: disk pressure", done.stderr)
+        self.assertIn("machine-hold: still held after 0 s: disk pressure", done.stderr)
 
 
 class Queue(unittest.TestCase):
@@ -272,6 +335,85 @@ class Queue(unittest.TestCase):
         self.assertEqual([], self.tickets())
 
 
+def reading(state: str, reasons=(), free=()):
+    return SimpleNamespace(state=state, reasons=tuple(reasons), free=tuple(free))
+
+
+class Hold(unittest.TestCase):
+    """What the machine guard answers, faked: the budget never reads the real machine here."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = pathlib.Path(self._tmp.name)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop(slots.HELD_ENV, None)
+        patch = mock.patch.object(slots, "_HOLD_POLL", 0)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def take(self, read, timeout=5.0, **kwargs):
+        out = io.StringIO()
+        got = slots.acquire(root=self.root, total=2, limit=1, timeout=timeout, stream=out, read=read,
+                            **kwargs)
+        self.addCleanup(got.release)
+        return got, out.getvalue()
+
+    def test_a_hold_takes_no_slot_and_is_said_once_over_all_the_cycles(self):
+        read = mock.Mock(return_value=reading("hold", ["disk pressure 30 % over 25 %"]))
+        place = slots.Place()
+        self.addCleanup(place.release)
+        said = ""
+        with mock.patch.object(slots, "_POLL", 0.01):
+            for _ in range(2):
+                got, out = self.take(read, timeout=0.1, place=place)
+                said += out
+                self.assertEqual(0, len(got))
+        self.assertEqual("hold", got.hold.state)
+        self.assertGreater(read.call_count, 2)
+        self.assertEqual(1, said.count("machine-hold:"))
+        self.assertEqual(1, len(said.splitlines()))
+        self.assertIn("disk pressure 30 % over 25 %", said)
+        self.assertIn("shared.machineGuard.enabled false", said)
+        self.assertNotIn(slots.HELD_ENV, os.environ)
+
+    def test_ok_and_unknown_let_the_slot_be_taken(self):
+        for state in ("ok", "unknown"):
+            with self.subTest(state=state):
+                got, _ = self.take(mock.Mock(return_value=reading(state)))
+                self.assertEqual(1, len(got))
+                got.release()
+
+    def test_a_hold_that_clears_lets_the_slot_be_taken(self):
+        read = mock.Mock(side_effect=[reading("hold", ["x"]), reading("ok")])
+        got, _ = self.take(read)
+        self.assertEqual(1, len(got))
+        self.assertIsNone(got.hold)
+
+    def test_a_hold_waiting_cannot_cure_ends_the_wait_at_once(self):
+        read = mock.Mock(return_value=reading("hold", ["disk room"], ["10 MB or more"]))
+        with fake_sleep(slots, wraps=time.sleep) as slept:
+            got, out = self.take(read, timeout=60)
+        self.assertEqual(0, len(got))
+        self.assertEqual(1, read.call_count)
+        self.assertEqual(0, slept.call_count)
+        self.assertEqual("", out)
+
+    def test_a_run_with_no_free_slot_reads_nothing(self):
+        mine = slots.acquire(root=self.root, total=2, limit=2, timeout=1, stream=io.StringIO())
+        self.addCleanup(mine.release)
+        read = mock.Mock()
+        self.take(read, timeout=0.1)
+        read.assert_not_called()
+
+    def test_a_serial_waiter_leaves_no_gate_registration(self):
+        got, _ = self.take(None, register=False)
+        self.assertEqual(1, len(got))
+        self.assertEqual([], list(self.root.glob("gate-*.lock")))
+
+
 class Plugin(unittest.TestCase):
     def test_auto_workers_are_the_held_slots(self):
         config = SimpleNamespace(_quenching_held=slots.Held([slots.Slot(i, -1) for i in range(3)]))
@@ -330,20 +472,54 @@ class Plugin(unittest.TestCase):
             self.assertEqual(0, slots._budget(config))
         budget.assert_not_called()
 
-    def test_a_serial_run_never_acquires_even_with_xdist(self):
-        config = SimpleNamespace(option=SimpleNamespace(numprocesses=None, tx=None))
-        with mock.patch.object(slots, "HAS_XDIST", True), \
-                mock.patch.object(slots, "acquire") as budget:
-            slots.pytest_configure(config)
-        budget.assert_not_called()
+    def test_a_serial_run_takes_one_slot_with_and_without_xdist(self):
+        for has_xdist in (True, False):
+            config = SimpleNamespace(option=SimpleNamespace(numprocesses=None, tx=None))
+            with self.subTest(xdist=has_xdist), mock.patch.object(slots, "HAS_XDIST", has_xdist), \
+                    mock.patch.dict(os.environ, {slots.HELD_ENV: ""}), \
+                    mock.patch.object(slots, "acquire",
+                                      return_value=slots.Held([slots.Slot(0, -1)])) as budget:
+                os.environ.pop(slots.TIMEOUT_ENV, None)
+                slots.pytest_configure(config)
+            self.assertEqual(1, budget.call_count)
+            self.assertEqual(1, budget.call_args.kwargs["limit"])
+            self.assertIs(False, budget.call_args.kwargs["register"])
+            self.assertEqual(480, budget.call_args.kwargs["timeout"])
 
+    def test_a_serial_run_waits_once_and_a_gate_keeps_its_cycles(self):
+        for serial, calls, seconds in ((True, 1, 480), (False, 4, 300)):
+            with self.subTest(serial=serial), mock.patch.dict(os.environ, {slots.HELD_ENV: ""}), \
+                    mock.patch.object(slots, "acquire", return_value=slots.Held([])) as budget:
+                os.environ.pop(slots.TIMEOUT_ENV, None)
+                with self.assertRaises(Exception):
+                    slots._budget(SimpleNamespace(), serial=serial)
+            self.assertEqual(calls, budget.call_count)
+            self.assertEqual(seconds, budget.call_args.kwargs["timeout"])
+            self.assertEqual(seconds * calls, budget.call_args.kwargs["announced_wait"])
 
-    def test_a_serial_run_takes_no_budget(self):
-        config = SimpleNamespace(option=SimpleNamespace(numprocesses=None, tx=None))
-        with mock.patch.object(slots, "HAS_XDIST", False), \
-                mock.patch.object(slots, "acquire") as budget:
-            slots.pytest_configure(config)
-        budget.assert_not_called()
+    def test_a_run_that_only_lists_takes_no_slot_and_reads_nothing(self):
+        for name in slots._LISTINGS:
+            option = SimpleNamespace(numprocesses=None, tx=None, **{name: True})
+            with self.subTest(option=name), mock.patch.object(slots, "acquire") as budget, \
+                    mock.patch.object(slots, "_machine_reader") as reader:
+                slots.pytest_configure(SimpleNamespace(option=option))
+            budget.assert_not_called()
+            reader.assert_not_called()
+
+    def test_with_ci_set_the_machine_is_not_read(self):
+        with mock.patch.dict(os.environ, {"CI": "true"}):
+            self.assertIsNone(slots._machine_reader())
+
+    def test_an_incurable_hold_ends_the_gate_after_one_wait(self):
+        hold = SimpleNamespace(state="hold", reasons=("disk room",), free=("10 MB",))
+        config = SimpleNamespace()
+        with mock.patch.dict(os.environ, {slots.HELD_ENV: ""}), \
+                mock.patch.object(slots, "acquire",
+                                  return_value=slots.Held([], hold=hold)) as budget:
+            self.assertEqual(0, slots._budget(config))
+            self.assertEqual(0, slots._budget(config))
+        self.assertEqual(1, budget.call_count)
+        self.assertIs(hold, config._quenching_hold)
 
     def test_a_worker_never_takes_a_budget(self):
         config = SimpleNamespace(workerinput={"workerid": "gw0"})
