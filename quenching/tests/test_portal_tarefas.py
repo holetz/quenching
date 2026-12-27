@@ -201,6 +201,18 @@ class CaptureRefusals(okr_tests.VerbFixture):
         self.assertEqual(1, len(error.extra["created"]))
         self.assertIn(f"já gravado: a #{error.extra['created'][0]}", error.message)
 
+        def remote_gone(backend, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise BackendRefusal({"code": "sp-git-fetch-failed", "exit": 2, "message": "remoto"})
+            return real(backend, *args, **kwargs)
+
+        calls.clear()
+        with mock.patch.object(GitBackend, "create_spec", remote_gone):
+            error = self.refused(self.panel.child_new, {**body, "title": "Outro", "story": "Outra"})
+        self.assertIn("já gravado", error.message)
+        self.assertNotIn("nada foi gravado", error.message)
+
     def test_a_single_capture_the_store_refuses_leaves_nothing(self):
         before = self.count()
         refusal = BackendRefusal({"code": "sp-git-push-failed", "exit": 2, "message": "remoto"})

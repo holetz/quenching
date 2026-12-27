@@ -64,6 +64,10 @@ class Screens(open_screen.Open):
         self.shell(open_screen.TYPING + body)
 
 
+#: What draws the screen and opens the form again, as a page that was loaded anew.
+RELOAD = {"note": 'await draw(SpecView, { id: "1" }, 0);', "answer": 'await draw(SpecView, { id: "1" }, 0); await reopen();',
+          "reply": 'await draw(NotesCard, { kind: "spec", id: "1" }, 0); await reopen();'}
+
 FORMS = {"note": open_screen.Typing.SPEC + NOTE, "answer": open_screen.Typing.SPEC + ANSWER,
          "reply": open_screen.Typing.NOTES + REPLY}
 
@@ -76,7 +80,7 @@ class SentAgain(Screens):
 routes[W] = ["cut", "cut", {{ ok: true }}];
 await type(field(), "um texto");
 await sendForm();
-assert.match(said(), /{UNSURE}\\. Com o portal ainda no ar, enviar de novo o mesmo texto não grava outra vez\\./);
+assert.match(said(), /{UNSURE}\\. Com o portal ainda no ar, enviar de novo o mesmo texto nesta aba não grava outra vez\\./);
 assert.equal(field().value, "um texto");
 await sendForm();
 await type(field(), "outro texto");
@@ -88,6 +92,31 @@ await sendForm();""")]
                 self.assertEqual(first, again)
                 self.assertNotEqual(first["form_key"], other["form_key"])
                 self.assertNotEqual(other["form_key"], after["form_key"], "after a success the same text is new")
+
+    def test_the_key_outlives_the_closed_form_and_the_reloaded_page(self):
+        for name, fixture in FORMS.items():
+            for storage in ("kept", "refused"):
+                with self.subTest(form=name, storage=storage):
+                    first, again, after = [body for _, body in self.sent(fixture, f"""
+const held = new Map();
+Object.defineProperty(globalThis, "sessionStorage", {{ configurable: true, value: {{
+  getItem: (k) => {{ if ({json.dumps(storage == "refused")}) throw new Error("no"); return held.get(k) ?? null; }},
+  setItem: (k, v) => {{ if ({json.dumps(storage == "refused")}) throw new Error("no"); held.set(k, v); }},
+  removeItem: (k) => {{ held.delete(k); }} }} }});
+const redraw = async () => {{ render(null, root); await rest(); {RELOAD[name]} }};
+routes[W] = ["cut", {{ ok: true }}];
+await type(field(), "um texto");
+await sendForm();
+assert.doesNotMatch(JSON.stringify([...held]), /um texto/);
+await redraw();
+await type(field(), "um texto");
+await sendForm();
+assert.equal(held.size, 0, "an answer drops the key");
+await redraw();
+await type(field(), "um texto");
+await sendForm();""")]
+                    self.assertEqual(first["form_key"], again["form_key"])
+                    self.assertNotEqual(again["form_key"], after["form_key"])
 
     def test_a_refusal_is_said_in_its_own_words(self):
         for name, fixture in FORMS.items():
