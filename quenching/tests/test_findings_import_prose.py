@@ -9,6 +9,7 @@ import _paths  # noqa: F401
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 FLOW = PLUGIN / "skills/quenching-specs/references/specs-findings/import.md"
 FINDINGS = PLUGIN / "skills/quenching-specs/references/findings.md"
+GROUP = PLUGIN / "skills/quenching-specs/references/specs-findings/group.md"
 SCOUT = PLUGIN / "agents/spec-scout.md"
 SURFACE = PLUGIN / "references/specs-develop/specs-surface.md"
 GRANT = ("allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, AskUserQuestion, Task")
@@ -47,6 +48,18 @@ class Flow(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
         self.assertNotIn("8 runs", self.text)
+
+    def test_the_grouping_proposes_once_and_writes_only_after_a_yes(self):
+        group = flat(GROUP.read_text(encoding="utf-8"))
+        for said in ("With no person in the conversation, propose nothing and write nothing",
+                     "data agents wrote", "Propose few specs, each one a result",
+                     "A group an open spec already covers goes to that spec",
+                     "Anything but a yes writes nothing", 'finding="<id>=<from>,<id>=<from>", '
+                     "spec=<spec id>", "A finding with no group stays open"):
+            with self.subTest(said=said):
+                self.assertIn(said, group)
+        self.assertIn("specs-findings/group.md", self.text)
+        self.assertIn("specs-findings/group.md", FINDINGS.read_text(encoding="utf-8"))
 
     def test_components_read_is_named_nowhere(self):
         section = SCOUT.read_text(encoding="utf-8").split("## Judging old lines")[1]

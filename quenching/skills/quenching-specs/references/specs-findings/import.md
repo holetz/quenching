@@ -129,17 +129,24 @@ specs_external(verb="push")
 
 `sp-import-building` or `sp-import-unjudged`: leave that spec and say it.
 
-## 6. Close
+## 6. Group what was registered
+
+When this invocation registered a finding, read (`Read`)
+[group.md](.agents/skills/quenching-specs/references/specs-findings/group.md) whole and follow it. It
+asks its own yes.
+
+## 7. Close
 
 The words follow the conversation language; numbers, dates and commands do not.
 
 - One line per run: `Cost of this run: <tokens> tokens, <lines> lines, <held> held`, and the runs
   left, estimated from it. No total from the client: `not reported`, with
   `cq components session cost <session id>`. <!-- cli: fallback -->
-- When a finding was registered: `The imported findings are asked by theme:` and one
-  `/quenching-specs findings <theme>` per theme registered in this invocation, with its count. Then,
+- When a registered finding is still open after grouping: `The imported findings are asked by theme:`
+  and one `/quenching-specs findings <theme>` per theme registered in this invocation, with its count
+  of those. Then,
   when some have none: `<n> with no theme: /quenching-specs findings <id>, or asked after 30 days`,
-  with the ids. Nothing registered: neither line.
+  with the ids. None open: neither line.
 - `left.count` not zero: `<n> open specs left in the old form: their old lines are all decisions,
   proof or already have a destination, so there was no finding to judge`.
 - The line of what is left, as `findings.md` §Old lines left says it.

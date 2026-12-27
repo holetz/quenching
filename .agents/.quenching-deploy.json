@@ -1338,6 +1338,8 @@
 
     ".agents/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-findings/group.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".agents/skills/quenching-specs/references/status.md": "source",
@@ -1563,6 +1565,8 @@
     ".claude/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-findings/group.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
 
