@@ -584,7 +584,8 @@ def _add_steps(sub) -> None:
 # `findings.*` of `quenching.specs.findings`, restated for the same reason as `NOTE_SUBJECTS`.
 FINDING_SEVERITIES = ("high", "medium", "low")
 FINDING_STAGES = ("review", "build", "session", "align", "import")
-FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed")
+FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed",
+                  "returned")
 FINDING_DEFECTS = ("wrong-refusal", "missing-refusal", "crash", "wrong-result",
                    "contradictory-text", "missing-instruction", "needless-cost", "other")
 
@@ -602,7 +603,8 @@ def _add_findings(sub) -> None:
                                                   "them, or how many there are"))
     sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
     sp.add_argument("--state", choices=FINDING_STATES)
-    sp.add_argument("--closed", action="store_true", help="also the resolved and the dismissed")
+    sp.add_argument("--closed", action="store_true", help="also the resolved, the dismissed and the "
+                                                          "returned")
     sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
     sp.add_argument("--path", help="only the ones that name this file or folder")
     sp.add_argument("--theme")
@@ -663,6 +665,18 @@ def _add_findings(sub) -> None:
                                      "needs it")
     sp.add_argument("--by", choices=["human-in-context"],
                     help="an agent writes the person's literal word from this conversation")
+
+
+def _add_finding_return(sub) -> None:
+    sp = add_json(sub.add_parser("finding-return", help="what an align a person runs would send of "
+                                                        "the findings about quenching to its own "
+                                                        "public store"))
+    sp.add_argument("--write", action="store_true",
+                    help="send it, after the person's yes to the return itself")
+    sp.add_argument("--plan", metavar="DIGEST",
+                    help="with --write: the digest of the plan the person was shown")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --write: the person's literal yes from this conversation")
 
 
 def _add_findings_import(sub) -> None:
@@ -994,6 +1008,7 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_finding_return(sub)
     _add_findings_import(sub)
     _add_findings_mark(sub)
     _add_findings_move(sub)
@@ -1275,6 +1290,7 @@ DISPATCH: dict = _LazyDispatch({
     "findings": "quenching.specs.commands.findings:cmd_findings",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
+    "finding-return": "quenching.specs.commands.finding_return:cmd_finding_return",
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
     "findings-backlog": "quenching.specs.commands.findings_import:cmd_findings_backlog",
     "findings-mark": "quenching.specs.commands.findings_import:cmd_findings_mark",

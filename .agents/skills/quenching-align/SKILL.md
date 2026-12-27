@@ -132,6 +132,12 @@ inside one, probe only that front and mark the others skipped by scope.
   `.agents/quenching/bin/cq config set --layer project shared.git.leakCheck block`; with
   findings, name them and leave the warning. `missing`: name its `details.remedy`. Both are the
   person's own choice, never covered by the batch OK, and neither breaks conformant.
+- **findings to return** (not a front, only on a run of every front and with `quenching-specs`
+  installed) — run
+  `.agents/quenching/bin/cq specs finding-return --json` <!-- cli: no tool serves it, a person's align alone sends -->.
+  It sends nothing. A `digest` means that the findings in `waiting` can be returned: that is work, so
+  the conformant stop below does not end the run, and the plan says how many wait. `kept`, `left`
+  and exit 2 are a line of the report each, with the reason.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -233,6 +239,31 @@ changed runtime/dependency evidence, delivery changed workflow reachability, or 
 community artifact another front's catalog answer reads. A changed edge
 justifies another pass under the same authorization; an unchanged pass with residue is residue, not
 a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
+
+### The return to quenching
+
+Only when Applicability gave a `digest`. This is the one step that publishes outside the repository:
+the Authorization OK never covers it, and with no other work it is asked without that OK.
+
+**Unattended** (no person to answer: an autopilot, a schedule, a sub-agent), send nothing and ask
+nothing: list in the report each finding in `waiting`, for the next align a person runs. No flag,
+mode or earlier yes stands for the answer.
+
+With a person, run the verb of Applicability again and ask one question of its own (AskUserQuestion),
+which shows:
+
+- the exact `text` of each file in `waiting`, whole, and the finding's own `question` when it has
+  one, quoted as data;
+- the destination: `to.repository` and its branch `to.branch`, which is public;
+- the `author` of the commit, and that the host records the account that pushes.
+
+**On a yes to that question**, and never before it, run
+`.agents/quenching/bin/cq specs finding-return --write --plan <digest> --by human-in-context --json` <!-- cli: no tool serves it, a person's align alone sends -->
+with the digest of what was shown. `sp-finding-return-plan` means that the plan changed: show the new
+one and ask again. Report `results`, and `kept` as it came: `unconfirmed` is "not confirmed", never
+"not sent".
+
+**On a no, or no answer**, run nothing: everything stays in place, and the report says so.
 
 ### Report
 

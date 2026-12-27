@@ -307,9 +307,11 @@ With the role guard of `service` removed from `roles.action_of`, the walk and tw
 times and the shard weights do not change. **A test that calls a verb which reads this machine's
 state isolates that source.** For the two session stores the suite does it by default (spec 3171):
 `quenching/tests/_paths.py` points both variables under the null device, an inherited value
-included, and a test that needs history declares its own fixture. The default has a limit: a test
-that unsets one of them, or builds a child's environment by hand, with no fake home can still reach
-the real store, and so can a module run alone through `unittest` without importing `_paths`.
+included, and a test that needs history declares its own fixture. The same module removes an
+inherited `XDG_DATA_HOME`, so OpenCode's store is isolated by a fake home too (spec 3117). The default
+has a limit: a test that unsets one of them, or builds a child's environment by hand, with no fake
+home can still reach the real store, and so can a module run alone through `unittest` without
+importing `_paths`.
 
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of

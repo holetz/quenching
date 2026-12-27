@@ -33,6 +33,8 @@ EXCEPTIONS: dict[tuple[str, ...], str] = {
     ("specs", "delegate"): "creates a GitHub cloud-agent task: the human's delegation, and the "
                            "briefing is a remote write no agent grant may reach",
     ("specs", "claim", "take"): "taking a live lease is the human's call only; no agent grant may reach it",
+    ("specs", "finding-return"): "publishes in quenching's own store: an align a person runs sends it "
+                                 "after their yes, and no agent grant may reach it",
     ("git", "worktree", "adopt"): "the SessionStart hook runs it before the MCP server is connected, "
                                   "and the orchestrator's grant is the CLI; it prepares one checkout",
     ("git", "hooks"): "writes this clone's core.hooksPath, a machine-local git setting the "
@@ -94,7 +96,7 @@ def covered() -> set[tuple[str, ...]]:
 
 
 # A verb no generated grant may reach, through a tool or through the shell residue below.
-DENIED = {("specs", "claim", "take")}
+DENIED = {("specs", "claim", "take"), ("specs", "finding-return")}
 # A verb a generated grant holds only when the source grant names it: a wider prefix keeps the
 # grants it always expanded to.
 NAMED_ONLY = {("proof", "run")}
