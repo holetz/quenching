@@ -83,9 +83,45 @@ def _bindings(tree: ast.AST) -> dict[str, list[ast.expr]]:
     bound: dict[str, list[ast.expr]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
-            for target in node.targets:
-                bound.setdefault(ast.unparse(target), []).append(node.value)
+            pairs = [(target, node.value) for target in node.targets]
+        elif isinstance(node, ast.withitem) and node.optional_vars is not None:
+            pairs = [(node.optional_vars, node.context_expr)]
+        else:
+            continue
+        for target, value in pairs:
+            bound.setdefault(ast.unparse(target), []).append(value)
     return bound
+
+
+def _choices(tree: ast.AST) -> dict[str, list[ast.expr]]:
+    """What each loop variable and parametrized argument of `tree` takes its values from."""
+    choices: dict[str, list[ast.expr]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            choices.setdefault(ast.unparse(node.target), []).append(node.iter)
+        elif (isinstance(node, ast.Call) and _called(node) == "parametrize" and len(node.args) > 1
+              and isinstance(node.args[0], ast.Constant)):
+            choices.setdefault(str(node.args[0].value), []).append(node.args[1])
+    return choices
+
+
+def _listed(node: ast.AST, choices: dict[str, list[ast.expr]],
+            bound: dict[str, list[ast.expr]]) -> set[str]:
+    """The modules `node` can name, when a variable of it takes them from literal lists only;
+    empty when that cannot be told."""
+    for name in (item.id for item in ast.walk(node) if isinstance(item, ast.Name)):
+        values: set[str] = set()
+        for source in choices.get(name, []):
+            if isinstance(source, ast.Name) and len(bound.get(source.id, [])) == 1:
+                source = bound[source.id][0]
+            items = source.elts if isinstance(source, (ast.List, ast.Tuple, ast.Set)) else []
+            if not items or not all(isinstance(getattr(item, "value", None), str) for item in items):
+                break
+            values.update(item.value for item in items)
+        else:
+            if values:
+                return values
+    return set()
 
 
 def _spells(node: ast.AST, bound: dict[str, list[ast.expr]], seen: tuple[str, ...] = ()) -> bool:
@@ -124,9 +160,17 @@ def _loader_target(call: ast.Call) -> ast.expr | None:
     return next((item.value for item in call.keywords if item.arg in keys), None)
 
 
-def _computed_import(trees: list[ast.AST]) -> bool:
-    """A test loads a module it spells nowhere, so it may reach any file. A helper that loads what
-    its parameter names is judged where it is called."""
+# What names a place the test itself fills: a load from there reaches no file of the project.
+_TEMPORARY = frozenset({
+    "tmp_path", "tmp_path_factory", "tmpdir", "tempfile", "TemporaryDirectory", "NamedTemporaryFile",
+    "mkdtemp", "mkstemp", "gettempdir",
+})
+
+
+def _computed_imports(trees: list[ast.AST]) -> tuple[bool, set[str]]:
+    """Whether a test loads a module it spells nowhere, so it may reach any file, and the modules
+    that loads over literal lists name. A helper that loads what its parameter names is judged where
+    it is called."""
     shared: dict[str, list[ast.expr]] = {}
     modules = []
     for tree in trees:
@@ -143,12 +187,13 @@ def _computed_import(trees: list[ast.AST]) -> bool:
         for function in ast.walk(tree):
             if isinstance(function, _Functions):
                 owner.update((node, function) for node in ast.walk(function) if node is not function)
-        calls += [(node, owner.get(node), scope) for node in ast.walk(tree)
+        choices = _choices(tree)
+        calls += [(node, owner.get(node), scope, choices) for node in ast.walk(tree)
                   if isinstance(node, ast.Call)]
     helpers: set[str] = set()
     while True:
-        known, computed = len(helpers), False
-        for node, function, scope in calls:
+        known, computed, named = len(helpers), False, set()
+        for node, function, scope, choices in calls:
             if _called(node) in _LOADERS:
                 targets = [_loader_target(node)]
             elif isinstance(node.func, ast.Name) and node.func.id in helpers:
@@ -158,15 +203,20 @@ def _computed_import(trees: list[ast.AST]) -> bool:
             targets = [item for item in targets if item is not None]
             if not targets or any(_spells(item, scope) for item in targets):
                 continue
+            reads = set().union(*(_reads(item, scope) for item in targets))
+            if reads & _TEMPORARY:
+                continue
             if (function is not None and not function.name.startswith("test")
                     and not any(map(_is_fixture_decorator, function.decorator_list))
                     and {item.arg for item in ast.walk(function.args) if isinstance(item, ast.arg)}
-                    & set().union(*(_reads(item, scope) for item in targets))):
+                    & reads):
                 helpers.add(function.name)
-            else:
-                computed = True
+                continue
+            listed = set().union(*(_listed(item, choices, scope) for item in targets))
+            named |= listed
+            computed = computed or not listed
         if len(helpers) == known:
-            return computed
+            return computed, named
 
 
 def _references(trees: list[ast.AST]) -> References:
@@ -193,8 +243,8 @@ def _references(trees: list[ast.AST]) -> References:
               for argument in (*node.args, *(keyword.value for keyword in node.keywords))
               for item in ast.walk(argument)
               if isinstance(item, ast.Constant) and isinstance(item.value, str)}
-    return References(frozenset(names), frozenset(strings), frozenset(loaded),
-                      _computed_import(trees))
+    computed, named = _computed_imports(trees)
+    return References(frozenset(names), frozenset(strings), frozenset(loaded | named), computed)
 
 
 def _is_fixture_decorator(node: ast.AST) -> bool:

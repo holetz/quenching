@@ -290,7 +290,8 @@ runs: an import of the module under a package root the project declares (setupto
 among the entry points, or its console script; its name given to a loader or to a function of the
 tests that calls one. A name only mentioned in a string is doubt: those entry points are one warning
 with the count, never one error each. So are all the entry points left without evidence when a test
-loads a module by a name no literal spells, since it may reach any of them.
+loads a module by a name no literal spells, since it may reach any of them. A load from a temporary place the test fills is not one, and a load
+over a literal list is evidence for the modules it names.
 
 ## Why the name is `proof` and not `tests`
 

@@ -635,24 +635,46 @@ class UnarmedWrite(unittest.TestCase):
         self.assertEqual([("error", "run0.py")], self._found(
             head + "if args.go_now:\n    pass\nrequests.write(1)\n"))
 
-    def test_the_flag_arms_only_a_write_after_its_guard_or_in_another_function(self):
-        head = ("import argparse\np = argparse.ArgumentParser()\n"
-                "p.add_argument('--go-now', action='store_true')\nargs = p.parse_args()\n")
-        guard = "if not args.go_now:\n    raise SystemExit(0)\n"
-        inside = "def main():\n    if not args.go_now:\n        return\n"
-        for source in (guard + "requests.write(1)\n",
-                       "def push():\n    requests.write(1)\n" + guard + "push()\n",
-                       inside + "    requests.write(1)\n",
-                       "def push():\n    requests.write(1)\n" + inside + "    push()\n",
+    _GUARDED = ("import argparse\np = argparse.ArgumentParser()\n"
+                "p.add_argument('--go', action='store_true')\n"
+                "p.add_argument('--verbose', action='store_true')\nargs = p.parse_args()\n")
+
+    def test_a_process_name_taken_from_os_is_never_silent(self):
+        self.assertEqual([("warning", None)], self._found(
+            self._GUARDED + "from os import system\nd = {}\nd.update({})\nsystem('tool rm')\n"))
+
+    def test_an_asyncio_process_is_never_silent(self):
+        self.assertEqual([("warning", None)], self._found(
+            self._GUARDED + "import asyncio\nd = {}\nd.update({})\n"
+            "async def main():\n    await asyncio.create_subprocess_exec('tool', 'rm')\n"))
+
+    def test_only_a_write_the_guard_clearly_covers_is_silent(self):
+        guard = "if not args.go:\n    raise SystemExit(0)\n"
+        main = "def main():\n    if not args.go:\n        return\n"
+        push = "def push():\n    client.delete('u')\n"
+        for source in (guard + "client.delete('u')\n", main + "    client.delete('u')\n",
+                       push + guard + "push()\n", push + main + "    push()\nmain()\n",
                        "import sys\nsys.path.insert(0, 'x')\n" + guard):
             with self.subTest(source):
-                self.assertEqual([], self._found(head + source))
-        for source in ("requests.write(1)\n" + guard,
-                       "def main():\n    requests.write(1)\n    if not args.go_now:\n        return\n",
-                       inside + "requests.write(1)\n",
-                       "if not args.go_now:\n    requests.write(1)\n    raise SystemExit(0)\n"):
+                self.assertEqual([], self._found(self._GUARDED + source))
+        for source in ("client.delete('u')\n" + guard,
+                       "def main():\n    client.delete('u')\n    if not args.go:\n        return\n",
+                       main + "client.delete('u')\n",
+                       "if not args.go:\n    client.delete('u')\n    raise SystemExit(0)\n",
+                       push + "push()\n" + guard,
+                       push + main + "    push()\npush()\n",
+                       main + push,
+                       "def main():\n    if args.verbose:\n        if not args.go:\n"
+                       "            return\n    client.delete('u')\n",
+                       "def main(rows):\n    for row in rows:\n        if not args.go:\n"
+                       "            return\n    client.delete('u')\n"):
             with self.subTest(source):
-                self.assertEqual([("error", "run0.py")], self._found(head + source))
+                self.assertEqual([("warning", None)], self._found(self._GUARDED + source))
+
+    def test_a_local_name_of_one_function_says_nothing_of_another(self):
+        self.assertEqual([("error", "run0.py")], self._found(
+            "def count():\n    client = []\n    return client\n"
+            "def drop(client):\n    client.delete('u')\n"))
 
     def test_a_write_that_stays_in_the_script_is_silent(self):
         for source in ("import sys\nsys.path.insert(0, 'x')\n", "seen = set()\nseen.update([1])\n",

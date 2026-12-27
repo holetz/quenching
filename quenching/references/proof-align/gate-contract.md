@@ -233,7 +233,9 @@ proof root is evidence when it imports the module (under any package root the pr
 `from <package> import <module>` included), spells its dotted name, path, unique file name or console
 script, or gives its name to a loader such as `import_module`. An entry point whose name is only
 mentioned in a string is not told apart, nor is any entry point left when a test loads a module by a
-name no literal spells: all of them are one `warning` with the count.
+name no literal spells: all of them are one `warning` with the count. A load from a temporary place
+(`tmp_path`, `tempfile`) is not one, and a load over a literal list is evidence for the modules it
+names.
 
 The `pf-order-unproven` band is conditional: `bands.md` makes it structural only when an existing
 gate can take a bounded, non-blocking order experiment; otherwise it is judgement and the align

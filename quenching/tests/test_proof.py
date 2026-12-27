@@ -651,6 +651,27 @@ class ProofFixtureTrees(ProofTarget):
             with self.subTest(test):
                 self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
 
+    def test_a_load_from_a_temporary_place_keeps_the_error(self):
+        for test in ("import runpy\ndef test_x(tmp_path): runpy.run_path(tmp_path / NAME)",
+                     "import runpy, tempfile\nwith tempfile.TemporaryDirectory() as made:\n"
+                     "    runpy.run_path(made + NAME)",
+                     "import runpy\ndef load(path): runpy.run_path(path)\n"
+                     "def test_x(tmp_path_factory):\n    out = tmp_path_factory.mktemp(NAME)\n"
+                     "    load(out)"):
+            with self.subTest(test):
+                self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
+
+    def test_a_load_over_a_literal_list_is_evidence_only_for_what_it_names(self):
+        for head in ('import importlib\nfor name in ["%s"]: importlib.import_module(name)',
+                     'import importlib\nNAMES = ("%s",)\nfor n in NAMES:\n'
+                     '    importlib.import_module(f"scripts.{n}")',
+                     'import importlib, pytest\n@pytest.mark.parametrize("name", ["%s"])\n'
+                     "def test_x(name): importlib.import_module(name)"):
+            with self.subTest(head):
+                self.assertEqual([], self._untested(head % "rotate"))
+                self.assertEqual(["error"],
+                                 [severity for severity, _ in self._untested(head % "other")])
+
     def test_silent_untested_entrypoint_reports_not_applicable_without_ops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
