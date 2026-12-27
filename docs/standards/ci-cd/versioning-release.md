@@ -231,6 +231,13 @@ has and the previous tag lacks. Fragments are never deleted or edited once relea
 the same spec adds `changelog.d/<id>-<slug>.md`. A target repository may adopt the same convention
 by declaring it in a standard of its own; without one, nothing changes for it.
 
+**Each fragment says how its gain reaches a target repository**, in exactly one line, which
+`cq git release draft` keeps: `Targets: deploy`, `Targets: align <front>: <finding code>`,
+`Targets: upgrade action <id>` or `Targets: none — <why>`. `quenching/tests/test_changelog_targets.py`
+refuses in the PR's CI a missing or malformed line, and a finding code or action the front or tree lacks; the fragments
+older than the rule are its closed list `changelog_targets_exempt.txt`, which gets no new one. A key
+added to the configuration schema also names there the evidence that recommends it to a repository.
+
 ## What a bump does not need to do any more
 
 A deployed target carries the version in `.agents/.quenching-deploy.json` and moves only when
