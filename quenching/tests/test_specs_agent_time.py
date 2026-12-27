@@ -243,6 +243,27 @@ class AgentTimeTests(unittest.TestCase):
         fields = next(c["fields"] for c in got["changes"] if c["id"] == self.ids[1])
         self.assertEqual(fields["total"], {"was": "20.0", "now": "12.0"})
 
+    def test_a_session_grown_outside_the_record_gets_no_more_elapsed_than_its_seconds(self):
+        self.store([(0, 20)])
+        self.run_verb(self.ids[0], "--write")
+        self.store([(0, 50), (60, 61)])
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_v2 SET title = '' WHERE id = 's0'")
+        db.commit()
+        db.close()
+        _, dry = self.run_verb(self.ids[0])
+        _, done = self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((rec["total"], rec["elapsed"], rec["sessions"]), ("21.0", "21.0", "2"))
+        self.assertEqual(dry["changes"], done["changes"])
+
+    def test_a_take_back_sums_no_more_elapsed_than_the_kept_seconds(self):
+        self.old_record_of(self.ids[0], {"total": "2.0", "elapsed": "6.0", "sessions": "2",
+                                         "bySession": "a:60:300:o0 b:60:60:o0"})
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        _, rest = agent_time.give_up(info, info["text"], {"b"})
+        self.assertEqual((rest["total"], rest["elapsed"]), (1.0, 1.0))
+
     def test_a_record_left_with_no_session_is_dropped(self):
         self.store([(0, 10)])
         self.titled(self.ids[1], "s0")
