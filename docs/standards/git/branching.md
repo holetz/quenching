@@ -241,7 +241,7 @@ same under any spec backend. There is one window at a time and it never expires.
 | --- | --- |
 | `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `files` is every compared file the members' pending commits (`cq git inventory`) change, a rename's old path included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
 | `cq git window close --spec <release>` (`window_close`) | closes the window that release opened; another release's is `not-owner` (exit 1), none open is `closed: false` (exit 0) |
-| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Execution` of the release spec, which puts it in the activity feed |
+| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Execution` of the release spec, which puts it in the activity feed. It is the one way to close an unreadable window (below) |
 | `cq git window show` (`git_read(verb="window_show")`) | the open window, the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) and the globs in force (`notCompared`: `generated`, `ignore`) |
 | `cq git window check --base <branch> --head <ref> [--source <branch>] [--fork]` (`git_read(verb="window_check")`) | the answer `cq git pr merge` would give, for a branch policy or a CI step: exit 0 free, exit 1 held (`release-window`) or not judgeable (`release-window-unreadable`) |
 
@@ -270,11 +270,16 @@ alike, and every exit 1 of `check` carries `held: true`:
 - in `check` alone, a `--base` other than the integration and release branches that `origin` does not
   carry while a window is open. A tracking ref of the checkout answers without the network.
 
-Two limits are accepted. An `integrationBranch` that names another branch that does exist on `origin` is
+One limit is accepted. An `integrationBranch` that names another branch that does exist on `origin` is
 not told from the right one: a PR into the real integration reads as another base and passes.
-And `cq git window close` closes only a readable window: on an unreadable `window.json`, `--abandon`
-included, it answers `git-window-git` and no verb closes it. A person deletes the ref
-`refs/quenching/release-window` on `origin` from their own terminal; an agent's push of it is guarded.
+
+**An unreadable window** holds every merge until somebody drops it by name: `cq git window close
+--abandon --reason <why>`. It is an act a person or the conductor of a release decides; no flow, hook
+or retry runs it, and no refusal suggests it. The answer shows what was dropped, `dropped: {ref, sha,
+path, content}`, the document as it was, or `content: null` with why in `unread`. The reason goes to
+the release spec when the document still names one; otherwise `record-failed` (exit 1, `closed: true`)
+says it is recorded nowhere. `--spec` never closes such a window, and a remote or a git that does not
+answer closes nothing: `git-window-git`.
 
 **The unit is the file.** Two specs that change different files of one folder do not wait for each other;
 measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
