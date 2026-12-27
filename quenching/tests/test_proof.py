@@ -898,11 +898,15 @@ class ProofFixtureTrees(ProofTarget):
 class ASkipOnAToolNoCiNames(ProofTarget):
     MARK = "@pytest.mark.skipif(shutil.which('{}') is None, reason='x')\n"
 
-    def _skips(self, source, *, layer="unit", ci_text=None, template=None, ci=True, **kwargs):
+    def _skips(self, source, *, layer="unit", ci_text=None, template=None, ci=True, files=None,
+               **kwargs):
         header = "import shutil\nimport pytest\n"
         with self._target(extra_tests={f"{layer}/test_tool.py": header + source}, ci=ci,
                           **kwargs) as inventory:
             root = Path(inventory.repo_root)
+            for relative, text in (files or {}).items():
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_text(text, encoding="utf-8")
             if ci_text is not None:
                 (root / ".github" / "workflows" / "extra.yml").write_text(ci_text, encoding="utf-8")
             if template is not None:
@@ -1040,6 +1044,61 @@ class ASkipOnAToolNoCiNames(ProofTarget):
     def test_a_conftest_that_asks_for_the_tool_silences_it(self):
         self.assertEqual([], self._skips(
             self._marked(), conftest="import shutil\nASKED = shutil.which('frobnicate')\n"))
+
+    def test_a_module_guard_below_anything_but_imports_is_silent(self):
+        guard = ("if shutil.which('frobnicate') is None:\n"
+                 "    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n")
+        below = {"docstring and imports": ("'''Doc.'''\nimport os\nfrom os import sep\n", 1),
+                 "assignment": ("LIMIT = 1\n", 0),
+                 "definition": ("def helper(): pass\n", 0),
+                 "class": ("class Box: pass\n", 0),
+                 "call": ("print()\n", 0),
+                 "second string": ("'''Doc.'''\n'''More.'''\n", 0)}
+        for name, (above, found) in below.items():
+            with self.subTest(name):
+                source = above + "import shutil\nimport pytest\n" + guard
+                self.assertEqual(found, len(self._skips("", files={"tests/unit/test_tool.py": source})))
+
+    def test_a_conftest_that_could_change_the_skip_silences_it(self):
+        silent = {"names the tool": "# needs frobnicate\n",
+                  "skip": "import pytest\ndef pytest_runtest_setup(item): pytest.skip('x')\n",
+                  "skipif": "import pytest\nMARK = pytest.mark.skipif(False, reason='x')\n",
+                  "importorskip": "from pytest import importorskip\n",
+                  "xfail": "def pytest_runtest_setup(item): item.add_marker('xfail')\n",
+                  "collect_ignore": "collect_ignore = ['other.py']\n",
+                  "collect_ignore_glob": "collect_ignore_glob = ['o*']\n",
+                  "pytest_ignore_collect": "def pytest_ignore_collect(path): return False\n"}
+        for name, text in silent.items():
+            for where in ("conftest.py", "tests/conftest.py", "tests/unit/conftest.py"):
+                with self.subTest(name, where=where):
+                    self.assertEqual([], self._skips(self._marked(), files={where: text}))
+        kept = {"deselecting hook": {"tests/conftest.py":
+                    "def pytest_collection_modifyitems(config, items):\n    items[:] = items[:1]\n"},
+                "conftest of another folder": {"tests/other/conftest.py": "collect_ignore = []\n"}}
+        for name, files in kept.items():
+            with self.subTest(name):
+                self.assertEqual(1, len(self._skips(self._marked(), files=files)))
+
+    def test_a_helper_from_the_tests_root_silences_and_code_under_test_does_not(self):
+        naming, skipping = "TOOL = 'frobnicate'\n", "from pytest import skip\n"
+        silent = {"absolute": ("from tests.helpers import need\n", "tests/helpers.py", naming),
+                  "plain": ("import helpers\n", "tests/helpers.py", skipping),
+                  "submodule": ("from tests.kit import need\n", "tests/kit/need.py", skipping),
+                  "package": ("from tests.kit import x\n", "tests/kit/__init__.py", naming),
+                  "relative": ("from .need import x\n", "tests/unit/need.py", skipping),
+                  "relative parent": ("from .. import need\n", "tests/need.py", naming)}
+        for name, (line, path, text) in silent.items():
+            with self.subTest(name):
+                self.assertEqual([], self._skips(line + self._marked(), files={path: text}))
+        kept = {"code under test": ("from src.tool import run\n", "src/tool.py", naming),
+                "helper not imported": ("", "tests/helpers.py", naming)}
+        for name, (line, path, text) in kept.items():
+            with self.subTest(name):
+                self.assertEqual(1, len(self._skips(line + self._marked(), files={path: text})))
+
+    def test_a_skipif_without_a_reason_is_silent(self):
+        source = "@pytest.mark.skipif(shutil.which('frobnicate') is None)\ndef test_a(): pass\n"
+        self.assertEqual([], self._skips(source))
 
     def test_one_line_per_tool_counts_its_tests(self):
         source = (self._marked() + self.MARK.format("frobnicate") + "def test_b(): pass\n"

@@ -12,6 +12,7 @@ import os
 import re
 import shlex
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -150,7 +151,8 @@ def _mark(node: ast.AST, marks: dict[str, list[ast.AST]]) -> list[ast.AST]:
         return marks.get(node.id, [])
     if isinstance(node, (ast.List, ast.Tuple)):
         return [probe for item in node.elts for probe in _mark(item, marks)]
-    if not (isinstance(node, ast.Call) and _dotted(node.func) == "pytest.mark.skipif"):
+    if not (isinstance(node, ast.Call) and _dotted(node.func) == "pytest.mark.skipif"
+            and any(item.arg == "reason" for item in node.keywords)):
         return []
     conditions = node.args[:1] or [item.value for item in node.keywords if item.arg == "condition"]
     return [probe for item in conditions for probe in _absent(item)]
@@ -228,8 +230,8 @@ def _tool_skips(tree: ast.Module) -> tuple[tuple[str, str], ...]:
     marks: dict[str, list[ast.AST]] = {}
     inherited: list[ast.AST] = []
     read: set[ast.AST] = set()
-    quiet = True  # nothing so far that may raise before a module guard is reached
-    for statement in tree.body:
+    plain = True  # only the docstring and plain imports so far: a module guard is reached
+    for index, statement in enumerate(tree.body):
         targets = (statement.targets if isinstance(statement, ast.Assign)
                    else [statement.target] if isinstance(statement, ast.AnnAssign) else [])
         if (len(targets) == 1 and isinstance(targets[0], ast.Name) and names[targets[0].id] == 1
@@ -240,15 +242,13 @@ def _tool_skips(tree: ast.Module) -> tuple[tuple[str, str], ...]:
             else:
                 marks[targets[0].id] = probes
             read.update(probes)
-        elif quiet and _guard(statement) and any(
+        elif plain and _guard(statement) and any(
                 item.arg == "allow_module_level" and isinstance(item.value, ast.Constant)
                 and item.value.value is True for item in statement.body[0].value.keywords):
             inherited += _guard(statement)
             read.update(_guard(statement))
-        quiet = quiet and (isinstance(statement, (ast.Import, ast.ImportFrom, ast.Assign,
-                                                  ast.AnnAssign, *_Functions, ast.ClassDef))
-                           or isinstance(statement, ast.Expr)
-                           and isinstance(statement.value, ast.Constant))
+        plain = plain and (isinstance(statement, (ast.Import, ast.ImportFrom))
+                           or index == 0 and ast.get_docstring(tree) is not None)
     found = _scope_skips(tree.body, marks, inherited, read, "")
     otherwise = set(_probes(tree, read))
     return tuple(sorted({(_probe(probe), test) for probe, test in found
@@ -268,6 +268,61 @@ def _probes(tree: ast.AST, excluded: set[ast.AST] = frozenset()) -> tuple[str, .
             literal = isinstance(first, ast.Constant) and isinstance(first.value, str)
             asked.add(first.value if literal else "*")
     return tuple(sorted(asked))
+
+
+# What lets a `conftest.py` or a test helper skip or drop a test by itself.
+_SKIP_WORDS = frozenset({"skip", "skipif", "importorskip", "xfail", "collect_ignore",
+                         "collect_ignore_glob", "pytest_ignore_collect"})
+
+
+def _words(tree: ast.AST):
+    """The identifiers and literal strings of `tree`."""
+    for node in ast.walk(tree):
+        for field in ("id", "attr", "name", "value"):
+            word = getattr(node, field, None)
+            if isinstance(word, str):
+                yield word
+
+
+def _helpers(test: Path, repo_root: str, sources: list[Path]) -> set[Path]:
+    """The files of `sources` that `test` imports. An absolute name matches the end of a path,
+    whatever `sys.path` holds."""
+    dotted = {}
+    for path in sources:
+        parts = Path(_rel(str(path), repo_root)).with_suffix("").parts
+        dotted[path] = "." + ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+    found: set[Path] = set()
+    for node in ast.walk(_parse(test)):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                base = test.parents[node.level - 1] if node.level <= len(test.parents) else test
+                module = ".".join(
+                    part for part in (*Path(_rel(str(base), repo_root)).parts, module)
+                    if part not in ("", "."))
+            names = [module] + [f"{module}.{alias.name}".lstrip(".") for alias in node.names]
+        else:
+            continue
+        found.update(path for path, value in dotted.items()
+                     if any(name and value.endswith("." + name) for name in names))
+    return found - {test}
+
+
+def _unsilenced(skips: tuple[tuple[str, str], ...], test: Path, repo_root: str,
+                sources: list[Path]) -> tuple[tuple[str, str], ...]:
+    """`skips` less what a `conftest.py` above the test, or a helper it imports, could change:
+    one that names the tool silences the tool, one that can skip or drop silences the module."""
+    above = [parent / "conftest.py" for parent in test.parents
+             if parent.is_relative_to(repo_root)]
+    for path in {item for item in above if item.is_file()} | _helpers(test, repo_root, sources):
+        if _SKIP_WORDS.intersection(_words(_parse(path))):
+            return ()
+        text = _read(path)
+        skips = tuple((tool, name) for tool, name in skips
+                      if not re.search(rf"(?<!\w){re.escape(tool)}(?!\w)", text))
+    return skips
 
 
 def _layer_for(relative: str, layers: dict[str, dict[str, Any]]) -> str | None:
@@ -477,12 +532,14 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
     tests: list[TestModule] = []
     fixtures: list[Fixture] = []
     conftests: list[Conftest] = []
+    sources: list[Path] = []
     for directory, dirnames, filenames in os.walk(proof_root):
         dirnames[:] = sorted(name for name in dirnames if name not in _SKIP_DIRS)
         for filename in sorted(filenames):
             if not filename.endswith(".py"):
                 continue
             absolute = Path(directory) / filename
+            sources.append(absolute)
             relative = _rel(str(absolute), proof_root)
             tree = _parse(absolute)
             imports = _imports(tree)
@@ -498,6 +555,11 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
                 layer = _layer_for(relative, config["layers"])
                 tests.append(TestModule(relative, layer, _marker_for(layer), imports,
                                         _test_count(tree), _tool_skips(tree)))
+
+    # After the walk: a test may import a helper the walk had not reached.
+    tests = [replace(item, tool_skips=_unsilenced(
+        item.tool_skips, Path(proof_root) / item.path, repo_root, sources))
+        if item.tool_skips else item for item in tests]
 
     gate = _gate(repo_root, config["ratchetPath"])
     measured = tuple(item["relative"] for item in config["measuredRoots"])

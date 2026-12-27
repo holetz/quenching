@@ -183,6 +183,19 @@ a `conftest.py` also asks for in any other way is left alone. Tools every hosted
 repository with no CI definition is left to `pf-no-ci`. It says what the tree shows, never that the
 test did not run.
 
+What surrounds the skip may change it, so the check is silent when:
+
+- a module guard has anything above it besides the docstring and plain imports;
+- a `skipif` has no `reason=`;
+- a `conftest.py` above the test file, at any level, or a module the file imports from inside the
+  tests root, names the tool or uses `skip`, `skipif`, `importorskip`, `xfail`, `collect_ignore`,
+  `collect_ignore_glob` or `pytest_ignore_collect`.
+
+Known limits, not read, where a report can be wrong: a hook that deselects tests
+(`pytest_collection_modifyitems`), the code under test, a helper outside the tests root or imported
+only by another helper, a plugin or a runner setting, a runner image that already has the tool, and a
+package that installs the tool under another name.
+
 ## Finding codes
 
 The gate contract defines these codes:
