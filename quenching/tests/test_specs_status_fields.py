@@ -109,6 +109,11 @@ class StatusFields(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.run_cq("--specs", "1", "--fields", "title,openBlock")
 
+    def test_a_batch_reads_the_config_and_the_unsent_writes_once(self):
+        with mock.patch.object(read, "_pending", wraps=read._pending) as pending:
+            self.assertEqual(0, self.run_cq("--specs", "1,2", "--fields", "stage,pending")[0])
+        self.assertEqual(1, pending.call_count)
+
     def test_fields_does_not_compose_with_the_contract(self):
         code, out = self.run_cq("1", "--fields", "stage", "--contract", CONTRACTS[0])
         self.assertEqual((code, json.loads(out)["code"]), (2, "sp-fields-conflict"))

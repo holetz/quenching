@@ -481,9 +481,11 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
             snap = None if no_fetch or "claim" not in roots else claims.snapshot(root)
             history = _agent_history(backend)
             inherited = open_blocks(backend)
+            once = _once(backend, root)
 
             def answer(info: dict) -> dict:
-                return _status_object(info, backend, root, snap, history, inherited)
+                return _status_object(info, backend, root, snap, history, inherited,
+                                      once)
 
         rows = [_project(answer(got[i]), fields) if got.get(i) else {"id": i, "found": False}
                 for i in ids]
@@ -620,9 +622,10 @@ def _after_approval(backend, info: dict, approved) -> dict:
 
 
 def _status_object(info: dict, backend, root: str, snap: dict | None, history=None,
-                   inherited: dict | None = None) -> dict:
+                   inherited: dict | None = None, once: dict | None = None) -> dict:
     """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim;
-    `inherited` the blocks `open_blocks` read once for several specs."""
+    `inherited` the blocks `open_blocks` read once for several specs, and `once` what `_once`
+    read for them."""
     inherited = open_blocks(backend) if inherited is None else inherited
     comp = derived = None
     if has_links(info) or is_declared_epic(info):
@@ -667,7 +670,8 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
                 for h in canonical_headings()]
     own = _identity(info)
     records = own["records"]
-    specs_cfg = load_specs_config(root)
+    once = once or _once(backend, root)
+    specs_cfg = once["config"]
     scope = spec_scope(info, specs_cfg)
     reach = load_scope(backend, specs_cfg)
     plan = spec_plan(info, specs_cfg, scope=reach)
@@ -714,7 +718,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         **_repair(backend, info),
         **_after_approval(backend, info, records.get("approved")),
         **_objectives(backend, specs_cfg),
-        **_pending(backend),
+        **once["pending"],
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if snap is None else _claim(info, root, snap),
     }
@@ -722,6 +726,11 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         obj["level"] = comp.pop("level")
         obj["composition"] = comp
     return obj
+
+
+def _once(backend, root: str) -> dict:
+    """What every row of one answer shares: the config and the unsent writes, each a `git` call."""
+    return {"config": load_specs_config(root), "pending": _pending(backend)}
 
 
 def cmd_status(args, root: str, out: Emitter) -> int:
