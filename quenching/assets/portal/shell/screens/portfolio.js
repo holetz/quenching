@@ -14,18 +14,24 @@ const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
 const FIRST = 10;
 
 const segments = (row) => [...["done", "build", "design", "blocked"].map((name) => [name, row.segments[name]]),
-  ["unknown", row.segments.unread || 0]];
-const unreadText = (row) => (row.segments.unread ? " · " + trn("{n} não lida", "{n} não lidas", row.segments.unread) : "");
+  ["unmerged", row.segments.unmerged || 0], ["unknown", row.segments.unread || 0]];
+const unreadText = (row) => (row.segments.unmerged ? " · " + tr("{n} sem merge", { n: row.segments.unmerged }) : "")
+  + (row.segments.unread ? " · " + trn("{n} não lida", "{n} não lidas", row.segments.unread) : "");
+const atLeast = (n) => (n ? tr("ao menos {n}", { n }) : "?");
+// Uma story não lida pode estar concluída: o que se conta como concluído é um piso.
+const doneCount = (segments, done) => (segments.unread ? atLeast(done) : done);
 const blockedText = (row) => (row.segments.blocked ? " · " + trn("{n} bloqueada", "{n} bloqueadas", row.segments.blocked) : "");
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 // Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
-const doneText = (row) => (!row.unread_lines ? tr("{done} de {total} concluídas", { done: row.segments.done, total: total(row) })
-  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: row.segments.done ? tr("ao menos {n}", { n: row.segments.done }) : "?", total: total(row) }) : "?");
+const doneText = (row) => (!row.unread_lines && !row.unread_features ? tr("{done} de {total} concluídas", { done: doneCount(row.segments, row.segments.done), total: total(row) })
+  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: atLeast(row.segments.done), total: total(row) }) : "?");
+// O trimestre da data do próprio épico, lido do texto "AAAA-MM-DD": sem `Date`, sem fuso. A data de um membro não conta.
+const quarterOf = (row) => (row.due_is === "epic" ? `${row.due.slice(0, 4)}-${Math.ceil(Number(row.due.slice(5, 7)) / 3)}` : "");
 const isDone = (row) => total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
 
 function Waves({ row, span }) {
   return html`<tr class="pf-open"><td colspan=${span}><ul class="pf-waves">${row.waves.map((w) => html`<li data-wave=${w.wave}>
-    <span>${waveName(w)}</span><${SegBar} parts=${segments(w)} /><span class="note" data-test="wave-numbers">${tr("{done} de {total}", { done: w.done, total: w.total })}${blockedText(w)}${unreadText(w)}</span></li>`)}</ul>
+    <span>${waveName(w)}</span><${SegBar} parts=${segments(w)} /><span class="note" data-test="wave-numbers">${tr("{done} de {total}", { done: doneCount(w.segments, w.done), total: w.total })}${blockedText(w)}${unreadText(w)}</span></li>`)}</ul>
     ${row.at_risk.length ? html`<details data-test="at-risk"><summary>${trn("{n} spec em espera ou bloqueada", "{n} specs em espera ou bloqueadas", row.at_risk.length)}</summary>
       <ul>${row.at_risk.map((m) => html`<li data-risk=${m.label}>${m.title}: ${m.reason}</li>`)}</ul></details>` : null}</td></tr>`;
 }
@@ -71,19 +77,31 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   const [health, setHealth] = useState("");
   const [team, setTeam] = useState("");
   const [kind, setKind] = useState("");
+  const [choice, setChoice] = useState("");
   const [group, setGroup] = useState("none");
   const [hideDone, setHideDone] = useState(true);
   const [open, setOpen] = useState([]);
   const q = text.trim().toLowerCase();
-  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind)));
+  // O valor de uma pessoa leva prefixo: um nome nunca se confunde com "Todos" nem com "Sem responsável" ("-").
+  const named = [...new Set(rows.map((r) => r.person).filter(Boolean))].sort(byText);
+  const answering = [...named.map((p) => ["p:" + p, p]), ...(rows.some((r) => !r.person) ? [["-", tr("Sem responsável")]] : [])];
+  const who = named.length > 1 && answering.some(([id]) => id === choice) ? choice : "";   // uma opção que sumiu não filtra
+  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind))
+    && (!who || (who === "-" ? !r.person : "p:" + r.person === who)));
   const shown = base.filter((r) => (!health || r.health === health) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q)));
   const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort(byText);
   const types = [...new Map(rows.flatMap((r) => (r.types || []).map((t) => [t.id, t.name])))];
   const people = rows.some((r) => r.person);
   const chips = [["", tr("Todos"), base.length], ...Object.entries(HEALTH).map(([id, [word]]) => [id, word, base.filter((r) => r.health === id).length])];
-  const modes = [["none", tr("Prioridade")], ...(teams.length ? [["team", tr("Time")]] : []), ...(milestones.length ? [["milestone", tr("Marco")]] : [])];
-  const sections = group === "team" ? [...teams, ""].map((t) => ({ key: t || "-", title: t || tr("Sem time"), list: shown.filter((r) => (r.team || "") === t) }))
-    : group === "milestone" ? [...milestones.map((m) => ({ key: m.id, title: m.name, note: dayMonth(m.due), list: shown.filter((r) => (r.milestones || []).includes(m.id)) })),
+  const quarters = [...new Set(rows.map(quarterOf).filter(Boolean))].sort();
+  const modes = [["none", tr("Prioridade")], ...(teams.length ? [["team", tr("Time")]] : []), ...(milestones.length ? [["milestone", tr("Marco")]] : []),
+    ...(quarters.length ? [["quarter", tr("Trimestre")]] : [])];
+  const mode = modes.some(([id]) => id === group) ? group : "none";   // um agrupamento que sumiu volta à prioridade
+  const sections = mode === "team" ? [...teams, ""].map((t) => ({ key: t || "-", title: t || tr("Sem time"), list: shown.filter((r) => (r.team || "") === t) }))
+    : mode === "quarter" ? [...quarters.map((k) => ({ key: "q:" + k, title: tr("{quarter}º trimestre de {year}", { quarter: k.slice(5), year: k.slice(0, 4) }), list: shown.filter((r) => quarterOf(r) === k) })),
+      { key: "q:-", title: tr("Sem data própria"), list: shown.filter((r) => !r.error && !quarterOf(r)) },
+      { key: "q:unread", title: tr("Não lidos"), list: shown.filter((r) => r.error) }]
+    : mode === "milestone" ? [...milestones.map((m) => ({ key: m.id, title: m.name, note: dayMonth(m.due), list: shown.filter((r) => (r.milestones || []).includes(m.id)) })),
       { key: "-", title: tr("Sem marco"), list: shown.filter((r) => !(r.milestones || []).length) }]
     : [{ key: "all", title: "", list: shown }];
   const run = async (name, body) => {
@@ -98,7 +116,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   };
   const move = (id, target, place) => run("rank", { spec: id, [place]: target, version });
   // Arrastar muda a prioridade, então só vale com a tabela na ordem do ranking.
-  const drag = rankable && group === "none" ? {
+  const drag = rankable && mode === "none" ? {
     start: setDragged, end: () => setDragged(""),
     drop: (target) => {
       if (!dragged || dragged === target) return;
@@ -114,9 +132,10 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   return html`<section class="card card-flush" aria-label=${tr("Épicos")} data-test="epics">
     <div class="toolbar table-bar">
       <${SearchField} label=${tr("Filtrar épicos por nome")} value=${text} onInput=${setText} test="pf-text" />
-      ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${group} onPick=${setGroup} test="pf-group" /></span>` : null}
+      ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${mode} onPick=${setGroup} test="pf-group" /></span>` : null}
       <${Segmented} label=${tr("Saúde")} options=${chips} value=${health} onPick=${setHealth} test="pf-health" />
       ${teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
+      ${named.length > 1 ? html`<${Select} label=${tr("Responsável")} value=${who} all=${tr("Todos")} options=${answering} onPick=${setChoice} />` : null}
       ${types.length ? html`<${Select} label=${tr("Tipo")} value=${kind} all=${tr("Todos")} options=${types} onPick=${setKind} />` : null}
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> ${tr("Ocultar concluídos")}</label>
       <span class="note end" data-test="pf-shown">${trn("{shown} de {n} épico", "{shown} de {n} épicos", rows.length, { shown: shown.length })}</span></div>
@@ -137,6 +156,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
         ${shown.length ? null : html`<tr><td colspan=${columns} class="muted">${rows.length ? tr("Nenhum épico com os filtros atuais.") : tr("Nenhum épico aberto neste store.")}</td></tr>`}</tbody></table></div>
     <div class="legend"><span><span class="swatch seg-done"></span>${tr("Stories concluídas")}</span><span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span>
       <span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span><span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span>
+      <span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span>
       <span class="end">${tr("A ordem é o ranking que a triagem e os agentes seguem.")}</span></div></section>`;
 }
 
@@ -171,7 +191,7 @@ function PortfolioView({ tick }) {
   if (res.data && res.data !== held) setHeld(res.data);
   const [creating, setCreating] = useState("");   // a chave do formulário aberto; reenviar não cria outro
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Portfólio") }]} title=${tr("Portfólio")}
-      lead=${tr("Épicos em ordem de prioridade, por time ou marco. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página.")}
+      lead=${tr("Épicos em ordem de prioridade, por time, marco ou trimestre. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página.")}
       actions=${html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>
         ${res.data && res.data.writable && may(res.data, "portfolio/epic-new") ? html`<button type="button" class="btn primary" onClick=${() => setCreating(crypto.randomUUID())}>${tr("Novo épico")}</button>` : null}`}>
     ${creating && res.data ? html`<${FormDialog} title=${tr("Novo épico")} action=${tr("Criar")} onClose=${() => setCreating("")}
