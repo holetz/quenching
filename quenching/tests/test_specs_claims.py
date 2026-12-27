@@ -91,6 +91,17 @@ class AcquireRenewRelease(ClaimFixture):
         self.assertNotIn("fixture", author)
         self.assertNotIn(os.uname().nodename, json.dumps(lease) + author)
 
+    def test_a_label_with_a_listed_term_is_refused_and_writes_no_ref(self):
+        denylist = os.path.join(self.tmp, "denylist.txt")
+        with open(denylist, "w", encoding="utf-8") as handle:
+            handle.write("acme-corp\n")
+        with mock.patch.dict(os.environ, {"QUENCHING_DENYLIST_FILE": denylist}):
+            code, got = self.claim(self.a, "acquire", "7", "--session", "s1", "--label",
+                                   "for acme-corp")
+        self.assertEqual((2, "sp-leak"), (code, got["code"]))
+        self.assertNotIn("acme-corp", json.dumps(got))
+        self.assertEqual("", _sh(self.remote, "for-each-ref", "refs/quenching/claims/"))
+
     def test_a_live_lease_of_another_machine_is_exit_1_with_the_holder(self):
         self.claim(self.a, "acquire", "7", "--session", "s1")
         code, got = self.claim(self.b, "acquire", "7", "--session", "s2")

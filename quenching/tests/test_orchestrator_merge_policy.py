@@ -62,6 +62,22 @@ class MergePolicyTests(unittest.TestCase):
         assert_contract(self, flat(ORCHESTRATOR), "waiting release-window: release", reader=READER)
         self.assertIn(f"`{window.UNREADABLE}`", flat(ORCHESTRATOR))
 
+    def test_a_merged_hotfix_is_owed_to_the_conclude_that_pays_it(self):
+        """The orchestrator holds no grant for the back-merge, and conclude runs it when archived."""
+        body = flat(ORCHESTRATOR)
+        assert_contract(self, body, "hotfix pending: /quenching-specs conclude <id>", reader=READER)
+        assert_tool_call(self, body, "git_read", verb="base")
+        self.assertNotIn("Bash(cq git back-merge", body)
+        folder = ROOT / "quenching/skills/quenching-specs/references/specs-conclude"
+        for name in ("step-1-resolve.md", "step-8-archive.md"):
+            resuming = flat(folder / name).split("**Resuming.**", 1)[1].split("**Under", 1)[0]
+            # the date alone proves no back-merge: one that failed is run again
+            self.assertIn("the closing of a hotfix, `released` or not", resuming, name)
+            self.assertNotIn("no `released` record", resuming, name)
+        closing = flat(folder / "step-8-archive.md").split("**A hotfix is in production", 1)[1]
+        self.assertIn("`released` only when the spec has none", closing)
+        self.assertIn("always run the back-merge", closing)
+
     def test_improve_records_the_canonical_texts(self):
         body = flat(IMPROVE)
         assert_contract(self, body, CANONICAL, reader=READER)

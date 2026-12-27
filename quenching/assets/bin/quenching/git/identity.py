@@ -110,17 +110,20 @@ def _unjudged(args, mode: str, why: str) -> tuple[int, str, str]:
 def scan_leaks(mode: str, remote: str, as_json: bool) -> int:
     root, push = os.getcwd(), mode == "pre-push"
     action, found, warnings, judged, unreadable = "warn", [], [], True, None
+    unread: list[str] = []
     try:
         from quenching.common.governance import LEAK_KEY, leak_mode
         action, warnings, unreadable = leak_mode(root)
         pats = leak.patterns(root, require_denylist=False)
-        found = (leak.scan_push(root, sys.stdin.read(), pats, remote or None) if push
-                 else leak.scan_staged(root, pats))
+        found = (leak.scan_push(root, sys.stdin.read(), pats, remote or None, unread) if push
+                 else leak.scan_staged(root, pats, unread))
     except Exception as failed:     # the hook goes on: a check that broke never holds a commit
         judged = False
         warnings = [*warnings, f"leaks were not judged: {_one_line(failed)}"]
     refused = bool(found) and action == "block"
     lines = [f"leak check: warning: {text}" for text in warnings]
+    if unread:
+        lines.append(f"leak check: warning: {leak.unread_line(unread, LEAKS_SHOWN)}")
     if found:
         carrier = "push" if push else "commit"
         lines.append(f"leak check: {'refused' if refused else 'warning'}: {len(found)} possible "
@@ -135,7 +138,8 @@ def scan_leaks(mode: str, remote: str, as_json: bool) -> int:
                      + "; revoke a real credential, never only delete it")
     if as_json:
         emit(True, {"ok": not refused, "mode": mode, "leakCheck": action, "judged": judged,
-                    "warnings": warnings, "findings": [f.as_dict() for f in found]}, "")
+                    "warnings": warnings, "unread": unread,
+                    "findings": [f.as_dict() for f in found]}, "")
     elif lines:
         print("\n".join(lines), file=sys.stderr)
     return LEAK_REFUSED if refused else 0
