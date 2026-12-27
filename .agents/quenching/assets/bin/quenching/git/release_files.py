@@ -1,4 +1,4 @@
-"""`cq git release files` — does a version file of the primary lag the last version tag?
+"""`cq git release files` — does a version file lag the last version tag, and do the pull requests share the changelog?
 
 Read from commits and trees of the remote, never from the working tree.
 
@@ -6,6 +6,10 @@ Read from commits and trees of the remote, never from the working tree.
   `Cargo.toml`, `VERSION`), and compared by `X.Y.Z` with the version tag nearest to that tip.
   `behind` needs a lower file that carried a tag's own version at one of the last `FOLLOWED` tags, so
   a file that never followed the tags is `unknown`, like one that cannot be read.
+* **The changelog**: of the last `WINDOW` pull requests on the first-parent line of the base, how
+  many edited the root `CHANGELOG.md`. `shared` is at least half of `MINIMUM` or more; it counts edits
+  and knows nothing of conflicts. A fragment folder, or no changelog, is silent; a shallow clone or a
+  shorter history is `unknown`.
 
 It asks `ls-remote` once and fetches only when this clone's primary or base lags it, so it adds no
 fetch after `release status`.
@@ -22,10 +26,13 @@ from quenching.common.config import GitFlowRefusal, check_flow_branches, load_co
 from quenching.common.git import _git, _git_run
 from quenching.common.output import FINDINGS, OK, REFUSAL, emit, emit_err
 from quenching.git.base import branch_flow
-from quenching.git.release import VERSION_RE
+from quenching.git.release import CHANGELOG, SYNC_RE, VERSION_RE, merge_line
 from quenching.git.release_status import StatusRefusal, _last_tag, _version_key
 
 FOLLOWED = 5
+WINDOW, MINIMUM = 30, 10
+READ = 1000   # commits of the base searched for the window
+FRAGMENT_DIRS = ("changelog.d", ".changeset", "changes", "newsfragments", ".changes")
 FILES = ("package.json", "pyproject.toml", "Cargo.toml", "VERSION")
 _CORE_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:(?:[-+]|\.?(?:a|b|rc|post|dev))[0-9A-Za-z.+-]*)?$")
 
@@ -136,6 +143,45 @@ def versions(repo: str, tip: str, tags: dict[str, str]) -> dict:
     return {"tag": nearest, "versions": rows, "versionsReason": why}
 
 
+def _pulls(repo: str, tip: str, primary: str) -> list[str]:
+    """The last `WINDOW` pull requests the first-parent line of `tip` received: a merge commit or a
+    subject with its number, sync merges and merges of the primary back left out."""
+    back = re.compile(rf" from [^/\s]+/(?:{re.escape(primary)}$|back-merge/)|^(?:Merged PR \d+: )?Back-merge ")
+    out = _git(repo, "log", "--first-parent", f"--max-count={READ}", "--format=%H%x1f%P%x1f%s%x1f%b%x1e", tip)
+    found = []
+    for record in out.split("\x1e"):
+        fields = record.strip("\n").split("\x1f")
+        if len(fields) < 4 or back.search(fields[2]) or SYNC_RE.match(fields[2]):
+            continue
+        if len(fields[1].split()) > 1 or merge_line(fields[2], fields[3])["pr"]:
+            found.append(fields[0])
+    return found[:WINDOW]
+
+
+def changelog(repo: str, tip: str, primary: str) -> dict:
+    """`{state, reason, edited, examined}` of the base at `tip`."""
+    def said(state: str, reason: str, edited: int | None = None, examined: int | None = None) -> dict:
+        return {"state": state, "reason": reason, "edited": edited, "examined": examined}
+
+    if not _git(repo, "ls-tree", "--name-only", tip, "--", CHANGELOG).strip():
+        return said("not applicable", f"no root {CHANGELOG}")
+    if held := _git(repo, "ls-tree", "--name-only", tip, "--", *FRAGMENT_DIRS).split():
+        return said("conformant", f"the base already holds fragments ({', '.join(held)})")
+    if _git(repo, "rev-parse", "--is-shallow-repository").strip() != "false":
+        return said("unknown", "this clone is shallow, so its history cannot be counted")
+    pulls = _pulls(repo, tip, primary)
+    if len(pulls) < MINIMUM:
+        return said("unknown", f"the history shows {len(pulls)} pull requests, fewer than {MINIMUM}",
+                    examined=len(pulls))
+    code, out, err = _git_run(repo, "log", "--first-parent", f"--max-count={READ}", "--format=%H", tip,
+                              "--", CHANGELOG)
+    if code != 0:
+        return said("unknown", f"git could not read the history of {CHANGELOG}: {err.strip()}")
+    edited = len(set(pulls) & set(out.split()))
+    return said("shared" if edited * 2 >= len(pulls) else "conformant",
+                f"{edited} of {len(pulls)} pull requests edited {CHANGELOG}", edited, len(pulls))
+
+
 def _refs(repo: str, remote: str) -> tuple[dict[str, str], dict[str, str]]:
     """`({branch: sha}, {version tag: commit})` as `remote` holds them now, in one `ls-remote`."""
     code, out, err = _git_run(repo, "ls-remote", "--heads", "--tags", "--", remote)
@@ -175,12 +221,16 @@ def release_files(repo: str, remote: str) -> dict:
         raise StatusRefusal("git-release-fetch-failed",
                             f"this clone does not hold {', '.join(lacking)} of {remote}")
     found = versions(repo, heads[flow["releaseBranch"]], tags)
-    return {"ok": not any(row["state"] == "behind" for row in found["versions"]),
-            "base": flow["base"], "releaseBranch": flow["releaseBranch"], **found}
+    log = changelog(repo, heads[flow["base"]], flow["releaseBranch"])
+    finding = log["state"] == "shared" or any(row["state"] == "behind" for row in found["versions"])
+    return {"ok": not finding, "base": flow["base"], "releaseBranch": flow["releaseBranch"],
+            "changelog": log, **found}
 
 
 def _human(payload: dict) -> str:
-    lines = [f"{row['path']}: {row['state']}"
+    log = payload["changelog"]
+    lines = [f"changelog: {log['state']}, {log['reason']}"]
+    lines += [f"{row['path']}: {row['state']}"
              + (f" ({row['version']})" if row["version"] else "")
              + (f", {row['reason']}" if row["reason"] else "") for row in payload["versions"]]
     if payload["versionsReason"]:

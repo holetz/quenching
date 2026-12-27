@@ -55,7 +55,7 @@ _FRAGMENT_RE = re.compile(rf"^{re.escape(FRAGMENTS)}/(\d+)(?:-[\w-]+)?\.md$")
 _PR_RES = (re.compile(r"^Merge pull request #(\d+)"), re.compile(r"^Merged PR (\d+):"),
            re.compile(r"\(#(\d+)\)\s*$"))
 _SPEC_RE = re.compile(r"(?:^|[\s/:])plan/(\d+)[-:]")
-_SYNC_RE = re.compile(r"^Merge (?:remote-tracking )?branch ")
+SYNC_RE = re.compile(r"^Merge (?:remote-tracking )?branch ")
 
 
 def _repo(cwd: str) -> str:
@@ -95,7 +95,7 @@ def merges(repo: str, start: str | None, end: str) -> list[dict]:
     rows = []
     for record in out.split("\x1e"):
         fields = record.strip("\n").split("\x1f")
-        if len(fields) < 3 or not fields[0] or _SYNC_RE.match(fields[1]):
+        if len(fields) < 3 or not fields[0] or SYNC_RE.match(fields[1]):
             continue
         rows.append({"sha": fields[0], **merge_line(fields[1], fields[2])})
     return rows
@@ -605,7 +605,7 @@ def add_parser(sub) -> None:
     pp.add_argument("--commit", metavar="REV", help="default: the last merge into the remote's primary")
     pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("files", help="whether a version file of the primary lags the last version tag; "
-                                      "writes nothing")
+    pp = rel.add_parser("files", help="whether a version file lags the last version tag and the pull "
+                                      "requests share CHANGELOG.md; writes nothing")
     pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")

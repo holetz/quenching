@@ -125,7 +125,8 @@ class Files(unittest.TestCase):
         shallow = os.path.join(self.flow.root, "shallow")
         git(self.flow.root, "clone", "-q", "--depth", "1", "--no-single-branch",
             "file://" + self.flow.bare, shallow)
-        self.repo = shallow
+        self.flow.repo = self.repo = shallow
+        self.flow.declare({"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}})
         self.assertIn("shallow", self.read()["changelog"]["reason"])
 
 
