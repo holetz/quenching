@@ -169,13 +169,19 @@ def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | N
     the date the screen shows for the epic and `missed`, in words, what else could not be read. `due_of` says where
     `due` came from, and `milestones` reads them, asked only for the name of the one it came from. An open member whose
     planned end (`end`, else `target`) is after `due` is a risk. With nothing late, at risk or blocked, a read that
-    came back incomplete is `unread`: it could not be judged. What was not read is in the reason under any key."""
+    came back incomplete is `unread`: it could not be judged. What was not read is in the reason under any key.
+    Archiving closes nothing that the verdict holds: `unmerged` is judged as open, and `unread` cannot be judged, so
+    its dates say nothing."""
     def shown(ids: list[str]) -> str:
         first = ", ".join(f"#{i}" if i.isdigit() else i for i in ids[:3])
         return tr("{list} e mais {n}", list=first, n=len(ids) - 3) if ids[3:] else first
 
     states = {i: state for i, state in items
-              if state not in ("done", "dropped") and (nodes.get(i) or {}).get("phase") != "archive"}
+              if state not in ("done", "dropped")
+              and (state in ("unmerged", "unread") or (nodes.get(i) or {}).get("phase") != "archive")}
+    lost = [i for i, state in states.items() if state == "unread"]
+    states = {i: state for i, state in states.items()
+              if state != "unread" or (nodes.get(i) or {}).get("phase") != "archive"}
     dates = {i: [str(d)[:10] for k in ("target", "end", "start") if (d := (nodes.get(i) or {}).get(k))] for i in states}
     past = [i for i in states if (n := nodes.get(i) or {}) and (day := n.get("target") or n.get("end")) and str(day)[:10] < today()]
     slips = {i: days for i in states if (days := int((nodes.get(i) or {}).get("slipDays") or 0)) > 0}
@@ -206,7 +212,6 @@ def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | N
     held = [i for i, state in states.items() if state == "blocked"]
     stuck = trn("{n} spec bloqueada ({list})", "{n} specs bloqueadas ({list})", len(held),
                 list=shown(held)) if held else ""
-    lost = [i for i, state in states.items() if state == "unread"]
     unread = [trn("{n} spec não lida ({list})", "{n} specs não lidas ({list})", len(lost), list=shown(lost)) if lost
               else "",
               *missed]

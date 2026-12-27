@@ -19,7 +19,7 @@ from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, 
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
-                                              wave_title)
+                                              state_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 
 STORE = "portal.store"
@@ -63,35 +63,30 @@ def _member(item: Mapping[str, Any]) -> dict[str, Any]:
             "waiting_on": [str(a) for a in item.get("waitingOn") or ()]}
 
 
-def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
-    """Where a member stands in the segmented bar: `done`, `blocked`, `build` (execution and review) or `design`
-    (triage, design, and a member with no spec yet); `unread` when its store could not be read, which says nothing
-    about it. A member that only waits for another is not blocked."""
-    if member["status"] == "dropped":
-        return "dropped"
-    if member["status"] == "done":
-        return "done"
-    if member["status"] == "unreadable":
-        return "unread"
+def _state(member: Mapping[str, Any], rows: Mapping[str, dict], gone: set[str] = frozenset()) -> str:
+    """Where a member stands in the segmented bar: `state_of`, the open steps folded into `build` (execution and
+    review) or `design` (triage, design, and a member with no spec yet)."""
     row = rows.get(member["spec"] or "", {})
-    if member["status"] == "blocked" or member["stage"] == "blocked" or tarefas.blocked(row):
-        return "blocked"
-    return "build" if lane(member["stage"], marked(row.get("records"))) in ("build", "review") else "design"
+    state = state_of(member["status"], bool(member["spec"]), member["stage"], marked(row.get("records")),
+                     tarefas.blocked(row), member["spec"] in gone)
+    if state in ("done", "dropped", "unmerged", "unread", "blocked"):
+        return state
+    return "build" if state in ("build", "review") else "design"
 
 
 def _count(states: list[str]) -> dict[str, int]:
-    """The states by name; `unread` is there only when some store could not be read."""
-    unread = states.count("unread")
+    """The states by name; `unmerged` and `unread` are there only when some story is in them."""
     return {**{name: states.count(name) for name in ("done", "build", "design", "blocked")},
-            **({"unread": unread} if unread else {})}
+            **{name: states.count(name) for name in ("unmerged", "unread") if name in states}}
 
 
 def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
-    """The one move the epic waits for, from its members in order: unblock, approve, finish what runs, take the next
-    one that waits for nobody; with none of those, say which member's store was not read. An epic with every member
-    done waits to be closed."""
+    """The one move the epic waits for, from its members in order: merge what is archived and not merged, unblock,
+    approve, finish what runs, take the next one that waits for nobody; with none of those, say which member was not
+    read. An epic with every member done waits to be closed."""
     free = [m for m in members if not m["waiting_on"]]
-    for move, wanted in ((noted("Destravar {title}"), lambda m: m["state"] == "blocked"),
+    for move, wanted in ((noted("Fazer o merge de {title}"), lambda m: m["state"] == "unmerged"),
+                         (noted("Destravar {title}"), lambda m: m["state"] == "blocked"),
                          (noted("Aprovar {title}"), lambda m: m["stage"] == "ready"),
                          (noted("Concluir {title}"), lambda m: m["state"] == "build"),
                          (noted("Definir {title}"), lambda m: m["state"] == "design")):
@@ -149,6 +144,8 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
         if m["status"] == "done" or m.get("state") == "dropped":
             continue
         reasons = []
+        if m["status"] == "missing" and m["spec"]:
+            reasons.append(tr("a spec {id} não existe", id=m["spec"]))
         if _blocked(m):
             reasons.append(tr("bloqueado por {list}", list=", ".join(m["waiting_on"])) if m["waiting_on"]
                            else tr("bloqueado"))
@@ -263,14 +260,14 @@ class Portfolio(Panel):
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
                     "progress": None, "segments": _count([]), "health": "unread", "health_reason": error.message, "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
-        judged = []
-        members = [{**m, "state": "dropped" if m["spec"] in gone else "done" if m["spec"] and m["status"] == "dropped"
-                    else _state(m, specs), "release": m["spec"] in releases}
+        judged, missed = [], []
+        members = [{**m, "state": _state(m, specs, gone), "release": m["spec"] in releases}
                    for m in (*epic["members"], *epic["under"])]
         for m in members:
             under = stories_of.get(m["spec"] or "", ())
-            states = {s: "dropped" if s in gone else "done" if s not in specs else _state(
-                {"status": None, "stage": specs[s].get("stage"), "spec": s}, specs) for s in under}
+            states, read = self._stories(ctx, m["spec"], under, specs, gone) if under else ({}, True)
+            if not read:
+                missed.append(tr("stories da feature #{id} não lidas", id=m["spec"]))
             judged += [(m["spec"] or m["label"], m["state"]), *states.items()]
             m["stories"] = ({s: (state, state == "blocked") for s, state in states.items()
                              if s not in releases and s not in gone}
@@ -289,7 +286,7 @@ class Portfolio(Panel):
         unread = epic["malformed"] + sum(len(specs[spec].get("malformedTasks") or ())
                                          for spec in {m["spec"] for m in members}
                                          if (specs.get(spec) or {}).get("level") == "feature")
-        found = health(judged, nodes, due, [lines_unread(unread)] if unread else [], summary, declared)
+        found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step(members, specs),
@@ -297,6 +294,19 @@ class Portfolio(Panel):
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
                 "progress": epic["progress"], **({"unread_lines": unread} if unread else {})}
+
+    def _stories(self, ctx: PortalContext, composite: str, listed: list[str], specs: Mapping[str, dict],
+                 gone: set[str]) -> tuple[dict[str, str], bool]:
+        """`({spec: state}, read)` of the specs `composite` lists, each by its verdict there. When the composition was
+        not read, an archived one is `unread`: the archive alone says nothing."""
+        try:
+            found = {m["spec"]: m for m in self._epic(ctx, composite)["members"] if m["spec"]}
+            read = True
+        except Refused:
+            found, read = {}, False
+        return {s: _state(found.get(s) or {
+            "spec": s, "stage": (specs.get(s) or {}).get("stage"),
+            "status": None if s in specs else "done" if read else "unverified"}, specs, gone) for s in listed}, read
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
@@ -307,7 +317,8 @@ class Portfolio(Panel):
             trn("{n} membros em risco@@one", "{n} membros em risco", risk)
         if checking:
             text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", checking)
-        short = any(r["error"] or r.get("unread_lines") or any(m["state"] == "unread" for m in r["members"]) for r in rows)
+        short = any(r["error"] or r.get("unread_lines") or r["segments"].get("unread")
+                    or any(m["state"] == "unread" for m in r["members"]) for r in rows)
         return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows), partial=short)
 
     @staticmethod
@@ -332,9 +343,11 @@ class Portfolio(Panel):
         floor = lost or lines
         if total:
             missed = sum(r["segments"].get("unread", 0) for r in rows)
+            # A story that was not read may be done: the count of the done is a floor.
+            said = (tr("ao menos {n}", n=done) if done else "?") if floor or missed else done
             text = trn("{done} de ao menos {total} stories concluídas@@one", "{done} de ao menos {total} stories concluídas",
-                       total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if floor else \
-                trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=done,
+                       total, done=said, total=total) if floor else \
+                trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=said,
                     total=total)
             text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
             text += " · " + unopened if lost else ""
