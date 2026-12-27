@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -397,7 +397,8 @@ OpenCode's documentation says that an agent with any `shell` deny also refuses a
 analyse (`eval`, malformed syntax).
 
 The guarantee is about the project's own file. OpenCode reads it after the global config, so a
-project allow prevails over a global rule whatever the order here. A file an earlier deploy already
+project allow prevails over a global rule whatever the order here. The deploy names, in its output
+only, each global `deny` or `ask` its allows prevail over and the file that holds it. A file an earlier deploy already
 reordered is not detectable and is not repaired.
 
 Nothing else is granted or asked. The permission uses the V1 object form, which OpenCode still reads and
