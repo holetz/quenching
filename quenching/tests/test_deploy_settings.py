@@ -340,7 +340,8 @@ class ThePolyglotCommand(unittest.TestCase):
         # The interpreter in its `/` spelling: bash would eat the `\` of `C:\...\python.exe`, and
         # every shell here reads `C:/.../python.exe` as the same program.
         python = pathlib.Path(sys.executable).as_posix()
-        command = settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], [python])
+        command = settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], [python],
+                                            deadline=25, merged="PreToolUse")
         attributed = json.dumps({"tool_name": "Bash", "tool_input": {
             "command": 'git add -A; git commit -m x -m "Co-Authored-By: Claude <noreply@anthropic.com>"'}})
         shells = [shell for shell, path in SHELLS.items() if path]

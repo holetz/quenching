@@ -168,6 +168,11 @@ class TheSharedHandler(unittest.TestCase):
         self.assertTrue(loads("ls", claude=False))            # a harness that may ignore `if`
         self.assertTrue(loads("ls", merged=None))
 
+    def test_a_selection_that_fails_loads_every_body(self):
+        with mock.patch.object(self.dispatch, "selected", side_effect=TypeError("bad sidecar")):
+            out = self.dispatch.run(payload("git add -A"), ["warn-git-add-all"], str(self.dir), "PreToolUse")
+        self.assertIn("/quenching-git commit", out["systemMessage"])
+
     def test_a_program_rule_is_not_widened_by_a_substitution(self):
         self.assertTrue(self.dispatch.surely_unmatched("Bash(pytest *)", "Bash", "echo $(date)"))
         self.assertFalse(self.dispatch.surely_unmatched("Bash(*pytest*)", "Bash", "echo $(date)"))

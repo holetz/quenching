@@ -208,7 +208,10 @@ def run(raw: str, names: list[str], directory: str, merged: str | None = None,
         outputs: dict | None = None) -> dict:
     """The combined answer of the bodies; `outputs` receives each one, by its place, as it comes."""
     outputs = {} if outputs is None else outputs
-    names = selected(raw, names, directory, merged)
+    try:
+        names = selected(raw, names, directory, merged)
+    except Exception:  # a selection that fails loads every body
+        pass
 
     def one(place: int, name: str) -> None:
         try:
