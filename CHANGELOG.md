@@ -13,6 +13,94 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 13.1.0
+
+Minor release with a security fix: `cq toolchain outdated` no longer prints npm's own text, which could carry a registry
+token. Writing to the spec store is many times faster, and the align now reviews a repository's quenching configuration.
+
+**Security** (3189). In 12.3.0 and 13.0.0, `cq toolchain outdated` printed npm's error text, in text and in JSON. A registry or
+proxy that repeats the token it was sent put that token there. If you stored or shared such output, rotate the token.
+Now a failed npm call shows npm's error code, when it is known, and the command to run for the detail. When you rotate a
+token, clear npm's own debug logs too (`_logs` in the npm cache): npm writes there what the registry answered.
+
+**Before you upgrade.** Run `cq deploy --write` from this version and reopen the agent sessions, OpenCode, the MCP
+servers and the portal. What changes for existing users:
+
+- **A broken `.agents/quenching.json` refuses commit and push** (3204), with one line that names the file and the fix. It
+  used to turn the identity check off in silence and the leak check into a warning. No file, no change.
+- **A release may stop where it passed** (3160, 3188, 3189), only where `specs.release.blockVulnerabilityFrom` is
+  declared: a dependency that could not be checked now stops it, a release with no selection runs the check too, and the
+  check reads the commit being released, not the current checkout. What nothing can check, a `Dockerfile` or a
+  `requirements*.txt` for instance, is listed once with a reason in `specs.release.uncheckedExceptions`.
+- **With `shared.git.worktreeGuard` on, the shell guard refuses to create a branch and move the primary checkout onto
+  it** (3159).
+- **The portal approves a spec only on the spec's own page** (3155), where its text is on the screen.
+- **Dates follow the local day** (3196): `milestones`, `rank`, `forecast` and `context` now agree with the portal.
+- **`shared.guidance.develop` is gone** (3177): no flow read it. An upgrade action asks to unset it.
+- **`cq proof run task <path>` refuses a command where the path would be the whole script of a shell** (3186).
+
+**Speed** (3181, 3199, 3203). A store write that changes no spec reads none of them when tracker cards are on: in a store
+of about 1,300 specs it took 5 s of CPU and takes 0.7 s. `cq specs finding-set` takes several findings in one commit and
+one push: linking 50 of them went from 63.5 s to 1.4 s. The shipped `pre-commit` starts `cq` once and uses about 30% less
+CPU.
+
+**Align** (3148, 3165, 3173). `/quenching-align flows` compares the configuration with how the project is used: keys that
+change nothing, catalogs nobody uses, the two git guards and the worktree slots, each with its evidence. A refused proposal
+is remembered and not made again until the evidence changes. It also finds a changelog every pull request edits and a
+version file that fell behind the tags. `cq proof doctor` names a test that is skipped because the CI never installs its
+tool.
+
+**Git and releases** (3142, 3201). `cq git builds` and `/quenching-git cleanup` cover the old entries of the shared work
+area. A promotion or back-merge pull request may name the spec whose commits it brings.
+
+**Specs** (3143, 3177, 3179, 3200, 3202, 3205). The tracker card of an epic or feature follows its members when they
+move. An approval can be revoked before the build starts, with `cq specs record <id> approved --revoke "<reason>"`: no
+build starts on that spec, and only a person approves it again. A decision written after the approval is shown as such to
+who builds and reviews. While a push is unconfirmed, the refusals say so and what to do. The guidance a project declares
+for `improve`, `execute` and `review` is read by those flows.
+
+**Portal** (3150). A read the store refused is no longer shown as an empty answer, and no message carries git's text, a
+local path or a remote address.
+
+**Install** (3138). The per-user bootstrap installs the OpenCode cache and quota plugins, keeps the comments of a
+configuration it edits and settles in one run. The quota plugin reads your Claude subscription token and sends it only to
+Anthropic; `--without-plugin <name>` leaves one out.
+
+**Known limits.** Two high advisories of `parse5` (GHSA-wp8c-jm64-5g84) remain in the packages of the opt-in OpenCode
+bands, cache and quota. In the portal, a note typed again after the form was closed is written twice.
+
+### Pull requests
+
+- fix(toolchain): The policy of a released commit is read on Windows too (#1659)
+- The vulnerability check of a release reads the dependencies of the branch being released, not of the current checkout (#1641, spec 3189)
+- fix(specs): The card of an epic moves when one of its specs moves, though the epic's own document did not change (#1654, spec 3205)
+- feat(specs): An approval can be revoked before the build starts (#1649, spec 3200)
+- fix(release): The release proof reads every check run and every full-gate run, not the first page (#1651, spec 3209)
+- Many findings are linked, dismissed or resolved in one command and one send to the store (#1648, spec 3199)
+- fix(portal): A read that the store refused is never shown as an empty answer in the portal (#1621, spec 3150)
+- fix(git): The pull request that promotes a delivered spec is not refused for coming from another branch (#1643, spec 3201)
+- fix(identity): The identity check refuses when the quenching configuration cannot be read (#1645, spec 3204)
+- test(specs): The forecast tests pass in every time zone, UTC+12 to UTC+14 included (#1646, spec 3206)
+- The affected test run refuses every declared command whose target would be the script of a shell (#1644, spec 3186)
+- A release runs the vulnerability check whenever the project declares the block (#1636, spec 3188)
+- fix(hooks): The worktree guard refuses to create and enter a branch in the main checkout (#1635, spec 3159)
+- feat(config): The align reviews the quenching configuration of a repository against how the project really works (#1633, spec 3165)
+- Reopening a task, the generator warning and a citation of this repository's own standard behave right in a target (#1639, spec 3202)
+- feat(deploy): The per-user bootstrap installs the OpenCode cache and quota plugins and settles in one run (#1623, spec 3138)
+- fix(specs): While a push is unanswered, an archive move, a carried section and --drop explain themselves wrongly (#1634, spec 3143)
+- feat(git): This repository and the targets declare one shared work area instead of a .quenching folder per checkout (#1625, spec 3142)
+- A decision added to a spec after its approval is shown as such to who builds and reviews it (#1620, spec 3179)
+- perf(git): one `cq` call for a commit's identity and leak checks, and a leak blocks in this repository (#1632, spec 3181)
+- test(toolchain): A change to any Python file of the shipped package selects the import budget test (#1630, spec 3192)
+- A person approves a spec only where its text is on the screen (#1618, spec 3155)
+- feat(proof): Turn the improvements made since 12.2.0 into align checks a target can use (#1613, spec 3148)
+- The align counts the pull requests that edit the changelog and finds a version file behind the last tag (#1628, spec 3173)
+- fix(specs): A verb and a portal screen take the same local day as today (#1631, spec 3196)
+- A release stops when a dependency could not be checked and the project blocks on vulnerabilities (#1616, spec 3160)
+- feat(config): The guidance keys a project declares for improve, develop, execute and review are read by those flows (#1629, spec 3177)
+- A write in the spec store no longer reads every open and archived spec to keep the cards (#1640, spec 3203)
+- Back-merge main → develop (2026-12-26) (#1642)
+
 ## 13.0.0
 
 Major release: specs live in one store, the `quenching` git branch, and the upgrade itself carries what each repository

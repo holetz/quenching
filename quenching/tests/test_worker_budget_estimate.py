@@ -29,7 +29,6 @@ SPECS = ROOT / "quenching/skills/quenching-specs/references"
 STEP_5 = SPECS / "specs-execute/step-5-implement-tasks.md"
 CADENCE = ROOT / "quenching/references/specs-execute/execution-cadence.md"
 STANDARD = ROOT / "docs/standards/automation/context-discipline.md"
-STANDARD_HEADINGS = heading_titles(STANDARD.read_text(encoding="utf-8"))
 
 
 def flat(path):
@@ -40,8 +39,7 @@ class TheWorkerEstimateTests(unittest.TestCase):
     def test_runner_never_returns_a_budget_stop(self):
         runner = RUNNER.read_text(encoding="utf-8")
         budget = runner.split("## Budget", 1)[1].split("\n## ", 1)[0]
-        self.assertIn("§Measured", budget)
-        self.assertIn("Measured context budgets", STANDARD_HEADINGS)
+        self.assertIn("size estimate", budget)
         flat_runner = " ".join(runner.split())
         self.assertNotIn("NOTE: budget:", flat_runner)
         self.assertNotIn("budget stop", flat_runner)

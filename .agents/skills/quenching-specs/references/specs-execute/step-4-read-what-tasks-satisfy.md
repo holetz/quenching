@@ -27,7 +27,7 @@ HOW the work is built, complementing the spec's own sections (WHAT to build). A 
 contradicts one is surfaced (step 5), never silently resolved. No bundle → skip silently.
 
 A declared bullet may carry a `§`address beside its path — `/docs/standards/automation/skills.md
-§Invocation and permission are authored decisions §The admission criterion`. With one, read
+§Invocation and permission §The verifier`. With one, read
 exactly those sections (`components_read(verb="read", path=<path>, sections=["§A", "§B"])`); with none,
 read the file whole. Reading less is the spec author's assertion, never the executor's economy.
 

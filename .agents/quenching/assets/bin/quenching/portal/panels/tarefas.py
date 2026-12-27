@@ -1237,7 +1237,7 @@ class Tarefas(Panel):
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
         """Each write names its action of the role policy (`specs/roles.py` `PORTAL_ACTIONS`)."""
-        return {"rank": Action(self.rank, action="prioritize"),
+        return {"rank": Action(self.rank, action="prioritize", hosted="rank"),
                 "capture": Action(self.capture, action="capture"),
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),

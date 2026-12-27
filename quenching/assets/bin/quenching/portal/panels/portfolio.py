@@ -431,7 +431,7 @@ class Portfolio(Panel):
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
                 "epic-team": Action(self.epic_team, action="scope"),
-                "rank": Action(self.rank, action="prioritize")}
+                "rank": Action(self.rank, action="prioritize", hosted="rank")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic, with

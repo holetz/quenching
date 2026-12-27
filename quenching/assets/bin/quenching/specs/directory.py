@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections import Counter
 from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 ROLES = ("po", "agilist", "dev", "reviewer")
@@ -98,6 +99,13 @@ def _person(entry: dict, issues: list[dict]) -> dict | None:
                                  f"role `{role}`, which is none of {', '.join(ROLES)}",
                                  key="people", id=person["id"], role=role))
     return person
+
+
+def repeated_people(raw) -> list[str]:
+    """The ids `people` declares more than once; `read_directory` serves only the first entry of each."""
+    ids = [e["id"].strip() for e in raw if isinstance(e, dict) and isinstance(e.get("id"), str)] \
+        if isinstance(raw, list) else []
+    return sorted(i for i, n in Counter(ids).items() if n > 1)
 
 
 def read_directory(values: dict) -> tuple[list[dict], list[dict], list[dict]]:

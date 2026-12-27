@@ -2,9 +2,7 @@
 
 <!-- rules -->
 
-The executor-facing projection of the architecture standard at
-`docs/standards/architecture/front-mold.md`, which owns the contract; this file adds no second
-minimum and no different disposition rule.
+The executor-facing contract of a front: one minimum and one disposition rule.
 
 ## The common minimum
 

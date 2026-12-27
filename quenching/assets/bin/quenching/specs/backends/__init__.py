@@ -17,7 +17,7 @@ from quenching.common.config import (CONFIG_FILE, TRACKER_STORES, alias_remedy, 
 from quenching.common.git import deadline, unattended
 from quenching.common.output import say as print, shell_line, stderr
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
-from quenching.specs.backends.git import STORE_BRANCH, GitBackend, open_git_backend
+from quenching.specs.backends.git import STORE_BRANCH, GitBackend, lent_store, open_git_backend
 
 
 _BACKEND_CACHE: dict[str, SpecBackend] = {}
@@ -185,6 +185,8 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
     asks for it more than once. The cache holds the backend, and a backend may hold a full
     listing: `reset_listing_cache` drops it between the commands of a long-lived process.
     `envelope` is the configuration already read (`opened_once`)."""
+    if (held := lent_store(root)) is not None:
+        return held, {}
     if root in _BACKEND_CACHE:
         return _BACKEND_CACHE[root], {}
     if root in _SHUT:

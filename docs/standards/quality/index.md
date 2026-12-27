@@ -16,12 +16,12 @@ the checks that hold it honest. The *modeling* that defines data lives in
   check, where an accepted gap is recorded, and the resource glob-set format
 * [citation-verification.md](citation-verification.md) — How citation-check.sh proves a citation
   resolves against the base it claims — half 1 that the old name died and half 2 that the new name
-  was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS promises only
-  what the published skeleton delivers, since a command body and a reference are read inside a
+  was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS cites only
+  what a target can have, since a command body and a reference are read inside a
   target checkout where our standards do not exist — the three scope rules read from the script's
   own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval
-  fixtures are frozen data), the spelling rule half 3 rests on (a markdown link promises a
-  destination, a bare inline-code path names a doc the target may not have), that the gate and the
+  fixtures are frozen data), the two spellings half 3 judges (a markdown link against the
+  skeleton, a bare standard path against what a target can have), that the gate and the
   task lane run it while no shipped flow does, and why the "every red is a harness defect"
   precedent stays scoped
   to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3,

@@ -999,6 +999,123 @@ class Contained(Case):
             self.make(token="t", extensions=[ex.Extension("acme", "99.0")])
 
 
+class Ordered(pm.Panel):
+    """A core panel with a write a host may be granted, one it may not, and a read."""
+
+    id, title, section, order = "board", "Board", "work", 1
+
+    def reads(self):
+        return {"cards": lambda ctx, query: {"writable": not ctx.read_only}}
+
+    def writes(self):
+        return {"rank": pm.Action(lambda ctx, body: {}, "prioritize", hosted="rank"),
+                "capture": pm.Action(lambda ctx, body: {}, "capture")}
+
+
+class Writer(Lender):
+    """A lender that can write for a host, and judges every person as admitted."""
+
+    def __init__(self):
+        super().__init__()
+        self.remote, self.refusal = [], None
+
+    @contextlib.contextmanager
+    def acting(self, caller, person="", remote_of=None):
+        self.remote.append(remote_of)
+        with super().acting(caller, person):
+            yield
+
+    def writing(self, root, write, host):
+        raise AssertionError("not reached by these tests")
+
+    def host_refusal(self, root, write):
+        return self.refusal
+
+
+class Grants(Case):
+    """What `embed` and `Caller` take to write, deny by default."""
+
+    ORIGIN = "https://portal.example.com"
+    people = {"ana": pm.Caller("ana", person="ana", writes={"rank"}), "bia": pm.Caller("bia", person="bia")}
+
+    def hosted(self, **over):
+        given = {"writes": ("rank",), "origin": self.ORIGIN, "name": "Portal"}
+        self.lender = Writer()
+        return self.embedded(panels=[Ordered()], extensions=(), **{**given, **over})
+
+    def post(self, portal, who="ana", origin=ORIGIN, target="/api/panels/board/rank"):
+        return self.ask(portal, target, who, body={"spec": "1"}, **({"Origin": origin} if origin else {}))
+
+    def read(self, portal, who):
+        return self.ask(portal, "/api/panels/board/cards", who)[1]
+
+    def test_a_host_grants_only_the_rank_and_declares_where_and_who_it_is(self):
+        for code, given in (("sp-portal-writes", {"writes": ("approve",)}), ("sp-portal-writes", {"writes": "note"}),
+                            ("sp-portal-writes", {"lender": Lender()}), ("sp-portal-origin", {"origin": ""}),
+                            ("sp-portal-origin", {"origin": "portal.example.com"}),
+                            ("sp-portal-origin", {"origin": "https://a@portal.example.com"}),
+                            ("sp-portal-origin", {"origin": "https://portal.example.com/app"}),
+                            ("sp-portal-name", {"name": ""}), ("sp-portal-name", {"name": "ana@x.com"})):
+            with self.subTest(given=given), self.assertRaises(ex.HostRefused) as refused:
+                self.hosted(**given)
+            self.assertEqual(code, refused.exception.code)
+        self.assertEqual(self.ORIGIN, self.hosted(origin="HTTPS://Portal.Example.com:443/").origin)
+
+    def test_a_caller_names_no_other_write(self):
+        for writes in (("approve",), ("rank", "note")):
+            with self.subTest(writes=writes), self.assertRaises(pm.Refused) as refused:
+                pm.Caller("a", writes=writes)
+            self.assertEqual("sp-portal-core-write", refused.exception.code)
+        with self.assertRaises(ValueError):
+            pm.Caller("a", writes="rank")
+        self.assertEqual(frozenset(), pm.Caller("a").writes)
+
+    def test_a_host_that_declares_nothing_answers_as_before(self):
+        portal = self.hosted(writes=(), origin="", name="")
+        for origin in ("", "https://elsewhere.example"):
+            status, body = self.post(portal, origin=origin)
+            self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+        self.assertEqual({"writable": False}, self.read(portal, "ana"))
+        self.assertEqual([None], sorted(set(self.lender.remote), key=str))
+
+    def test_every_post_of_a_host_with_writes_carries_its_origin(self):
+        portal = self.hosted()
+        for origin in ("", "null", "https://elsewhere.example", "http://portal.example.com",
+                       "https://portal.example.com.evil.example", f"{self.ORIGIN}, {self.ORIGIN}"):
+            for target in ("/api/panels/board/rank", "/api/refresh", "/api/send"):
+                with self.subTest(origin=origin, target=target):
+                    status, body = self.post(portal, origin=origin, target=target)
+                    self.assertEqual((403, "sp-portal-bad-origin"), (status, body["code"]))
+        self.assertIn("person=ana action=rank spec=1 result=sp-portal-bad-origin", self.said.getvalue())
+
+    def test_a_caller_with_no_grant_is_refused_and_offered_nothing(self):
+        portal = self.hosted()
+        status, body = self.post(portal, who="bia")
+        self.assertEqual((403, "sp-portal-not-allowed"), (status, body["code"]))
+        self.assertIn("person=bia action=rank spec=1 result=sp-portal-not-allowed", self.said.getvalue())
+        self.assertFalse(self.read(portal, "bia")["writable"])
+
+    def test_a_person_with_the_grant_is_offered_the_rank_and_told_no_other_write(self):
+        portal = self.hosted()
+        shown = self.read(portal, "ana")
+        self.assertTrue(shown["writable"])
+        self.assertEqual(["board/capture"], sorted(shown["denied"]))
+        self.assertEqual([portal.root], sorted(set(self.lender.remote)))
+
+    def test_every_other_write_of_the_core_stays_refused(self):
+        portal = self.hosted()
+        for target in ("/api/panels/board/capture", "/api/send", "/api/panels/board/nothing"):
+            with self.subTest(target=target):
+                status, body = self.post(portal, target=target)
+                self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+
+    def test_a_portal_opened_to_read_only_takes_no_write(self):
+        portal = self.hosted(read_only=True)
+        status, body = self.post(portal)
+        self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+        self.assertFalse(self.read(portal, "ana")["writable"])
+
+
 class RealStore(Store):
     """Every read of the real core, over a real git store with two people, for a host's callers."""
 

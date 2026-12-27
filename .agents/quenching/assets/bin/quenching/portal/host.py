@@ -6,7 +6,8 @@ the pillar is part of the contract (`docs/standards/architecture/specs-portal.md
 * `serve` is the portal of `cq portal serve`, on loopback with its token, plus the extensions.
 * `embed` is for a host that serves other people, each request answered for the `Caller` its function names. The host
   owns the socket and calls `Portal.handle` on a worker thread. It proves who is calling and checks the Origin of a
-  request that changes something, because the loopback gates are off.
+  request that changes something, because the loopback gates are off; a host with writes of the core also declares
+  its `origin`, and the portal checks every POST against it.
 """
 from __future__ import annotations
 
@@ -48,16 +49,22 @@ def _start(root: str, store, lender) -> None:
 
 
 def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: Iterable[Extension] = (),
-          core: Iterable[str] | None = None, read_only: bool = False, language: str | None = None) -> Portal:
+          core: Iterable[str] | None = None, read_only: bool = False, language: str | None = None,
+          writes: Iterable[str] = (), origin: str = "", name: str = "") -> Portal:
     """The portal of the project at `root` for a host that answers for the person of each request.
 
     `caller` is asked on every request, assets included, and answers None for one that may not enter; it may also raise
     `Refused`. `core` names the core panels to keep (every one but Configuração and Deploy when omitted). The work
     screens only read; `read_only` stops the extensions' own writes too. `language` (`pt-BR` or `en`) wins over the
-    `shared.portal.language` of the project."""
+    `shared.portal.language` of the project.
+
+    `writes` are the writes of the core the portal takes from its callers, none by default: `rank` is the only one, and
+    each also needs `Caller.writes`, `specs.hostWrites` in the repository and a role that admits it. A host with writes
+    declares `origin`, the public address its pages are served from (`https://host`), which every POST must carry, and
+    `name`, a short name the store records beside the person."""
     root, store, lender = _open(root)
     portal = Portal(root, caller=caller, extensions=extensions, core=core, read_only=read_only, store=store,
-                    lender=lender, language=language)
+                    lender=lender, language=language, writes=writes, origin=origin, name=name)
     _start(root, store, lender)
     return portal
 
