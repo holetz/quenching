@@ -411,7 +411,7 @@ class TaskExecutionContractTests(unittest.TestCase):
     def test_worker_budget_is_a_size_estimate_not_a_stop(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("§Measured context budgets", runner)
+        self.assertIn("a size estimate, not a stop limit", runner)
         self.assertNotIn("NOTE: budget:", runner)
 
     def test_orchestration_reads_scheduling_records_from_status(self):

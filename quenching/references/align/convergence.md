@@ -65,9 +65,10 @@ asks on the complex track, and the go/no-go that is the origin of an `approved` 
 `by: human-in-context` (or `by: human` when the client confirmed it). On the simple track that go/no-go does not occur at all: the session's own calculation left
 nothing for a person to decide, the pass stamps `by: session` (or `by: orchestrator-forced` when a
 conductor declared autonomy; `by: low-gear` survives only as history), and the record says which of
-the three happened
-(`/docs/standards/automation/plan-gates.md` §When authority replaces the person states
-the three conditions that make the substitution legitimate).
+the three happened.
+The substitution is legitimate only where the authority was declared or evidenced beforehand, the
+record names it, and the pass announces the record's URL before any read, repeats it in the report
+and names the automatic stamp on its own line.
 
 **Nesting is one level of authorization, not two gates.** When `/quenching-align` invokes a front align, the
 front align does **not** ask for its own OK — it inherits the authorization and passes it down

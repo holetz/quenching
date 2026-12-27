@@ -11,7 +11,7 @@ be. A description written as a `/`-menu label routes nothing.
 
 **This file owns the judgement; the tool owns the thresholds.** Every number a rule below depends
 on — the two description caps, the body line limit, trigger position, the `Not for:` boundary —
-lives in `docs/standards/automation/skills.md`, and is checked by `components_read(verb="lint")` under a
+is checked by `components_read(verb="lint")` under a
 stable `sk-*` code. This file names the code and never restates the number, so the rule and its
 checker cannot drift apart.
 
@@ -45,9 +45,8 @@ The lever is not free: it also makes the command unreachable **by name** through
 Put it on a stage another command's body invokes and that stage goes silently inert — the
 conductor is refused, does not fail, and does nothing. That is `sk-inert-stage`, an error, with
 the reachable set derived from the command bodies rather than a hand-kept list. Which class a
-command belongs to is decided by the admission criterion in
-`docs/standards/automation/skills.md`, and the tier its description then owes is decided
-there, §The admission criterion.
+command belongs to has one test: it is routed only if something reaches it without a human
+typing its name, else typed-only.
 
 **Within the routed class, `sk-no-boundary` stays wider than the rule.** It fires on absence alone,
 because the tool reads one command and cannot see whether anything competes with it. Where a
@@ -86,8 +85,8 @@ nobody routes nothing and pays always-on rent forever.
 A vertical holding three or more skills is the case for one router skill over per-flow references
 inside it, with no shortcuts. In a target, `/quenching-align components` asks the human per family and
 `components_write(verb="migrate", write=true, router=[…])` applies it; `command:new` adds a flow to an existing router
-and never edits a plugin agent or a `quenching-*` skill, per `/docs/standards/automation/skills.md`
-§A target extends a vertical with its own router.
+and never edits a plugin agent or a `quenching-*` skill, which the next deploy
+would overwrite.
 
 ### The three slots, and the boundary that must be earned
 

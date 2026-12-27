@@ -163,8 +163,8 @@ OKF-valid — additive keys, descriptive types, reserved-file structures):
 4. **`log.md` is retired** — nothing in this plugin creates one, appends to one, or checks
    one. It stays a **reserved** name all the same: a log left over from an earlier alignment
    is still recognized, so it is never read as a malformed concept doc and never blocked.
-   Unreserving it is a different and much worse change than retiring it — see
-   `docs/standards/architecture/retiring-a-reserved-artifact.md`. Provenance that used to
+   Unreserving it is a different and much worse change than retiring it: every leftover
+   log would turn into a malformed doc. Provenance that used to
    land here now lands in the archived spec's `## Outcome`.
 5. **Links:** relative within a home, absolute `/docs/...` across homes.
 6. **Canonical English structure** — folder names **and concept-doc file slugs**, keys, enum
@@ -173,8 +173,7 @@ OKF-valid — additive keys, descriptive types, reserved-file structures):
    stay **verbatim** — the slug is the greppable key to the asset.
    *(`standards/agents/communication.md` is the owner of that language rule for a bundle that has
    one. Every **normative** statement of it in this plugin was collapsed into a citation; the
-   boundary reminders that survive do so by decision, under
-   `standards/architecture/source-layout.md` §A boundary reminder is not a restatement. This one
+   boundary reminders that survive do so by decision. This one
    stays self-contained deliberately: a format spec is what other implementers read to build
    against, and one that defers to a doc living inside a particular repo's bundle stops being
    self-describing.)*
