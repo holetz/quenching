@@ -4,11 +4,11 @@
 // tela não escreve previsão. "Executar o que está pronto" mostra o comando para copiar: o portal não inicia processo.
 import {
   html, useState, useResource, ResourceView, Page, Card, Segmented, Select, Pill, TypeTag, Dialog, MilestoneChip,
-  STEP_WORD, dayMonth, EffortTotals, NotesCard, may, RoleNote, tr, trn,
+  STEP_WORD, dayMonth, EffortTotals, NotesCard, may, RoleNote, Checking, tr, trn,
 } from "/static/js/kit.js";
 import { BASE, write, specHref, milestoneHref, FormDialog } from "/static/screens/portfolio/common.js";
 
-const STEP_TONE = { blocked: "critical", done: "ok", build: "accent", review: "accent" };
+const STEP_TONE = { blocked: "critical", done: "ok", build: "accent", review: "accent", unmerged: "attention", unread: "attention" };
 const PREVIEW = 100;
 
 const countText = (m) => (!m.totals.total ? tr("sem specs") : m.totals.remaining
@@ -70,6 +70,7 @@ function Selected({ m, dates, links, onDate, onLink, onRun }) {
   return html`<${Card} class="card marco-sel" aria-label=${tr("Marco selecionado")}><div class="marco-head">
       <div class="marco-title"><h2>${m.due ? `${m.name} · ${dayMonth(m.due)}` : m.name}</h2>
         ${forecast ? html`<p data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: dayMonth(forecast.date) })}${chance}</p>` : null}
+        ${m.forecast_off ? html`<p data-test="forecast-off">${m.forecast_off}</p>` : null}
         <span class="note">${[m.owner ? tr("Dono {owner}", { owner: m.owner }) : "", m.epics ? trn("{n} épico", "{n} épicos", m.epics) : ""].filter(Boolean).join(" · ")}</span>
         ${m.motive ? html`<p data-test="motive"><strong>${tr("Motivo:")}</strong> ${m.motive}</p>` : null}
         ${m.text ? html`<p class="muted">${m.text}</p>` : null}</div>
@@ -148,6 +149,7 @@ export function MarcosView({ tick, item: id }) {
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/milestone-new", tr("criar marco")],
         ["portfolio/milestone-order", tr("mudar a ordem")], ["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}${d.milestones.length ? html`
       ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
+      <${Checking} n=${d.checking} />
       <${Cards} list=${d.milestones} current=${m && m.id} onPick=${pick} onOrder=${d.writable && may(d, "portfolio/milestone-order") ? reorder : null} />
       ${m ? html`<${Selected} m=${m} dates=${d.writable && may(d, "portfolio/milestone-date")}
         links=${d.writable && may(d, "portfolio/milestone-link")} onDate=${() => ask("date")} onLink=${() => ask("link")} onRun=${() => setAsking("run")} />
