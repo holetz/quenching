@@ -258,6 +258,44 @@ class TheStoreKeepsItsPolicy(Hosted):
         self.assertEqual((0, True, []), (code, bool(self.pending()), self.writes()), answer)
 
 
+class WhoGrantsAHostItsWrites(Hosted):
+    """`specs.hostWrites` comes from the repository alone, and leaves with the file that named the store."""
+
+    def setUp(self):
+        super().setUp()
+        self.store_branch()
+
+    def granted(self):
+        return config_mod.load_config(self.path)["hostWrites"]
+
+    def test_the_repository_file_grants_and_absent_or_malformed_grants_nothing(self):
+        for given, expected in (({}, []), ({"hostWrites": "rank"}, []), ({"hostWrites": ["rank"]}, ["rank"])):
+            with self.subTest(given=given):
+                self.file({"backend": "git", "specs": given})
+                self.assertEqual(expected, self.granted())
+
+    def test_a_persons_own_layer_grants_nothing(self):
+        self.file({"backend": "git", "specs": {}})
+        own = os.path.join(self.tmp, "own.json")
+        with open(own, "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"hostWrites": ["rank"]}}, handle)
+        with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": own}):
+            self.assertEqual([], self.granted())
+
+    def test_nothing_is_granted_once_the_file_is_gone_or_cannot_be_read(self):
+        self.file({"backend": "git", "specs": {"hostWrites": ["rank"]}})
+        self.assertEqual({}, backends_mod.open_backend(self.path)[1])
+        self.assertEqual(["rank"], self.granted())
+        for text in (None, "{ruim"):
+            with self.subTest(text=text):
+                self.file(text)
+                self.assertEqual([], self.granted())
+
+    def test_an_id_declared_twice_is_named_even_when_the_entries_agree(self):
+        self.file({"backend": "git", "specs": {"people": [PEOPLE[0], PEOPLE[0], PEOPLE[1]]}})
+        self.assertEqual(["ana"], config_mod.load_config(self.path)["repeatedPeople"])
+
+
 class AStoreNobodyDeclared(Hosted):
     """The file is missing, or names no store: the branch is the store, and the host is never written to."""
 

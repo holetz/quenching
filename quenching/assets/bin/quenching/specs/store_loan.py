@@ -413,6 +413,11 @@ def writes_blocked() -> str:
     return ""
 
 
+def host_refusal(root: str, write: str) -> dict | None:
+    """Why the person of this request may not make `write` through a host, or None (`roles.host_refusal`)."""
+    return roles.host_refusal(write, ACTING.get() or "", load_config(root))
+
+
 def guard(action: str, root: str) -> tuple[dict | None, dict | None]:
     """`(warning, refusal)` of the role policy for `action`: a person clicking, never an agent run,
     and no override from the browser."""
