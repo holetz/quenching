@@ -148,6 +148,9 @@ asked 76 questions and kept the 24, where a shared file asked 210.
 
 - **Waves of 6 runs of 25 lines**, until no line is left; one run when the machine guard holds twice.
   Only the conducting session writes. A run that fails marks nothing, so its lines come back.
+- **The scout reads a file** of its run, written from the backlog by a script, and answers the numbers
+  of the lines that do not hold and one object for each that does.
+- **One formulaic shape** with 20 lines judged and none holding may be marked `noise` by a script.
 - **One yes**, after the count and the estimated tokens, covers judging and registering up to the
   upper figure shown. With no person, nothing runs.
 - **No limit by default.** `--cap <n>` stops at `n` open imported findings.

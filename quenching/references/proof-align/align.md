@@ -39,11 +39,12 @@ proof_read(verb="doctor", root="$TARGET_ROOT")
 
 When it exits `0` with no findings, answer the closing check and the batch run (when the full suite
 last ended green on the integration branch), report "proof conformant, nothing to align" with both
-answers, and stop. The run reads no inventory and writes nothing but the missing sections of
-§The shipped standard, on a yes; the contract sections and the evidence they name are all it reads:
+answers, and stop. The run reads no inventory and writes nothing but what a yes gives to
+§The shipped standard or §The machine guard; the contract sections and the evidence they name are all
+it reads:
 
 ```text
-components_read(verb="read", path=".agents/quenching/references/proof-align/gate-contract.md", sections=["§The closing check", "§The batch run", "§The shipped standard"])
+components_read(verb="read", path=".agents/quenching/references/proof-align/gate-contract.md", sections=["§The closing check", "§The batch run", "§The shipped standard", "§The machine guard"])
 ```
 
 When it exits `2`, report the
@@ -128,7 +129,7 @@ Read the result by the codes in `findings`, not by the exit code alone:
 
 Layers, measured surfaces, CI, empty-layer requirements and operations entry points stay with the owner, and no target test suite runs. If the floor is deferred, the ratchet is not called; state the reason in the report.
 
-Answer `gate-contract.md` §The shipped standard. After edits, run the same probe again:
+Answer `gate-contract.md` §The shipped standard and §The machine guard. After edits, run the same probe again:
 
 ```text
 proof_read(verb="doctor", root="$TARGET_ROOT")
