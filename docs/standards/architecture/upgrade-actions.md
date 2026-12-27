@@ -31,6 +31,11 @@ field but `replaces` is required, and an unknown key is an error.
 | `do` | only with `agent` or `person`: a list of short steps; may name a `/quenching-*` flow |
 | `replaces` | ids of earlier actions |
 
+A check answers about what its action changes and nothing else: an action about one configuration
+key asks `config check <key>`, never the whole `config check`, whose other findings would keep it
+pending. A published action file whose check or steps are wrong is corrected in place: a target that
+recorded its id asks the corrected file on its next deploy.
+
 An action has a runnable done condition; one that nothing can observe stays in the changelog. It is
 safe to repeat, because an interrupted one is done again. Its `run` carries no flag that accepts a
 loss or forces. A payload that breaks any of this refuses the deploy (`ct-upgrade-payload`).

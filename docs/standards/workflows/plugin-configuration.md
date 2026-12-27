@@ -202,7 +202,11 @@ edited. `cq config check` flattens the file to dotted leaves and lists the seede
 (`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
 `malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
 — exit 1 when one of these lists is non-empty (`ignored`, which names a `backend: git`, does not count), exit 2 when the file is absent or not an object — and reads only the
-repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
+repository file. With a key, `cq config check <key>` answers about that key alone: exit 0 the file
+declares it, 1 it does not (an absent file declares nothing), 2 the file cannot be read; it is the
+check an upgrade action about one key uses. `cq config unset` removes a registered key, and also an
+unregistered one the chosen layer declares — a mistyped or a removed key — never a block that holds
+registered keys; `set` refuses every unregistered key. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
 yielding the default. `cq doctor` prints the same list as a `config` block and a line in its

@@ -194,6 +194,15 @@ def cmd_init(args) -> int:
     return OK
 
 
+def _declared_answer(args, key: str, path: str, document: dict, named: dict) -> int:
+    """`check <key>`: exit 0 when the repository file declares it, 1 when it does not. Nothing
+    else in the file changes the answer, so an upgrade action can ask about one key."""
+    found = declares(document, key)
+    emit(args.json, {"ok": found, "path": posix_path(path), "key": key, "declared": found, **named},
+         f"{key}: {'declared' if found else 'not declared'} in {config_name(path)}")
+    return OK if found else FINDINGS
+
+
 def cmd_check(args) -> int:
     if (refused := _file_only("check", args)) is not None:
         return refused
@@ -210,6 +219,9 @@ def cmd_check(args) -> int:
             "message": f"{config_name(hidden)}: {UNREADABLE}",
             "remedy": "fix or remove what is there; `cq config init --write` seeds the file", **named,
         }, args.json)
+    key = getattr(args, "key", None)
+    if key and not os.path.isfile(path):
+        return _declared_answer(args, key, path, {}, named)
     if not os.path.isfile(path):
         return refuse({
             "code": "cq-config-absent", "config": path,
@@ -230,6 +242,8 @@ def cmd_check(args) -> int:
             "message": f"{config_name(path)} is not a JSON object{why}",
             "remedy": "fix the file by hand; check reads only a valid object", **named,
         }, args.json)
+    if key:
+        return _declared_answer(args, key, path, document, named)
     declared = denylist_declaration(root)
     if declared and declared["layer"] == "repository":
         return refuse({
@@ -523,7 +537,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="project: .agents/quenching.json (the team's contract); local: "
                              ".agents/quenching.local.json (this checkout, kept out of git)")
         vp.add_argument("--json", action="store_true", help="machine-readable output")
-    kp = sub.add_parser("check", help="list the seeded keys the file lacks")
+    kp = sub.add_parser("check", help="list the seeded keys the file lacks; with a key, say only "
+                                      "whether the file declares it")
+    kp.add_argument("key", nargs="?", help="a dotted key: exit 0 declared, 1 not declared")
     kp.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 
