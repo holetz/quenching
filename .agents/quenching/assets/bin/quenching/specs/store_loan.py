@@ -137,17 +137,17 @@ class HostWrite:
         except BackendRefusal as refused:
             if refused.err.get("code") != "sp-git-push-unanswered" and not refused.err.get("unconfirmed"):
                 raise
-            raise self._unknown(refused.err.get("message")) from None
+            raise self._unknown(refused.err.get("message"), refused.err.get("code")) from None
         except Exception as exc:  # noqa: BLE001 — past the first effect, a failure says nothing of what landed
-            raise self._unknown(type(exc).__name__) from None
+            raise self._unknown(type(exc).__name__, type(exc).__name__) from None
         finally:
             READING_ONLY.reset(writable)
         return "saved"
 
-    def _unknown(self, why: object) -> BackendRefusal:
+    def _unknown(self, why: object, cause: object) -> BackendRefusal:
         self.kept = True
         return _refused("sp-host-save-unknown", f"whether the write reached the remote is not known ({why}); it may "
-                        "have been written, and nothing sends it again")
+                        "have been written, and nothing sends it again", cause=cause)
 
 
 def _locked_out() -> str:

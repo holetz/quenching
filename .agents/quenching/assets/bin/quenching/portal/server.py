@@ -258,12 +258,24 @@ def _unsaved(err: dict) -> Refused:
     code = str(err.get("code") or "sp-portal-failure")
     if code.startswith("sp-git-"):
         shown_reason(err.get("message"), code)
+    if code == "sp-host-save-unknown":      # why it is not known, by its code alone: never git's text
+        cause = str(err.get("cause"))
+        cause = cause if re.fullmatch(r"[A-Za-z0-9_-]{1,60}", cause) else "-"
+        print(f"cq portal: {code}: cause={cause}", file=sys.stderr)
     status = 502 if code == "sp-host-save-unknown" else \
         403 if code.startswith(("sp-host-", "sp-role-")) and code != "sp-host-pending-foreign" \
         or code == "sp-read-only" else 409
     extra = {key: err[key] for key in ("allowed",) if key in err}
     named = ", ".join(f"#{i}" for i in err.get("specs") or ())
     return Refused(status, code, tr(_UNSAVED.get(code, _NOT_SAVED), list=named), extra)
+
+
+def _routed(target: str) -> tuple[str, dict, list[str] | None]:
+    """The one reading of a request's route: its path, its query and, under `/api/`, the names after it, None elsewhere.
+    The origin check, the log line and the dispatch all take it, so none of them can read another route."""
+    parts = urlsplit(target)
+    api = parts.path[len("/api/"):].strip("/").split("/") if parts.path.startswith("/api/") else None
+    return parts.path, parse_qs(parts.query), api
 
 
 def _unusable(data: object) -> str:
@@ -544,19 +556,18 @@ class Portal:
                 return _error(403, "sp-portal-bad-host", "Host header is not this server")
             if not self.check_origin(headers, required=method == "POST"):
                 return _error(403, "sp-portal-bad-origin", "Origin is not this server")
-        parts = urlsplit(target)
-        path, query = parts.path, parse_qs(parts.query)
-        write, route = "", path.strip("/").split("/")
+        path, query, route = _routed(target)
+        write = ""
         if self.writes and method == "POST":
-            if len(route) == 4 and route[:2] == ["api", "panels"]:
-                write = self._hosted(*route[2:])
+            if route is not None and len(route) == 3 and route[0] == "panels":
+                write = self._hosted(*route[1:])
             if headers.get("origin", "").lower() != self.origin:
                 answer = _error(403, "sp-portal-bad-origin", "Origin is not the one this host declared")
                 if write:
                     self._tell_write(write, body, answer)
                 return answer
-        if path.startswith("/api/"):
-            answer = self._api(method, path, query, headers, body)
+        if route is not None:
+            answer = self._api(method, path, route, query, headers, body)
             if write:
                 self._tell_write(write, body, answer)
             return answer
@@ -648,7 +659,7 @@ class Portal:
         panel = self.panel(panel_id)
         return panel is not None and not isinstance(panel, Guest)
 
-    def _api(self, method, path, query, headers, body):
+    def _api(self, method, path, route, query, headers, body):
         if method not in ("GET", "POST"):
             return _error(405, "sp-portal-method", "GET or POST only")
         if not self.admitted(headers):
@@ -656,7 +667,6 @@ class Portal:
         if not os.path.isdir(self.root):
             return _error(410, "sp-portal-root-missing", f"the project{self._place(' at ')} is gone: put it back, or "
                                                          "stop this server")
-        route = path[len("/api/"):].strip("/").split("/")
         if method == "GET" and route == ["frame"]:
             return _json(200, self.frame())
         if method == "GET" and route == ["shell"]:

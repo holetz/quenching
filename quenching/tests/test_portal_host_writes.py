@@ -246,6 +246,67 @@ class Unknown(Portal):
         self.assertNotIn("secret", json.dumps(body) + self.said.getvalue())
         self.assertEqual(1, len(self.host_refs()))
         self.assertIn("result=sp-host-save-unknown", self.lines()[-1])
+        self.assertEqual(["cq portal: sp-host-save-unknown: cause=sp-git-push-failed"], self.causes())
+
+    def test_a_push_that_breaks_names_the_kind_of_the_failure_and_none_of_its_text(self):
+        version = self.board()["version"]
+        broken = OSError("https://token:secret@example.com/store.git")
+        with mock.patch.object(GitBackend, "_push", side_effect=broken):
+            status, body = self.move(version=version)
+        self.assertEqual((502, "sp-host-save-unknown"), (status, body["code"]), body)
+        self.assertEqual(["cq portal: sp-host-save-unknown: cause=OSError"], self.causes())
+        self.assertNotIn("secret", json.dumps(body) + self.said.getvalue())
+
+    def causes(self):
+        return [line for line in self.said.getvalue().splitlines()
+                if line.startswith("cq portal: sp-host-save-unknown:")]
+
+
+class Slashes(Portal):
+    """Every shape of a path that reaches the write is logged as the write it is."""
+
+    TARGETS = ("/api//panels/tarefas/rank", "/api///panels/tarefas/rank", "/api/panels/tarefas/rank/",
+               "/api/panels/tarefas/rank//", "/api//panels/tarefas/rank/")
+
+    def at(self, target, raw=None, who="bruno", origin=ORIGIN, kind="application/json", **body):
+        headers = {"X-Who": who, "Content-Type": kind, "Origin": origin}
+        status, _, said = self.portal.handle("POST", target, headers, json.dumps(body).encode() if raw is None else raw)
+        return status, json.loads(said)
+
+    def one_line(self, result, target, **given):
+        logged = len(self.lines())
+        status, body = self.at(target, **given)
+        self.assertEqual(logged + 1, len(self.lines()), (target, status, body, self.lines()[logged:]))
+        self.assertIn(f"action=rank spec={'-' if 'raw' in given else given['spec']} result={result}", self.lines()[-1])
+
+    def test_each_write_is_one_line(self):
+        for number, target in enumerate(self.TARGETS):
+            spec, before = ("2", "1") if number % 2 == 0 else ("1", "2")
+            with self.subTest(target):
+                self.one_line("saved", target, spec=spec, before=before, version=self.board()["version"])
+                self.one_line("unchanged", target, spec=spec, before=before, version=self.board()["version"])
+
+    def test_each_refusal_is_one_line(self):
+        move = {"spec": "2", "before": "1", "version": self.board()["version"]}
+        for target in self.TARGETS:
+            for result, given in (("sp-portal-bad-origin", {"origin": "https://evil.example", **move}),
+                                  ("sp-portal-not-allowed", {"who": "nogrant", **move}),
+                                  ("sp-portal-content-type", {"kind": "text/plain", **move}),
+                                  ("sp-portal-bad-json", {"raw": b"{"}),
+                                  ("sp-portal-board-changed", {**move, "version": "x"})):
+                with self.subTest(target=target, result=result):
+                    self.one_line(result, target, **given)
+        self.untouched()
+
+    def test_a_path_that_reaches_no_write_writes_nothing_and_logs_none(self):
+        move = {"spec": "2", "before": "1", "version": self.board()["version"]}
+        for target in ("/api/panels//tarefas/rank", "/api/panels/tarefas//rank", "//api/panels/tarefas/rank",
+                       "//panels/tarefas/rank", "/api/panels/tarefas/rank/x"):
+            with self.subTest(target):
+                status, body = self.at(target, **move)
+                self.assertIn(status, (404, 405), body)
+        self.assertEqual([], self.lines())
+        self.untouched()
 
 
 if __name__ == "__main__":

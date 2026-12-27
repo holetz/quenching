@@ -743,7 +743,8 @@ opens the write: a push that replays over another clone's write to other specs d
 name of the host. The git commit and the push use the identity and the credential of the server, so git does not say who
 wrote. The server prints one line on its error stream for each write and refusal (`cq portal: host write:`), with the
 person id (`-` when it is not an id, such as an e-mail), the write, the spec, the result and the changed specs. A move
-that changed nothing has only that line. A request with no caller has none.
+that changed nothing has only that line. A request with no caller has none. A `sp-host-save-unknown` adds one more line,
+`cq portal: sp-host-save-unknown: cause=<code>`: the code of what left the result unknown, never git's text.
 
 **Screens** of a host with writes read what the remote holds, without the shared pending writes, so that the `version` a
 move sends is the one the write judges. `writable` is true only for who may use the write, `denied` names every other
