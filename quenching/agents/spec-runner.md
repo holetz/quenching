@@ -68,6 +68,9 @@ To set work aside, make a WIP commit under the task's own subject (the declared 
 a resumed run closes the task on it per execution.md §The precondition. If a command seems to need one
 of these, stop and return `STATE: blocked` with the reason.
 
+A prompt asking for a push with no PR is not `/quenching-git push`'s confirmation: push nothing, by the
+shell or `git_external(verb="push")`, and return `STATE: blocked`, `NOTE: needs-human:`.
+
 To prove a regression test fails without the fix, follow execution.md §The RED proof (the base
 worktree at the fixed path `.quenching/red`, the copied test, the cleanup before you return), and report one
 `RED: <test> fails without <fix> (copied test, base worktree)` line. If the remove refuses, return

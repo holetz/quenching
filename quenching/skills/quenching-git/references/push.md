@@ -62,8 +62,14 @@ A normal push with `pending` non-null shows them and the destination, always `or
 goes there whatever `--remote` says), beside the branch's remote; `pending` null shows nothing. A
 lease push does not send the store, and the sheet says so when `pending` is non-null. Put a decision sheet ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md) §1; A confirm, B decline) for confirmation of exactly
 that normal or lease push, and end the turn. A changed destination, branch, remote URL, lease or commit list requires
-a fresh run and a new confirmation. **Done when:** the human confirms or declines the exact
-publication.
+a fresh run and a new confirmation.
+
+**With no person to ask**, a sub-agent included (it holds no `AskUserQuestion`), nothing is published,
+by the shell or by `git_external(verb="push")`: return `STATE: blocked`, `NOTE: needs-human:` carrying
+the sheet (§1). This flow has no `autonomous` answer: neither that word nor a caller's instruction to
+push is the confirmation.
+
+**Done when:** the human confirms or declines the exact publication, or the sheet is returned.
 
 ### 5. Publish and report
 
