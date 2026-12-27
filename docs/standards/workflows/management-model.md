@@ -860,8 +860,10 @@ stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Wher
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
-the member `blocked`; `next` does not offer it, and a composite's own block holds all it reaches,
-at any depth, in `next --epic` and `next --milestone`, inside the run's scope or not. It is never
+the member `blocked`; `next` does not offer it. An open composite's block holds all it reaches, at any
+depth, inside the run's scope or not, and every reading says so through one rule
+(`steps.inherited_blocks`): `next` in its four forms, `status`, `status --epic`, the listed rows and
+`waiting`, each naming the composite's `unblocked:` command. It is never
 archived as `done`: `promote` refuses `sp-open-block` (`--force` does not waive it, `abandoned`
 stays free), `status` says it, and `reconcile` leaves a merged one `needs-human`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.
 `discover` refuses an `unblocked:` with no answer, and on the git store a line that is not a block, a

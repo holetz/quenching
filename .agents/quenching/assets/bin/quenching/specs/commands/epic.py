@@ -36,6 +36,7 @@ from quenching.specs.parse.sections import parse_sections
 from quenching.specs.parse.tasks import (malformed_field, malformed_lines,
                                          malformed_tasks_error)
 from quenching.specs.parse.text import HEADING_RE, mask_comments, split_lines
+from quenching.specs.steps import block_of, block_said
 
 LABEL_RE = re.compile(r"^[A-Za-z0-9][\w.-]*$")
 GROUP_NUMBER_RE = re.compile(r"^\d+\.\s*")
@@ -688,6 +689,7 @@ def composition_view(info: dict, derived: dict) -> dict:
     blocked = [{**_row(i), "reasons": [t["reason"] or t["text"] for t in i["member"]["tasks"]
                                        if t["blocked"]] + malformed_lines(i["member"])
                 + [f"blocked: {why}" for why in [open_block(i["member"])] if why is not None]
+                + ([i["inherited"]] if "inherited" in i else [])
                 if i["member"] else [i["why"]] if "why" in i else []}
                for i in counted if i["status"] in HELD]
     for b, i in zip(blocked, [i for i in counted if i["status"] in HELD]):
@@ -748,7 +750,8 @@ def cmd_epic_status(args, root: str, out: Emitter) -> int:
                               root)
     if code is not None:
         return code
-    from quenching.specs.commands.steps import unheld
+    from quenching.specs.commands.steps import hold_blocked, open_blocks, unheld
+    d = hold_blocked(info, d, open_blocks(backend))
     d = {**d, "ready": unheld(backend, root, d["ready"])[0]}
     view = composition_view(info, d)
     blocked = view["blocked"]
@@ -818,16 +821,11 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
     named = waits_by_spec(backend, {str(i["spec"]): i["member"] for i in d["items"] if i["member"]})
     waits = holding_waits(root, named)
     # Its own open block holds every member; else the one of a composite that reaches the member.
-    from quenching.specs.commands import runset
-    from quenching.specs.milestone_scope import ScopeIndex, read_infos
-    index = ScopeIndex(read_infos(backend), load_config(root))
-    above = runset.block_holders(index)
-    own = str(info["id"]) if open_block(info) is not None else None
-    asked = {}     # label -> (the composite that asks, its reason)
-    for i in d["items"]:
-        holder = own or above.get(str(i["spec"]))
-        if holder is not None:
-            asked[i["label"]] = (holder, open_block(info if own else index.infos[holder]))
+    from quenching.specs.commands.steps import open_blocks
+    inherited = open_blocks(backend)
+    own = block_of(info, inherited)
+    asked = {i["label"]: held for i in d["items"]      # label -> (the composite that asks, its reason)
+             if (held := own or inherited.get(str(i["spec"])))}
     ready = sorted((i for i in d["ready"] + develop
                     if i["label"] not in asked and str(i["spec"]) not in waits), key=lambda i: (
         i["status"] != "in-progress", i["group"], order[i["label"]]))
@@ -836,9 +834,7 @@ def cmd_next_epic(args, root: str, out: Emitter) -> int:
                  "reason": "waiting" if str(i["spec"]) in waits
                  else "blocked" if i["label"] in asked
                  else LEFT_OUT.get(i["status"], "blocked"), "waitingOn": i["waitingOn"],
-                 **({"why": f"blocked: {asked[i['label']][1]} — once answered: "
-                            f"`{unblock_command(asked[i['label']][0])}`"}
-                    if i["label"] in asked else {}),
+                 **({"why": block_said(*asked[i["label"]])} if i["label"] in asked else {}),
                  **({"waitsFor": waits[str(i["spec"])]} if str(i["spec"]) in waits else {})}
                 for i in still_open(d) if i["label"] not in taken]
     dropped = {i["label"] for i in d["items"] if given_up(i)}

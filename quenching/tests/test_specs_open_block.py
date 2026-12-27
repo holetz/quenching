@@ -152,6 +152,57 @@ class Verbs(Fixture):
         self.assertEqual(0, self.cli("discover", self.epic, "unblocked: go")[0])
         self.assertEqual([self.story], [str(i) for i in self.run_set()["order"]])
 
+class Inherited(Fixture):
+    """Every reading gives the set listings' answer for a story a blocked composite holds (spec 3224)."""
+
+    def setUp(self):
+        super().setUp()
+        self.feature = self.spec("feature")
+        self.assertEqual(0, self.cli("link", "remove", self.epic, self.story)[0])
+        for holder, member in ((self.epic, self.feature), (self.feature, self.story)):
+            self.assertEqual(0, self.cli("link", "add", holder, member)[0])
+        with mock.patch.object(self, "story", self.story):
+            for heading in ("Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design",
+                            "Alternatives Considered", "Open Decisions", "Risks"):
+                self.write(heading, "- x")
+            self.write("Tasks", "- [ ] 1.1 do it\n      files: a.py\n      verify: true\n")
+
+    def write(self, heading: str, body: str):
+        with mock.patch("sys.stdin", io.StringIO(body)):
+            self.assertEqual(0, self.cli("section", self.story, heading, "--write")[0], heading)
+
+    def readings(self) -> dict:
+        front = self.fresh("next", "--front")[1]
+        (row,) = [c for c in front["candidates"] if str(c["id"]) == self.story]
+        listed = self.fresh("list", "--full")[1]["specs"]
+        (listed,) = [r for r in listed if str(r["id"]) == self.story]
+        return {
+            "front": "openBlock" in row and str(front["top"]) != self.story,
+            "next": self.fresh("next", "--spec", self.story)[1]["action"] == "blocked",
+            "status": "openBlock" in self.fresh("status", "--spec", self.story)[1],
+            "list": "openBlock" in listed,
+            "waiting": [i["kind"] for i in self.waiting() if str(i.get("spec")) == self.story] == ["blocked"],
+            "status of its feature":
+                self.fresh("status", "--spec", self.feature)[1]["composition"]["progress"]["ready"] == 0,
+            "status --epic":
+                self.fresh("status", "--epic", self.feature)[1]["progress"]["blocked"] == 1,
+            "next of its feature":     # not ready, so still `write_section`: the block rides along
+                "openBlock" in self.fresh("next", "--spec", self.feature)[1],
+        }
+
+    def test_a_blocked_epic_or_feature_holds_the_story_in_every_reading_until_answered(self):
+        free = self.readings()
+        self.assertEqual({}, {k: v for k, v in free.items() if v}, free)
+        for holder in (self.epic, self.feature):
+            self.assertEqual(0, self.cli("discover", holder, f"blocked: {WHY}")[0])
+            held = self.readings()
+            self.assertEqual([], [k for k, v in held.items() if not v], holder)
+            said = self.fresh("status", "--spec", self.story)[1]["openBlock"]
+            self.assertIn(f"discover {holder}", said["close"])
+            self.assertEqual(0, self.cli("discover", holder, "unblocked: go")[0])
+        self.assertEqual(free, self.readings())
+
+
 def archivable(case, ident: str):
     """The sections the archive's gate asks of a spec made by `new`."""
     for heading, body in (("Problem", "x"), ("Outcome", "Delivered.")):

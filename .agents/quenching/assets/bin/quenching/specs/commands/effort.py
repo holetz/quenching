@@ -373,6 +373,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
         notes = notes_model.parse_notes(backend.read_log("notes"))
     except BackendRefusal:
         notes = []      # only the git store holds notes
+    from quenching.specs.commands.steps import open_blocks
     listed = backend.list_specs("plans")
     held = {str(s["id"]): s for s in listed}
     # A question may sit on a spec already archived.
@@ -384,7 +385,8 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
     batch = backend.read_specs([s["id"] for s in held.values()])
     infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
     found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend),
-                                           _open_findings(backend)), cfg, person)
+                                           _open_findings(backend), open_blocks(backend)),
+                           cfg, person)
     if getattr(args, "versions", False):
         for item in (i for group in found for i in group["items"] if i["kind"] == "approval"):
             info = infos[str(item["spec"])]

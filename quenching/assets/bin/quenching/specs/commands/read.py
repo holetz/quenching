@@ -272,6 +272,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     if not (flt or pflt):
         batch = backend.read_specs([s["id"] for s in specs])
         reach = load_scope(backend, cfg)
+    from quenching.specs.commands.steps import open_blocks
+    inherited = open_blocks(backend) if specs else {}
     for s in specs:
         # ASKED OF THE BACKEND, never of the path. This was the last command reading
         # `read_text(s["path"])` directly, which worked only because the files backend's
@@ -305,7 +307,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "unreadable": unreadable,
             "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
             **malformed_field(info),
-            **_open_block(info),
+            **_open_block(info, inherited),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             "level": None if unreadable else presentation_level(info),
@@ -466,7 +468,10 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
         snap = None if no_fetch or not any(f.split(".")[0] == "claim" for f in fields) \
             else claims.snapshot(root)
         history = _agent_history(backend)
-        rows = [_project(_status_object(got[i], backend, root, snap, history), fields) if got.get(i)
+        from quenching.specs.commands.steps import open_blocks
+        inherited = open_blocks(backend)
+        rows = [_project(_status_object(got[i], backend, root, snap, history, inherited), fields)
+                if got.get(i)
                 else {"id": i, "found": False} for i in ids]
         # one JSON document, one spec per line
         print('{"ok":true,"specs":[\n' + ",\n".join(map(_line, rows)) + "\n]}")
@@ -525,10 +530,11 @@ def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
             row["waitsFor"] = waits[str(row["id"])]
 
 
-def _open_block(info: dict) -> dict:
-    """`{openBlock: {reason, close}}`, or `{}`."""
-    why = open_block(info)
-    return {} if why is None else {"openBlock": {"reason": why, "close": unblock_command(info["id"])}}
+def _open_block(info: dict, inherited: dict) -> dict:
+    """`{openBlock: {reason, close}}`, its own or inherited, or `{}`."""
+    from quenching.specs.steps import block_of
+    held = block_of(info, inherited)
+    return {} if held is None else {"openBlock": {"reason": held[1], "close": unblock_command(held[0])}}
 
 
 def _objectives(backend, cfg: dict) -> dict:
@@ -586,8 +592,12 @@ def _after_approval(backend, info: dict, approved) -> dict:
     return {"afterApproval": {"count": len(rows), "decisions": rows}} if rows else {}
 
 
-def _status_object(info: dict, backend, root: str, snap: dict | None, history=None) -> dict:
-    """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
+def _status_object(info: dict, backend, root: str, snap: dict | None, history=None,
+                   inherited: dict | None = None) -> dict:
+    """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim;
+    `inherited` the blocks `open_blocks` read once for several specs."""
+    from quenching.specs.commands.steps import hold_blocked, open_blocks
+    inherited = open_blocks(backend) if inherited is None else inherited
     comp = derived = None
     if has_links(info) or is_declared_epic(info):
         # `status` answers the composition question when the document asks it, without
@@ -597,6 +607,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         members_state, unreadable = read_members(backend, ids, root)
         derived = derive(backend, info, members_state, unreadable, root,
                          pr_states(members_state, root))
+        derived = hold_blocked(info, derived, inherited)
         if derived["ready"]:
             from quenching.specs.commands.steps import unheld
             # No snapshot under `--no-fetch`: an empty one, so nothing is fetched for it.
@@ -672,7 +683,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
         **_steps(backend, info["id"]),
-        **_open_block(info),
+        **_open_block(info, inherited),
         **_repair(backend, info),
         **_after_approval(backend, info, records.get("approved")),
         **_objectives(backend, specs_cfg),

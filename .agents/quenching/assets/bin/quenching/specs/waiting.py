@@ -15,11 +15,12 @@ from quenching.common.output import shell_line
 from quenching.specs.areas import resolve_person, spec_scope
 from quenching.specs.effort import human_view
 from quenching.specs.notes import open_ids
-from quenching.specs.parse.epics import open_block, presentation_level, unblock_command
+from quenching.specs.parse.epics import presentation_level
 from quenching.specs.parse.fields import redact_email
 from quenching.specs.parse.records import is_revoked, revoked_line
 from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.projects import links
+from quenching.specs.steps import block_of, block_said
 
 UNASSIGNED = "sem pessoa definida"
 
@@ -44,7 +45,7 @@ def _approvers(cfg: dict) -> list[str]:
     return [p["id"] for p in cfg.get("people") or [] if allowed & set(p.get("roles") or ())]
 
 
-def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
+def spec_waits(info: dict, inherited: dict) -> list[tuple[str, str, dict]]:
     """`(kind, reason, extra)` an open spec's own document asks for; a blocked one asks for
     nothing else, and an open block is said beside whatever else blocks it."""
     malformed = malformed_tasks(info.get("text") or "")
@@ -55,9 +56,9 @@ def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
         reasons, extra = [f"line {line['line']} is not read as a task: {line['text']}"], {"malformed": line}
     elif blocked:
         reasons = [f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}"]
-    if (why := open_block(info)) is not None:
-        reasons.append(f"blocked: {why} — once answered: `{unblock_command(info['id'])}`")
-        extra["openBlock"] = _text(why)
+    if held := block_of(info, inherited):
+        reasons.append(block_said(*held))
+        extra["openBlock"] = _text(held[1])
     if reasons:
         return [("blocked", "; ".join(reasons), extra)]
     fm = info.get("frontmatter") or {}
@@ -110,10 +111,11 @@ def _finding(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
 
 
 def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=(),
-            findings=()) -> list[dict]:
+            findings=(), inherited: dict | None = None) -> list[dict]:
     """One entry per thing that waits: `{spec|milestone|project|step|finding, title, kind, since,
     reason, minutes, people}`, oldest first. `infos` holds the open specs and those a note names;
-    `steps` the open steps, `findings` the rows of the open findings."""
+    `steps` the open steps, `findings` the rows of the open findings, `inherited` the blocks
+    `steps.inherited_blocks` answers."""
     found = [_step(row, cfg, infos) for row in steps]
     found += [_finding(row, cfg, infos) for row in findings
               if row["overdue"] or row["status"]["state"] == "waiting"]
@@ -122,7 +124,7 @@ def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=(),
         fm = info.get("frontmatter") or {}
         if info.get("phase") != "plans":
             continue
-        for kind, reason, extra in spec_waits(info):
+        for kind, reason, extra in spec_waits(info, inherited or {}):
             people_of[key, kind] = _approvers(cfg) if kind == "approval" \
                 else _responsible(info, cfg)
             found.append({"spec": key, "kind": kind, "since": str(info.get("date") or ""),

@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import date
 
 from quenching.specs.okrs import writable
-from quenching.specs.parse.epics import parse_items
+from quenching.specs.parse.epics import open_block, parse_items, unblock_command
 from quenching.specs.parse.fields import has_email, scalar_break
 from quenching.specs.parse.refs import is_remote
 from quenching.specs.projects import links
@@ -105,6 +105,31 @@ def reach(ids: list[str], read) -> set[str]:
                     seen.add(member)
                     front.append(member)
     return seen
+
+
+def inherited_blocks(infos: dict[str, dict], read) -> dict[str, tuple[str, str]]:
+    """`{spec: (the composite whose open block holds it, its reason)}`: the ONE rule of an inherited
+    block. `infos` is every open spec (only an open one holds); `read` as in `reach`, asked only
+    below a blocked one."""
+    found: dict[str, tuple[str, str]] = {}
+    for holder in sorted(infos):
+        if (why := open_block(infos[holder])) is not None:
+            for spec in reach([holder], read) - {holder}:
+                found.setdefault(spec, (holder, why))
+    return found
+
+
+def block_of(info: dict, inherited: dict[str, tuple[str, str]]) -> tuple[str, str] | None:
+    """`(holder, reason)` of the block that holds an open spec: its own, else an inherited one."""
+    if info.get("phase") != "plans":
+        return None
+    if (why := open_block(info)) is not None:
+        return str(info["id"]), why
+    return inherited.get(str(info["id"]))
+
+
+def block_said(holder: str, why: str) -> str:
+    return f"blocked: {why} — once answered: `{unblock_command(holder)}`"
 
 
 def by_spec(items: list[dict], read) -> dict[str, list[dict]]:
