@@ -78,9 +78,11 @@ function groupsOf(data, mode, filters) {
     const f = items[id], own = f.state === "dropped" ? [] : features.get(id) || [];
     const range = span([...own, f]);
     const kept = own.filter((s) => s.state !== "dropped");
-    const work = kept.filter((s) => s.level !== "release");
+    // As stories sem linha no cronograma não têm barra, mas contam no estado e nas contas da feature.
+    const all = [...kept, ...(f.unlisted || []).map((state) => ({ state }))];
+    const work = all.filter((s) => s.level !== "release");
     const done = work.filter((s) => s.state === "done").length;
-    const state = f.state === "dropped" ? f.state : kept.length ? stateOf(kept) : f.state;
+    const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
     return { item: { ...f, start: range && range.start, end: range && range.end, state,
       tasks: work.length ? { done, total: work.length } : f.tasks }, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };

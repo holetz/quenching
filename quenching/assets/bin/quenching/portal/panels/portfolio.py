@@ -156,6 +156,11 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
     return found
 
 
+def _features(ids, rows: Mapping[str, dict]) -> list[str]:
+    """The features among `ids`, each once."""
+    return [s for s in dict.fromkeys(ids) if s and (rows.get(s) or {}).get("level") == "feature"]
+
+
 #: The milestones the card of the home screen lists.
 NEXT_MILESTONES = 5
 
@@ -248,31 +253,36 @@ class Portfolio(Panel):
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], nodes: Mapping[str, dict], spans: Mapping[str, dict],
              slips: Mapping[str, int], specs: Mapping[str, dict], position: int,
              stories_of: Mapping[str, list[str]], releases: set[str], gone: set[str],
+             read: "dict[str, Any] | Refused", composed: Mapping[str, list[dict] | None], composites: Mapping[str, list[dict]],
              declared: Callable[[], Mapping[str, Any]]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
                 "team": summary.get("team") or None, "team_id": summary.get("team") or "",
                 "person": person_of(summary)}
-        try:
-            epic = self._epic(ctx, epic_id)
-        except Refused as error:  # one unreadable epic is its own row, never the page's failure
+        if isinstance(read, Refused):  # one unreadable epic is its own row, never the page's failure
+            error = read
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
                     "progress": None, "segments": _count([]), "health": "unread", "health_reason": error.message, "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
-        judged, missed, inside = [], [], []      # `inside`: the stories of features the epic's next step names
+        epic = read
+        judged, missed, inside, unsure, shut = [], [], [], set(), 0   # `inside`, `unsure`: what the next step reads of features
         members = [{**m, "state": _state(m, specs, gone), "release": m["spec"] in releases}
                    for m in (*epic["members"], *epic["under"])]
         for m in members:
             under = stories_of.get(m["spec"] or "", [])
-            states, found = self._stories(ctx, m["spec"], under, specs, gone) \
-                if under or (specs.get(m["spec"] or "") or {}).get("level") == "feature" else ({}, {})
+            states, found = self._stories(m["spec"], under, composed, composites, specs, gone) \
+                if under or m["spec"] in composed else ({}, {})
             if found is None:
+                shut += 1        # it may list stories the index does not: every count is a floor
                 missed.append(tr("stories da feature #{id} não lidas", id=m["spec"]))
             for s, state in states.items():
                 story = (found or {}).get(s)
-                if story and s not in gone and (state == "unmerged" or story["status"] == "missing"):
+                if story and s not in gone and (state in ("unmerged", "unread") or story["status"] == "missing"):
                     inside.append({**story, "state": state})
+            left = {state for s, state in states.items() if s not in gone and s not in releases}
+            if "unread" in left and left <= {"unread", "done"}:
+                unsure.add(m["label"])      # all it has left was not read: it is not a feature to define
             judged += [(m["spec"] or m["label"], m["state"]), *states.items()]
             m["stories"] = ({s: (state, state == "blocked") for s, state in states.items()
                              if s not in releases and s not in gone}
@@ -294,23 +304,37 @@ class Portfolio(Panel):
         found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
-                "due_is": "epic" if due else "member", "next": _next_step([*members, *inside], specs),
+                "due_is": "epic" if due else "member", "next": _next_step([*({**m, "state": "unsure"} if m["label"] in unsure and m["state"] == "design" else m
+                                      for m in members), *inside], specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
-                "progress": epic["progress"], **({"unread_lines": unread} if unread else {})}
+                "progress": epic["progress"], **({"unread_lines": unread} if unread else {}),
+                **({"unread_features": shut} if shut else {})}
 
-    def _stories(self, ctx: PortalContext, composite: str, listed: list[str], specs: Mapping[str, dict],
+    def _compositions(self, ctx: PortalContext, ids: list[str]) -> dict[str, list[dict] | None]:
+        """`{id: members}` of the composites `ids`, from one read and one PR lookup for all of them; None for each one
+        that was not read."""
+        if not ids:
+            return {}
+        try:
+            found = self._verb(ctx, "compositions", *ids)["compositions"]
+        except Refused:
+            found = {}
+        return {k: [_member(i) for i in found[k].get("items") or ()] if k in found else None for k in ids}
+
+    @staticmethod
+    def _stories(composite: str, listed: list[str], composed: Mapping[str, list[dict] | None],
+                 composites: Mapping[str, list[dict]], specs: Mapping[str, dict],
                  gone: set[str]) -> tuple[dict[str, str], dict[str, dict] | None]:
         """`({spec: state}, members)` of the specs `composite` lists, each by its verdict there. `listed` are the ones
-        the store's index names, which skips a spec that does not exist: the composition adds those. When it was not
-        read `members` is None and an archived one is `unread`: the archive alone says nothing."""
-        try:
-            found = {m["spec"]: m for m in self._epic(ctx, composite)["members"] if m["spec"]}
-        except Refused:
-            found = None
+        the store's index names, which skips a spec it does not hold (missing, or of another repository): the
+        composition adds those. When it was not read `members` is None and an archived one is `unread`: the archive
+        alone says nothing."""
+        members = composed.get(composite)
+        found = None if members is None else {m["spec"]: m for m in members if m["spec"]}
         held = found or {}
-        listed = [*listed, *(s for s, m in held.items() if m["status"] == "missing" and s not in listed)]
+        listed = [*listed, *(s for s in held if s not in composites and s not in listed)]
         return {s: _state(held.get(s) or {
             "spec": s, "stage": (specs.get(s) or {}).get("stage"),
             "status": None if s in specs else "unverified" if found is None else "done"}, specs, gone)
@@ -325,7 +349,7 @@ class Portfolio(Panel):
             trn("{n} membros em risco@@one", "{n} membros em risco", risk)
         if checking:
             text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", checking)
-        short = any(r["error"] or r.get("unread_lines") or r["segments"].get("unread")
+        short = any(r["error"] or r.get("unread_lines") or r.get("unread_features") or r["segments"].get("unread")
                     or any(m["state"] == "unread" for m in r["members"]) for r in rows)
         return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows), partial=short)
 
@@ -348,7 +372,8 @@ class Portfolio(Panel):
         lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
         unopened = trn("{n} épico não lido", "{n} épicos não lidos", lost)
         lines = sum(r.get("unread_lines", 0) for r in rows)
-        floor = lost or lines
+        shut = sum(r.get("unread_features", 0) for r in rows)
+        floor = lost or lines or shut
         if total:
             missed = sum(r["segments"].get("unread", 0) for r in rows)
             # A story that was not read may be done: the count of the done is a floor.
@@ -364,7 +389,8 @@ class Portfolio(Panel):
                                 text, f"{CQ} status", "#/portfolio",
                                 () if floor else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
         elif floor:
-            found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened if lost else lines_unread(lines), f"{CQ} status", "#/portfolio"))
+            why = unopened if lost else lines_unread(lines) if lines else tr("stories não lidas")
+            found.append(Metric(tr("Avanço dos épicos"), "?", "", why, f"{CQ} status", "#/portfolio"))
         return tuple(found)
 
     # ── the search and the card of the home screen ───────────────────────────────────────
@@ -661,9 +687,20 @@ class Portfolio(Panel):
         releases = self._releases(schedule.get("composites") or {})
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
-        stories_of = self._stories_of(schedule.get("composites") or {}, everything)
-        return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases, gone, declared)
-                       for n, e in enumerate(self._epics_of(specs), 1)], gone
+        composites = schedule.get("composites") or {}
+        stories_of = self._stories_of(composites, everything)
+        epics = self._epics_of(specs)
+        read: dict[str, Any] = {}
+        for e in epics:
+            try:
+                read[e["id"]] = self._epic(ctx, e["id"])
+            except Refused as error:
+                read[e["id"]] = error
+        held = (m["spec"] for e in read.values() if not isinstance(e, Refused) for m in (*e["members"], *e["under"]))
+        composed = self._compositions(ctx, _features(held, everything))
+        return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases,
+                                 gone, read[e["id"]], composed, composites, declared)
+                       for n, e in enumerate(epics, 1)], gone
 
     def _flow(self, ctx: PortalContext) -> tuple[dict, str]:
         """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive. With why it was refused, "" when
@@ -734,8 +771,8 @@ class Portfolio(Panel):
         inside = membership({key: {"items": e["members"]} for key, e in lists.items()}, epics)
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
-        states = self._states(ctx, [e["id"] for e in epics if epic_id in ("", e["id"])], lists,
-                              schedule.get("composites") or {}, specs, everything, gone)
+        states, stories = self._states(ctx, [e["id"] for e in epics if epic_id in ("", e["id"])], lists,
+                                       schedule.get("composites") or {}, specs, everything, gone)
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
@@ -786,6 +823,12 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         config = self._verb(ctx, "config")
         items = self._items(ctx, specs, nodes_all, states, milestones, config, gone, everything)
+        # A story with no row of the schedule (missing, or of another repository) has no bar, and still counts.
+        scheduled = {str(n["id"]) for n in schedule.get("nodes") or ()}
+        for feature, found in stories.items():
+            unlisted = [state for s, state in found.items() if s not in scheduled and s not in gone]
+            if unlisted and feature in items:
+                items[feature]["unlisted"] = unlisted
         labels, team_of = marcos.type_names(config), marcos.team_names(config)
         used = {i["type_id"] for i in items.values() if i["type_id"]}
         listed = milestones.list
@@ -816,23 +859,27 @@ class Portfolio(Panel):
 
     def _states(self, ctx: PortalContext, epics: list[str], lists: Mapping[str, dict],
                 composites: Mapping[str, list[dict]], specs: Mapping[str, dict], rows: Mapping[str, dict],
-                gone: set[str]) -> dict[str, str]:
-        """`{spec: state}` of the members of `epics` and of the stories of their features. `lists` are the epics that
-        were read; of one that was not, the store's index says which specs it lists. A member wins over a story."""
+                gone: set[str]) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+        """`({spec: state}, {feature: {story: state}})` of the members of `epics` and of the stories of their features.
+        `lists` are the epics that were read; of one that was not, the store's index says which specs it lists. A
+        member wins over a story."""
         stories_of = self._stories_of(composites, rows)
-        direct, below = {}, {}
+        direct, unread = {}, []
         for epic in epics:
             if epic in lists:
-                found = {m["spec"]: _state(m, specs, gone)
-                         for m in (*lists[epic]["members"], *lists[epic]["under"]) if m["spec"]}
+                direct.update({m["spec"]: _state(m, specs, gone)
+                               for m in (*lists[epic]["members"], *lists[epic]["under"]) if m["spec"]})
             else:
-                listed = [s for s, held in composites.items() if any(str(c["epic"]) == epic for c in held)]
-                found = self._stories(ctx, epic, listed, specs, gone)[0]
-            direct.update(found)
-            for feature in found:
-                if feature in stories_of:
-                    below.update(self._stories(ctx, feature, stories_of[feature], specs, gone)[0])
-        return {**below, **direct}
+                unread.append(epic)
+        listed = {epic: [s for s, held in composites.items() if any(str(c["epic"]) == epic for c in held)]
+                  for epic in unread}
+        features = _features([*direct, *(s for held in listed.values() for s in held)], rows)
+        composed = self._compositions(ctx, features)
+        for epic, held in listed.items():
+            direct.update(self._stories(epic, held, {}, composites, specs, gone)[0])
+        stories = {f: self._stories(f, stories_of.get(f, []), composed, composites, specs, gone)[0]
+                   for f in features}
+        return {**{s: state for found in stories.values() for s, state in found.items()}, **direct}, stories
 
     def _items(self, ctx: PortalContext, specs: Mapping[str, dict], nodes: list[dict], states: Mapping[str, str],
                milestones: marcos.Milestones, config: Mapping[str, Any], gone: set[str],

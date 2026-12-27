@@ -320,9 +320,45 @@ class Delivery(StoreCase):
 
     def test_the_stories_of_a_feature_that_was_not_read_are_not_shown_as_done(self):
         self.deliver(self.story)
-        row = self.row({self.story: "MERGED"}, Refusing(lambda argv: argv == ["status", self.feature]))
+        row = self.row({self.story: "MERGED"}, Refusing(lambda argv: argv[0] == "compositions"))
         self.assertEqual((0, 1), (row["segments"]["done"], row["segments"]["unread"]))
         self.assertIn(f"stories da feature #{self.feature} não lidas", row["health_reason"])
+        self.assertEqual(1, row["unread_features"])
+
+
+class LookupCalls(StoreCase):
+    """The stories of every feature are judged from one read and one PR lookup, however many features there are."""
+
+    def add(self, text):
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def calls(self, features):
+        lines = []
+        for n in range(features):
+            story = self.add(CAPTURED.format(title=f"Story {n}"))
+            info, _ = self.backend.read_spec(int(story))
+            self.backend.write_spec(info, set_frontmatter_key(info["text"], "pr",
+                                                              "{number: 7, url: u, date: 2026-01-01}"))
+            archive(self.backend, int(story))
+            feature = self.add(f"---\ntitle: F{n}\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                               f"- [ ] S1 x — spec: #{story}\n")
+            lines.append(f"- [ ] F{n} F — spec: #{feature}")
+        self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n" + "\n".join(lines) + "\n")
+        found = {}
+        for screen, ask in (("portfolio", lambda: self.panel.portfolio(self.ctx, {})),
+                            ("home", lambda: self.panel.summary(self.ctx)),
+                            ("gantt", lambda: self.panel.gantt(self.ctx, {}))):
+            asked = mock.Mock(side_effect=lambda members, *a: {str(k): "MERGED" for k in members})
+            with mock.patch.object(read_cmd, "pr_states", asked), mock.patch.object(epic_cmd, "pr_states", asked):
+                ask()
+            found[screen] = asked.call_count
+        return found
+
+    def test_the_lookup_calls_do_not_grow_with_the_features(self):
+        two = self.calls(2)
+        self.setUp()
+        self.assertEqual(two, self.calls(20))
 
 
 class HistoryNotRead(StoreCase):

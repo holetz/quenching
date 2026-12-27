@@ -10,6 +10,7 @@ from quenching.specs import store_loan
 from quenching.specs.commands import epic as epic_cmd
 from quenching.specs.commands import read as read_cmd
 from quenching.specs.parse.fields import set_frontmatter_key
+from test_portal_honest_read import Screens
 from test_specs_epics import archive
 
 
@@ -95,6 +96,70 @@ class TheSameStateOnEveryScreen(store.StoreCase):
                     self.assertEqual((state, state), (portfolio_says, page))
                     # A spec that does not exist has no row of the schedule, so no bar.
                     self.assertEqual(None if kind == "missing" else state, bar)
+
+
+#: The Gantt drawn from the payload of the panel.
+GANTT = """
+const { GanttView } = await import(ROOT + "/screens/portfolio/gantt.mjs");
+routes["/api/panels/portfolio/gantt"] = [DATA];
+await show(html`<${GanttView} tick=${0} />`);
+"""
+
+
+class AStoryOfAnotherRepositoryThatIsNotRead(store.StoreCase, Screens):
+    """The store's index does not list it: the composition of its feature does, and it counts on every screen."""
+
+    add = TheSameStateOnEveryScreen.add
+
+    def seen(self, with_a_merged_one):
+        lines, states = ["- [ ] S2 Fora — spec: acme/other#5"], {}
+        if with_a_merged_one:
+            story = self.add(store.CAPTURED.format(title="Entregue"))
+            self.cli("start", story, "2026-01-05")
+            info, _ = self.backend.read_spec(int(story))
+            self.backend.write_spec(info, set_frontmatter_key(info["text"], "pr",
+                                                              "{number: 7, url: u, date: 2026-01-01}"))
+            archive(self.backend, int(story))
+            lines.insert(0, f"- [ ] S1 Entregue — spec: #{story}")
+            states = {story: "MERGED"}
+        feature = self.add("---\ntitle: M1\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                           + "\n".join(lines) + "\n")
+        self.cli("start", feature, "2026-01-05")
+        epic = self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] M1 M1 — spec: #{feature}\n")
+        with mock.patch.object(read_cmd, "pr_states", return_value=states), \
+                mock.patch.object(epic_cmd, "pr_states", return_value=states):
+            row = next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == epic)
+            summary = self.panel.summary(self.ctx)
+            data = self.panel.gantt(self.ctx, {})
+            page = tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
+        card = next(m for m in summary.metrics if m.label == "Avanço dos épicos")
+        lanes = [s["lane"] for s in page["features"][0]["stories"]]
+        return row, summary.partial, card.text, data, data["items"][feature], lanes
+
+    def test_with_a_merged_story_the_count_is_a_floor_on_every_screen(self):
+        row, partial, text, data, feature, lanes = self.seen(True)
+        self.assertEqual((1, 0, 1), (row["segments"]["done"], row["segments"]["design"], row["segments"]["unread"]))
+        self.assertEqual(({"text": "Sem leitura: Fora", "spec": ""}, "unread"), (row["next"], row["health"]))
+        self.assertTrue(partial)
+        self.assertIn("ao menos 1 de ", text)
+        self.assertEqual(["done", "unread"], lanes)
+        self.assertEqual(["unread"], feature["unlisted"])
+        self.node(GANTT + """
+const said = words().replace(/\\s+/g, " ");
+assert.match(said, /Feature · Não lida/);
+""", DATA=data)
+
+    def test_with_only_that_story_nothing_is_said_to_be_done_or_to_define(self):
+        row, partial, text, data, feature, lanes = self.seen(False)
+        self.assertEqual((0, 0, 1), (row["segments"]["done"], row["segments"]["design"], row["segments"]["unread"]))
+        self.assertEqual({"text": "Sem leitura: Fora", "spec": ""}, row["next"])
+        self.assertTrue(partial)
+        self.assertTrue(text.startswith("? de "), text)
+        self.assertEqual((["unread"], ["unread"]), (lanes, feature["unlisted"]))
+        self.node(GANTT + """
+assert.match(words().replace(/\\s+/g, " "), /Feature · Não lida/);
+""", DATA=data)
 
 
 if __name__ == "__main__":
