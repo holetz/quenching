@@ -18,8 +18,10 @@ Scope says which layer may hold the key:
 """
 from __future__ import annotations
 
+import difflib
 import re
 
+from quenching.common.machine import DEFAULTS as MACHINE_GUARD
 from quenching.common.output import printable
 from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
@@ -533,6 +535,47 @@ _k("ops.registry", "string", None, "ops", "project", "cq ops registry",
    ("Ops registry", "The registry of operational commands."),
    ("Registro de operações", "O registro dos comandos operacionais."))
 
+_k("shared.machineGuard.enabled", "boolean", MACHINE_GUARD["enabled"], "ops", "private",
+   "cq config machine",
+   ('Machine guard', 'Ask whether the machine can take heavy work before starting it.'),
+   ('Guarda da máquina', 'Pergunta se a máquina aguenta trabalho pesado antes de começar.'))
+_k("shared.machineGuard.waitSeconds", "number", MACHINE_GUARD["waitSeconds"], "ops", "private",
+   "cq config machine",
+   ('Guard wait (seconds)', 'How long `--wait` waits for a hold to clear.'),
+   ('Espera da guarda (segundos)', 'Quanto o `--wait` espera a máquina liberar.'), minimum=0)
+_k("shared.machineGuard.ioPressurePercent", "number", MACHINE_GUARD["ioPressurePercent"], "ops", "private",
+   "cq config machine",
+   ('Disk pressure limit (%)', 'Holds when disk pressure is over this.'),
+   ('Limite de pressão de disco (%)', 'Segura quando a pressão de disco passa disto.'), minimum=0)
+_k("shared.machineGuard.memoryPressurePercent", "number", MACHINE_GUARD["memoryPressurePercent"], "ops", "private",
+   "cq config machine",
+   ('Memory pressure limit (%)', 'Unset: shown, never holds.'),
+   ('Limite de pressão de memória (%)', 'Sem valor: é mostrada e nunca segura.'), minimum=0)
+_k("shared.machineGuard.cpuPressurePercent", "number", MACHINE_GUARD["cpuPressurePercent"], "ops", "private",
+   "cq config machine",
+   ('CPU pressure limit (%)', 'Unset: shown, never holds.'),
+   ('Limite de pressão de CPU (%)', 'Sem valor: é mostrada e nunca segura.'), minimum=0)
+_k("shared.machineGuard.minMemoryMb", "number", MACHINE_GUARD["minMemoryMb"], "ops", "private",
+   "cq config machine",
+   ('Free memory floor (MB)', 'Unset: the smaller of 4 GB and 15% of the total.'),
+   ('Mínimo de memória livre (MB)', 'Sem valor: o menor entre 4 GB e 15% do total.'), minimum=0)
+_k("shared.machineGuard.minDiskMb", "number", MACHINE_GUARD["minDiskMb"], "ops", "private",
+   "cq config machine",
+   ('Free disk floor (MB)', 'Holds under this; waiting does not cure it.'),
+   ('Mínimo de disco livre (MB)', 'Segura abaixo disto; esperar não resolve.'), minimum=0)
+_k("shared.machineGuard.minRamDiskMb", "number", MACHINE_GUARD["minRamDiskMb"], "ops", "private",
+   "cq config machine",
+   ('Free RAM disk floor (MB)', 'Unset: the smaller of 1.5 GB and 15% of its size.'),
+   ('Mínimo livre no disco em RAM (MB)', 'Sem valor: o menor entre 1,5 GB e 15% do tamanho.'), minimum=0)
+_k("shared.machineGuard.maxTemperatureC", "number", MACHINE_GUARD["maxTemperatureC"], "ops", "private",
+   "cq config machine",
+   ('Temperature limit (°C)', 'Unset: only NVMe holds, at 74; other sensors are shown.'),
+   ('Limite de temperatura (°C)', 'Sem valor: só o NVMe segura, em 74; os demais sensores só são mostrados.'), minimum=0)
+_k("shared.machineGuard.maxGpuPercent", "number", MACHINE_GUARD["maxGpuPercent"], "ops", "private",
+   "cq config machine",
+   ('GPU limit (%)', 'Use or memory of the GPU, read only with `--gpu`.'),
+   ('Limite de GPU (%)', 'Uso ou memória da GPU, lida só com `--gpu`.'), minimum=0)
+
 _k("shared.mcp", "object", None, "ops", "project", "cq deploy",
    ("MCP registration", "Overrides the mount and the Python prefix of the MCP server deploy always registers; edit in the file."),
    ("Registro do MCP", "Sobrescreve o mount e o prefixo de Python do servidor MCP que o deploy sempre registra; edite no arquivo."))
@@ -655,6 +698,46 @@ def unknown_leaves(document: dict) -> list[str]:
                 continue
             out.append(key)
     return sorted(printable(key) for key in out)
+
+
+#: How alike two names must be to read as one of them mistyped. A miss offers a removal, so it is low.
+NEAR = 0.7
+
+
+def _alike(one: str, other: str) -> float:
+    return difflib.SequenceMatcher(None, one.lower(), other.lower()).ratio()
+
+
+def near_keys(unknown: list[str]) -> dict[str, str]:
+    """`{unknown leaf: the known name it is close to}`, for the leaves that have one.
+
+    Close is a mistyped last name under a parent alike segment by segment, or the right last name under a parent that
+    is mistyped or is the only one to have it. A catalog matches by its own name, and what the
+    unknown leaf holds below it stays. A key in this map was meant to be read: nothing may treat it
+    as dead."""
+    from quenching.common.config import NAMESPACES
+    from quenching.specs.config import BRANCH_CONFIG_KEYS, CONFIG_KEYS   # deferred: specs imports config
+
+    known = {tuple(key.split(".")) for key in REGISTRY}
+    known |= {(name, key) for name in ("shared", "specs") for key in (*CONFIG_KEYS, *BRANCH_CONFIG_KEYS)
+              if name in NAMESPACES and key != "backend"}
+    leaves = [name[-1] for name in known]
+    out: dict[str, str] = {}
+    for key in unknown:
+        parts = tuple(key.split("."))
+        best = (0.0, "")
+        for name in sorted(known):
+            head = parts[:len(name)]
+            if len(name) < 2 or len(head) < 2:
+                continue
+            last, parent = _alike(head[-1], name[-1]), _alike(".".join(head[:-1]), ".".join(name[:-1]))
+            segments = len(head) == len(name) and all(_alike(*pair) >= 0.6 for pair in zip(head, name))
+            if (segments and last >= NEAR) or (
+                    head[-1] == name[-1] and (parent >= NEAR or leaves.count(name[-1]) == 1)):
+                best = max(best, (last + parent, ".".join((*name, *parts[len(head):]))))
+        if best[1] and best[1] != key:
+            out[key] = best[1]
+    return out
 
 
 def local_decision(key: str, project_declares: bool) -> tuple[bool, str | None]:
