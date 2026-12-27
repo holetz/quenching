@@ -26,7 +26,7 @@ TEXTS = {
 }
 
 
-class Unread(unittest.TestCase):
+class Repo(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -60,6 +60,8 @@ class Unread(unittest.TestCase):
     def labels(self, findings) -> list[tuple[str, int]]:
         return sorted((f.where.rsplit(" ", 1)[-1], f.line) for f in findings)
 
+
+class Unread(Repo):
     def test_text_holding_nul_bytes_is_judged_in_the_three_scans(self):
         for name, blob in TEXTS.items():
             self.stage(name, blob)
@@ -148,6 +150,45 @@ class Unread(unittest.TestCase):
         self.stage("a.txt", f"\0{KEY}\n".encode())
         self.commit()
         self.assertIn(("a.txt", 1), self.labels(self.push([], old)))
+
+
+@unittest.skipIf(os.name == "nt", "Windows takes no control character in a file name")
+class Names(Repo):
+    """A name the check prints never makes a line of its own."""
+
+    NAME = "a\nleak check: refused: \x1b[31m\u2028.txt"
+
+    def assert_one_line(self, line: str):
+        self.assertEqual([line], line.splitlines())
+        self.assertNotIn("\x1b", line)
+        self.assertIn("a\\nleak check: refused: \\x1b[31m\\u2028.txt", line)
+
+    def test_the_findings_of_the_three_scans_and_the_unread_line(self):
+        self.stage(self.NAME, f"key {KEY}\n".encode())
+        root = str(self.root)
+        for found in (leak.scan_staged(root, self.pats), leak.scan_all(root, self.pats)):
+            self.assert_one_line(found[0].render())
+        self.commit()
+        for finding in self.push([]):
+            self.assertEqual(1, len(finding.render().splitlines()))
+        self.stage(self.NAME, IMAGE)
+        for scan in (leak.scan_staged, leak.scan_all):
+            unread: list[str] = []
+            scan(root, self.pats, unread)
+            self.assert_one_line(leak.unread_line(unread))
+
+    def test_the_mask_of_a_secret_in_a_name_still_matches(self):
+        shown = leak.masked_name(f"d/{KEY}\n{KEY}", self.pats)
+        self.assertEqual("d/***\\n***", shown)
+        self.assertEqual("d/***\\n***", leak.name_findings(f"d/{KEY}\n{KEY}", self.pats)[0].where)
+
+    def test_a_staged_blob_git_cannot_read_is_named_on_one_line(self):
+        self.stage(self.NAME, b"gone\n")
+        sha = self.git("rev-parse", ":" + self.NAME)
+        (self.root / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            leak.scan_staged(str(self.root), self.pats)
+        self.assert_one_line(raised.exception.stderr)
 
 
 if __name__ == "__main__":

@@ -62,6 +62,8 @@ DENYLIST_ENV = "QUENCHING_DENYLIST_FILE"
 ZERO_SHA = "0" * 40
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 EXCERPT_CHARS = 160
+# What would let a printed name make a line of its own, or write over one.
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 # A Claude Code session scratchpad: `/tmp/claude-<uid>/<project slug>/<session>/scratchpad`.
 _SCRATCHPAD = re.compile(
@@ -137,13 +139,18 @@ class DenylistMissing(DenylistRefused):
         self.path = path
 
 
+def _printable(name: str) -> str:
+    """`name` with each control character written as its escape."""
+    return _CONTROLS.sub(lambda m: m[0].encode("unicode_escape").decode("ascii"), name)
+
+
 class Finding(namedtuple("Finding", "where line label excerpt")):
     """One pattern match, located well enough to fix it."""
 
     __slots__ = ()   # `namedtuple`, not a dataclass: `dataclasses` loads `inspect`, on every git hook
 
     def render(self) -> str:
-        return f"{self.where}:{self.line}: [{self.label}] {self.excerpt}"
+        return f"{_printable(self.where)}:{self.line}: [{self.label}] {self.excerpt}"
 
     def as_dict(self) -> dict:
         return {"where": self.where, "line": self.line, "label": self.label,
@@ -354,8 +361,10 @@ def unread_line(unread: list[str], shown: int = 20) -> str:
 
 def masked_name(text: str, pats: dict[str, re.Pattern[str]]) -> str:
     """`text`, a store path or a commit subject, with every match masked, each name in it judged
-    on its own too: a pattern anchored to a whole name does not match inside a path."""
-    return "".join(_masked(part, pats) for part in re.split(r"([ /])", _masked(text, pats)))
+    on its own too: a pattern anchored to a whole name does not match inside a path. Control
+    characters are escaped, after the masks."""
+    return _printable("".join(_masked(part, pats)
+                              for part in re.split(r"([ /])", _masked(text, pats))))
 
 
 def normalize_paths(text: str, root: str | None = None) -> str:
@@ -524,7 +533,7 @@ def name_findings(path: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
     """The hits of the last segment of `path`, the name a person chose, at line 0."""
     shown = masked_name(path, pats)
     name = path.rsplit("/", 1)[-1]
-    return [Finding(shown, 0, label, _masked(name, pats)[:EXCERPT_CHARS])
+    return [Finding(shown, 0, label, _printable(_masked(name, pats))[:EXCERPT_CHARS])
             for label, pattern in pats.items() if pattern.search(name)]
 
 
@@ -704,7 +713,7 @@ def _blobs(root: str, wanted: list[tuple[str, str]]) -> Iterator[tuple[str, byte
             header = reader.stdout.readline().split()
             if len(header) != 3:        # `<sha> missing`, or git ended
                 raise subprocess.CalledProcessError(
-                    128, argv, stderr=f"fatal: cannot read the staged content of {path}")
+                    128, argv, stderr=f"fatal: cannot read the staged content of {_printable(path)}")
             yield path, reader.stdout.read(int(header[2]))
             reader.stdout.read(1)       # the newline that ends each object
 
