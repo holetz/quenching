@@ -16,8 +16,11 @@ Git says what is the same content; the host says which runs happened on it. No l
 * **A cancelled or unfinished run can hide a red.** A job that ended red in one that counts makes the content
   `not-proved`, and the run enters `red` with those `jobs`. On GitHub every attempt is read and a job is
   judged by the last one that ended it, because a re-run cancelled before the job, or still running,
-  answered nothing about the earlier red. Jobs not read whole are `unknown`. On Azure DevOps the list names no
-  job, so a cancelled or unfinished build that counts is `unknown`.
+  answered nothing about the earlier red. On Azure DevOps the list names no job, so a cancelled or unfinished
+  build that counts is `unknown`.
+* **A list that did not come whole is `unknown`**: a GitHub page whose rows are not its `total_count`, or
+  Azure builds with a continuation token, a `count` that disagrees, or no response headers to tell. A red
+  run that was listed keeps it `not-proved`.
 * **A summary of a cancellation is not a red.** In a cancelled run, a red job that started after a cancelled
   job of the same attempt ended only told of the cancellation, as a summary job that always runs does. With
   a time missing, or equal times, it stays red. A job stopped by its own timeout also ends `cancelled`, so a
@@ -62,6 +65,10 @@ OWN_EVENTS = ("push", "workflow_dispatch", "schedule", "merge_group",
               "individualCI", "batchedCI", "manual")
 PR_EVENTS = ("pull_request", "pullRequest")
 AUTOMATIC = ("push", "individualCI", "batchedCI", *PR_EVENTS)
+# The response headers in the log of `az rest --debug`, the only way it shows them.
+_AZ_LOG = r"(?im)^INFO: cli\.azure\.cli\.core\.util: "
+_HEADERS_RE = re.compile(_AZ_LOG + r"Response headers:")
+_TOKEN_RE = re.compile(_AZ_LOG + r" *'x-ms-continuationtoken':")
 _PR_RE = re.compile(r"^(?:Merge pull request #|Merged PR )(\d+)")
 
 
@@ -86,6 +93,14 @@ def _parsed(tool: str, answer: tuple[int, str, str], what: str):
         return json.loads(out)
     except json.JSONDecodeError:
         raise Unanswered(f"{what}: {tool} returned an unreadable payload") from None
+
+
+def _whole(page: object, key: str, what: str) -> list:
+    """The rows of a GitHub page that holds its whole list."""
+    rows = page.get(key) if isinstance(page, dict) else None
+    if not isinstance(rows, list) or page.get("total_count") != len(rows):
+        raise Unanswered(f"{what}: the list did not come whole")
+    return rows
 
 
 def _when(stamp: object) -> datetime:
@@ -144,6 +159,7 @@ class GitHub:
 
     def __init__(self, repo: str, primary: str):
         self.primary = primary
+        self.cut: str | None = None  # why a run list may miss a run
         self._pool = ThreadPoolExecutor(READS)
         self._asked: dict[str, Future] = {}
         self._required = self._pool.submit(required_checks.read, _tool, repo, "gh", primary)
@@ -197,11 +213,14 @@ class GitHub:
             page = self._api(self._runs_of(commit), f"the runs of {commit[:9]}")
             if page.get("total_count", 0) > PAGE:
                 raise Unanswered(f"the runs of {commit[:9]}: more than {PAGE}")
+            rows = page.get("workflow_runs") or []
+            if page.get("total_count") != len(rows):
+                self.cut = self.cut or f"the runs of {commit[:9]}: the list did not come whole"
             of_the_pr = PR_EVENTS if commit == content["head"] and content["pr"] is not None else ()
             listed = [_run(row["id"], str(row["path"]).split("@")[0], row.get("event"), commit,
                            row.get("status") == "completed", row.get("conclusion"),
                            row.get("run_started_at"), row.get("updated_at"))
-                      for row in page.get("workflow_runs") or [] if row.get("event") in (*OWN_EVENTS, *of_the_pr)]
+                      for row in rows if row.get("event") in (*OWN_EVENTS, *of_the_pr)]
             if not any(map(_ended_red, [*found, *listed])):   # a red run decides without the jobs
                 self._jobs_ahead(listed)
             if any(run["event"] in PR_EVENTS for run in listed) and not self._only_into_primary(content["pr"], commit):
@@ -219,10 +238,7 @@ class GitHub:
     def red_jobs(self, run: dict) -> list[str]:
         """The jobs of a cancelled or unfinished run whose last attempt that ended them ended them red."""
         what = f"the jobs of run {run['id']}, {_ending(run)}"
-        page = self._api(self._jobs_of(run, every_attempt=True), what)
-        jobs = page.get("jobs") if isinstance(page, dict) else None
-        if not isinstance(jobs, list) or page.get("total_count") != len(jobs):
-            raise Unanswered(f"{what}: the list did not come whole")
+        jobs = _whole(self._api(self._jobs_of(run, every_attempt=True), what), "jobs", what)
         cancelled = run["completed"] and run["conclusion"] in CANCELLED
         last: dict[str, tuple[int, bool]] = {}
         for job in jobs:
@@ -240,8 +256,9 @@ class GitHub:
         for run in runs:
             if not run["completed"] or set(wanted) <= good:
                 continue
-            page = self._api(self._jobs_of(run), f"the jobs of run {run['id']}")
-            good |= {job.get("name") for job in page.get("jobs") or [] if job.get("conclusion") in GREEN}
+            what = f"the jobs of run {run['id']}"
+            jobs = _whole(self._api(self._jobs_of(run), what), "jobs", what)
+            good |= {job.get("name") for job in jobs if job.get("conclusion") in GREEN}
         return good
 
 
@@ -250,6 +267,7 @@ class Azure:
 
     def __init__(self, repo: str, primary: str, url: str):
         self.repo, self.primary, self.url = repo, primary, url
+        self.cut: str | None = None  # why the build list may miss a build
         self.verdict = build_policy.read(_tool, repo, url, primary)
 
     def close(self) -> None:
@@ -267,15 +285,26 @@ class Azure:
         org, project, _name = azure_target(self.url)
         born = int(_git(self.repo, "log", "-1", "--format=%ct", content["head"] or content["commit"]))
         since = datetime.fromtimestamp(born, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        page = _json(["az", "rest", "--method=get", f"--resource={build_policy.AZURE_DEVOPS_RESOURCE}",
+        argv = ["az", "rest", "--method=get", f"--resource={build_policy.AZURE_DEVOPS_RESOURCE}",
                       f"--url={org}/{quote(project, safe='')}/_apis/build/builds?repositoryId={repository}"
                       f"&repositoryType=TfsGit&minTime={since}&queryOrder=queueTimeAscending"
-                      f"&$top={AZURE_TOP}&api-version=7.1", "--output=json"], "the builds")
+                      f"&$top={AZURE_TOP}&api-version=7.1", "--output=json"]
+        answer = _tool("", *argv, "--debug")
+        if answer[0] != 0:
+            _json(argv, "the builds")  # asked again for the words of `az`, which `--debug` buries
+            raise Unanswered("the builds: az failed, and answered when asked again")
+        page, log = _parsed("az", answer, "the builds"), answer[2]
         rows = page.get("value") if isinstance(page, dict) else None
         if not isinstance(rows, list):
             raise Unanswered("the builds: the list has no `value`")
         if len(rows) >= AZURE_TOP:
             raise Unanswered(f"the builds since {since}: {AZURE_TOP} or more, so the list may be cut")
+        if _TOKEN_RE.search(log):
+            self.cut = f"the builds since {since}: the list was cut at a continuation token"
+        elif not _HEADERS_RE.search(log):
+            self.cut = f"the builds since {since}: az showed no response headers, so the list may be cut"
+        elif page.get("count", len(rows)) != len(rows):
+            self.cut = f"the builds since {since}: the list did not come whole"
         found = []
         for row in rows:
             event, commit = row.get("reason"), row.get("sourceVersion")
@@ -344,6 +373,8 @@ def judge(host: "GitHub | Azure", content: dict) -> dict:
                               + (f", after its job {', '.join(r['jobs'])} ended red" if r.get("jobs") else "")
                               for r in out["red"]]
             return out
+        if host.cut:
+            raise Unanswered(host.cut)
         out["required"] = wanted = host.required()
         if not wanted:
             out["reasons"] = [f"{host.primary} requires no check, so nothing says which run is the gate"]
