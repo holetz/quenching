@@ -225,6 +225,23 @@ class AgentTimeTests(unittest.TestCase):
         self.assertEqual((got["written"], [m["from"] for m in got["moved"]]), (1, [self.ids[1]]), got)
         self.assertEqual((self.stored(self.ids[0]), self.stored(self.ids[1])["sessions"]), (taker, "1"))
 
+    def test_a_holder_measured_in_the_same_run_reports_what_it_had_stored(self):
+        self.planned_then_built()
+        self.store([(0, 10), (5, 15), (100, 102)])
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_v2 SET parent_id = 's1', title = '' WHERE id = 's0'")
+        db.commit()
+        db.close()
+        self.titled(self.ids[1], "s1", "s2")
+        self.claim("s0", self.ids[0])
+        _, got = self.run_verb("--all", "--write")
+        holder = next(m for m in got["measured"] if m["id"] == self.ids[1])
+        self.assertEqual((holder["was"]["total"], holder["was"]["sessions"], holder["total"], holder["sessions"]),
+                         ("20.0", "2", 12.0, 2), got)
+        self.assertEqual(self.stored(self.ids[1])["total"], "12.0")
+        fields = next(c["fields"] for c in got["changes"] if c["id"] == self.ids[1])
+        self.assertEqual(fields["total"], {"was": "20.0", "now": "12.0"})
+
     def test_a_record_left_with_no_session_is_dropped(self):
         self.store([(0, 10)])
         self.titled(self.ids[1], "s0")
