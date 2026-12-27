@@ -11,8 +11,10 @@ https://learn.microsoft.com/en-us/rest/api/azure/devops/policy/configurations/li
 holds every PR · `absent`: none applies · `unreadable`: nothing is claimed either way.
 
 The endpoint pages by a continuation token `az rest` does not print, so a page holding `$top`
-entries, or a `count` that disagrees with them, may be cut: only `present` survives it. Each
-policy's `scope` is checked again here. Every text quoted from the server or `az` is cleaned,
+entries, or a `count` that disagrees with them, may be cut: only `present` survives it. A
+`present` verdict asked with `mark_partial` carries `partial`, the why, when `definitions` may not be
+every blocking pipeline: a cut page, a malformed configuration or a holding one that names no
+pipeline. Each policy's `scope` is checked again here. Every text quoted from the server or `az` is cleaned,
 because the autopilot copies the warning into its report.
 """
 from __future__ import annotations
@@ -104,7 +106,8 @@ def _covers(config: dict, repository: str, branch: str, default: str | None) -> 
     return None if unknown else False
 
 
-def _judge(configs: list, repository: str, branch: str, default: str | None) -> dict:
+def _judge(configs: list, repository: str, branch: str, default: str | None,
+           mark_partial: bool) -> dict:
     weak, malformed, holding = [], False, []
     for config in configs:
         if isinstance(config, dict):
@@ -130,13 +133,17 @@ def _judge(configs: list, repository: str, branch: str, default: str | None) -> 
         else:
             weak.append({"name": found[0], "why": found[1]})
     if holding:
-        return {"state": "present", "definitions": sorted({n for n in holding if isinstance(n, int)})}
+        named = [n for n in holding if isinstance(n, int)]
+        verdict = {"state": "present", "definitions": sorted(set(named))}
+        if mark_partial and (malformed or len(named) != len(holding)):
+            verdict["partial"] = "a policy configuration came back malformed"
+        return verdict
     if malformed:
         return {"state": "unreadable", "why": "a policy configuration came back malformed"}
     return {"state": "unenforced", "policies": weak} if weak else {"state": "absent"}
 
 
-def read(tool: Tool, cwd: str, remote_url: str, branch: str) -> dict:
+def read(tool: Tool, cwd: str, remote_url: str, branch: str, *, mark_partial: bool = False) -> dict:
     """`{state, ...}` for `branch`; two `az rest` GETs and no write. `tool` is preflight's runner."""
     found = azure_target(remote_url)
     if not found:
@@ -152,10 +159,13 @@ def read(tool: Tool, cwd: str, remote_url: str, branch: str) -> dict:
     if listed is None or not isinstance(listed.get("value"), list):
         return {"state": "unreadable", "why": why or "the policy list has no `value`"}
     entries = listed["value"]
-    verdict = _judge(entries, repo["id"], branch, repo.get("defaultBranch"))
+    verdict = _judge(entries, repo["id"], branch, repo.get("defaultBranch"), mark_partial)
     cut = len(entries) >= TOP or listed.get("count") != len(entries)
-    if cut and verdict["state"] != "present":
-        verdict = {"state": "unreadable", "why": "the policy list may be incomplete"}
+    if cut:
+        if verdict["state"] != "present":
+            verdict = {"state": "unreadable", "why": "the policy list may be incomplete"}
+        elif mark_partial:
+            verdict["partial"] = "the policy list may be incomplete"
     verdict["repositoryId"] = repo["id"]
     return verdict
 

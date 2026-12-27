@@ -6,10 +6,10 @@ import re
 from datetime import date
 from typing import Any, Callable, Mapping
 
-from quenching.common.dates import today
+from quenching.common.dates import local_day, today
 from quenching.portal.panel import Refused, kept_reason
 from quenching.portal.words import day as written_day, language, noted, tr, trn
-from quenching.specs.parse.epics import organises_work
+from quenching.specs.parse.epics import SPEC_REF_RE, organises_work
 from quenching.specs.schema import is_abandoned
 
 #: The steps of the board, in order: each groups derived stages of the store.
@@ -101,11 +101,80 @@ def state_of(verdict: object, has_spec: bool, stage: object, records: set[str], 
 
 
 def age_days(day: object) -> int | None:
-    """Whole days since `day` (an ISO date), or None when it is not one."""
+    """Whole days since `day`, an ISO date or a recorded moment (its local day), or None when it is neither."""
     try:
-        return max(0, (date.fromisoformat(today()) - date.fromisoformat(str(day)[:10])).days)
+        return max(0, (date.fromisoformat(today()) - date.fromisoformat(local_day(str(day)))).days)
     except ValueError:
         return None
+
+
+def pr_verdicts(verb: Verb, rows: Mapping[str, Mapping], ids) -> dict[str, str]:
+    """`{id: "unmerged" | "unread"}` of the specs among `ids` that the archive alone would call delivered and their
+    pull request does not. Only an archived, not abandoned spec with a `pr` record is asked about, all in one read;
+    a refused one leaves them all `unread`. `rows` are the `list --full --phase all` rows by id."""
+    asked = sorted({s for i in ids if (s := str(i)) in rows and delivered(rows[s])
+                    and "pr" in marked(rows[s].get("records"))})
+    if not asked:
+        return {}
+    try:
+        return _doubts(verb, asked)
+    except Refused:
+        return dict.fromkeys(asked, "unread")
+
+
+def archived_verdicts(verb: Verb, ids, listed: Callable[[], Mapping[str, Mapping]]) -> dict[str, str]:
+    """`pr_verdicts` for archived specs whose rows are not at hand: the loan's read passes over an abandoned one and
+    one with no `pr` record by itself. `listed` answers the rows only when that read is refused, to say which of
+    them are `unread`."""
+    asked = sorted({str(i) for i in ids})
+    if not asked:
+        return {}
+    try:
+        return _doubts(verb, asked)
+    except Refused:
+        return pr_verdicts(verb, listed(), asked)
+
+
+def _doubts(verb: Verb, asked: list[str]) -> dict[str, str]:
+    found = verb("verdicts", *asked)["verdicts"]
+    said = {"unmerged": "unmerged", "unverified": "unread"}
+    return {s: said[found[s]] for s in asked if found.get(s) in said}
+
+
+#: The words of a verdict that keeps an archived spec from being a delivery.
+VERDICT_WORD = {"unmerged": noted("Sem merge"), "unread": noted("Não lida")}
+
+
+def checking(loan) -> int:
+    """PRs the loan is still asking the provider about: their specs read unverified meanwhile."""
+    pending = getattr(loan, "pending_lookups", None)
+    return int(pending()) if pending else 0
+
+
+def unproven(totals: Mapping[str, object], specs, verdicts: Mapping[str, str]) -> dict[str, int]:
+    """The `totals` of a scope with the stories in `verdicts` taken out of `done` and put back in `remaining`. Each
+    row of `specs` in `verdicts` is rewritten as not done, with its `verdict`."""
+    found = {k: int(totals.get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
+    for row in specs:
+        verdict = verdicts.get(str(row["id"]))
+        if verdict is None:
+            continue
+        if row.get("story") and row.get("done"):
+            found["done"] -= 1
+            found["remaining"] += 1
+        row.update(done=False, verdict=verdict)
+    return found
+
+
+def level_of(row: Mapping[str, Any]) -> str | None:
+    """The `level` of a row, and `feature` for one whose only spec items are task lines the grammar does not read:
+    the store reads it as a story, and its lines would then be in no count. A spec id alone is no item: a line needs
+    the `— spec:` mark."""
+    level = row.get("level")
+    if level == "story" and any(isinstance(line, Mapping) and SPEC_REF_RE.search(str(line.get("text") or ""))
+                                for line in row.get("malformedTasks") or ()):
+        return "feature"
+    return level
 
 
 def wave_title(title: object, number: int) -> str:

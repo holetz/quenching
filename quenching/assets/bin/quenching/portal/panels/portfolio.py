@@ -18,7 +18,7 @@ from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
+from quenching.portal.panels.reading import (HEALTH, abandoned, checking, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
                                               state_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 
@@ -158,7 +158,7 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
 
 def _features(ids, rows: Mapping[str, dict]) -> list[str]:
     """The features among `ids`, each once."""
-    return [s for s in dict.fromkeys(ids) if s and (rows.get(s) or {}).get("level") == "feature"]
+    return [s for s in dict.fromkeys(ids) if s and level_of(rows.get(s) or {}) == "feature"]
 
 
 #: The milestones the card of the home screen lists.
@@ -244,8 +244,7 @@ class Portfolio(Panel):
 
     def _checking(self) -> int:
         """PRs the loan is still asking the provider about: their members read unverified meanwhile."""
-        pending = getattr(self.loan(), "pending_lookups", None)
-        return int(pending()) if pending else 0
+        return checking(self.loan())
 
     def _milestones(self, ctx: PortalContext) -> marcos.Milestones:
         return marcos.Milestones(self._verb, ctx, self._verb(ctx, "config"))
@@ -284,9 +283,10 @@ class Portfolio(Panel):
             if "unread" in left and left <= {"unread", "done"}:
                 unsure.add(m["label"])      # all it has left was not read: it is not a feature to define
             judged += [(m["spec"] or m["label"], m["state"]), *states.items()]
+            row = specs.get(m["spec"]) or {}      # a feature whose lines are unread has no story to count
             m["stories"] = ({s: (state, state == "blocked") for s, state in states.items()
                              if s not in releases and s not in gone}
-                            if states else None)
+                            if states or level_of(row) != row.get("level") else None)
             m["carried"] = {s: state for s, state in states.items() if s in releases}
         # The releases the epic holds, its own and those of its features: no count takes them, the health does.
         carried = {s: state for m in members for s, state in m["carried"].items()}
@@ -300,7 +300,7 @@ class Portfolio(Panel):
         # The epic's own unread task lines and those of its features: either makes every count of it a floor.
         unread = epic["malformed"] + sum(len(specs[spec].get("malformedTasks") or ())
                                          for spec in {m["spec"] for m in members}
-                                         if (specs.get(spec) or {}).get("level") == "feature")
+                                         if level_of(specs.get(spec) or {}) == "feature")
         found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
@@ -454,8 +454,8 @@ class Portfolio(Panel):
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
             kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
-            stories = {*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")} - releases
-            row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
+            stories = {*below, *(s for s in own if level_of(specs.get(s) or {}) != "feature")} - releases
+            row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
                            "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
@@ -476,7 +476,7 @@ class Portfolio(Panel):
                 "lane": "blocked" if tarefas.blocked(s) else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
-                "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
+                "stories": len(set(below) - releases - gone) if level_of(s) == "feature" else None,
                 "releases": len(releases.intersection(below)),
             })
         project = query.get("project", "")
@@ -510,7 +510,7 @@ class Portfolio(Panel):
                   "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "version": marcos.order_version(config.get("milestones") or []),
-                "specs": [], "cli": f"{CQ} milestones --json"}
+                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
         if current is None:
@@ -532,7 +532,8 @@ class Portfolio(Panel):
             full = everything.get(spec) or {}
             kind = full.get("workItemType")
             records = marked(full.get("records"))
-            step = "done" if row.get("done") else "blocked" if row.get("blocked") else lane(row.get("stage"), records)
+            step = row.get("verdict") or ("done" if row.get("done") else "blocked" if row.get("blocked") else
+                                          lane(row.get("stage"), records))
             waits = step != "blocked" and row.get("stage") == "ready" and "approved" not in records
             who = person_of(full)
             place = [tr("Feature · {title}", title=titles.get(features[0], "#" + features[0])) if features
@@ -547,10 +548,11 @@ class Portfolio(Panel):
                 "stage": row.get("stage"), "blocked": bool(row.get("blocked")),
                 "also": [milestones.chip(i) for i in row.get("otherMilestones") or () if i in milestones.index],
             })
-        order = {"blocked": 0, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
+        order = {"blocked": 0, "unmerged": 2, "unread": 2, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
         rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            "forecast_off": current["forecast_off"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
             "motive": current["motive"], "text": current["text"],
             "history": marcos.history(current, people), "impediments": marcos.impediments(current),
@@ -569,7 +571,7 @@ class Portfolio(Panel):
         if wanted:
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
-        return {"projects": listed, "selected": selected, "today": marcos.today(),
+        return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -773,6 +775,10 @@ class Portfolio(Panel):
         gone = {i for i, r in everything.items() if abandoned(r)}
         states, stories = self._states(ctx, [e["id"] for e in epics if epic_id in ("", e["id"])], lists,
                                        schedule.get("composites") or {}, specs, everything, gone)
+        # A spec no open epic or feature lists has no verdict of a composition: its pull request is read here.
+        states.update(pr_verdicts(lambda *argv: self._verb(ctx, *argv), everything,
+                                  (n["id"] for n in nodes_all if n.get("phase") == "archive"
+                                   and str(n["id"]) not in states and str(n["id"]) not in gone)))
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
@@ -851,7 +857,7 @@ class Portfolio(Panel):
                           [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
-            "today": marcos.today(),
+            "today": marcos.today(), "checking": self._checking(),
             "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }
