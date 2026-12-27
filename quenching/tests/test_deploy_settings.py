@@ -155,6 +155,20 @@ class TheSettingsMerge(unittest.TestCase):
         self.assertNotIn("if", hook)
         self.assertEqual({}, load(settings.merge(first.text, [])))
 
+    def test_the_guard_rules_replace_the_narrower_ones_of_an_older_deploy(self):
+        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())["modules"]
+        guard, = (h for m in modules for h in m.get("owned", {}).get("hooks", [])
+                  if h["name"] == "guard-shell")
+        older = {**guard, "if": ["Bash(git *)", "Bash(gh pr *)", "Bash(az *repos pr *)",
+                                 "PowerShell(gh pr *)", "PowerShell(az *repos pr *)"]}
+        theirs = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [USER_HOOK]}]}}
+        first = settings.merge(json.dumps(theirs), want(older))
+        second = settings.merge(first.text, want(guard))
+        groups = load(second)["hooks"]["PreToolUse"]
+        self.assertEqual([USER_HOOK], groups[0]["hooks"])
+        self.assertEqual(guard["if"], [h["if"] for g in groups[1:] for h in g["hooks"]])
+        self.assertEqual(second.text, settings.merge(second.text, want(guard)).text)
+
     def test_a_name_a_shell_could_expand_is_refused(self):
         for name in ("a b", "x;rm", "$x", "dispatch"):
             with self.subTest(name=name), self.assertRaises(ValueError):
