@@ -391,7 +391,7 @@ every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a doubl
 break is refused, and so is `if` on any event but `PreToolUse` and `PostToolUse`, the two where the
 skip was measured (below): on `SessionStart` a handler carrying it never runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
 subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
-form no rule names (`/usr/bin/git commit`, `bash -c "git commit …"`) reaches no body. A command that
+form no rule names (`bash -c "git commit …"`) reaches no body. A command that
 matches two rules starts two processes, whose identical denies the harness combines. A body whose
 check cannot be written as such rules declares no `if`. A harness that ignored the field would run
 every handler on every call.
@@ -414,6 +414,28 @@ a throwaway project whose hooks wrote a marker and denied the call):
 That CLI looks past `env` in fact, which neither page promises: the rule covers what the program's own
 rule misses, and every `env …` command if that reading changes. Cost: one more hook start, median 36 ms (30
 runs, `env FOO=1 ls`), only on a command that has an `env …` part.
+
+**`guard-shell` names `git`, `gh` and `az` by name and by path** (`Bash(gh *)`, `Bash(*/gh *)`, the
+same for the other two, and the `PowerShell(…)` twins). Measured on 2026-12-27 (CLI 2.1.358, Linux,
+`claude -p` in a throwaway project: one handler per rule wrote a marker, and one with no `if` denied
+every call, so no command ran):
+
+| Command | Rule that starts, of the two |
+| --- | --- |
+| `gh --version`, `gh`, `gh -R o/r pr view 1 --help`, `"gh" --version` | `Bash(gh *)` |
+| `/usr/bin/gh …`, `./gh …`, `"/usr/bin/gh" …`, also after `FOO=1` or `ls &&` | `Bash(*/gh *)` |
+| `git …`, `az …` by name; `/usr/bin/git …`, `/usr/bin/az …` | the same pair of each program |
+| `gh.exe --version` in the Bash tool | neither |
+
+A rule that names more than the program (`gh pr *`, `*/gh *`, `*/az *`, `az *repos pr *`) also started
+on a line with `$(…)` or backticks where `gh *` and `az *` did not. On every probed line where
+`Bash(gh pr *)` or `Bash(az *repos pr *)` started, `Bash(*/gh *)` or `Bash(*/az *)` started too, so
+`guard-shell` dropped the two narrow rules; `deny-claude-coauthor` keeps its `gh pr *`, so a `gh pr`
+call starts two processes. In the PowerShell tool (`pwsh` on Linux; Windows was not run) `gh *` and
+`az *` started on every line the narrow rules did, case was ignored, `gh.exe` started
+`PowerShell(gh *)`, and `& $gh pr merge 1` started no rule, the narrow ones included. No rule names a
+backslash path: not measured. Cost: a call that started nothing before, as `gh --version`, pays one
+guard start, median 44 ms (30 runs), beside 30 ms for the command.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
@@ -581,8 +603,8 @@ process, the slot rule is a copy of `common/slot_paths.slot_number` that a confo
 destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. In Claude Code the hook starts only for a command one of its `if` rules matches; `Bash(env *)` starts it for `env …`, as measured above. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
-plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*`, `*.env*` and `env *` for `Bash` and `*worktree add*` for
+copy by variable, alias or script goes unseen. Its `if` names `git`, `gh` and `az`, by name and by path, for both shells, the wrapped push and branch
+rules, plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*`, `*.env*` and `env *` for `Bash` and `*worktree add*` for
 `PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
