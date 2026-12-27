@@ -11,11 +11,11 @@ import os
 import re
 
 from quenching.common.git import SAFE, _git_run
-from quenching.common.workref import merged_spec
+from quenching.common.workref import _MERGE_BRANCH_RE, PR_FROM_RE, branch_spec, merged_spec
 
 _BACK_MERGE = re.compile(r"back-merge/\d{4}-\d{2}-\d{2}")
 _REV = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})(?:\^1)?")
-_WORK_ITEMS = re.compile(r"Related work items:(.*)")
+_WORK_ITEMS = re.compile(r"^Related work items:(.*)$", re.M)
 
 
 def eligible(cwd: str, base: str, head: str) -> bool:
@@ -35,9 +35,17 @@ def eligible(cwd: str, base: str, head: str) -> bool:
 
 
 def names(subject: str, body: str, sid: str) -> bool:
-    """Whether a commit names the spec: its branch in a merge subject or as the subject's prefix,
-    or its id among Azure's `Related work items`. A bare semantic subject names no spec."""
-    return merged_spec(subject) == sid or any(
+    """Whether a commit names the spec: its branch in a merge subject or as the `<branch>: `
+    prefix, or its id on a `Related work items:` line. A bare semantic subject names no spec, and
+    a revert, which takes the work out, is no proof."""
+    if subject.startswith("Revert "):
+        return False
+    if PR_FROM_RE.match(subject) or _MERGE_BRANCH_RE.match(subject):
+        named = merged_spec(subject)
+    else:   # `merged_spec` also reads a subject with no `: `, which is prose here
+        prefix, colon, _ = subject.partition(": ")
+        named = branch_spec(prefix) if colon and not re.search(r"\s", prefix) else None
+    return named == sid or any(
         sid in re.findall(r"#(\d+)", line) for line in _WORK_ITEMS.findall(body))
 
 
