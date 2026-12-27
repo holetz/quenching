@@ -35,6 +35,19 @@ class Flow(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
 
+    def test_the_backlog_is_judged_in_waves_on_one_yes(self):
+        for said in ("A wave is 6 runs", "cq config machine --wait", "on a second 75 the wave is one "
+                     "run", "batch=<25 × runs of the wave>", "all of the wave in one message",
+                     "ask them once", "40 to 115 thousand new tokens per run, about 76 thousand",
+                     "It does not cover older lines, the grouping list, or creating or linking specs",
+                     "Ask again only when the recorded tokens pass the upper figure shown",
+                     "marks nothing: its lines come back in the next wave",
+                     "Stop when a wave changes no `remaining`", "or the path alone when no line is sure",
+                     "Without `--cap` there is no limit"):
+            with self.subTest(said=said):
+                self.assertIn(said, self.text)
+        self.assertNotIn("8 runs", self.text)
+
     def test_components_read_is_named_nowhere(self):
         section = SCOUT.read_text(encoding="utf-8").split("## Judging old lines")[1]
         for text in (self.text, flat(section)):
