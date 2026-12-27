@@ -159,6 +159,48 @@ class UnreachableRemote(GitStoreFixture):
         said = self.check(True, {write: code for write, (_, code) in WRITES.items()})
         self.assertIn(TAILS[0], said["okrs/objective"]["message"])
 
+    def test_the_writes_the_refusals_stop_early_reach_the_remote_without_the_address(self):
+        path = self.project("c", True)
+        config = pathlib.Path(path, ".agents", "quenching.json")
+        held = json.loads(config.read_text("utf-8")) if config.exists() else {"backend": "git"}
+        held.setdefault("specs", {})["teams"] = [{"id": "t1", "name": "Team"}]
+        config.parent.mkdir(exist_ok=True)
+        config.write_text(json.dumps(held), "utf-8")
+        backend, refusal = store_loan.open_store(path)
+        self.assertFalse(refusal)
+        portal = srv.Portal(path, "t0ken", store=backend, lender=store_loan, port=4321, nonce="n0nce")
+        headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken", "Origin": "http://127.0.0.1:4321",
+                   "Content-Type": "application/json"}
+        said, terminal = [], io.StringIO()
+
+        def call(method, target, body=None, status=200):
+            raw = b"" if body is None else json.dumps(body).encode()
+            code, head, answer = portal.handle(method, target, headers, raw)
+            self.settle()
+            said.append(json.dumps(head) + answer.decode("utf-8"))
+            self.assertEqual(status, code, (target, answer))
+            return json.loads(answer)
+
+        def version(panel, read):
+            return call("GET", f"/api/panels/{panel}/{read}")["version"]
+
+        a, b = self.specs
+        with contextlib.redirect_stderr(terminal), mock.patch.object(sys, "__stderr__", terminal):
+            call("POST", "/api/panels/tarefas/capture", {"title": "By portal", "problem": "x"})
+            call("POST", "/api/panels/tarefas/note", {"spec": a, "text": "a risk"})
+            call("POST", "/api/panels/tarefas/rank",
+                 {"spec": b, "before": a, "version": version("tarefas", "board")})
+            call("POST", "/api/panels/portfolio/rank",
+                 {"spec": a, "before": b, "version": version("portfolio", "portfolio")})
+            epic = call("POST", "/api/panels/portfolio/epic-new", {"title": "Epic", "problem": "x"})["spec"]
+            team = call("POST", "/api/panels/portfolio/epic-team",
+                        {"specs": [epic], "team": "t1", "shown": {epic: ""}}, status=409)
+            unsent = call("GET", "/api/send")["unsent"]
+        self.assertEqual("sp-git-fetch-failed", team["code"])
+        self.assertEqual("sp-git-fetch-failed", unsent["code"])
+        self.assertEqual([], [answer for answer in said if MARKER in answer.lower()])
+        self.assertIn(MARKER, terminal.getvalue())
+
 
 class OnlyQuenchingSpeaks(unittest.TestCase):
     def test_no_panel_payload_carries_its_own_store_read(self):

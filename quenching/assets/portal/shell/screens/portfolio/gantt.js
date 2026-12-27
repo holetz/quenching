@@ -17,8 +17,8 @@ const MONTH = [tr("jan"), tr("fev"), tr("mar"), tr("abr"), tr("mai"), tr("jun"),
 // Em inglês o ano vai inteiro: "Dec 26" seria um dia.
 const monthYear = (d) => `${MONTH[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(LANGUAGE === "en" ? 0 : 2)}`;
 const weekStart = (d) => (LANGUAGE === "en" ? `${MONTH[d.getUTCMonth()]} ${d.getUTCDate()}` : `${iso(d).slice(8)}.${iso(d).slice(5, 7)}`);
-export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), dropped: tr("Abandonada") };
-const FILL = { done: "ok", build: "running", design: "", blocked: "critical", dropped: "" };
+export const STATE = { done: tr("Concluída"), build: tr("Execução e revisão"), design: tr("Desenho e triagem"), blocked: tr("Bloqueada"), unmerged: tr("Sem merge"), unread: tr("Não lida"), dropped: tr("Abandonada") };
+const FILL = { done: "ok", build: "running", design: "", blocked: "critical", unmerged: "attention", unread: "", dropped: "" };
 const MODES = [["marcos", tr("Marcos")], ["epicos", tr("Épicos")], ["times", tr("Times")], ["carga", tr("Carga")]];
 const NO_TEAM = tr("Sem time");
 const parse = (iso) => Date.parse(iso + "T00:00:00Z");
@@ -46,7 +46,7 @@ const span = (items) => {
   const dated = items.filter((i) => i.start);
   return dated.length ? { start: dated.map((i) => i.start).sort()[0], end: dated.map((i) => i.end).sort().pop() } : null;
 };
-const stateOf = (items) => ["blocked", "build", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
+const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
 
@@ -78,11 +78,13 @@ function groupsOf(data, mode, filters) {
     const f = items[id], own = f.state === "dropped" ? [] : features.get(id) || [];
     const range = span([...own, f]);
     const kept = own.filter((s) => s.state !== "dropped");
-    const work = kept.filter((s) => s.level !== "release");
+    // As stories sem linha no cronograma não têm barra, mas contam no estado e nas contas da feature.
+    const all = [...kept, ...(f.unlisted || []).map((state) => ({ state }))];
+    const work = all.filter((s) => s.level !== "release");
     const done = work.filter((s) => s.state === "done").length;
-    const state = f.state === "dropped" ? f.state : kept.length ? stateOf(kept) : f.state;
+    const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
     return { item: { ...f, start: range && range.start, end: range && range.end, state,
-      tasks: work.length ? { done, total: work.length } : f.tasks }, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
+      tasks: work.length ? { done, total: work.length } : f.tasks }, units: work.length ? work : null, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? tr("Release") : tr("Story"), i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
   const rowsOf = (members) => members.filter((i) => i && i.level !== "epic" && keep(i))
@@ -91,9 +93,12 @@ function groupsOf(data, mode, filters) {
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   const groupBar = (rows) => {
     const range = span(rows.map((r) => r.item));
-    const work = rows.filter((r) => r.item.level !== "release" && r.item.state !== "dropped");
-    const done = work.filter((r) => r.item.state === "done").length;
-    return range && { ...range, share: work.length ? done / work.length : 0 };
+    // A contagem do Portfólio: cada story uma vez, uma feature valendo pelas dela.
+    const found = new Map();
+    rows.forEach((r) => (r.units || (r.item.level !== "release" && r.item.state !== "dropped" ? [r.item] : []))
+      .forEach((s) => found.set(s.id || s, s.state)));
+    const done = [...found.values()].filter((s) => s === "done").length;
+    return range && { ...range, share: found.size ? done / found.size : 0 };
   };
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {
@@ -189,7 +194,7 @@ function Load({ data, axis, count, limit, filters, shut, toggle }) {
 
 export const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${tr("{group} (cor de destaque = concluído)", { group })}</span><span><span class="swatch seg-done"></span>${tr("Concluída")}</span>
   <span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span><span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span>
-  <span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span><span><span class="swatch-goal"></span>${tr("Marco")}</span><span><span class="step-mark"></span>${tr("Etapa humana")}</span>`;
+  <span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span><span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span><span><span class="swatch-goal"></span>${tr("Marco")}</span><span><span class="step-mark"></span>${tr("Etapa humana")}</span>`;
 
 // As barras em tabela: o que a linha do tempo diz por posição e cor, por escrito, com dependências, caminho crítico e atraso.
 function BarTable({ bars, steps }) {

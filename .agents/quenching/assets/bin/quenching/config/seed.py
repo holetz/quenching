@@ -72,6 +72,16 @@ def blocked_node(document: dict, key: str) -> str | None:
     return None
 
 
+def declares(document: dict, key: str) -> bool:
+    """Whether `document` holds `key` (dotted), whatever its value."""
+    node = document
+    for part in key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return False
+        node = node[part]
+    return True
+
+
 def set_leaf(document: dict, key: str, value) -> object:
     """Set `key` (dotted) in `document` in place, creating the blocks on its path; every other
     key keeps its place. Returns the previous value (None when absent)."""

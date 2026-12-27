@@ -301,7 +301,7 @@ export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, hr
 
 export const SEGMENT_WORD = {
   done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
-  todo: tr("por concluir"),
+  unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
@@ -445,10 +445,10 @@ export function SearchField({ label, value, onInput, test }) {
 }
 
 export const STEP_WORD = {
-  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"),
+  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
   dropped: tr("Abandonada"),
 };
-const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention" };
+const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention", unmerged: "attention" };
 export function StepPill({ step, prefix = "" }) {
   return html`<${Pill} tone=${STEP_TONE[step] || "neutral"} data-step=${step}>${prefix}${STEP_WORD[step] || tr("Sem spec")}<//>`;
 }
@@ -644,18 +644,31 @@ function Cited({ item, tick }) {
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
 // falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
 // Uma escrita que soma texto e cuja resposta se perdeu (`error.offline`): o portal não sabe se ela foi feita.
-export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto não grava outra vez.");
+export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto nesta aba não grava outra vez.");
+
+// A chave de um envio sem resposta dura mais que o formulário: fica na aba, sob o SHA-256 do corpo, sem o texto. Sem
+// `sessionStorage` (janela privada), fica na página.
+const unanswered = new Map();
+const keyOf = (name) => { try { return unanswered.get(name) || sessionStorage.getItem(name); } catch { return unanswered.get(name); } };
+const keepKey = (name, key) => { unanswered.set(name, key); try { sessionStorage.setItem(name, key); } catch { /* só na página */ } };
+const dropKey = (name) => { unanswered.delete(name); try { sessionStorage.removeItem(name); } catch { /* só na página */ } };
 
 // `once(send, body)` manda o corpo com um `form_key`: o mesmo corpo leva a mesma chave, e o servidor responde o que o
-// primeiro envio gravou. Um sucesso a esquece, e o mesmo texto escrito de novo de propósito é gravado.
+// primeiro envio gravou. Um sucesso ou uma recusa a esquecem, e o mesmo texto escrito de novo de propósito é gravado.
 export function useSendKey() {
-  const last = useRef(null);
   return async (send, body) => {
-    const sent = JSON.stringify(body);
-    if (!last.current || last.current.sent !== sent) last.current = { sent, key: crypto.randomUUID() };
-    const answer = await send({ ...body, form_key: last.current.key });
-    last.current = null;
-    return answer;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
+    const name = "quenching:send:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const key = keyOf(name) || crypto.randomUUID();
+    keepKey(name, key);
+    try {
+      const answer = await send({ ...body, form_key: key });
+      dropKey(name);
+      return answer;
+    } catch (error) {
+      if (error.status >= 400 && error.status < 500) dropKey(name);     // sem resposta, ou 5xx: pode ter gravado
+      throw error;
+    }
   };
 }
 

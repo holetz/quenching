@@ -19,25 +19,29 @@ from contextvars import ContextVar
 from quenching.common.config import find_repo_root, keeps_git_store, repository_document
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
-from quenching.common.output import own_streams
+from quenching.common.output import own_streams, say
 from quenching.specs import claims, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
                                           transport_read_only)
 from quenching.specs.backends.git import LENT, GitBackend, host_store, origin_url
-from quenching.specs.commands.epic import defer_lookups, deferred_lookups
+from quenching.specs.commands import epic as epic_commands
+from quenching.specs.commands.epic import composition_view, defer_lookups, deferred_lookups
+from quenching.specs.completeness import derive
 from quenching.specs.commands.notes import _reader
 from quenching.specs.commands.plan import fetch_first
 from quenching.specs.config import load_config
 from quenching.specs.directory import ACTING
 from quenching.specs.parse import edit
+from quenching.specs.parse.epics import parse_items
 from quenching.specs.parse.sections import OMITTED_LINE
 
 # The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
-                    "schedule", "section", "show", "status", "steps", "waiting"})
+                    "schedule", "section", "show", "status", "steps", "waiting",
+                    "compositions"})
 # (root, argv, reader or caller) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
 _ANSWERS: dict = {}
 #: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
@@ -258,10 +262,36 @@ def _reads(argv: list[str]) -> bool:
     return argv[0] != "effort" or len(argv) == 2
 
 
+def _compositions(root: str, ids: list[str]) -> int:
+    """Prints `{"ok": true, "compositions": {id: composition}}` of `ids`, each as `status <id>` composes it, from one
+    read of what they list and one PR lookup for all of it: asked one by one, each composite costs its own."""
+    backend, err = open_backend(root)
+    if not err:
+        try:
+            holders = {k: info for k, info in backend.read_specs(ids).items() if info}
+            listed = {k: [str(i["spec"]) for i in parse_items(info) if i["spec"]] for k, info in holders.items()}
+            members_, unreadable = members.read_members(
+                backend, list(dict.fromkeys(s for held in listed.values() for s in held)), root)
+            states = epic_commands.pr_states(members_, root)
+            found = {}
+            for k, held in listed.items():
+                derived = derive(backend, holders[k], {s: members_.get(s) for s in held}, unreadable & set(held),
+                                 root, {s: states[s] for s in held if s in states})
+                found[k] = composition_view(holders[k], derived)
+        except BackendRefusal as refused:
+            err = refused.err
+    if err:
+        say(json.dumps({**err, "ok": False}, ensure_ascii=False))
+        return 2
+    say(json.dumps({"ok": True, "compositions": found}, ensure_ascii=False))
+    return 0
+
+
 def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
     """`(exit, payload)` of `cq specs <argv> --json` on the store at `root`, run in this process
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
-    Output that is not one JSON object is the refusal `sp-portal-verb`."""
+    Output that is not one JSON object is the refusal `sp-portal-verb`. `compositions <id>...` is the loan's own read,
+    no verb of `cq specs` (`_compositions`)."""
     from quenching.specs.commands.cli import main
     from quenching.specs.notehint import muted     # a panel shows no hint, so none is spent
     out, err = io.StringIO(), io.StringIO()
@@ -295,7 +325,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
-                    code = main(["--root", root, *argv[:head], "--json", *argv[head:]])
+                    code = _compositions(root, argv[1:]) if argv[:1] == ["compositions"] else \
+                        main(["--root", root, *argv[:head], "--json", *argv[head:]])
                 except SystemExit as exc:
                     code = exc.code if isinstance(exc.code, int) else 2
         finally:

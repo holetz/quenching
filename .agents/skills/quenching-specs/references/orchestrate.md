@@ -27,7 +27,7 @@ Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/t
 **The set of an epic or a milestone is `cq`'s, never this text's.** For `milestone:<id>` or a declared
 epic (`level: epic`) read `specs_read(verb="next", milestone=<id>)` or `specs_read(verb="next", epic=<id>)`
 (`autonomous=true` only under `--autonomous`): `order` is the set to run and `leftOut` names what stays
-out and why (`needs-design`, `needs-approval`, `blocked`, `waiting`). Exit 2 stops with its message; an
+out and why (`needs-design`, `needs-approval`, `revoked`, `blocked`, `waiting`). Exit 2 stops with its message; an
 empty `order` skips to step 4 with `leftOut` as the report. A feature or a list keeps its members.
 **Done when:** the composite, milestone or list is verified to exist and its set is read.
 

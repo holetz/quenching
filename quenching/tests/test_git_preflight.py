@@ -94,6 +94,18 @@ class Preflight(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out["failed"], ["ghAuth"])
 
+    def test_an_origin_on_another_host_is_skipped_not_unauthenticated(self):
+        from quenching.git import preflight
+        for url, status in (("git@gitlab.com:o/r.git", "skipped"),
+                            ("https://gitlab.com/o/r.git", "skipped"),
+                            ("git@github-work:o/r.git", "fail"),          # SSH alias
+                            ("ssh://git@work.gh/o/r", "fail"),            # SSH form
+                            ("https://ghe.example.com/o/r.git", "fail"),  # Enterprise
+                            ("/tmp/bare.git", "fail")):
+            _git(self.repo, "remote", "set-url", "origin", url)
+            with unittest.mock.patch.object(preflight, "_tool", return_value=(1, "", "not logged in")):
+                self.assertEqual(status, preflight._gh_auth(self.repo, None)["status"], url)
+
     def _gh_calls(self, **env):
         log = os.path.join(os.path.dirname(self.repo), "gh.log")
         code, out = self.run_cq(FAKE_GH_LOG=log, **env)

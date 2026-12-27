@@ -1,0 +1,154 @@
+"""What the leak scan used to skip in silence: a file holding a NUL byte, or one git shows as
+binary in a push. Each is now judged when it is text, and named when it is not (spec 3220)."""
+from __future__ import annotations
+
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import _paths  # noqa: F401 — must precede the `quenching` import
+from quenching.common import leak
+
+CQ = pathlib.Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq"
+KEY = "AK" + "IA" + "ABCDEFGHIJ234567"
+ZERO = "0" * 40
+IMAGE = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\xff\xd8\x80"
+TEXTS = {
+    "marked.txt": f"one\nkey {KEY}\n".encode("utf-16"),
+    "little.txt": f"one\nkéy {KEY}\n".encode("utf-16-le"),
+    "big.txt": f"one\nkéy {KEY}\n".encode("utf-16-be"),
+    "wide.txt": f"one\nkey {KEY}\n".encode("utf-32"),
+    "stray.txt": f"\0one\nkey {KEY}\n".encode(),
+}
+
+
+class Unread(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        patcher = mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": "1",
+                                               "GIT_CONFIG_GLOBAL": os.devnull})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.git("init", "-q", "-b", "main")
+        for key, value in (("user.email", "dev@example.org"), ("user.name", "Dev"),
+                           ("commit.gpgsign", "false"), ("core.hooksPath", os.devnull)):
+            self.git("config", key, value)
+        self.pats = leak.patterns(generic_only=True)
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def stage(self, name: str, blob: bytes):
+        (self.root / name).write_bytes(blob)
+        self.git("add", name)
+
+    def commit(self) -> str:
+        self.git("commit", "-q", "-m", "c")
+        return self.git("rev-parse", "HEAD")
+
+    def push(self, unread: list[str], old: str = ZERO) -> list[leak.Finding]:
+        head = self.git("rev-parse", "HEAD")
+        return leak.scan_push(str(self.root), f"r {head} r {old}\n", self.pats, unread=unread)
+
+    def labels(self, findings) -> list[tuple[str, int]]:
+        return sorted((f.where.rsplit(" ", 1)[-1], f.line) for f in findings)
+
+    def test_text_holding_nul_bytes_is_judged_in_the_three_scans(self):
+        for name, blob in TEXTS.items():
+            self.stage(name, blob)
+        unread: list[str] = []
+        expected = sorted((name, 2) for name in TEXTS)
+        self.assertEqual(expected, self.labels(leak.scan_staged(str(self.root), self.pats, unread)))
+        self.assertEqual(expected, self.labels(leak.scan_all(str(self.root), self.pats, unread)))
+        self.commit()
+        self.assertEqual(expected, self.labels(self.push(unread)))
+        self.assertEqual([], unread)
+
+    def test_a_file_that_is_not_text_is_named_and_refuses_nothing(self):
+        self.stage("logo.png", IMAGE)
+        for scan in (leak.scan_staged, leak.scan_all):
+            unread: list[str] = []
+            self.assertEqual([], scan(str(self.root), self.pats, unread))
+            self.assertEqual(["logo.png"], unread)
+        commit = self.commit()
+        unread = []
+        self.assertEqual([], self.push(unread))
+        self.assertEqual([f"commit {commit[:12]}: logo.png"], unread)
+
+    def test_the_verbs_say_which_file_they_did_not_read(self):
+        self.stage("logo.png", IMAGE)
+        for pillar in ("git", "security"):
+            done = subprocess.run([sys.executable, CQ, pillar, "leak", "--staged",
+                                   *(["--generic-only"] if pillar == "security" else [])], cwd=self.root,
+                                  capture_output=True, text=True, encoding="utf-8", timeout=60,
+                                  env={**os.environ, "QUENCHING_DENYLIST_FILE": os.devnull + ".no"},
+                                  input="")
+            if pillar == "git":
+                self.assertEqual((0, ""), (done.returncode, done.stdout), done.stderr)
+                self.assertIn("1 file(s) not read", done.stderr)
+                self.assertIn("logo.png", done.stderr)
+            else:
+                self.assertIn("logo.png", done.stdout + done.stderr)
+
+    def test_past_the_budget_a_file_is_named(self):
+        self.stage("a.txt", TEXTS["stray.txt"])
+        self.stage("b.txt", TEXTS["stray.txt"])
+        unread: list[str] = []
+        with mock.patch.object(leak, "UNREAD_BUDGET", len(TEXTS["stray.txt"])):
+            found = leak.scan_staged(str(self.root), self.pats, unread)
+        self.assertEqual((["a.txt"], ["b.txt"]), ([f.where for f in found], unread))
+
+    def test_a_push_judges_only_what_a_binary_change_adds(self):
+        self.stage("a.txt", f"key {KEY}\n".encode("utf-16"))
+        old = self.commit()
+        self.stage("a.txt", f"key {KEY}\nclean\n".encode("utf-16"))
+        self.commit()
+        self.assertEqual([], self.push([], old))
+
+    def test_a_push_names_a_blob_it_cannot_read_and_judges_the_files_after_it(self):
+        self.stage("a.txt", b"\0gone\n")
+        self.stage("b.txt", TEXTS["stray.txt"])
+        sha = self.git("rev-parse", ":a.txt")
+        commit = self.commit()
+        patch = subprocess.run(["git", "show", "--format=", "--full-index", commit], cwd=self.root,
+                               check=True, capture_output=True, text=True).stdout
+        (self.root / ".git" / "objects" / sha[:2] / sha[2:]).unlink()
+        unread: list[str] = []
+        found = leak._scan_binary(str(self.root), commit[:12], patch,
+                                  leak._Reader(self.pats, unread))
+        self.assertEqual([("b.txt", 2)], self.labels(found))
+        self.assertEqual([f"commit {commit[:12]}: a.txt"], unread)
+
+    def test_a_file_an_attribute_shows_as_binary_is_judged_in_a_push(self):
+        (self.root / ".gitattributes").write_text("*.lock binary\n", encoding="utf-8")
+        self.git("add", ".gitattributes")
+        self.stage("x.lock", f"key {KEY}\n".encode())
+        self.commit()
+        unread: list[str] = []
+        self.assertEqual([("x.lock", 1)], self.labels(self.push(unread)))
+        self.assertEqual([], unread)
+
+    def test_a_merge_that_writes_a_binary_of_its_own_is_judged(self):
+        self.stage("a.txt", "\0base\n".encode())
+        self.commit()
+        self.git("checkout", "-q", "-b", "other")
+        self.stage("a.txt", "\0other\n".encode())
+        self.commit()
+        self.git("checkout", "-q", "main")
+        self.stage("a.txt", "\0main\n".encode())
+        old = self.commit()
+        subprocess.run(["git", "merge", "other"], cwd=self.root, capture_output=True)
+        self.stage("a.txt", f"\0{KEY}\n".encode())
+        self.commit()
+        self.assertIn(("a.txt", 1), self.labels(self.push([], old)))
+
+
+if __name__ == "__main__":
+    unittest.main()

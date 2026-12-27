@@ -1044,6 +1044,8 @@
 
     ".agents/quenching/bin/cq.cmd": "source",
 
+    ".agents/quenching/references/align/conduct.md": "source",
+
     ".agents/quenching/references/align/convergence.md": "source",
 
     ".agents/quenching/references/align/evidence-doctrine.md": "source",

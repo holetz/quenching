@@ -4,10 +4,10 @@ title: Upgrade actions — what a version asks of a deployed repository
 description: "A release ships actions as JSON files; `cq deploy` asks each one's read-only checks, records the pending ids in the target and prints what to do, and never runs an action."
 resource: quenching/assets/bin/quenching/common/upgrade.py, quenching/assets/bin/quenching/deploy/upgrade.py, quenching/assets/bin/quenching/deploy/cli.py
 tags: [architecture, deploy, upgrade, release]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: spec 3120
+source: spec 3120; spec 3219
 maintainer: quenching
 ---
 
@@ -30,6 +30,11 @@ field but `replaces` is required, and an unknown key is an error.
 | `run` | only with `command`: the `cq` words of the command line that is printed |
 | `do` | only with `agent` or `person`: a list of short steps; may name a `/quenching-*` flow |
 | `replaces` | ids of earlier actions |
+
+A check answers about what its action changes and nothing else: an action about one configuration
+key asks `config check <key>`, never the whole `config check`, whose other findings would keep it
+pending. A published action file whose check or steps are wrong is corrected in place: a target that
+recorded its id asks the corrected file on its next deploy.
 
 An action has a runnable done condition; one that nothing can observe stays in the changelog. It is
 safe to repeat, because an interrupted one is done again. Its `run` carries no flag that accepts a
