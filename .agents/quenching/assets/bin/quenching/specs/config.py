@@ -243,6 +243,16 @@ def _read_profiles(out: dict, values: dict) -> None:
             out["profiles"] = {"installed": [front.strip() for front in installed]}
 
 
+def _read_guidance(out: dict, values: dict) -> None:
+    """`shared.guidance`, absent from the answer unless declared, so it costs nothing unused."""
+    declared = values.get("guidance")
+    if isinstance(declared, dict):
+        kept = {flow: text.strip() for flow, text in declared.items()
+                if isinstance(text, str) and text.strip()}
+        if kept:
+            out["guidance"] = kept
+
+
 def _read_placement(out: dict, values: dict) -> None:
     # `azurePlacement` describes the PROJECT, so it is read whatever the host. Every sub-key is
     # optional here; the card and the reader of an old store refuse what they miss.
@@ -617,6 +627,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     _read_azure_states(out, values)
     _read_hooks(out, values)
     _read_profiles(out, values)
+    _read_guidance(out, values)
     _read_placement(out, values)
     _read_subjects(out, values)
     _read_tag_catalog(out, values)

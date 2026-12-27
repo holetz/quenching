@@ -444,12 +444,22 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.uncheckedExceptions", "object", None, "specs", "project",
+   "cq toolchain outdated",
+   ("Dependencies let through unchecked", "A list of `{dependency, reason}` for what cannot be checked "
+                                          "for vulnerabilities; it never covers one that was found. "
+                                          "Edit in the file."),
+   ("Dependências aceitas sem verificação", "Uma lista de `{dependency, reason}` para o que não pode ser "
+                                            "verificado quanto a vulnerabilidades; nunca cobre uma "
+                                            "encontrada. Edite no arquivo."))
 _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    "cq toolchain outdated",
    ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
-                                          "stops the release; absent, it is only reported."),
+                                          "stops the release, and so does a dependency that could not be "
+                                          "checked; absent, both are only reported."),
    ("Vulnerabilidade que para o release", "A partir desta severidade, uma vulnerabilidade conhecida "
-                                          "de uma dependência para o release; ausente, só é relatada."),
+                                          "de uma dependência para o release, e uma dependência que não pôde "
+                                          "ser verificada também; ausente, as duas são só relatadas."),
    choices=["low", "moderate", "high", "critical"])
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
@@ -481,9 +491,11 @@ for _name, _en, _pt in (
     _k(f"shared.gitConventions.{_name}", "prose", None, "git", "project", "cq git conventions",
        (_en, "A prose directive the git pillar follows, never a template."),
        (_pt, "Uma diretiva em prosa que o pilar git segue, nunca um template."))
-for _name in ("autopilot", "improve", "develop", "execute", "review"):
-    _k(f"shared.guidance.{_name}", "prose", None, "specs", "project",
-       "/quenching-specs autopilot" if _name == "autopilot" else "declared, not yet read",
+for _name, _reader in (("autopilot", "/quenching-specs autopilot"),
+                       ("improve", "/quenching-specs improve"),
+                       ("execute", "/quenching-specs execute"),
+                       ("review", "/quenching-git pr-review only")):
+    _k(f"shared.guidance.{_name}", "prose", None, "specs", "project", _reader,
        (f"Guidance: {_name}", "The project's focus and cautions for this flow, in prose; never widens a grant."),
        (f"Contexto: {_name}", "O foco e os cuidados do projeto para este fluxo, em prosa; nunca amplia grant."))
 _k("shared.gitIdentity.allowedEmails", "strings", None, "git", "project",

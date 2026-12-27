@@ -55,6 +55,18 @@ class ConfigFields(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(json.loads(out), {"ok": True, "storeRefusal": None})
 
+    def test_guidance_is_answered_only_when_declared(self):
+        code, out = self.run_cq("--fields", "guidance.execute")
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(json.loads(out)["guidance.execute"])
+        self.assertNotIn("guidance", json.loads(self.run_cq("--json")[1]))
+        config = pathlib.Path(self.tmp) / ".agents" / "quenching.json"
+        config.write_text(json.dumps({"backend": "git", "shared": {"guidance": {
+            "execute": " small steps ", "review": "  "}}}), encoding="utf-8")
+        self.assertEqual(json.loads(self.run_cq("--json")[1])["guidance"], {"execute": "small steps"})
+        self.assertEqual(json.loads(self.run_cq("--fields", "guidance.execute")[1])["guidance.execute"],
+                         "small steps")
+
     def test_an_unknown_or_empty_field_is_refused_with_the_valid_ones(self):
         for asked in ("sharedPaths,nope", "fileDeclared", ""):
             with self.subTest(asked=asked):

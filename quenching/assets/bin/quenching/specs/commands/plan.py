@@ -3,7 +3,7 @@
 `milestone` writes a spec's `milestones` list through the backend: a value SETS the whole list
 (comma-separated), `--add`/`--remove` edit it, `--clear` empties it; the older `milestone:` key is
 read and dropped from the spec on any write. `milestones` lists the declared milestones with their
-state on today's UTC day or, given an id, its whole scope (`milestone_scope`) and what is still
+state on today's local day or, given an id, its whole scope (`milestone_scope`) and what is still
 missing. `milestone-set` creates, edits, delivers and removes a milestone's element in the store,
 and `milestone-order` writes which milestone comes before which."""
 from __future__ import annotations
