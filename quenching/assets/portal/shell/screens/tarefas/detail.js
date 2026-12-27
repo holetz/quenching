@@ -3,7 +3,7 @@
 import {
   html, useState, useRef, useKeptFocus, api, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag,
   LevelTag, StepPill, Dialog, LEVEL_WORD, ago, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort,
-  minutesText, NO_BASIS, FormDialog, writeNote, may, RoleNote, tr, trn, formatNumber,
+  minutesText, NO_BASIS, FormDialog, writeNote, useSendKey, UNSURE, may, RoleNote, tr, trn, formatNumber,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
 
@@ -59,6 +59,7 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onSta
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(null);
   const field = useRef(null);
+  const once = useSendKey();
   useKeptFocus(field);
   const type = (value) => { setText(value); if (onDraft) onDraft(Boolean(value)); };
   const save = async (event) => {
@@ -69,16 +70,16 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onSta
       let said = tr("Descoberta registrada na #{spec}.", { spec });
       if (note) {
         const kind = ["spec", "milestone", "project"].find((k) => wait[k]);
-        const sent = await writeNote("message", { kind, id: wait[kind], subject: wait.subject, text, reply: note });
+        const sent = await once((body) => writeNote("message", body), { kind, id: wait[kind], subject: wait.subject, text, reply: note });
         said = sent.agent ? tr("Resposta gravada como nota de agente: nada foi encerrado.") : tr("Resposta gravada.");
       } else {
         // uma `decision: ` vai para a spec; o resto vira nota do PO, sobre uma decisão quando pede mudança
-        await write("note", { spec, text: prefix + text, ...(prefix && !toSpec ? { subject: "decision" } : {}) });
+        await once((body) => write("note", body), { spec, text: prefix + text, ...(prefix && !toSpec ? { subject: "decision" } : {}) });
       }
       type("");
       onDone({ kind: "ok", text: said });
     } catch (error) {
-      setRefused(toNotice(error));
+      setRefused({ ...toNotice(error), ...(error && error.offline ? { text: UNSURE } : {}) });
       if (error && error.status === 409 && onStale) onStale();
     } finally {
       setBusy(false);

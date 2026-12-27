@@ -399,6 +399,34 @@ class HumanSteps(StoreCase):
         self.assertEqual(["regra"], [s["id"] for s in self.panel.gantt(self.ctx, {"epic": self.epic})["steps"]])
 
 
+class SearchAndCard(StoreCase):
+    """What the panel gives the search and the home screen, from the list of milestones alone."""
+
+    def declare(self, *found):
+        verb = self.panel._verb
+        listed = [dict(zip(("id", "name", "due", "delivered"), m)) for m in found]
+        self.panel._verb = lambda ctx, *argv: {"milestones": listed} if argv == ("milestones",) else verb(ctx, *argv)
+
+    def test_each_milestone_is_found_and_the_card_has_the_dates_still_to_come(self):
+        self.declare(("later", "Depois", "2099-02-01", None), ("late", "Atrasado", "2000-01-01", None),
+                     ("done", "Feito", "2000-01-01", "2000-01-01"), ("open", "Sem data", None, None))
+        found = self.panel.search(self.ctx)
+        self.assertEqual(["later", "late", "done", "open"], [i.id for i in found.items])
+        self.assertEqual(("Depois", "#/portfolio/marcos/later", "Marco"),
+                         (found.items[0].title, found.items[0].href, found.items[0].kind))
+        card = self.panel.card(self.ctx)
+        self.assertEqual("Próximos marcos", card.title)
+        self.assertEqual([("Atrasado", "attention", "venceu em 2000-01-01"), ("Depois", "ok", "até 2099-02-01")],
+                         [(r.text, r.state, r.detail) for r in card.rows])
+
+    def test_the_card_holds_the_nearest_ones_and_none_is_given_with_nothing_ahead(self):
+        self.declare(*((f"m{n}", f"M{n}", f"2099-01-{n + 1:02d}", None) for n in range(9)))
+        self.assertEqual([f"M{n}" for n in range(portfolio.NEXT_MILESTONES)],
+                         [r.text for r in self.panel.card(self.ctx).rows])
+        self.declare()
+        self.assertEqual((None, pm.Search()), (self.panel.card(self.ctx), self.panel.search(self.ctx)))
+
+
 class Undated(StoreCase):
     def setUp(self):
         tmp = tempfile.mkdtemp(prefix="quenching-portfolio-")

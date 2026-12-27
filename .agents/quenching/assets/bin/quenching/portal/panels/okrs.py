@@ -10,9 +10,10 @@ import json
 import math
 import re
 from typing import Any, Mapping
+from urllib.parse import quote
 
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Search, SearchItem, Summary
 from quenching.portal.panels import marcos
 from quenching.portal.panels.reading import abandoned, lane, marked, shown_reason, spec_ref
 from quenching.portal.panels.tarefas import CONFLICT_MARKERS
@@ -129,6 +130,14 @@ class Okrs(Panel):
     def summary(self, ctx: PortalContext) -> Summary:
         count = self._verb(ctx, "okrs").get("count", 0)
         return Summary("ok", text=trn("{n} objetivo", "{n} objetivos", count), source=self.source)
+
+    def search(self, ctx: PortalContext) -> Search:
+        """Every objective of the store; one it cannot read is named as not read."""
+        payload = self._verb(ctx, "okrs")
+        items = tuple(SearchItem(self.id, str(o["id"]), str(o.get("name") or o["id"]),
+                                 f"#/okrs/{quote(str(o['id']), safe='')}", str(o["id"]), tr("Objetivo"))
+                      for o in payload.get("okrs") or ())
+        return Search(items, tuple(f"{tr('Objetivo')} {ident}" for ident in payload.get("unreadable") or ()))
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
