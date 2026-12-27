@@ -4,13 +4,12 @@
  * casamento não lê arquivo nem inicia processo: o filtro rápido decide antes de tokenizar, e o disco
  * só é tocado quando uma regra precisa do repositório.
  */
-import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
-  ASSIGNMENT, azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts, program,
-  Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
+  ASSIGNMENT, azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, homeOf, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts, program,
+  Overrun, quotedSubstitutions, segments, spent, tilde, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
 export interface Found {
@@ -1073,17 +1072,19 @@ function envOptions(args: string[]): { command: string[]; target: string | null 
   return { command: args.slice(index), target }
 }
 
-/** The command of a segment that `env -C` or `--chdir` runs from another directory, and that
- *  directory, null where the text does not fix it; else null. */
-function envCall(input: string[], start: string | null): { command: string[]; directory: string | null } | null {
+/** The command of a segment run by an `env` with options, at which `commandWords` stops; else null. `moves`: a
+ *  `-C` or `--chdir` runs it from another directory, null where the text does not fix it. */
+function envCall(input: string[], start: string | null): { command: string[]; directory: string | null; moves: boolean } | null {
   let words = input
   let directory = start
   let moves = false
+  let optioned = false
   for (;;) {
     const at = words.findIndex((word) => program(word) === "env" && !ASSIGNMENT.test(word))
     if (at < 0 || commandWords([...words.slice(0, at), "env"]).length) break
     const options = envOptions(words.slice(at + 1))
     if (options === null) return null
+    optioned ||= !!words[at + 1]?.startsWith("-")
     words = options.command
     const { target } = options
     if (target === null) continue
@@ -1095,7 +1096,7 @@ function envCall(input: string[], start: string | null): { command: string[]; di
     const unread = /[*?[{]/.test(target) || target.includes(CR_MARK) || /^~[+-]/.test(target)
     directory = unread ? null : moved(directory, target)
   }
-  return moves ? { command: commandWords(words), directory } : null
+  return optioned ? { command: commandWords(words), directory, moves } : null
 }
 
 // --- where a branch switch runs -----------------------------------------------------------------
@@ -1110,9 +1111,13 @@ const scope: {
   optioned: boolean
   /** Se `$HOME` é o da sessão: o comando não atribui outro. */
   home: boolean
+  /** Whether the PR rules read the flow names trimmed (`judgePr`). */
+  trimmed: boolean
+  /** Whether they read one that trimming changes. */
+  padded: boolean
   /** O comando inteiro em julgamento. */
   command: string
-} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, command: "" }
+} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, trimmed: false, padded: false, command: "" }
 
 const HOME_PREFIX = /^\$(?:HOME|\{HOME\})(?=\/|$)/
 const CD_OPTIONS = ["-P", "-L", "-e"]
@@ -1300,8 +1305,8 @@ function judgeShellText(env: Env, words: string[], directory: string | null, kno
 
 /** `directory` after `cd target` as the text writes it: `moved` collapses `missing/..`, which bash does not. */
 function asWritten(directory: string | null, target: string): string | null {
-  const tilde = target === "~" || target.startsWith("~/")
-  const expanded = tilde ? `${homedir().replace(/\/+$/, "")}${target.slice(1)}` || "/" : target
+  const named = homeOf(target)
+  const expanded = named ? `${named.home.replace(/\/+$/, "")}${named.rest}` || "/" : target
   if (isAbsolute(expanded)) return expanded
   return directory === null ? null : `${directory}${directory.endsWith("/") ? "" : "/"}${expanded}`
 }
@@ -1398,13 +1403,15 @@ function judgeEnv(env: Env, tokens: string[], start: string | null, found: Found
 function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: string | null, found: Found): string | null {
   const stripped = withoutRedirects(raw)
   const { follows, directory } = followedCd(env, stripped, from)
-  let run = follows ? null : envCall(stripped, directory)
+  const optioned = follows ? null : envCall(stripped, directory)
+  let run: { command: string[]; directory: string | null } | null = optioned?.moves ? optioned : null
   if (!run && !follows) { // `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
     const at = stripped.findIndex((word) => basename(word) === "git")
     if (stripped.slice(0, Math.max(at, 0)).some((word) => GIT_PLACE.test(word) && word.endsWith("$"))) {
       run = { command: stripped.slice(at), directory }
     }
   }
+  if (optioned && !waitsForHome()) run ??= optioned
   if (run) {
     const before = stripped.slice(0, stripped.length - run.command.length)
     judgeMoving(env, before, run.command, run.directory, directory ?? start, found)
@@ -1557,6 +1564,37 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   }
 }
 
+const FLOW_KEYS = ["integrationBranch", "releaseBranch", "promotion"]
+
+/** The settings the PR rules read, with `FLOW_KEYS` trimmed as `cq` does in the pass `scope.trimmed` marks. */
+function flowSettings(env: Env, directory: string | null): Section {
+  const settings = gitSettings(env, directory)
+  const padded = FLOW_KEYS.filter((key) => text(settings[key]) !== (text(settings[key])?.trim() ?? null))
+  if (!padded.length) return settings
+  scope.padded = true
+  return scope.trimmed ? { ...settings, ...Object.fromEntries(padded.map((key) => [key, text(settings[key])!.trim()])) } : settings
+}
+
+/** The rules of a `gh` or `az` call, once more with the flow names trimmed when they read a padded one. The second pass
+ *  only adds: trimmed alone, a padded name would let pass what the name as written refuses. */
+function judgePr(env: Env, words: string[], directory: string | null, found: Found): void {
+  scope.padded = false
+  const args = ghCall(words)
+  const az = azCall(words)
+  if (args?.length) judgeGh(env, args, directory, found)
+  if (az) judgeAz(env, az, directory, found)
+  if (scope.trimmed || !scope.padded || waitsForHome()) return
+  scope.trimmed = true
+  try {
+    judgePr(env, words, directory, found)
+  } catch (error) {
+    if (error instanceof Overrun || error instanceof RangeError) throw error
+    // raised, it would drop the denials this reading already has
+  } finally {
+    scope.trimmed = false
+  }
+}
+
 /** O que está errado em cada chave do fluxo que o `cq` recusa ler, como o `unreadable_keys` do hook. */
 function unreadableKeys(settings: Section): string[] {
   const found = ["integrationBranch", "releaseBranch"]
@@ -1584,7 +1622,7 @@ function remoteDefault(env: Env, root: string): string | null {
  */
 function judgeUnreadable(env: Env, bases: Array<string | null>, directory: string | null, found: Found, implicit: boolean): boolean {
   const root = repository(env, directory)
-  const settings = gitSettings(env, directory)
+  const settings = flowSettings(env, directory)
   const wrong = unreadableKeys(settings)
   if (root === null || !wrong.length) return false
   const fallback = remoteDefault(env, root)
@@ -1608,7 +1646,7 @@ function judgeUnreadable(env: Env, bases: Array<string | null>, directory: strin
 /** `gh pr edit --base <primária>` no fluxo de integração: o comando não diz a head do PR aberto, então nega de todo checkout. */
 function judgeRetarget(env: Env, bases: Array<string | null>, directory: string | null, found: Found): void {
   if (judgeUnreadable(env, bases, directory, found, false)) return
-  const settings = gitSettings(env, directory)
+  const settings = flowSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
   if (!(integration && bases.includes(release))) return
@@ -1625,7 +1663,7 @@ function judgeRetarget(env: Env, bases: Array<string | null>, directory: string 
 function judgeReleasePr(env: Env, bases: Array<string | null>, head: string | null, directory: string | null, found: Found): void {
   // o primeiro é a leitura ingênua, que pode tomar o valor de outra opção por base
   if (judgeUnreadable(env, bases, directory, found, bases.slice(1).some((base) => !base))) return
-  const settings = gitSettings(env, directory)
+  const settings = flowSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
   const branch = currentBranch(env, directory)
@@ -1703,7 +1741,7 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), command })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command })
   try {
     scope.reached = reached(env, command, directory)
   } catch {
@@ -1937,19 +1975,14 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   for (const raw of segments(tokens)) {
     check()
     const stripped = withoutRedirects(raw)
-    const words = commandWords(stripped)
     const step = followedCd(env, stripped, where)
     where = step.directory
     if (step.follows) continue
-    copiesSecret(env, words, where, found)
-    const call = gitCall(words, where)
-    if (call) judgeGit(env, call, found)
+    const words = commandWords(stripped)
+    judgeCommand(env, words, where, found)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
-    const args = ghCall(words)
-    if (args && args.length) judgeGh(env, args, where, found)
-    const az = azCall(words)
-    if (az) judgeAz(env, az, where, found)
+    if (words[0]?.startsWith("-") && !waitsForHome()) judgeBehindEnv(env, stripped, where, found)
   }
   try {
     judgePlaces(env, tokens, directory, found, true)
@@ -1965,9 +1998,46 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   }
   try {
     judgeOptioned(env, tokens, directory, found)
+    judgeNamed(env, tokens, directory, found)
   } catch (error) {
     if (error instanceof Overrun || error instanceof RangeError) throw error
     // raised, it would drop the denials this reading already has
+  }
+}
+
+/** The rules that read the command of one segment. */
+function judgeCommand(env: Env, words: string[], directory: string | null, found: Found): void {
+  copiesSecret(env, words, directory, found)
+  const call = gitCall(words, directory)
+  if (call) judgeGit(env, call, found)
+  judgePr(env, words, directory, found)
+}
+
+/** `judgeCommand` for the command behind an `env` with options. It only adds denials. */
+function judgeBehindEnv(env: Env, words: string[], directory: string | null, found: Found): void {
+  try {
+    const run = envCall(words, directory)
+    if (run) judgeCommand(env, run.command, run.directory, found)
+  } catch (error) {
+    if (error instanceof Overrun || error instanceof RangeError) throw error
+    // raised, it would drop the denials this reading already has
+  }
+}
+
+const NAMED_HOME = /~[\p{L}_]/u
+
+/** Whether this pass leaves `~user` as written: it then keeps only the refusals it always gave, and what an
+ *  `env` with options or a padded name adds is judged by `judgeNamed` alone, in the right directory. */
+const waitsForHome = (): boolean => !tilde.named && NAMED_HOME.test(scope.command)
+
+/** The reading once more with `~user` resolved, as the Python guard reads it; it only adds. */
+function judgeNamed(env: Env, tokens: string[], directory: string | null, found: Found): void {
+  if (!waitsForHome()) return
+  tilde.named = true
+  try {
+    judgeReading(env, tokens, directory, found)
+  } finally {
+    tilde.named = false
   }
 }
 
@@ -2343,7 +2413,7 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   }
   if (whole) [before, after] = [frontmatter(before), frontmatter(after)]
   const allowed = Array.isArray(edits.forkAllowed) ? edits.forkAllowed.map(String) : []
-  if (!allowed.includes(rel) && introduces(expression(edits.fork, true), before, after)) {
+  if (!allowed.includes(rel) && [edits.fork, edits.forkKeyed].some((key) => introduces(expression(key, true), before, after))) {
     return `quenching: \`${rel}\` adds \`context: fork\`, and a forked context cannot ask ` +
       "the human. Keep the command in the session, and delegate the reading to a sub-agent when " +
       "isolation is the goal."

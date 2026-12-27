@@ -397,9 +397,6 @@ class Migrate(unittest.TestCase):
         for _ in range(20000):
             value = "".join(draw.choice(tokens) for _ in range(draw.randint(1, 8)))
             first, *rest = re.sub(r"(^|\s)#.*", r"\1", value, flags=re.M).split("\n")
-            plain = first.strip() not in ("", "|") and first.strip()[0] not in "\"'[{"
-            if plain and all(ln[:1] in ("", " ") for ln in rest):
-                continue    # a plain scalar wrapped onto indented lines: read to its first line only
             for nl in ("\n", "\r\n"):
                 text = f"---\nallowed-tools: {value}\nname: x\n---\n".replace("\n", nl)
                 grant = parse_frontmatter(text)["allowed-tools"]

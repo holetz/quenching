@@ -128,6 +128,25 @@ class EachPartFailsAlone(Repository):
                                            "cwd": str(self.root)}))
         return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
 
+    def test_an_added_reading_that_raises_keeps_the_denials_found(self):
+        admin = "gh pr merge 1 --admin; "
+        with mock.patch.object(self.body, "env_call", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i true"))
+        with mock.patch.object(self.body, "judge_release_pr", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i gh pr create --base main"))
+
+    def test_the_trimmed_pass_that_raises_keeps_the_denials_found(self):
+        self.declare({**FLOW, "releaseBranch": " main "})
+        plain = self.body.judge_pr
+
+        def judge_pr(*args):
+            if self.body._trimmed:
+                raise RuntimeError("boom")
+            plain(*args)
+
+        with mock.patch.object(self.body, "judge_pr", judge_pr):
+            self.assertEqual("deny", self.decision("gh pr merge 1 --admin; gh pr create --base main"))
+
     def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
         for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
             with self.subTest(command=command):

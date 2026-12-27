@@ -43,6 +43,7 @@ HANDLERS = {
                    "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
                    "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
                    "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
+                   "Bash(env *)": GUARD,
                    "PowerShell(*worktree add*)": GUARD,
                    "Bash(az *repos pr *)": GUARD, "PowerShell(az *repos pr *)": GUARD, **EDITS},
     "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",

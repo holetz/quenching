@@ -170,6 +170,7 @@
               "Bash(*&)",
               "Bash(*worktree add*)",
               "Bash(*.env*)",
+              "Bash(env *)",
               "PowerShell(git *)",
               "PowerShell(*git *push*)",
               "PowerShell(*git *branch*)",

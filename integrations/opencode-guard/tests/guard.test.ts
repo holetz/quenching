@@ -1196,6 +1196,16 @@ describe("cada parte que aperta falha sozinha", () => {
   }
   afterEach(() => vi.restoreAllMocks())
 
+  it("an added reading that raises keeps the denials found", () => {
+    const probe: Probe = {
+      ...disk,
+      exists: (path) => (path.includes("boomdir") ? boom() : disk.exists(path)),
+      read: (path) => (path.includes("boomdir") ? boom() : disk.read(path)),
+    }
+    const command = "gh pr merge 1 --admin; env -C boomdir gh pr create --base main"
+    expect(verdict(judgeShell(environment(probe), command, root)).decision).toBe("deny")
+  })
+
   it("a leitura extra que não tokeniza deixa a principal de pé", () => {
     for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")
   })

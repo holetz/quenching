@@ -49,6 +49,9 @@ IMPORT_MEMORY = ("quenching/skills/quenching-knowledge/references/import-memory.
 # The minimal building cycle, the one command whose review lives in the PR.
 FORK_ALLOWED = (SKILL_SOURCES + "quenching-specs-cycle/SKILL.md",)
 FORK = re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
+# The same key in quotes or with a blank before the colon, counted apart: in one expression, a quoted key
+# already in the file would let the plain one in.
+FORK_KEYED = re.compile(r"""^[ \t]*(?:"context"|'context'|context(?=[ \t]))[ \t]*:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
 HAIKU = re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)
 FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.M | re.S)
 PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$")
@@ -270,7 +273,7 @@ def judge(path: str, change: dict) -> str | None:
                 "authorizes deleting a memory.")
     if whole:
         before, after = _frontmatter(before), _frontmatter(after)
-    if rel not in FORK_ALLOWED and introduces(FORK, before, after):
+    if rel not in FORK_ALLOWED and any(introduces(key, before, after) for key in (FORK, FORK_KEYED)):
         return (f"quenching: `{rel}` adds `context: fork`, and a forked context cannot ask "
                 "the human. Keep the command in the session, and delegate the reading to a "
                 "sub-agent when isolation is the goal.")

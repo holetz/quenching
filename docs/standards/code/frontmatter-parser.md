@@ -4,7 +4,7 @@ title: Frontmatter parsing — the one parser
 description: The YAML subset `common/frontmatter.py` reads — the comment rule (a `#` opens a comment only at the start of a value or after whitespace, and never inside a quoted scalar), the canonical case list its tests hold it to, the anomaly sidecar, and why the union it now reads is wider than any of the three parsers it replaced
 resource: quenching/assets/bin/quenching/common/frontmatter.py
 tags: [code, parsing, yaml, frontmatter, tools]
-timestamp: 2026-12-24
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, 2026-08-10; lineage in ADR 0004
@@ -105,10 +105,11 @@ A `[` that never closes is reported as `unterminated-list`: the value stays the 
 a `[` alone reads as empty.
 
 **Text the reader leaves out is always named on its key.** What follows the `]` of a list on a later
-line, a line under a value that opens no key (`- Read` and then an unindented `Bash`) and a map part
-with no colon are `unread-text`; `cq components migrate --router` refuses a grant that carries it.
-Two forms are not: a plain scalar wrapped onto indented lines without a trailing comma, read only to
-its first line and not named, and the earlier copies of a repeated key, named `duplicate-key`.
+line, a line under a value that opens no key (`- Read` and then an unindented `Bash`), a map part
+with no colon and the rest of a plain scalar wrapped onto indented lines without a trailing comma are
+`unread-text`; `cq components migrate --router` refuses a grant that carries it. The wrapped scalar is
+named and not folded as YAML does: a consumer that then read more tools could grant more than today.
+One form is not: the earlier copies of a repeated key, named `duplicate-key`.
 
 **A writer replaces what the reader reads.** `value_end` answers where a value ends, from the same
 code that reads it, and every writer of `specs/parse/fields.py` asks it. The extent is the lines the
