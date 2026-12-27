@@ -75,6 +75,10 @@ with members `unstamped` is still pending.
   tag. With a time missing, or equal times, it does. A job stopped by its own timeout also ends
   `cancelled`, so the real failure of a later job that depends on it may be excused: accepted, because
   every required check still has to end green.
+- **What did not come whole, or was not understood, proves nothing.** A run or build list that was cut,
+  or a list of required checks or build policies that may miss one, answers `unknown` where it would
+  have answered `proved`; what was listed as red or missing keeps its answer. The other readers of
+  those lists, such as `cq git preflight`, keep theirs.
 - **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
   nothing is skipped.
 
