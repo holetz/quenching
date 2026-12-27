@@ -52,6 +52,28 @@ Every pytest request is cut to the gate's share — `-n auto` and `-n N` alike. 
 the physical cores; with peers, `cores // live`. Gates waiting for a slot are served in arrival order, and a waiter
 that dies leaves the queue with its kernel lock.
 
+**Every run takes a slot, however it is called.** In this repository `pyproject.toml` loads the plugin
+(`addopts` with `-p scripts.toolchain.slots`, and `pythonpath = ["."]` so the `pytest` script finds it),
+so a bare `pytest <file>` is inside the budget too. A serial run takes one slot and writes no gate
+registration, so many one-file runs do not shrink a gate's share; it waits 480 s in total, and a gate
+waits 300 s in four cycles (`QUENCHING_TEST_SLOT_TIMEOUT` replaces the 480 and the 300). No slot and no
+reading: an xdist worker, a nested run, `--collect-only`, `--help`, `--version` and the fixture and
+marker listings. A run that turns the configuration off (`-o addopts=`, `-c`) and the `unittest`
+fallback stay without a budget. The matrix cell that calls pytest directly declares the runner's CPUs,
+like the others.
+
+**No new run starts while the machine guard holds.** The head of the queue asks
+[the machine guard](/docs/standards/workflows/machine-guard.md) before it takes a free slot; only
+`hold` holds, `ok` and `unknown` proceed, and the suite has no threshold and no reader of its own. A
+run already going is not touched. The wait is said once, naming what it waits for and, for a hold,
+the guard's off switch (`shared.machineGuard.enabled false`). A hold that waiting cannot cure fails at
+once; that one, and a hold still there at the end of the wait, end the run with a `machine-hold:` line
+and exit 75, never a run without a slot. With `CI` set the machine is not read: the runner holds one
+gate, and a hold there only spends the job's time limit.
+
+**What the plugin adds to a bare one-file run is not measured** (spec 3163): the machine was never free
+while it was built, and no load is removed or made for a measure.
+
 **How many gates are running is a count of locks, never of processes.** `pgrep -fc verify_repo.sh`
 counts every process of the wrapper (a gate is three, plus any shell whose command line holds the
 string) and cannot see a full `pytest` run started by hand. `scripts/verify_repo.sh` and a whole-suite
