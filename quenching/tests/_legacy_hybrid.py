@@ -1,12 +1,7 @@
-"""The hybrid serialisation — how a spec document is stored inside a remote issue tracker.
-
-Moved verbatim out of the pre-refactor specs script, where these helpers were defined inside the `github` block
-even though `azure-boards` consumes them at ten call sites. They belong to neither: they are
-the shared format both external backends read and write, so they live here and both import
-them, which is also what keeps `azure` from importing `github`."""
+"""How an older version wrote a spec into an issue or a work item, for the tests that read one back
+(`quenching.specs.legacy`). Nothing in the payload writes this form any more."""
 from __future__ import annotations
 
-import re
 
 from quenching.common.frontmatter import key_name, parse_frontmatter
 
@@ -87,8 +82,7 @@ def hybrid_split(text: str, limit: int | None) -> list[tuple[str, bool]]:
 
 
 # The two ceilings a tracker imposes on the fields this serialisation writes. Named here,
-# beside the helpers both external backends share, rather than inside `GitHubBackend`: the
-# hybrid helpers stopped being GitHub's the moment `azure-boards` started using them.
+# beside the helpers both old stores shared.
 #
 # TITLE: 255, the SMALLER of GitHub's 256-character issue title and Azure Boards'
 # 255-character `System.Title`. One number for one shared helper — the alternative is a cap

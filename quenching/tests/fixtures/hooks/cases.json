@@ -2627,11 +2627,32 @@
    },
    "expect": {
     "decision": "deny",
-    "contains": "backend: git"
+    "contains": "the spec store is the `quenching` branch"
    }
   },
   {
-   "name": "edits: a write under .specs/ without backend git is allowed",
+   "name": "edits: a write under .specs/ with a configuration file that names no backend is denied",
+   "body": "guard-edits",
+   "branch": "plan/7-x",
+   "git": {},
+   "files": {
+    ".agents/quenching.json": "{}\n"
+   },
+   "event": {
+    "tool_name": "Write",
+    "tool_input": {
+     "file_path": "$ROOT/.specs/plans/7.md",
+     "content": "x\n"
+    },
+    "cwd": "$ROOT"
+   },
+   "expect": {
+    "decision": "deny",
+    "contains": "the spec store is the `quenching` branch"
+   }
+  },
+  {
+   "name": "edits: a write under .specs/ with no configuration file is allowed",
    "body": "guard-edits",
    "branch": "plan/7-x",
    "git": {},

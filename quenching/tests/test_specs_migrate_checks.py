@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -34,10 +35,14 @@ def run(source, target, *, write):
     args = argparse.Namespace(json=True, to="git", write=write, accept_loss=False)
     out = io.StringIO()
     with mock.patch.multiple(
-            migrate_mod, load_config=lambda _r: {"backend": "github"},
+            migrate_mod, load_config=lambda _r: {"provider": "github"},
             open_git_backend=lambda _r: (target, {}), open_source=lambda _r, _n: (source, {})), \
-            contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-        code = migrate_mod.cmd_migrate(args, ".", Emitter())
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), \
+            tempfile.TemporaryDirectory() as root:
+        os.mkdir(os.path.join(root, ".agents"))
+        with open(os.path.join(root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"backend": "github"}, handle)
+        code = migrate_mod.cmd_migrate(args, root, Emitter())
     return code, json.loads(out.getvalue())
 
 

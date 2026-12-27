@@ -16,6 +16,9 @@ maintainer: quenching
 The rules live in [spec-backend](../standards/architecture/spec-backend.md); this records why they
 changed.
 
+Amended by [ADR 0030](0030-one-spec-store.md): a tracker is no longer a store, and the card is off unless
+declared.
+
 ## Decision
 
 The canonical spec document lives in `specs/<id>.md` on the `quenching` branch of the code

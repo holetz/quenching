@@ -3,7 +3,7 @@ It denies, with the reason:
 
 * a path on the generated surface: what `cq deploy` writes, as listed in the
   `generated` key of the `rules.json` the deploy leaves beside this body. No `rules.json`, nothing is denied;
-* a path under `.specs/` while the repository declares `backend: git`;
+* a path under `.specs/` in a repository whose configuration file names no other store than git;
 * in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
   dir, a path inside the primary checkout and outside the session's worktree;
 * in the primary checkout, a path edited by a session whose `session_id` is named by the lock of a
@@ -240,7 +240,7 @@ def git_backend(root: str) -> bool:
         path = os.path.join(root, name)
         if os.path.isfile(path):
             document = _json(path)
-            return isinstance(document, dict) and document.get("backend") == "git"
+            return isinstance(document, dict) and document.get("backend") in (None, "git")
     return False
 
 
@@ -255,8 +255,8 @@ def judge(path: str, change: dict) -> str | None:
                 "next deploy. Edit its source (the plugin source, or the repository's own "
                 "`.agents/skills/` or `.agents/rules/`) and run `cq deploy --write`.")
     if rel.startswith(".specs/") and git_backend(root):
-        return (f"quenching: `{rel}` is not the spec store: this repository declares `backend: "
-                "git`. Write specs through `cq specs` or the `quenching` MCP tools.")
+        return (f"quenching: `{rel}` is not the spec store: the spec store is the `quenching` "
+                "branch. Write specs through `cq specs` or the `quenching` MCP tools.")
     before, after, whole = texts_of(path, change)
     leaked = leak_reason(rel, before, after)
     if leaked:

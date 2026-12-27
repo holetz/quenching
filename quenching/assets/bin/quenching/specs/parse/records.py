@@ -340,8 +340,7 @@ def declared_tags(names: list[str], discovery_tag: str | None = None) -> list[st
     the discovery tag — leaving only what the SPEC ITSELF declared.
 
     The one filter every reader of a native tag surface goes through, so `_native_fields`
-    (reassembly), `tags_outside_catalog` (the catalogue check) and `doctor`'s own findings
-    cannot drift into three different ideas of which names belong to the document. A name the
+    (reassembly) and the card's labels cannot drift into two different ideas of which names belong to the document. A name the
     tool renders is not a tag the spec claims, and reading one back would make the next write
     reaffirm it as declared content — the exact duplication a reserved prefix exists to
     prevent."""
@@ -358,19 +357,6 @@ def reconcile_label_set(current: list[str], desired: list[str], prefix: str = "s
     added, in the same pass a PATCH can afford — see `derive_labels`."""
     foreign = [l for l in current if not l.startswith(prefix)]
     return foreign + list(desired)
-
-
-def tags_outside_catalog(tags: list[str], catalog: dict) -> list[str]:
-    """Which of `tags` are not a `tagCatalog` key — pure, so the write-time proposal
-    (`/quenching-specs create`, §4.1) and `doctor`'s `sp-az-tag-uncatalogued` finding (§2.13) share
-    ONE answer rather than two parsers that could disagree.
-
-    No catalog declared flags nothing: `tagCatalog` is optional, and a repository that never
-    declared one has not opted into this validation at all — the same `## Absence is the
-    normal case` every other key here gets."""
-    if not catalog:
-        return []
-    return [t for t in tags if t not in catalog]
 
 
 def spec_tags(info: dict) -> list[str]:
