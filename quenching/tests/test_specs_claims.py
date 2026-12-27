@@ -520,7 +520,7 @@ class PaddedIds(ClaimFixture):
         store = claims.Store(root)
         holder = claims.holder_of(claims.machine_id(root), session)
         lease = claims.new_lease(spec_id, holder, None, 45, at or claims.now())
-        self.assertTrue(store._swap_ref(spec_id, store.make(lease), None))
+        _sh(root, "push", "--quiet", "origin", f"{store.make(lease)}:refs/quenching/claims/{spec_id}")
 
     def refs(self) -> list[str]:
         return sorted(claims.Store(self.a).heads())
