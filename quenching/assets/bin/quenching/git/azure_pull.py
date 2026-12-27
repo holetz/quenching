@@ -18,8 +18,9 @@ from urllib.parse import quote, unquote
 from quenching.common.config import origin_remote
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import azure_target
-from quenching.git.pull import (POLL_S, _az, _branch_moved, _foreign, _pr_key, _spec_vs_merge,
-                                _stale_message, bind_to_head, emit_checks, unreviewed)
+from quenching.git.pull import (POLL_S, UNSTAMPED, _az, _branch_moved, _foreign, _pr_key,
+                                _remote_ends, _spec_vs_merge, _stale_message, bind_to_head,
+                                emit_checks, unreviewed)
 from quenching.git.push import _specs_note
 from quenching.specs.commands.push import sync_store
 from quenching.specs.config import find_repo_root
@@ -227,7 +228,9 @@ def merge_azure(args, match: re.Match) -> int:
         else:
             payload["ok"] = True
             spec = getattr(args, "spec", None)
-            if spec:
+            if owns:
+                payload["merge"] = dict(UNSTAMPED)
+            elif spec:
                 from quenching.git.pull import _stamp_merge
 
                 branch = str(pr["sourceRefName"]).removeprefix("refs/heads/")
@@ -246,6 +249,8 @@ def merge_azure(args, match: re.Match) -> int:
              + _specs_note(payload["specs"]))
         return FINDINGS if reason else OK
 
+    owns: dict = {}   # marked when the head only carries the spec
+
     def other_spec(data: dict) -> dict | None:
         """The GitHub route's refusal of another spec's PR, on what `data` reports."""
         spec = getattr(args, "spec", None)
@@ -253,14 +258,22 @@ def merge_azure(args, match: re.Match) -> int:
             return None
         head, base = (str(data.get(key) or "").removeprefix("refs/heads/")
                       for key in ("sourceRefName", "targetRefName"))
-        return _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")))
+        source, target = ((data.get(key) or {}).get("commitId") for key in
+                          ("lastMergeSourceCommit", "lastMergeTargetCommit"))
+        if data.get("status") != "completed":
+            ends = _remote_ends(base, head, source)
+        elif source and target:   # the range it was completed over
+            ends = lambda: (str(target), str(source))  # noqa: E731
+        else:
+            ends = lambda: "the provider names no merge range"  # noqa: E731
+        return _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")), ends, owns)
 
     def uncovered(data: dict) -> dict | None:
         """The refusal of a repair whose review does not cover the head `data` reports."""
         head, base = (str(data[key]).removeprefix("refs/heads/")
                       for key in ("sourceRefName", "targetRefName"))
         return unreviewed(getattr(args, "spec", None),
-                          data["lastMergeSourceCommit"]["commitId"], base, head)
+                          data["lastMergeSourceCommit"]["commitId"], base, head, owns)
 
     def already_merged(data: dict) -> int:
         bad = other_spec(data)

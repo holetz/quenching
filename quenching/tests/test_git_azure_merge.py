@@ -168,6 +168,19 @@ class AzureMergeTests(unittest.TestCase):
             "1", 226343, URL,
             subject="Merge pull request 226343 from plan/spec into master")
 
+    def test_a_head_that_only_carries_the_spec_completes_and_stamps_nothing(self):
+        pr = {**PR, "status": "completed", "sourceRefName": "refs/heads/develop",
+              "lastMergeTargetCommit": {"commitId": "b" * 40}}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "master"}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow), \
+                mock.patch("quenching.git.carried.carries", return_value=(True, "")) as read, \
+                mock.patch.object(pull, "_stamp_merge") as stamp:
+            code, result = self.run_merge(prs=[pr], spec="1", records=OTHERS)
+        self.assertEqual((code, result.get("merge")),
+                         (0, {"ok": True, "stamped": False, "reason": "carried"}), result)
+        self.assertEqual(read.call_args.args[2:], ("b" * 40, HEAD))
+        stamp.assert_not_called()
+
     def test_another_specs_pull_request_is_refused_before_the_policies(self):
         with mock.patch.object(pull, "_stamp_merge") as stamp:
             for status in ("active", "completed"):

@@ -425,26 +425,29 @@ def _release_pr(base: str, head: str, sid: str) -> bool:
             and (head == flow["base"] or bool(named)))
 
 
-def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> dict | None:
+def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool, ends=None,
+                   owns: dict | None = None) -> dict | None:
     """`_spec_vs_head` for a merge, which also accepts what is the spec's by another proof, never
     for a fork's head: the PR its `pr` record names, a renamed branch still carrying its id (a
-    `release/` or `hotfix/` one only when the record is of that kind), and a composite's release
-    PR."""
-    bad = _spec_vs_head(spec, head)
-    if not bad or bad["code"] != "git-pr-spec-head-mismatch" or fork:
-        return bad
-    backend, _ = open_backend(find_repo_root(os.getcwd()))
-    info, _ = read_one(backend, spec, _Quiet())
-    if str(record_of(info, "pr").get("number")) == str(number):
-        return None
-    sid = str(info["id"])
-    carried = re.match(r"(?:.+/)?(\d+)-", head)
-    kind = head.partition("/")[0] + "/"
-    if (carried and carried.group(1) == sid
-            and (kind not in ("release/", "hotfix/")
-                 or str(record_of(info, "branch").get("work") or "").startswith(kind))):
-        return None
-    return None if has_links(info) and _release_pr(base, head, sid) else bad
+    `release/` or `hotfix/` one only when the record is of that kind), and what `_long_branch`
+    proves over `ends()`, the range of the PR; a head accepted as carried marks `owns`."""
+    owns = {} if owns is None else owns
+    long = _long_branch(base, head, ends or _remote_ends(base, head), owns)
+
+    def judge(info: dict, bad: dict) -> dict | None:
+        sid = str(info["id"])
+        if fork:
+            return {**bad, "message": bad["message"] + carried.how(sid)}
+        if str(record_of(info, "pr").get("number")) == str(number):
+            return None
+        named = re.match(r"(?:.+/)?(\d+)-", head)
+        kind = head.partition("/")[0] + "/"
+        if (named and named.group(1) == sid
+                and (kind not in ("release/", "hotfix/")
+                     or str(record_of(info, "branch").get("work") or "").startswith(kind))):
+            return None
+        return long(info, bad)
+    return _spec_vs_head(spec, head, other=judge)
 
 
 def _long_branch(base: str, head: str, ends, owns: dict):
@@ -579,7 +582,7 @@ def _stamp_merge(spec: str, number: int, url: str, subject: str | None = None) -
 def _merged(args, payload: dict, human: str) -> int:
     """Emit a merge that happened, stamping the spec's `merge` record when `--spec` names one."""
     spec = getattr(args, "spec", None)
-    if spec:
+    if spec and "merge" not in payload:   # a carried head arrives with its own answer
         number = int(PR_URL.fullmatch(args.url).group(1))
         payload["merge"] = stamp = _stamp_merge(spec, number, args.url)
         if not stamp["ok"]:
@@ -655,8 +658,10 @@ def _merge(args) -> int:
     if _pr_key(args.url) != _pr_key(own):
         return refuse(_foreign(args.url, own), args.json)
 
+    owns: dict = {}
+
     def already_merged(proof: dict | None = None) -> int:
-        if spec:
+        if spec and not owns:   # a head judged before the merge stays judged
             _, _, *found = _view(args.url)
             base, source, fork = found or ("", "", True)
             if not source:
@@ -664,10 +669,11 @@ def _merge(args) -> int:
                 if isinstance(real, str):
                     return unmerged("unreadable", f"head unreadable: {real}")
                 source = real[1]
-            if bad := _spec_vs_merge(spec, number, base, source, fork):
+            if bad := _spec_vs_merge(spec, number, base, source, fork, _merged_ends(args.url), owns):
                 return refuse(bad, args.json)
         return _merged(args, {"ok": True, "url": args.url, "number": int(match.group(1)),
                               "alreadyMerged": True,
+                              **({"merge": dict(UNSTAMPED)} if owns else {}),
                               **({"provenBackMerge": proof} if proof else {})},
                        f"already merged {args.url}")
 
@@ -695,18 +701,20 @@ def _merge(args) -> int:
     if tip:
         return stale(head, tip)
     if spec and head and source:   # before the checks: another spec's PR spends no CI wait
-        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork,
+                                 _remote_ends(pr_base, source, head), owns):
             return refuse(bad, args.json)
     elif spec and head:
         real = _real_head(number, args.url)
         if isinstance(real, str):
             return unmerged("unreadable", f"head unreadable: {real}")
         source = real[1]
-        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork,
+                                 _remote_ends(pr_base, source, head), owns):
             return refuse(bad, args.json)
     from quenching.git.window import merge_refusal
 
-    if bad := unreviewed(spec, head, pr_base, source):
+    if bad := unreviewed(spec, head, pr_base, source, owns):
         return refuse(bad, args.json)
 
     held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
@@ -769,7 +777,7 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
     # Again: the repair may have changed during the CI wait.
-    if bad := unreviewed(spec, now, now_base or pr_base, now_source or source):
+    if bad := unreviewed(spec, now, now_base or pr_base, now_source or source, owns):
         return refuse(bad, args.json)
     judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
     if judged and now_base and now_base != judged:
@@ -807,6 +815,8 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not confirmed: {payload['message']}")
         return FINDINGS
     payload["ok"] = True
+    if owns:
+        payload["merge"] = dict(UNSTAMPED)
     return _merged(args, payload, f"merged {args.url} (--merge)")
 
 
