@@ -17,6 +17,7 @@ carrying comments, is left alone: its item is `manual` and prints the exact snip
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -31,6 +32,7 @@ CONFIG = json.loads(r"""__CONFIG__""")
 
 DEPTH = 4
 MAX_REQUESTS = 100
+LOCK_WAIT = 60  # seconds a `--write` waits for another one
 # The marketplace and the plugins this repository published before it retired them:
 # `--cleanup-plugins` unregisters what is still there.
 MARKETPLACE = "quenching"
@@ -158,6 +160,15 @@ def read_document(path: Path):
         return jsonc_loads(text), False, None
     except ValueError as exc:
         return None, False, f"not JSON: {exc}"
+
+
+def editable(path: Path) -> dict:
+    """The document of `path` to change, empty for a file not there yet. `ValueError` when it cannot be
+    read now: what the plan read may have changed since."""
+    document, _strict, error = read_document(path) if path.is_file() else ({}, True, None)
+    if error or not isinstance(document, dict):
+        raise ValueError(f"{path} could not be read ({error or 'the root must be an object'})")
+    return document
 
 
 def dump(document) -> str:
@@ -413,16 +424,16 @@ def opencode_files() -> list[Path]:
 
 
 def _edit_json(path: Path, mutate) -> None:
-    document = read_document(path)[0] if path.is_file() else {}
+    document = editable(path)
     mutate(document)
     _write_new(path, document)
 
 
 def edit_refusal(path: Path, mutate) -> str | None:
     """Why `_edit_json` would refuse this change, found without writing: the file is then left alone."""
-    document = read_document(path)[0] if path.is_file() else {}
-    mutate(document)
     try:
+        document = editable(path)
+        mutate(document)
         document_text(path, document)
     except ValueError as exc:
         return f"{path} is not rewritten ({exc})"
@@ -828,7 +839,7 @@ def plan_claude_access() -> list[dict]:
                        snippet=snippet)]
 
     def apply() -> None:
-        doc = read_document(target)[0] if target.is_file() else {}
+        doc = editable(target)
         rules = doc.setdefault("permissions", {}).setdefault("allow", [])
         rules.extend(rule for rule in wanted if rule not in rules)
         _write_new(target, doc)
@@ -995,7 +1006,7 @@ def plan_vscode() -> list[dict]:
                           snippet=snippet))
     else:
         def apply() -> None:
-            doc = read_document(target)[0] if target.is_file() else {}
+            doc = editable(target)
             doc["chat.agent.maxRequests"] = MAX_REQUESTS
             target.parent.mkdir(parents=True, exist_ok=True)
             write_document(target, doc)
@@ -1056,6 +1067,49 @@ def build_plan(backup: Path, cleanup: bool = False, without=(), again=()) -> lis
     return out
 
 
+def lock_path() -> Path:
+    """One file for the person, whatever the repository or the XDG variables of the terminal."""
+    return home() / ".local" / "share" / "quenching" / "bootstrap.lock"
+
+
+def _try_lock(handle: int) -> bool:
+    try:
+        if WINDOWS:
+            import msvcrt
+            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EDEADLK):
+            return False
+        raise
+    return True
+
+
+def take_lock() -> int:
+    """The open lock file: closing it, or the end of the process however it ends, releases the lock.
+    The file itself stays, since removing it would let two runs hold two different ones."""
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        deadline, said = time.monotonic() + LOCK_WAIT, False
+        while not _try_lock(handle):
+            if not said:
+                said = True
+                print(f"bootstrap: another bootstrap run is writing; waiting up to {LOCK_WAIT} s",
+                      file=sys.stderr, flush=True)
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"another bootstrap run still holds {path} after {LOCK_WAIT} s; "
+                                   "run this again when it ends")
+            time.sleep(0.1)
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle
+
+
 def free_backup() -> Path:
     """A backup folder no run has used: two runs in one second, or a clock set back, never share one."""
     folder = REPO / ".quenching" / "bootstrap" / "backups"
@@ -1103,6 +1157,21 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if set(args.without_plugin) & set(args.with_plugin):
         parser.error("the same plugin is named in --without-plugin and --with-plugin")
+    if not args.write:
+        return run(args)
+    # The plan is made under the lock too: one made before another run's writes would repeat them.
+    try:
+        held = take_lock()
+    except OSError as exc:
+        print(f"bootstrap: nothing was written: {exc}", file=sys.stderr)
+        return 2
+    try:
+        return run(args)
+    finally:
+        os.close(held)
+
+
+def run(args: argparse.Namespace) -> int:
     backup = free_backup()
     try:
         chosen = (backup, args.cleanup_plugins, args.without_plugin, args.with_plugin)

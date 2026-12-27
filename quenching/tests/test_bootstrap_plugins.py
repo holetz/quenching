@@ -6,9 +6,12 @@ import _paths  # noqa: F401
 import json
 import pathlib
 import re
+import signal
+import subprocess
+import sys
 import unittest
 
-from test_bootstrap_script import PLUGIN_ROOT, POSIX, Machine
+from test_bootstrap_script import GUARD, PLUGIN_ROOT, POSIX, Machine
 
 from quenching.deploy import tree as deploy_tree
 
@@ -277,6 +280,34 @@ class Entries(Case):
         line = self.lines(machine.run("--check"))["quenching-cache"]
         self.assertRegex(line, "^manual .*`/gone/opencode-cache` in .*remove it from there")
 
+    def test_a_plugin_listed_twice_is_the_persons_to_settle(self):
+        machine = self.machine()
+        machine.run("--write")
+        cache, quota = self.copies(machine)
+        mine = self.package(machine, "checkout", "quenching-cache-opencode")
+        for document, first, second in (({"plugins": [cache, quota, cache]}, cache, cache),
+                                        ({"plugins": [mine, quota, [cache, {"a": 1}]]}, mine, cache),
+                                        ({"plugins": [cache, quota], "plugin": [mine]}, cache, mine)):
+            self.write(machine, document)
+            for mode in ("--check", "--write"):
+                with self.subTest(document=document, mode=mode):
+                    done = machine.run(mode)
+                    self.assertEqual(1, done.returncode, done.stdout + done.stderr)
+                    self.assertIn(f"listed 2 times: `{first}` in {machine.config}, `{second}` in "
+                                  f"{machine.config}; keep one", self.lines(done)["quenching-cache"])
+                    self.assertRegex(self.lines(done)["quenching-cache"], "^manual ")
+                    self.assertRegex(self.lines(done)["quenching-quota"], "^ok ")
+                    self.assertEqual(document, json.loads(machine.config.read_text(encoding="utf-8")))
+
+    def test_one_file_reached_by_two_paths_is_read_once(self):
+        machine = self.machine()
+        machine.run("--write")
+        link = machine.home / "dotfiles.json"
+        link.symlink_to(machine.config)
+        machine.env["OPENCODE_CONFIG"] = str(link)
+        done = machine.run("--check")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+
     def test_the_guard_is_only_reported_when_dead_or_loaded_twice(self):
         machine = self.machine()
         live = self.package(machine, "checkout/opencode-guard", "quenching-guard")
@@ -377,6 +408,87 @@ class Comments(Case):
         block = done.stdout.partition(f"all that is pending in {machine.config}:")[2]
         self.assertEqual(3, block.partition("about to write")[0].count("paste: "))
         self.assertEqual(text, machine.config.read_text(encoding="utf-8"))
+
+
+class Together(Case):
+    """`--write` runs that overlap: one plans and applies at a time, for the whole person."""
+
+    ANNOUNCE = '    print("\\nabout to write outside the repository:")\n'
+
+    def patch(self, machine, old, new):
+        script = machine.script.read_text(encoding="utf-8")
+        self.assertEqual(1, script.count(old), old)
+        machine.script.write_text(script.replace(old, new), encoding="utf-8")
+
+    def start(self, machine, *args):
+        return subprocess.Popen(
+            [sys.executable, "-I", "-B", "-c", GUARD, str(machine.root), str(machine.script), *args],
+            env=machine.environment(), cwd=machine.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, encoding="utf-8")
+
+    def lock(self, machine):
+        return machine.home / ".local" / "share" / "quenching" / "bootstrap.lock"
+
+    def test_four_writes_from_two_repositories_leave_one_entry_each_and_the_original_saved(self):
+        first = self.machine()
+        second = self.machine(beside=first)
+        self.write(first, Comments.TEXT, "opencode.jsonc")
+        for machine in (first, second):  # each one stops between its plan and its writes
+            self.patch(machine, self.ANNOUNCE, "    time.sleep(0.7)\n" + self.ANNOUNCE)
+        runs = [self.start(machine, "--write") for machine in (first, second, first, second)]
+        for run in runs:
+            out, err = run.communicate(timeout=60)
+            self.assertEqual(0, run.returncode, out + err)
+        cache, quota = self.copies(first)
+        self.assertEqual(["mine@1.0.0", quota, cache], [
+            entry for entry in re.findall(r'^    "(.*?)"', first.config.read_text(encoding="utf-8"), re.M)])
+        self.assertEqual([Comments.TEXT], [path.read_text(encoding="utf-8") for machine in (first, second)
+                                           for path in self.backups(machine, "*opencode.jsonc")])
+        self.assertEqual(0, first.run("--check").returncode)
+
+    def test_a_write_that_waits_too_long_says_so_and_writes_nothing(self):
+        import fcntl
+        machine = self.machine()
+        self.lock(machine).parent.mkdir(parents=True)
+        self.patch(machine, "LOCK_WAIT = 60", "LOCK_WAIT = 0.3")
+        with open(self.lock(machine), "w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            before = machine.tree()
+            done = machine.run("--write")
+            self.assertEqual(2, done.returncode, done.stdout + done.stderr)
+            self.assertIn("another bootstrap run is writing; waiting up to 0.3 s", done.stderr)
+            self.assertIn(f"still holds {self.lock(machine)}", done.stderr)
+            self.assertIn("nothing was written", done.stderr)
+            for argv in ((), ("--check",)):
+                self.assertEqual((1, ""), (machine.run(*argv).returncode, machine.run(*argv).stderr))
+            self.assertEqual(before, machine.tree())
+        self.assertEqual(0, machine.run("--write").returncode)
+
+    def test_a_dry_run_takes_no_lock(self):
+        machine = self.machine()
+        machine.run()
+        machine.run("--check")
+        self.assertEqual([], machine.tree())
+
+    def test_a_killed_run_releases_the_lock(self):
+        machine = self.machine()
+        whole = machine.script.read_text(encoding="utf-8")
+        self.patch(machine, self.ANNOUNCE, "    os.kill(os.getpid(), 9)\n" + self.ANNOUNCE)
+        self.assertEqual(-signal.SIGKILL, machine.run("--write").returncode)
+        self.assertTrue(self.lock(machine).is_file())
+        machine.script.write_text(whole, encoding="utf-8")
+        done = machine.run("--write")
+        self.assertEqual((0, ""), (done.returncode, done.stderr))
+
+    def test_a_file_that_stops_parsing_after_the_plan_is_a_failed_item(self):
+        machine = self.machine()
+        self.write(machine, {"plugins": ["mine"]})
+        self.patch(machine, self.ANNOUNCE, f"    Path({str(machine.config)!r}).write_text('')\n" + self.ANNOUNCE)
+        done = machine.run("--write")
+        self.assertEqual(2, done.returncode, done.stdout + done.stderr)
+        self.assertRegex(done.stderr, "failed opencode-plugins: .*could not be read")
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual("", machine.config.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
