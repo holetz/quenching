@@ -104,6 +104,8 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "release push", "release publish"),
     # Where a release stands (spec 2701): it fetches the remote and reads the store.
     "git_release_status": Row("git", ("release", "status"), "read", open_world=True),
+    # Whether the CI judged a commit's content (spec 3149): asks git and the host's run list.
+    "git_release_proof": Row("git", ("release", "proof"), "read", open_world=True),
     # The selective promotion (spec 2696): the inventory reads the fetched refs, nothing remote.
     **_rows("git", "read", "inventory"),
     # A hotfix's preflight commands, listed for the agent; the primary brought back by PR (spec 2699).
