@@ -104,7 +104,7 @@ def resource_activity(text: str, bundle_root: str) -> dict | None:
     `scopeMeasured` is False when every entry is a `uri`, an `unknown`, or a bundle aggregate:
     such a doc has no measurable scope, and the earlier shape returned an empty list for it —
     indistinguishable, downstream, from a doc whose scope was measured and found quiet. Reporting
-    it as unmeasured is the same rule `parse-honesty.md` applies to a parse failure: name the
+    it as unmeasured is the rule for a parse failure: name the
     state, never let silence read as a clean result.
     """
     fm = parse_frontmatter(text)

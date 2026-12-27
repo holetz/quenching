@@ -1,7 +1,7 @@
 ---
 type: standard
 title: Citation verification
-description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS cites only what a target can have, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the two spellings half 3 judges (a markdown link against the skeleton, a bare standard path against what a target can have), that the gate and the task lane run it while no shipped flow does, and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
+description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS cites only what a target can have, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the spellings half 3 judges (a markdown link against the skeleton, a bare standard path and the short forms against what a target can have), that the gate and the task lane run it while no shipped flow does, and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
 resource: quenching/assets/checks/citation-check.sh
 tags: [quality, verification, citations, automation]
 timestamp: 2026-12-27
@@ -79,7 +79,8 @@ this repository **ships**, against the base that prose is actually read from.
 
 A command body under `quenching/skills/**`, a reference under `quenching/references/**` and an
 agent under `quenching/agents/**` are loaded inside a **target** checkout, with the target's
-paths. `cq deploy` writes no standard under `/docs/`: a target gets the ones the skeleton
+paths. So is what `quenching/assets/**` installs (templates, `cq` code, hooks): half 3 sweeps every
+file type there, all but `checks/`, `evals/` and the two READMEs, which are not installed. `cq deploy` writes no standard under `/docs/`: a target gets the ones the skeleton
 `quenching/assets/knowledge/` carries, and the `automation/` ones a components flow creates from
 `quenching/assets/templates/automation/<name>-standard.md`. A citation of any other standard
 resolves here and in no other repository.
@@ -92,12 +93,19 @@ this checkout, where every standard exists. The two halves measure the same text
 bases and neither subsumes the other: **half 2 catches a link to a standard that exists nowhere,
 half 3 a link to one that exists only here.**
 
-### Both spellings are refused
+### Every spelling is refused
 
 | Spelling | Honest only where the file is |
 | --- | --- |
 | a markdown link to `/docs/**.md` | in the published skeleton: a link promises a destination |
 | a bare `docs/standards/**.md` path | in the skeleton, or born from an `automation/` template |
+| `<folder>/x.md` or `standards/<folder>/x.md` of a standard here | as above, or a file beside the citer, or under `quenching/references/` or `quenching/` |
+| a file name alone that only `docs/standards/` carries | as above |
+
+Under `assets/` a markdown link is read as a bare path: a template links what is born with it.
+Two forms pass unseen. A renamed or deleted standard still cited short is not known, since the
+rule reads the standards that exist. A file name that a shipped file also carries is taken as that
+file's, even where the writer meant the standard.
 
 Shipped text that needs a rule only this repository's standard holds states the rule in few words;
 it never points there, not even "where the target keeps it". A target's own standards stay
@@ -110,6 +118,10 @@ relative to the citing file (`../../../../docs/...`) normalize to the same tail 
 skeleton is consulted.
 
 <!-- rationale -->
+
+**A made-up path in a test is rooted outside `quenching/` and `docs/`** (`pkg/`, `site/`). Half 2
+reads string literals in test files as citations, so an invented repository-looking path turns the
+gate red; test strings stay checked, because most of them cite real files.
 
 Half 3 carries its own arming proof, in the shape halves 1 and 2 each have: extracting **zero**
 citations is exit **2**, "nothing could be measured", never a pass — an empty corpus is how a sweep
@@ -185,5 +197,5 @@ happens, and the rule above is revisited only on that evidence.
   citing the *plugin*, which has no other instrument — see
   [bundle-verification.md](bundle-verification.md) for the former. The opposite direction — the
   *plugin* citing a bundle it does not ship — is half 3's, and has no other instrument either.
-- **A bare path outside `docs/standards/`.** Half 3 judges bare paths of standards only; a bare
-  path to another bundle home passes.
+- **A bare path outside `docs/standards/`.** Half 3 judges bare and short paths of standards only;
+  a bare path to another bundle home passes.

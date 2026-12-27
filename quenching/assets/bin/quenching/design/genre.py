@@ -168,7 +168,7 @@ def _genre_document(slug: str, name: str, register: str, media: list[str],
         cardinality = " list" if is_list else ""
         lines.append(f"- `{field}` — {'required' if required else 'optional'}{cardinality}{suffix}")
     lines.extend(["", "## Composition", "", "Describe the stable composition this genre preserves across media.",
-                  "", "## Guardrails", "", "- Cite `/docs/standards/design/production.md`.",
+                  "", "## Guardrails", "", "- Cite the design production standard.",
                   "- Import generated medium tokens; never repeat a primitive value."])
     return "\n".join(lines).rstrip() + "\n"
 

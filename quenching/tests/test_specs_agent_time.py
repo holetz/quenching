@@ -127,6 +127,99 @@ class AgentTimeTests(unittest.TestCase):
                          (0, {"held-elsewhere": [self.ids[0]]},
                           [{"id": self.ids[0], "sessions": 2, "in": [self.ids[1]]}]), got)
 
+    def planned_then_built(self):
+        """s0, a child with no signal of its own, takes s1's spec (the second) and is counted in its
+        record; then s0 claims the first."""
+        self.titled(self.ids[1], "s1")
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_v2 SET parent_id = 's1', title = '' WHERE id = 's0'")
+        db.commit()
+        db.close()
+        self.run_verb(self.ids[1], "--write")
+        self.assertEqual(self.stored(self.ids[1])["sessions"], "2")
+        self.claim("s0", self.ids[0])
+
+    def titled(self, spec, *sids):
+        db = sqlite3.connect(self.db)
+        for sid in sids:
+            db.execute("UPDATE session_v2 SET title = ? WHERE id = ?", (f"Build spec {spec}", sid))
+        db.commit()
+        db.close()
+
+    def claim(self, sid, spec):
+        db = sqlite3.connect(self.db)
+        db.execute("CREATE TABLE IF NOT EXISTS session_part (session_id TEXT, data TEXT)")
+        db.execute("INSERT INTO session_part VALUES (?, ?)", (sid, json.dumps(
+            {"type": "tool", "name": "quenching_specs_external",
+             "state": {"status": "completed", "input": {"verb": "claim_acquire", "claim_id": spec}}})))
+        db.commit()
+        db.close()
+
+    def test_direct_evidence_takes_a_session_back_from_another_record(self):
+        self.planned_then_built()
+        _, got = self.run_verb(self.ids[0])
+        self.assertEqual((got["written"], self.stored(self.ids[1])["sessions"]), (0, "2"), got)
+        _, got = self.run_verb(self.ids[0], "--write")
+        built, planned = self.stored(self.ids[0]), self.stored(self.ids[1])
+        self.assertEqual((got["written"], got["elsewhere"], got["moved"]),
+                         (2, [], [{"from": self.ids[1], "to": self.ids[0], "sessions": 1,
+                                  "was": "20.0", "total": 10.0}]), got)
+        self.assertEqual((built["total"], built["elapsed"], planned["total"], planned["elapsed"]),
+                         ("10.0", "10.0", "10.0", "10.0"))
+        _, again = self.run_verb("--all", "--write")
+        self.assertEqual((again["written"], again["moved"]), (0, []), again)
+
+    def test_a_record_left_with_no_session_is_dropped(self):
+        self.store([(0, 10)])
+        self.titled(self.ids[1], "s0")
+        self.run_verb(self.ids[1], "--write")
+        self.claim("s0", self.ids[0])
+        self.run_verb("--all", "--write")
+        self.assertEqual((self.stored(self.ids[0])["total"], self.stored(self.ids[1])), ("10.0", None))
+
+    def test_a_shorter_reading_leaves_the_session_where_it_is(self):
+        self.planned_then_built()
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_message SET data = ? WHERE session_id = 's0'",
+                   (json.dumps({"time": {"created": 1, "completed": 1 + 3 * MINUTE}}),))
+        db.commit()
+        db.close()
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((got["written"], got["moved"], got["unmeasured"]),
+                         (0, [], {"held-elsewhere": [self.ids[0]]}), got)
+
+    def test_nothing_is_taken_when_the_taking_record_is_kept(self):
+        self.planned_then_built()
+        self.old_record_of(self.ids[0], {"total": "1.0", "sessions": "1"})
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual((got["written"], got["moved"], self.stored(self.ids[1])["sessions"]),
+                         (0, [], "2"), got)
+        self.assertEqual(got["elsewhere"], [{"id": self.ids[0], "sessions": 1, "in": [self.ids[1]]}])
+
+    def test_a_claude_session_is_taken_back_by_its_own_call(self):
+        self.db.unlink()
+        path = self.repo.parent / "projects" / "p" / "c0.jsonl"
+        path.parent.mkdir(parents=True)
+
+        def line(second, **content):
+            return json.dumps({"type": "assistant", "cwd": str(self.repo), "sessionId": "c0",
+                               "timestamp": f"2026-12-01T10:{second:02}:00.000Z",
+                               "message": {"role": "assistant", "id": f"m{second}", **content}})
+
+        opening = json.dumps({"type": "user", "cwd": str(self.repo), "sessionId": "c0",
+                              "timestamp": "2026-12-01T10:00:00.000Z",
+                              "message": {"role": "user", "content": f"Spec: {self.ids[1]}"}})
+        lines = [opening, line(5, content=[{"type": "text", "text": "plan"}])]
+        path.write_text("\n".join(lines) + "\n")
+        self.run_verb(self.ids[1], "--write")
+        self.assertIsNotNone(self.stored(self.ids[1]))
+        lines.append(line(10, content=[{"type": "tool_use", "id": "t", "name": "Bash", "input": {
+            "command": f"cq specs claim acquire {self.ids[0]}"}}]))
+        path.write_text("\n".join(lines) + "\n")
+        _, got = self.run_verb(self.ids[0], "--write")
+        self.assertEqual(([m["from"] for m in got["moved"]], self.stored(self.ids[1])), ([self.ids[1]], None), got)
+        self.assertIsNotNone(self.stored(self.ids[0]))
+
     def old_record_of(self, sid, record):
         info = self.backend.read_specs([sid])[sid]
         self.backend.write_spec(info, set_frontmatter_record(info["text"], "agentTime", record))
@@ -297,9 +390,9 @@ class AgentTimeTests(unittest.TestCase):
         read = []
         real = spec_sessions.opencode_specs
 
-        def spy(db, tables, parents, root, only):
+        def spy(db, tables, parents, root, only, **more):
             read.append(only)
-            return real(db, tables, parents, root, only)
+            return real(db, tables, parents, root, only, **more)
 
         with mock.patch.object(spec_sessions, "opencode_specs", spy):
             _, got = self.run_verb(self.ids[0])

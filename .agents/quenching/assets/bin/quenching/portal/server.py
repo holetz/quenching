@@ -28,8 +28,7 @@ A host may mount this core with panels of its own (`extension.py`), served outsi
 may answer for the person of each request in place of the loopback gates (`host.py`). `cq portal serve` does neither.
 `GET /screens/<id>.css` and `GET /extensions/<name>/<file>` serve what an extension declared, by its exact path.
 
-SECURITY (`docs/standards/architecture/specs-portal.md` §Security guarantees, the same codes as
-`cq specs serve`)
+SECURITY (the same codes as `cq specs serve`)
 * One of two ways in, never neither: the token with the three loopback gates below, or `caller`, the function an
   embedding host gives, asked on every request, assets included. With no `Caller` the answer is a 401.
 * Under a host the work screens only read, refused here and again under the store (`store_loan.acting`); a write of an

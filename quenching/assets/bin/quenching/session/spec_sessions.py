@@ -95,6 +95,7 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
 
 def _shell_calls(command: str) -> list:
     """`(acts, id, target directory or None)` of the `cq` commands of one shell command."""
+    command = command.replace("\\\n", " ")       # a line continued with a backslash is one command
     if "cq" not in command or "<<" in command:      # a heredoc's lines are not commands
         return []
     values = {name: value.strip("\"'") for name, value in _SHELL_VAR.findall(command)}
@@ -304,10 +305,11 @@ def _opencode_calls(db: sqlite3.Connection, tables: set, homes: dict, only: set 
 
 
 def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict, root: Path | None = None,
-                   only: set | None = None) -> dict:
+                   only: set | None = None, proven: dict | None = None) -> dict:
     """session id -> spec id of an OpenCode store; `parents` is session id -> parent id. A call is
     judged against `root`'s repository, else against the session's own directory. `only` names the
-    sessions whose rows are read, whole trees of them (`session_trees`); the others name no spec."""
+    sessions whose rows are read, whole trees of them (`session_trees`); the others name no spec.
+    `proven` takes `session id -> specs its own calls work`, its direct evidence."""
     titles: dict = {}
     homes: dict = dict.fromkeys(parents, os.fspath(root) if root else None)
     verifiers: set = set()
@@ -331,6 +333,8 @@ def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict, root: Pat
         for sid, text in db.execute(query, params):     # noqa: S608 — fixed text
             prompts.setdefault(sid, text)
     worked, acted = _opencode_calls(db, tables, homes, only)
+    if proven is not None:
+        proven.update(worked)
     named = {sid: decide(worked.get(sid, set()), title_ids(titles.get(sid)), request_ids(prompts.get(sid)))
              for sid in parents}
     others: dict = {sid: set(found) for sid, found in acted.items()}
@@ -457,6 +461,11 @@ def _read_signal(path: Path, root: str | None) -> tuple:
     named = decide(worked, title_ids(title), request_ids(request), branches)
     asked = asked_for(title, request)
     return named, worked, set().union(*(recorded for _, recorded in kept)), asked
+
+
+def claude_evidence(path: Path, root: Path | None = None) -> set:
+    """The specs a Claude Code transcript's own calls work, its direct evidence."""
+    return _claude_signal(path, os.fspath(root) if root else None)[1]
 
 
 def claude_spec(path: Path, root: Path | None = None) -> str:

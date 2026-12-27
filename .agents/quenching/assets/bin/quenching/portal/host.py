@@ -1,7 +1,7 @@
 """The door of a host: a program of the project that mounts the portal with panels of its own.
 
 The host puts `.agents/quenching/assets/bin` of its own repository on `sys.path` and imports from here; nothing else of
-the pillar is part of the contract (`docs/standards/architecture/specs-portal.md` §The extension contract).
+the pillar is part of the contract.
 
 * `serve` is the portal of `cq portal serve`, on loopback with its token, plus the extensions.
 * `embed` is for a host that serves other people, each request answered for the `Caller` its function names. The host
