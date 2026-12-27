@@ -6,6 +6,7 @@ re-export these names for their existing readers."""
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -212,3 +213,40 @@ def _ignore_warning(repo: str, relative: str) -> str | None:
     if code == 0:
         return None
     return f"'{relative}' is not covered by git check-ignore"
+
+
+def _exclude_link(repo: str, relative: str) -> str | None:
+    """Ignore the link at `relative` in the common git dir's `info/exclude`, once: a checkout of a
+    branch without the ignore rule would show it as untracked. No trailing slash, because a link is
+    not a directory to git. None on success, else why it could not be written."""
+    if "\n" in relative or "\r" in relative:
+        return "its name has a line break"
+    common = _git(repo, "rev-parse", "--git-common-dir").strip()
+    if not common:
+        return "git did not name its common directory"
+    path = os.path.join(real_git_path(repo, common), "info", "exclude")
+    line = ("/" + re.sub(r"([\\*?\[ ])", r"\\\1", relative.replace(os.sep, "/"))).encode()
+    try:
+        try:
+            current = Path(path).read_bytes()
+        except FileNotFoundError:
+            current = b""
+        if line in current.splitlines():
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "ab") as stream:
+            stream.write((b"\n" if current and not current.endswith(b"\n") else b"")
+                         + b"# quenching: the link to the shared work area\n" + line + b"\n")
+    except OSError as exc:
+        return str(exc)
+    return None
+
+
+def _area_warning(repo: str, relative: str) -> str | None:
+    """The warning of a work area just linked, after its local ignore line is written. The ignore
+    check runs first, so a repository without the rule still hears it the first time."""
+    warnings = [_ignore_warning(repo, relative)]
+    failed = _exclude_link(repo, relative)
+    if failed:
+        warnings.append(f"'{relative}' could not be added to info/exclude: {failed}")
+    return "; ".join(filter(None, warnings)) or None
