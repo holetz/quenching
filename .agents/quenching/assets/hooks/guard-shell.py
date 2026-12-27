@@ -67,7 +67,8 @@ import subprocess
 import sys
 import time
 
-FAST = re.compile(r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env")
+# `repos` after the first `az`, read once: a plain `az[\s\S]*repos` rescans the text from every `az`.
+FAST = re.compile(r"git|gh|\A(?=([\s\S]*?az))\1[\s\S]*repos|nohup|sleep|&|\.env")
 CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline joined by the verdict and by FAST, `\r\n` included
 CR_MARK = "\x01"  # stands for the CR that `\` escapes in the split reading: not whitespace
 RED = os.path.join(".quenching", "red")

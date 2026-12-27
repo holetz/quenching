@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { guard } from "../src/guard.ts"
-import { changesOf, judgeCoauthor, judgeEditContent, judgeShell, verdict, writesMessage } from "../src/judge.ts"
+import { changesOf, judgeCoauthor, judgeEditContent, judgeShell, verdict, writesMessage, FAST } from "../src/judge.ts"
 
 /** Um disco que conta cada toque: a regra do dono é que o caminho sem casamento não toca em nada. */
 function counting(): { probe: Probe; touches: string[] } {
@@ -202,4 +202,12 @@ it("still finds gh pr behind -R and git's verb behind another git", () => {
     expect(writesMessage(text)).toBe(true)
   }
   expect(writesMessage("gh -R o/r issue list")).toBe(false)
+})
+
+it("pre-checks 20,000 characters of az in under 0.2 s, and still sees az ... repos", () => {
+  const began = performance.now()
+  expect(FAST.test("az".repeat(10000))).toBe(false)
+  expect(performance.now() - began).toBeLessThan(200)
+  expect(FAST.test("x az\ny repos pr")).toBe(true)
+  expect(FAST.test("repos az")).toBe(false)
 })

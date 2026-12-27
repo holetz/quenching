@@ -47,7 +47,7 @@ MERGED = re.compile(r"--merged=([A-Za-z]+)")
 HOOKS_DIR = os.path.join(".agents", "quenching", "assets", "hooks")
 # `guard-shell.py`'s own `FAST`, so its 3000 lines are compiled only for a command it reads;
 # `test_hook_dispatch.py` holds the two equal.
-PRECHECKS = {"guard-shell": r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env"}
+PRECHECKS = {"guard-shell": r"git|gh|\A(?=([\s\S]*?az))\1[\s\S]*repos|nohup|sleep|&|\.env"}
 SHELL_TOOLS = ("Bash", "PowerShell")
 KEYWORDS = ("if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
             "select", "function", "coproc")
