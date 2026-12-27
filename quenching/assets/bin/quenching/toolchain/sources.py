@@ -3,7 +3,9 @@
 A request carries package names and versions, nothing else of the repository: npm runs over a
 throwaway lock rebuilt from them, and OSV gets them one by one. A name another registry serves, or
 one whose registry cannot be told, is not sent and is named so. Nothing in the target is written.
-What a source could not answer comes back as a reason, never as an empty answer.
+What a source could not answer comes back as a reason, never as an empty answer. What was not
+checked for vulnerabilities is also recorded in `unchecked`, by name: a failed lookup of newer
+versions is a reason only.
 """
 from __future__ import annotations
 
@@ -54,6 +56,12 @@ class Answer:
     vulnerabilities: list[dict[str, Any]] = field(default_factory=list)
     not_compared: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
+    unchecked: list[dict[str, Any]] = field(default_factory=list)
+
+    def skip(self, source: str, names: Iterable[str], reason: str) -> None:
+        """Nothing was learnt about the vulnerabilities of these; `source` is their lock or manifest."""
+        if names := sorted(set(names)):
+            self.unchecked.append({"source": source, "dependencies": names, "reason": reason})
 
     def add(self, other: "Answer") -> None:
         for name in vars(self):
@@ -64,6 +72,7 @@ def _not_asked(answer: Answer, lock: str, names: Iterable[str], why: str) -> Non
     """Name the packages nothing was sent about: the ecosystem is not measured without them."""
     if names := sorted(names):
         answer.not_compared += [f"{lock}: {name} ({why})" for name in names]
+        answer.skip(lock, names, why)
         answer.reasons.append(f"{len(names)} package(s) of {lock} not asked about, {why}: "
                               f"{', '.join(names[:5])}{', ...' if names[5:] else ''}")
 
@@ -430,19 +439,33 @@ def _uv_versions(folder: str, python: str | None, cutoff: str, wanted: dict[str,
     return newest
 
 
+def _inside(root: Path, lock: str, path: object) -> bool:
+    """Whether a path the lock names is a folder of this repository: the project's own package."""
+    if not isinstance(path, str):
+        return False
+    folder = ((root / lock).parent / path).resolve()
+    return folder.is_relative_to(root.resolve())
+
+
 def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
     answer = Answer()
     data = read_toml(root / lock)
     packages = [item for item in data.get("package") or [] if isinstance(item, dict)]
     if not packages:
         answer.reasons.append(f"{lock} could not be read")
+        answer.skip(lock, [lock], "the lock could not be read")
         return answer
     versions: dict[str, list[str]] = {}
     direct: set[str] = set()
     public: list[tuple[str, str]] = []
     elsewhere: set[str] = set()
+    unversioned: set[str] = set()
+    outside: set[str] = set()
     for item in packages:
         name, version, source = item.get("name", ""), item.get("version"), item.get("source") or {}
+        own = next((source[key] for key in ("virtual", "editable", "directory") if key in source), None)
+        if own is not None and not _inside(root, lock, own):
+            outside.add(name)
         if "virtual" in source or "editable" in source:
             groups = [item.get("dependencies") or []]
             for key in ("optional-dependencies", "dev-dependencies"):
@@ -450,6 +473,8 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
             direct |= {dep["name"] for group in groups for dep in group}
         elif "registry" not in source or not version or not _PYPI_NAME.fullmatch(name):
             answer.not_compared.append(f"{lock}: {name} (no registry version)")
+            if "directory" not in source:
+                unversioned.add(name)
         else:
             versions.setdefault(name, []).append(version)
             if str(source["registry"]).startswith(PYPI):
@@ -457,6 +482,8 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
             else:
                 elsewhere.add(name)
     _not_asked(answer, lock, elsewhere, "from a registry other than PyPI")
+    answer.skip(lock, unversioned, "no registry version")
+    answer.skip(lock, outside, "from a path outside the repository")
 
     current = {name: max(versions[name], key=lambda text: version_key(text) or ((), False, 0))
                for name in sorted(direct & set(versions) - elsewhere)}
@@ -482,6 +509,7 @@ def uv_answer(root: Path, lock: str, cutoff: str) -> Answer:
                                for name, version in public])
     except Unanswered as failed:
         answer.reasons.append(str(failed))
+        answer.skip(lock, (name for name, _version in public), str(failed))
     else:
         for (name, version), found in zip(public, records):
             answer.vulnerabilities += [{**row, "path": lock}
@@ -635,17 +663,25 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
     packages = read_json(root / lock).get("packages")
     if not isinstance(packages, dict) or not packages:
         answer.reasons.append(f"{lock} has no `packages`: npm 7 or later writes them")
+        answer.skip(lock, [lock], "the lock has no `packages`, or could not be read")
         return answer
     locked: dict[str, set[str]] = {}
     came: dict[str, set[str]] = {}
     at: dict[str, tuple[str, str]] = {}
+    unversioned: set[str] = set()
+    outside: set[str] = set()
     for place, item in packages.items():
-        if "node_modules/" not in place or item.get("link"):
+        if "node_modules/" not in place:
+            continue
+        if item.get("link"):
+            if not _inside(root, lock, item.get("resolved")):
+                outside.add(place.rpartition("node_modules/")[2])
             continue
         name = str(item.get("name") or place.rpartition("node_modules/")[2])
         version, resolved = item.get("version"), str(item.get("resolved") or "https://")
         if not version or not resolved.startswith("http") or not _NPM_NAME.fullmatch(name):
             answer.not_compared.append(f"{lock}: {name} (no registry version)")
+            unversioned.add(name)
             continue
         at[place] = (name, str(version))
         locked.setdefault(name, set()).add(str(version))
@@ -660,6 +696,8 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
                          or at.get(f"node_modules/{name}"))
                 if found:
                     direct.setdefault(found[0], set()).add(found[1])
+    answer.skip(lock, unversioned, "no registry version")
+    answer.skip(lock, outside, "from a path outside the repository")
     if not locked:
         return answer
 
@@ -672,6 +710,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
             default, scopes = _npm_registries(folder)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
+            answer.skip(lock, locked, str(failed))
             return answer
         # npm rewrites its public host to the default registry, so that host ties nothing.
         elsewhere = {name for name, urls in came.items()
@@ -690,6 +729,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
             answer.vulnerabilities += _npm_audit(folder, locked)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
+            answer.skip(lock, locked, str(failed))
         for rows in _each(sorted(direct.keys() & locked.keys()),
                           lambda name: _npm_updates(folder, name, direct[name], cutoff),
                           answer.reasons):
@@ -756,23 +796,36 @@ def _public_name(slug: str, cwd: str) -> str:
     return str(said["full_name"])
 
 
-def _action(slug: str, shas: set[str], cwd: str,
+def _action(slug: str, shas: dict[str, set[str]], cwd: str,
             cutoff: str) -> tuple[str | None, list[str], Answer]:
-    """The name OSV may be asked about, the pinned versions and the updates."""
+    """The name OSV may be asked about, the pinned versions and the updates. `shas` holds the
+    workflows that pin each commit."""
     answer = Answer()
-    tags = _action_tags(slug, cwd)
+
+    def skip(reason: str, only: Iterable[str] = shas) -> None:
+        for path in sorted(set().union(*(shas[sha] for sha in only))):
+            answer.skip(path, [slug], reason)
+
+    try:
+        tags = _action_tags(slug, cwd)
+    except Unanswered as failed:
+        answer.reasons.append(str(failed))
+        skip(str(failed))
+        return None, [], answer
     pinned = {}
     for sha in sorted(shas):
         try:
             pinned[sha] = _pinned_version(slug, sha, tags)
         except Unanswered as failed:
             answer.reasons.append(str(failed))
+            skip(str(failed), [sha])
     name = None
     try:
         name = _public_name(slug, cwd)
     except Unanswered as failed:
         answer.reasons.append(str(failed))
         answer.not_compared.append(str(failed))
+        skip(str(failed))
     try:
         releases = _action_releases(slug, cwd)
     except Unanswered as failed:
@@ -800,24 +853,29 @@ def _action(slug: str, shas: set[str], cwd: str,
 
 def actions_answer(root: Path, workflows: list[str], cutoff: str) -> Answer:
     answer = Answer()
-    pins: dict[str, set[str]] = {}
+    pins: dict[str, dict[str, set[str]]] = {}
     for path in workflows:
         for slug, ref in action_uses(root, path):
             if is_sha(ref):
-                pins.setdefault(slug, set()).add(ref)
+                pins.setdefault(slug, {}).setdefault(ref, set()).add(path)
     found = _each(sorted(pins), lambda slug: _action(slug, pins[slug], str(root), cutoff),
                   answer.reasons)
     for _name, _versions, part in found:
         answer.add(part)
-    asked = [(name, versions) for name, versions, _part in found if name]
+    # `found` keeps one entry per slug, in order: `_action` answers its own failures.
+    asked = [(slug, name, versions) for slug, (name, versions, _part) in zip(sorted(pins), found)
+             if name]
     try:
         # Asked by name alone: OSV matches no version of an action, so the ranges are read here.
         records = osv_records([{"package": {"name": name, "ecosystem": "GitHub Actions"}}
-                               for name, _versions in asked])
+                               for _slug, name, _versions in asked])
     except Unanswered as failed:
         answer.reasons.append(str(failed))
+        for slug, _name, _versions in asked:
+            for path in sorted(set().union(*pins[slug].values())):
+                answer.skip(path, [slug], str(failed))
         return answer
-    for (name, versions), known in zip(asked, records):
+    for (_slug, name, versions), known in zip(asked, records):
         for version in versions:
             reached = [item for item in known if _reach(item, "GitHub Actions", name, version)[0]]
             answer.vulnerabilities += _osv_rows(name, version, reached, "GitHub Actions")

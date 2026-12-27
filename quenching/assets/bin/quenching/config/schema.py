@@ -444,12 +444,22 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.uncheckedExceptions", "object", None, "specs", "project",
+   "cq toolchain outdated",
+   ("Dependencies let through unchecked", "A list of `{dependency, reason}` for what cannot be checked "
+                                          "for vulnerabilities; it never covers one that was found. "
+                                          "Edit in the file."),
+   ("Dependências aceitas sem verificação", "Uma lista de `{dependency, reason}` para o que não pode ser "
+                                            "verificado quanto a vulnerabilidades; nunca cobre uma "
+                                            "encontrada. Edite no arquivo."))
 _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    "cq toolchain outdated",
    ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
-                                          "stops the release; absent, it is only reported."),
+                                          "stops the release, and so does a dependency that could not be "
+                                          "checked; absent, both are only reported."),
    ("Vulnerabilidade que para o release", "A partir desta severidade, uma vulnerabilidade conhecida "
-                                          "de uma dependência para o release; ausente, só é relatada."),
+                                          "de uma dependência para o release, e uma dependência que não pôde "
+                                          "ser verificada também; ausente, as duas são só relatadas."),
    choices=["low", "moderate", "high", "critical"])
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
