@@ -22,6 +22,7 @@ type turns another name into a hotfix. Every other name keeps the resolved base.
 
 **A plain branch is the human's override.** When the request says so in its own words — "no
 worktree", "just a branch", "use this checkout" — run
-`git checkout -b <branch> --no-track origin/<base>` (`<base>` with no `origin`) in this checkout
-instead, and skip the setup; a dirty tree is a refusal. A failed `git worktree add` is reported verbatim and the run stops: a silent branch would
+`QUENCHING_PRIMARY_BRANCH=1 git checkout -b <branch> --no-track origin/<base>` (`<base>` with no
+`origin`) in this checkout instead, the prefix being what passes the worktree guard for that
+request and only for it, and skip the setup; a dirty tree is a refusal. A failed `git worktree add` is reported verbatim and the run stops: a silent branch would
 leave the build in the main checkout.
