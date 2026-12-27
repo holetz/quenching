@@ -183,7 +183,7 @@ offer.
 
 Ask **once**, as a question of its own that no batch OK covers, showing the line as it would read:
 
-    .agents/quenching/bin/cq config machine --wait && <test command>
+`.agents/quenching/bin/cq config machine --wait && <test command>` <!-- cli: the exit code is the answer -->
 
 Say what it does: the command waits while the machine is busy and exits 75 when the wait ends still
 held, nothing running is stopped, and with `CI` set it never waits. On a yes, edit that line alone.
