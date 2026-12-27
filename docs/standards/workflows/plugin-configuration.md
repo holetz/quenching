@@ -4,7 +4,7 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
@@ -202,7 +202,12 @@ edited. `cq config check` flattens the file to dotted leaves and lists the seede
 (`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
 `malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
 — exit 1 when one of these lists is non-empty (`ignored`, which names a `backend: git`, does not count), exit 2 when the file is absent or not an object — and reads only the
-repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
+repository file. With a key, `cq config check <key>` answers about that key alone: exit 0 the file
+declares it, 1 it does not (an absent file declares nothing), 2 the file cannot be read; it is the
+check an upgrade action about one key uses. `cq config unset` removes a registered key, and also
+what `check` reports as `unknown` in the chosen layer, or a block whose every declared leaf it
+reports so; anything else unregistered is read by some code and stays. `set` refuses every
+unregistered key. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
 yielding the default. `cq doctor` prints the same list as a `config` block and a line in its

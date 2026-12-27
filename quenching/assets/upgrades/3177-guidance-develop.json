@@ -2,10 +2,9 @@
   "version": "13.1.0",
   "title": "Remove shared.guidance.develop, a key no flow reads",
   "runner": "agent",
-  "applies": {"cq": ["config", "check"], "yes": 1},
-  "done": {"cq": ["config", "check"], "yes": 0},
+  "applies": {"cq": ["config", "check", "shared.guidance.develop"], "yes": 0},
+  "done": {"cq": ["config", "check", "shared.guidance.develop"], "yes": 1},
   "do": [
-    "If .agents/quenching.json declares shared.guidance.develop, show its value to the person, then run `cq config unset shared.guidance.develop --layer project`. If it does not declare the key, there is nothing to change.",
-    "The check is `cq config check`, which cannot ask about one key: this action stays pending while any other unknown key exists, and also while the check reports a missing seeded key or a malformed language tag."
+    "Show the value `.agents/quenching.json` declares for shared.guidance.develop to the person, then run `cq config unset shared.guidance.develop --layer project`."
   ]
 }

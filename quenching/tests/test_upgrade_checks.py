@@ -74,7 +74,7 @@ class OnlyReads(unittest.TestCase):
                       ["specs", "artifact", "read", "1", "x", "--out", "f"],
                       ["specs", "migrate"], ["specs", "reconcile"], ["git", "push"],
                       ["config", "che"], ["conf", "check"], ["config"], ["deploy"],
-                      ["config", "check", "extra"], ["knowledge", "validate"]):
+                      ["config", "show", "extra"], ["knowledge", "validate"]):
             with self.subTest(words=words):
                 self.assertIsNotNone(deploy_upgrade.check_refusal(words, pillars))
 

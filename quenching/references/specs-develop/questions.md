@@ -136,10 +136,9 @@ answer; the human answers when they read it.
 
 ### The findings line
 
-A finding is not a residual: it is counted, never a `D<n>`, never the `→` line and never asked here.
-`/quenching-specs findings` asks it. `conclude` step 9, `autopilot` step 8 and the report of `align`
-print exactly one of these lines, the words in the conversation language, the number and the command
-unchanged:
+A finding is no residual: counted, never a `D<n>`, the `→` line or a question here
+(`/quenching-specs findings` asks it). `conclude` step 9, `autopilot` step 8 and the `align` report
+print exactly one of these lines, in the conversation language, number and command unchanged:
 
 - `Findings waiting for you: <n> — answer them with /quenching-specs findings`
 - `Findings waiting for you: 0`

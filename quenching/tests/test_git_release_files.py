@@ -153,6 +153,15 @@ class Files(unittest.TestCase):
         self.assertEqual("9 of 10 pull requests edited CHANGELOG.md", payload["changelog"]["reason"])
         self.assertNotIn("conflict", json.dumps(payload))
 
+    def test_a_declined_shared_changelog_is_read_and_is_no_finding(self):
+        self.flow.direct({"CHANGELOG.md": "seed\n"}, "seed")
+        self.pulls(10, 10)
+        self.assertFalse(self.read(code=1)["changelog"]["declined"])
+        flow = {"integrationBranch": "develop", "releaseBranch": "main"}
+        self.flow.declare({"shared": {"git": flow, "align": {"declined": ["flow-changelog-shared"]}}})
+        log = self.read()["changelog"]
+        self.assertEqual(("shared", True, 10), (log["state"], log["declined"], log["edited"]))
+
     def test_under_half_and_the_back_merges_are_silent(self):
         self.flow.direct({"CHANGELOG.md": "seed\n"}, "seed")
         self.pulls(11, 5)
