@@ -25,6 +25,8 @@ const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 // Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
 const doneText = (row) => (!row.unread_lines && !row.unread_features ? tr("{done} de {total} concluídas", { done: doneCount(row.segments, row.segments.done), total: total(row) })
   : total(row) ? tr("{done} de ao menos {total} concluídas", { done: atLeast(row.segments.done), total: total(row) }) : "?");
+// O trimestre da data do próprio épico, lido do texto "AAAA-MM-DD": sem `Date`, sem fuso. A data de um membro não conta.
+const quarterOf = (row) => (row.due_is === "epic" ? `${row.due.slice(0, 4)}-${Math.ceil(Number(row.due.slice(5, 7)) / 3)}` : "");
 const isDone = (row) => total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
 
 function Waves({ row, span }) {
@@ -91,9 +93,15 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   const types = [...new Map(rows.flatMap((r) => (r.types || []).map((t) => [t.id, t.name])))];
   const people = rows.some((r) => r.person);
   const chips = [["", tr("Todos"), base.length], ...Object.entries(HEALTH).map(([id, [word]]) => [id, word, base.filter((r) => r.health === id).length])];
-  const modes = [["none", tr("Prioridade")], ...(teams.length ? [["team", tr("Time")]] : []), ...(milestones.length ? [["milestone", tr("Marco")]] : [])];
-  const sections = group === "team" ? [...teams, ""].map((t) => ({ key: t || "-", title: t || tr("Sem time"), list: shown.filter((r) => (r.team || "") === t) }))
-    : group === "milestone" ? [...milestones.map((m) => ({ key: m.id, title: m.name, note: dayMonth(m.due), list: shown.filter((r) => (r.milestones || []).includes(m.id)) })),
+  const quarters = [...new Set(rows.map(quarterOf).filter(Boolean))].sort();
+  const modes = [["none", tr("Prioridade")], ...(teams.length ? [["team", tr("Time")]] : []), ...(milestones.length ? [["milestone", tr("Marco")]] : []),
+    ...(quarters.length ? [["quarter", tr("Trimestre")]] : [])];
+  const mode = modes.some(([id]) => id === group) ? group : "none";   // um agrupamento que sumiu volta à prioridade
+  const sections = mode === "team" ? [...teams, ""].map((t) => ({ key: t || "-", title: t || tr("Sem time"), list: shown.filter((r) => (r.team || "") === t) }))
+    : mode === "quarter" ? [...quarters.map((k) => ({ key: "q:" + k, title: tr("{quarter}º trimestre de {year}", { quarter: k.slice(5), year: k.slice(0, 4) }), list: shown.filter((r) => quarterOf(r) === k) })),
+      { key: "q:-", title: tr("Sem data própria"), list: shown.filter((r) => !r.error && !quarterOf(r)) },
+      { key: "q:unread", title: tr("Não lidos"), list: shown.filter((r) => r.error) }]
+    : mode === "milestone" ? [...milestones.map((m) => ({ key: m.id, title: m.name, note: dayMonth(m.due), list: shown.filter((r) => (r.milestones || []).includes(m.id)) })),
       { key: "-", title: tr("Sem marco"), list: shown.filter((r) => !(r.milestones || []).length) }]
     : [{ key: "all", title: "", list: shown }];
   const run = async (name, body) => {
@@ -108,7 +116,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   };
   const move = (id, target, place) => run("rank", { spec: id, [place]: target, version });
   // Arrastar muda a prioridade, então só vale com a tabela na ordem do ranking.
-  const drag = rankable && group === "none" ? {
+  const drag = rankable && mode === "none" ? {
     start: setDragged, end: () => setDragged(""),
     drop: (target) => {
       if (!dragged || dragged === target) return;
@@ -124,7 +132,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   return html`<section class="card card-flush" aria-label=${tr("Épicos")} data-test="epics">
     <div class="toolbar table-bar">
       <${SearchField} label=${tr("Filtrar épicos por nome")} value=${text} onInput=${setText} test="pf-text" />
-      ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${group} onPick=${setGroup} test="pf-group" /></span>` : null}
+      ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${mode} onPick=${setGroup} test="pf-group" /></span>` : null}
       <${Segmented} label=${tr("Saúde")} options=${chips} value=${health} onPick=${setHealth} test="pf-health" />
       ${teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
       ${named.length > 1 ? html`<${Select} label=${tr("Responsável")} value=${who} all=${tr("Todos")} options=${answering} onPick=${setChoice} />` : null}
@@ -183,7 +191,7 @@ function PortfolioView({ tick }) {
   if (res.data && res.data !== held) setHeld(res.data);
   const [creating, setCreating] = useState("");   // a chave do formulário aberto; reenviar não cria outro
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Portfólio") }]} title=${tr("Portfólio")}
-      lead=${tr("Épicos em ordem de prioridade, por time ou marco. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página.")}
+      lead=${tr("Épicos em ordem de prioridade, por time, marco ou trimestre. O épico organiza uma frente de trabalho e recebe features e stories a qualquer momento. Quem não precisa de épico aparece em Fora de épico, no fim da página.")}
       actions=${html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>
         ${res.data && res.data.writable && may(res.data, "portfolio/epic-new") ? html`<button type="button" class="btn primary" onClick=${() => setCreating(crypto.randomUUID())}>${tr("Novo épico")}</button>` : null}`}>
     ${creating && res.data ? html`<${FormDialog} title=${tr("Novo épico")} action=${tr("Criar")} onClose=${() => setCreating("")}

@@ -96,5 +96,45 @@ assert.deepEqual(ids(), ["1", "2"]);
 """)
 
 
+class ByQuarter(Table):
+    def test_the_grouping_is_offered_only_when_an_epic_has_a_date_of_its_own(self):
+        self.table("""
+draw([epic("1", {due: "2027-02-10", due_is: "member"}), epic("2", {error: "x", due: null})]);
+assert.equal(control("Agrupar"), undefined);
+draw([epic("1", {due: "2027-02-10", due_is: "epic"})]);
+assert.deepEqual(options("Agrupar"), ["Prioridade", "Trimestre"]);
+""")
+
+    def test_the_groups_come_earliest_first_and_hold_every_epic_the_filters_let_through(self):
+        self.table("""
+const own = (due) => ({due, due_is: "epic"});
+draw([epic("1", own("2027-10-01")), epic("2", {error: "x", due: null, health: "unread"}), epic("3", {due: "2026-01-05", due_is: "member"}),
+      epic("4", own("2027-03-31")), epic("5", {due: null, due_is: "member"}), epic("6", own("2026-12-31")), epic("7", own("2027-01-01"))]);
+pick("Agrupar", "quarter");
+assert.deepEqual(table(), ["4º trimestre de 2026", "6", "1º trimestre de 2027", "4", "7", "4º trimestre de 2027", "1",
+                           "Sem data própria", "3", "5", "Não lidos", "2"]);
+pick("Saúde", "unread");
+assert.deepEqual(table(), ["Não lidos", "2"]);
+""")
+
+    def test_grouped_by_quarter_the_rows_are_not_dragged(self):
+        self.table("""
+draw([epic("1", {due: "2027-02-10", due_is: "epic"})]);
+const drags = () => nodes(tree).filter((n) => n.values[0] === EpicRow).map((n) => !!prop(n, "drag"));
+assert.deepEqual(drags(), [true]);
+pick("Agrupar", "quarter");
+assert.deepEqual(drags(), [false]);
+""")
+
+    def test_a_grouping_whose_option_is_gone_goes_back_to_priority(self):
+        self.table("""
+draw([epic("1", {due: "2027-02-10", due_is: "epic"}), epic("2", {team: "T"})]);
+pick("Agrupar", "quarter");
+draw([epic("1"), epic("2", {team: "T"})]);
+assert.equal(attr("Agrupar", "value"), "none");
+assert.deepEqual(table(), ["1", "2"]);
+""")
+
+
 if __name__ == "__main__":
     unittest.main()
