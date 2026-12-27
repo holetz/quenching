@@ -26,14 +26,13 @@ _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,
 
 Verb = Callable[..., dict]
 
-
 def spec_ref(value: object, name: str = "id") -> str:
     """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
     text = str(value).strip().lstrip("#") if isinstance(value, (str, int)) and not isinstance(value, bool) else ""
     if not text:
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` é obrigatório", name=name))
     if not _SPEC_REF.match(text):
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is not a valid spec id")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` não é um id de spec", name=name))
     return text
 
 

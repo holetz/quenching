@@ -1,11 +1,15 @@
 """A screen that is open survives a read that fails (spec 3069): it stays with what was read and with the text being typed,
 the shell says what failed and since when, and one retry reads it all again. The shipped shell runs in node over the DOM of
 `test_portal_extension_shell`, each case with a panel of the core and with one of an extension."""
+import json
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_honest_read as honest
 import test_portal_narrow as narrow
+import test_portal_portfolio as portfolio_tests
+from _portal_words import SHELL
 from test_portal_extension_shell import HOST
 
 #: The core's board and an extension's screen with a field of its own, both open in the shipped shell. `BOTH` names, for
@@ -199,6 +203,73 @@ await draw({});
 const bar = page.all((n) => (n.attrs.class || "").startsWith("segbar"))[0].attrs;
 assert.equal(bar["aria-label"], "1 concluídas, 2 por concluir");
 """)
+
+
+class TodayNotRead(Open):
+    def test_the_home_never_says_there_is_no_record_when_the_feed_was_refused_or_cut(self):
+        self.node("""
+const { default: Inicio } = await import(ROOT + "/screens/inicio.mjs");
+const draw = async (more) => {
+  render(null, page);
+  routes["/api/shell"] = [{ inbox: [], today: [], read_only: true, panels: [], ...more }];
+  await show(html`<${Inicio} tick=${0} />`);
+  return by("today")[0].text;
+};
+let card = await draw({ today_unread: [{ panel: "Specs", reason: "fetch refused" }] });
+assert.match(card, /Não foi lido\\..*fetch refused.*Ler de novo/s);
+assert.doesNotMatch(card, /Nenhum registro/);
+card = await draw({ today_since: "2026-01-01T08:00:00Z" });
+assert.match(card, /Cobre os registros desde as \\d\\d:\\d\\d\\./);
+assert.doesNotMatch(card, /Nenhum registro/);
+assert.match(await draw({}), /Nenhum registro do store hoje\\./);
+""")
+
+
+class FeatureLineNotRead(portfolio_tests.FeatureLineStore, Open):
+    """What the Portfólio answers over a feature with an unread task line, on the bell, the home and the epic's row."""
+
+    def test_the_bell_names_the_portfolio_and_does_not_say_that_nothing_waits(self):
+        self.node(narrow.FRAME + HOST + OPEN + """
+await open(portal());
+const all = portal();
+routes["/api/shell"] = [{ ...all, panels: all.panels.map((p) => (p.id === "tarefas" ? { ...p, title: "Portfólio", summary: SUMMARY } : p)) }];
+await refresh();
+assert.equal(one("notices").attrs["aria-label"], "Avisos: Não foi lido: Portfólio.");
+process.exit(0);
+""", SUMMARY=self.panel.summary(self.ctx).payload())
+
+    def test_the_home_names_the_portfolio_and_does_not_say_that_nothing_waits(self):
+        self.node("""
+const { default: Inicio } = await import(ROOT + "/screens/inicio.mjs");
+routes["/api/shell"] = [{ inbox: [], today: [], read_only: true,
+  panels: [{ id: "portfolio", title: "Portfólio", order: 1, summary: SUMMARY }] }];
+await show(html`<${Inicio} tick=${0} />`);
+assert.match(words(), /não foi lido: Portfólio/);
+assert.doesNotMatch(words(), /nada espera/i);
+""", SUMMARY=self.panel.summary(self.ctx).payload())
+
+    def test_the_row_of_the_epic_says_at_least_in_both_languages(self):
+        read = self.panel.portfolio(self.ctx, {})
+        catalogue = json.loads((SHELL / "lang" / "en.json").read_text("utf-8"))
+        for language, floored, whole in (("pt-BR", r"\? de ao menos 2 concluídas", r"de \d concluídas"),
+                                         ("en", r"\? of at least 2 done", r"of \d done")):
+            english = f"""document.documentElement = {{ lang: "{language}" }};
+const asked = globalThis.fetch;
+globalThis.fetch = async (path, more = {{}}) => (path === "/static/lang/en.json"
+  ? {{ ok: true, json: async () => ({json.dumps(catalogue)}) }} : asked(path, more));
+const {{ html, render"""
+            with self.subTest(language=language), mock.patch.object(
+                    honest, "DOM", honest.DOM.replace("const { html, render", english, 1)):
+                self.node("""
+const { default: Portfolio } = await import(ROOT + "/screens/portfolio.mjs");
+routes["/api/panels/portfolio/portfolio"] = [DATA];
+await show(html`<${Portfolio} view="" tick=${0} />`);
+const said = (id) => by("epic-progress", page.all((n) => n.attrs["data-epic"] === id)[0])[0].text.replace(/\\s+/g, " ");
+assert.match(said(FLOORED), new RegExp(FLOOR));
+assert.match(said(WHOLE), new RegExp(PLAIN));
+assert.doesNotMatch(said(WHOLE), /ao menos|at least/);
+process.exit(0);
+""", DATA=read, FLOORED=self.of_feature, WHOLE=self.epic, FLOOR=floored, PLAIN=whole)
 
 
 class OneRetry(Open):

@@ -126,6 +126,16 @@ starts it by itself, and no daemon or service keeps it alive.
 No screen shows old or partial data as if it were current and whole (spec 3027), and no failed read takes an open screen
 down (spec 3069).
 
+- **A refusal is said in a sentence of the portal, never in its own words** (spec 3150). `panel.shown_reason` is the one
+  filter: `Refused` passes every message through it, so the role guard, a verb, an exception of the store and a panel
+  that forgets are all hidden alike. A sentence written with `tr` stays; any other text is printed on the portal's
+  terminal and the screen gets the one sentence of its code, which says what to correct and ends "o detalhe está no
+  terminal do portal"; a code with no sentence gets the general one. Of `extra` only what the page acts on stays
+  (`created`, `changed`, `conflicts`, `plan`, `unknown` and the role's fields). Words quenching wrote for a code with a
+  sentence are shown: the roles that may act, named in the role refusal, and the `remedy`, through `shown_error`. The
+  words of a project's own panel or host go as written. A panel's own `storeRead` never leaves the server, which says
+  its own. `tests/test_portal_no_leak.py` sends every write of the server's table with a remote that does not answer and
+  holds each to the code of the refusal it must reach.
 - **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
   of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
   `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.

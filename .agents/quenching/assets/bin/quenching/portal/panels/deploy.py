@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Mapping
 
 from quenching.portal.deploy_data import deploy_payload, modules_payload, plan_payload
-from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Summary
+from quenching.portal.panel import Action, InboxItem, Panel, PortalContext, Summary, shown_reason
 from quenching.portal.panels import refused
 from quenching.portal.settings_data import STDIO_LOCK
 from quenching.portal.words import noted, tr, trn
@@ -29,7 +29,7 @@ class Deploy(Panel):
     def summary(self, ctx: PortalContext) -> Summary:
         status, body = modules_payload(ctx.root)
         if status != 200:
-            return Summary("unknown", source=self.source, reason=body.get("message", tr("o registro não abriu")))
+            return Summary("unknown", source=self.source, reason=shown_reason(body.get("message", tr("o registro não abriu")), str(body.get("code"))))
         if not body["deployed"]:
             return Summary("attention", waiting=1, text=tr("sem deploy do quenching"), source=self.source)
         if body["compatible"] is False:

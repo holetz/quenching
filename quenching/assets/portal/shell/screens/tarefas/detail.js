@@ -207,7 +207,7 @@ function Steps({ items }) {
 }
 
 // Os marcos que a spec atende (por que, e a situação de cada um), de quem depende e quem espera por ela.
-function Marcos({ spec, onLink }) {
+function Marcos({ spec, onLink, retry }) {
   const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
   return html`<${Card} class="card" data-test="spec-marcos">
     <header class="card-head"><h2>${tr("Marcos e dependências")}</h2>
@@ -218,8 +218,10 @@ function Marcos({ spec, onLink }) {
       ${m.situation ? html`<span class=${"tone-text tone-" + m.situation.tone}>${m.situation.word.toLowerCase()}${m.forecast && m.forecast.chance !== null ? tr(" · {chance}% de chance na data", { chance: m.forecast.chance }) : ""}</span>` : null}</div>`)}</div>`
       : html`<p class="note">${tr("Não atende a nenhum marco.")}</p>`}
     <${Steps} items=${spec.steps} />
-    <div class="split"><${Links} title=${tr("Depende de")} items=${spec.depends_on} none=${tr("Não depende de outra spec.")} />
-      <${Links} title=${tr("Quem espera por esta")} items=${spec.dependents} none=${tr("Nenhuma spec espera por esta.")} /></div><//>`;
+    ${spec.schedule_unread ? html`<${NotRead} reason=${spec.schedule_unread} retry=${retry} />` : null}
+    <div class="split">${[[tr("Depende de"), spec.depends_on, tr("Não depende de outra spec.")],
+      [tr("Quem espera por esta"), spec.dependents, tr("Nenhuma spec espera por esta.")]].map(([title, items, none]) =>
+      (items.length || !spec.schedule_unread ? html`<${Links} title=${title} items=${items} none=${none} />` : null))}</div><//>`;
 }
 
 function LinkForm({ spec, onDone, onClose }) {
@@ -360,7 +362,7 @@ function Overview({ spec, onDone, onStale, open, onLink, tick }) {
         ${text("Problem") || html`<p class="muted">${tr("O problema ainda não foi escrito.")}</p>`}
         ${text("Proposal") ? html`<h3 class="sub-head">${tr("Resultado esperado")}</h3>${text("Proposal")}` : null}
         ${text("Validation") ? html`<h3 class="sub-head">${tr("Critérios de aceite")}</h3>${text("Validation")}` : null}<//>
-      <${Marcos} spec=${spec} onLink=${onLink} />
+      <${Marcos} spec=${spec} onLink=${onLink} retry=${onStale} />
       <${Okrs} spec=${spec} />
       <${Tasks} spec=${spec} limit=${FIRST_TASKS} more=${() => open("tasks")} retry=${onStale} />
       <${NotesCard} kind="spec" id=${spec.id} tick=${tick} />
@@ -497,7 +499,7 @@ export function SpecView({ id, tick }) {
           ${s.links.branch ? html`<span>${tr("Ramo {name}", { name: html`<code data-test="branch">${s.links.branch}</code>` })}</span>` : null}
           ${s.links.pr ? html`<span>${"PR "}<a href=${safeHref(s.links.pr)} target="_blank" rel="noopener noreferrer" data-test="pr-link">#${s.links.pr_number || tr("aberto")}</a></span>` : null}
           <span>${tr("Criada {age}", { age: ago(s.age_days) })}</span>
-          ${s.planned ? html`<span data-test="planned">${tr("Previsão {date}", { date: html`<strong>${longDate(new Date(s.planned + "T12:00:00"))}</strong>` })}</span>` : null}
+          ${s.planned || s.schedule_unread ? html`<span data-test="planned">${tr("Previsão {date}", { date: html`<strong>${s.planned ? longDate(new Date(s.planned + "T12:00:00")) : "—"}</strong>` })}</span>` : null}
           ${s.due ? html`<span data-test="due">${tr("Prazo que vale {date}", { date: html`<strong>${longDate(new Date(s.due + "T12:00:00"))}</strong>` })}${s.due_via === "milestone" ? tr(", do marco mais próximo") : ""}</span>` : null}
           ${unwrittenLine(s) ? html`<span data-test="unwritten">${unwrittenLine(s)}</span>` : null}
         </div>

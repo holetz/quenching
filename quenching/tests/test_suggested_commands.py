@@ -283,6 +283,9 @@ _WHY = {
          "git cannot tell whether applying {', '.join(unsure)} would change the primary "
          '(',
         ],
+        'git/carried.py': [
+         'git log exited {code}',
+        ],
         'git/pull.py': [
          'az reads a {at} value starting with ',
          'git exited {code}',
