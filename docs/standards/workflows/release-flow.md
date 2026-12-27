@@ -70,6 +70,11 @@ with members `unstamped` is still pending.
   is still running after one of its jobs ended red and no later attempt ended that job green. Where the
   host does not say how the jobs of such a run ended, the answer is `unknown`. With no red job, a cancelled
   or unfinished run decides nothing.
+- **A job that only told of a cancellation is not red.** In a cancelled run, a red job that started after
+  a cancelled job of the same attempt ended, as a summary job that always runs does, does not stop the
+  tag. With a time missing, or equal times, it does. A job stopped by its own timeout also ends
+  `cancelled`, so the real failure of a later job that depends on it may be excused: accepted, because
+  every required check still has to end green.
 - **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
   nothing is skipped.
 
