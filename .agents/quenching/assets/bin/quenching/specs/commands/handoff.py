@@ -277,17 +277,15 @@ def _opencode_sessions(root: str, explicit_db: str | None) -> list[dict]:
     try:
         db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
         try:
-            rows = db.execute(
-                "SELECT s.id, s.directory, max(s.time_updated, coalesce((SELECT max(m.time_updated) "
-                "FROM session_message m WHERE m.session_id = s.id), 0)) FROM session_v2 s "
-                "WHERE s.parent_id IS NULL").fetchall()
+            rows = db.execute("SELECT id, directory, time_updated FROM session_v2 "
+                              "WHERE parent_id IS NULL AND time_updated >= ?", (since,)).fetchall()
         finally:
             db.close()
     except sqlite3.Error:
         return []
     return [{"session": sid, "harness": "opencode", "cwd": cwd,
              "lastWrite": datetime.fromtimestamp(at / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-            for sid, cwd, at in rows if at and at >= since and cwd and same_repository(cwd, root)]
+            for sid, cwd, at in rows if cwd and same_repository(cwd, root)]
 
 
 def _refuse_ambiguous(args, root: str, out: Emitter, live: list[dict]) -> int:
