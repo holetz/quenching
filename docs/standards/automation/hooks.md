@@ -356,10 +356,13 @@ tool other than `Bash` and `PowerShell`). A harness that ignores `if` keeps runn
 cores, loaded). With a handler per rule, a command holding `$(…)`, a backtick or `$VAR` started every
 rule that names more than the program: 20 handlers here, 148 ms wall and 1,057 ms of CPU, against
 52 ms and 51 ms for one process that runs every body. Every round that closed a gap of the filter
-added rules. Of 1,083 shell commands of one machine's sessions, 73% had started no hook, 17% one and
-10% sixteen or more. One start on every call costs about 100 ms less CPU per call on average; wall
-time is about even, because a plain command now pays about 30 ms: it breaks even when one command in
-five holds `$` or a backtick. The entry imports the dispatcher, so its cached bytecode is used (29 ms
+added rules. Of 1,089 shell commands of one machine's OpenCode sessions, 73% would have started no
+hook, 16% one and 10% sixteen or more (they hold `$` or a backtick). **One start on every call is a
+trade, not a saving on both counts:** the average CPU per call falls from about 110 ms to about
+47 ms, and the average wall time grows by about 20 ms, because a plain command now pays 30 to 48 ms
+and only one command in ten saves about 110. Wall time would break even with `$` or a backtick in
+one command in five to one in three; CPU breaks even at about one in twenty-five.
+The entry imports the dispatcher, so its cached bytecode is used (29 ms
 against 38 ms through `runpy`). `-S` is not used: it saves about 2 ms and takes site-packages from
 repository bodies.
 
