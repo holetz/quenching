@@ -42,8 +42,8 @@ body, a reference or the shipped payload, refresh it with
 `python3 quenching/assets/bin/cq deploy --target . --write`; the gate's `deployed surface
 lockstep` check is what refuses a stale install.
 
-A spec's changelog line goes in `changelog.d/<id>.md`, never in `CHANGELOG.md`
-([versioning-release.md](/docs/standards/ci-cd/versioning-release.md) §This repository writes one
+A spec's changelog line goes in `changelog.d/<id>.md`, never in `CHANGELOG.md`, with its `Targets:`
+line ([versioning-release.md](/docs/standards/ci-cd/versioning-release.md) §This repository writes one
 fragment per spec).
 
 ## Navigation

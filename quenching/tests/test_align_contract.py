@@ -159,6 +159,23 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # than intercepting Skill calls. This assertion therefore proves declaration/stage order,
         # not runtime invocation order.
 
+    def test_the_conductor_is_small_and_each_front_carries_its_own_text(self):
+        """12,288 bytes is what a session loads for every align, one front or all of them."""
+        path = ROOT / "skills" / "quenching-align" / "SKILL.md"
+        copies = [ROOT.parent / home / "skills" / "quenching-align" / "SKILL.md" for home in (".agents", ".claude")]
+        for installed in (path, *copies):
+            self.assertLessEqual(len(installed.read_bytes()), 12288, installed)
+        # Spec 3166: the offer is in the module that has the audit, and the conductor names it.
+        offer = "references/security-align/leak-offer.md"
+        self.assertIn(f".agents/quenching/{offer}", path.read_text(encoding="utf-8"))
+        text = (ROOT / offer).read_text(encoding="utf-8")
+        assert_tool_call(self, text, "security_read", verb="audit")
+        assert_tool_call(self, text, "config_write", verb="set", contains=('key="shared.git.leakCheck"',))
+        self.assertIn("Under the conductor", path.read_text(encoding="utf-8"))
+        for reference in sorted((ROOT / "references").glob("*-align/align.md")):
+            with self.subTest(front=reference.parent.name):
+                self.assertIn("Under the conductor", heading_titles(reference.read_text(encoding="utf-8")))
+
     def test_conductor_handles_upgrade_actions_before_the_first_front(self):
         align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]
@@ -185,6 +202,74 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         assert_tool_call(self, probe, "components_read", verb="status")
         for section in (probe, authorization, report):
             self.assertIn("`sk-unused`", section)
+
+    def _return_step(self):
+        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        assert_heading_order(self, align, "Applicability", "Authorization", "Re-probe and convergence",
+                             "The return to quenching", "Report")
+        stage = align.split("### The return to quenching", 1)[1].split("### Report", 1)[0]
+        # Spec 3149: the text is in the reference, and the conductor keeps the limit in its own words.
+        self.assertIn("the Authorization OK never covers it, and an unattended run sends nothing",
+                      " ".join(stage.split()))
+        self.assertNotIn("finding-return", align)
+        self.assertIn(".agents/quenching/references/align/findings-return.md", align)
+        reference = (ROOT / "references" / "align" / "findings-return.md").read_text(encoding="utf-8")
+        return align, reference
+
+    def test_the_return_is_probed_on_a_whole_run_before_the_conformant_stop(self):
+        align, reference = self._return_step()
+        probe = align.split("- **findings to return**", 1)[1].split("**Not applicable**", 1)[0]
+        self.assertIn("only on a run of every front", probe)
+        self.assertNotIn("--write", probe)
+        read = reference.split("## The probe", 1)[1].split("## The question", 1)[0]
+        self.assertIn("specs finding-return --json", read)
+        self.assertNotIn("--write", read)
+        self.assertLess(align.index("- **findings to return**"),
+                        align.index("If all applicable fronts are conformant"))
+        self.assertIn("the conformant stop below does not end the run", " ".join(probe.split()))
+        status = align.split("## Flow: status", 1)[1]
+        self.assertNotIn("return", status.lower().replace("returns", ""))
+        for line in reference.splitlines():
+            if "specs finding-return" in line:
+                self.assertIn("<!-- cli: ", line)
+        self.assertIn("allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Task, Skill, "
+                      "AskUserQuestion\n", align)
+
+    def test_the_return_sends_only_after_a_yes_to_its_own_question(self):
+        _align, reference = self._return_step()
+        self.assertEqual(1, reference.count("finding-return --write"))
+        step = reference.split("## The question", 1)[1]
+        blocks = {name: step.index(name) for name in (
+            "**Unattended**", "one question of its own", "**On a yes to that question**",
+            "finding-return --write --plan <digest> --by human-in-context", "**On a no, or no answer**")}
+        self.assertEqual(sorted(blocks.values()), list(blocks.values()))
+        unattended, asked, no = (" ".join(step[a:b].split()) for a, b in (
+            (blocks["**Unattended**"], blocks["one question of its own"]),
+            (blocks["one question of its own"], blocks["**On a yes to that question**"]),
+            (blocks["**On a no, or no answer**"], len(step))))
+        self.assertIn("the Authorization OK never covers it", " ".join(step.split()))
+        self.assertIn("send nothing and ask nothing: list in the report each finding", unattended)
+        for text in (unattended, asked, no):
+            self.assertNotIn("--write", text)
+        for field in ("the exact `text` of each file", "`to.repository`", "`to.branch`", "`author`",
+                      "the host records the account"):
+            self.assertIn(field, asked)
+        self.assertIn("everything stays in place", no)
+
+    def test_no_other_body_names_the_return(self):
+        named, read = [], 0
+        for folder in ("skills", "agents", "references"):
+            found = sorted((ROOT / folder).rglob("*.md"))
+            self.assertTrue(found, f"no body read under {folder}")
+            read += len(found)
+            named += [path.relative_to(ROOT).as_posix() for path in found
+                      if re.search(r"findings?[-_]return", path.read_text(encoding="utf-8"))]
+        self.assertGreater(read, 50)
+        self.assertEqual(["skills/quenching-align/SKILL.md", "references/align/findings-return.md",
+                          "references/specs-develop/specs-surface.md"], named)
+        surface = (ROOT / named[2]).read_text(encoding="utf-8")
+        line = next(row for row in surface.splitlines() if "finding-return" in row)
+        self.assertIn("only `/quenching-align` runs it", line)
 
     def _citation_check(self, files):
         """Run half 2 over a throwaway repository holding the check, the manifest, the `cq`

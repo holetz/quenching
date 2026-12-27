@@ -458,7 +458,7 @@ class Hint(hint_test.Hints):
         said = self.new()
         self.assertIn('specs_write(verb="note", target="1", subject="milestone"',
                       said["noteHint"])
-        self.assertNotIn("noteHint", self.verb("discover", "1", "a finding"))
+        self.assertNotIn("noteHint", self.verb("discover", "1", "decision: a choice"))
 
     def test_none_for_an_import_or_a_known_key(self):
         self.linked()

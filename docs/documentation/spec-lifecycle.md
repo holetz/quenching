@@ -20,8 +20,7 @@ A spec here is not a ticket that points at the real plan somewhere else. **The d
 written through the `cq specs` rail, with no specs tree on the code branches, no sub-issues and no
 delta files. The tracker holds a thin **card** (title, summary, progress, link to the file, `spec:*`
 labels) that humans read and discuss under; it is rewritten only at lifecycle transitions and never
-holds the plan. Repositories still on a deprecated tracker backend keep the document in the issue
-body or work-item description.
+holds the plan.
 
 ## Records versus derived state
 
@@ -42,8 +41,7 @@ store, git, and the document itself.
 `ready` appears nowhere in that table because nobody writes it: it is a **derived stage**,
 recomputed from the document and its records every time a command looks. A stage you cannot
 hand-edit is a stage that cannot lie. Four more keys — `tags`, `assignee`, `start`, `target` —
-are *state, never records*: first-level frontmatter keys, edited like any other key. On a
-deprecated tracker backend each lives natively on the item and is reassembled on read.
+are *state, never records*: first-level frontmatter keys, edited like any other key.
 
 ## The life of one spec
 
@@ -79,11 +77,6 @@ work proved is written **directly into `/docs/standards/`**, honestly graded
 (`authority: background` until proven, `current` once it is). There is no second store to
 sync — the knowledge base and the plan cycle meet in [the same bundle](okf-bundle.md), which
 is why the operating model calls the fronts mutually feeding.
-
-!!! note "One honest caveat"
-    The Azure Boards backend ships implemented but **without an end-to-end run against a real
-    Azure DevOps project**. The plugin says so itself, every time: `doctor` raises
-    `sp-backend-unproved`, and the first write each process prints a one-line warning.
 
 ## TL;DR for agents
 

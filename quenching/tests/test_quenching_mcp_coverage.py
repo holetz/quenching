@@ -16,6 +16,10 @@ PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 
 
 class Coverage(unittest.TestCase):
+    def test_the_two_checks_of_the_upgrade_actions_are_reads(self):
+        for name in ("specs_tracker_store", "specs_card_choice"):
+            self.assertEqual("read", catalog.CATALOG[name].cls, name)
+
     def test_every_verb_the_skill_agent_and_reference_bodies_cite_has_a_tool(self):
         bodies = coverage.bodies(str(PLUGIN))
         self.assertTrue(any(label.startswith("agents") for label, _ in bodies))
@@ -214,7 +218,7 @@ class Coverage(unittest.TestCase):
 
     def test_the_residue_keeps_the_exceptions_and_the_verbs_with_no_tool(self):
         specs = coverage.cli_residue(("specs",))
-        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "sync")):
+        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "export")):
             self.assertIn(path, specs)
         self.assertNotIn(("specs", "status"), specs)
         self.assertEqual(coverage.cli_residue(("git",)),
@@ -222,9 +226,15 @@ class Coverage(unittest.TestCase):
                           ("git", "worktree", "adopt"), ("git", "identity"), ("git", "hooks")])
         self.assertEqual(coverage.cli_residue(("deploy",)), [("deploy",)])
 
+    def test_a_verb_only_the_hooks_run_adds_no_grant_and_splits_none(self):
+        self.assertIn(("git", "leak"), coverage.HOOK_ONLY)
+        self.assertEqual([], coverage.cli_residue(("git", "leak")))
+        self.assertNotIn(("git", "leak"), coverage.cli_residue(()))
+        self.assertEqual([("git",)], coverage.cli_residue(("git",), frozenset({"specs"})))
+
     def test_a_pillar_with_no_tool_below_collapses_to_one_path(self):
         self.assertEqual(coverage.cli_residue(("portal",)), [("portal",)])
-        self.assertEqual(coverage.cli_residue(("specs", "sync")), [("specs", "sync")])
+        self.assertEqual(coverage.cli_residue(("specs", "serve")), [("specs", "serve")])
 
     def test_the_whole_router_residue_has_each_path_once_and_never_the_lease_take(self):
         whole = coverage.cli_residue(())
@@ -234,6 +244,13 @@ class Coverage(unittest.TestCase):
         self.assertFalse(any(path[:3] == ("specs", "claim", "take") or path == ("specs",)
                              or path == ("specs", "claim") for path in whole))
         self.assertEqual(coverage.cli_residue(("specs", "claim", "take")), [])
+
+    def test_running_the_gate_reaches_only_the_grant_that_names_it(self):
+        self.assertEqual([("proof", "run")], coverage.cli_residue(("proof", "run")))
+        self.assertEqual([], coverage.cli_residue(("proof",)))
+        self.assertNotIn(("proof", "run"), coverage.cli_residue(()))
+        self.assertEqual([("proof",)], coverage.cli_residue(("proof",), frozenset({"specs"})))
+        self.assertEqual([], catalog.verb_names(("proof", "run")))
 
     def test_a_prefix_that_names_no_verb_is_left_to_the_caller(self):
         self.assertIsNone(coverage.cli_residue(("specs", "bogus")))
@@ -253,6 +270,16 @@ class Coverage(unittest.TestCase):
                 self.assertNotIn("take", translate.transform_tools(tools, True))
                 permissions = translate.opencode_permissions(tools)
                 self.assertFalse(any("take" in key for key in permissions))
+
+    def test_the_return_of_findings_reaches_no_tool_and_no_generated_grant(self):
+        path = ("specs", "finding-return")
+        self.assertIn(path, coverage.EXCEPTIONS)
+        self.assertIn(path, coverage.DENIED)
+        self.assertFalse([name for name in catalog.tool_names() if "finding_return" in name])
+        for prefix in ((), ("specs",), path):
+            with self.subTest(prefix):
+                self.assertNotIn(path, coverage.cli_residue(prefix))
+                self.assertNotIn(("specs",), coverage.cli_residue(prefix))
 
 
 if __name__ == "__main__":

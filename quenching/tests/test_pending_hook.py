@@ -1,4 +1,4 @@
-"""`scripts/hooks/pending.py` — deploy and gate markers, and the single `Stop` block."""
+"""`scripts/hooks/pending.py` — the deploy marker and the single `Stop` block."""
 
 import _paths  # noqa: F401
 import fnmatch
@@ -35,29 +35,24 @@ class Pending(unittest.TestCase):
     def marker(self, name):
         return (self.root / ".quenching/hooks" / name).exists()
 
-    def test_a_surface_edit_marks_deploy_and_gate_and_other_edits_only_the_gate(self):
+    def test_only_a_surface_edit_marks_the_deploy(self):
         self.edit("docs", "a.md")
-        self.assertEqual((False, True), (self.marker("deploy-pending"), self.marker("gate-pending")))
+        self.edit("scripts", "x.py")
+        self.assertFalse(self.marker("deploy-pending"))
         self.edit("quenching", "skills", "x", "SKILL.md")
         self.assertTrue(self.marker("deploy-pending"))
 
     def test_the_markers_themselves_and_outside_paths_mark_nothing(self):
-        self.edit(".quenching", "hooks", "gate-pending")
+        self.edit(".quenching", "hooks", "deploy-pending")
         self.call("PostToolUse", tool_name="Write", tool_input={"file_path": "/etc/hosts"})
-        self.assertFalse(self.marker("gate-pending"))
+        self.assertFalse(self.marker("deploy-pending"))
 
-    def test_a_successful_deploy_or_test_run_clears_its_marker(self):
+    def test_a_successful_deploy_clears_the_marker_and_a_check_does_not(self):
         self.edit("quenching", "assets", "x.py")
         self.shell("python3 quenching/assets/bin/cq deploy --target . --check")
         self.assertTrue(self.marker("deploy-pending"))
         self.shell("python3 quenching/assets/bin/cq deploy --target . --write")
         self.assertFalse(self.marker("deploy-pending"))
-        self.assertTrue(self.marker("gate-pending"))
-        for scope in ("quenching/tests/test_git.py", "--affected"):
-            with self.subTest(scope=scope):
-                self.edit("quenching", "assets", "x.py")
-                self.shell(f"python3 -m scripts.toolchain.test {scope}")
-                self.assertFalse(self.marker("gate-pending"))
 
     def declared_rules(self):
         bodies = json.loads((REPO / ".agents/quenching.json").read_text(encoding="utf-8"))
@@ -101,21 +96,13 @@ class Pending(unittest.TestCase):
             with self.subTest(command=command):
                 self.edit("quenching", "skills", "x", "SKILL.md")
                 harness(command)
-                harness("python3 -m scripts.toolchain.test --affected")
                 self.assertEqual({}, self.call("Stop"))
 
-    def test_the_declared_bash_rules_cover_every_command_the_body_clears(self):
+    def test_the_declared_bash_rules_name_only_the_deploy(self):
         matches = self.declared_rules()
-        for command in ("python3 quenching/assets/bin/cq deploy --target . --write",
-                        ".agents/quenching/bin/cq deploy --write",
-                        "cd /x && cq deploy --target . --write",
-                        "python3 -m scripts.toolchain.test --affected",
-                        "python3 -m scripts.toolchain.test quenching/tests/test_git.py",
-                        "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh"):
-            with self.subTest(command=command):
-                self.assertTrue(pending.DEPLOYED.search(command) or pending.TESTED.search(command))
-                self.assertTrue(matches(command))
-        for command in ("ls -la", "git status --short", "echo cq deploy", "python3 -m pytest"):
+        self.assertTrue(matches("cd /x && cq deploy --target . --write"))
+        for command in ("ls -la", "echo cq deploy", "python3 -m scripts.toolchain.test --affected",
+                        "bash scripts/verify_repo.sh"):
             with self.subTest(command=command):
                 self.assertFalse(matches(command))
 
@@ -123,12 +110,10 @@ class Pending(unittest.TestCase):
         self.assertEqual({}, self.call("Stop"))
         self.edit("quenching", "assets", "x.py")
         self.assertEqual({}, self.call("Stop", stop_hook_active=True))
-        self.assertTrue(self.marker("gate-pending"))
+        self.assertTrue(self.marker("deploy-pending"))
         out = self.call("Stop")
         self.assertEqual("block", out["decision"])
         self.assertIn("cq deploy", out["reason"])
-        self.assertIn("scripts.toolchain.test <path>", out["reason"])
-        self.assertIn("--affected", out["reason"])
         self.assertEqual({}, self.call("Stop"))
 
     def test_garbage_and_no_repository_fail_open(self):

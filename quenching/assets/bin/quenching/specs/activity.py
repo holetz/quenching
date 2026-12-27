@@ -31,7 +31,7 @@ VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "
 # Frontmatter keys stamped as records (the schema's `records`, plus the verification policy).
 RECORD_KEYS = frozenset({"priority", "refined", "approved", "branch", "pr", "reviewed", "merge",
                          "buildCost", "run", "swept", "released", "outcome", "verification",
-                         "costOfDelay", "testCost", "integrationDecision", "okr",
+                         "costOfDelay", "testCost", "integrationDecision", "okr", "repair",
                          "agentTime", "agentEffort", "humanEffort"})
 LINK_KEYS = frozenset({"epic", "dependsOn"})
 TRACE_KIND = "artifact"         # a line kept for `wrote` alone: never listed, and no `VERBS`

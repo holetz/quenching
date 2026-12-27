@@ -105,7 +105,7 @@ assignee does not reserve the spec against another machine's build.
 
 `take` replaces a live lease of another machine, and it is **the human's call only**: asked on a
 decision sheet in an interactive run, returned as `needs-human: held-by: <holder>` by a sub-agent,
-and recorded in the spec's `## Discoveries` with who was taken. The autopilot and the orchestrator
+and recorded in the spec's `## Execution` with who was taken (`discover`, a `claim:` line). The autopilot and the orchestrator
 take only an expired lease, which `acquire` already does.
 
 ## Grants

@@ -76,6 +76,11 @@ class ReviewerGrants(unittest.TestCase):
         for raw in ("git log:*", "git show:*", "git diff:*"):
             self.assertNotIn(raw, grants)
 
+    def test_the_reviewer_runs_only_the_declared_scopes_and_reads_their_diff_first(self):
+        text = (PLUGIN_ROOT / "agents" / "spec-reviewer.md").read_text(encoding="utf-8")
+        self.assertIn("\ntools: Read, Grep, Glob, Bash(cq git history:*), Bash(cq proof run:*)\n", text)
+        self.assertIn("read the diff of the declared scopes and of the scripts they call", text)
+
 
 class VerifierGrants(unittest.TestCase):
     """The read-only `verifier` holds no grant whose `*` sits mid-pattern, and no raw `git` or
@@ -291,6 +296,17 @@ class HotfixFlow(unittest.TestCase):
         self.assertEqual(text.count('verb="push"'),
                          sum(body.count('verb="push"') for body in routes.values()))
 
+    def test_the_publish_stage_reads_the_proof_of_head_before_the_tag(self):
+        # Structure (spec 3149): the read comes before the draft and the tag, and the stage reads the
+        # two fields that decide: `proved` and `red`.
+        text = (GIT_FLOWS / "release-stages" / "step-5-publish.md").read_text(encoding="utf-8")
+        proof = assert_tool_call(self, text, "git_read", verb="release_proof", contains=('commit="HEAD"',))
+        for verb in ("release_draft", "release_tag"):
+            self.assertLess(text.index(proof), text.index(f'git_write(verb="{verb}"'))
+        rule = text[text.index(proof):text.index("**a. Draft.**")]
+        for field in ("`proved`", "`red`"):
+            self.assertIn(field, rule)
+
     def test_every_file_tool_the_release_grants_is_used_by_a_stage(self):
         granted = re.search(r"^allowed-tools: (.*)$",
                             (GIT_FLOWS / "release.md").read_text(encoding="utf-8"), re.M).group(1)
@@ -485,7 +501,7 @@ class PullRequestPayload(unittest.TestCase):
             "specs_write(verb=\"task\", spec=",
             'action="uncheck"',
             "reason=",
-            "## discoveries",
+            "## execution",
         ):
             self.assertIn(phrase.lower(), lower)
 

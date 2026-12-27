@@ -65,7 +65,7 @@ class MaskedNotice(GitStoreFixture):
                           "--from", self.file(TWO))
         with mock.patch("sys.stdin", io.StringIO(f"{TWO}\n")):
             self.assertMasked(2, "section", "1", "Proposal", "--write")
-        self.assertMasked(2, "discover", "1", TWO)
+        self.assertMasked(2, "discover", "1", f"decision: {TWO}")
         with mock.patch("sys.stdin", io.StringIO(f"## Problem\n\n{TWO}\n")):
             self.assertMasked(2, "new", "second")
 
@@ -73,7 +73,7 @@ class MaskedNotice(GitStoreFixture):
         with mock.patch.dict(os.environ, {"HOME": "/home/other"}):     # stored raw
             with mock.patch("sys.stdin", io.StringIO(f"{HOME}/old\n")):
                 self.assertEqual(0, self.run_cq("section", "1", "Proposal", "--write")[0])
-        code, said, err = self.run_cq("discover", "1", "clean text")
+        code, said, err = self.run_cq("discover", "1", "decision: clean text")
         self.assertEqual((0, 1), (code, said.get("masked")), said)
         self.assertIn("may include text already there", err)
         self.assertNotIn("written text", err)
@@ -93,7 +93,7 @@ class MaskedNotice(GitStoreFixture):
         self.assertIn("warning: 2 local path(s)", err)
 
     def test_the_mcp_answer_carries_the_count(self):
-        payload, failed = mcp.call_tool("specs_discover", {"spec": "1", "text": TWO}, self.path)
+        payload, failed = mcp.call_tool("specs_discover", {"spec": "1", "text": f"decision: {TWO}"}, self.path)
         self.assertEqual((False, 2), (failed, payload.get("masked")), payload)
 
     def test_a_write_with_nothing_masked_says_nothing(self):

@@ -62,6 +62,13 @@ class EconomyModeTests(unittest.TestCase):
         self.assertIn('reason="merge-state"', MERGE_VERB.read_text(encoding="utf-8"))
         self.assertIn("`conclude`", body)
 
+    def test_a_repair_is_conducted_here_and_its_review_recorded(self):
+        body = STEPS[5]["body"]
+        self.assertLess(body.index("**A repair is conducted by this session"),
+                        body.index("**Otherwise**"))
+        self.assertIn("quenching-spec-reviewer", body)
+        assert_tool_call(self, body, "specs_write", verb="repair_set", contains=("review=",))
+
     def test_launches_are_counted_and_no_grant_is_widened(self):
         # Contract: the round record's `launches` field, read by the next round and step 8.
         assert_contract(self, STEPS[5]["body"], "`launches`", reader="the round record (step 8)")

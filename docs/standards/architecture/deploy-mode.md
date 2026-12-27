@@ -43,7 +43,7 @@ for deployment; this verb installs the tool surface. It never invokes a model, n
 | `.claude/agents/quenching-<name>.md` | Claude subagents | generated when the `claude` harness is selected |
 | `.opencode/agents/quenching-<name>.md` | OpenCode subagents, `mode: subagent` | generated when the `opencode` harness is selected |
 | `.github/agents/quenching-<name>.agent.md` | Copilot subagents, the native custom-agent format | generated when the repository declares `shared.projections: ["github"]` |
-| `.github/workflows/copilot-setup-steps.yml` | Copilot cloud-agent setup: the target's Python, `uv` on the `uvx` runtime and `shared.worktreeSetup` verbatim | generated when the repository declares `shared.projections: ["github"]` |
+| `.github/workflows/copilot-setup-steps.yml` | Copilot cloud-agent setup: the target's Python, `uv` on the `uvx` runtime or for a setup that calls it, and `shared.worktreeSetup` verbatim | generated when the repository declares `shared.projections: ["github"]` |
 | `REVIEW.md` | Copilot code review's instruction: points at `/docs/standards/index.md` and `/docs/glossary.md` | target; seeded only when absent, with the `github` projection and an OKF standards index |
 | `.mcp.json` | Claude Code project MCP registration | target; the `quenching` entry merged when the `claude` harness is selected |
 | `.codex/config.toml` | Codex MCP registration, the `[mcp_servers.quenching]` table | target; the table merged when the `codex` harness is selected, every other table left as it is |
@@ -348,6 +348,14 @@ merge also writes:
 - `permission.bash` set to `allow` for exactly the `cq` entry point: `.agents/quenching/bin/cq`
   and its argument form, the `./` form and the `python3`/`python` forms. The list is the same on
   every machine, so it is written on every deploy and recorded.
+- `permission.bash` set to `ask` for `cq specs finding-return` with `--write`, which publishes
+  outside the repository: one pattern per spelling above, `<spelling> *specs
+  *finding-return*--write*`, written right after the last of those allows, so it beats them and a
+  rule of the user's that follows beats it. The `*` before the verb covers an option between
+  `specs` and it, and a second space. The dry run matches no pattern. The accepted cost: a command
+  that only quotes the send in an argument matches too, as in
+  `specs finding-new --title 'finding-return with --write'`. It is recorded in
+  `opencodeConfig.ask`, and a recorded pattern the source no longer ships leaves.
 
 No `permission.external_directory` pattern is written: the slot and store patterns name one
 machine's checkout, so a committed copy grants nothing on a clone at another path. The per-user
@@ -379,11 +387,20 @@ rule whose action and resource match decides (v2.4.5). So **a deploy never turns
   warning.
 - The output names the user's rules that prevail over an allow of the deploy, and those allows.
 
+The `ask` follows the same care: none is written when a rule of the user's file names
+`finding-return`, and a pattern that an earlier `deny` matches is left out.
+
+**A generated agent whose `tools:` hold an unscoped `Bash` denies the same four patterns**
+(`quenching-spec-runner`): `"*": allow`, then `deny`. An agent's rules are read after the
+project's, so the project `ask` would not reach it, and `opencode run --auto` approves an `ask`.
+OpenCode's documentation says that an agent with any `shell` deny also refuses a command it cannot
+analyse (`eval`, malformed syntax).
+
 The guarantee is about the project's own file. OpenCode reads it after the global config, so a
 project allow prevails over a global rule whatever the order here. A file an earlier deploy already
 reordered is not detectable and is not repaired.
 
-Nothing else is granted. The permission uses the V1 object form, which OpenCode still reads and
+Nothing else is granted or asked. The permission uses the V1 object form, which OpenCode still reads and
 which the generated agents use.
 
 A project `experimental` block replaces the user's global one instead of merging with it
@@ -412,11 +429,16 @@ merged, never owned, so it is not in the manifest's `files`.
 - **`permissions.allow`.** Deploy appends the `Bash(…cq:*)` rules for the entry point — the same
   on every machine — only when the rule is absent, and records the ones it added in
   `claudeSettings.permissions`. A rule the user already wrote is theirs and is not recorded; `deny`
-  and `ask` are never touched. The `Read/Edit/Write` rules for the slots and the stores name one
+  is never touched. The `Read/Edit/Write` rules for the slots and the stores name one
   machine's checkout, so they are the per-user bootstrap's (§Access to the slots and the sibling
   stores); a recorded rule this deploy no longer wants leaves while it is still in the list.
   `--check` and `--write` want the same rules, so a committed file is not drift on another
   machine. A target outside git gets no rule.
+- **`permissions.ask`.** Beside the allows, one `Bash(… *specs *finding-return*--write*)` rule per
+  spelling of the entry point, recorded in `claudeSettings.ask`: Claude Code reads `ask` before
+  `allow`, so the send asks and the dry run does not. When a rule of the user's in `allow`, `ask`
+  or `deny` names `finding-return`, none is added. Their other `ask` entries stay, and only a
+  recorded one ever leaves. A `permissions.ask` that is not a list is `ct-deploy-settings`.
 - **`--check`.** The merge result differing from the file is `settings` drift (exit 1).
 - **Removal.** Selecting fewer modules drops the hooks of the module that left; a harness list
   without `claude` (`opencode`, `none`) wants nothing, so only deploy's own entries leave,
@@ -521,7 +543,7 @@ The zero-token half of the same opt-in: `shared.workspace.vscode` also seeds a t
 only when absent, never listed in the manifest, never drift-checked and never removed.
 `common/workspace.py` is the one source of the document and of its report.
 
-- **The tasks.** `quenching: gate` (`bash scripts/verify_repo.sh`, the default test task),
+- **The tasks.** `quenching: gate` (`cq proof run ci`, the default test task),
   `quenching: deploy check`, `quenching: specs status` (prompting for a `specId`),
   `quenching: worktree slots`, `quenching: slots workspace` (writes the machine-local
   `.code-workspace`) and `quenching: open slots` (depends on the previous task and opens that file
@@ -803,9 +825,11 @@ The same `github` key writes `.github/workflows/copilot-setup-steps.yml`: one jo
 `copilot-setup-steps`, `contents: read`, `workflow_dispatch` plus the file's own path triggers, and
 the steps that make a cloud session usable — checkout, the Python the target declares
 (`.python-version`, else a `pyproject.toml` with `requires-python`, else the 3.11 floor), `uv` when
-the deploy runtime is `uvx` (its launcher needs it) and the declared `shared.worktreeSetup`
-verbatim. It is a projection of declarations, not a harness: the path and the job name are dated
-client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
+the deploy runtime is `uvx` (its launcher needs it) or the declared setup calls `uv` or `uvx` (the
+runner carries neither), and the declared `shared.worktreeSetup` verbatim. A setup that calls `uv`
+gets the action pinned by commit SHA, the one this repository's CI runs; the call is read in command
+position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of
+declarations, not a harness: the path and the job name are dated client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
 deletes it on the next `--write`. The client only runs it from the default branch.
 
 The key also **seeds** `REVIEW.md` at the root when the target carries the OKF bundle

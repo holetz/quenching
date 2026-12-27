@@ -5,10 +5,8 @@ Moved verbatim out of the pre-refactor specs script. `BackendRefusal` travels wi
 other."""
 from __future__ import annotations
 
-import contextlib
 import os
 import re
-from collections.abc import Callable
 from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 
@@ -46,9 +44,7 @@ class SpecBackend:
         caller that cannot undo its own earlier step asks this first."""
         if self.read_only or transport_read_only():
             return "the specs store is read-only"
-        judge = WRITE_JUDGES.get(getattr(self, "cwd", None))
-        refusal = judge() if judge else None
-        return refusal["message"] if refusal else None
+        return None
 
     def list_specs(self, phase: str | None = None, lean: bool = False) -> list[dict]:
         """Every spec descriptor, or a lean native index row, oldest first within each phase."""
@@ -215,30 +211,11 @@ def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
     })
 
 
-#: Folder of a tracker opened by inference -> what judges a write there: a refusal, or None.
-WRITE_JUDGES: dict[str, Callable[[], dict | None]] = {}
-
-
-@contextlib.contextmanager
-def writes_admitted(cwd: str | None):
-    """Admit the writes to the tracker of `cwd` for the length of one command that a person ran to
-    change that tracker. The read-only guard still refuses them."""
-    judge = WRITE_JUDGES.pop(cwd, None) if cwd else None
-    try:
-        yield
-    finally:
-        if cwd and judge:
-            WRITE_JUDGES[cwd] = judge
-
-
-def refuse_write(tool: str, argv: tuple[str, ...], cwd: str) -> None:
-    """Raise the refusal of a transport call that is not a read, before any process starts: the
-    guard is on, or the tracker of `cwd` is one nobody declared beside a store branch."""
+def refuse_write(tool: str, argv: tuple[str, ...]) -> None:
+    """Raise the refusal of a transport call that is not a read while the guard is on, before any
+    process starts."""
     if transport_read_only():
         raise read_only_refusal(tool, argv)
-    judge = WRITE_JUDGES.get(cwd)
-    if judge and (refusal := judge()):
-        raise BackendRefusal(refusal)
 
 
 def _lock_reason() -> str:

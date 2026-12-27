@@ -242,7 +242,7 @@ class TheRef(WindowRepo):
         self.assertEqual((0, True, {"ok": True}), (code, result["closed"], result["recorded"]))
         self.assertEqual("", self.remote_ref())
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            specs_main(["--root", self.repo, "section", release, "Discoveries"])
+            specs_main(["--root", self.repo, "section", release, "Execution"])
         self.assertIn("release canceled", out.getvalue())
 
     def test_an_abandon_whose_reason_was_not_recorded_says_so(self):

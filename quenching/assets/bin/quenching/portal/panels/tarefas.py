@@ -24,6 +24,7 @@ from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos
+from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
@@ -37,7 +38,7 @@ STAGES = ("captured", "proposed", "designed", "ready", "approved", "executing", 
 #: The spec sections in the order the spec view shows them; any other heading follows.
 SECTIONS = (
     "Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design", "Alternatives Considered",
-    "Open Decisions", "Risks", "Tasks", "Handoff", "Discoveries", "Outcome",
+    "Open Decisions", "Risks", "Tasks", "Handoff", "Execution", "Discoveries", "Outcome",
 )
 CQ = "cq specs"
 MAX_TITLE = 200
@@ -761,13 +762,14 @@ class Tarefas(Panel):
         bodies = {h: body.strip() for h, body in stored.items()}    # for the screen alone
         unread = {h: why for h, why in missed.items() if h != "Tasks"}      # the tasks come from `show`
         try:
-            tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+            shown = self._verb(ctx, "show", spec_id)
         except Refused as error:
-            tasks, unread["Tasks"] = (), error.message
+            shown, unread["Tasks"] = {}, error.message
+        tasks = shown.get("tasks") or ()
         shas = {c["id"]: c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
-        found = bodies.get("Discoveries", "")
+        held = {"sections": {h: {"body": bodies.get(h, "")} for h in ("Design", "Discoveries")}}
         records = {k: v for k, v in (status.get("records") or {}).items() if v}
         kind = self._verb(ctx, "type", spec_id).get("workItemType")
         labels = marcos.type_names(self._verb(ctx, "config")) if kind else {}
@@ -838,8 +840,9 @@ class Tarefas(Panel):
             "tasks": [{"id": str(t.get("id", "")), "checked": str(t.get("state", " ")).strip().lower() == "x",
                        "text": str(t.get("text", "")), **({"commit": shas[t["id"]]} if t.get("id") in shas else {}),
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
-            "discoveries": [d for d in _bullets(found) if not d.startswith("decision:")],
-            "decisions": [d.removeprefix("decision:").strip() for d in _bullets(found) if d.startswith("decision:")],
+            "discoveries": [text for line in execution.old_notes(held) if (text := line[2:].strip())],
+            "decisions": [line.split("decision:", 1)[1].strip() for line in execution.decision_lines(held)],
+            **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
@@ -928,9 +931,6 @@ class Tarefas(Panel):
             for i in comp.get("items") or ()
         ]
         rows = {r["id"]: r for r in self._open(ctx)}
-        own = {m["spec"] for m in members}
-        waits = _by_spec([w for w in self._waiting(ctx) if w.get("spec") in own],
-                         {m["spec"] for m in members if m["done"]})
         for m in members:
             row = rows.get(m["spec"]) or {}
             m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
@@ -939,7 +939,13 @@ class Tarefas(Panel):
                      due=row.get("due") or None)
             m["blocked"] = m["blocked"] or bool(row.get("openBlock"))
         epic_id = str(status["id"])
-        features, loose_stories, releases = self._features(ctx, members, rows)
+        config = self._verb(ctx, "config")
+        milestones = marcos.Milestones(self._verb, ctx, config)      # the page's one reading: chips and health
+        features, loose_stories, releases = self._features(ctx, members, rows, config, milestones)
+        held = [*members, *(s for f in features for s in f["stories"])]      # its members and its features' stories
+        own = {m["spec"] for m in held}
+        waits = _by_spec([w for w in self._waiting(ctx) if w.get("spec") in own],
+                         {m["spec"] for m in held if m["done"]})
         nodes, undated = self._dates(ctx)
         self._detail(features, loose_stories, nodes, waits)
         self._ties(members, features, [*loose_stories, *releases], nodes)
@@ -947,15 +953,15 @@ class Tarefas(Panel):
         order = [r["id"] for r in ranked]
         words, unread = self._words(ctx, status)
         counts = comp.get("progress") or {}
-        config = self._verb(ctx, "config")
         who, team = person_of(status), status.get("team")
         due = (status.get("service") or {}).get("due") or None
         lines = _malformed(comp.get("malformedTasks"))
+        inside = [m for f in features for m in f.get("malformedTasks") or ()]
         judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
         return {
-            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else []), *missed]),
+            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
             "team": marcos.team_names(config).get(team, team) if team else None,
@@ -982,13 +988,11 @@ class Tarefas(Panel):
             "cli": f"{CQ} status {status['id']} --json",
         }
 
-    def _features(self, ctx: PortalContext, members: list[dict],
-                  rows: Mapping[str, dict]) -> tuple[list[dict], list[dict], list[dict]]:
+    def _features(self, ctx: PortalContext, members: list[dict], rows: Mapping[str, dict],
+                  config: Mapping[str, Any], milestones: marcos.Milestones) -> tuple[list[dict], list[dict], list[dict]]:
         """The epic's members split into features, each with its stories, the stories with no feature and the
         releases, which are neither. Each carries its type, the milestones it serves, its team and person; a feature
         also its own words, with the sections not read in `unread_sections`."""
-        config = self._verb(ctx, "config")
-        milestones = marcos.Milestones(self._verb, ctx, config)
         labels, people, teams = (marcos.type_names(config), marcos.people_names(config),
                                  marcos.team_names(config))
         archived = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
@@ -1050,6 +1054,7 @@ class Tarefas(Panel):
             features.append({**story(member), "stories": inside, "about": words["about"], "criteria": words["criteria"],
                              "criteria_text": "" if words["criteria"] else words["accepted"],
                              **({"unread_sections": missed} if missed else {}),
+                             **({"malformedTasks": bad} if (bad := _malformed(comp.get("malformedTasks"))) else {}),
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 
@@ -1415,12 +1420,19 @@ class Tarefas(Panel):
         return {"spec": made[0]}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Append one discovery line to `spec`."""
+        """A `decision:` text goes to the spec; any other one is a PO note on it, `subject` `risk` or
+        `decision`. A store without notes refuses it."""
         self._writable(ctx)
         text_fields(body, "text")
         spec_id = spec_ref(body.get("spec"), "spec")
         text = " ".join(_text(body, "text", MAX_TEXT).split())
-        self._verb(ctx, "discover", spec_id, "--", text)
+        if text.startswith("decision:"):
+            self._verb(ctx, "discover", spec_id, "--", text)
+        else:
+            subject = body.get("subject", "risk")
+            if subject not in ("risk", "decision"):
+                raise Refused(400, "sp-portal-bad-type", tr("`subject` é `risk` ou `decision`"))
+            self._verb(ctx, "note", f"--subject={subject}", "--", f"spec:{spec_id}", text)
         return {"spec": spec_id}
 
     def approve(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:

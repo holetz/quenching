@@ -31,13 +31,13 @@ flowchart LR
 ```
 
 !!! note "Before you start"
-    The specs live on the `quenching` branch, selected with `"backend": "git"` in
-    `.agents/quenching.json` (or the legacy `.claude/quenching.json`; the project's own
-    `subjects`/`tagCatalog` may live on the branch).
-    A tracker card is optional (`card`). Missing remote access, or a missing `gh`/`az` binary or
-    auth for the card, is a named refusal (exit 2) on the first operation, never mid-build. The
-    `github` and `azure-boards` backends still work but are deprecated: `doctor` flags them and
-    `cq specs migrate --to git` moves a repository off them.
+    The specs live on the `quenching` branch, with nothing to select. The project's own
+    `subjects`/`tagCatalog` are declared in `.agents/quenching.json` (or the legacy
+    `.claude/quenching.json`) or on the branch.
+    A tracker card is optional (`specs.card`). Missing remote access, or a missing `gh`/`az` binary
+    or auth for the card, is a named refusal (exit 2) on the first operation, never mid-build. A
+    repository whose `backend` still names a tracker is refused until
+    `cq specs migrate --to git` moves its specs onto the branch.
 
 ## 1. Capture — `/quenching-specs create`
 
@@ -73,7 +73,7 @@ ONE commit. Progress is visible from any session:
 cq specs next --front --table    # the ranked front, one Summary line per spec
 ```
 
-A finding that does not belong to the current task is one `cq specs discover` line, not a
+A finding that does not belong to the current task is one `cq specs finding-new` in the registry, not a
 detour. The command stops at the last commit — closing is a different decision.
 
 ## 4. Close — `/quenching-specs conclude`

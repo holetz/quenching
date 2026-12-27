@@ -152,11 +152,11 @@ class LifecycleTests(unittest.TestCase):
     def test_it_names_the_group(self):
         self.assertIn(GROUP, text(LIFECYCLE))
 
-    def test_without_an_ask_it_parks_a_discoveries_line(self):
-        # Structure: the section names the `## Discoveries` line and its `path:line` shape; the
+    def test_without_an_ask_it_parks_a_finding(self):
+        # Structure: the section names the finding and its `path:line` shape; the
         # follow-up mechanics are behavior left to an eval (spec 2618 task 1.5).
         section = sections(LIFECYCLE, "### Refining the process surface", "<!-- rationale -->")
-        self.assertIn("`## Discoveries` line", section)
+        self.assertIn("one finding", section)
         self.assertIn("`path:line`", section)
         self.assertIn("--with-surface", section)
 

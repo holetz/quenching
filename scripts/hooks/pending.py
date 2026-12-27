@@ -1,19 +1,17 @@
-"""Pending-work reminders of this repository: the deploy and the gate left for the end of the turn.
+"""Pending-work reminder of this repository: the deploy left for the end of the turn.
 
 One body, declared in `shared.dispatch.bodies` for `PostToolUse` and `Stop`; it branches on
 `hook_event_name`. `PostToolUse` is declared twice: Edit/Write and PowerShell with no `if`, and Bash
-with an `if` per command form `DEPLOYED` and `TESTED` clear, so any other shell call starts no
-process. The `if` only saves cost: this body still checks the command itself. The state is two empty files under `.quenching/hooks/`,
-in the working tree the session edits:
-
-- `deploy-pending`: a source of the deployed surface (`quenching/skills|references|assets`) was
-  edited, and no `cq deploy ... --write` finished since.
-- `gate-pending`: anything was edited, and no test lane or `verify_repo.sh` finished since.
+with an `if` for the command that clears the marker, so any other shell call starts no process. The
+`if` only saves cost: this body still checks the command itself. The state is one empty file,
+`.quenching/hooks/deploy-pending`, in the working tree the session edits: a source of the deployed
+surface (`quenching/skills|references|assets`) was edited, and no `cq deploy ... --write` finished
+since. The test reminder is the shipped `test-required` hook, from `proof.cost.scopes`.
 
 `PostToolUse` of the shell only fires when the command succeeded, so a command that matches clears
-its marker with no exit code to read. `Stop` blocks ONCE: it deletes the markers as it blocks, so
+its marker with no exit code to read. `Stop` blocks ONCE: it deletes the marker as it blocks, so
 the turn that follows ends without a second block even where `stop_hook_active` is not delivered;
-with `stop_hook_active` it answers `{}`. The quiet path costs one `os.path.exists` per marker.
+with `stop_hook_active` it answers `{}`. The quiet path costs one `os.path.exists`.
 
 Fails open: any error prints nothing but `{}`.
 """
@@ -22,19 +20,13 @@ import os
 import re
 
 MARKERS = os.path.join(".quenching", "hooks")
-DEPLOY, GATE = "deploy-pending", "gate-pending"
+DEPLOY = "deploy-pending"
 SURFACE = ("quenching/skills/", "quenching/references/", "quenching/assets/")
 EDITS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 SHELLS = {"Bash", "PowerShell"}
 DEPLOYED = re.compile(r"\bcq\b[^\n;&|]*\bdeploy\b[^\n;&|]*--write\b")
-TESTED = re.compile(r"scripts\.toolchain\.test|verify_repo\.sh")
-REASONS = {
-    DEPLOY: ("a source of the deployed surface changed: run "
-             "`python3 quenching/assets/bin/cq deploy --target . --write`"),
-    GATE: ("files changed since the last test run: run "
-           "`python3 -m scripts.toolchain.test <path>` with the test file of what you touched, or "
-           "`--affected` in its place when the turn edited many files"),
-}
+REASON = ("a source of the deployed surface changed: run "
+          "`python3 quenching/assets/bin/cq deploy --target . --write`")
 
 
 def _root(event: dict) -> str | None:
@@ -71,9 +63,6 @@ def _edited(root: str, event: dict) -> None:
         return
     rel = os.path.relpath(os.path.realpath(os.path.join(event.get("cwd") or root, given)),
                           root).replace(os.sep, "/")
-    if rel.startswith(("..", ".quenching/", ".git/")):
-        return
-    _touch(root, GATE)
     if rel.startswith(SURFACE):
         _touch(root, DEPLOY)
 
@@ -84,21 +73,16 @@ def _ran(root: str, event: dict) -> None:
         return
     if DEPLOYED.search(command):
         _clear(root, DEPLOY)
-    if TESTED.search(command):
-        _clear(root, GATE)
 
 
 def _stop(root: str, event: dict) -> dict:
     if event.get("stop_hook_active"):
         return {}
-    pending = [name for name in (DEPLOY, GATE) if os.path.exists(_path(root, name))]
-    if not pending:
+    if not os.path.exists(_path(root, DEPLOY)):
         return {}
-    for name in pending:
-        _clear(root, name)
+    _clear(root, DEPLOY)
     return {"decision": "block",
-            "reason": "Pending before ending the turn: " + "; ".join(REASONS[n] for n in pending)
-                      + ". Do it, or say why it does not apply."}
+            "reason": f"Pending before ending the turn: {REASON}. Do it, or say why it does not apply."}
 
 
 def decide(raw: str) -> dict:

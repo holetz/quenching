@@ -156,6 +156,12 @@ class Validation(unittest.TestCase):
         self.assertEqual((True, None), validate("shared.git.protectBranches", True))
         self.assertIsNotNone(validate("shared.git.protectBranches", "yes")[1])
 
+    def test_the_leak_check_key_warns_by_default(self):
+        entry = REGISTRY["shared.git.leakCheck"]
+        self.assertEqual(("enum", "project", "warn", ["warn", "block"]),
+                         (entry["type"], entry["scope"], entry["default"], entry["choices"]))
+        self.assertIsNotNone(validate("shared.git.leakCheck", "off")[1])
+
     def test_the_selective_promotion_keys_are_project_keys(self):
         entry = REGISTRY["shared.git.promotion"]
         self.assertEqual(("enum", "project", "merge", ["merge", "selective"]),

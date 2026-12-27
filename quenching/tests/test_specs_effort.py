@@ -433,8 +433,8 @@ class TheVerb(unittest.TestCase):
         self.assertEqual((0, None), (code, obj["effort"]["agent"]["origin"]))
         self.assertIsNone(self.record("agentEffort"))
 
-    def discoveries(self):
-        sec = self.backend.read_specs(["1"])["1"]["sections"].get("Discoveries")
+    def trail(self):
+        sec = self.backend.read_specs(["1"])["1"]["sections"].get("Execution")
         return sec["body"] if sec else ""
 
     def test_withdrawing_a_persons_value_takes_a_reason(self):
@@ -447,7 +447,7 @@ class TheVerb(unittest.TestCase):
             code, obj = self.effort(clear=True, why="mine")
         self.assertEqual((2, "sp-effort-pinned"), (code, obj["code"]))
         self.assertEqual("15", self.record("humanEffort")["decide"])
-        self.assertEqual("", self.discoveries())
+        self.assertEqual("", self.trail())
 
     def test_the_withdrawal_leaves_who_when_why_and_the_value(self):
         self.person_fixes()
@@ -455,20 +455,20 @@ class TheVerb(unittest.TestCase):
             code, _ = self.effort(clear=True, why="scope changed", by=effort.SPOKEN_BY)
         self.assertEqual(0, code)
         self.assertIsNone(self.record("humanEffort"))
-        line = self.discoveries().strip()
+        line = self.trail().strip()
         for part in ("`humanEffort` (decide 15, review 30, act 0", "two open calls, one PR",
                      f"by {effort.SPOKEN_BY} on {iterations.today()}: scope changed"):
             self.assertIn(part, line)
         self.effort(agent="40", why="w")
         self.effort(clear=True, why="again")
-        self.assertEqual(2, len(self.discoveries().strip().splitlines()))
+        self.assertEqual(2, len(self.trail().strip().splitlines()))
 
     def test_an_agent_value_nobody_pinned_goes_without_a_trail(self):
         like = f"like #{self.measure(1)[0]}"
         with self.as_agent():
             self.effort(agent="40", why=like)
             code, _ = self.effort(clear=True)
-        self.assertEqual((0, ""), (code, self.discoveries()))
+        self.assertEqual((0, ""), (code, self.trail()))
 
     def test_a_reason_with_an_e_mail_is_refused_and_not_repeated(self):
         address = "ana.souza@example.test"
@@ -479,7 +479,7 @@ class TheVerb(unittest.TestCase):
         self.person_fixes()
         code, obj = self.effort(clear=True, why=address)
         self.assertEqual((2, "sp-effort-bad-why"), (code, obj["code"]))
-        self.assertEqual(("15", ""), (self.record("humanEffort")["decide"], self.discoveries()))
+        self.assertEqual(("15", ""), (self.record("humanEffort")["decide"], self.trail()))
 
     def test_an_old_reason_with_an_e_mail_is_not_repeated(self):
         address = "ana.souza@example.test"
@@ -491,7 +491,7 @@ class TheVerb(unittest.TestCase):
         self.assertEqual((2, "sp-effort-pinned", "ask <e-mail>"), (code, obj["code"], obj["why"]))
         self.assertNotIn(address, json.dumps(obj))
         self.assertEqual(0, self.effort(clear=True, why="redo")[0])
-        self.assertIn("ask <e-mail>", self.discoveries())
+        self.assertIn("ask <e-mail>", self.trail())
         self.assertNotIn(address, self.backend.read_specs(["1"])["1"]["text"])
 
     def test_negative_minutes_answer_the_verbs_code_through_the_cli_and_the_mcp(self):

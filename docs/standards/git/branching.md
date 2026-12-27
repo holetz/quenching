@@ -241,7 +241,7 @@ same under any spec backend. There is one window at a time and it never expires.
 | --- | --- |
 | `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `files` is every compared file the members' pending commits (`cq git inventory`) change, a rename's old path included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
 | `cq git window close --spec <release>` (`window_close`) | closes the window that release opened; another release's is `not-owner` (exit 1), none open is `closed: false` (exit 0) |
-| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Discoveries` of the release spec, which puts it in the activity feed |
+| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Execution` of the release spec, which puts it in the activity feed |
 | `cq git window show` (`git_read(verb="window_show")`) | the open window, the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) and the globs in force (`notCompared`: `generated`, `ignore`) |
 | `cq git window check --base <branch> --head <ref> [--source <branch>] [--fork]` (`git_read(verb="window_check")`) | the answer `cq git pr merge` would give, for a branch policy or a CI step: exit 0 free, exit 1 held (`release-window`) or not judgeable (`release-window-unreadable`) |
 
@@ -361,7 +361,11 @@ the primary — a promote, a release, a hotfix — under the authorization of th
 its consequence. It fetches, does nothing when `<remote>/<integration>` already holds
 `<remote>/<releaseBranch>` (`action: none`), and otherwise opens the PR primary → integration, or
 adopts the one already open in the same repository, merges it under `integrationEnforce` and proves
-the ancestry after a fresh fetch (`action: merged`). It never resolves a conflict: the PR stays open
+the ancestry after a fresh fetch (`action: merged`). On GitHub the back-merge waits for the checks
+its own pull request asks for and the ones the integration branch's rules require, not for a push
+run of the release branch on the same commit; a check that is already red, a push one included,
+still stops it, and with no check of its own or the rules unreadable it reads every check. It never
+resolves a conflict: the PR stays open
 and `reason: back-merge-conflict` brings the `files` and the `recipe` — a branch cut from the
 primary, the integration merged into it, a PR into the integration. Any other refusal keeps its
 `reason` with the PR open, and running the verb again resumes from it. A pending back-merge is

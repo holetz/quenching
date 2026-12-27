@@ -1,8 +1,9 @@
 <!-- GENERATED FILE — do not edit; source: /docs/glossary.md -->
-<!-- source_sha256: 81cc77db9204a07c3b56efc5ce66e66059ee1e1ee6c66f9fec4d9bf9dae48299 -->
+<!-- source_sha256: bb9cb8ed2e25e819b70e67de01666a82afb525d5cc4501c8d04f083de25be0c5 -->
 
 <!-- explicit glossary abbr fallback: [Finding](standards/workflows/findings.md) (achado) -->
 <!-- explicit glossary abbr fallback: [P] marker -->
+<!-- explicit glossary abbr fallback: [Repair](standards/workflows/repair.md) (reparo) -->
 *[Advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[advisory finding]: a WARN the commands' verify gate does not treat as blocking, reported so a human can look and never so a run stops.
 *[Agent-choice catalogue]: the shared shape subjects, tagCatalog and workItemTypes all follow in .agents/quenching.json: an abstract key mapping to a description an agent reads to PROPOSE a choice, which a human then CONFIRMS — never silently picked.
@@ -45,6 +46,8 @@
 *[Commit record]: the subject: field on a completed task line, written mechanically by cq specs task --check --subject, that links the checkbox to the commit implementing it by naming that commit's subject and resolving with git log --grep --fixed-strings.
 *[commit record]: the subject: field on a completed task line, written mechanically by cq specs task --check --subject, that links the checkbox to the commit implementing it by naming that commit's subject and resolving with git log --grep --fixed-strings.
 <!-- explicit glossary abbr fallback: Compose (quenching/references/specs-develop/questions.md) -->
+*[Conducted pillar check]: a row of the align conductor over what a pillar already answers, with no tree, route or doctor of its own; flows is the one there is.
+*[conducted pillar check]: a row of the align conductor over what a pillar already answers, with no tree, route or doctor of its own; flows is the one there is.
 <!-- explicit glossary abbr fallback: Context (components) -->
 *[Context integral]: a run's true cost, tokens × turns remaining, not tokens: every turn re-sends the whole conversation, so a block loaded once is paid once for each turn that follows it.
 *[context integral]: a run's true cost, tokens × turns remaining, not tokens: every turn re-sends the whole conversation, so a block loaded once is paid once for each turn that follows it.
@@ -150,8 +153,8 @@
 <!-- explicit glossary abbr fallback: Origin key (sourceuri) -->
 *[Package]: the Python package under quenching/assets/bin/quenching/, the directory that replaced the four self-contained scripts the plugin used to ship. Split into common/, specs/, knowledge/ and components/, with no file too large to be read whole in one tool call; cq is the only entry point that exposes it.
 *[package]: the Python package under quenching/assets/bin/quenching/, the directory that replaced the four self-contained scripts the plugin used to ship. Split into common/, specs/, knowledge/ and components/, with no file too large to be read whole in one tool call; cq is the only entry point that exposes it.
-*[Parked follow-up]: an out-of-scope finding a definition pass records as ONE line of ## Discoveries on the spec it is developing, instead of minting a spec for it.
-*[parked follow-up]: an out-of-scope finding a definition pass records as ONE line of ## Discoveries on the spec it is developing, instead of minting a spec for it.
+*[Parked follow-up]: an out-of-scope finding a definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of minting a spec for it.
+*[parked follow-up]: an out-of-scope finding a definition pass records as ONE finding in the registry, seen in the spec it is developing, instead of minting a spec for it.
 *[Parse honesty]: the obligation that a verifier names its own parse failure rather than reporting it as a content gap.
 *[parse honesty]: the obligation that a verifier names its own parse failure rather than reporting it as a content gap.
 *[Payload]: everything the plugin carries for use inside a target repo, as opposed to a fact about this repo.
@@ -162,8 +165,8 @@
 *[phase gate]: the set of sections a spec must have filled before a heading counts as required, which is what makes the explicit-none rule stage-scoped rather than absolute.
 *[Pillar]: one of the three axes cq routes: specs, knowledge and components, passed as the first argument (cq …). It is the single vocabulary of the fronts' axis, replacing the names docs / specs / skill that competed before the merge into one package.
 *[pillar]: one of the three axes cq routes: specs, knowledge and components, passed as the first argument (cq …). It is the single vocabulary of the fronts' axis, replacing the names docs / specs / skill that competed before the merge into one package.
-*[Plugin config]: .agents/quenching.json, the single file a target repository uses to declare anything to this plugin (.claude/quenching.json is read as legacy while it exists): backend, worktreeSetup, azureStates, azurePlacement, azureColumns, subjects, tagCatalog, workItemTypes and shared.gitConventions — the last of which carries the git pillar's per-artifact writing directives and outranks the target's own docs/standards/git/** for every artifact it names.
-*[plugin config]: .agents/quenching.json, the single file a target repository uses to declare anything to this plugin (.claude/quenching.json is read as legacy while it exists): backend, worktreeSetup, azureStates, azurePlacement, azureColumns, subjects, tagCatalog, workItemTypes and shared.gitConventions — the last of which carries the git pillar's per-artifact writing directives and outranks the target's own docs/standards/git/** for every artifact it names.
+*[Plugin config]: .agents/quenching.json, the single file a target repository uses to declare anything to this plugin (.claude/quenching.json is read as legacy while it exists): worktreeSetup, azureStates, azurePlacement, azureColumns, subjects, tagCatalog, workItemTypes and shared.gitConventions — the last of which carries the git pillar's per-artifact writing directives and outranks the target's own docs/standards/git/** for every artifact it names.
+*[plugin config]: .agents/quenching.json, the single file a target repository uses to declare anything to this plugin (.claude/quenching.json is read as legacy while it exists): worktreeSetup, azureStates, azurePlacement, azureColumns, subjects, tagCatalog, workItemTypes and shared.gitConventions — the last of which carries the git pillar's per-artifact writing directives and outranks the target's own docs/standards/git/** for every artifact it names.
 *[PR record]: the pr: {number, url, date} frontmatter entry stamped by git:pr:create the moment the provider returns the PR, on the PR route only, and write-many where the other git records are write-once: a PR may be closed and reopened, or force-pushed to a fresh number, and each is a new fact rather than a falsification of the old one.
 *[Preview-first]: the rule that an entry point which writes outside the repository must show the intended operation before an explicit flag arms the write.
 *[preview-first]: the rule that an entry point which writes outside the repository must show the intended operation before an explicit flag arms the write.
@@ -183,8 +186,8 @@
 *[proof front]: the target repository's verification surface: declared test layers, fixture library, measured source roots, ratchets, and the CI gate that runs them.
 *[Prose fan-out]: the set of prose sites a fact a tool computes ages the moment it changes — a schema key, a surface's command count — and which every checker in this repo is blind to by construction: the selftest proves the key works.
 *[prose fan-out]: the set of prose sites a fact a tool computes ages the moment it changes — a schema key, a surface's command count — and which every checker in this repo is blind to by construction: the selftest proves the key works.
-*[Provider ID]: the tracker's own identifier for a spec — a GitHub issue number, an Azure Boards work-item ID — and the spec's whole identity.
-*[provider ID]: the tracker's own identifier for a spec — a GitHub issue number, an Azure Boards work-item ID — and the spec's whole identity.
+*[Provider ID]: the tracker's own identifier for a spec's card, a GitHub issue number or an Azure Boards work-item ID. With a card created first it is also the spec ID; without one the branch's counter assigns the ID.
+*[provider ID]: the tracker's own identifier for a spec's card, a GitHub issue number or an Azure Boards work-item ID. With a card created first it is also the spec ID; without one the branch's counter assigns the ID.
 *[Publication branch]: the primary, shared.git.releaseBranch (else origin/HEAD → init.defaultBranch → main; main here): under the integration flow it takes only the promote PR from the Integration branch, under the full CI, and it is where /release moves the version lockstep and creates the tag. Under the trunk flow it is also every spec's base.
 *[publication branch]: the primary, shared.git.releaseBranch (else origin/HEAD → init.defaultBranch → main; main here): under the integration flow it takes only the promote PR from the Integration branch, under the full CI, and it is where /release moves the version lockstep and creates the tag. Under the trunk flow it is also every spec's base.
 *[Published skeleton]: the OKF bundle the plugin SHIPS, at quenching/assets/knowledge/: index files plus a single leaf standard (standards/agents/communication.md).
@@ -235,8 +238,8 @@
 *[shared mold]: a frontmatter key block owned once and cited by several commands, so each mints a doc from the same stamp instead of restating it (docs-add/homes.md §The frontmatter stamp, cited by four).
 *[Shortcut]: an alias entry that stood for another entry to save typing; retired, so the router's table is the one place a flow is named.
 *[shortcut]: an alias entry that stood for another entry to save typing; retired, so the router's table is the one place a flow is named.
-*[Spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
-*[spec backend]: where a repository's specs actually live: markdown files on a dedicated branch, GitHub issues, or Azure Boards work items, declared by backend in the plugin config.
+*[Spec backend]: where a repository's specs actually live: markdown files on the quenching branch. GitHub and Azure Boards hold at most a card beside each, declared in the plugin config.
+*[spec backend]: where a repository's specs actually live: markdown files on the quenching branch. GitHub and Azure Boards hold at most a card beside each, declared in the plugin config.
 *[Story]: a spec with its tasks and no spec item; the only mandatory level.
 *[story]: a spec with its tasks and no spec item; the only mandatory level.
 *[Test index]: one file per spec in the target's repository listing the tests that prove it, one path per line, at specs.release.testIndex (with {id}); it travels with the code and quenching only reads it.

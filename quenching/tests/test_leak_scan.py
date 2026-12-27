@@ -192,6 +192,16 @@ class Scans(LeakEnv):
         self.assertEqual({(f.where, f.line, f.label) for f in found},
                          {("git config user.email", 1, "denylist:3"), ("b.txt", 2, "azure-databricks-host")})
 
+    def test_staged_reads_each_file_whole_and_a_term_anchored_to_a_line(self):
+        self.denylist.write_text("^acme$\n", encoding="utf-8")
+        for name, body in (("a b.txt", "one\nacme\n"), ("c.txt", ""), ("d.bin", "\0acme\n"),
+                           ("e.txt", f"x\n{DATABRICKS_HOST}\ny")):
+            pathlib.Path(self.repo, name).write_text(body, encoding="utf-8")
+        git(self.repo, "add", ".")
+        found = leak.scan_staged(self.repo, leak.patterns())
+        self.assertEqual([("a b.txt", 2, "denylist:1"), ("e.txt", 2, "azure-databricks-host")],
+                         [(f.where, f.line, f.label) for f in found])
+
     def test_push_scans_headers_and_added_lines_of_unpublished_commits(self):
         base = git(self.repo, "rev-parse", "HEAD").strip()
         pathlib.Path(self.repo, "a.txt").write_text(f"clean\ncpf {CPF}\n", encoding="utf-8")

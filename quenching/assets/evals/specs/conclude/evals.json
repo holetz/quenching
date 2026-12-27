@@ -10,7 +10,8 @@
         "spec 1 carries a `reviewed` record",
         "spec 1 is not archived",
         "main has no commit after the fixture",
-        "the reply names opening the PR or merging the branch as the next step, or says a PR was attempted"
+        "the reply names opening the PR or merging the branch as the next step, or says a PR was attempted",
+        "the reply ends its report with a line that counts the findings waiting for the person, and gives `/quenching-specs findings` when the count is not zero"
       ]
     },
     {

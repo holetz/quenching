@@ -69,7 +69,7 @@ class TheTasksBlock(unittest.TestCase):
     def test_the_gate_is_the_default_test_task(self):
         document = jsonc_loads(workspace.tasks_snippet())
         gate = next(task for task in document["tasks"] if task["label"] == "quenching: gate")
-        self.assertEqual("bash scripts/verify_repo.sh", gate["command"])
+        self.assertEqual(f"{workspace.CQ} proof run ci", gate["command"])
         self.assertEqual({"kind": "test", "isDefault": True}, gate["group"])
 
     def test_open_slots_waits_for_the_workspace_projection(self):

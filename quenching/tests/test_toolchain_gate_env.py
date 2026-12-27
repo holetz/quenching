@@ -131,14 +131,16 @@ class TheGateChecksTheOpencodePackages(unittest.TestCase):
 
     TEXT = SCRIPT.read_text(encoding="utf-8")
 
-    def _gate(self, ci, quota=1, cache=1, install_fails=False, broken="", old_node=False, run=1):
+    def _gate(self, ci, quota=1, cache=1, install_fails=False, broken="", old_node=False, run=1, stale="", installed=()):
         marker = "quenching/assets/checks/functional-checks.sh --selftest\n"
         start = self.TEXT.index(marker) + len(marker)
         block = self.TEXT[start:self.TEXT.index("# Surface-load checks spawn billed", start)]
         # A fake `npm` and `node`: `npm ci` creates node_modules, and `broken` names a failing call.
+        # A fake `python3` stands for the stale-install comparison: `stale` names the stale package.
         fakes = f"""
 run_check() {{ shift; "$@" || printf 'FAILED %s\\n' "$*"; }}
 record_failure() {{ printf 'FAILED %s\\n' "$1"; }}
+python3() {{ [ "$3" != "integrations/{stale}" ] || {{ printf 'stale\\n'; return 1; }}; }}
 skip_step() {{ printf 'SKIPPED %s\\n' "$1"; }}
 npm() {{
   printf 'npm %s\\n' "$*"
@@ -152,7 +154,10 @@ CI={"true" if ci else ""}
 """
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("quota", "cache", "guard"):
-                pathlib.Path(tmp, "integrations", f"opencode-{name}").mkdir(parents=True)
+                package = pathlib.Path(tmp, "integrations", f"opencode-{name}")
+                package.mkdir(parents=True)
+                if name in installed:
+                    (package / "node_modules").mkdir()
             done = subprocess.run([_tools.bash(), "-c", fakes + block], cwd=tmp, capture_output=True,
                                   text=True, encoding="utf-8")
         self.assertEqual(done.returncode, 0, done.stderr)
@@ -197,6 +202,31 @@ CI={"true" if ci else ""}
         lines = self._gate(ci=False, old_node=True)
         self.assertEqual([line for line in lines if not line.startswith("SKIPPED")], [])
         self.assertIn("SKIPPED opencode-guard tests", lines)
+
+    def test_a_stale_install_is_a_named_failure_and_its_step_does_not_run(self):
+        for name, steps in (("quota", ["typecheck"]), ("cache", ["typecheck"]), ("guard", ["typecheck", "tests"])):
+            package = f"integrations/opencode-{name}"
+            for ci in (False, True):
+                lines = self._gate(ci=ci, stale=f"opencode-{name}", installed=("quota", "cache", "guard"))
+                self.assertEqual(self._failures(lines),
+                                 [f"FAILED opencode-{name} {step} (stale node_modules)" for step in steps])
+                self.assertNotIn(f"npm --prefix {package} run build", lines)
+                if name == "guard":
+                    self.assertNotIn(f"npm --prefix {package} test", lines)
+                else:  # the node-only checks still run
+                    self.assertIn("quota checks", lines)
+                    self.assertIn("npm --prefix integrations/opencode-cache test", lines)
+
+    def test_a_step_the_affected_scope_skips_stays_skipped_over_a_stale_install(self):
+        lines = self._gate(ci=False, run=0, stale="opencode-guard", installed=("guard",))
+        self.assertEqual([line for line in lines if not line.startswith("SKIPPED")], [])
+
+    def test_a_missing_node_modules_keeps_the_answer_it_had(self):
+        local = self._gate(ci=False, old_node=True, stale="opencode-guard")
+        self.assertEqual([line for line in local if not line.startswith("SKIPPED")], [])
+        failures = self._failures(self._gate(ci=True, install_fails=True, stale="opencode-guard"))
+        self.assertIn("FAILED opencode-guard typecheck", failures)
+        self.assertFalse([line for line in failures if "stale" in line])
 
     def test_the_affected_scope_may_skip_them_all(self):
         lines = self._gate(ci=True, run=0)

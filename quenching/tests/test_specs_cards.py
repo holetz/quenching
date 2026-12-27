@@ -284,18 +284,6 @@ class CardCreation(GitStoreFixture):
         self.assertIn("The human's own words.", info["sections"]["Problem"]["body"])
         self.assertEqual(["update"], fake.verbs())
 
-    def test_new_card_refuses_on_a_tracker_backend(self):
-        args = argparse.Namespace(name="X", title=None, verification=None, subject=None,
-                                  type=None, tags=None, complexity=None, card=5, json=True)
-        buf = io.StringIO()
-        with mock.patch.object(create_mod, "open_backend",
-                               lambda _r: (MemoryBackend(), {})), \
-                mock.patch("sys.stdin", io.StringIO("")), \
-                contextlib.redirect_stdout(buf):
-            code = create_mod.cmd_new(args, self.tmp, Emitter())
-        self.assertEqual(2, code)
-        self.assertEqual("sp-card-unsupported", json.loads(buf.getvalue())["code"])
-
 
 class CardTransitions(GitStoreFixture):
     """Card transitions run at the sync: one request per spec whose lifecycle facts changed
@@ -480,16 +468,18 @@ class CardTransitions(GitStoreFixture):
 
 
 class CardConfiguration(GitStoreFixture):
-    def test_the_default_is_none_unless_the_remote_is_github(self):
+    def test_the_card_is_off_unless_a_provider_is_declared(self):
+        for card, wanted in ((None, "none"), ({}, "none"), ({"at": "capture"}, "none"), ({"provider": "none"}, "none"),
+                             ({"provider": "gitlab"}, "none"), ({"provider": "github"}, "github"), ("github", "github"),
+                             ({"provider": "azure-boards", "at": "capture"}, "azure-boards")):
+            with self.subTest(card):
+                self.assertEqual({"provider": wanted, "at": "capture"}, cards.card_settings({"card": card}))
+
+    def test_a_github_remote_gets_no_card_by_itself(self):
         path = self.clone("a")
-        self.assertEqual("none", cards.card_settings({}, path)["provider"])
-        with mock.patch("quenching.specs.config.detect_provider",
-                        return_value=("github", "github.com")):
-            self.assertEqual("github", cards.card_settings({}, path)["provider"])
-            self.assertEqual("none", cards.card_settings(
-                {"card": {"provider": "none"}}, path)["provider"])
-        self.assertEqual("azure-boards", cards.card_settings(
-            {"card": {"provider": "azure-boards", "at": "capture"}}, path)["provider"])
+        _sh(path, "config", "remote.origin.url", "git@github.com:org/repo.git")
+        with mock.patch("quenching.specs.config.load_config", return_value={"provider": "github", "card": {}}):
+            self.assertIsNone(cards.resolve_card_client(path))
 
     def test_the_branch_config_declares_the_card(self):
         from quenching.specs import config as config_mod
@@ -691,7 +681,7 @@ class Migration(GitStoreFixture):
         self.assertTrue(report["ok"], report)
         self.assertEqual((4, 3, 1), (report["count"], report["open"], report["closed"]))
         self.assertEqual({"backend": "git"}, report["configChange"]["set"])
-        self.assertEqual({"provider": "github", "at": "capture"}, report["configChange"]["card"])
+        self.assertIsNone(report["configChange"]["card"])
         self.assertEqual([], target.list_specs())
         self.assertEqual("", _sh(self.remote, "branch", "--list", "quenching").strip())
 
@@ -710,7 +700,7 @@ class Migration(GitStoreFixture):
         branch_config = json.loads(self.remote_file("quenching.json"))["specs"]
         self.assertEqual({"name": "S"}, branch_config["subjects"]["s"])
         self.assertNotIn("hooks", branch_config)
-        self.assertEqual("github", branch_config["card"]["provider"])
+        self.assertNotIn("card", branch_config)
         self.assertEqual("6\n", self.remote_file("specs/.next-id"))
 
     def test_native_fields_are_reassembled_into_the_frontmatter(self):
@@ -745,32 +735,21 @@ class Migration(GitStoreFixture):
         self.assertEqual([{"id": 3, "kind": "missing-in-target"}],
                          migrate_mod.diff_fronts(infos, infos[:-1]))
 
-    def test_thin_open_cards_rewrites_only_open_items(self):
-        fake = FakeCard()
-        target = self._target()
-        report = migrate_mod.migrate(self._source(), target, {}, write=True, thin_cards=True,
-                                     card_client=fake)
-        self.assertTrue(report["ok"], report)
-        self.assertEqual([1, 2, 5], sorted(c[1] for c in fake.calls))
-        self.assertNotIn(3, [c[1] for c in fake.calls])
-        self.assertEqual({"plans"}, {c[2]["phase"] for c in fake.calls})
-
-    def test_a_card_failure_is_reported_after_the_commit_landed(self):
-        fake = FakeCard(fail_updates=True)
-        target = self._target()
-        report = migrate_mod.migrate(self._source(), target, {}, write=True, thin_cards=True,
-                                     card_client=fake)
-        self.assertFalse(report["ok"])
-        self.assertEqual(3, len(report["cardErrors"]))
-        self.assertEqual(4, len(target.list_specs()))
+    def test_a_declared_card_is_carried_and_an_undeclared_one_stays_undeclared(self):
+        self.assertNotIn("card", migrate_mod.migration_config({}, {}))
+        for declared, wanted in (({"card": {"at": "capture"}}, {"at": "capture"}),
+                                 ({"card": {"provider": "github"}}, {"provider": "github"}),
+                                 ({"card": "github"}, "github")):
+            with self.subTest(declared):
+                self.assertEqual(wanted, migrate_mod.migration_config(declared, {})["card"])
+        self.assertEqual("github", migrate_mod.migration_config({}, {"card": "github"})["card"])
 
     def _cmd(self, **flags):
-        args = argparse.Namespace(json=True, to="git", write=False, thin_open_cards=False,
-                                  dry_run=False, **flags)
+        args = argparse.Namespace(json=True, to="git", write=False, dry_run=False, **flags)
         buf = io.StringIO()
         path = self.clone("cmd")
         target = GitBackend(path, card=None)
-        with mock.patch.object(migrate_mod, "open_backend", lambda _r: (self._source(), {})), \
+        with mock.patch.object(migrate_mod, "open_source", lambda _r, _n: (self._source(), {})), \
                 mock.patch.object(migrate_mod, "open_git_backend", lambda _r: (target, {})), \
                 contextlib.redirect_stdout(buf):
             code = migrate_mod.cmd_migrate(args, path, Emitter())
@@ -783,12 +762,11 @@ class Migration(GitStoreFixture):
         self.assertEqual("", _sh(self.remote, "branch", "--list", "quenching").strip())
 
     def test_the_command_writes_with_write(self):
-        args = argparse.Namespace(json=True, to="git", write=True, thin_open_cards=False,
-                                  dry_run=False)
+        args = argparse.Namespace(json=True, to="git", write=True, dry_run=False)
         path = self.clone("cmd2")
         target = GitBackend(path, card=None)
         buf = io.StringIO()
-        with mock.patch.object(migrate_mod, "open_backend", lambda _r: (self._source(), {})), \
+        with mock.patch.object(migrate_mod, "open_source", lambda _r, _n: (self._source(), {})), \
                 mock.patch.object(migrate_mod, "open_git_backend", lambda _r: (target, {})), \
                 contextlib.redirect_stdout(buf):
             code = migrate_mod.cmd_migrate(args, path, Emitter())
@@ -796,16 +774,9 @@ class Migration(GitStoreFixture):
         self.assertFalse(json.loads(buf.getvalue())["dryRun"])
         self.assertEqual(4, len(target.list_specs()))
 
-    def test_thinning_without_write_and_a_missing_destination_refuse(self):
+    def test_a_missing_destination_refuses(self):
         buf = io.StringIO()
-        args = argparse.Namespace(json=True, to="git", write=False, thin_open_cards=True,
-                                  dry_run=False)
-        with contextlib.redirect_stdout(buf):
-            self.assertEqual(2, migrate_mod.cmd_migrate(args, self.tmp, Emitter()))
-        self.assertEqual("sp-migrate-thin-needs-write", json.loads(buf.getvalue())["code"])
-        buf = io.StringIO()
-        args = argparse.Namespace(json=True, to=None, write=False, thin_open_cards=False,
-                                  dry_run=False)
+        args = argparse.Namespace(json=True, to=None, write=False, dry_run=False)
         with contextlib.redirect_stdout(buf):
             self.assertEqual(2, migrate_mod.cmd_migrate(args, self.tmp, Emitter()))
         self.assertEqual("sp-local-backend-removed", json.loads(buf.getvalue())["code"])

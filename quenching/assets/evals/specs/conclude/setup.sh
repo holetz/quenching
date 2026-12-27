@@ -156,6 +156,6 @@ case "$1" in
     cq specs okr-set o1 --name "Grow the number of accounts" --kr "$signup" ;;
 esac
 if [ "$1" = okr-measured-value ]; then
-  cq specs discover 1 "measured: the run log of the last month shows 8 tracebacks at 5 min each, 40 min/month that the one-line message removes"
+  cq specs discover 1 "decision: measured: the run log of the last month shows 8 tracebacks at 5 min each, 40 min/month that the one-line message removes"
 fi
 cq specs push

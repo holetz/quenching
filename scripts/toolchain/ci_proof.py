@@ -9,7 +9,15 @@ answer is read from git and from the run itself, through `gh`:
   which is its head's tree only when the base was already in the head;
 - its log is a whole, measured gate that passed, and every step and test it skipped is named.
 
-No red may stand: a failed check on the commit, or a failed run of the same tree.
+No red may stand: a failed check on the commit, a failed run of the same tree, or a failed job of a
+cancelled or unfinished one. There each job is judged by the last attempt that ended it, because a
+repeat cancelled before the job, or still running, answered nothing about an earlier red. A list the
+API cuts short of its `total_count` proves nothing.
+
+In a cancelled run, a red job that started after a cancelled job of the same attempt ended only told
+of the cancellation, as a summary job that always runs does. A job stopped by its own timeout also
+ends `cancelled`, so a later job that depends on it, runs anyway and really fails may be excused:
+accepted, because a green run of every required check is still needed to prove.
 
     python3 -m scripts.toolchain.ci_proof [--commit REV] [--write DIR]
 
@@ -91,6 +99,39 @@ class Reader:
         if code != 0 or not out:
             raise Refused(UNKNOWN, f"the log of job {job} cannot be read")
         return out
+
+
+def refuse_red(reader: Reader, path: str, key: str, reds, where: str) -> None:
+    """No row of the list may be red, and every row it counts must be on the page read."""
+    document = reader.api(path)
+    rows = document[key]
+    names = sorted(reds(rows))
+    if names:
+        raise Refused(NOT_PROVED, f"red {where}: {', '.join(names)}")
+    if len(rows) < document["total_count"]:
+        raise Refused(UNKNOWN, f"{len(rows)} of {document['total_count']} {key} read {where}")
+
+
+def told_of_the_cancellation(job: dict, jobs: list[dict]) -> bool:
+    """Whether the job started after a cancelled job of its attempt ended. Without both times, no."""
+    ends = [_when(other["completed_at"]) for other in jobs
+            if other["conclusion"] == "cancelled" and other.get("completed_at")
+            and other.get("run_attempt") == job.get("run_attempt")]
+    return bool(ends and job.get("started_at")) and _when(job["started_at"]) > min(ends)
+
+
+def red_jobs(jobs: list[dict], cancelled: bool) -> list[str]:
+    """The jobs of a cancelled or unfinished run whose last attempt that ended them ended them red."""
+    last: dict[str, tuple[int, bool]] = {}
+    for job in jobs:
+        red = job["conclusion"] in RED
+        if not (red or job["conclusion"] == "success"):
+            continue
+        if red and cancelled and told_of_the_cancellation(job, jobs):
+            continue
+        ended = (job.get("run_attempt") or 0, red)
+        last[job["name"]] = max(last.get(job["name"], ended), ended)
+    return [name for name, (_attempt, red) in last.items() if red]
 
 
 def expected_jobs(workflow: str) -> list[tuple[str, bool, str | None]]:
@@ -244,14 +285,13 @@ def prove(reader: Reader, revision: str) -> dict:
         if not sha:
             raise Refused(UNKNOWN, f"git cannot resolve {revision!r}")
         proof["commit"], proof["tree"] = sha, reader.git("rev-parse", f"{sha}^{{tree}}")
-        checks = reader.api(f"/commits/{sha}/check-runs?per_page=100", "check_runs")
-        red = [c["name"] for c in checks
-               if c["status"] == "completed" and c["conclusion"] not in GREEN]
-        if red:
-            raise Refused(NOT_PROVED, f"red on the commit: {', '.join(sorted(red))}")
+        refuse_red(reader, f"/commits/{sha}/check-runs?per_page=100", "check_runs",
+                   lambda checks: [c["name"] for c in checks
+                                   if c["status"] == "completed" and c["conclusion"] not in GREEN],
+                   "on the commit")
         repository = reader.api("")["full_name"]
         listed = reader.api(f"/actions/workflows/{pathlib.PurePosixPath(WORKFLOW).name}"
-                            "/runs?status=completed&per_page=100", "workflow_runs")
+                            "/runs?per_page=100", "workflow_runs")
         same = [r for r in listed
                 if r["path"].split("@")[0] == WORKFLOW
                 and (r.get("head_repository") or {}).get("full_name") == repository
@@ -260,6 +300,13 @@ def prove(reader: Reader, revision: str) -> dict:
         for r in same:
             if r["conclusion"] in RED:
                 raise Refused(NOT_PROVED, f"run {r['id']} of the same tree ended {r['conclusion']}")
+            cancelled = r["conclusion"] == "cancelled"
+            if cancelled or r["status"] != "completed":
+                how = "cancelled" if cancelled else "unfinished"
+                # `filter=all`: a repeat must not hide the red attempt before it.
+                refuse_red(reader, f"/actions/runs/{r['id']}/jobs?filter=all&per_page=100", "jobs",
+                           lambda jobs: red_jobs(jobs, cancelled),
+                           f"in {how} run {r['id']} of the same tree")
         green = sorted((r for r in same if r["conclusion"] == "success"),
                        key=lambda r: r["run_started_at"])
         if not green:

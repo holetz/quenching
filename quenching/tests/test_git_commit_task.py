@@ -23,7 +23,10 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
-from quenching.specs.commands import task as _task  # noqa: F401  — imported before `open_backend` is patched, or the mock is what gets restored
+from quenching.git import pull as _pull  # noqa: F401  — imported before `open_backend` is patched
+import _preimport
+
+_preimport.command_modules()  # before `open_backend` is patched, or the mock is what gets restored
 
 SPEC = """---
 title: S

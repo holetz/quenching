@@ -35,8 +35,7 @@ those needs.
 ## One spec is one document
 
 A spec is one canonical document for its entire lifecycle. Phases enrich it; they never split it.
-The git store keeps it as `specs/<id>.md` on the `quenching` branch (a deprecated tracker backend
-keeps it in the issue body or work-item description). The ID is the identity outside the document;
+It is kept as `specs/<id>.md` on the `quenching` branch. The ID is the identity outside the document;
 the capture date is stamped once into the document's `date:` and never rewritten. A tracker card
 beside it is a projection and never holds the plan.
 
@@ -64,7 +63,7 @@ reads does not belong in a spec.
 
 **`date` is here because nothing else holds it honestly.** An issue's `created_at` is when the
 ISSUE was made, not the capture date of the spec. So the date stays declared in the document,
-where every backend reads the same fact. The ID is deliberately absent: identity is already owned by the store, so mirroring it would
+where every reader finds the same fact. The ID is deliberately absent: identity is already owned by the store, so mirroring it would
 reopen the duplicate-truth problem rather than solve one.
 
 **`verification` is OPTIONAL, and absent means the default** (`per-section`), applied on read by
@@ -94,8 +93,9 @@ the backend checks the ID.
 | 9 | `## Risks` | `decision` |
 | 10 | `## Handoff` | `build` |
 | 11 | `## Tasks` | `build` |
-| 12 | `## Discoveries` | — (no moment; see below) |
-| 13 | `## Outcome` | `close` |
+| 12 | `## Execution` | — (no moment; see below) |
+| 13 | `## Discoveries` | — (no moment; see below) |
+| 14 | `## Outcome` | `close` |
 
 **Headings are a parsed contract** — canonical English, exactly as written. A heading outside the
 set is a stray and `validate` flags it. Which language a spec's body is written in belongs to
@@ -105,9 +105,28 @@ set is a stray and `validate` flags it. Which language a spec's body is written 
 build | close` in `assets/specs/schema.json` — the point on the spec's timeline it is read at, not
 who reads it. `/quenching-specs execute` step 4 (`cq specs section <id> --moment build`) sends an
 executor exactly the `build` set; `decision` stays with the human weighing whether to build at all,
-and `close` is `/quenching-specs conclude`'s. `## Discoveries` carries no `moment` — captured
-indiscriminately while building, it is resolved later by `/quenching-specs develop`'s triage sweep on its own
-schedule, tied to none of the three.
+and `close` is `/quenching-specs conclude`'s. `## Execution` and `## Discoveries` carry no `moment`: they
+are the record of the build, tied to none of the three.
+
+## Where the lines of a build go
+
+| Line | Written by | Place |
+| --- | --- | --- |
+| `blocked:` / `unblocked:` | `discover` | `## Discoveries`, until the next major version |
+| `decision:` | `discover` | `## Design`, under `### Decisions during the build`, dated |
+| `claim:` (a taken lease) | `discover` | `## Execution` |
+| `files-added:`, a reopened task or spec, a withdrawn effort, an abandoned release window | `cq` | `## Execution` |
+| a finding | `finding-new` | the registry ([findings.md](findings.md)), never the spec |
+
+An open block stays in `## Discoveries` because worktrees of one repository run different versions, and an
+older `cq` reads blocks only there: written elsewhere, it would let that `cq` build a blocked spec. The
+removal is marked in `specs/parse/execution.py` (`BLOCKS_IN_DISCOVERIES_BEFORE`), and a test fails when
+the major reaches it. After an unblock the heading keeps the `blocked:` line and its answer.
+
+A spec written before this split is read where it is and never rewritten: `files-added:` and the other
+record lines are read from both sections, `decision:` lines from `## Discoveries` and `## Design`, block
+lines from `## Discoveries` alone, and any other line there is an old note. A store that is not git has no
+registry, so there a free line is still taken into `## Discoveries`.
 
 Two are load-bearing for machinery, not only for thinking:
 
@@ -280,7 +299,7 @@ unforeseen case, its reason in one clause. The figures behind them are kept here
 | a `verify:` covers what its own task can break | on a 13-task run the same three selftests ran at the close of section 1 and again at task 5.1, with no script changed in between |
 | a `verify:` over prose normalizes markup and whitespace, and is seen failing first | a check passed over an untouched target because the phrase wrapped across a line, and again because `**` sat between two words |
 | a filled `## Handoff` does not mean `executing` | a spec with post-merge validation declared there and no task yet was reported as under construction |
-| an external backend runs on the vendor's `gh` or `az` | the alternative was one HTTP client per tracker inside this plugin, with its auth, paging and errors |
+| the card and the migration's reader run on the vendor's `gh` or `az` | the alternative was one HTTP client per tracker inside this plugin, with its auth, paging and errors |
 
 ## The template is duplicated on purpose
 

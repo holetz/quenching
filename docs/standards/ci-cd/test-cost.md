@@ -52,6 +52,29 @@ Every pytest request is cut to the gate's share — `-n auto` and `-n N` alike. 
 the physical cores; with peers, `cores // live`. Gates waiting for a slot are served in arrival order, and a waiter
 that dies leaves the queue with its kernel lock.
 
+**Every run takes a slot, however it is called.** In this repository `pyproject.toml` loads the plugin
+(`addopts` with `-p scripts.toolchain.slots`, and `pythonpath = ["."]` so the `pytest` script finds it),
+so a bare `pytest <file>` is inside the budget too. A serial run takes one slot and writes no gate
+registration, so many one-file runs do not shrink a gate's share; it waits 480 s in total, and a gate
+waits 300 s in four cycles (`QUENCHING_TEST_SLOT_TIMEOUT` replaces the 480 and the 300). No slot and no
+reading: an xdist worker, a nested run, `--collect-only`, `--help`, `--version` and the fixture and
+marker listings. A run that turns the configuration off (`-o addopts=`, `-c`) and the `unittest`
+fallback stay without a budget. The matrix cell that calls pytest directly declares the runner's CPUs,
+like the others.
+
+**No new run starts while the machine guard holds.** The head of the queue asks
+[the machine guard](/docs/standards/workflows/machine-guard.md) before it takes a free slot; only
+`hold` holds, `ok` and `unknown` proceed, and the suite has no threshold and no reader of its own. A
+run already going is not touched. The wait is said once, and again only when its reason changes (busy
+slots, or which signals hold; their figures moving is no change), never once per poll. A hold's line
+names what holds and the guard's off switch (`shared.machineGuard.enabled false`). A hold that waiting cannot cure fails at
+once; that one, and a hold still there at the end of the wait, end the run with a `machine-hold:` line
+and exit 75, never a run without a slot. With `CI` set the machine is not read: the runner holds one
+gate, and a hold there only spends the job's time limit.
+
+**What the plugin adds to a bare one-file run is not measured** (spec 3163): the machine was never free
+while it was built, and no load is removed or made for a measure.
+
 **How many gates are running is a count of locks, never of processes.** `pgrep -fc verify_repo.sh`
 counts every process of the wrapper (a gate is three, plus any shell whose command line holds the
 string) and cannot see a full `pytest` run started by hand. `scripts/verify_repo.sh` and a whole-suite
@@ -226,9 +249,16 @@ notes and times one pair of reads: it went from 1.02 s to 0.59 s.
 
 ## The light gate runs in parts
 
-`ci-develop.yml` runs the suite in 2 parallel jobs and sums them in one, named `Gate light`, the
+`ci-develop.yml` runs the suite in 4 parallel jobs and sums them in one, named `Gate light`, the
 check a ruleset requires and the merge reads. `QUENCHING_GATE_PART=i/n` picks a part; without it the
 gate is whole, on every machine.
+
+- **The matrix of the `suite` job is the one place that sets the number of parts**; the job name and
+  `QUENCHING_GATE_PART` take `n` from `strategy.job-total`. The job declares one manifest output per
+  part and `shard check` skips the empty ones, so lowering the number changes that line alone.
+- **A queue wait above 60 s at the 90th percentile of the four-part runs means going to 3 parts**: more
+  jobs per run wait for a runner of the account. Before the change, over 25 runs of 2026-12-26, a part
+  waited 9 s on average and 36 s at most.
 
 - **The unit is the test file**, so fixtures shared by a class or a module stay in one job. Files are
   placed heaviest first on the lightest part (`scripts/toolchain/shard.py`), deterministically for a
@@ -305,7 +335,13 @@ in seconds; CPU counts the processes started:
 With the role guard of `service` removed from `roles.action_of`, the walk and two tests of
 `NoNewLeniency` are red with the old file and with the new one. CI has no sessions to read, so its
 times and the shard weights do not change. **A test that calls a verb which reads this machine's
-state isolates that source.**
+state isolates that source.** For the two session stores the suite does it by default (spec 3171):
+`quenching/tests/_paths.py` points both variables under the null device, an inherited value
+included, and a test that needs history declares its own fixture. The same module removes an
+inherited `XDG_DATA_HOME`, so OpenCode's store is isolated by a fake home too (spec 3117). The default
+has a limit: a test that unsets one of them, or builds a child's environment by hand, with no fake
+home can still reach the real store, and so can a module run alone through `unittest` without
+importing `_paths`.
 
 **The next slowest are not worth a cut for time alone.** In the same run (3.11 / 3.13; suite wall
 851 / 508 s, 3149 / 1865 summed test seconds) the longest tests are the three of
@@ -328,9 +364,14 @@ that machine, `opencode-cache typecheck`, over a `node_modules` older than the l
 | From the promote PR to a bump allowed | Minutes | Kind |
 | --- | --- | --- |
 | 12.2.0's sequence: promote CI, then the run on `main`, then one local full gate | 14 + 17 + 35 = 66 | sum of measured runs |
-| On the proof: promote CI, then the local remainder | 14 + 3 = 17 | **estimate** |
+| On the proof: promote CI, then the local remainder | 19 | **measured**, release 12.3.0 |
 
-The next release measures the second row, from the promote to the tag.
+Release 12.3.0, on 2026-12-26: the promote PR opened at 19:19 and merged at 19:34 (the slowest job
+13 min 41 s), the proof answered at once, the local remainder took 175 s and the bump was made at
+19:38; the tag, the push and the GitHub Release followed within 15 s. The back-merge then waited
+more than 9 minutes on the push run of `main` over the same commit, with its own light checks green
+at once; [branching.md](/docs/standards/git/branching.md) §Hotfix and the return to the integration
+branch says what it waits for since.
 
 ## Adopting it in a target
 
@@ -355,6 +396,17 @@ file a reader opens cannot drift apart.
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
+
+### Running a declared scope
+
+`cq proof run <task|close|ci>` runs the declared command, keeps its whole output in
+`.quenching/gate/<scope>.log` and prints only the end, so a session does not pay for the log. Declare
+`"rerun"` beside `scopes` with the command that repeats only what failed (`npx jest
+--onlyFailures`): a red run names it.
+
+On a clean tree, `close` and `ci` also leave the record that `cq git pr merge` accepts where the
+project does not demand CI (`shared.ci.enforce`): `ci` for any branch, `close` only for the
+integration branch.
 
 ### The PR check as the closing check
 

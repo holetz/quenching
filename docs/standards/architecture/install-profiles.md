@@ -4,10 +4,10 @@ title: Install profiles — the front is the unit of alignment
 description: A profile declares which of the eight local fronts a repository asks the root align to conduct; provider-owned specs and the security and git pillars remain available axes, and the profile does not alter skill files or host invocation behavior; the root align conducts the intersection of the profile with the enabled modules, and a module is one vertical or one front with the quenching- prefix
 resource: .agents/quenching.json, quenching/assets/modules.json, quenching/assets/bin/quenching/deploy/tree.py, quenching/skills/**, quenching/references/align/tool-resolution.md
 tags: [architecture, install, profiles, fronts, configuration]
-timestamp: 2026-11-03
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 1111, spec 1635, spec 1637, spec 2160, spec 2171, spec 2172, spec 2174; lineage in ADR 0017 and ADR 0019
+source: spec 1111, spec 1635, spec 1637, spec 2160, spec 2171, spec 2172, spec 2174, spec 3149; lineage in ADR 0017 and ADR 0019
 maintainer: quenching
 ---
 
@@ -31,7 +31,7 @@ module `align` (and `quenching-align`) is an alias for `knowledge,components`, k
 recorded before the split still resolves.
 
 The profile uses the same entry names as the fronts, one provider-owned specs axis and two pillars,
-while `quenching-align` can conduct only the eight local fronts:
+while `quenching-align` can conduct only the eight local fronts and `flows`:
 
 | Entry | Skill | Kind | Module |
 | --- | --- | --- | --- |
@@ -44,8 +44,13 @@ while `quenching-align` can conduct only the eight local fronts:
 | `toolchain` | `quenching-toolchain` | front | `quenching-toolchain` |
 | `delivery` | `quenching-delivery` | front | `quenching-delivery` |
 | `opensource` | `quenching-opensource` | front | `quenching-opensource` |
+| `flows` | — (`/quenching-align flows`) | conducted pillar check | `quenching-specs` |
 | `security` | `quenching-security` | pillar | `quenching-security` |
 | `git` | `quenching-git` | pillar | `quenching-git` |
+
+**`flows` is in when the profile names `flows`, `specs` or `git`.** The seed writes a list with `specs`
+in it, so a list made before the front existed would silently drop a front it never heard of; and
+those two axes are what `flows` reads. A list that names none of the three leaves it out.
 
 `specs` has no local tree, and `security` and `git` have no conductor row. Their skills remain
 available through their own names regardless of the local-front scope.
@@ -86,7 +91,7 @@ A profile is a `shared.profiles.installed` list in the repository envelope:
 }
 ```
 
-An absent profile means that all eight local fronts are eligible for the root align, which is the
+An absent profile means that all eight local fronts and `flows` are eligible for the root align, which is the
 default behavior. A declared list names the entries the conductor may run; malformed values belong
 to the configuration doctor's findings and never become a silent partial scope.
 
@@ -94,7 +99,7 @@ to the configuration doctor's findings and never become a silent partial scope.
 
 Before probing, the root align reads `cq specs config --json`. If `shared.profiles.installed` is
 absent, it considers all eight local fronts whose module is enabled. If it is present, it conducts
-only the named local fronts in the declared dependency order and reports each other local front as
+only the named local fronts, and `flows` by the rule above, in the declared dependency order and reports each other local front as
 skipped by profile. The provider-owned axis and pillars are not rows in this conductor and are not
 silently invoked.
 

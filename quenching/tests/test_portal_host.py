@@ -20,7 +20,7 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_server as base
-from test_specs_lost_config import STRICT, Tracker
+from test_specs_lost_config import STRICT, Hosted
 from test_specs_notes import Store
 from quenching.common import lent
 from quenching.portal import extension as ex
@@ -780,6 +780,52 @@ class Apart(Case):
         self.assertEqual(["bia"], self.jobs.renewed)
 
 
+class SearchAndCardApart(Case):
+    """What an extension's panel lists for the search and draws on Home is answered for the person who asked."""
+
+    class Listed(Jobs):
+        def search(self, ctx):
+            return pm.Search((pm.SearchItem("jobs", "1", ctx.caller.id),))
+
+        def card(self, ctx):
+            return pm.Card("Runs", (pm.CardRow(ctx.caller.id),))
+
+    def answered(self, portal, who):
+        search = self.ask(portal, "/api/search", who)[1]
+        cards = self.ask(portal, "/api/shell", who)[1]["cards"]
+        return [i["title"] for i in search["items"]], [r["text"] for c in cards for r in c["rows"]]
+
+    def test_each_request_gets_its_own_persons_search_and_card(self):
+        portal = self.embedded(self.Listed())
+        for who in ("ana", "bia", "ana"):
+            self.assertEqual(([who], [who]), self.answered(portal, who))
+
+    def test_nobody_is_a_401_on_the_search(self):
+        status, said = self.ask(self.embedded(self.Listed()), "/api/search", "stranger")
+        self.assertEqual((401, "sp-portal-no-caller"), (status, said["code"]))
+
+    def test_one_login_with_another_credential_waits_for_no_answer_of_the_first(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        class Held(Jobs):
+            def search(self, ctx):
+                if ctx.caller.credential == "first":
+                    release.wait(20)
+                return pm.Search((pm.SearchItem("jobs", "1", ctx.caller.credential),))
+
+            def card(self, ctx):
+                if ctx.caller.credential == "first":
+                    release.wait(20)
+                return pm.Card("Runs", (pm.CardRow(ctx.caller.credential),))
+        portal = self.embedded(Held())
+        self.people = {"x": pm.Caller("x", credential="first")}
+        with mock.patch.object(srv, "GUEST_WAIT", 0.05):
+            self.assertEqual(([], []), self.answered(portal, "x"))
+        self.people = {"x": pm.Caller("x", credential="second")}
+        self.assertEqual((["second"], ["second"]), self.answered(portal, "x"))
+
+
 class Contained(Case):
     def test_a_panel_that_does_not_mount_or_answer_leaves_the_portal_standing(self):
         def missing():
@@ -1030,13 +1076,13 @@ print(json.dumps(out))
         self.assertEqual([401, ["ana"], ["bia"], 200, True], json.loads(run.stdout.splitlines()[-1]))
 
 
-class UnreadPolicy(Tracker):
+class UnreadPolicy(Hosted):
     """A role policy nobody could read (specs 3089, 3098, 3105) refuses a write under a host too, and before the write:
-    no call that changes the tracker leaves, whoever the host names."""
+    the store gains nothing, whoever the host names."""
 
     #: What is wrong -> (the file when the portal opens, the file after it).
-    BROKEN = {"unreadable": ({"backend": "github", "specs": STRICT}, "{broken"),
-              "undeclared tracker": (None, None)}
+    BROKEN = {"unreadable": ({"backend": "git", "specs": STRICT}, "{broken"),
+              "of the wrong type": ({"specs": STRICT}, {"backend": "git", "specs": "x"})}
 
     def setUp(self):
         super().setUp()
@@ -1049,7 +1095,7 @@ class UnreadPolicy(Tracker):
 
     @contextlib.contextmanager
     def broken(self, label, mount):
-        """What `mount()` opened, once its policy is lost; at the end nothing was written to the tracker."""
+        """What `mount()` opened, once its policy is lost; at the end nothing was written."""
         opened, left = self.BROKEN[label]
         self.new_process()
         self.file(opened)
@@ -1058,6 +1104,7 @@ class UnreadPolicy(Tracker):
         self.asked.clear()
         yield mounted
         self.assertEqual([], self.writes())
+        self.assertIsNone(store_loan.open_store(self.path)[0]._pending())
 
     def test_a_work_screen_writes_nothing_for_anybody(self):
         people = {"ana": pm.Caller("ana", person="ana"), "bruno": pm.Caller("bruno", person="bruno"), "zed": pm.Caller("zed")}
@@ -1081,7 +1128,7 @@ class UnreadPolicy(Tracker):
                     with store_loan.acting("x", person):
                         self.assertEqual("the specs store is read-only", store.write_blocker())
                         with self.assertRaises(BackendRefusal) as refused:
-                            refuse_write("gh", ("issue", "create"), store.cwd)
+                            refuse_write("gh", ("issue", "create"))
                         self.assertEqual("sp-read-only", refused.exception.err["code"])
                         for only_reads in (True, False):
                             held = READING_ONLY.set(only_reads)

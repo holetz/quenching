@@ -4,7 +4,7 @@ import { hostname, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
-  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, guard, register, type GuardContext, type Host,
+  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, WARN_KEY, WIDE_KEY, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
 import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../src/judge.ts"
@@ -18,15 +18,16 @@ const scratch = mkdtempSync(join(tmpdir(), "guard-plugin-"))
 const shipped = JSON.parse(readFileSync(join(new URL(".", import.meta.url).pathname, "..", "..", "..", RELATIVE), "utf-8"))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }))
 
-function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown> } = {}): string {
+function repo(name: string, options: { githooks?: boolean; config?: string; generated?: string[]; git?: Record<string, unknown>; scopes?: unknown } = {}): string {
   const root = join(scratch, name)
   mkdirSync(join(root, ".git"), { recursive: true })
   writeFileSync(join(root, ".git", "HEAD"), "ref: refs/heads/plan/7-x\n")
   writeFileSync(join(root, ".git", "config"), options.config ?? "[core]\n\tbare = false\n")
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
-    constants: { agents: "claude|copilot", noreply: "anthropic|openai", optOuts: ["QUENCHING_ALLOW_AGENT_COAUTHOR"] },
+    constants: { agents: "claude|copilot", noreply: "anthropic|openai", optOuts: ["QUENCHING_ALLOW_AGENT_COAUTHOR"], testDocs: [".md", ".mdx", ".txt", ".rst"] },
     edits: shipped.edits, git: options.git ?? {}, generated: { prefixes: [".agents/quenching/"], files: [".claude/rules/x.md"] },
+    tests: { scopes: options.scopes ?? {} },
   }))
   if (options.githooks) mkdirSync(join(root, GITHOOKS), { recursive: true })
   return root
@@ -65,16 +66,17 @@ describe("a negação via permissão", () => {
     expect(event.message).toContain("co-authorship")
   })
 
-  it("deixa passar um comando comum e guarda o aviso de um merge cru", () => {
+  it("deixa passar um comando comum e entrega o aviso de um merge cru", async () => {
     const root = repo("warn")
-    const wired = guard(environment(), root)
+    const { host, entries } = recorder()
+    const wired = guard(environment(), root, undefined, host)
     const plain = evaluation("bash", { metadata: { command: "ls -la", cwd: root } })
     wired.evaluate(plain)
     expect(plain.effect).toBe("allow")
     const merge = evaluation("bash", { metadata: { command: "gh pr merge 5 --squash", cwd: root } })
-    wired.evaluate(merge)
+    await wired.evaluate(merge)
     expect(merge.effect).toBe("allow")
-    expect(wired.pending.get("ses_1")?.join(" ")).toContain("cq git pr merge")
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
   })
 
   it("nega a edição de um arquivo gerado e libera o resto", () => {
@@ -527,41 +529,33 @@ describe("a sessão", () => {
   })
 
   it("lembra o deploy e o gate pendentes e os limpa quando rodam", async () => {
-    const root = repo("pending")
-    mkdirSync(join(root, "scripts"), { recursive: true })
-    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const root = repo("pending", { scopes: { ci: "bash scripts/verify_repo.sh" } })
     const { host, entries } = recorder()
     const wired = guard(environment(), root, undefined, host)
-    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "skills", "a.md")] }))
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "assets", "a.py")] }))
     expect(entries.get(PENDING_KEY)).toContain("cq deploy --target . --write")
-    expect(entries.get(PENDING_KEY)).toContain("run your repository's tests")
-    expect(entries.get(PENDING_KEY)).not.toContain("toolchain.test")
+    expect(entries.get(PENDING_KEY)).toContain("run `bash scripts/verify_repo.sh`")
     await wired.evaluate(evaluation("bash", { metadata: { command: "python3 quenching/assets/bin/cq deploy --target . --write", cwd: root } }))
     expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
     await wired.evaluate(evaluation("bash", { metadata: { command: "bash scripts/verify_repo.sh", cwd: root } }))
     expect(entries.has(PENDING_KEY)).toBe(false)
   })
 
-  /** Uma edição num alvo com os arquivos `files`, e os comandos rodados depois dela. */
-  const edited = async (name: string, files: Record<string, string>) => {
-    const root = repo(name)
-    rmSync(join(root, "scripts"), { recursive: true, force: true })
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(dirname(join(root, path)), { recursive: true })
-      writeFileSync(join(root, path), text)
-    }
+  /** Uma edição num alvo com os escopos `scopes`, e os comandos rodados depois dela. */
+  const edited = async (name: string, scopes: unknown, file = join("src", "a.ts"), git?: Record<string, unknown>) => {
+    const root = repo(name, { scopes, git })
     const { host, entries } = recorder()
     const wired = guard(environment(), root, undefined, host)
-    await wired.evaluate(evaluation("edit", { resources: [join(root, "src", "a.ts")] }))
+    await wired.evaluate(evaluation("edit", { resources: [join(root, file)] }))
     const run = (command: string) => wired.evaluate(evaluation("bash", { metadata: { command, cwd: root } }))
-    return { entries, run }
+    return { entries, run, wired }
   }
 
   it("limpa o teste pendente com o comando declarado em `proof.cost.scopes`", async () => {
-    const config = JSON.stringify({ proof: { cost: { scopes: { task: "npm test", ci: "make  check" } } } })
+    const scopes = { task: "npm test", ci: "make  check" }
     for (const [index, command] of ["npm test", "cd app && npm test -- a", "sh -c 'make check'", "npm test>log", "npm test<input"].entries()) {
-      const { entries, run } = await edited(`scopes-${index}`, { ".agents/quenching.json": config })
-      expect(entries.get(PENDING_KEY)).toContain("run your repository's tests")
+      const { entries, run } = await edited(`scopes-${index}`, scopes)
+      expect(entries.get(PENDING_KEY)).toContain("run `npm test`")
       for (const other of ["npm testx", "npm test:unit", "make checks", "ls"]) await run(other)
       expect(entries.has(PENDING_KEY), command).toBe(true)
       await run(command)
@@ -585,9 +579,8 @@ describe("a sessão", () => {
       ["cmd < in > out", ["cmd < in > out"], ["cmd a"]],
     ]
     for (const [index, [task, clears, keeps]] of cases.entries()) {
-      const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
       for (const [position, command] of clears.entries()) {
-        const { entries, run } = await edited(`slot-${index}-${position}`, { ".agents/quenching.json": config })
+        const { entries, run } = await edited(`slot-${index}-${position}`, { task })
         for (const other of keeps) await run(other)
         expect(entries.has(PENDING_KEY), `${task}: ${keeps}`).toBe(true)
         await run(command)
@@ -613,8 +606,7 @@ describe("a sessão", () => {
     ]
     for (const [index, [task, command, clears]] of forms.entries()) {
       it(`${command} ${clears ? "clears" : "keeps"} the reminder of ${task}`, async () => {
-        const config = JSON.stringify({ proof: { cost: { scopes: { task } } } })
-        const { entries, run } = await edited(`option-${index}`, { ".agents/quenching.json": config })
+        const { entries, run } = await edited(`option-${index}`, { task })
         await run(command)
         expect(entries.has(PENDING_KEY)).toBe(!clears)
       })
@@ -623,41 +615,56 @@ describe("a sessão", () => {
 
   it("the scopes this repository declares still clear the pending test", async () => {
     const declared = readFileSync(join(import.meta.dirname, "../../../.agents/quenching.json"), "utf8")
+    const scopes = JSON.parse(declared).proof.cost.scopes
     const commands = [
+      "python3 -m scripts.toolchain.test --affected",
       "python3 -m scripts.toolchain.test quenching/tests/test_proof.py",
       "QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh",
       "bash scripts/verify_repo.sh",
     ]
     for (const [index, command] of commands.entries()) {
-      const { entries, run } = await edited(`declared-${index}`, { ".agents/quenching.json": declared })
+      const { entries, run } = await edited(`declared-${index}`, scopes)
       expect(entries.has(PENDING_KEY)).toBe(true)
       await run(command)
       expect(entries.has(PENDING_KEY), command).toBe(false)
     }
   })
 
-  it("não marca teste pendente num alvo sem gate conhecido", async () => {
-    const targets: Array<Record<string, string>> = [
-      {},
-      { ".agents/quenching.json": "{" },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: " ", close: 7 } } } }) },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: { task: "<command>" } } } }) },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: "npm test" } } }) },
-      { ".agents/quenching.json": JSON.stringify({ proof: { cost: { scopes: ["npm test"] } } }) },
-    ]
-    for (const [index, files] of targets.entries()) {
-      const { entries } = await edited(`no-gate-${index}`, files)
-      expect(entries.has(PENDING_KEY), JSON.stringify(files)).toBe(false)
+  it("não marca teste pendente sem escopo declarado, haja ou não um gate no checkout", async () => {
+    for (const [index, scopes] of [{}, "npm test", ["npm test"], { task: 7 }].entries()) {
+      const { entries } = await edited(`no-gate-${index}`, scopes)
+      expect(entries.has(PENDING_KEY), JSON.stringify(scopes)).toBe(false)
     }
+    const root = repo("gate-on-disk")
+    mkdirSync(join(root, "scripts"), { recursive: true })
+    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const { host, entries } = recorder()
+    await guard(environment(), root, undefined, host).evaluate(evaluation("edit", { resources: [join(root, "a.ts")] }))
+    expect(entries.has(PENDING_KEY)).toBe(false)
   })
 
-  it("marca teste pendente com `scripts/verify_repo.sh` ou `scripts/toolchain`", async () => {
-    for (const [name, path] of [["by-verify", "scripts/verify_repo.sh"], ["by-toolchain", "scripts/toolchain/test.py"]]) {
-      const { entries, run } = await edited(name, { [path]: "" })
-      expect(entries.get(PENDING_KEY), path).toContain("run your repository's tests")
-      await run("python3 -m scripts.toolchain.test --affected")
-      expect(entries.has(PENDING_KEY), path).toBe(false)
-    }
+  it("só código deixa o teste pendente: documentação não, salvo se os globs declarados disserem", async () => {
+    const scopes = { ci: "npm test" }
+    expect((await edited("docs-edit", scopes, "README.md")).entries.has(PENDING_KEY)).toBe(false)
+    expect((await edited("work-area", scopes, join(".quenching", "a.py"))).entries.has(PENDING_KEY)).toBe(false)
+    const git = { testRequired: { code: ["skills/**/*.md"], tests: ["tests/**"] } }
+    expect((await edited("glob-out", scopes, join("src", "a.py"), git)).entries.has(PENDING_KEY)).toBe(false)
+    expect((await edited("glob-in", scopes, join("skills", "a", "SKILL.md"), git)).entries.has(PENDING_KEY)).toBe(true)
+  })
+
+  it("avisa a rodada mais larga que a task sem negar, e retira o aviso na rodada seguinte", async () => {
+    const { entries, run } = await edited("wide", { task: "npm test -- <path>", ci: "npm test" })
+    await run("npm test -- a")
+    expect(entries.has(WIDE_KEY)).toBe(false)
+    const event = evaluation("bash", { metadata: { command: "npm test", cwd: join(scratch, "wide") } })
+    const { host, entries: seen } = recorder()
+    await guard(environment(), join(scratch, "wide"), undefined, host).evaluate(event)
+    expect(event.effect).toBe("allow")
+    expect(seen.get(WIDE_KEY)).toContain("wider than one task")
+    await run("npm test")
+    expect(entries.get(WIDE_KEY)).toContain("wider than one task")
+    await run("npm test -- a")
+    expect(entries.has(WIDE_KEY)).toBe(false)
   })
 })
 
@@ -832,11 +839,12 @@ describe("a ferramenta nativa worktree_create", () => {
     }
   })
 
-  it("sem a chave só avisa, e não toca outras ferramentas nem o disco", () => {
+  it("sem a chave só avisa, e não toca outras ferramentas nem o disco", async () => {
     const root = repo("tool-warn")
-    const wired = guard(environment(), root)
-    expect(() => wired.tool(call("worktree_create"))).not.toThrow()
-    expect(wired.pending.get("ses_1")?.[0]).toContain("shared.git.worktreeGuard")
+    const { host, entries } = recorder()
+    const wired = guard(environment(), root, undefined, host)
+    await wired.tool(call("worktree_create"))
+    expect(entries.get(WARN_KEY)).toContain("shared.git.worktreeGuard")
     const touches: string[] = []
     const probe: Probe = {
       read: (p) => (touches.push(p), null), stamp: (p) => (touches.push(p), null),
@@ -845,6 +853,99 @@ describe("a ferramenta nativa worktree_create", () => {
     const quiet = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
     for (const tool of ["read", "worktree_list", "worktree_remove", "bash", "my_worktree_create_x"]) quiet.tool(call(tool))
     expect(touches).toEqual([])
+  })
+})
+
+describe("a entrada do aviso", () => {
+  const MERGE = "gh pr merge 5 --squash"
+  const LOOP = "while true; do date; sleep 1; done &"
+  const call = (messageID: string | undefined, command: string): ToolCall =>
+    ({ tool: "shell", sessionID: "ses_1", messageID, input: { command } })
+
+  /** Um host que anota cada gravação do aviso; `fail` responde às primeiras no lugar dele. */
+  const warning = (name: string, ...fail: Array<() => Promise<void>>) => {
+    const writes: Array<string | null> = []
+    const { host, entries } = recorder()
+    const wired = guard(environment(), repo(name), undefined, {
+      ...host,
+      instruction: async (sessionID, key, value) => {
+        if (key === WARN_KEY) {
+          writes.push(value)
+          const failing = fail.shift()
+          if (failing) return failing()
+        }
+        await host.instruction(sessionID, key, value)
+      },
+    })
+    const run = async (messageID: string | undefined, command: string) => void (await wired.tool(call(messageID, command)))
+    return { writes, entries, run, wired }
+  }
+
+  it("o mesmo aviso em chamadas seguidas é anunciado uma vez, na mesma mensagem ou na seguinte", async () => {
+    const { writes, run } = warning("warn-once")
+    await run("msg_1", MERGE)
+    await run("msg_1", MERGE)
+    await run("msg_2", MERGE)
+    await run("msg_2", MERGE)
+    await run("msg_3", MERGE)
+    expect(writes).toHaveLength(1)
+    expect(writes[0]!.match(/cq git pr merge/g)).toHaveLength(1)
+  })
+
+  it("soma os avisos de uma mensagem, e a chamada que passa na seguinte retira a entrada", async () => {
+    const { writes, entries, run } = warning("warn-add")
+    await run("msg_1", MERGE)
+    await run("msg_1", LOOP)
+    await run("msg_1", "ls")
+    expect(entries.get(WARN_KEY)!.split("\n")).toHaveLength(2)
+    await run("msg_2", "ls")
+    expect(entries.has(WARN_KEY)).toBe(false)
+    await run("msg_3", "ls")
+    expect(writes).toHaveLength(3)
+    // Retirado, o mesmo aviso é anunciado de novo.
+    await run("msg_4", MERGE)
+    expect(writes).toHaveLength(4)
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
+  })
+
+  it("um aviso de outra mensagem troca o anterior, e uma chamada sem mensagem só soma", async () => {
+    const { entries, run } = warning("warn-swap")
+    await run("msg_1", MERGE)
+    await run(undefined, "ls")
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
+    await run("msg_2", LOOP)
+    expect(entries.get(WARN_KEY)).not.toContain("cq git pr merge")
+    await run(undefined, MERGE)
+    expect(entries.get(WARN_KEY)!.split("\n")).toHaveLength(2)
+  })
+
+  it("a edição de uma mensagem seguinte também retira a entrada", async () => {
+    const { entries, run, wired } = warning("warn-edit")
+    await run("msg_1", MERGE)
+    await wired.evaluate(evaluation("edit", {
+      resources: [join(scratch, "warn-edit", "a.ts")], source: { type: "tool", messageID: "msg_2" },
+    }))
+    expect(entries.has(WARN_KEY)).toBe(false)
+  })
+
+  it("uma gravação recusada ou presa não recusa a chamada, e a seguinte grava de novo", async () => {
+    vi.useFakeTimers()
+    try {
+      for (const [name, failing] of [
+        ["warn-reject", () => Promise.reject(new Error("put"))], ["warn-hang", () => new Promise<void>(() => {})],
+      ] as const) {
+        const { writes, entries, run } = warning(name, failing)
+        const first = run("msg_1", MERGE)
+        await vi.advanceTimersByTimeAsync(1_000)
+        await expect(first).resolves.toBeUndefined()
+        expect(entries.has(WARN_KEY), name).toBe(false)
+        await run("msg_1", MERGE)
+        expect(entries.get(WARN_KEY), name).toContain("cq git pr merge")
+        expect(writes, name).toHaveLength(2)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -937,12 +1038,10 @@ describe("a chamada de shell pela entrada do plugin", () => {
   })
 
   it("o ponteiro, o aviso e as pendências seguem a chamada, uma vez", async () => {
-    const root = repo("raw-reminders")
-    mkdirSync(join(root, "scripts"), { recursive: true })
-    writeFileSync(join(root, "scripts", "verify_repo.sh"), "")
+    const root = repo("raw-reminders", { scopes: { ci: "bash scripts/verify_repo.sh" } })
     const { host, entries } = recorder(root)
     const wired = guard(environment(), root, undefined, host)
-    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "skills", "a.md")] }))
+    await wired.evaluate(evaluation("edit", { resources: [join(root, "quenching", "assets", "a.py")] }))
     const call = (command: string): ToolCall => ({ tool: "shell", sessionID: "ses_1", messageID: "msg_1", input: { command } })
     await wired.tool(call("ls && python3 quenching/assets/bin/cq deploy --target . --write"))
     expect(entries.get(PENDING_KEY)).not.toContain("cq deploy")
@@ -950,7 +1049,7 @@ describe("a chamada de shell pela entrada do plugin", () => {
     expect(entries.has(PENDING_KEY)).toBe(false)
     expect(entries.get(POINTER_KEY)).toContain("spec 7")
     await wired.tool(call("echo hi && gh pr merge 5 --squash"))
-    expect(wired.pending.get("ses_1")).toHaveLength(1)
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
   })
 
   it("a shell de outro servidor e uma chamada sem comando não são julgadas", async () => {
@@ -993,11 +1092,19 @@ describe("o conteúdo de uma edição", () => {
     expect(() => wired.tool(call("edit", { filePath: file, oldString: "key", newString: "name" }))).not.toThrow()
   })
 
-  it("recusa a escrita em .specs/ com backend git", () => {
+  it("recusa a escrita em .specs/ com a store git, declarada ou não, e só onde há arquivo de configuração", () => {
     const root = repo("edit-specs")
-    writeFileSync(join(root, ".agents", "quenching.json"), '{"backend": "git"}')
-    const wired = guard(environment(), root)
-    expect(() => wired.tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))).toThrow(/backend: git/)
+    const config = join(root, ".agents", "quenching.json")
+    const write = () => guard(environment(), root).tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))
+    expect(write).not.toThrow()
+    for (const document of ['{"backend": "git"}', "{}", '{"backend": null}']) {
+      writeFileSync(config, document)
+      expect(write, document).toThrow(/the spec store is the `quenching` branch/)
+    }
+    for (const document of ['{"backend": "github"}', "[]", "{"]) {
+      writeFileSync(config, document)
+      expect(write, document).not.toThrow()
+    }
   })
 })
 

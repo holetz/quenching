@@ -182,6 +182,7 @@ _WHY = {
          'cq specs due {sid} <YYYY-MM-DD>',
         ],
         'specs/commands/granular.py': [
+         'cq specs findings --spec {spec}',
          'cq specs section {obj[\'id\']} "<Heading>,<Heading>"',
          "cq specs show --spec {obj['id']} --task <id>   (--full for the whole document)",
         ],
@@ -205,6 +206,7 @@ _WHY = {
          "cq specs validate --spec {obj['id']}",
         ],
         'specs/commands/task.py': [
+         "cq specs finding-new --stage build --spec {info['id']}",
          "cq specs status --spec {info['id']}",
         ],
         'specs/commands/validate.py': [
@@ -310,6 +312,10 @@ _WHY = {
         'specs/claims.py': [
          "git could not move {ref}: {said or f'git push exited {code}'}",
          'git push exited {code}',
+        ],
+        'specs/finding_return.py': [       # why the return stays, as `Kept` tells it
+         'git {argv[0]} exited {run.returncode}',
+         'git {*GIT_NEEDED}.{*GIT_NEEDED} or newer',
         ],
     },
     "a hook's own words: a fixed verb, a matched spec id, or the command it refused": {

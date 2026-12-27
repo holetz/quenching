@@ -62,9 +62,23 @@ class AutopilotRoundsTests(unittest.TestCase):
                          contains=("spec=<new spec>", 'from_state="open"'))
         self.assertIn("`sp-element-unsupported`", body)
 
+    def test_the_findings_of_one_review_become_one_repair_that_is_not_reviewed_twice(self):
+        body = STEPS[6]["body"]
+        assert_tool_call(self, body, "specs_write", verb="repair_set", contains=("open=",))
+        self.assertIn("`repair` block", body.split("The range gets one review.")[1].split("\n\n")[0])
+
+    def test_step_2_sends_the_findings_of_a_stopped_repair_to_its_redesign(self):
+        body = STEPS[2]["body"]
+        self.assertIn("`Redesign after repair <ref>`", body)
+        assert_tool_call(self, body, "specs_write", verb="finding_set",
+                         contains=("spec=<that spec>", "from_state=<from>"))
+        # The redesign is looked for before the row that gives the finding back.
+        self.assertLess(body.index("Redesign after repair"), body.index("reopen=<why>"))
+
     def test_the_round_record_is_a_readable_contract(self):
         invariants = TEXT.split("## Invariants", 1)[1].split("\n## ", 1)[0]
-        for field in ("autopilot/<date>/rounds.md", "`launches`", "`resumes`", "`open|closed`"):
+        for field in ("autopilot/<date>/rounds.md", "`launches`", "`resumes`", "`open|closed`",
+                      "`reviewer:`"):
             assert_contract(self, invariants, field, reader=ROUND_READER)
         # Step 1 reads the record before anything else of the round opens.
         self.assertIn("round record", STEPS[1]["body"])

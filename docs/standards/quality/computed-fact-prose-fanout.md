@@ -100,7 +100,7 @@ in the conclude review.
 The rule: **no figure without its reproducing command.** A figure enters `## Validation` only beside
 the command and the key that print it, and a `verify:` that covers it matches the figure, not only the
 key. A contradiction between the figure and the execute artifact is corrected in `## Validation` before
-conclude, never left as a `## Discoveries` line alone.
+conclude, never left as a finding alone.
 
 ## Historical mentions stay, and are the reason a checker cannot be written
 

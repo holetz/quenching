@@ -6,7 +6,7 @@ reason; where the history has a base, an agent's minutes also cite, as `#<id>`, 
 measured time, and where it has none they are recorded with `basis: none`.
 One a person fixed is not replaced by an agent run, unless the
 person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
-reason, leaving in `## Discoveries` who, when, why and the value removed."""
+reason, leaving in `## Execution` who, when, why and the value removed."""
 from __future__ import annotations
 
 import re
@@ -17,7 +17,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
-from quenching.specs.parse.edit import upsert_section
+from quenching.specs.parse import execution
+from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email,
                                           scalar_break, set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
@@ -71,11 +72,10 @@ def _removal(name: str, held: dict, by: str, why: str) -> str:
             f"by {by} on {iterations.today()}: {why}")
 
 
-def _with_discoveries(info: dict, lines: list[str]) -> str:
-    sec = info["sections"].get("Discoveries")
-    held = f"{sec['body'].rstrip()}\n" if sec and sec["filled"] else "\n"
-    block = f"## Discoveries\n{held}" + "".join(f"{line}\n" for line in lines)
-    return upsert_section(info, "Discoveries", block)[0]
+def _with_trail(info: dict, lines: list[str]) -> str:
+    for line in lines:
+        info = derive_info(info, execution.append(info, "Execution", line.removeprefix("- ")))
+    return info["text"]
 
 
 class _Unkept(Exception):
@@ -259,7 +259,7 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
         trail = [_removal(name, fm[name], by, why) for name in touched
                  if effort.fixed(fm.get(name)) and (why or effort.pinned(fm[name]))]
         if trail:
-            text = _with_discoveries(info, trail)
+            text = _with_trail(info, trail)
         for name in touched:
             text = drop_frontmatter_record(text, name)
     else:

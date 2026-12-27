@@ -21,7 +21,7 @@ from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.parse.sections import approval_version, filled_bodies
 from quenching.specs.schema import canonical_headings
 
-APPROVED = [h for h in canonical_headings() if h != "Discoveries"]
+APPROVED = [h for h in canonical_headings() if h not in ("Execution", "Discoveries")]
 SCREENS = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "screens"
 
 
@@ -73,7 +73,7 @@ class Approval(fixtures.StoreCase):
 
     def test_a_note_a_record_or_an_event_alone_refuses_nothing(self):
         read = self.shown()
-        self.panel.note(self.ctx, {"spec": self.beta, "text": "uma descoberta de outra pessoa"})
+        self.cli("discover", self.beta, "uma descoberta de outra pessoa")
         self.cli("record", self.beta, "priority", "--set=level=2")
         self.approve(read)
         self.assertEqual("human", self.record()["by"])
