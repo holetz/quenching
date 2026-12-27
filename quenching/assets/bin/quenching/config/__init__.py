@@ -1,6 +1,7 @@
 """The `config` pillar's own entry point — views over the configuration layers, and the seed.
 
-`export` prints the repository layer through the active provider, `init` seeds the file and `check` lists what it lacks.
+`export` prints the repository layer through the active provider, `init` seeds the file and `check` lists what it lacks
+and, in `review`, what does not fit how the repository is used.
 `schema` prints the key registry; `set` and `unset` are the only writers of one key in one layer. `show --effective` prints every key with
 its effective value and the layer that supplied it (`default`, `user`, `repository`, `branch`)."""
 from __future__ import annotations
@@ -28,6 +29,7 @@ from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
+from quenching.config.review import review_rows
 from quenching.config.schema import REGISTRY, near_keys, schema as key_schema, unknown_leaves, validate
 from quenching.config.seed import (blocked_node, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
@@ -258,8 +260,12 @@ def cmd_check(args) -> int:
         named["ignored"] = ["backend"]
         human += "\n" + STORE_KEY_IGNORED
     found = bool(missing or unknown or malformed)
+    rows = review_rows(root, document)        # advice with its numbers, never part of the exit code
+    if rows:
+        human += "\nreview:\n" + "\n".join(f"  {_terminal_safe(json.dumps(r, ensure_ascii=False))}"
+                                            for r in rows)
     emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing,
-                     "unknown": unknown, **named}, human)
+                     "unknown": unknown, "review": rows, **named}, human)
     return FINDINGS if found else OK
 
 
