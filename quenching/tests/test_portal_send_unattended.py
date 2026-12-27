@@ -214,8 +214,8 @@ class Unattended(SendCase):
             store_loan.send_soon(self.a, 0)
             self.settle()
             shown = self.shell()
-        self.assertEqual(("sp-portal-auth", shown_reason(refused, "sp-portal-auth")),
-                         (shown["unsent"]["code"], shown["unsent"]["message"]))
+        kept = "gravado neste clone e ainda não enviado ao remoto: " + shown_reason(refused, "sp-portal-auth")
+        self.assertEqual(("sp-portal-auth", kept), (shown["unsent"]["code"], shown["unsent"]["message"]))
         self.assertNotIn("forge.example", json.dumps(shown))
 
 

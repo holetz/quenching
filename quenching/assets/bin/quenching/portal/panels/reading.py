@@ -7,7 +7,7 @@ from datetime import date
 from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
-from quenching.portal.panel import Refused
+from quenching.portal.panel import Refused, kept_reason
 from quenching.portal.words import day as written_day, language, noted, tr, trn
 from quenching.specs.parse.epics import organises_work
 from quenching.specs.schema import is_abandoned
@@ -39,7 +39,8 @@ def spec_ref(value: object, name: str = "id") -> str:
 def partial(error: Refused, written: str) -> Refused:
     """`error` of a write of several verbs, saying what the earlier ones already recorded: nothing is undone."""
     return Refused(error.status, error.code,
-                   tr("{error} — já gravado: {written}. Confira antes de tentar de novo.", error=error.message,
+                   tr("{error} — já gravado: {written}. Confira antes de tentar de novo.",
+                      error=kept_reason(error.message, error.code),
                       written=written),
                    error.extra)
 

@@ -161,6 +161,15 @@ _SAID = {code: said for codes, said in {
         noted("um projeto do store não pôde ser lido, e não se sabe o que está sem lugar: rode `cq specs doctor` e corrija o que ele apontar; o detalhe está no terminal do portal"),
 }.items() for code in codes}
 _UNKNOWN = noted("o store recusou o pedido; o detalhe está no terminal do portal")
+#: The sentences of `_SAID` that say nothing was written, without that: for a failure that came after a write was kept.
+_UNCLAIMED = {code: said for codes, said in {
+    ("sp-git-fetch-failed", "sp-git-failed"):
+        noted("o git ou o remoto do store não respondeu: confira a rede, o endereço e o acesso ao remoto; o "
+              "detalhe está no terminal do portal"),
+    ("sp-role-policy-unread", "sp-role-policy-malformed"):
+        noted("a política de papéis não pôde ser lida: confira {file} e o acesso ao remoto; o detalhe está no "
+              "terminal do portal"),
+}.items() for code in codes}
 #: What of `extra` stays with a refusal whose words are hidden: what the page acts on.
 _KEPT = ("created", "changed", "conflicts", "plan", "unknown", "action", "actor", "actorRoles", "allowed")
 #: What a verb's refusal says in quenching's own words, kept for a code of the list: the roles that may act and what
@@ -196,6 +205,12 @@ def shown_reason(message: object, code: str = "", config: str | None = None,
         return tr("esta ação é de {roles}: peça a quem tem o papel; o detalhe está no terminal do portal",
                   roles=tr(" ou ").join(allowed))
     return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
+
+
+def kept_reason(message: object, code: str) -> Written:
+    """`shown_reason` of a failure that came after a write was kept: it never says that nothing was written."""
+    said = shown_reason(message, code)
+    return tr(_UNCLAIMED[code], file=posix_path(config_name(None))) if code in _UNCLAIMED else said
 
 
 class Refused(Exception):
