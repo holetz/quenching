@@ -17,7 +17,8 @@ from quenching.config import ci as ci_config
 from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
-from quenching.proof.inventory import _toml
+from quenching.proof.ci import runs_declared
+from quenching.proof.inventory import _toml, manifest_languages
 from quenching.proof.model import Finding, ProofInventory, References
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
 
@@ -380,6 +381,18 @@ def conditional_status(inventory: ProofInventory) -> dict[str, str]:
                   "another language's manifest")
         for code in ("pf-empty-layer", "pf-skip-tool", "pf-unmarked", "pf-untested-entrypoint"):
             result[code] = reason
+        if inventory.measured_roots:
+            result["pf-no-floor"] = (
+                "undetermined — `cq proof ratchet` reads only coverage.py output, so no run here "
+                "measures the floor; a floor file is taken as declared, not as met")
+        languages = manifest_languages(inventory.repo_root)
+        declared = inventory.cost.scopes.get("ci") if inventory.cost else None
+        gates = [item.command for item in inventory.ci if item.runs_gate]
+        if len(languages) > 1 and gates and not any(runs_declared(line, declared)
+                                                    for line in gates):
+            result["pf-no-ci"] = (
+                f"undetermined — the root holds manifests of {', '.join(languages)}, and which "
+                "suite the CI runs could not be told; declaring the `ci` scope settles it")
     if inventory.ci and not any(item.runs_gate for item in inventory.ci):
         known = "known test runner" if inventory.runner == "other" else "Python test runner"
         result["pf-no-ci"] = (

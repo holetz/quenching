@@ -1,5 +1,7 @@
 """The proof front in projects of other languages: what it recognises, and what it leaves alone."""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
@@ -8,6 +10,7 @@ from pathlib import Path
 import _paths  # noqa: F401 — must precede the `quenching` import
 from quenching.proof.checks import conditional_status, run_checks
 from quenching.proof.ci import discover_ci
+from quenching.proof.cli import main
 from quenching.proof.inventory import build_inventory
 
 PYTHON_ONLY = {"pf-unmarked", "pf-empty-layer", "pf-skip-tool", "pf-untested-entrypoint"}
@@ -67,6 +70,34 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
         self.assertIn("pf-order-unproven", _read("package.json", "npm test")[1])
         self.assertNotIn("pf-order-unproven", _read(
             "package.json", "npm test", {"orderProof": "jest runs files in isolation"})[1])
+
+    def test_an_unmeasured_floor_is_undetermined_with_or_without_the_file(self):
+        for files, error in (({"src/a.go": "package a\n"}, True),
+                             ({"src/a.go": "package a\n", ".coverage-floor.json": "{}"}, False)):
+            with self.subTest(error=error):
+                _, codes, conditional = _read("go.mod", "go test ./...",
+                                              {"measuredRoots": ["src"]}, files)
+                self.assertEqual(error, "pf-no-floor" in codes)
+                self.assertTrue(conditional["pf-no-floor"].startswith("undetermined"))
+
+    def test_the_gate_of_a_mixed_repository_is_undetermined(self):
+        files = {"go.mod": "module a\n"}
+        inventory, _, conditional = _read("package.json", "npm test", files=files)
+        self.assertTrue(inventory.ci[0].runs_gate)
+        self.assertIn("Go, Node", conditional["pf-no-ci"])
+        declared = {"cost": {"scopes": {"ci": "npm test"}}}
+        self.assertNotIn("pf-no-ci", _read("package.json", "npm test", declared, files)[2])
+
+    def test_text_status_prints_the_notes_of_another_language_only(self):
+        for manifest, command, printed in (("go.mod", "go test ./...", True),
+                                           ("pyproject.toml", "pytest", False)):
+            with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as directory:
+                _tree(Path(directory), manifest, command)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    main(["--root", directory, "status"])
+                self.assertIn("proof status", output.getvalue())
+                self.assertEqual(printed, "[note ]" in output.getvalue())
 
     def test_an_unrecognised_ci_is_could_not_tell_and_not_an_error(self):
         for command in ("./build/verify.sh", "npm install jest", "mvn package -DskipTests",

@@ -654,9 +654,16 @@ def _source_surfaces(repo_root: str, proof_root: str) -> tuple[str, ...]:
 
 
 # A manifest of another language at the repository root.
-_FOREIGN_MANIFESTS = ("package.json", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts",
-                      "Cargo.toml", "Gemfile", "composer.json", "mix.exs",
-                      "*.sln", "*.slnx", "*.csproj")
+_FOREIGN_MANIFESTS = {"package.json": "Node", "go.mod": "Go", "pom.xml": "JVM",
+                      "build.gradle": "JVM", "build.gradle.kts": "JVM", "Cargo.toml": "Rust",
+                      "Gemfile": "Ruby", "composer.json": "PHP", "mix.exs": "Elixir",
+                      "*.sln": ".NET", "*.slnx": ".NET", "*.csproj": ".NET"}
+
+
+def manifest_languages(repo_root: str) -> list[str]:
+    """The languages whose manifest the root holds, Python aside."""
+    return sorted({language for name, language in _FOREIGN_MANIFESTS.items()
+                   if any(Path(repo_root).glob(name))})
 
 
 def _has_pytest_files(repo_root: str) -> bool:
@@ -685,7 +692,7 @@ def _runner(repo_root: str, gate: GateConfig, tests: list[TestModule],
         return "pytest"
     if tests:
         return "unittest" if "unittest" in imports else "pytest"
-    foreign = any(any(Path(repo_root).glob(name)) for name in _FOREIGN_MANIFESTS)
+    foreign = manifest_languages(repo_root)
     return "other" if foreign and not _has_pytest_files(repo_root) else "pytest"
 
 
