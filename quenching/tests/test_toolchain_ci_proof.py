@@ -286,6 +286,12 @@ class TheProof(unittest.TestCase):
         self.unread["jobs"] = 1
         self.assertVerdict(2, f"1 of 2 jobs read in unfinished run {RUN + 1}")
 
+    def test_an_excused_red_answers_no_earlier_one(self):
+        self.cancelled_run(job("Summary", "failure", ended=BEFORE),
+                           job("Part 2", "cancelled", attempt=2),
+                           job("Summary", "failure", started=AFTER, attempt=2))
+        self.assertRed("Summary")
+
     def test_a_gate_that_was_not_whole(self):
         self.log = log(self.head, self.base).replace("parallel, measured", "parallel, affected scope")
         self.assertVerdict(1, "no job of the run is a whole, measured gate")
