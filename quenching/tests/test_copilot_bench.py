@@ -109,10 +109,10 @@ class TheReader(unittest.TestCase):
 class TheNativeProjection(unittest.TestCase):
     """The bench measures `.github/agents` in the native format when the repository projects it."""
 
-    def test_this_repository_measures_five_native_agents(self):
+    def test_this_repository_measures_six_native_agents(self):
         clients = copilot_bench.measure_clients(REPO_ROOT)
         rows = clients["agents"]["github"]["rows"]
-        self.assertEqual(5, len(rows), rows)
+        self.assertEqual(6, len(rows), rows)
         for row in rows:
             self.assertTrue(row["description"], row)
             self.assertTrue(copilot_bench.native_agent(row), row)

@@ -18,10 +18,11 @@ default flow; a front is an argument, never a skill of its own.
 | Input | Flow |
 | --- | --- |
 | *(empty)* or `<front>` | **align** — converge every applicable front, or only the named one |
+| `sessions` | **align**, the §Sessions step alone: its probe, its own plan and OK, and its report |
 | `status` or `status <front>` | **status** — the read-only report of every front, or only the named one, plus the security audit |
 
 The fronts are `knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery` and
-`opensource`; `security` is a status-only front. A first word that is neither `status` nor a front
+`opensource`; `security` is a status-only front. A first word that is neither `status`, `sessions` nor a front
 is a scope (a path inside a front), and the flow is `align`.
 
 ## Where a front's text lives
@@ -133,13 +134,15 @@ inside one, probe only that front and mark the others skipped by scope.
   `.agents/quenching/bin/cq config set --layer project shared.git.leakCheck block`; with
   findings, name them and leave the warning. `missing`: name its `details.remedy`. Both are the
   person's own choice, never covered by the batch OK, and neither breaks conformant.
+- **past sessions** (not a front) — `.agents/quenching/references/align/sessions.md` §When it does not
+  run and §Applicability: counts only. New turns put its lines in the plan.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
 findings is **conformant**.
 
-If all applicable fronts are conformant, the configuration probe is exit 0 and no upgrade action is
-listed, report *"all applicable fronts conformant — nothing to
+If all applicable fronts are conformant, the configuration probe is exit 0, no upgrade action is
+listed and past sessions have no new turns to read, report *"all applicable fronts conformant — nothing to
 align"* and stop before presenting a plan, naming each `sk-unused` skill as left for the human and
 ending with §Report's findings line. An applicable but undeclared front is adoption work,
 not drift, until its own align is run.
@@ -235,6 +238,11 @@ community artifact another front's catalog answer reads. A changed edge
 justifies another pass under the same authorization; an unchanged pass with residue is residue, not
 a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
 
+### Sessions
+
+With new turns and the OK above, follow `.agents/quenching/references/align/sessions.md` §Workflow. It is
+no front: a failure here changes no front's result. Its §Report joins the one below.
+
 ### Report
 
 Every report of this flow, the early "nothing to align" stop included, ends with the findings line:
@@ -255,6 +263,9 @@ is not a front of the table is an error: list the fronts and stop.
 
 **Upgrade actions are only listed here:** `.agents/quenching/bin/cq deploy --actions` <!-- cli: no MCP tool for deploy -->
 in the report, with nothing run and nothing settled.
+
+**Past sessions are only counted here:** `components_read(verb="session_unread")`, its counts in the
+report of a run that names no front.
 
 **The security question is fixed.** The status of every run, scoped or not, ends with the security
 audit: follow `.agents/quenching/references/security-align/status.md` (it runs

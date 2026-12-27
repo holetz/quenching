@@ -48,6 +48,7 @@ generate list). The **agent-facing pointer** for this home is [AGENTS.md](AGENTS
 | --- | --- |
 | [communication.md](agents/communication.md) | The two language bands an agent writes in — artifacts, English in this repository and declared per target by a standard or the artifactLanguage config key, and conversation in the one BCP-47 tag the root harness line declares — and the conduct contract that holds whether or not a language is declared |
 | [ephemeral-writes.md](agents/ephemeral-writes.md) | Where an agent puts a file it creates — the three destinations, the one question that sorts them, and the session-start declaration that makes the durable-ignored path present before the first write |
+| [session-reading.md](agents/session-reading.md) | What quenching may read of a person's past sessions with an agent, who reads it, what may leave the conversation as a finding, and what the reading cannot see |
 
 ### architecture/
 

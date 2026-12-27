@@ -33,7 +33,7 @@ DEFECTS = ("wrong-refusal", "missing-refusal", "crash", "wrong-result", "contrad
 # The flows of the routers (`skills/quenching-*/SKILL.md`), which a test holds equal.
 ABOUT_FLOWS = {
     "align": ("status", "knowledge", "design", "components", "ops", "proof", "toolchain",
-              "delivery", "opensource"),
+              "delivery", "opensource", "sessions"),
     "components": ("rules", "command-new", "agent-new", "hook-new", "entrypoint-new", "layer-new",
                    "genre-new", "command-eval", "command-retro"),
     "git": ("branch", "commit", "merge", "sync", "conflict-resolve", "pr-create", "pr-review",

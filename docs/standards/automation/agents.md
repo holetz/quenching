@@ -18,7 +18,7 @@ maintainer: quenching
 A **subagent** is a delegation: work runs in a fresh context and only its result returns.
 A target's own definition lives in one file at `.claude/agents/<name>.md`, minted by
 `/quenching-components agent-new` under one plan → one OK, inventoried (report-only) by
-`/quenching-align components`. The plugin's five agents are one source in `quenching/agents/*.md`
+`/quenching-align components`. The plugin's six agents are one source in `quenching/agents/*.md`
 with three generated projections; a target's own agent is never projected (§The client
 projections).
 
@@ -132,16 +132,24 @@ carries no second register. An unknown value refuses with `ct-deploy-projection`
 written, and each projection is listed in the deploy manifest, so removing the key removes the files
 on the next `--write`.
 
-### The scout in OpenCode
+### The scouts in OpenCode
 
 An OpenCode action no rule names keeps the default, so the translation of a `tools:` line leaves
-the web, Code Mode and other servers' tools open. `spec-scout` reads untrusted text, so its file
-carries a map that **denies by name** (`translate.OPENCODE_CLOSED_AGENTS`; the single-word tools are
+the web, Code Mode and other servers' tools open. The two scouts read untrusted text, so each file
+carries a closed map of its own. The one of `spec-scout` **denies by name** (`translate.OPENCODE_CLOSED_AGENTS`; the single-word tools are
 in `OPENCODE_DENIED_TOOLS` of `deploy/translate.py`): every MCP tool but `quenching_specs_read`, the
 web, Code Mode, skills, questions, sub-agents, and every shell command but `cq specs show`, with
 redirection denied. `components read` is out in both forms, because it returned a file that `read`
 had been refused. It is not deny-first: a re-allowed `read` would come after the person's own rules
 and widen them. Claude Code's `tools:` line is already an allow list and does not change.
+
+The map of `session-scout` is **deny-first**: it allows `read` of one file, the
+`quenching/sessions/<run>/extract.jsonl` under git's common directory, and nothing else, so it
+widens no rule of the person beyond that file. `.git` stays in each pattern, because git commits
+nothing under it: a link committed in the tree with the same ending is refused. A bare main
+repository has no `.git` in the path, so the read is refused there. Another repository's batch
+matches too; its run name is random and the agent can list no folder. In Claude Code `Read` is not
+limited by path.
 
 **The live test** (`quenching/tests/test_opencode_scouts_live.py`) reads the tools the installed
 OpenCode offers, through a local stand-in for the model, with its own HOME and no model call. CI has
@@ -153,9 +161,9 @@ for some models or settings. A session permission rule, or the person redefining
 the map again; the deploy writes neither.
 
 **The proof line.** `test_opencode_scouts_proof.py`, which CI runs, requires below the hash of the
-generated map. Write it only from a live test that passed; a change of the map needs a new one.
+two generated maps. Write it only from a live test that passed; a change of a map needs a new one.
 
-scout-proof: e954d8952b2a8e5f 2.5.1+2.6.7 pass 2026-12-26
+scout-proof: 89d8a4dae7012585 2.5.1+2.6.7 pass 2026-12-26
 
 ## The verifier shape
 
@@ -195,8 +203,8 @@ three facts beside the claim it supports.
 
 ## Plugin-shipped agents
 
-The plugin ships exactly five agents in `quenching/agents/`, all prefixed `spec-` (as opposed
-to a target's own `.claude/agents/`). Each is one declaration with the three projections above; a
+The plugin ships exactly six agents in `quenching/agents/`, five prefixed `spec-` and
+`session-scout` (as opposed to a target's own `.claude/agents/`). Each is one declaration with the three projections above; a
 target's own agent stays Claude's interface and is never projected. Git (branch, commit, PR, merge,
 cleanup) and decomposition into slices are flows of their verticals, not agents:
 `/quenching-specs develop` proposes and captures the slices in the main session, and the
@@ -208,6 +216,7 @@ orchestrator publishes after the verifier's PASS.
 | `spec-verifier` | sonnet/low | Audits the real git and spec state and returns PASS or FAIL with evidence; read-only on the repository, with behavior probes in a throwaway directory from 100 changed lines |
 | `spec-reviewer` | opus/high | Reviews an epic's accepted commits for correctness, reproducing what it reports; read-only, once per epic, launched by the autopilot conductor |
 | `spec-scout` | sonnet/low | Maps the code and standards a set of specs touches, at most ~2k tokens; read-only |
+| `session-scout` | sonnet/low | Reads one extract of what a person wrote in past sessions and returns at most 10 repeated patterns; `Read` alone |
 | `spec-orchestrator` | opus/medium | Conducts an epic or a queue, never a single spec; accepts a result only on a `spec-verifier` PASS and then publishes it |
 
 Rules:

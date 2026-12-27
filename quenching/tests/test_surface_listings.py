@@ -41,6 +41,7 @@ def _commands_on_disk() -> set[str]:
                   "delivery", "opensource", "security"):
         if front != "security":  # the security front has no align, only status
             found.add(f"/quenching-align {front}")
+    found.add("/quenching-align sessions")  # a step of align, not a front (spec 3126)
     return found
 
 

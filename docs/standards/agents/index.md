@@ -18,13 +18,14 @@ contract for `.claude/agents/` and not part of this subject. Naming lives in
 | --- | --- |
 | [communication.md](communication.md) | The two language bands an agent writes in — artifacts, English in this repository and declared per target by a standard or the artifactLanguage config key, and conversation in the one BCP-47 tag the root harness line declares — and the conduct contract that holds whether or not a language is declared |
 | [ephemeral-writes.md](ephemeral-writes.md) | Where an agent puts a file it creates — the three destinations, the one question that sorts them, and the session-start declaration that makes the durable-ignored path present before the first write |
+| [session-reading.md](session-reading.md) | What quenching may read of a person's past sessions with an agent, who reads it, what may leave the conversation as a finding, and what the reading cannot see |
 
 ## Candidate sub-standards
 
 Break this subject **one concept per file**. The method evaluates each candidate against
 the repo, generates the applicable ones (`file:line`-anchored, full OKF frontmatter), and
 records the rest below as deferrals (never a silent skip):
-`communication` · `ephemeral-writes`.
+`communication` · `ephemeral-writes` · `session-reading`.
 
 ## Coverage / deferred sub-standards
 
@@ -33,3 +34,4 @@ Per-subject ledger the verify gate reads. A subject is "done" only when every ca
 
 - [communication.md](communication.md) — the declared language and the conduct constant (present).
 - [ephemeral-writes.md](ephemeral-writes.md) — the three write destinations and the sorting question (present).
+- [session-reading.md](session-reading.md) — what may be read of past sessions, and what may leave them (present).

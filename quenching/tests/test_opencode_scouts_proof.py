@@ -1,4 +1,4 @@
-"""The closed OpenCode maps were seen to hold on a real OpenCode (spec 3161).
+"""The closed OpenCode maps were seen to hold on a real OpenCode (specs 3161 and 3126).
 
 CI has no OpenCode, so it checks that `docs/standards/automation/agents.md` carries a proof line for
 the map generated today. The line is written from a passing `test_opencode_scouts_live.py`.

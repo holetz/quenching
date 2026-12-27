@@ -1,7 +1,7 @@
 """A local stand-in for a model, OpenAI-compatible, that records what OpenCode sends it.
 
-It is no model: a request that offers tools and holds no tool result is answered with the calls the
-test scripted, every other one with one line of text. So the test reads which tools an agent is
+It is no model: a request that offers tools is answered with the calls the test scripted for that
+turn, every other one with one line of text. So the test reads which tools an agent is
 offered, and what happens to a call, with no credential and nothing leaving the machine.
 Not named `test*.py`, therefore never collected as a test.
 """
@@ -17,6 +17,7 @@ class Stub(http.server.ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.calls = []
+        self.follow = None
         self.requests = []
         self._thread = threading.Thread(target=self.serve_forever, daemon=True)
 
@@ -32,9 +33,21 @@ class Stub(http.server.ThreadingHTTPServer):
         self.shutdown()
         self.server_close()
 
-    def script(self, calls):
-        """`calls` is a list of (tool name, arguments) for the next agent run; forget the last one."""
-        self.calls, self.requests = list(calls), []
+    def script(self, calls, follow=None):
+        """`calls` is a list of (tool name, arguments) for the next agent run; forget the last one.
+        `follow(results)` gives the calls made once those were answered, a second turn."""
+        self.calls, self.follow, self.requests = list(calls), follow, []
+
+    def next_calls(self, body):
+        """The (index, call) pairs this request is answered with; none ends the run."""
+        answered = any(m.get("role") == "tool" for m in body.get("messages", []))
+        if not body.get("tools") or (answered and self.follow is None):
+            return []
+        start = len(self.calls) if answered else 0
+        if answered:
+            follow, self.follow = self.follow, None
+            self.calls += follow(self.results())
+        return list(enumerate(self.calls))[start:]
 
     def offered(self):
         """The tool names of the first request that offered any, or None when none did."""
@@ -63,12 +76,12 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         server = self.server
         server.requests.append(body)
-        answered = any(m.get("role") == "tool" for m in body.get("messages", []))
-        if body.get("tools") and server.calls and not answered:
+        calls = server.next_calls(body)
+        if calls:
             delta = {"role": "assistant", "tool_calls": [
                 {"index": i, "id": f"call_{i}", "type": "function",
                  "function": {"name": name, "arguments": json.dumps(arguments)}}
-                for i, (name, arguments) in enumerate(server.calls)]}
+                for i, (name, arguments) in calls]}
             finish = "tool_calls"
         else:
             delta, finish = {"role": "assistant", "content": "done"}, "stop"

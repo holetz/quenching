@@ -260,8 +260,8 @@ class Deploy(unittest.TestCase):
         self.assertEqual(0, tagged.returncode, tagged.stderr)
 
     def test_build_tree_writes_the_copilot_projection_only_when_asked(self):
-        names = ("spec-orchestrator", "spec-reviewer", "spec-runner", "spec-scout",
-                 "spec-verifier")
+        names = ("session-scout", "spec-orchestrator", "spec-reviewer", "spec-runner",
+                 "spec-scout", "spec-verifier")
         plain = deploy_tree.build_tree(PLUGIN_ROOT, self.target, ["quenching-specs"],
                                        ["claude"])
         self.assertFalse([rel for rel in plain["tree"] if rel.startswith(".github/")])
@@ -324,7 +324,7 @@ class Deploy(unittest.TestCase):
         self.configure_projections(["github"])
         self.assertEqual(0, self.run_deploy("--modules", "specs", "--write")[0])
         agents = sorted((self.target / ".github/agents").glob("quenching-*.agent.md"))
-        self.assertEqual(5, len(agents), agents)
+        self.assertEqual(6, len(agents), agents)
         text = (self.target / ".github/agents/quenching-spec-verifier.agent.md").read_text()
         self.assertIn("target: github-copilot", text)
         self.assertNotIn("Bash(", text.split("---", 2)[1])

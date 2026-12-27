@@ -30,6 +30,8 @@
 
     ".agents/quenching/VERSION": "source",
 
+    ".agents/quenching/agents/session-scout.md": "source",
+
     ".agents/quenching/agents/spec-orchestrator.md": "source",
 
     ".agents/quenching/agents/spec-reviewer.md": "source",
@@ -450,6 +452,8 @@
 
     ".agents/quenching/assets/bin/quenching/session/commands/digest.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/session/commands/extract.py": "source",
+
     ".agents/quenching/assets/bin/quenching/session/commands/inflow.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/commands/live.py": "source",
@@ -473,6 +477,10 @@
     ".agents/quenching/assets/bin/quenching/session/opencode_transcript.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/parse.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/session/patterns.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/session/person.py": "source",
 
     ".agents/quenching/assets/bin/quenching/session/pricing.json": "source",
 
@@ -946,6 +954,8 @@
 
     ".agents/quenching/references/align/evidence-doctrine.md": "source",
 
+    ".agents/quenching/references/align/sessions.md": "source",
+
     ".agents/quenching/references/align/sweep-doctrine.md": "source",
 
     ".agents/quenching/references/align/tool-resolution.md": "source",
@@ -1238,6 +1248,8 @@
 
     ".agents/skills/quenching-specs/references/triage.md": "source",
 
+    ".claude/agents/quenching-session-scout.md": "source",
+
     ".claude/agents/quenching-spec-orchestrator.md": "source",
 
     ".claude/agents/quenching-spec-reviewer.md": "source",
@@ -1470,6 +1482,8 @@
 
     ".claude/skills/surface-tighten/SKILL.md": "source",
 
+    ".github/agents/quenching-session-scout.agent.md": "source",
+
     ".github/agents/quenching-spec-orchestrator.agent.md": "source",
 
     ".github/agents/quenching-spec-reviewer.agent.md": "source",
@@ -1481,6 +1495,8 @@
     ".github/agents/quenching-spec-verifier.agent.md": "source",
 
     ".github/workflows/copilot-setup-steps.yml": "source",
+
+    ".opencode/agents/quenching-session-scout.md": "source",
 
     ".opencode/agents/quenching-spec-orchestrator.md": "source",
 
