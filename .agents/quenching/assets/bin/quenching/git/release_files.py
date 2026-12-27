@@ -253,7 +253,8 @@ def release_files(repo: str, remote: str) -> dict:
     merged_back = flow["releaseBranch"] if flow["base"] != flow["releaseBranch"] else None
     log = changelog(repo, heads[flow["base"]], merged_back)
     log["declined"] = _declined(repo, "flow-changelog-shared")
-    finding = (log["state"] == "shared" and not log["declined"]) or any(row["state"] == "behind" for row in found["versions"])
+    shared = log["state"] == "shared" and not log["declined"]
+    finding = shared or any(row["state"] == "behind" for row in found["versions"])
     return {"ok": not finding, "base": flow["base"], "releaseBranch": flow["releaseBranch"],
             "changelog": log, **found}
 

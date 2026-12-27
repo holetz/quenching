@@ -37,8 +37,9 @@ a secure value.
 `leak-check` answers whether the git hooks of this clone look for leaked secrets: `missing` when the
 hooks git runs do not call the check (`details.remedy` turns them on), `relaxed` when they only warn,
 `present` when `shared.git.leakCheck: block` makes them refuse, `not-measured` where no hook is
-deployed. It reads `core.hooksPath` and the text of the two hooks, and runs neither. `details.declared` says the repository file holds the value: the align then offers nothing,
-and the state stays `relaxed`.
+deployed. It reads `core.hooksPath` and the text of the two hooks, and runs neither.
+`details.declared` says the repository file holds the value: the align then offers nothing, and the
+state stays `relaxed`.
 
 `agent-grants` names six findings, each with its file and value: `bypass-permissions-default`
 (`permissions.defaultMode: bypassPermissions`), `unbounded-shell-allow` (an allow rule of `Bash`,

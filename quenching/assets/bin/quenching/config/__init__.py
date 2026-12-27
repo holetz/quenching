@@ -29,7 +29,8 @@ from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
-from quenching.config.schema import REGISTRY, near_keys, schema as key_schema, unknown_leaves, validate
+from quenching.config.schema import (REGISTRY, near_keys, schema as key_schema, scope_of,
+                                     unknown_leaves, validate)
 from quenching.config.seed import (blocked_node, declares, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
 
@@ -342,11 +343,8 @@ def cmd_set(args) -> int:
         return refuse(unknown, args.json)
     if args.layer == "project" and (refused := _file_only(args.cmd, args)) is not None:
         return refused
-    if spec is None:
-        near = near_keys([args.key]).get(args.key)
-        scope = REGISTRY.get(near, {}).get("scope")
-    else:
-        scope = spec["scope"]
+    # a mistyped private key, and an entry of a private catalog, keep their values unsaid
+    scope = scope_of(args.key) or REGISTRY.get(near_keys([args.key]).get(args.key), {}).get("scope")
     if args.layer == "local" and spec and scope == "project":
         return refuse({"code": "cq-config-scope-project", "key": args.key,
                        "message": f"{args.key} is a project key: the team's contract, which the "
