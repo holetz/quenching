@@ -483,7 +483,6 @@ for _name, _en, _pt in (
        (_pt, "Uma diretiva em prosa que o pilar git segue, nunca um template."))
 for _name, _reader in (("autopilot", "/quenching-specs autopilot"),
                        ("improve", "/quenching-specs improve"),
-                       ("develop", "declared, not yet read"),
                        ("execute", "/quenching-specs execute"),
                        ("review", "/quenching-git pr-review only")):
     _k(f"shared.guidance.{_name}", "prose", None, "specs", "project", _reader,
