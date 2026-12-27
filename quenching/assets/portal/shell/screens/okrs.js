@@ -65,7 +65,7 @@ function Warnings({ result }) {
   const left = rows.filter((r) => r.left);
   const none = !totals.specs.length && !totals.unread && !totals.unmerged;
   return html`${totals.floor ? html`<p class="notice okr-warn" data-test="kr-floor"><strong>${tr("Não lida")}</strong>
-      <span>${tr("Há contribuição de pull request não lido: o total é um piso.")}</span></p>` : null}
+      <span>${tr("Há contribuição de pull request não lido: os totais não a incluem.")}</span></p>` : null}
     ${none ? html`<p class="notice okr-warn" data-test="kr-empty"><strong>${tr("Atenção")}</strong> <span>${totals.planned.length
       ? tr("Nenhuma spec contribui ainda: há só contribuições previstas.") : tr("Nenhuma spec contribui para este resultado.")}</span></p>` : null}
     ${totals.pending.length ? html`<p class="notice okr-warn" data-test="kr-pending"><strong>${tr("Medição pendente")}</strong>

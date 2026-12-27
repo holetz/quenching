@@ -1468,5 +1468,7 @@
   "pelo menos {what}": "at least {what}",
   "{what} (parcial)": "{what} (partial)",
   "nenhum valor {basis} entre os lidos": "no {basis} value among those read",
-  "Há contribuição de pull request não lido: o total é um piso.": "A contribution's pull request was not read: the total is a floor."
+  "Há contribuição de pull request não lido: os totais não a incluem.": "A contribution's pull request was not read: the totals do not include it.",
+  "pull request sem merge": "pull request not merged",
+  "pull request não lido": "pull request not read"
 }

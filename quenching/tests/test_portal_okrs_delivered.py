@@ -2,7 +2,9 @@
 temporary git store with a local bare remote; the provider is faked and every name is invented."""
 import contextlib
 import io
+import json
 import pathlib
+import re
 import sys
 import unittest
 from unittest import mock
@@ -72,6 +74,15 @@ class Delivered(screen.Case):
             self.assertEqual({merged: "unread", open_pr: "unread", lost: "unread", recorded: "done"}, states)
             self.assertEqual({"3"}, set(asked))
             self.assertEqual((30, True), (totals["measured"], totals["floor"]))
+
+    def test_both_screens_have_words_for_every_reason_to_leave_a_row_out(self):
+        assets = pathlib.Path(__file__).resolve().parents[1] / "assets"
+        schema = json.loads((assets / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
+        reasons = schema["$defs"]["contribution"]["properties"]["left"]["enum"]
+        for screen_js, name in (("okrs.js", "LEFT"), ("tarefas/detail.js", "OKR_LEFT")):
+            text = (assets / "portal" / "shell" / "screens" / screen_js).read_text("utf-8")
+            words = re.search(rf"const {name} = \{{(.*?)\}};", text, re.DOTALL)[1]
+            self.assertEqual(set(reasons), set(re.findall(r"(\w+): tr\(", words)), screen_js)
 
 
 if __name__ == "__main__":
