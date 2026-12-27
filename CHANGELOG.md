@@ -13,6 +13,120 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 13.0.0
+
+Major release: specs live in one store, the `quenching` git branch, and the upgrade itself carries what each repository
+has to do. Findings get a full life, from being seen to being resolved, and everyday git commands cost about half.
+
+**Before you upgrade.** Run `cq deploy --write` from this version and reopen the agent sessions, OpenCode, the MCP
+servers and the portal. Then run `/quenching-align`: it handles the upgrade actions first. What changes for existing
+users:
+
+- **GitHub Issues and Azure Boards are no longer a spec store** (3119, 3129, 3131). A repository whose `backend` names
+  `github` or `azure-boards`, or that names none while the tracker still holds its specs, is refused
+  (`sp-store-tracker-retired`) until its specs are on the branch. The upgrade action `3119-specs-to-git` prints the one
+  line that moves them, `cq specs migrate --to git --write`: it only reads the old items, sets `backend` last, is safe to
+  run again and writes nothing when it refuses. `cq git push` keeps publishing the code meanwhile.
+- **Cards are opt-in** (3131): a tracker card is written only where `specs.card.provider` is declared. Without it new
+  specs get no card and the existing ones stop following. The action `3131-keep-the-cards` asks a person.
+- **`cq specs discover` takes only `blocked:`, `unblocked:`, `decision:` and `claim:`** (3123): any other line is refused
+  (`sp-discover-finding`). A finding goes to `cq specs finding-new`. The old lines are still read, and the action
+  `3127-extract-old-findings` offers to move the ones that still hold.
+- **Gone** (3129, 3130, 3131): `cq specs migrate --to github`, `--to azure` and `--thin-open-cards`, `cq specs sync` with
+  the Azure Boards cache, `azurePlacement.repository` and the `parent` of a subject. `cq specs export` writes the
+  documents to disk.
+- **`cq delivery doctor` may exit 1 where it passed** (3169): it names a run of an old commit that is not cancelled, a
+  job with no time limit and a summary job that can be skipped, each with the text to paste.
+- **A task whose test command ran no test is not marked as done** (3052), whatever its exit code.
+- **Hooks look for leaked secrets** (3166): the shipped `pre-commit` and `pre-push` warn about what is being committed or
+  pushed; `shared.git.leakCheck: block` makes them refuse.
+- **`cq specs finding-return --write` always asks** (3187), and the OpenCode agent that builds specs is denied it.
+
+**Findings** (3123, 3124, 3125, 3127, 3132). `/quenching-specs findings` is the one place that asks about them, by theme
+and severity, with a recommended option; `conclude`, `autopilot` and `align` only count them. The findings of one review
+are closed by one spec, on one branch, each with a failing test before its fix. `findings import` judges the old lines of
+the specs against the code. A finding about quenching itself can be returned to its public registry: the person sees the
+exact file, of seven closed values and no sentence, and nothing leaves without a yes to that question.
+
+**Align** (3149, 3167, 3168, 3169, 3170). A new front, `flows`, compares a repository's git, release and specs flows with
+what quenching recommends and asks for each change apart. `cq proof` tells the truth in projects that do not use pytest,
+`cq proof run` runs the command the project declares and keeps the record a merge without CI needs, and a session is told,
+without blocking, when a test run is wider than its task.
+
+**Releases** (3149, 3174, 3185). `cq git release proof` says whether the CI already judged a commit's content:
+`/quenching-git release` then repeats no suite, and a red run stops the tag, also while it is being repeated. A back-merge
+on GitHub waits only for the checks that matter to it.
+
+**Speed** (3045, 3141, 3182). A `cq git` call loads only its verb: a small commit through the shipped hooks takes about
+half the CPU it did. Measuring a session's context in OpenCode reads that session, not the whole database of the machine.
+
+**The machine** (3164). `cq config machine` says whether the computer can take heavy work now: disk pressure, memory, free
+space and the temperature of an NVMe disk. `execute`, the orchestrator and the autopilot ask it before running tests or
+launching a worker; nothing already running is stopped.
+
+**Portal** (3136, 3151, 3153, 3154, 3156, 3194). It no longer says "nothing waits for you" about what it could not read,
+judges milestones by the local day, shows an epic planned past its due as at risk, and writes a note once when its answer
+was lost. Contract 1.2 lets an extension's panel offer items to the search and a card to Home; only an extension that
+declares 1.2 is asked for them.
+
+**Specs** (3175, 3176). `cq specs section --write --append` adds to a section without reading it, and a write that drops
+lines answers with the way back. Execute and develop say what may leave a repository that quenching is only reading:
+counts, codes and versions.
+
+**OpenCode and Copilot** (3161, 3180, 3184). The scout denies every tool its source does not grant, the guard's warnings
+now reach the agent, and the generated Copilot setup installs `uv` when the project's setup calls it.
+
+**Known limits.** `verify-ran` does not notice three cases: a Go package without `-v` whose tests are all skipped, a
+translated `dotnet test` and `mvn -q`. Moving the specs reads the tracker as it is at that moment: close the open edits
+there first. In the portal, a note typed again after the form was closed is written twice. Two high advisories of `parse5`
+remain in the packages of the opt-in OpenCode bands.
+
+### Pull requests
+
+- A test fixture leaves its mock of the spec store in the command modules (#1637, spec 3198)
+- fix(portal): The portal asks an extension for a search or a card only from contract 1.2 on (#1627, spec 3194)
+- fix(git): The release proof does not take the summary job of a cancelled run for a real failure (#1626, spec 3185)
+- fix(deploy): Sending findings to quenching's public store always asks the person, though every other cq verb is pre-approved (#1617, spec 3187)
+- feat(toolchain): The machine's test budget covers every pytest and gives way when the disk is under pressure (#1624, spec 3163)
+- feat(specs): Make the git branch the only spec store and keep GitHub and Azure Boards as optional mirrors (#1602, spec 3119)
+- perf(git): A cq git call loads only the verb it runs, so each commit, hook and agent call starts faster (#1610, spec 3182)
+- A discovery or an answer to a note that is sent twice is written once (#1622, spec 3154)
+- feat(portal): A panel of an extension takes part in the search, in Home and in the notices of what was not read (#1619, spec 3156)
+- feat(align): The align compares the git, release and specs flows of a target with what quenching recommends (#1585, spec 3149)
+- fix(opencode-guard): The warnings opencode-guard holds never reach the agent (#1614, spec 3180)
+- fix(portal): An epic whose plan ends after its own due date is not shown as on time (#1615, spec 3151)
+- feat(config): A machine guard holds new heavy work while disk, memory, CPU or GPU is at its limit (#1598, spec 3164)
+- fix(specs): A trial on a real target can copy its content into public specs, commits and fixtures (#1612, spec 3175)
+- Um verify que não executa nenhum teste conta como prova da task (#1609, spec 3052)
+- fix(portal): The portal judges milestones, the Gantt and the ages by the same local day (#1611, spec 3153)
+- ci(plugin): The light gate runs its suite in more than two parts (#1608, spec 3086)
+- feat(specs): Open the git branch as the only spec store and turn the tracker card off unless it is declared (#1597, spec 3131)
+- O estimate --task conta arquivos gerados que a estimativa da spec inteira desconta (#1605, spec 3045)
+- The portal says nothing waits for the person when it did not count it (#1607, spec 3136)
+- A spec that improves quenching says how the gain reaches the target repositories (#1577, spec 3147)
+- test(suite): A suíte de testes não gera relatórios de erro do apport no Ubuntu (#1606, spec 3117)
+- feat(specs): The return of findings about quenching to its own store, in an align a person runs (#1600, spec 3132)
+- Tests in a new worktree slot run in parallel from the first run, not one at a time (#1603, spec 3184)
+- feat(proof): A target's own gate counts as proof for the merge, the review and the audit (#1589, spec 3168)
+- feat(specs): An upgrade action extracts the findings of old specs into the registry (#1594, spec 3127)
+- Remove the export of specs to a tracker and the Azure Boards sync cache (#1579, spec 3130)
+- fix(toolchain): The citation check does not judge an untracked file, so a task's verify passes before its commit and fails after (#1599, spec 3172)
+- perf(session): Session context and session cache read only the sessions they measure (#1596, spec 3141)
+- fix(specs): Adding a line to a section of a spec does not erase what was there (#1592, spec 3176)
+- feat(specs): A findings flow where the person answers, always as questions with a recommendation (#1593, spec 3124)
+- fix(release): The release's reading of the CI proof counts every check of the commit, not only the first page (#1595, spec 3174)
+- feat(hooks): The reminder about tests works in every client and reads the scopes the project declares (#1588, spec 3170)
+- fix(gate): A reused slot keeps integrations/ node_modules older than the lockfile (#1591, spec 3162)
+- Read the old spec stores without writing to them, and move one to the git branch in a run that can resume (#1563, spec 3129)
+- feat(specs): A repair flow that closes the findings of one review in one branch, with the same reviewer before the merge (#1586, spec 3125)
+- test(suite): The test suite can read the session history of the machine that runs it (#1590, spec 3171)
+- feat(git): The git hooks a target receives check for leaked secrets, as their warning says they do (#1582, spec 3166)
+- The align finds the CI runs a target wastes and the red ones nobody sees (#1581, spec 3169)
+- Back-merge main → develop (2026-12-26) (#1587)
+- Specs stop carrying findings in their body (#1583, spec 3123)
+- The proof front tells the truth in a project that does not use pytest (#1580, spec 3167)
+- The OpenCode map of quenching-spec-scout denies by name what its source does not grant (#1578, spec 3161)
+
 ## 12.3.0
 
 Minor release: everyday commands and tests do less work, the guards and the role policy close the ways around them,
