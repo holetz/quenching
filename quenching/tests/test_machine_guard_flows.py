@@ -5,6 +5,7 @@ import pathlib
 import unittest
 
 import _paths  # noqa: F401  — the suite's isolation; see its docstring
+from quenching.deploy.translate import transform_tools
 
 PLUGIN = pathlib.Path(__file__).resolve().parents[1]
 ASK = "cq config machine --wait"
@@ -36,6 +37,10 @@ class TheFlowsAsk(unittest.TestCase):
         tools = next(line for line in (PLUGIN / "agents" / "spec-orchestrator.md")
                      .read_text(encoding="utf-8").splitlines() if line.startswith("tools:"))
         self.assertIn("Bash(cq config machine:*)", tools)
+
+    def test_the_grant_survives_the_deploy_that_drops_what_a_tool_replaces(self):
+        narrowed = transform_tools("Bash(cq config machine:*)", narrow=True)
+        self.assertIn("Bash(.agents/quenching/bin/cq config machine:*)", narrowed)
 
 
 if __name__ == "__main__":
