@@ -334,6 +334,7 @@ HOSTILE_TEXT = {
     "path": _fill("a/", "python3 ; "), "redirections": _fill("<<"), "single quotes": _fill("'"),
     "escaped quotes": _fill('"\\'), "substitutions": _fill("$(", 'echo "'), "spaces": _fill(" ", ">", "x"),
     "greater": _fill("> "), "continuations": _fill("\\\n"), "parentheses": _fill("(  "),
+    "short lines": _fill("x\n"), "quoted lines": _fill("''\n"),
 }
 TIMER = """
 import importlib.util, json, pathlib, sys, time
@@ -361,9 +362,14 @@ elif what == 'add-all':
     call = lambda: body.decide(raw('git add -A\\n' + text))
 else:
     call = lambda t=load('test-required'): t._mentions(text, {'task': 'bash scripts/verify.sh'})
-began = time.perf_counter()
-call()
-print(time.perf_counter() - began)
+took = []
+for _ in range(3):  # the best of three: a busy machine is not the pattern's cost
+    began = time.perf_counter()
+    call()
+    took.append(time.perf_counter() - began)
+    if took[-1] > 1:
+        break
+print(min(took))
 """
 
 

@@ -121,7 +121,15 @@ RULES = {
 }
 
 
+# A line with no quote, backslash or comment reads the same by this pattern as by `shlex`, whose
+# lexer costs more to build than such a line does to read.
+PLAIN_TOKEN = re.compile(r"[();<>|&]+|[^ \t\r\n();<>|&]+")
+NOT_PLAIN = re.compile(r"""['"\\#]""")
+
+
 def _tokens(text: str) -> list[str]:
+    if not NOT_PLAIN.search(text):
+        return [*PLAIN_TOKEN.findall(text), ";"]
     lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     return list(lexer) + [";"]
@@ -249,7 +257,8 @@ def stages_everything(raw: str) -> bool:
 
 
 def decide(raw: str) -> dict:
-    hits = [RULES[name] for name in ("blanket", "bypass") if name in _hits(raw)]
+    found = _hits(raw)
+    hits = [RULES[name] for name in ("blanket", "bypass") if name in found]
     if not hits:
         return {}
     return {
