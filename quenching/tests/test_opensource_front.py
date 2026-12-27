@@ -341,8 +341,8 @@ class ShowcaseTest(unittest.TestCase):
         self.assertEqual(["app/static/"], skew["paths"])
         self.assertEqual(["app/static/** linguist-vendored"], skew["gitattributes"])
         media = rows["os-readme-media-missing"]
-        self.assertEqual(("README.md", "knowledge", "/quenching-align knowledge"),
-                         (media["path"], media["owner"], media["command"]))
+        self.assertEqual(("README.md", "knowledge"), (media["path"], media["owner"]))
+        self.assertNotIn("command", media)  # no align writes the README
         self.assertEqual({"info"}, {skew["severity"], media["severity"]})
         self.assertNotIn("os-language-skew", {row["code"] for row in payload["findings"]})
         self.assertEqual(1 if payload["findings"] else 0, code)
@@ -378,6 +378,7 @@ class ShowcaseTest(unittest.TestCase):
         row = rows["os-readme-visual-missing"]
         self.assertEqual(("info", "knowledge", "README.md"), (row["severity"], row["owner"], row["path"]))
         self.assertTrue(row["guide"].endswith("opensource-align/readme-story.md"))
+        self.assertNotIn("command", row)
         self.assertNotIn("os-readme-visual-missing", {r["code"] for r in payload["findings"]})
         self.assertEqual(1 if payload["findings"] else 0, code)
 

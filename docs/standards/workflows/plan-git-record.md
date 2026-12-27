@@ -363,7 +363,8 @@ new, on every record they write.
 A take-back writes two records, and a push can refuse one of them. When that one is dropped
 (`cq specs push --drop <id>`), measuring the taking spec again repairs it: a session it already
 holds, whose own calls work it and no other, leaves every other record. Until then a dropped
-holder write leaves the session counted twice, and a dropped taker write leaves it in neither. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
+holder write leaves the session counted twice, and a dropped taker write leaves it in neither; that new measure must run on a machine that still
+holds the session. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
 OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.

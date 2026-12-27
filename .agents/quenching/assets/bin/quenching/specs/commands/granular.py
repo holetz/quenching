@@ -215,7 +215,8 @@ def refuse_mojibake(args, out: Emitter, words: list[str]) -> int:
     msg = (f"the body carries {len(words)} words with a `?` between letters ({', '.join(shown)}) — "
            "the signature of a non-ASCII character lost in the pipe, so nothing was written. In "
            "PowerShell 5 run `$OutputEncoding=[Text.UTF8Encoding]::new($false)` before the pipe, "
-           "or write through the MCP tool `specs_section_write`; a `?` that is meant goes in a "
+           "and `[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)` before capturing cq "
+           "output, or write through the MCP tool `specs_section_write`; a `?` that is meant goes in a "
            "code span")
     out.emit(args.json, {"ok": False, "code": "sp-write-mojibake", "words": shown,
                          "count": len(words), "message": msg}, f"error: {msg}")
