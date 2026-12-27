@@ -26,6 +26,8 @@ from quenching.portal.words import tr
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
 #: break, the second when something is added. `js/kit.js` repeats it.
 CONTRACT = "1.2"
+#: The first contract under which a panel is asked for a `search` and a `card`: before it, those names were its own.
+_ASKS = (1, 2)
 _NAME = re.compile(r"[a-z0-9-]+")
 _FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
 #: What ends the event loop or the task of a host when the code of a project raises it: a failure like any other here.
@@ -77,8 +79,8 @@ class Extension:
     files: Mapping[str, Path] = field(default_factory=dict)
 
 
-def _agree(extension: Extension) -> None:
-    """Refuse an extension written for a contract this core does not offer."""
+def _agree(extension: Extension) -> tuple[int, int]:
+    """The version the extension was written for; refuse one this core does not offer."""
     offered = tuple(map(int, CONTRACT.split(".")))
     match = _VERSION.fullmatch(extension.contract) if isinstance(extension.contract, str) else None
     if match is None:
@@ -86,7 +88,7 @@ def _agree(extension: Extension) -> None:
                           f'declare `contract="{CONTRACT}"`')
     asked = int(match[1]), int(match[2])
     if asked[0] == offered[0] and asked[1] <= offered[1]:
-        return
+        return asked
     remedy = ("update quenching in this project (`cq deploy --target . --write`)" if asked > offered
               else f"update the extension to contract {CONTRACT}, or keep the quenching it was written for")
     raise HostRefused("sp-portal-contract", f"extension {extension.name} needs portal contract {extension.contract} "
@@ -144,8 +146,9 @@ class Guest(Panel):
     as it is and put in a sentence at each answer: the mount runs before any request says its language."""
 
     def __init__(self, extension: str, panel_id: str, panel: Panel | None = None, *, title: str = "",
-                 section: str = "settings", rule: str = "", sections: tuple[str, ...] = SECTIONS) -> None:
-        self.extension, self.panel, self.rule = extension, panel, rule
+                 section: str = "settings", rule: str = "", sections: tuple[str, ...] = SECTIONS,
+                 contract: tuple[int, int] = (0, 0)) -> None:
+        self.extension, self.panel, self.rule, self.contract = extension, panel, rule, contract
         self.id, self.title, self.section, self.order = panel_id, title or panel_id, section, 1000
         #: One write of this panel at a time; the portal's own lock is never held for an extension.
         self.writing = threading.RLock()
@@ -215,8 +218,9 @@ class Guest(Panel):
         return Summary("unknown", source=self.source, reason=reason, **more).payload()
 
     def offers(self, name: str) -> bool:
-        """Whether the panel declares its own `name` (`search`, `card`): one that does not is never asked."""
-        if self.panel is None:
+        """Whether the panel declares its own `name` (`search`, `card`) under a contract that has it: one that does not
+        is never asked."""
+        if self.panel is None or self.contract < _ASKS:
             return False
         return name in getattr(self.panel, "__dict__", ()) or getattr(type(self.panel), name) is not getattr(Panel, name)
 
@@ -347,7 +351,8 @@ def _peek(item: Any, name: str) -> str:
         return ""
 
 
-def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, ...], taken: set[str]) -> Guest:
+def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, ...], taken: set[str],
+           contract: tuple[int, int]) -> Guest:
     """One entry of `panels` mounted, or its placeholder."""
     panel, why = None, ""
     try:
@@ -358,7 +363,7 @@ def _guest(extension: Extension, number: int, entry: Any, sections: tuple[str, .
             raise _Breach("its id must be lower-case letters, digits and dashes")
         if panel.id in taken:
             raise _Breach("its id is already used, by the core or by another panel")
-        return Guest(extension.name, panel.id, panel, sections=sections)
+        return Guest(extension.name, panel.id, panel, sections=sections, contract=contract)
     except FAILURES as exc:  # noqa: BLE001 — a panel that does not mount is shown with its reason
         rule = str(exc) if isinstance(exc, _Breach) else ""
         _log(f"extension {extension.name}: panel {number} was not mounted: {rule or _named(exc)}")
@@ -379,13 +384,14 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
     names: set[str] = set()
     added: list[Section] = []
     files: dict[str, Path] = {}
+    asked: dict[str, tuple[int, int]] = {}
     for extension in extensions:
         if not isinstance(extension, Extension) or not isinstance(extension.name, str) \
                 or not _NAME.fullmatch(extension.name) or extension.name in names:
             raise HostRefused("sp-portal-extension", "an extension needs a name of its own, in lower-case letters, "
                                                      "digits and dashes")
         names.add(extension.name)
-        _agree(extension)
+        asked[extension.name] = _agree(extension)
         for section in extension.sections:
             if not isinstance(section, Section) or not isinstance(section.id, str) or not _NAME.fullmatch(section.id) \
                     or section.id in (*SECTIONS, *(s.id for s in added)) or not isinstance(section.title, str) \
@@ -404,7 +410,7 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
     taken, panels = set(reserved), []
     for extension in extensions:
         for number, entry in enumerate(extension.panels, 1):
-            guest = _guest(extension, number, entry, sections, taken)
+            guest = _guest(extension, number, entry, sections, taken, asked[extension.name])
             taken.add(guest.id)
             files.update(guest.files)
             panels.append(guest)
