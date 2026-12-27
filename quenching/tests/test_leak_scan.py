@@ -115,7 +115,7 @@ class Patterns(LeakEnv):
     def test_slug_of_a_root_home_ignores_a_flag_and_a_word_ending_in_it(self):
         slug = "-" + "root"
         text = f"run cq --root . then temp{slug} and {slug}-repo\n"
-        with mock.patch.dict(os.environ, {"HOME": "/root"}):
+        with mock.patch.dict(os.environ, {"HOME": "/" + "root"}):
             pat = leak.path_patterns()["home-slug"]
             self.assertEqual([m.group() for m in pat.finditer(text)], [slug])
             self.assertEqual(leak.normalize_paths(f"run cq --root . then temp{slug}\n"),
@@ -138,6 +138,16 @@ class Patterns(LeakEnv):
 
 
 class Normalize(LeakEnv):
+    def test_a_root_home_finds_a_real_path_and_nothing_in_the_tracked_tree(self):
+        home = "/" + "root"
+        repo = str(pathlib.Path(__file__).resolve().parents[2])
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            pats = leak.path_patterns()
+            self.assertEqual(["home-path"], [f.label for f in leak.scan_text(
+                "f", f"see {home}/.ssh/id", pats)])
+            self.assertEqual(["home-path"], [f.label for f in leak.scan_text("f", home, pats)])
+            self.assertEqual([], [f.render() for f in leak.scan_all(repo, pats)])
+
     def test_scratchpad_root_home_and_slug_get_their_relative_form(self):
         scratch = "/tmp/claude-1000/-home-alice-repo/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/scratchpad"
         text = (f"a {scratch}/out.txt\nb {HOME}/repo/docs/index.md\nc {HOME}/repo\n"
