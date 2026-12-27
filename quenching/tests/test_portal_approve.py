@@ -1,6 +1,6 @@
 """The portal stamps a person's approval only over what its screen showed (spec 2941, first promised by 2578, whose
-test left with the old portal in spec 2695): every approve button sends the version it read, and the comparison is
-made inside the write."""
+test left with the old portal in spec 2695): the approve button sends the version it read, the queues
+offer none, and the comparison is made inside the write."""
 import json
 import os
 import pathlib
@@ -122,19 +122,11 @@ class Approval(fixtures.StoreCase):
         self.assertIn("spec", other.extra["changed"])
         self.assertEqual(held, self.text())
 
-    def test_the_queue_of_the_home_screen_and_of_esperando_carry_a_version_the_approve_takes(self):
-        def queued():
-            item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i.get("spec") == self.beta)
-            inbox = next(i for i in self.panel.inbox(self.ctx) if i.id == f"approval-{self.beta}")
-            self.assertEqual({"spec": self.beta, "version": item["version"]}, inbox.action["body"])
-            return item["version"]
-
-        read = queued()
-        self.assertEqual(self.shown(), read)
-        self.rewrite(lambda t: edited(t, "Impact"))
-        self.assertEqual(["Impact"], self.refusal(read).extra["changed"])
-        self.approve(queued())
-        self.assertEqual("human", self.record()["by"])
+    def test_the_queue_of_the_home_screen_and_of_esperando_offer_no_approval(self):
+        item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i.get("spec") == self.beta)
+        inbox = next(i for i in self.panel.inbox(self.ctx) if i.id == f"approval-{self.beta}")
+        self.assertEqual(("approval", ["note"], None), (item["kind"], item["actions"], item.get("version")))
+        self.assertEqual(("approval", f"#/tarefas/spec:{self.beta}", {}), (inbox.kind, inbox.href, dict(inbox.action)))
 
     def test_the_command_line_stamps_as_before(self):
         self.rewrite(lambda t: edited(t, "Proposal"))
@@ -191,8 +183,6 @@ class StoredShapes(fixtures.StoreCase):
                 title = f"Título — «{shape}» em {heading}"
                 self.backend.create_spec("plans", document(title, heading, body))
                 made.append((str(self.backend.list_specs("plans")[-1]["id"]), shape))
-            queue = {i["spec"]: i["version"] for i in self.panel.decide(self.ctx, {})["items"]
-                     if i["kind"] == "approval"}
             for spec_id, shape in made:
                 with self.subTest(heading=heading, shape=shape):
                     info, _ = self.backend.read_spec(spec_id)
@@ -202,8 +192,6 @@ class StoredShapes(fixtures.StoreCase):
                     self.assertEqual(stored, got["version"])
                     if not got["ready"]:    # an emptied required section: nothing to approve
                         continue
-                    if spec_id in queue:
-                        self.assertEqual(stored, queue[spec_id])
                     original = info["text"]
                     name = heading if heading in stored["sections"] and heading != "Tasks" else "Problem"
                     head, _, tail = original.partition(f"## {name}\n")
