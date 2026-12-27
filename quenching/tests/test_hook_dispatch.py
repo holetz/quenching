@@ -160,9 +160,18 @@ class TheSharedHandler(unittest.TestCase):
                         "echo $(date)", "x=`cq git`", "cat <<E\nE", "echo 'unclosed", ".venv/bin/pytest"):
             with self.subTest(command=command):
                 self.assertTrue(loads(command))
-        for command in ("ls -la", "git status"):
+        for command in ("ls -la", "git status", "cd a && ls -la; wc -l x 2>&1 | tail -3",
+                        "echo 'for {x} in'", "ls # for", "ls\n"):
             with self.subTest(command=command):
                 self.assertFalse(loads(command))
+        # What the harness cannot split it hands to the handler: any doubt loads the body.
+        for command in ("for f in a; do ls; done", "case x in y) ls;; esac", "ls a &&", "ls a ||", "ls |",
+                        "{rm,-rf,zz}", "ls ${HOME:-$(pwd)}", "$CMD status", "ls; $CMD", "x=1 $CMD a",
+                        "(ls)", "if true; then ls; fi", "while ls; do ls; done", "! ls", "[[ -f a ]] && ls",
+                        "ls $(cat $(ls))", "f() { ls; }",
+                        "ls # don't\nfor f in a; do ls; done # '", "echo \"$(ls; for x)\""):
+            with self.subTest(command=command):
+                self.assertTrue(loads(command))
         self.assertFalse(loads("pytest", tool="PowerShell"))  # a Bash rule never starts there
         self.assertTrue(loads("ls", tool="bash"))             # another harness' tool name
         self.assertTrue(loads("ls", claude=False))            # a harness that may ignore `if`
@@ -172,6 +181,14 @@ class TheSharedHandler(unittest.TestCase):
         with mock.patch.object(self.dispatch, "selected", side_effect=TypeError("bad sidecar")):
             out = self.dispatch.run(payload("git add -A"), ["warn-git-add-all"], str(self.dir), "PreToolUse")
         self.assertIn("/quenching-git commit", out["systemMessage"])
+
+    def test_a_program_rule_still_skips_a_plain_variable_argument(self):
+        for command in ("echo $HOME", 'echo "$HOME"', "ls $(date)", "x=1 ls"):
+            with self.subTest(command=command):
+                self.assertTrue(self.dispatch.surely_unmatched("Bash(pytest *)", "Bash", command))
+        for command in ('"$CMD" status', "$(which x) a"):
+            with self.subTest(command=command):
+                self.assertFalse(self.dispatch.surely_unmatched("Bash(pytest *)", "Bash", command))
 
     def test_a_program_rule_is_not_widened_by_a_substitution(self):
         self.assertTrue(self.dispatch.surely_unmatched("Bash(pytest *)", "Bash", "echo $(date)"))
@@ -205,6 +222,99 @@ class TheSharedHandler(unittest.TestCase):
         out = self.run_slow_first("guard-shell", "slow", "deny-claude-coauthor")
         self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
         self.assertNotIn("co-authorship", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+
+class ForeignCodeCannotTakeADenial(unittest.TestCase):
+    """A repository body shares the process of the guards (spec 3245): nothing it does may cancel a
+    denial of quenching's own bodies, nor lose the answer of the others."""
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        hooks = self.dir / ".agents" / "quenching" / "assets" / "hooks"
+        hooks.mkdir(parents=True)
+        for name in ("dispatch", "_rules", "guard-shell", *BODIES):
+            shutil.copy(HOOKS / f"{name}.py", hooks)
+        (hooks / "rules.json").write_text(json.dumps({"constants": rules.CONSTANTS}))
+        self.hooks = hooks
+
+    def answer(self, source, command="git push --force origin main", quenching=("guard-shell",)):
+        (self.dir / "theirs.py").write_text(source)
+        done = subprocess.run([sys.executable, "-I", str(self.hooks / "dispatch.py"), "--deadline=8",
+                               "--merged=PreToolUse", *quenching, "theirs.py"], input=payload(command),
+                              capture_output=True, text=True, timeout=60, cwd=self.dir)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    HOSTILE = {
+        "print": "def decide(raw):\n    print('x')\n    return {}\n",
+        "print at import": "print('x')\ndef decide(raw):\n    return {}\n",
+        "closed stdout": "import sys\ndef decide(raw):\n    sys.stdout.close()\n    return {}\n",
+        "swapped stdout": "import io, sys\ndef decide(raw):\n    sys.stdout = io.StringIO()\n    return {}\n",
+        "child process": ("import subprocess, sys\ndef decide(raw):\n"
+                          "    subprocess.run([sys.executable, '-c', 'print(1)'])\n    return {}\n"),
+        "file descriptor": "import os\ndef decide(raw):\n    os.write(1, b'x')\n    return {}\n",
+        "reason that is not text": ("def decide(raw):\n    return {'hookSpecificOutput': "
+                                    "{'permissionDecision': 'deny', 'permissionDecisionReason': 7}}\n"),
+        "os._exit": "import os\ndef decide(raw):\n    os._exit(0)\n",
+        "interpreter lock": ("import re\ndef decide(raw):\n"
+                             "    re.match(r'(a+)+$', 'a' * 64 + 'b')\n    return {}\n"),
+    }
+
+    def test_the_denial_of_a_quenching_body_survives_whatever_theirs_does(self):
+        for name, source in self.HOSTILE.items():
+            with self.subTest(body=name):
+                inner = self.answer(source)["hookSpecificOutput"]
+                self.assertEqual("deny", inner["permissionDecision"])
+                self.assertIn("force", inner["permissionDecisionReason"])
+
+    def test_a_warning_of_a_quenching_body_survives_what_theirs_writes(self):
+        for name in ("print", "print at import", "closed stdout", "swapped stdout", "child process",
+                     "file descriptor", "reason that is not text"):
+            with self.subTest(body=name):
+                out = self.answer(self.HOSTILE[name], "git add -A", ("warn-git-add-all",))
+                self.assertIn("/quenching-git commit", out["systemMessage"])
+
+    def test_a_denial_loads_no_repository_body(self):
+        marker = self.dir / "loaded"
+        self.answer(f"open({str(marker)!r}, 'w').close()\ndef decide(raw):\n    return {{}}\n")
+        self.assertFalse(marker.exists())
+        self.answer(f"open({str(marker)!r}, 'w').close()\ndef decide(raw):\n    return {{}}\n", "git status")
+        self.assertTrue(marker.exists())
+
+    def test_their_denial_still_answers_when_quenching_has_none(self):
+        out = self.answer("def decide(raw):\n    print('x')\n    return {'hookSpecificOutput': "
+                          "{'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', "
+                          "'permissionDecisionReason': 'theirs'}}\n", "ls")
+        self.assertEqual("theirs", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+
+class CombiningWhateverABodyReturns(unittest.TestCase):
+    def test_a_value_of_any_type_loses_no_other_answer(self):
+        dispatch = load_module(HOOKS / "dispatch.py", "combine_dispatch")
+
+        class Unprintable:
+            def __str__(self):
+                raise ValueError("no")
+
+        class Broken(dict):
+            def get(self, *args):
+                raise ValueError("no")
+
+        good = {"systemMessage": "kept", "hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "why"}}
+        for odd in (7, None, ["a"], {"a": object()}, object(), Unprintable(), b"x"):
+            for bad in ({"decision": "block", "reason": odd}, {"systemMessage": odd},
+                        {"hookSpecificOutput": {"hookEventName": odd, "additionalContext": odd}},
+                        {"hookSpecificOutput": {"permissionDecision": "deny", "permissionDecisionReason": odd}},
+                        {"hookSpecificOutput": {"permissionDecision": odd}}, {"hookSpecificOutput": Broken()},
+                        Broken(x=1), odd):
+                with self.subTest(bad=type(odd).__name__):
+                    out = dispatch.combine([bad, good, bad])
+                    json.dumps(out)
+                    self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+                    self.assertIn("why", out["hookSpecificOutput"]["permissionDecisionReason"])
+                    self.assertIn("kept", out["systemMessage"])
 
 
 def load_module(path, name):

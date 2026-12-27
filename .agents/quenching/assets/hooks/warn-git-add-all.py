@@ -37,6 +37,37 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # source, which the shell never runs.
 SOURCE_BODY = re.compile(r"""^([^\n]*?(?:^|[;&|(])[ \t]*(?:[\w./-]*/)?(?:python[0-9.]*|node)(?=[ \t<])"""
                          r"""[^\n;&|]*<<-?[ \t]*(['"])(\w+)\2[^\n]*)\n(?s:.*?)^[ \t]*\3$""", re.M)
+def _unquoted(before: str) -> bool:
+    """Whether the text after `before` is outside every quote and comment."""
+    quote, at = "", 0
+    while at < len(before):
+        char = before[at]
+        if char == "\\" and quote != "'":
+            at += 1
+        elif quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (at == 0 or before[at - 1] in " \t\n;&|("):
+            at = before.find("\n", at)
+            if at < 0:
+                return False
+        at += 1
+    return not quote and "$'" not in before  # `\'` does not close a `$'...'`
+
+
+def _without_sources(command: str) -> str:
+    """The command less the bodies of `SOURCE_BODY`, only where the shell reads the opening as one:
+    outside quotes and comments, and in no other here-document."""
+    kept, done, stripped = "", 0, 0
+    for found in SOURCE_BODY.finditer(command):
+        head = kept + command[done:found.start()]
+        before = head + command[found.start():command.rfind("<<", found.start(), found.start(2))]
+        if before.count("<<") == stripped and _unquoted(before):
+            kept, done, stripped = head + found.group(1), found.end(), stripped + 1
+    return kept + command[done:]
+
+
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
 GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
                         "--config-env")
@@ -159,7 +190,7 @@ def _hits(raw: str) -> set[str]:
         return set()
     try:
         command = json.loads(raw)["tool_input"]["command"]
-        streams = _streams(SOURCE_BODY.sub(r"\1", command))
+        streams = _streams(_without_sources(command))
     except (ValueError, KeyError, TypeError):
         return fast
     confirmed: set[str] = set()

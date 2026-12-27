@@ -12,6 +12,11 @@ A body is loaded only where a cheap reading of the event says it may have someth
 (`rules.json`, `dispatch`). Any doubt loads the body. In a shared handler each body runs in a thread
 of its own, so a slow one holds no other back.
 
+quenching's own bodies run first. When one of them denies, the answer is written and no repository
+body is loaded, so nothing a repository body does can cancel that denial. stdout is the
+dispatcher's: before any body loads, fd 1 and `sys.stdout` point at stderr, and the one answer goes
+to a copy of the original.
+
 A body is a quenching name (`[A-Za-z0-9_-]+`, looked up beside this file) or a `.py` path relative
 to the project root that the repository declared in `shared.dispatch.bodies`; a path that resolves
 outside the root is skipped.
@@ -44,6 +49,10 @@ HOOKS_DIR = os.path.join(".agents", "quenching", "assets", "hooks")
 # `test_hook_dispatch.py` holds the two equal.
 PRECHECKS = {"guard-shell": r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env"}
 SHELL_TOOLS = ("Bash", "PowerShell")
+KEYWORDS = ("if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
+            "select", "function", "coproc")
+# A quoted string with nothing to expand but plain variables.
+QUOTED = re.compile("""'[^']*'|"(?:[^"$`\\\\]|\\$\\w+)*\"""")
 # PowerShell resolves aliases, so a rule naming one of these says nothing about the text typed.
 ALIASED = ("chdir", "copy", "echo", "erase", "kill", "mkdir", "move", "rmdir", "sleep", "sort",
            "start", "type", "where", "write")
@@ -80,25 +89,43 @@ def _decide(directory: str, name: str):
     return getattr(module, "decide", None)
 
 
+def _text(value) -> str:
+    """A body's value as text: what is not a string is dropped, so no other answer is lost to it."""
+    return value if isinstance(value, str) else ""
+
+
+def _part(out: dict) -> tuple:
+    """`(message, block reason, event, decision, decision reason, context)` of one answer."""
+    blocked = out.get("decision") == "block"  # Stop, SubagentStop and PostToolUse
+    inner = out.get("hookSpecificOutput")
+    inner = inner if isinstance(inner, dict) else {}
+    decision = inner.get("permissionDecision")
+    return (_text(out.get("systemMessage")), _text(out.get("reason")) if blocked else None,
+            _text(inner.get("hookEventName")), decision if decision in ("deny", "ask") else None,
+            _text(inner.get("permissionDecisionReason")), _text(inner.get("additionalContext")))
+
+
 def combine(outputs: list[dict]) -> dict:
     messages, contexts, denies, asks, blocks, specific = [], [], [], [], [], {}
     for out in outputs:
         if not isinstance(out, dict) or not out:
             continue
-        if isinstance(out.get("systemMessage"), str):
-            messages.append(out["systemMessage"])
-        if out.get("decision") == "block":  # Stop, SubagentStop and PostToolUse
-            blocks.append(out.get("reason") if isinstance(out.get("reason"), str) else "")
-        inner = out.get("hookSpecificOutput")
-        if not isinstance(inner, dict):
+        try:
+            message, block, event, decision, reason, context = _part(out)
+        except Exception:  # an answer that cannot be read is dropped alone
             continue
-        specific.setdefault("hookEventName", inner.get("hookEventName"))
-        if inner.get("permissionDecision") == "deny":
-            denies.append(inner.get("permissionDecisionReason") or "")
-        elif inner.get("permissionDecision") == "ask":
-            asks.append(inner.get("permissionDecisionReason") or "")
-        if isinstance(inner.get("additionalContext"), str):
-            contexts.append(inner["additionalContext"])
+        if message:
+            messages.append(message)
+        if block is not None:
+            blocks.append(block)
+        if event:
+            specific.setdefault("hookEventName", event)
+        if decision == "deny":
+            denies.append(reason)
+        elif decision == "ask":
+            asks.append(reason)
+        if context:
+            contexts.append(context)
     if not (messages or contexts or denies or asks or blocks):
         return {}
     result: dict = {}
@@ -113,8 +140,7 @@ def combine(outputs: list[dict]) -> dict:
     if contexts:
         specific["additionalContext"] = " ".join(contexts)
     if denies or asks or contexts:
-        result["hookSpecificOutput"] = {key: value for key, value in specific.items()
-                                        if value is not None}
+        result["hookSpecificOutput"] = specific
     return result
 
 
@@ -132,9 +158,31 @@ def _command(event) -> str | None:
         return None
 
 
+def _plain(command: str) -> bool:
+    """Whether the command has a shape Claude Code surely splits: programs written plainly, their
+    words, quoted strings and `$(...)` of plain words, joined by operators. Anything else (a
+    keyword, braces, a subshell, a trailing operator, a program that is a variable) is not."""
+    if re.search(r"""(?:^|[\s;&|])#[^\n]*["']""", command):  # a comment's quote would pair with a later one
+        return False
+    text = re.sub(r"\\\r?\n", " ", command)
+    text = QUOTED.sub(lambda m: "$q" if "$" in m.group() else "q", text)
+    text = re.sub(r"\$\([\w ./=:+,%-]*\)", "$q", text)
+    text = re.sub(r"\d*>&\d*|&>", ">", text)
+    if re.search(r"""[{}()`\\"']""", text):
+        return False
+    for segment in re.split(r"&&|\|\||\|&|[;|&\n]", text.strip().rstrip(";")):
+        words = segment.split()
+        while words and re.match(r"\w+=", words[0]):
+            words = words[1:]
+        if not words or words[0] in KEYWORDS or not re.fullmatch(r"[\w./~:+-]+|#.*", words[0]):
+            return False
+    return True
+
+
 def surely_unmatched(rule: str, tool: str, command: str) -> bool:
-    """Whether Claude Code would surely start no handler for `rule` on this call. A superset of its
-    matching: every literal word of the pattern is looked for anywhere in the command."""
+    """Whether Claude Code would surely start no handler for `rule` on this call. Claude Code also
+    starts the handler on a command it cannot split, so only a `_plain` command can be ruled out,
+    and then when a literal word of the pattern is nowhere in it. False whenever in doubt."""
     found = re.fullmatch(r"(\w+)(?:\((.*)\))?", rule, re.S)
     if not found or tool not in SHELL_TOOLS or found.group(1) not in SHELL_TOOLS:
         return False
@@ -153,11 +201,8 @@ def surely_unmatched(rule: str, tool: str, command: str) -> bool:
         if words and not pattern.startswith("*") and (
                 "-" in words[0] or len(words[0]) <= 3 or words[0] in ALIASED):
             return False
-    # Claude Code runs the handler on what it cannot split, and a rule that names more than the
-    # program on any substitution or variable.
-    if any(mark in command for mark in ("<<", "<(", ">(", "$'")):
-        return False
-    if command.count("'") % 2 or command.count('"') % 2:
+    # A rule that names more than the program also runs on any substitution or variable.
+    if any(mark in command for mark in ("<<", "<(", ">(", "$'")) or not _plain(command):
         return False
     if not program_only and ("$" in command or "`" in command):
         return False
@@ -223,16 +268,28 @@ def run(raw: str, names: list[str], directory: str, merged: str | None = None,
         except BaseException:  # a body's `sys.exit` skips that body, never the others
             return
 
-    if merged and len(names) > 1:
-        workers = [threading.Thread(target=one, args=pair, daemon=True) for pair in enumerate(names)]
-        for worker in workers:
-            worker.start()
-        for worker in workers:
-            worker.join()
-    else:
-        for place, name in enumerate(names):
-            one(place, name)
-    return combine([outputs[place] for place in sorted(outputs)])
+    def all_of(pairs: list) -> None:
+        if merged and len(pairs) > 1:
+            workers = [threading.Thread(target=one, args=pair, daemon=True) for pair in pairs]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join()
+        else:
+            for pair in pairs:
+                one(*pair)
+
+    def answer() -> dict:
+        return combine([outputs[place] for place in sorted(outputs)])
+
+    # A repository body is a path. It shares this process, so it is loaded only after quenching's
+    # own bodies answered, and not at all when one of them denies.
+    pairs = list(enumerate(names))
+    theirs = [pair for pair in pairs if pair[1].endswith(".py")]
+    all_of([pair for pair in pairs if pair not in theirs])
+    if theirs and answer().get("hookSpecificOutput", {}).get("permissionDecision") != "deny":
+        all_of(theirs)
+    return answer()
 
 
 def _split(argv: list[str]) -> tuple[float | None, str | None, list[str]]:
@@ -248,7 +305,21 @@ def _split(argv: list[str]) -> tuple[float | None, str | None, list[str]]:
     return deadline, merged, names
 
 
+def _take_stdout() -> int:
+    """A private copy of fd 1 for the answer; fd 1 and `sys.stdout` then go to stderr, so nothing a
+    body or its child process writes or closes reaches the answer."""
+    sys.stdout.flush()
+    keep = os.dup(1)
+    try:
+        os.dup2(2, 1)
+    except OSError:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), 1)
+    sys.stdout = sys.stderr or open(os.devnull, "w")
+    return keep
+
+
 def main() -> None:
+    answered = _take_stdout()
     deadline, merged, names = _split(sys.argv[1:])
     directory = os.path.dirname(os.path.abspath(__file__))
     answer: list[dict] = []
@@ -258,14 +329,15 @@ def main() -> None:
         try:
             answer.append(run(sys.stdin.read(), names, directory, merged, outputs))
         except BaseException:
-            answer.append({})
+            return  # what the bodies answered so far is still printed
 
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     worker.join(deadline)
     out = answer[0] if answer else combine([out for _, out in sorted(list(outputs.items()))])
-    sys.stdout.write(json.dumps(out) + "\n")
-    sys.stdout.flush()
+    data = (json.dumps(out) + "\n").encode()
+    while data:
+        data = data[os.write(answered, data):]
     if worker.is_alive():
         os._exit(0)  # past the deadline: a body or the stdin read is stuck, and nothing waits on it
     sys.exit(0)

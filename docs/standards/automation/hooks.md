@@ -347,16 +347,26 @@ a word of a scope is there. Every shipped body refilters on its own (`test_hook_
 **Repository bodies with `if`.** A body of `shared.dispatch.bodies` may not refilter, so its rules
 still hold: the deploy writes them to `rules.json` (`dispatch`), with the shells of a narrower
 matcher, and the dispatcher skips the body only when the command surely matches none. The reading is
-a superset of Claude Code's: each literal word of a rule is looked for anywhere in the command, and
-the body runs whenever the answer is not sure (a substitution or variable on a rule that names more
-than the program, a heredoc, an unpaired quote, a PowerShell alias, no `CLAUDE_CODE_ENTRYPOINT`, a
-tool other than `Bash` and `PowerShell`). A harness that ignores `if` keeps running it.
+meant to start at least where Claude Code does: a body is skipped only for a command of plain shape
+(programs written plainly, words, quoted strings, `$(…)` of plain words, joined by operators) that
+holds none of a rule's literal words. It runs whenever the answer is not sure: a shell keyword,
+braces, a subshell, a trailing operator, a program that is a variable, a substitution or variable on
+a rule that names more than the program, a heredoc, a PowerShell alias, no `CLAUDE_CODE_ENTRYPOINT`,
+a tool other than `Bash` and `PowerShell`. A harness that ignores `if` keeps running it.
+
+**A repository body cannot cancel a denial of quenching's own.** The dispatcher runs quenching's
+bodies first and, when one denies, writes the answer without loading a repository body (its own
+denial would only add a reason; a body that records refused calls does not see that one). stdout is
+the dispatcher's: before any body loads, fd 1 and `sys.stdout` point at stderr, and the answer goes
+to a copy of the original, so a `print`, a closed or swapped `sys.stdout` and a child process change
+nothing. What a repository body can still take away is an `ask` or a warning, by ending the process
+or by holding the interpreter lock past the deadline.
 
 **What one start costs, and why one.** Measured on 2026-12-27 (CLI 2.1.358, Linux, Python 3.12.3, 12
 cores, loaded). With a handler per rule, a command holding `$(…)`, a backtick or `$VAR` started every
 rule that names more than the program: 20 handlers here, 148 ms wall and 1,057 ms of CPU, against
 52 ms and 51 ms for one process that runs every body. Every round that closed a gap of the filter
-added rules. Of 1,089 shell commands of one machine's OpenCode sessions, 73% would have started no
+added rules. In a sample of one machine's shell commands, 73% would have started no
 hook, 16% one and 10% sixteen or more (they hold `$` or a backtick). **One start on every call is a
 trade, not a saving on both counts:** the average CPU per call falls from about 110 ms to about
 47 ms, and the average wall time grows by about 20 ms, because a plain command now pays 30 to 48 ms
@@ -373,8 +383,7 @@ and the main thread waits `--deadline=<seconds>` — the entry's `timeout` minus
 then prints what is in (`{}` when nothing is) and ends the process with `os._exit(0)`. **The deadline fails open**, exactly like
 the harness timeout it precedes: a body that would have denied but had not answered yet is cut, and
 the call goes through. In a shared shell handler each body runs in a thread of its own and the
-deadline prints the answers already in, so a slow body takes no other's denial; a body that holds
-the interpreter lock (a runaway regular expression) still does. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
+deadline prints the answers already in, so a slow body takes no other's denial. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
 under an on-access antivirus where the chain takes 10–30 s; the repository changes it with
 `shared.dispatch.timeout` (integer ≥ 6), and `SessionStart` keeps its own 300 s.
 
@@ -471,7 +480,8 @@ separators for staging, between newlines for the bypass), since read as one rege
 text once per `git` and took 45 s on 10,000 lines, past the dispatcher's deadline — zero tokens on
 no-match; a fast-path hit is confirmed on the tokenized
 command, so a quoted commit message or an `echo` that only mentions a flag stays silent, and so
-does the source a `python3` or `node` here-document with a quoted delimiter holds. It reads the command text only — a hook path
+does the source a `python3` or `node` here-document with a quoted delimiter holds (only where its
+opening is outside quotes, comments and other here-documents). It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.

@@ -212,6 +212,13 @@ class TheSourceAHeredocHolds(unittest.TestCase):
             with self.subTest(opener=opener):
                 self.assertEqual({}, self.answer(f"{opener}\ns = 'don''t'\ngit commit --no-verify\ngit add .\nPY"))
 
+    def test_an_opening_the_shell_does_not_read_hides_nothing(self):
+        for opening in ('echo "x; python3 <<\'E\'"', "echo 'x; python3 <<\"E\"'", "# x; python3 <<'E'",
+                        "echo '\"' \"; python3 <<'E'\"", "cat <<'A'\npython3 <<'E'\nA",
+                        "echo $'a\\'; python3 <<\"E\"'"):
+            with self.subTest(opening=opening):
+                self.assertIn("systemMessage", self.answer(f"{opening}\ngit add -A\nE"))
+
     def test_what_the_shell_runs_is_still_warned(self):
         for command in ("bash <<'E'\ngit add .\nE", "python3 <<'E'\nx\nE\ngit add -A",
                         "git add -A; python3 <<'E'\nx\nE", "python3 <<E\ngit add .\nE",
