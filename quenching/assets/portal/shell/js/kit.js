@@ -293,7 +293,12 @@ export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, hr
 
 export const SEGMENT_WORD = {
   done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
+  todo: tr("por concluir"),
 };
+
+// Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
+export const unreadPanels = (panels) => panels
+  .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 
 // Uma barra de partes proporcionais: `[[estado, quantidade]]`. As quantidades vão no rótulo, nunca só na cor.
 export function SegBar({ parts, thin, label }) {
