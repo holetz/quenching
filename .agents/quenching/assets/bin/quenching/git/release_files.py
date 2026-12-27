@@ -176,7 +176,7 @@ def changelog(repo: str, tip: str, primary: str) -> dict:
     code, out, err = _git_run(repo, "log", "--first-parent", f"--max-count={READ}", "--format=%H", tip,
                               "--", CHANGELOG)
     if code != 0:
-        return said("unknown", f"git could not read the history of {CHANGELOG}: {err.strip()}")
+        return said("unknown", f"the history of {CHANGELOG} could not be read: {err.strip()}")
     edited = len(set(pulls) & set(out.split()))
     return said("shared" if edited * 2 >= len(pulls) else "conformant",
                 f"{edited} of {len(pulls)} pull requests edited {CHANGELOG}", edited, len(pulls))
@@ -187,7 +187,7 @@ def _refs(repo: str, remote: str) -> tuple[dict[str, str], dict[str, str]]:
     code, out, err = _git_run(repo, "ls-remote", "--heads", "--tags", "--", remote)
     if code != 0:
         raise StatusRefusal("git-release-remote-unreadable",
-                            f"git could not read the refs of {remote}: {err.strip()}")
+                            f"the refs of {remote} could not be read: {err.strip()}")
     heads, tags = {}, {}
     for line in out.splitlines():
         sha, _, ref = line.partition("\t")
