@@ -88,7 +88,7 @@ def _content(repo: str, sha: str) -> tuple[str | None, str]:
     code, out, err = _git_run(repo, "cat-file", "blob", f"{sha}:{FILE}", raw=True)
     if code in (124, 127):
         raise WindowError(f"git cat-file failed: {err.strip()}")
-    return (out, "") if code == 0 else (None, err.strip() or f"git cat-file exited {code}")
+    return (out, "") if code == 0 else (None, err.strip() or f"exit {code}")
 
 
 def read(repo: str) -> tuple[str | None, dict | None]:
