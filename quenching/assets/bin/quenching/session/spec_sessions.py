@@ -102,7 +102,7 @@ def _shell_calls(command: str) -> list:
     # A line continued with a backslash is one command. Inside quotes it is text: neither joined nor a
     # new line, where a command would be read.
     command = _CONTINUED.sub(lambda m: " " if m["join"] else
-                             m[0].replace("\\\n", "\\\x00") if m["quoted"] else m[0], command)
+                             m[0].replace("\\\n", "\\\x01") if m["quoted"] else m[0], command)
     if "cq" not in command or "<<" in command:      # a heredoc's lines are not commands
         return []
     values = {name: value.strip("\"'") for name, value in _SHELL_VAR.findall(command)}
