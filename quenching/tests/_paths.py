@@ -17,8 +17,10 @@ as a script has only its own import of it.
 
 **Session stores.** `$QUENCHING_OPENCODE_DB` and `$QUENCHING_TRANSCRIPTS_ROOT` point under the null
 device too, an inherited value included, so by default a test reads no session history of the machine:
-a test that needs one declares its own fixture. A test that unsets a variable, or hands a child a
-hand-built environment, with no fake home still reaches the real store.
+a test that needs one declares its own fixture. An inherited `XDG_DATA_HOME`, which names OpenCode's
+store when `$QUENCHING_OPENCODE_DB` is unset, is removed, so a fake home is enough for both stores. A
+test that unsets a variable, or hands a child a hand-built environment, with no fake home still
+reaches the real store.
 
 **Crash reports.** `$APPORT_REPORT_DIR` is the null device, an inherited value included: a child that
 a test crashes on purpose still prints its traceback, and Ubuntu's apport cannot create a report
