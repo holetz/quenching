@@ -291,6 +291,10 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   whether it was written is not known, what was unsent is kept, and the next sync sends only what
   did not land. A write sent at once (an element, the configuration, an archive move) is not kept:
   read the store before repeating it. A capture reserves another number instead.
+- **One move over several findings is one write sent at once.** `finding-set` with several ids builds
+  one commit and pushes it once, so the accepted moves land together or not at all. A push with no
+  answer names the ids, and the same call settles them: a move that landed answers `already`
+  ([findings.md](/docs/standards/workflows/findings.md) §Several findings, one send).
 - **The pending commit remembers what a push sent.** Before the network call, the push rewrites the
   pending commit with one entry per path it sends, under `specs/.sent/` (`+/<path>` with the blob,
   `-/<path>` for a removal), so a process killed during the push leaves the same note as a lost

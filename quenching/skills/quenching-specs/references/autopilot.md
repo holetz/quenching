@@ -163,6 +163,10 @@ the row's `from`:
   `Redesign after repair <ref>` → `specs_write(verb="finding_set", finding=<id>, spec=<that spec>, from_state=<from>)`;
 - abandoned, or the finding left out → `specs_write(verb="finding_set", finding=<id>, reopen=<why>, from_state=<from>)`.
 
+Rows with the same `resolve` and `proof`, or the same `spec`, or the same `dismiss` reason, go in one
+call, `finding="<id>=<from>,<id>=<from>"`, and each row of `results` says what became of its id;
+`reopen` takes one id.
+
 **An open repair is resumed first.** A spec whose status carries a `repair` block goes on by
 [repair.md](.agents/quenching/references/specs-execute/repair.md) §Where a repair stands, before any new
 spec; a `stopped` one takes §A stopped repair.
