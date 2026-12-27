@@ -308,12 +308,22 @@ def _refuse_ambiguous(args, root: str, out: Emitter, live: list[dict]) -> int:
 
 
 def _facts(args, root: str, out: Emitter) -> int:
-    from quenching.session.transcript import resolve_transcript   # the session pillar's resolver
+    # the session pillar's resolver
+    from quenching.session.transcript import newest, projects_root, resolve_transcript
+    chosen, ended = None, False
     if not (args.session or args.transcript or os.environ.get("CLAUDE_CODE_SESSION_ID")
             or os.environ.get("OPENCODE_SESSION_ID")):
         live = [*_claude_sessions(root), *_opencode_sessions(root, args.opencode_db)]
         if len(live) > 1:
             return _refuse_ambiguous(args, root, out, live)
+        ended = not live
+        if live:   # read that one, never merely the newest file
+            chosen = "the only live session"
+            sid = live[0]["session"]
+            if live[0]["harness"] == "opencode":
+                args.session = sid
+            else:
+                args.transcript = str(newest(projects_root().glob(f"*/{sid}.jsonl")))
     if _wants_opencode(args, os.environ):
         found = _opencode_facts(args, root, out)
         if isinstance(found, int):
@@ -327,16 +337,19 @@ def _facts(args, root: str, out: Emitter) -> int:
             return out.emit_err(args.json, {"code": "sp-handoff-no-transcript", "exit": 2,
                                             "message": f"no transcript to read facts from: {how}"})
         facts = transcript_facts(path, root)
+    how = chosen or (f"{how}; an ended session, none is live" if ended else how)
+    note = "no session of this repository is live: these facts are of an ended session" if ended else None
     backend, _err = open_backend(root)
     branch = _branch(root)
     spec, spec_unread = _spec_for(backend, branch)
     obj = {"ok": True, "transcript": str(path), "resolvedBy": how, "branch": branch, "spec": spec,
            **({"specUnread": spec_unread} if spec_unread else {}),
-           **facts, "inFlight": (live := inflight(root))}
+           **facts, **({"ended": True} if ended else {}), "inFlight": (live := inflight(root))}
     state = [f"in flight: {len(live['dirty'])} uncommitted, {live['ahead']} unsent "
              f"({live['upstream'] or 'no upstream'}), {live['stashes']} stash, "
              f"{len(live['worktrees'])} other worktrees"]
-    human = "\n".join([f"branch: {branch or '-'}", f"spec: {spec if spec is not None else '-'}",
+    human = "\n".join([*([f"warning: {note}"] if note else []),
+                       f"branch: {branch or '-'}", f"spec: {spec if spec is not None else '-'}",
                        *([f"warning: {spec_unread}"] if spec_unread else []), *state,
                        "files modified:", *[f"  {f}" for f in facts["filesModified"] or ["none"]],
                        "commits:", *[f"  {c}" for c in facts["commits"] or ["none"]],
@@ -467,9 +480,9 @@ def add_parser(sub, add_json) -> None:
     fp = add_json(hsub.add_parser("facts", help="edited files, commits, the last user message, the "
                                                 "branch and its spec, read from the session transcript"))
     fp.add_argument("--session", help="the session id, Claude Code's or OpenCode's `ses_…` (default: "
-                                      "CLAUDE_CODE_SESSION_ID, then OPENCODE_SESSION_ID, then the most "
-                                      "recent session of this checkout; refused while several of "
-                                      "the repository are live)")
+                                      "CLAUDE_CODE_SESSION_ID, then OPENCODE_SESSION_ID, then the only "
+                                      "live session of the repository, else the most recent one, "
+                                      "named as ended; refused while several are live)")
     fp.add_argument("--transcript", help="a transcript path, instead of a session id")
     fp.add_argument("--opencode-db", metavar="PATH", help="the OpenCode database (default: "
                                                           "QUENCHING_OPENCODE_DB, else the XDG data dir)")
