@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from quenching.common.leak import shown_error
+from quenching.common.config import config_name, posix_path
 from quenching.common.language import DEFAULT
 from quenching.portal.words import Written, noted, tr
 
@@ -70,7 +71,7 @@ _SAID = {code: said for codes, said in {
               "do portal"),
     ("sp-role-policy-unread", "sp-role-policy-malformed"):
         noted("a política de papéis não pôde ser lida e nada foi gravado: confira "
-              ".agents/quenching.json e o acesso ao remoto; o detalhe está no terminal do "
+              "{file} e o acesso ao remoto; o detalhe está no terminal do "
               "portal"),
     ("sp-leak",):
         noted("o texto tem um conteúdo que o store não grava: remova e envie de novo; o detalhe está no "
@@ -148,7 +149,7 @@ def _log(line: str) -> None:
         print(f"quenching portal: refused: {line}", file=sys.stderr)
 
 
-def shown_reason(message: object, code: str = "") -> Written:
+def shown_reason(message: object, code: str = "", config: str | None = None) -> Written:
     """What a screen says of a refusal. A sentence the portal wrote (`tr`) stays; any other text is printed on the
     portal's terminal and the screen gets the sentence of its `code`: the words of git carry the address of a remote and
     paths of this machine in more shapes than a pattern can list."""
@@ -158,7 +159,7 @@ def shown_reason(message: object, code: str = "") -> Written:
     if len(text) > _READ:
         text = text[:_READ // 2] + " … " + text[-_READ // 2:]
     _log(f"{code}: {shown_error(' '.join(text.split()))}")
-    return tr(_SAID.get(code, _UNKNOWN))
+    return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
 
 
 class Refused(Exception):
@@ -170,7 +171,7 @@ class Refused(Exception):
 
     def __init__(self, status: int, code: str, message: str, extra: Mapping[str, Any] | None = None) -> None:
         self.status, self.code, self.given = status, code, message
-        self.message = shown_reason(message, code)
+        self.message = shown_reason(message, code, (extra or {}).get("config"))
         super().__init__(self.message)
         self.extra = dict(extra or {})
         self.given_extra = self.extra
