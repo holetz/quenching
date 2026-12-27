@@ -2943,13 +2943,17 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
     cut the same tokens, and judging them again asks the disk again."""
     key = (tuple(tokens), directory, min(_depth, NESTING), _tidy, _inherited, _optioned)
     known = _readings.get(key)
-    if known is None:
+    fresh = known is None
+    if fresh:
         known = {"deny": [], "warn": []}
-        judge_tokens(tokens, directory, known)
-        if not spent():
-            _readings[key] = known
-    found["deny"] += known["deny"]
-    found["warn"] += known["warn"]
+    try:
+        if fresh:
+            judge_tokens(tokens, directory, known)
+            if not spent():
+                _readings[key] = known
+    finally:  # what was found before a failure still reaches the caller
+        found["deny"] += known["deny"]
+        found["warn"] += known["warn"]
 
 
 def judge_tokens(tokens: list[str], directory, found: dict) -> None:

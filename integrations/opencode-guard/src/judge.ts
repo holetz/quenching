@@ -1993,16 +1993,19 @@ export const judgeParts = {
  *  tokens, and judging them again asks the disk again. */
 function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
   const key = JSON.stringify([tokens, directory, scope.depth, scope.tidy, scope.inherited, scope.optioned, scope.trimmed, tilde.named])
-  let known = readings.get(key)
-  if (!known) {
-    known = { deny: [], ask: [], warn: [] }
-    const before = overflows
-    judgeTokens(env, tokens, directory, known)
-    if (!spent() && overflows === before) readings.set(key, known)
+  const stored = readings.get(key)
+  const known = stored ?? { deny: [], ask: [], warn: [] }
+  try {
+    if (!stored) {
+      const before = overflows
+      judgeTokens(env, tokens, directory, known)
+      if (!spent() && overflows === before) readings.set(key, known)
+    }
+  } finally { // what was found before a failure still reaches the caller
+    found.deny.push(...known.deny)
+    found.ask.push(...known.ask)
+    found.warn.push(...known.warn)
   }
-  found.deny.push(...known.deny)
-  found.ask.push(...known.ask)
-  found.warn.push(...known.warn)
 }
 
 function judgeTokens(env: Env, tokens: string[], directory: string | null, found: Found): void {
