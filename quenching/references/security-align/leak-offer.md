@@ -1,7 +1,6 @@
 # The leaked-secrets offer — `/quenching-align`, during Applicability
 
-Not a front; this file is here only with the `security` module. Read
-`leak-check` in `security_read(verb="audit")`:
+Read `leak-check` in `security_read(verb="audit")`:
 
 - **`relaxed`** with `details.declared` — the project's own answer: offer nothing.
 - **`relaxed`** — run `security_read(verb="leak", all=true, generic_only=true)`. Clean, offer to refuse a

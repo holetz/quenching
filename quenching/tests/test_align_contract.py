@@ -188,6 +188,17 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         read += len(part("references/specs-develop/questions.md", "### The findings line", "\n## "))
         self.assertLessEqual(read, 26000)
 
+    def test_the_fronts_outside_the_profile_are_reported(self):
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("Report the rest as skipped by profile.", skill)
+
+    def test_a_named_front_makes_only_its_own_offers(self):
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8").split())
+        offers = skill.split("- **one-time offers**", 1)[1].split("**Not applicable**", 1)[0]
+        self.assertIn("each only when its front is probed", offers)
+        self.assertIn("`knowledge`'s `docs-work-area`", offers)
+        self.assertIn("`proof`'s `proof-machine-guard`", offers)
+
     def test_conductor_handles_upgrade_actions_before_the_first_front(self):
         align = conductor()
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]

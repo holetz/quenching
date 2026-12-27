@@ -50,7 +50,7 @@ dependants on the nearest earlier one that ran.
 
 Before probing, read `specs_read(verb="config")`. Without `shared.profiles.installed` every front
 is eligible; a declared list limits the run to its fronts, and `flows` is in when it names `flows`,
-`specs` or `git`. The rest is skipped by profile.
+`specs` or `git`. Report the rest as skipped by profile.
 
 ## Workflow
 
@@ -101,9 +101,9 @@ skipped by scope.
 - **findings to return** (not a front, only on a run of every front and with `quenching-specs`
   installed) — `.agents/quenching/references/align/findings-return.md` §The probe. A `digest` is work:
   the conformant stop below does not end the run.
-- **one-time offers**, unless `shared.align.declined` holds the code: `docs-work-area`, no
-  `shared.workArea` (`knowledge-align/align.md` §5b); `proof-machine-guard`, no `config machine` on
-  the `AGENTS.md` test command (`proof-align/gate-contract.md` §The machine guard). Ask each there
+- **one-time offers**, each only when its front is probed, unless `shared.align.declined` holds the
+  code: `knowledge`'s `docs-work-area`, no `shared.workArea` (`knowledge-align/align.md` §5b);
+  `proof`'s `proof-machine-guard`, no `config machine` on the `AGENTS.md` test command (`proof-align/gate-contract.md` §The machine guard). Ask each there
   before a conformant stop; unattended: one report line each, nothing asked or recorded.
 
 **Not applicable**: no declared root or conventional signal. **Skipped**: out by scope or an earlier
