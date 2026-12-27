@@ -9,13 +9,13 @@ import { Markdown, inline } from "/static/screens/tarefas/markdown.js";
 import { read, write, viewHref, Notice, madeNotice, floor, told, Malformed, LEVEL_WORD } from "/static/screens/tarefas/detail.js";
 
 const clip = (text, n) => (text.length > n ? text.slice(0, n - 1) + "…" : text);
-const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked", unread: "unknown" };
-const parts = (members) => ["done", "build", "design", "blocked", "unknown"].map((name) => [name, members.filter((m) => (PART[m.lane] || "design") === name).length]);
-const ORDER = ["blocked", "build", "review", "unread", "design", "triage", "done"];
+const PART = { triage: "design", design: "design", build: "build", review: "build", done: "done", blocked: "blocked", unmerged: "unmerged", unread: "unknown" };
+const parts = (members) => ["done", "build", "design", "blocked", "unmerged", "unknown"].map((name) => [name, members.filter((m) => (PART[m.lane] || "design") === name).length]);
+const ORDER = ["blocked", "unmerged", "build", "review", "unread", "design", "triage", "done"];
 const unreadCount = (members) => members.filter((m) => m.lane === "unread").length;
 const storiesTold = told("{n} story", "{n} stories", "stories: não se sabe"), releasesTold = told("{n} release", "{n} releases", "releases: não se sabe"), doneTold = told("{n} concluída", "{n} concluídas", "concluídas: não se sabe");
 // Uma feature que não foi lida deixa as stories dela fora da conta: o que se soma no épico é um piso.
-const doneOf = (done, total, partial) => (!partial ? tr("{done} de {total}", { done, total }) : total ? tr("{done} de ao menos {total}", { done: floor(done, true), total }) : "?");
+const doneOf = (done, total, partial, unread) => (!partial ? tr("{done} de {total}", { done: floor(done, unread), total }) : total ? tr("{done} de ao menos {total}", { done: floor(done, true), total }) : "?");
 const linesTold = (n) => trn("{n} linha não lida", "{n} linhas não lidas", n);
 const stepOf = (members) => ORDER.find((step) => members.some((m) => (m.lane || "triage") === step)) || "triage";
 
@@ -176,7 +176,7 @@ function Member({ m, steps }) {
       ${(m.milestones || []).length ? html`<span class="card-marcos">${m.milestones.map((x) => html`<${MilestoneChip} milestone=${x} />`)}</span>` : null}</span>
     <span data-test="member-state">${m.dropped ? html`<${Tag} tone="outline">${tr("Abandonada")}<//>` : html`<${StepPill} step=${m.lane} />`}</span>
     <span class="note">${m.team ? html`<strong>${m.team}</strong><br />` : null}${m.assignee || (m.done || m.dropped || m.lane === "unread" ? "" : tr("Sem responsável"))}</span>
-    <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : m.done ? "done" : "build"} unit=${tr("tasks")} />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label=${tr("concluída")} />` : null}</span>
+    <span>${m.tasks ? html`<${Progress} ...${m.tasks} tone=${m.lane === "blocked" ? "blocked" : m.lane === "unmerged" ? "attention" : m.done ? "done" : "build"} unit=${tr("tasks")} />` : m.done ? html`<${SegBar} parts=${[["done", 1]]} thin label=${tr("concluída")} />` : null}</span>
     <span class="age">${ago(m.age_days)}</span></div>
     ${open ? html`<div class="member-ties" data-ties=${m.label}>${BOTH(m, steps)}</div>` : null}`;
 }
@@ -194,7 +194,7 @@ function Feature({ id, kicker, title, lane, stories, unread, lines, retry, steps
   const done = work.filter((s) => s.done).length;
   const share = work.length ? Math.round((done / work.length) * 100) : 0;
   const summed = lines ? [tr("{counted} concluídas", { counted: doneOf(done, work.length, true) }), linesTold(lines)].join(" · ")
-    : trn("{done} de {n} story · {share}%", "{done} de {n} stories · {share}%", work.length, { done, share });
+    : trn("{done} de {n} story · {share}%", "{done} de {n} stories · {share}%", work.length, { done: floor(done, unreadCount(work) > 0), share });
   return html`<div class=${"wave" + (selected ? " selected" : "")} data-feature=${id}>
       <button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title }) : tr("Abrir {title}", { title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       <button type="button" class="wave-pick" aria-pressed=${selected} onClick=${onPick}>
@@ -311,7 +311,7 @@ export function EpicView({ id, tick }) {
   const outside = [unreadCount(stories) ? trn("{n} não lida", "{n} não lidas", unreadCount(stories)) : "",
     lost ? trn("fora as de {n} feature não lida", "fora as de {n} features não lidas", lost) : "", lines ? linesTold(lines) : ""].filter(Boolean).join(" · ");
   const unsure = partial || unreadCount([...stories, ...e.releases]) > 0;   // algo que pode esperar não foi lido
-  const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial);
+  const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial, unreadCount(stories) > 0);
   const barLabel = partial ? [tr("{counted} concluídas", { counted }), ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
     .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
   return html`<div class="page" data-test="epic-view"><${Page} crumbs=${crumbs} title=${e.title}
@@ -328,7 +328,7 @@ export function EpicView({ id, tick }) {
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <div class="kpis" data-test="progress">
       <${Kpi} label=${tr("Stories concluídas")} value=${counted} bar=${parts(stories)} barLabel=${barLabel} text=${outside} />
-      ${features.length ? html`<${Kpi} label=${tr("Features")} value=${tr("{done} de {total}", { done: doneFeatures, total: features.length })} text=${doneFeatures === features.length ? tr("todas concluídas") : ["build", "review", "design", "triage", "blocked"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
+      ${features.length ? html`<${Kpi} label=${tr("Features")} value=${tr("{done} de {total}", { done: floor(doneFeatures, unreadCount(features) > 0), total: features.length })} text=${doneFeatures === features.length ? tr("todas concluídas") : ["build", "review", "design", "triage", "blocked", "unmerged"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
         .filter(([, n]) => n).map(([step, n]) => tr("{n} em {step}", { n, step: STEP_WORD[step].toLowerCase() })).join(" · ")} />` : null}
       ${byDue ? html`<${Kpi} label=${tr("Próximo marco")} value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}${partial ? tr(" · entre as stories lidas") : ""}`} href="#/portfolio/marcos" />` : null}
       <div class=${"kpi" + (e.waiting.length ? " kpi-marked" : "")}><span class="kpi-label">${tr("Esperando você")}</span>

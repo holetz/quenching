@@ -23,9 +23,13 @@ from quenching.portal.panels import all_panels, portfolio, reading, tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import epic as epic_cmd
+from quenching.specs.commands import read as read_cmd
 from quenching.specs.commands.cli import main
+from quenching.specs.parse.fields import set_frontmatter_key
 from test_portal_honest_read import Refusing
 from test_portal_marcos import in_another_day
+from test_specs_epics import archive
 
 CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
 BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
@@ -212,7 +216,7 @@ class Unread(StoreCase):
         seen = tarefas.Tarefas(loan=store_loan).epic(self.ctx, {"id": epic})
         self.assertEqual(["unread"], [s["lane"] for s in seen["loose_stories"]])
         progress, = (m for m in self.panel.summary(self.ctx).metrics if m.label == "Avanço dos épicos")
-        self.assertRegex(progress.text, r"^\d+ de \d+ stories concluídas · 1 não lida$")
+        self.assertRegex(progress.text, r"^\? de \d+ stories concluídas · 1 não lida$")
 
     def test_the_home_number_is_a_floor_without_an_epic_that_was_not_read(self):
         def progress(refuse):
@@ -239,6 +243,122 @@ class Unread(StoreCase):
         metrics = portfolio.Portfolio(loan=Refusing(lambda argv: argv[:2] == ["status", self.epic])).summary(self.ctx).metrics
         card = next(m for m in metrics if m.label == "Avanço dos épicos")
         self.assertEqual(("?", "1 épico não lido", ()), (card.value, card.text, card.bar))
+
+
+class Delivery(StoreCase):
+    """An archived story is delivered only when the verdict of its pull request says so."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent, self.story = self.add(CAPTURED.format(title="Enviada")), self.add(CAPTURED.format(title="Dentro"))
+        self.feature = self.add("---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                                f"- [ ] S1 Dentro — spec: #{self.story}\n")
+        self.program = self.add("---\ntitle: Entrega\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                f"- [ ] S1 Solta — spec: #{self.loose}\n- [ ] S2 Enviada — spec: #{self.sent}\n"
+                                f"- [ ] F1 F — spec: #{self.feature}\n")
+
+    def add(self, text):
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def deliver(self, *ids):
+        for ident in ids:
+            info, _ = self.backend.read_spec(int(ident))
+            self.backend.write_spec(info, set_frontmatter_key(info["text"], "pr",
+                                                              "{number: 7, url: u, date: 2026-01-01}"))
+            archive(self.backend, int(ident))
+
+    def row(self, states, loan=store_loan):
+        with mock.patch.object(read_cmd, "pr_states", return_value=states), \
+                mock.patch.object(epic_cmd, "pr_states", return_value=states):
+            rows = portfolio.Portfolio(loan=loan).portfolio(self.ctx, {})["rows"]
+        return next(r for r in rows if r["id"] == self.program)
+
+    def test_an_unmerged_story_is_neither_done_nor_in_progress_and_merging_it_is_the_next_step(self):
+        self.deliver(self.sent, self.story)
+        row = self.row({self.sent: "OPEN", self.story: "OPEN"})
+        self.assertEqual({"done": 0, "build": 0, "design": 1, "blocked": 0, "unmerged": 2}, row["segments"])
+        self.assertEqual({"text": "Fazer o merge de Enviada", "spec": self.sent}, row["next"])
+        self.assertNotEqual("on-time", row["health"])
+
+    def test_an_unmerged_story_of_a_feature_is_the_next_step_of_the_epic(self):
+        self.deliver(self.story)
+        row = self.row({self.story: "OPEN"})
+        self.assertEqual({"text": "Fazer o merge de Dentro", "spec": self.story}, row["next"])
+
+    def test_an_unverified_story_is_not_read_never_the_next_step_and_is_not_judged(self):
+        self.deliver(self.sent, self.story)
+        row = self.row({self.story: "MERGED"})
+        self.assertEqual({"done": 1, "build": 0, "design": 1, "blocked": 0, "unread": 1}, row["segments"])
+        self.assertEqual("Definir Solta", row["next"]["text"])
+        self.assertEqual(("unread", f"1 spec não lida (#{self.sent})"), (row["health"], row["health_reason"]))
+
+    def test_a_named_spec_that_does_not_exist_is_blocked_with_its_reason(self):
+        self.program = self.add("---\ntitle: Some\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                "- [ ] S1 Sumiu — spec: #999\n")
+        row = self.row({})
+        self.assertEqual({"text": "Destravar Sumiu", "spec": "999"}, row["next"])
+        self.assertEqual(["a spec 999 não existe"], [m["reason"] for m in row["at_risk"]])
+
+    def bars(self, states, loan=store_loan):
+        self.cli("start", self.sent, "2026-01-05")
+        self.cli("start", self.story, "2026-01-05")
+        self.deliver(self.sent, self.story)
+        with mock.patch.object(read_cmd, "pr_states", return_value=states), \
+                mock.patch.object(epic_cmd, "pr_states", return_value=states):
+            data = portfolio.Portfolio(loan=loan).gantt(self.ctx, {})
+        found = {b["id"]: b["state"] for b in data["bars"]}
+        self.assertEqual(found, {i: data["items"][i]["state"] for i in found})
+        return found[self.sent], found[self.story]
+
+    def test_the_gantt_bar_takes_the_verdict_before_the_archive(self):
+        self.assertEqual(("unmerged", "unread"), self.bars({self.sent: "OPEN"}))
+
+    def test_the_gantt_bars_of_an_epic_that_was_not_read_are_not_shown_as_done(self):
+        refused = Refusing(lambda argv: argv == ["status", self.program])
+        self.assertEqual("unread", self.bars({self.sent: "MERGED"}, refused)[0])
+
+    def test_the_stories_of_a_feature_that_was_not_read_are_not_shown_as_done(self):
+        self.deliver(self.story)
+        row = self.row({self.story: "MERGED"}, Refusing(lambda argv: argv[0] == "compositions"))
+        self.assertEqual((0, 1), (row["segments"]["done"], row["segments"]["unread"]))
+        self.assertIn(f"stories da feature #{self.feature} não lidas", row["health_reason"])
+        self.assertEqual(1, row["unread_features"])
+
+
+class LookupCalls(StoreCase):
+    """The stories of every feature are judged from one read and one PR lookup, however many features there are."""
+
+    def add(self, text):
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def calls(self, features):
+        lines = []
+        for n in range(features):
+            story = self.add(CAPTURED.format(title=f"Story {n}"))
+            info, _ = self.backend.read_spec(int(story))
+            self.backend.write_spec(info, set_frontmatter_key(info["text"], "pr",
+                                                              "{number: 7, url: u, date: 2026-01-01}"))
+            archive(self.backend, int(story))
+            feature = self.add(f"---\ntitle: F{n}\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                               f"- [ ] S1 x — spec: #{story}\n")
+            lines.append(f"- [ ] F{n} F — spec: #{feature}")
+        self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n" + "\n".join(lines) + "\n")
+        found = {}
+        for screen, ask in (("portfolio", lambda: self.panel.portfolio(self.ctx, {})),
+                            ("home", lambda: self.panel.summary(self.ctx)),
+                            ("gantt", lambda: self.panel.gantt(self.ctx, {}))):
+            asked = mock.Mock(side_effect=lambda members, *a: {str(k): "MERGED" for k in members})
+            with mock.patch.object(read_cmd, "pr_states", asked), mock.patch.object(epic_cmd, "pr_states", asked):
+                ask()
+            found[screen] = asked.call_count
+        return found
+
+    def test_the_lookup_calls_do_not_grow_with_the_features(self):
+        two = self.calls(2)
+        self.setUp()
+        self.assertEqual(two, self.calls(20))
 
 
 class HistoryNotRead(StoreCase):
