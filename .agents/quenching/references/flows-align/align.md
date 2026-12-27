@@ -28,12 +28,14 @@ turn comes. Re-read `.agents/quenching/bin/cq config check` then: an earlier fro
 
 ## The probe
 
-Independent reads; run them together. Take `.agents/quenching/bin/cq config check` from the conductor when it
+Independent reads; run them together, except `release_files`, which runs after `release_status`
+answered, so its fetch is already there. Take `.agents/quenching/bin/cq config check` from the conductor when it
 already ran it: it is the conductor's first probe, because it may seed the file.
 
 ```text
 git_read(verb="preflight", root="$TARGET_ROOT")
 git_read(verb="release_status", root="$TARGET_ROOT")
+git_read(verb="release_files", root="$TARGET_ROOT")
 git_read(verb="release_proof", root="$TARGET_ROOT")
 git_read(verb="conventions", root="$TARGET_ROOT")
 .agents/quenching/bin/cq --root "$TARGET_ROOT" config check
@@ -57,6 +59,8 @@ and, in the target, `cq git hooks --json` <!-- cli: no MCP tool for git hooks --
 | `flow-release-config` | `release_status` has `findings`, or exits 2 over the configuration | the key the finding names | run |
 | `flow-release-stuck` | `release_status` shows `unpushed`, `pending`, `undone` or `undoneDoubtful` in a `signal` | `/quenching-git release` | own |
 | `flow-proof-repeated` | `release_proof` has `repeated` | §A repeated proof | own |
+| `flow-changelog-shared` | `release_files` has `changelog.state` `shared`: show its count of pull requests that edited `CHANGELOG.md` | one line in `AGENTS.md`: each change writes `changelog.d/<id>.md` and no longer edits `CHANGELOG.md`; `cq git release draft` gathers the fragments at the release | own |
+| `flow-version-behind` | a row of `versions` in `release_files` is `behind` | the person sets the file to the released version, or releases the next one above the tag | own |
 | `flow-guard-off` | `shared.git.worktreeGuard` or `shared.git.protectBranches` is not `true` in `.agents/quenching.json` | `.agents/quenching/bin/cq config set --layer project <key> true` | own, per key |
 | `flow-githooks-inactive` | `cq git hooks` would write, or refuses over a foreign path whose hooks do not call the shipped ones | `cq git hooks --write`, or the `remedy` it prints | own |
 | `flow-conventions-unread` | `conventions` has `configUnknown`, `configBad` or `namingRefusedBy` | correct the key it names | run |
@@ -71,6 +75,8 @@ the workflow files or from another check.
   the shipped script → conformant. `git-hooks-not-deployed` is not applicable.
 - `release_proof` exit 1 is no finding by itself: only `repeated` is. `not-proved` and `unknown`
   are reported with their `reasons`.
+- `release_files` counts edits of the changelog; it never shows that pull requests conflicted, so the
+  report does not say they did.
 - A release with `next` pending and nothing in the signals above is work in progress, not a finding.
 
 ### A key nothing reads
