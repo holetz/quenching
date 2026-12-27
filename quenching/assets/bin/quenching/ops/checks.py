@@ -364,6 +364,33 @@ def _has_parser_and_arming_flag(tree: ast.AST) -> bool:
     return has_parser and has_flag
 
 
+def _leaves(statement: ast.stmt) -> bool:
+    if isinstance(statement, (ast.Return, ast.Raise)):
+        return True
+    return (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call)
+            and _call_name(statement.value.func) == "exit")
+
+
+def _previews_by_default(tree: ast.AST) -> bool:
+    """A `store_true` flag of the script that it reads as `if not args.<flag>:` to leave."""
+    flags: set[str] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or _call_name(node.func) != "add_argument":
+            continue
+        keywords = {item.arg: getattr(item.value, "value", None) for item in node.keywords}
+        names = [arg.value for arg in node.args
+                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
+        if keywords.get("action") != "store_true" or not names or not names[0].startswith("-"):
+            continue
+        long = next((name for name in names if name.startswith("--")), names[0])
+        flags.add(keywords.get("dest") or long.lstrip("-").replace("-", "_"))
+    return any(
+        isinstance(node, ast.If) and isinstance(node.test, ast.UnaryOp)
+        and isinstance(node.test.op, ast.Not) and isinstance(node.test.operand, ast.Attribute)
+        and node.test.operand.attr in flags and _leaves(node.body[-1])
+        for node in ast.walk(tree))
+
+
 def check_unarmed_write(inventory: Inventory) -> list[Finding]:
     """Potential external writes need a parser flag that visibly arms them."""
     findings: list[Finding] = []
@@ -373,7 +400,7 @@ def check_unarmed_write(inventory: Inventory) -> list[Finding]:
         tree = _tree(inventory, entry)
         if tree is None or not _has_session_or_client_import(tree) or not _has_write_call(tree):
             continue
-        if not _has_parser_and_arming_flag(tree):
+        if not (_has_parser_and_arming_flag(tree) or _previews_by_default(tree)):
             findings.append(_finding(
                 "op-unarmed-write",
                 f"entry point `{entry.path}` can write through a session/client without an arming flag",
