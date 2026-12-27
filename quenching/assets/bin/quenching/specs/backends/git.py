@@ -453,28 +453,22 @@ class GitBackend(SpecBackend):
 
     def _card_transitions(self, pairs: list[tuple[dict, dict]],
                           unresolved: dict | None = None,
-                          member_states: dict[str, list[dict]] | None = None,
-                          force: set[str] | None = None) -> list[dict]:
+                          member_states: dict[str, list[dict]] | None = None) -> list[dict]:
         """One request per spec whose lifecycle facts changed — after the store was pushed, so
         a tracker failure never undoes the document and never turns the push into a failure: it
         is returned, one `sp-card-failed` entry per spec, for the caller to report beside it.
         `unresolved` is the refusal of a card client that could not be resolved: every
         transition fails with it as its cause, and no request is made.
 
-        `member_states` maps a composite id to its derived member rows; `force` names the
-        composites whose member changed under them, which have no lifecycle change of their
-        own but still need the card to follow."""
+        `member_states` maps a composite id to its derived member rows."""
         from quenching.specs import cards
         client = None if unresolved else self.card()
         if client is None and not unresolved:
             return []
         failures = []
-        force = force or set()
         for old, new in pairs:
-            sid = str(new["id"])
-            rows = (member_states or {}).get(sid)
-            if sid not in force and cards.lifecycle_key(old, rows) == \
-                    cards.lifecycle_key(new, rows):
+            rows = (member_states or {}).get(str(new["id"]))
+            if cards.lifecycle_key(old, rows) == cards.lifecycle_key(new, rows):
                 continue
             cause = unresolved
             if client is not None:
@@ -3327,9 +3321,9 @@ class GitBackend(SpecBackend):
         be resolved (no Azure defaults or project, no GitHub repository) is each transition's
         card failure, never the sync's.
 
-        A COMPOSITE FOLLOWS ITS MEMBERS. The snapshot holds every document at `after`, so the
-        member states are derived without a store read; a composite whose member changed is
-        forced into the transition set even when its own lifecycle key did not move."""
+        ONLY A CHANGED SPEC IS ASKED FOR. A changed composite also reads its members at
+        `after`, for their states; nothing else is read, so the cost does not grow with the
+        store."""
         from quenching.specs.parse.epics import (derive_composition, is_remote,
                                                  parse_items)
         unresolved = None
@@ -3341,43 +3335,36 @@ class GitBackend(SpecBackend):
         old, new = self._snapshot(before), self._snapshot(after)
         changed = {_spec_id(p) for p in set(old.blobs) | set(new.blobs)
                    if old.blobs.get(p) != new.blobs.get(p)} - {None}
+        if not changed:
+            return []
         old_index, new_index = self._index(old), self._index(new)
+        both = sorted(changed & old_index.keys() & new_index.keys())
+        self._texts([tree.blobs[index[sid][1]] for sid in both
+                     for tree, index in ((old, old_index), (new, new_index))])
 
-        infos: dict[tuple[str, str], dict] = {}
+        def at(tree: "_Tree", index: dict, spec_id: int) -> dict:
+            phase, path = index[spec_id]
+            return derive_info(self._descriptor(spec_id, phase, path), tree[path][1])
 
-        def at(tip: str, path: str, phase: str, text: str) -> dict:
-            key = (tip, path)
-            if key not in infos:
-                infos[key] = derive_info(self._descriptor(_spec_id(path), phase, path), text)
-            return infos[key]
-
-        pairs = []
-        for spec_id in sorted(changed):
-            if spec_id not in old_index or spec_id not in new_index:
-                continue
-            (old_phase, old_path), (new_phase, new_path) = old_index[spec_id], new_index[spec_id]
-            pairs.append((at("old", old_path, old_phase, old[old_path][1]),
-                          at("new", new_path, new_phase, new[new_path][1])))
-        by_id = {}
-        for sid, (phase, path) in new_index.items():
-            by_id[str(sid)] = at("new", path, phase, new[path][1])
+        pairs = [(at(old, old_index, sid), at(new, new_index, sid)) for sid in both]
+        ids = {str(sid): sid for sid in new_index}
+        named = {str(info["id"]): parse_items(info) for _, info in pairs}
+        wanted = {str(i["spec"]) for items in named.values() for i in items if i["spec"]}
+        self._texts([new.blobs[new_index[ids[k]][1]] for k in wanted if k in ids])
+        read = {k: at(new, new_index, ids[k]) for k in wanted if k in ids}
         member_states: dict[str, list[dict]] = {}
-        parents: set[str] = set()
-        for sid, info in by_id.items():
-            items = parse_items(info)
+        for _, info in pairs:
+            items = named[str(info["id"])]
             if not items:
                 continue
-            ids = [str(i["spec"]) for i in items if i["spec"]]
-            members = {k: by_id.get(k) for k in ids}
-            unreadable = {k for k in ids if is_remote(k) or k not in by_id}
-            derived = derive_composition(info, members, unreadable=unreadable)
-            member_states[sid] = [{"id": i["spec"], "label": i["label"],
-                                   "title": i["title"], "status": i["status"]}
-                                  for i in derived["items"]]
-            if any(k in changed for k in ids):
-                parents.add(sid)
-        force = parents - {str(new["id"]) for _, new in pairs}
-        return self._card_transitions(pairs, unresolved, member_states, force)
+            keys = [str(i["spec"]) for i in items if i["spec"]]
+            derived = derive_composition(info, {k: read.get(k) for k in keys},
+                                         unreadable={k for k in keys
+                                                     if is_remote(k) or k not in ids})
+            member_states[str(info["id"])] = [{"id": i["spec"], "label": i["label"],
+                                               "title": i["title"], "status": i["status"]}
+                                              for i in derived["items"]]
+        return self._card_transitions(pairs, unresolved, member_states)
 
     def push(self, drop: tuple = (), collapse: bool = True) -> dict:
         """Send every pending write of the clone; `drop` discards those specs' local writes

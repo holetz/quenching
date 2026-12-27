@@ -13,6 +13,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from quenching.common import upgrade
+from quenching.deploy import upgrade as deploy_upgrade
 
 
 def action(version="2.0.0", runner="agent", **extra) -> dict:
@@ -41,6 +42,12 @@ class Base(unittest.TestCase):
     def load(self, **files):
         self.ship(**files)
         return upgrade.load(self.root)
+
+
+class Shipped(unittest.TestCase):
+    def test_the_payload_s_actions_load_and_their_checks_only_read(self):
+        actions = deploy_upgrade.load(pathlib.Path(__file__).resolve().parents[1])
+        self.assertIn("3177-guidance-develop", actions)
 
 
 class Format(Base):

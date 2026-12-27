@@ -46,6 +46,8 @@ class TestModule:
     marker: str | None
     imports: tuple[str, ...] = ()
     test_count: int = 0
+    #: `(tool, test)` for each test that skips when the tool is absent; not in the payload.
+    tool_skips: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "imports", _sorted_strings(self.imports))
@@ -75,6 +77,8 @@ class Conftest:
     library: bool
     fixture_names: tuple[str, ...] = ()
     imports: tuple[str, ...] = ()
+    #: The tools it asks `shutil.which` for; not in the payload.
+    probes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fixture_names", _sorted_strings(self.fixture_names))
@@ -119,6 +123,8 @@ class CIInvocation:
     runs_gate: bool
     randomizes_order: bool
     other_language: bool = False
+    #: The file and what it includes, comments dropped; not in the payload.
+    text: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {"path": self.path, "provider": self.provider, "command": self.command,

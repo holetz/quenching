@@ -1,6 +1,6 @@
 {
   "generator": "cq deploy",
-  "version": "12.3.0",
+  "version": "13.0.0",
   "source": "quenching",
   "modules": [
     "quenching-specs",
@@ -295,6 +295,8 @@
     ".agents/quenching/assets/bin/quenching/git/refresh.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/release_files.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/release_parser.py": "source",
 
@@ -961,6 +963,8 @@
     ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
 
     ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
+
+    ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
 
     ".agents/quenching/bin/cq": "source",
 

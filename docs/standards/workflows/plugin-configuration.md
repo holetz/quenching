@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3177
 maintainer: quenching
 ---
 
@@ -292,6 +292,12 @@ The shared loader discovers the home, parses JSON, derives provider metadata, an
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
 namespace. `ops`, `proof`, and `git` consume the common boundary directly; they do not import the
 specs adapter to obtain shared configuration.
+
+**A registered key is read by code or by a flow body.** A key nothing reads lets a project believe it
+declared something, so `test_config_schema.py` refuses one; it leaves the registry with an upgrade
+action instead of staying declared. `shared.guidance.<flow>` is prose, so only a flow body that names
+the key counts as its reader. How a flow weighs that prose against its own rules is stated once, in
+[the shipped table](../../../quenching/references/specs-align/plugin-configuration.md).
 
 ## The `specs.workItemTypes` catalogue
 
