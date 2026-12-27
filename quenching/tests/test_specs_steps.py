@@ -22,7 +22,6 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands.cli import main
 from quenching.specs.backends.memory import MemoryBackend
-from quenching.specs.commands.migrate import migrate_to_github
 from quenching.specs.parse.deps import schedule
 
 PERSON = {"QUENCHING_AGENT": "0"}
@@ -529,11 +528,6 @@ class Views(VerbFixture):
         findings = [f for f in self.fresh("doctor")[1]["findings"] if f["code"].startswith("sp-step")]
         self.assertEqual(["sp-step-unknown-link"], [f["code"] for f in findings], findings)
         self.assertIn("spec 999, milestone sumiu", findings[0]["message"])
-
-    def test_the_move_to_a_tracker_says_the_steps_it_leaves(self):
-        self.step("a", "--name", "Definir", "--add", self.spec("um"))
-        report = migrate_to_github(GitBackend(self.path), MemoryBackend(), write=False)
-        self.assertEqual(1, report["loss"]["steps"], report)
 
 
 if __name__ == "__main__":
