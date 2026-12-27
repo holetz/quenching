@@ -23676,6 +23676,102 @@
       "expect": {
         "decision": "allow"
       }
+    },
+    {
+      "name": "shell: env, a lone surrogate after `~` in an option keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; env -u grep -C \"~\ud800\" true"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env, a NUL after `~` in an option keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; env -u grep -C \"~\u0000\" true"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: a lone surrogate in a secret copy destination keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; cp .env \"/tmp/\ud800\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: a NUL in a secret copy destination keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; cp .env /tmp/\u0000"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: an amend in a folder named with a NUL keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; git -C \"sub\u0000\" commit --amend"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: an amend in a folder named with a lone surrogate keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; git -C \"sub\ud800\" commit --amend"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
     }
   ]
 }

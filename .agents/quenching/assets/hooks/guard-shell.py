@@ -888,7 +888,10 @@ def moved(directory, target: str):
     """The directory after `cd target`, or None when the target cannot be known from the text."""
     if "$" in target or "`" in target or target == "-":
         return None
-    target = os.path.expanduser(target)
+    try:
+        target = os.path.expanduser(target)
+    except ValueError:  # a NUL or a lone surrogate in `~user` names no home
+        return None
     if os.path.isabs(target):
         return target
     return None if directory is None else os.path.join(directory, target)
@@ -1022,7 +1025,7 @@ def published(directory) -> bool:
     try:
         done = subprocess.run(["git", "-C", directory, *PUBLISHED], capture_output=True, timeout=5)
         answer = done.returncode == 0
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a NUL in the folder
         answer = False
     try:
         remember(key, answer)
@@ -1286,7 +1289,10 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
     where = moved(directory, destination)
     remote = ":" in destination and not destination.startswith(("/", ".", "~"))
     if where is not None and not remote:
-        root, where = os.path.realpath(root), os.path.realpath(where)
+        try:
+            root, where = os.path.realpath(root), os.path.realpath(where)
+        except ValueError:  # a NUL or a lone surrogate: compared as written
+            pass
         if os.path.commonpath([root, where]) == root:
             return
     elif where is None and not remote:
@@ -2356,6 +2362,10 @@ def judge_pr_twice(words: list[str], directory, found: dict, settled: bool) -> N
     _trimmed = True
     try:
         judge_pr(words, directory, found, settled)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
     finally:
         _trimmed = False
 
@@ -2926,18 +2936,11 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         follows, directory = followed_cd(stripped, directory)
         if follows:
             continue
-        where = directory
-        run = env_call(stripped, directory) if words and words[0].startswith("-") else None
-        if run:
-            words, where, _ = run
-            settled = False
-        copies_secret(words, where, found)
-        call = git_call(words, where)
-        if call:
-            judge_git(call, found)
+        judge_command(words, directory, found, settled)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
-        judge_pr_twice(words, where, found, settled)
+        if words and words[0].startswith("-"):
+            judge_behind_env(stripped, directory, found)
     try:
         judge_places(tokens, start, found, scoped=True)
         if not _tidy:
@@ -2952,6 +2955,27 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         pass
     try:
         judge_optioned(tokens, start, found)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
+
+
+def judge_command(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The rules that read the command of one segment."""
+    copies_secret(words, directory, found)
+    call = git_call(words, directory)
+    if call:
+        judge_git(call, found)
+    judge_pr_twice(words, directory, found, settled)
+
+
+def judge_behind_env(words: list[str], directory, found: dict) -> None:
+    """`judge_command` for the command behind an `env` with options. It only adds denials."""
+    try:
+        run = env_call(words, directory)
+        if run:
+            judge_command(run[0], run[1], found, False)
     except (Overrun, RecursionError):
         raise
     except Exception:  # raised, it would drop the denials this reading already has

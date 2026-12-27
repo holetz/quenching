@@ -1587,6 +1587,9 @@ function judgePr(env: Env, words: string[], directory: string | null, found: Fou
   scope.trimmed = true
   try {
     judgePr(env, words, directory, found)
+  } catch (error) {
+    if (error instanceof Overrun || error instanceof RangeError) throw error
+    // raised, it would drop the denials this reading already has
   } finally {
     scope.trimmed = false
   }
@@ -1975,15 +1978,11 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     const step = followedCd(env, stripped, where)
     where = step.directory
     if (step.follows) continue
-    const plain = commandWords(stripped)
-    const run = plain[0]?.startsWith("-") && !waitsForHome() ? envCall(stripped, where) : null
-    const { command: words, directory: at } = run ?? { command: plain, directory: where }
-    copiesSecret(env, words, at, found)
-    const call = gitCall(words, at)
-    if (call) judgeGit(env, call, found)
+    const words = commandWords(stripped)
+    judgeCommand(env, words, where, found)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
-    judgePr(env, words, at, found)
+    if (words[0]?.startsWith("-") && !waitsForHome()) judgeBehindEnv(env, stripped, where, found)
   }
   try {
     judgePlaces(env, tokens, directory, found, true)
@@ -2000,6 +1999,25 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   try {
     judgeOptioned(env, tokens, directory, found)
     judgeNamed(env, tokens, directory, found)
+  } catch (error) {
+    if (error instanceof Overrun || error instanceof RangeError) throw error
+    // raised, it would drop the denials this reading already has
+  }
+}
+
+/** The rules that read the command of one segment. */
+function judgeCommand(env: Env, words: string[], directory: string | null, found: Found): void {
+  copiesSecret(env, words, directory, found)
+  const call = gitCall(words, directory)
+  if (call) judgeGit(env, call, found)
+  judgePr(env, words, directory, found)
+}
+
+/** `judgeCommand` for the command behind an `env` with options. It only adds denials. */
+function judgeBehindEnv(env: Env, words: string[], directory: string | null, found: Found): void {
+  try {
+    const run = envCall(words, directory)
+    if (run) judgeCommand(env, run.command, run.directory, found)
   } catch (error) {
     if (error instanceof Overrun || error instanceof RangeError) throw error
     // raised, it would drop the denials this reading already has
