@@ -18,7 +18,8 @@ import subprocess
 from fnmatch import fnmatchcase
 
 from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
-                                     load_config, namespace, repeated_key)
+                                     load_config, namespace, passed_over_config,
+                                     repeated_key)
 from quenching.common.leak import Finding, _commits_to_push, _git
 
 KEY = "shared.gitIdentity.allowedEmails"
@@ -84,6 +85,9 @@ def _declared(root: str) -> dict:
     if not config["present"] and config["source"] == "file":
         if hidden := hidden_config(find_repo_root(root)):
             raise _hidden(hidden)
+    elif config["source"] == "file":
+        if legacy := passed_over_config(find_repo_root(root)):
+            raise _hidden(legacy)
     document = config["document"] or {}
     if "shared" in document and not isinstance(document["shared"], dict):
         raise ConfigUnreadable(path, "`shared` is not an object", "make it an object")

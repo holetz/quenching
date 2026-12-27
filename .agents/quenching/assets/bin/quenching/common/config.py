@@ -130,6 +130,16 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
+def passed_over_config(repo_root: str) -> str | None:
+    """A legacy configuration that cannot be read and that the current file hides. A `.claude` that
+    is itself a dangling link is passed over: its target may not exist on this machine."""
+    legacy = os.path.join(repo_root, CLAUDE_CONFIG_FILE)
+    folder = os.path.dirname(legacy)
+    if config_path(repo_root) == legacy or os.path.islink(folder) and not os.path.exists(folder):
+        return None
+    return legacy if something_at(legacy) else None
+
+
 def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
     """The repetition that leaves one of `keys` unknown: of the key itself, of one below it, or of
     one above it when some declaration, a dropped one included, holds the key. A provider that

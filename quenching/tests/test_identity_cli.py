@@ -70,6 +70,21 @@ class IdentityVerb(IdentityRepo):
         declare(self.repo, {"allowedEmails": ALLOWED})
         self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
 
+    def test_an_unreadable_legacy_file_beside_the_current_one_refuses(self):
+        repo = pathlib.Path(self.repo)
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        legacy = repo / ".claude" / "quenching.json"
+        legacy.mkdir(parents=True)
+        code, out = run(["identity", "--staged", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out.get("code")), out)
+        self.assertTrue(out["message"].startswith(".claude/quenching.json cannot be checked"), out)
+        shutil.rmtree(repo / ".claude")
+        try:
+            (repo / ".claude").symlink_to("nowhere")
+        except OSError:
+            self.skipTest("this system creates no symbolic link")
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
     def test_undeclared_judges_nothing(self):
         git(self.repo, "config", "user.email", OUTSIDE)
         code, out = run(["identity", "--staged", "--root", self.repo])
