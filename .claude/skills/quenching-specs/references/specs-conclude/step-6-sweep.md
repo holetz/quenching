@@ -93,7 +93,7 @@ Something left out or newly possible that no spec holds and the person can act o
 ## Closing the step
 
 Each declined candidate is registered and dismissed with its reason (`finding-new`, `stage="session"`,
-then `finding-set --dismiss`); then the step's last action, every run, zero candidates included:
+then `finding-set --dismiss`, the ids that share a reason comma-separated in one call); then the step's last action, every run, zero candidates included:
 
 ```text
 specs_write(verb="record", spec=<id>, name="swept", fields={"captured": "<ids, comma-separated, or none>", "declined": "<count>", "date": "<today>"})

@@ -1950,45 +1950,62 @@ class GitBackend(SpecBackend):
                 "phases": {i: phase for i, (phase, _) in self._read_index(snapshot).items()}}
 
     def update_finding(self, ident: str, change, proof: int | None = None) -> None:
-        """Change one finding, and move it between the two folders, in ONE commit sent at once.
+        """`update_findings` of one finding, whose `change` takes no id and whose refusal is the
+        answer of the call."""
+        self.update_findings([ident], lambda _, *view: change(*view), proof=proof)
 
-        `change(finding, closed, phases, delivered)` gets the finding (None when there is none)
-        and whether it is closed, the folder of each spec, and the frontmatter of the spec `proof`
-        names when it is archived (None when it is not, or nobody can read it), all from the view
-        the write lands on. It returns `(finding, closed)`, or None to write nothing, and runs
-        again on a lost push, over the newer view. A write leaves one file. An answer that writes
-        nothing has no push to prove its view, so one judged on a cached view is judged again
-        after a fetch."""
+    def update_findings(self, idents: list[str], change, proof: int | None = None,
+                        refused=None, label: str | None = None) -> None:
+        """Change findings, and move each between the two folders, in ONE commit sent at once.
+
+        `change(ident, finding, closed, phases, delivered)` gets the finding (None when there is
+        none) and whether it is closed, the folder of each spec, and the frontmatter of the spec
+        `proof` names when it is archived (None when it is not, or nobody can read it), all from
+        the view the write lands on. It returns `(finding, closed)`, or None to write nothing,
+        and runs again on a lost push, over the newer view. A write leaves one file. A finding
+        this clone cannot read refuses the call, or goes to `refused(ident, refusal)` when that
+        is given, and the others go on. An answer that writes nothing has no push to prove its
+        view, so one judged on a cached view is judged again after a fetch."""
         written: list[bool] = []
+        label = label or f"element finding {idents[0]}"
 
         def apply(snapshot):
-            paths = elements.finding_paths(ident)
-            path = next((p for p in reversed(paths) if p in snapshot), None) \
-                if elements.valid_id(ident) else None
             index = self._index(snapshot)
             phase, document = index.get(proof, (None, None))
-            read = [snapshot.blobs[p] for p in (path, document if phase == "archive" else None) if p]
+            paths = {i: elements.finding_paths(i) for i in idents}
+            held = {i: next((p for p in reversed(paths[i]) if p in snapshot), None)
+                    if elements.valid_id(i) else None for i in idents}
+            read = [snapshot.blobs[p]
+                    for p in (*held.values(), document if phase == "archive" else None) if p]
             texts = self._readable(read)
-            previous = texts[snapshot.blobs[path]] if path else None
-            current = elements.parse(previous, ident)
-            if path and current is None:
-                raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is not "
-                               "in this clone or is no JSON object; nothing was written")
             delivered = self._derive(snapshot, proof, phase, document)["frontmatter"] \
                 if phase == "archive" and texts[snapshot.blobs[document]] is not None else None
-            wrote = change(current, path == paths[1], {i: held[0] for i, held in index.items()},
-                           delivered)
-            if wrote is None:
-                return {}, None
-            finding, closed = wrote
-            written.append(True)
-            changes: dict[str, str | None] = {p: None for p in paths if p in snapshot}
-            changes.pop(paths[closed], None)
-            self._element_change(changes, paths[closed], ident, previous,
-                                 current if path == paths[closed] else None, finding)
+            phases = {i: entry[0] for i, entry in index.items()}
+            changes: dict[str, str | None] = {}
+            for ident in idents:
+                path = held[ident]
+                previous = texts[snapshot.blobs[path]] if path else None
+                current = elements.parse(previous, ident)
+                if path and current is None:
+                    unread = _refusal("sp-element-unreadable",
+                                      f"{path} on branch '{self.branch}' is not in this clone or "
+                                      "is no JSON object; nothing was written")
+                    if refused is None:
+                        raise unread
+                    refused(ident, unread)
+                    continue
+                wrote = change(ident, current, path == paths[ident][1], phases, delivered)
+                if wrote is None:
+                    continue
+                finding, closed = wrote
+                written.append(True)
+                changes.update({p: None for p in paths[ident] if p in snapshot})
+                changes.pop(paths[ident][closed], None)
+                self._element_change(changes, paths[ident][closed], ident, previous,
+                                     current if path == paths[ident][closed] else None, finding)
             return changes, None
 
-        self._judged_again(apply, f"element finding {ident}", "a change of a finding", written,
+        self._judged_again(apply, label, "a change of a finding", written,
                            ("sp-finding-", "sp-unknown-"))
 
     def _judged_again(self, apply, message: str, what: str, written: list[bool],
