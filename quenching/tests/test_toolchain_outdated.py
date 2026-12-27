@@ -245,6 +245,7 @@ class Outdated(unittest.TestCase):
                          {p["ecosystem"]: p["state"] for p in payload["ecosystems"]})
         self.assertTrue(payload["ok"])
         self.assertIn("not measured: `npm` is not installed", human(payload))
+        self.assertNotIn("BLOCKED", human(payload))
 
     def test_the_text_names_the_lock_only_where_there_are_two(self):
         self.write("package-lock.json")
@@ -705,6 +706,49 @@ class Outdated(unittest.TestCase):
             "": {}, "node_modules/inner": {"link": True, "resolved": "libs/mine"},
             "node_modules/outer": {"link": True, "resolved": "../elsewhere"}}}), encoding="utf-8")
         self.assertEqual({"outside", "copied", "fromgit", "wheel", "outer"}, set(self.unchecked()))
+
+    def test_with_the_policy_an_unchecked_dependency_stops_and_is_named(self):
+        self.write("package-lock.json", policy="critical")
+        self.world.missing = {"npm"}
+        payload = self.check()
+        self.assertEqual((False, []), (payload["ok"], payload["blocking"]))
+        text = human(payload)
+        self.assertIn("BLOCKED by specs.release.blockVulnerabilityFrom", text)
+        self.assertIn("npm ui [package-lock.json]: `npm` is not installed", text)
+        self.assertIn("run `cq toolchain outdated` again", text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(1, main(["--root", str(self.root), "outdated"]))
+
+    def test_every_unchecked_case_stops_only_with_the_policy(self):
+        def cargo():
+            (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        def loose():
+            (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        def tagged():
+            self.write(".github/workflows/ci.yml")
+            (self.root / ".github/workflows/ci.yml").write_text(
+                "steps:\n  - uses: own/tagged@v1\n", encoding="utf-8")
+        def offline():
+            self.write("uv.lock")
+            self.world.osv_down = True
+        def private():
+            self.write(".github/workflows/ci.yml")
+            self.world.repository = {"full_name": "own/act", "private": True}
+        for case in (cargo, loose, tagged, offline, private):
+            for policy, ok in ((None, True), ("critical", False)):
+                with self.subTest(case=case.__name__, policy=policy):
+                    self.setUp()
+                    case()
+                    if policy:
+                        self.write(policy=policy)
+                    self.assertEqual(ok, self.check()["ok"])
+
+    def test_with_the_policy_a_clean_check_or_a_failed_version_lookup_goes_on(self):
+        self.write("uv.lock", ".github/workflows/ci.yml", policy="low")
+        self.assertTrue(self.check()["ok"])
+        self.world.missing = {"uv"}
+        self.assertTrue(self.check()["ok"])
 
     def test_only_a_declared_policy_blocks(self):
         self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity="MODERATE")]

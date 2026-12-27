@@ -13,6 +13,7 @@ from quenching.toolchain.sources import UNKNOWN, Answer, actions_answer, npm_ans
 # A version younger than this may still be withdrawn, or turn out to be an attack.
 WAIT_DAYS = 7
 POLICY_KEY = "specs.release.blockVulnerabilityFrom"
+COMMAND = "cq toolchain outdated"
 _READERS = {UV: uv_answer, NPM: npm_answer}
 
 
@@ -72,7 +73,7 @@ def check(root: str, now: datetime | None = None) -> tuple[dict[str, Any] | None
         })
     blocking = [f"{row['name']} {row['current']}: {row['id']}" for part in rows
                 for row in part["vulnerabilities"] if policy and _blocks(row, policy)]
-    return {"ok": not blocking, "root": root, "waitDays": WAIT_DAYS, "publishedBefore": cutoff,
+    return {"ok": not (blocking or policy and unchecked), "root": root, "waitDays": WAIT_DAYS, "publishedBefore": cutoff,
             "policy": {"key": POLICY_KEY, "from": policy}, "blocking": blocking,
             "unchecked": unchecked, "ecosystems": rows}, {}
 
@@ -102,4 +103,10 @@ def human(payload: dict[str, Any]) -> str:
     if payload["blocking"]:
         lines.append(f"BLOCKED by {payload['policy']['key']}: {payload['policy']['from']} — "
                      f"{len(payload['blocking'])} vulnerability(ies)")
+    if payload["policy"]["from"] and payload["unchecked"]:
+        lines.append(f"BLOCKED by {payload['policy']['key']}: {payload['policy']['from']} — "
+                     "not checked for vulnerabilities:")
+        lines += [f"  {entry['ecosystem']} {name} [{entry['source']}]: {entry['reason']}"
+                  for entry in payload["unchecked"] for name in entry["dependencies"]]
+        lines.append(f"  to check: fix the reason, then run `{COMMAND}` again")
     return "\n".join(lines)
