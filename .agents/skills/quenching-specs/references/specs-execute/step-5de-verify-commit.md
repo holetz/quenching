@@ -38,7 +38,7 @@ e. **Then verify, commit and tick the spec task as ONE chained call.**
    ( <the task's verify:>
    ); echo "cq-verify-exit:$?"
    ) 2>&1 | .agents/quenching/bin/cq specs verify-ran \
-     && .agents/quenching/bin/cq git commit <as above>
+     && .agents/quenching/bin/cq git commit --path <file> --subject "<subject>" --spec <id> --task <t> --renew   # cli: flag (--renew), chained to the verify
    ```
 
    Its refusal is handled as [execution.md](.agents/quenching/references/specs-execute/execution.md)

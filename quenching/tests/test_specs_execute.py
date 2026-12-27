@@ -229,7 +229,7 @@ class TaskExecutionContractTests(unittest.TestCase):
         # A test command's output passes the filter before the commit; its exit travels with it.
         filtered = command[command.index("cq-verify-exit:$?"):]
         self.assertLess(filtered.index(".agents/quenching/bin/cq specs verify-ran"),
-                        filtered.index(".agents/quenching/bin/cq git commit <as above>"))
+                        filtered.index(".agents/quenching/bin/cq git commit --path <file>"))
         assert_tool_call(self, flat_command, "git_write", verb="commit",
                          contains=("paths=[", "spec=<id>", "task=<t>"))
         # Contract: the refusal token the runner branches on after a commit whose tick failed.
