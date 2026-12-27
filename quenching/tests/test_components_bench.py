@@ -54,6 +54,8 @@ class Superficie(unittest.TestCase):
         size = bench.tokens(len((root / ".claude/agents/quenching-spec-runner.md").read_text(encoding="utf-8")))
         payload, _ = bench.measure(root, ("claude",))
         self.assertEqual(payload["harnesses"]["claude"]["agentTokens"]["spec-runner"], size)
+        self.assertEqual(payload["harnesses"]["claude"]["agentBudget"],
+                         {"spec-runner": bench.DEFAULT_BUDGET["agent"]["spec-runner"]})
         _, findings = bench.measure(root, ("claude",), {"agent": {"spec-runner": size}})
         self.assertEqual(findings, [])
         _, findings = bench.measure(root, ("claude",), {"agent": {"spec-runner": size - 1}})
