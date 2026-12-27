@@ -166,8 +166,13 @@ case-insensitively ([`plugin-configuration.md`](../workflows/plugin-configuratio
   code): a file that is not a JSON object in UTF-8 without a BOM, an empty one included; no read
   permission on it or on its folder; a directory, a FIFO or a dangling link in its place; `shared`
   not an object; `shared.gitIdentity` null; a repeated key that leaves the list unknown. No file, a
-  link to the null device and a `.agents` that is a regular file declare nothing. The message is one
-  line naming the file, the reason and what to fix. The check reads the working tree, so the commit
+  link to the null device and a `.agents` that is a regular file declare nothing. The same holds for
+  a legacy `.claude/quenching.json` beside a readable current file, and for a linked worktree's own
+  file, never judged by the main checkout's; in both, a `.claude` folder that is itself a dangling
+  link passes. A user configuration file that exists and cannot be read refuses only where the
+  repository declares no `shared.gitIdentity`. The message is one
+  line naming the file, the reason and what to fix. `cq doctor` shows the declared git controls of
+  an unreadable repository file as unknown and names it, with no finding. The check reads the working tree, so the commit
   that carries the repaired file is judged by it and passes, with no bypass.
 - **Declared**, every email outside it is a finding labelled `email-not-allowed` that, unlike a
   content excerpt, names the email, followed by the remedy: `git config user.email <an allowed

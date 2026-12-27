@@ -100,7 +100,7 @@ class Fields(Case):
         for given in ({"title": "x" * 121}, {"effect": "x" * 401}, {"title": "a\nb"},
                       {"severity": "huge"}, {"stage": "none"}, {"theme": "two words"},
                       {"key": "a b"}, {"where": ["/etc/passwd:1"]}, {"where": ["~/x:1"]},
-                      {"where": ["C:\\x:1"]}, {"where": ["../x:1"]}, {"where": ["x"]},
+                      {"where": ["C:\\x:1"]}, {"where": ["../x:1"]}, {"where": ["x:abc"]},
                       {"where": ["x:0"]}, {"where": [f"x:{n}" for n in range(1, 12)]},
                       {"spec": "abc"}, {"command": "c" * 301, "output": "x"},
                       {"command": "c", "output": "x" * 601}):
@@ -385,12 +385,13 @@ class Reading(Case):
 
 class Duplicates(Case):
     def other(self, ident, **given):
-        return {**made(**{"title": f"Another {ident}", **given}), "id": ident}
+        return {**made(**{"title": f"Another {ident}", "effect": f"elsewhere {ident} entirely",
+                          **given}), "id": ident}
 
     def test_the_same_place_title_or_code_of_quenching(self):
         about = {"flow": "specs/execute", "code": "sp-x", "defect": "crash", "version": "1"}
         new = made(where=["a.py:10"], about=about)
-        known = [self.other("far", where=["a.py:90"]), self.other("near", where=["a.py:12"]),
+        known = [self.other("far", where=["a.py:19"]), self.other("near", where=["a.py:12"]),
                  self.other("title", title=BASE["title"].upper() + "!"),
                  self.other("about", about={**about, "defect": "other"}),
                  self.other("none", where=["b.py:10"], about={**about, "code": "sp-y"})]
@@ -403,7 +404,7 @@ class Duplicates(Case):
 
     def test_distinct_names_the_ten_nearest(self):
         known = [self.other(f"f{n:02d}", where=[f"a.py:{n}"]) for n in range(1, 13)]
-        found = model.similar(made(where=["a.py:1"]), known)
+        found = model.similar(made(where=["a.py:6"]), known)
         ids = [c["id"] for c in found]
         left, more = model.unjudged(found, [])
         self.assertEqual((ids[:10], 2), ([c["id"] for c in left], more))

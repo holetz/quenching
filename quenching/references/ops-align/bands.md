@@ -45,7 +45,7 @@ the target, so the owner can act on it.
 
 | Code | Evidence to report | Closing command to name |
 | --- | --- | --- |
-| `op-unarmed-write` | The entry point reaches a write-capable session or client without a preview and explicit arming decision. | The target owner's reviewed entry-point change, or `/quenching-components entrypoint-new` when the entry point is being reminted. |
+| `op-unarmed-write` | The entry point reaches a write-capable session or client without a preview and explicit arming decision; for the grouped warning, its count and which of the files really write outside. | The target owner's reviewed entry-point change, or `/quenching-components entrypoint-new` when the entry point is being reminted. |
 | `op-disabled-check` | The commented verification call, its entry-point control-flow location, and the choice to re-enable or explicitly declare it off. | The target owner's reviewed verification change, or `/quenching-components entrypoint-new` when the entry point is being reminted. |
 | `op-orphan` | The entry point's path, lifecycle declaration, and why it is not reachable from the canonical router. | The target owner's reviewed router, lifecycle, or archive change, or `/quenching-components entrypoint-new` when the entry point is being reminted. |
 | `op-registry-malformed` | The registry path and the refusal message (duplicated generated zone, unpaired markers or invalid UTF-8). `ops_write(verb="registry", write=true)` refuses it, so no regeneration closes it. | The target owner's reviewed repair of the registry file, then `ops_write(verb="registry", write=true)`. |

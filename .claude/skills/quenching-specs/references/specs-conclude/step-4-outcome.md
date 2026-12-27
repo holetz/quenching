@@ -69,8 +69,7 @@ specs_write(verb="agent_time", spec=<id>, write=true)
 ```
 
 The verb adds this machine's sessions to what the record holds, never erasing another machine's
-(`replace` is not passed here), attributes them to the spec by its own rule
-(`/docs/standards/workflows/plan-git-record.md` where the repo keeps it); the scope rule above stays
+(`replace` is not passed here), attributes them to the spec by its own rule; the scope rule above stays
 `buildCost`'s. It writes nothing for a spec with no measurable session: report the `unmeasured` or
 `unavailable` reason and go on, also on a refusal, and never type the record by hand.
 

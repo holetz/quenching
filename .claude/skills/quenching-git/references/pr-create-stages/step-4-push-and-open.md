@@ -48,6 +48,4 @@ then retry the same call. A payload with `boards`
 (`sp-az-destination-conflict`) means the code was published and no card was touched: show its message
 and let the person choose which `specs.store.azure` to declare.
 
-The PR's number and URL are a git fact no derivation reproduces, which is why step 5 stamps them. A
-target that carries `standards/workflows/plan-git-record.md` states it there, under §Three
-frontmatter records.
+The PR's number and URL are a git fact no derivation reproduces, which is why step 5 stamps them.

@@ -24,8 +24,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ALIGN_DECLARATION = ROOT.parent / "docs" / "standards" / "architecture" / "align-surface.md"
 # Fixture paths for the citation-check tests, joined so this file never cites a path of its own.
 FIXTURE_REFERENCES = "/".join(("quenching", "references"))
-#: Joined so the citation check does not read a regex over it as a path.
-SKILLS_STANDARD = "/".join(("", "docs", "standards", "automation", "skills.md"))
 
 STEP = re.compile(r"^### (\d+)\. (.+)$", re.MULTILINE)
 
@@ -76,23 +74,12 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         self.assertNotIn("--glossary-term", verify)
 
     def test_align_asks_per_family_and_applies_the_router(self):
-        # Structure: the payload fields the family decision reads, the `--router` flag, and the
-        # skills-standard section both texts cite, which must exist as a heading there.
+        # Structure: the payload fields the family decision reads and the `--router` flag.
         align = (ROOT / "references" / "components-align" / "align.md").read_text(encoding="utf-8")
-        doctrine = (
-            ROOT / "references" / "components-command-new" / "doctrine.md"
-        ).read_text(encoding="utf-8")
-        standard = (ROOT.parent / "docs" / "standards" / "automation" / "skills.md").read_text(
-            encoding="utf-8")
-        section = "A target extends a vertical with its own router"
 
         for field in ("`families`", "`candidate: true`", "`routers`"):
             self.assertIn(field, align)
         self.assertIn("--router <family>", align)
-        self.assertIn(section, heading_titles(standard))
-        for text in (align, doctrine):
-            self.assertRegex(" ".join(text.split()),
-                             re.escape(SKILLS_STANDARD) + rf"`? §{section}")
 
     def test_align_tightens_directives_under_its_own_ok(self):
         # Structure: step 7 precedes step 8 and names the four destination codes of its table.

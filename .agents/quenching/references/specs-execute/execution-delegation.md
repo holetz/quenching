@@ -67,10 +67,9 @@ never touches the spec's bookkeeping.
 
 **Permitted is not free, and the account runs the other way more often than it looks.**
 
-The cost rule has one owner, `/docs/standards/automation/context-discipline.md` §What a delegated
-executor costs: **delegate by file or by section of tasks, never task by task**, run the
+The cost rule: **delegate by file or by section of tasks, never task by task**, run the
 self-review inside the sub-agent, and where the tasks are small and the shared file is large, keep
-the work. This section only points to it; the permission above is the part this file owns.
+the work.
 
 The delegation is a `Task`, not `context: fork` — §Tooling asides.
 

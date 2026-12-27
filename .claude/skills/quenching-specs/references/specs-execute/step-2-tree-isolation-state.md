@@ -47,7 +47,7 @@ as that task's interrupted attempt** and go on, per
 §The precondition (the `decision:` line, the task's `verify:`, no WIP commit, no question). One path
 outside → **refuse to start**, per the same section. Offer to commit or stash.
 
-**Reserve the build before any isolation** (only the build reserves; `/docs/standards/workflows/spec-claims.md` where the repo keeps it):
+**Reserve the build before any isolation** (only the build reserves):
 
 ```text
 specs_external(verb="claim_acquire", claim_id=<id>)
