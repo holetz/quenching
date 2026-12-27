@@ -56,7 +56,7 @@ def _declared(name: str, text: str) -> str:
         return text.strip()
     try:
         document = json.loads(text) if name == "package.json" else tomllib.loads(text)
-    except ValueError:   # both parsers' errors
+    except (ValueError, RecursionError):   # both parsers' errors, and a nesting too deep for them
         raise Unreadable("the file does not parse") from None
     document = _table(document)
     if name == "package.json":
@@ -68,7 +68,10 @@ def _declared(name: str, text: str) -> str:
         if "workspace" in _table(tool.get("uv")):
             raise Unreadable("a workspace root")
         project = _table(document.get("project"))
-        if "version" in (project.get("dynamic") or []):
+        dynamic = project.get("dynamic", [])
+        if not isinstance(dynamic, list):
+            raise Unreadable("`dynamic` is not a list")
+        if "version" in dynamic:
             raise Unreadable("the version is computed (`dynamic`)")
         version = project.get("version", _table(tool.get("poetry")).get("version"))
     else:
@@ -78,13 +81,15 @@ def _declared(name: str, text: str) -> str:
             raise Unreadable("a workspace root")
         if not isinstance(version, str):
             shared = _table(workspace.get("package")).get("version")
-            if shared is None and version is not None:
+            if shared is None and isinstance(version, dict):
                 raise Unreadable("the version is inherited from another file")
             if shared is None and workspace:
                 raise Unreadable("a workspace root")
-            version = shared
-    if not isinstance(version, str):
+            version = version if shared is None else shared
+    if version is None:
         raise Unreadable("no version key")
+    if not isinstance(version, str):
+        raise Unreadable("the version is not a string")
     return version
 
 

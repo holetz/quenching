@@ -77,6 +77,31 @@ class Files(unittest.TestCase):
             git(self.repo, "rm", "-q", path)
             self.flow.commit("drop")
 
+    def test_an_ill_typed_value_is_unknown_for_its_file_alone(self):
+        self.flow.direct({"CHANGELOG.md": "seed\n"}, "seed")
+        cases = {
+            "package.json": [('{"version": 1}', "not a string"), ("[]", "no version key"),
+                             ('{"version": {}}', "not a string"), ("[" * 100000, "parse")],
+            "pyproject.toml": [("[project]\ndynamic = 1\n", "`dynamic`"), ('[project]\ndynamic = "version"\n', "`dynamic`"),
+                               ("[project]\nversion = 1\n", "not a string"), ("project = 1\ntool = 2\n", "no version key"),
+                               ("[tool]\nuv = 1\npoetry = 2\n", "no version key")],
+            "Cargo.toml": [("[package]\nversion = 1\n", "not a string"), ("package = 1\n", "no version key"),
+                           ("[workspace]\npackage = 1\n", "workspace root"),
+                           ("[workspace.package]\nversion = []\n", "not a string")],
+        }
+        self.commit({"VERSION": "1.0.0\n"}, tag="v1.0.0")
+        for path, rows in cases.items():
+            for text, reason in rows:
+                with self.subTest(path=path, text=text[:40]):
+                    self.commit({path: text})
+                    payload = self.read()
+                    found = {row["path"]: row for row in payload["versions"]}
+                    self.assertEqual(("unknown", "agrees"), (found[path]["state"], found["VERSION"]["state"]))
+                    self.assertIn(reason, found[path]["reason"])
+                    self.assertEqual("unknown", payload["changelog"]["state"])
+            git(self.repo, "rm", "-q", path)
+            self.flow.commit("drop")
+
     def test_the_declared_shapes_are_read(self):
         self.commit({"pyproject.toml": '[tool.poetry]\nversion = "1.0.0"\n',
                      "Cargo.toml": '[workspace]\nmembers = ["a"]\n[workspace.package]\nversion = "1.0.0"\n'},
