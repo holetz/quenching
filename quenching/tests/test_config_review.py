@@ -115,6 +115,41 @@ class Redundant(Repo):
         self.assertEqual(40, len(fitted) - 1 + fitted[-1]["more"])
 
 
+class Declined(Repo):
+    def declined(self, document: dict, row: dict) -> dict:
+        return {**document, "shared": {**document.get("shared", {}),
+                                       "align": {"declined": [row["declineAs"]]}}}
+
+    def test_a_declined_row_stays_out_until_the_proposal_or_twice_the_sample(self):
+        document = self.declare({"shared": {"portal": {"language": "pt-BR"}}})
+        row, = self.rows(document, "flow-config-redundant")
+        self.assertEqual([], self.rows(self.declined(document, row), "flow-config-redundant"))
+        other = {**row, "declineAs": row["declineAs"].replace("|remove|", "|true|")}
+        self.assertEqual(1, len(self.rows(self.declined(document, other), "flow-config-redundant")))
+        base = {"code": "flow-catalog-unused", "key": "specs.areas", "proposal": "remove"}
+        stored = {"shared": {"align": {"declined": ["flow-catalog-unused|specs.areas|remove|60"]}}}
+        self.assertTrue(review_mod._declined({**base, "sample": 119}, stored))
+        self.assertFalse(review_mod._declined({**base, "sample": 120}, stored))
+
+    def test_a_declined_guard_reopens_on_the_first_new_direct_commit(self):
+        document = self.declare({"shared": {"git": {"worktreeGuard": True}}})
+        self.history(merges=50)
+        row, = self.rows(document, "flow-guard-off")
+        document = self.declined(document, row)
+        self.assertEqual([], self.rows(document, "flow-guard-off"))
+        head = git(self.repo, "rev-parse", "main")
+        tree = git(self.repo, "write-tree")
+        git(self.repo, "update-ref", "refs/heads/main",
+            git(self.repo, "commit-tree", tree, "-p", head, "-m", "direct"))
+        reopened, = self.rows(document, "flow-guard-off")
+        self.assertNotIn("proposal", reopened)
+
+    def test_a_malformed_entry_declines_nothing(self):
+        document = self.declare({"shared": {"portal": {"language": "pt-BR"}, "align": {
+            "declined": ["flow-config-redundant", "flow-config-redundant|shared.portal.language|x|y"]}}})
+        self.assertEqual(1, len(self.rows(document, "flow-config-redundant")))
+
+
 class FromTheStore(Repo):
     AREAS = {"specs": {"areas": [{"id": "a", "globs": ["x/**"]}]}}
 

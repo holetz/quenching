@@ -3,7 +3,9 @@
 Local evidence only, and nothing is written: no fetch, no optional git lock, no cache. A row has
 numbers and, only where its sample is large enough, a `proposal` with the `declineAs` string that
 remembers a refusal. A key that widens a permission or changes who may do what is listed (`part:
-"rights"`) and never carries a proposal. `docs/standards/architecture/align-surface.md` holds the rule.
+"rights"`) and never carries a proposal. A refusal stored in `shared.align.declined` as
+`<code>|<key>|<proposal>|<sample>`, a guard's with `|<newest case>`, keeps its row out until the
+evidence changes. `docs/standards/architecture/align-surface.md` holds the rule.
 """
 from __future__ import annotations
 
@@ -32,6 +34,7 @@ PROTECTED = (*GUARDS, "backend", "shared.git.leakCheck", "shared.git.testRequire
              "shared.git.branchPattern", "shared.ci.", "shared.gitIdentity.", "shared.machineGuard.",
              "shared.autonomy.runAloneUpTo", "shared.autonomy.merge", "specs.people", "specs.teams",
              "specs.rolePolicy")
+DECLINED = "shared.align.declined"
 CATALOGS = {"specs.subjects": ("subject",), "specs.areas": ("area",),
             "specs.milestones": ("milestone", "milestones")}
 AUTONOMY_KEYS = ("shared.autonomy.runAloneUpTo", "shared.autonomy.merge")
@@ -81,7 +84,7 @@ def _proposal(code: str, key: str, proposal: str, sample: int, part: str, eviden
               newest: int | None = None) -> dict:
     stored = f"{code}|{key}|{proposal}|{sample}" + ("" if newest is None else f"|{newest}")
     return {"code": code, "key": key, "part": part, "proposal": proposal, "evidence": evidence,
-            "declineAs": stored}
+            "declineAs": stored, "sample": sample}
 
 
 def _redundant(root: str, document: dict) -> list[dict]:
@@ -265,6 +268,20 @@ def _slots(root: str) -> list[dict]:
                           "free": sum(s["state"] == "free" for s in slots)}}]
 
 
+def _declined(row: dict, document: dict) -> bool:
+    """Whether `shared.align.declined` still answers `row`: the same proposal, a sample under twice
+    the one declined and, for a guard, no case newer than the newest there was then."""
+    stored = _declared(document, DECLINED)
+    for entry in reversed(stored if isinstance(stored, list) else []):
+        code, key, proposal, sample, *newest = (str(entry).split("|") + [""] * 3)[:5]
+        if (code, key) != (row.get("code"), row.get("key")) or not sample.isdigit():
+            continue
+        newer = "cases" in row and row["cases"] > int(newest[0] if newest[0].isdigit() else 0)
+        return row.get("proposal", proposal) == proposal and row["sample"] < 2 * int(sample) \
+            and not newer
+    return False
+
+
 def _fit(rows: list[dict]) -> list[dict]:
     """At most `MAX_BYTES` as printed: redundant rows leave first, counted in one last row."""
     def size(found):
@@ -295,6 +312,7 @@ def review_rows(root: str, document: dict) -> list[dict]:
             rows += [{"code": code, "notAnswered": "the spec store"}
                      for code in ("flow-catalog-unused", "flow-rights-autonomy", "flow-rights-people")]
         rows += _redundant(root, document)
+    rows = [row for row in rows if not _declined(row, document)]
     for row in rows:
         row.pop("cases", None)
         row.pop("sample", None)
