@@ -1,0 +1,61 @@
+"""Retornos de ferramenta acima de 10.000 caracteres, por verbo do cq e por referência lida.
+
+Uso: python3 -I medir-retornos.py --match <trecho do nome do projeto> [--since AAAA-MM-DD]
+Lê ~/.claude/projects (Claude Code e OpenCode); imprime só agregados.
+Uma chamada com mais de um verbo entra em "(vários na mesma chamada)".
+"""
+import argparse,datetime
+import json,glob,os,re,sys
+from collections import Counter
+from multiprocessing import Pool
+R=os.path.expanduser("~/.claude/projects")
+def chaves(b):
+    i=b.get("input") or {};q=json.dumps(i,ensure_ascii=False);n=b["name"]
+    if n.startswith("mcp__quenching"): return "cq",[n.split("__")[-1]+":"+str(i.get("verb"))]
+    v=[a+":"+x for a,x in re.findall(r"tools\.quenching\.(\w+)\(\{[^}]*?verb:\s*\\?[\"'](\w+)",q)]
+    v+=["cli "+" ".join(m) for m in re.findall(r"\bcq(?:\.cmd)?\s+(specs|components|git|knowledge|proof|ops|mcp|design|session)\s+([a-z-]+)",q)]
+    if v: return "cq",v
+    p=re.findall(r"((?:\.agents|\.claude|quenching)/[\w./-]*(?:references|agents|skills)/[\w./-]+\.md)",q)
+    if p: return "proc",[re.sub(r"^.*?/(?:quenching/references|references)/","references/",x) for x in p]
+    return None,[]
+DESDE=""
+def one(f):
+    for l in open(f,errors="ignore"):
+        m=re.search(r'"timestamp":\s*"(\d{4}-\d\d-\d\d)',l)
+        if m:
+            if m.group(1)<DESDE: return Counter(),Counter(),Counter()
+            break
+    u={};A=Counter();NA=Counter();S=Counter()
+    for l in open(f,errors="ignore"):
+        try:o=json.loads(l)
+        except: continue
+        c=(o.get("message") or {}).get("content")
+        if not isinstance(c,list): continue
+        for b in c:
+            if not isinstance(b,dict): continue
+            if b.get("type")=="tool_use": u[b["id"]]=b
+            elif b.get("type")=="tool_result" and b.get("tool_use_id") in u:
+                x=u.pop(b["tool_use_id"]);cc=b.get("content")
+                L=len(cc) if isinstance(cc,str) else sum(len(y.get("text","")) for y in cc or [] if isinstance(y,dict))
+                S["tot"]+=L;S["n chamadas"]+=1;S["n >10k"]+=L>10000
+                k,v=chaves(x)
+                if not k: continue
+                S[k]+=L
+                if L>10000:
+                    S[k+">10k"]+=L;S["n "+k]+=1
+                    d=sorted(set(v));
+                    if len(d)==1: A[k,d[0]]+=L;NA[k,d[0]]+=1
+                    else: A[k,"(vários na mesma chamada)"]+=L;NA[k,"(vários na mesma chamada)"]+=1
+    return S,A,NA
+if __name__=="__main__":
+    ap=argparse.ArgumentParser();ap.add_argument("--match",action="append",required=True);ap.add_argument("--since",default="2026-11-22");a=ap.parse_args()
+    globals()["DESDE"]=a.since
+    desde=datetime.datetime.fromisoformat(a.since+"T00:00:00+00:00").timestamp()
+    for proj in a.match:
+        fs=[f for f in glob.glob(R+"/*/*.jsonl") if proj in f.split("/projects/")[1].split("/")[0] and os.path.getmtime(f)>desde and 20000<os.path.getsize(f)<40e6]
+        S=Counter();A=Counter();N=Counter()
+        with Pool(4) as p:
+            for s,a,n in p.imap_unordered(one,fs,4): S+=s;A+=a;N+=n
+        t=S["tot"];print("\n==",proj,len(fs),"sessões",{k:(f"{100*v/t:.1f}%" if not k.startswith("n ") else v) for k,v in S.items() if k!="tot"})
+        for k in("cq","proc"):
+            for (kk,v),c in [z for z in A.most_common() if z[0][0]==k][:12]: print(f"  {k:4} {v[:75]:76}{N[kk,v]:5} {100*c/t:5.2f}%  média {c//N[kk,v]}")

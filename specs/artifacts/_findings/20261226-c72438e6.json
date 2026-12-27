@@ -1,0 +1,20 @@
+{
+  "id": "20261226-c72438e6",
+  "title": "A panel whose inbox list raises is dropped from the portal queue with no mark",
+  "severity": "medium",
+  "effect": "The bell and the home can say nothing waits for the person while a panel's items were not read",
+  "recommendation": "Mark that panel's summary partial where the server catches the failing inbox list",
+  "source": {
+    "stage": "session",
+    "spec": 3136,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T23:45:20Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

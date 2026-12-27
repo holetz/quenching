@@ -1,0 +1,20 @@
+{
+  "id": "20261226-52791352",
+  "title": "The flows align probe fetches the remote once per release read",
+  "severity": "low",
+  "effect": "release status and release proof each run git fetch in one align, so a target pays the network wait twice",
+  "recommendation": "Let release proof fetch only when the clone is behind the remote, as spec 3173 does for release files",
+  "source": {
+    "stage": "session",
+    "spec": 3173,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T23:17:52Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

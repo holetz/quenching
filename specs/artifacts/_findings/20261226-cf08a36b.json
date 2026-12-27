@@ -1,0 +1,26 @@
+{
+  "id": "20261226-cf08a36b",
+  "title": "The CPU limit of the opencode-guard cost test fails on a loaded machine",
+  "severity": "low",
+  "effect": "integrations/opencode-guard/tests/cost.test.ts (340 heredocs, 20 s) failed once at 20.7 s with the machine at load 9 and passed twice alone, so an unrelated branch can go red",
+  "recommendation": "Compare the cost of two sizes instead of a fixed number of seconds",
+  "where": [
+    {
+      "path": "integrations/opencode-guard/tests/cost.test.ts",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "build",
+    "spec": 3131,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T23:28:26Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

@@ -1,0 +1,20 @@
+{
+  "id": "20261226-996c7382",
+  "title": "The proof align does not offer the machine guard line to a project's test command",
+  "severity": "low",
+  "effect": "A repository where several agents run the tests keeps launching them without asking the machine, unless someone adds the line by hand",
+  "recommendation": "Have the proof align offer cq config machine --wait before the test command once the guard ships",
+  "source": {
+    "stage": "session",
+    "spec": 3164,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T22:55:39Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

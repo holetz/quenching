@@ -1,0 +1,26 @@
+{
+  "id": "20261226-e5747058",
+  "title": "Affected-test selection for a CLI or catalog edit names most of the suite",
+  "severity": "low",
+  "effect": "a worker told to run the affected tests of a shared file runs hundreds of files and passes the shell ceiling",
+  "recommendation": "narrow the selection for the CLI dispatch and MCP catalog modules to the tests that read them",
+  "where": [
+    {
+      "path": "scripts/toolchain/affected.py",
+      "line": 1
+    }
+  ],
+  "source": {
+    "stage": "session",
+    "spec": 3070,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T23:22:11Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

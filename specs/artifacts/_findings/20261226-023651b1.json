@@ -1,0 +1,20 @@
+{
+  "id": "20261226-023651b1",
+  "title": "A lost quenching.json that HEAD still tracks drops its role policy in silence",
+  "severity": "medium",
+  "effect": "The quenching configuration file is absent from the working tree while HEAD still tracks it, and it declared a role policy: since 3131 a new process writes under the store branch's policy alone, so a file lost by mistake drops the policy in silence.",
+  "recommendation": "Guarded writes refuse and name `git restore <file>`.",
+  "source": {
+    "stage": "build",
+    "spec": 3131,
+    "commit": null,
+    "key": "3131-lost-config-drops-policy"
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T23:46:12Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

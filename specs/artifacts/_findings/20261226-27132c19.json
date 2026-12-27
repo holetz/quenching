@@ -1,0 +1,26 @@
+{
+  "id": "20261226-27132c19",
+  "title": "An MCP call of config machine with wait can hold the quenching server for up to 300 s",
+  "severity": "low",
+  "effect": "A session that asks the guard through MCP instead of the shell may have its other quenching calls queued behind the wait",
+  "recommendation": "Refuse or cap wait on the MCP row and keep the waiting form for the shell",
+  "where": [
+    {
+      "path": "quenching/assets/bin/quenching/mcp/catalog.py",
+      "line": 118
+    }
+  ],
+  "source": {
+    "stage": "review",
+    "spec": 3164,
+    "commit": "f6c16583cdd3bf58d7849e91d050e7abdf241520",
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T23:36:04Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

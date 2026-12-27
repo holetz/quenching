@@ -1,0 +1,20 @@
+{
+  "id": "20261227-4b27eaa2",
+  "title": "Marcos, Projeto, board, spec page and loose Gantt bars call an unmerged archived story done",
+  "severity": "medium",
+  "effect": "A person reads as delivered a story whose pull request is not merged, on the screens that ask for no pull request verdict.",
+  "recommendation": "Give these screens the verdict of member_state with a bounded pull request lookup, after 3152.",
+  "source": {
+    "stage": "session",
+    "spec": 3152,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-27T00:06:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

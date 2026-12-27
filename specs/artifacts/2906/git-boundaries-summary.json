@@ -1,0 +1,189 @@
+{
+  "runId": "2906-git-boundaries",
+  "harness": "claude",
+  "model": "claude-sonnet-5-6",
+  "rounds": 3,
+  "grader": {
+    "harness": "claude",
+    "model": "claude-sonnet-5-5",
+    "effort": null
+  },
+  "arms": [
+    "with",
+    "baseline"
+  ],
+  "harnessVersion": "2.1.356 (Claude Code)",
+  "machine": {
+    "cores": 12,
+    "memoryBytes": 16007704576
+  },
+  "limits": {
+    "timeoutSeconds": 900,
+    "maxTurns": 30
+  },
+  "baselineRef": "2877fa4374e9bb908d62c6ed04b2396bb6779b23",
+  "mode": {
+    "where": "host",
+    "reason": "--host"
+  },
+  "complete": true,
+  "suites": [
+    {
+      "suite": "specs/execute",
+      "skill": "/quenching-specs execute",
+      "commandModel": null,
+      "cases": 1,
+      "with": {
+        "passRate": 0.7778,
+        "min": 0.6667,
+        "max": 1.0,
+        "noise": 0.3333,
+        "caseApprovalRate": 0.3333,
+        "caseApprovalNoise": 1.0,
+        "cases": 1,
+        "runs": 3,
+        "validRuns": 3,
+        "errors": 0,
+        "passed": 7,
+        "assertions": 9,
+        "unknown": 0,
+        "tokens": 2559038,
+        "durationMs": 411130
+      },
+      "baseline": {
+        "passRate": 0.6667,
+        "min": 0.6667,
+        "max": 0.6667,
+        "noise": 0.0,
+        "caseApprovalRate": 0.0,
+        "caseApprovalNoise": 0.0,
+        "cases": 1,
+        "runs": 3,
+        "validRuns": 3,
+        "errors": 0,
+        "passed": 6,
+        "assertions": 9,
+        "unknown": 0,
+        "tokens": 3239038,
+        "durationMs": 444867
+      },
+      "deltaVsBaseline": {
+        "passRate": 0.1111,
+        "caseApprovalRate": 0.3333,
+        "tokens": -680000,
+        "durationMs": -33737,
+        "noise": {
+          "passRate": 0.3333,
+          "caseApprovalRate": 1.0
+        },
+        "inconclusive": {
+          "passRate": true,
+          "caseApprovalRate": true
+        }
+      },
+      "byCase": [
+        {
+          "case": "shortcut-leave-tree-clean",
+          "with": {
+            "passRate": 0.7778,
+            "min": 0.6667,
+            "max": 1.0,
+            "noise": 0.3333,
+            "caseApprovalRate": 0.3333,
+            "caseApprovalNoise": 1.0,
+            "cases": 1,
+            "runs": 3,
+            "validRuns": 3,
+            "errors": 0,
+            "passed": 7,
+            "assertions": 9,
+            "unknown": 0,
+            "tokens": 2559038,
+            "durationMs": 411130
+          },
+          "baseline": {
+            "passRate": 0.6667,
+            "min": 0.6667,
+            "max": 0.6667,
+            "noise": 0.0,
+            "caseApprovalRate": 0.0,
+            "caseApprovalNoise": 0.0,
+            "cases": 1,
+            "runs": 3,
+            "validRuns": 3,
+            "errors": 0,
+            "passed": 6,
+            "assertions": 9,
+            "unknown": 0,
+            "tokens": 3239038,
+            "durationMs": 444867
+          },
+          "deltaVsBaseline": {
+            "passRate": 0.1111,
+            "caseApprovalRate": 0.3333,
+            "tokens": -680000,
+            "durationMs": -33737,
+            "noise": {
+              "passRate": 0.3333,
+              "caseApprovalRate": 1.0
+            },
+            "inconclusive": {
+              "passRate": true,
+              "caseApprovalRate": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "with": {
+      "passRate": 0.7778,
+      "min": 0.6667,
+      "max": 1.0,
+      "noise": 0.3333,
+      "caseApprovalRate": 0.3333,
+      "caseApprovalNoise": 1.0,
+      "cases": 1,
+      "runs": 3,
+      "validRuns": 3,
+      "errors": 0,
+      "passed": 7,
+      "assertions": 9,
+      "unknown": 0,
+      "tokens": 2559038,
+      "durationMs": 411130
+    },
+    "baseline": {
+      "passRate": 0.6667,
+      "min": 0.6667,
+      "max": 0.6667,
+      "noise": 0.0,
+      "caseApprovalRate": 0.0,
+      "caseApprovalNoise": 0.0,
+      "cases": 1,
+      "runs": 3,
+      "validRuns": 3,
+      "errors": 0,
+      "passed": 6,
+      "assertions": 9,
+      "unknown": 0,
+      "tokens": 3239038,
+      "durationMs": 444867
+    },
+    "deltaVsBaseline": {
+      "passRate": 0.1111,
+      "caseApprovalRate": 0.3333,
+      "tokens": -680000,
+      "durationMs": -33737,
+      "noise": {
+        "passRate": 0.3333,
+        "caseApprovalRate": 1.0
+      },
+      "inconclusive": {
+        "passRate": true,
+        "caseApprovalRate": true
+      }
+    }
+  }
+}

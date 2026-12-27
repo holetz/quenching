@@ -1,0 +1,20 @@
+{
+  "id": "20261227-56512590",
+  "title": "The portal's discovery form is labelled Descoberta but writes a PO note or a decision line",
+  "severity": "low",
+  "effect": "A person thinks a discovery was added to the spec while the text became a note.",
+  "recommendation": "Rename the label and the success notice after what is written.",
+  "source": {
+    "stage": "session",
+    "spec": 3154,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-27T00:07:30Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}

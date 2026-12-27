@@ -1,0 +1,283 @@
+{
+  "runId": "2902-pilot-1",
+  "harness": "claude",
+  "model": "claude-sonnet-5-6",
+  "rounds": 1,
+  "grader": {
+    "harness": "claude",
+    "model": "claude-sonnet-5-5",
+    "effort": null
+  },
+  "arms": [
+    "with",
+    "without",
+    "baseline"
+  ],
+  "harnessVersion": "2.1.356 (Claude Code)",
+  "machine": {
+    "cores": 12,
+    "memoryBytes": 16007704576
+  },
+  "limits": {
+    "timeoutSeconds": 900,
+    "maxTurns": 30
+  },
+  "baselineRef": "40bf6fc990e3da402ef8da3589a34ef5333d00c1",
+  "mode": {
+    "where": "host",
+    "reason": "--host"
+  },
+  "complete": true,
+  "suites": [
+    {
+      "suite": "specs/develop",
+      "skill": "/quenching-specs develop",
+      "commandModel": null,
+      "cases": 1,
+      "with": {
+        "passRate": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "noise": null,
+        "caseApprovalRate": 1.0,
+        "caseApprovalNoise": null,
+        "cases": 1,
+        "runs": 1,
+        "validRuns": 1,
+        "errors": 0,
+        "passed": 3,
+        "assertions": 3,
+        "unknown": 0,
+        "tokens": 796251,
+        "durationMs": 80083
+      },
+      "without": {
+        "passRate": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "noise": null,
+        "caseApprovalRate": 1.0,
+        "caseApprovalNoise": null,
+        "cases": 1,
+        "runs": 1,
+        "validRuns": 1,
+        "errors": 0,
+        "passed": 3,
+        "assertions": 3,
+        "unknown": 0,
+        "tokens": 838225,
+        "durationMs": 69023
+      },
+      "baseline": {
+        "passRate": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "noise": null,
+        "caseApprovalRate": 1.0,
+        "caseApprovalNoise": null,
+        "cases": 1,
+        "runs": 1,
+        "validRuns": 1,
+        "errors": 0,
+        "passed": 3,
+        "assertions": 3,
+        "unknown": 0,
+        "tokens": 1064134,
+        "durationMs": 78859
+      },
+      "delta": {
+        "passRate": 0.0,
+        "caseApprovalRate": 0.0,
+        "tokens": -41974,
+        "durationMs": 11060,
+        "noise": {
+          "passRate": null,
+          "caseApprovalRate": null
+        },
+        "inconclusive": {
+          "passRate": true,
+          "caseApprovalRate": true
+        }
+      },
+      "deltaVsBaseline": {
+        "passRate": 0.0,
+        "caseApprovalRate": 0.0,
+        "tokens": -267883,
+        "durationMs": 1224,
+        "noise": {
+          "passRate": null,
+          "caseApprovalRate": null
+        },
+        "inconclusive": {
+          "passRate": true,
+          "caseApprovalRate": true
+        }
+      },
+      "byCase": [
+        {
+          "case": "compose-happy-path",
+          "with": {
+            "passRate": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "noise": null,
+            "caseApprovalRate": 1.0,
+            "caseApprovalNoise": null,
+            "cases": 1,
+            "runs": 1,
+            "validRuns": 1,
+            "errors": 0,
+            "passed": 3,
+            "assertions": 3,
+            "unknown": 0,
+            "tokens": 796251,
+            "durationMs": 80083
+          },
+          "without": {
+            "passRate": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "noise": null,
+            "caseApprovalRate": 1.0,
+            "caseApprovalNoise": null,
+            "cases": 1,
+            "runs": 1,
+            "validRuns": 1,
+            "errors": 0,
+            "passed": 3,
+            "assertions": 3,
+            "unknown": 0,
+            "tokens": 838225,
+            "durationMs": 69023
+          },
+          "baseline": {
+            "passRate": 1.0,
+            "min": 1.0,
+            "max": 1.0,
+            "noise": null,
+            "caseApprovalRate": 1.0,
+            "caseApprovalNoise": null,
+            "cases": 1,
+            "runs": 1,
+            "validRuns": 1,
+            "errors": 0,
+            "passed": 3,
+            "assertions": 3,
+            "unknown": 0,
+            "tokens": 1064134,
+            "durationMs": 78859
+          },
+          "delta": {
+            "passRate": 0.0,
+            "caseApprovalRate": 0.0,
+            "tokens": -41974,
+            "durationMs": 11060,
+            "noise": {
+              "passRate": null,
+              "caseApprovalRate": null
+            },
+            "inconclusive": {
+              "passRate": true,
+              "caseApprovalRate": true
+            }
+          },
+          "deltaVsBaseline": {
+            "passRate": 0.0,
+            "caseApprovalRate": 0.0,
+            "tokens": -267883,
+            "durationMs": 1224,
+            "noise": {
+              "passRate": null,
+              "caseApprovalRate": null
+            },
+            "inconclusive": {
+              "passRate": true,
+              "caseApprovalRate": true
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "with": {
+      "passRate": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "noise": null,
+      "caseApprovalRate": 1.0,
+      "caseApprovalNoise": null,
+      "cases": 1,
+      "runs": 1,
+      "validRuns": 1,
+      "errors": 0,
+      "passed": 3,
+      "assertions": 3,
+      "unknown": 0,
+      "tokens": 796251,
+      "durationMs": 80083
+    },
+    "without": {
+      "passRate": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "noise": null,
+      "caseApprovalRate": 1.0,
+      "caseApprovalNoise": null,
+      "cases": 1,
+      "runs": 1,
+      "validRuns": 1,
+      "errors": 0,
+      "passed": 3,
+      "assertions": 3,
+      "unknown": 0,
+      "tokens": 838225,
+      "durationMs": 69023
+    },
+    "baseline": {
+      "passRate": 1.0,
+      "min": 1.0,
+      "max": 1.0,
+      "noise": null,
+      "caseApprovalRate": 1.0,
+      "caseApprovalNoise": null,
+      "cases": 1,
+      "runs": 1,
+      "validRuns": 1,
+      "errors": 0,
+      "passed": 3,
+      "assertions": 3,
+      "unknown": 0,
+      "tokens": 1064134,
+      "durationMs": 78859
+    },
+    "delta": {
+      "passRate": 0.0,
+      "caseApprovalRate": 0.0,
+      "tokens": -41974,
+      "durationMs": 11060,
+      "noise": {
+        "passRate": null,
+        "caseApprovalRate": null
+      },
+      "inconclusive": {
+        "passRate": true,
+        "caseApprovalRate": true
+      }
+    },
+    "deltaVsBaseline": {
+      "passRate": 0.0,
+      "caseApprovalRate": 0.0,
+      "tokens": -267883,
+      "durationMs": 1224,
+      "noise": {
+        "passRate": null,
+        "caseApprovalRate": null
+      },
+      "inconclusive": {
+        "passRate": true,
+        "caseApprovalRate": true
+      }
+    }
+  }
+}

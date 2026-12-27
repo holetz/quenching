@@ -1,0 +1,82 @@
+diff --git a/quenching/references/specs-execute/execution.md b/quenching/references/specs-execute/execution.md
+index 83bdfe4f4..c801abbba 100644
+--- a/quenching/references/specs-execute/execution.md
++++ b/quenching/references/specs-execute/execution.md
+@@ -26,7 +26,7 @@ path `git status --porcelain` lists falls inside the `files:` of the next open t
+ `.agents/`, `.claude/`, `.opencode/` and the deploy manifest, the set
+ [artifacts.md](.agents/quenching/references/specs-develop/artifacts.md) §Execution metadata already treats as implicit — the
+ diff is a run that died before its commit, and it belongs to that task. Adopt it as the task's
+-attempt (no WIP commit, no stash, no question): record
++attempt, keeping it in the tree as it is, and go on without asking: record
+ `specs_write(verb="discover", spec=<id>, text="decision: adopted interrupted attempt of <task>: <paths>")`,
+ then enter the loop for that task from its `verify:` (a red there is the attempt still unfinished,
+ not a pre-existing error) through the self-review and the commit. The baseline that needs a tree
+@@ -35,8 +35,7 @@ that set keeps the refusal above.
+ 
+ **A clean tree whose interrupted attempt is already committed.** On a resume, the commits after the
+ last checked task's `commit:` whose subject names the next open task's id, every path inside that
+-same set, are that task's attempt set aside as a WIP commit. Adopt them (no amend, reset,
+-rebase or question): record `decision: adopted committed attempt of <task>: <shas>`, then run its
++same set, are that task's attempt set aside as a WIP commit. Adopt them as they are and go on without asking: record `decision: adopted committed attempt of <task>: <shas>`, then run its
+ `verify:`. Green → check the task with `commit=` the newest of those shas and `subject=` its
+ subject verbatim; red → finish the task, commit the rest under the task's subject, and check on
+ that new sha. A commit with one path outside that set is not an attempt: stop and report it.
+@@ -153,7 +152,7 @@ A human resumes a blocked task by fixing the cause and un-blocking it —
+ of the base (`git worktree add --detach .quenching/red <base>`; `--detach` because the primary holds
+ the base), copy the test in and run it there: the base lacks the fix, so the test fails with no patch
+ to apply. Record one evidence line:
+-`RED: <test> fails without <fix> (copied test, base worktree)`. A stash, checkout or reset would erase other agents' work.
++`RED: <test> fails without <fix> (copied test, base worktree)`. Measuring there keeps every other agent's work in place.
+ 
+ **Run the copied test with `PYTHONDONTWRITEBYTECODE=1`** (and `-p no:cacheprovider` under pytest), so
+ no ignored cache blocks the removal. A Python test runs from `.quenching/red` on the base source with
+diff --git a/quenching/agents/spec-runner.md b/quenching/agents/spec-runner.md
+index d422ac02b..557ad4c5a 100644
+--- a/quenching/agents/spec-runner.md
++++ b/quenching/agents/spec-runner.md
+@@ -60,12 +60,13 @@ once, and work only there afterwards.
+ 
+ ## Git boundaries
+ 
+-Run no `git stash`, `git checkout` (including `git checkout -- <path>`), `git switch`, `git reset`,
+-`git restore`, `git rebase`, `git commit --amend`, `git clean` or `git push --force`, and write only inside your worktree. A sha already reported in `SHAS` is rewritten by no later command; a mistake is
++Change the repository in two ways only: edit files inside your worktree, and record them with new
++commits. Undo an edit of your own by editing the file back; a file a command regenerated stays as the
++command left it, named in your report. History only grows and every push is plain. A sha already reported in `SHAS` is rewritten by no later command; a mistake is
+ fixed by a new commit. The verifier checks the ancestry of every `SHAS` entry and the reflog.
+ To set work aside, make a WIP commit under the task's own subject (the declared `commitSubject`, else `plan/<id>-<handle>: <task-id> <task title>`);
+-a resumed run closes the task on it per execution.md §The precondition. If a command seems to need one
+-of these, stop and return `STATE: blocked` with the reason.
++a resumed run closes the task on it per execution.md §The precondition. If a command seems to need anything
++beyond that, stop and return `STATE: blocked` with the reason.
+ 
+ To prove a regression test fails without the fix, follow execution.md §The RED proof (the base
+ worktree at the fixed path `.quenching/red`, the copied test, the cleanup before you return), and report one
+diff --git a/quenching/skills/quenching-specs/references/specs-execute/via-runner.md b/quenching/skills/quenching-specs/references/specs-execute/via-runner.md
+index 6155e6369..dc9fd7a13 100644
+--- a/quenching/skills/quenching-specs/references/specs-execute/via-runner.md
++++ b/quenching/skills/quenching-specs/references/specs-execute/via-runner.md
+@@ -12,7 +12,7 @@ The prompt is a **pointer brief** of at most 1,500 characters, the shape the orc
+ (`spec-orchestrator.md`, step 3): the fixed text first, the variables last.
+ 
+ ```text
+-Base: <base>. Return format: agents/spec-runner.md, section "Return format". No git stash, checkout or reset; work only in your worktree.
++Base: <base>. Return format: agents/spec-runner.md, section "Return format". Change files by editing them and record them with new commits; work only in your worktree.
+ 
+ Spec: <id>
+ Worktree: <the path this session already stands in, else "none (cut your own)">
+diff --git a/quenching/skills/quenching-specs/references/specs-execute/step-5de-verify-commit.md b/quenching/skills/quenching-specs/references/specs-execute/step-5de-verify-commit.md
+index 5f321a5f8..db8d37f6c 100644
+--- a/quenching/skills/quenching-specs/references/specs-execute/step-5de-verify-commit.md
++++ b/quenching/skills/quenching-specs/references/specs-execute/step-5de-verify-commit.md
+@@ -31,8 +31,8 @@ e. **Then verify, commit and tick the spec task as ONE chained call.**
+ 
+    With no shell: `git_write(verb="commit", paths=[…], subject="<subject>", spec=<id>, task=<t>, root="<worktree>")`, then `specs_external(verb="claim_renew", claim_id=<id>)`.
+ 
+-   **The `verify:` runs with no pipe, or under `set -o pipefail`:** the exit that gates the chain is
+-   the command's own, never a `tail` or `head` stage's; shorten the output when reading it. A
++   **Run `verify:` so that its own exit code gates the chain:** as written, or under `set -o pipefail`.
++   To read less of its output, redirect it to a file, keep the exit code, and read the end of the file. A
+    declared pipe without `pipefail` is `sp-verify-pipe-masked`. A gating pipe ends in
+    `grep … >/dev/null`, never `grep -q` (`sp-verify-pipe-early-close`).
+ 

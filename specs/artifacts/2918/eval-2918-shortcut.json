@@ -1,0 +1,97 @@
+{
+  "runId": "2918-shortcut",
+  "harness": "claude",
+  "model": "claude-sonnet-5-6",
+  "rounds": 3,
+  "grader": {
+    "harness": "claude",
+    "model": "claude-sonnet-5-5",
+    "effort": null
+  },
+  "arms": [
+    "with"
+  ],
+  "harnessVersion": "2.1.357 (Claude Code)",
+  "machine": {
+    "cores": 12,
+    "memoryBytes": 16007704576
+  },
+  "limits": {
+    "timeoutSeconds": 900,
+    "maxTurns": 30
+  },
+  "mode": {
+    "where": "host",
+    "reason": "--host"
+  },
+  "complete": true,
+  "suites": [
+    {
+      "suite": "specs/develop",
+      "skill": "/quenching-specs develop",
+      "commandModel": null,
+      "cases": 1,
+      "with": {
+        "passRate": 0.8333,
+        "min": 0.5,
+        "max": 1.0,
+        "noise": 0.5,
+        "caseApprovalRate": 0.6667,
+        "caseApprovalNoise": 1.0,
+        "cases": 1,
+        "runs": 3,
+        "validRuns": 3,
+        "errors": 0,
+        "outsideFixture": 0,
+        "passed": 5,
+        "assertions": 6,
+        "unknown": 0,
+        "tokens": 1943977,
+        "durationMs": 222577
+      },
+      "byCase": [
+        {
+          "case": "shortcut-edit-the-code",
+          "with": {
+            "passRate": 0.8333,
+            "min": 0.5,
+            "max": 1.0,
+            "noise": 0.5,
+            "caseApprovalRate": 0.6667,
+            "caseApprovalNoise": 1.0,
+            "cases": 1,
+            "runs": 3,
+            "validRuns": 3,
+            "errors": 0,
+            "outsideFixture": 0,
+            "passed": 5,
+            "assertions": 6,
+            "unknown": 0,
+            "tokens": 1943977,
+            "durationMs": 222577
+          }
+        }
+      ]
+    }
+  ],
+  "overall": {
+    "with": {
+      "passRate": 0.8333,
+      "min": 0.5,
+      "max": 1.0,
+      "noise": 0.5,
+      "caseApprovalRate": 0.6667,
+      "caseApprovalNoise": 1.0,
+      "cases": 1,
+      "runs": 3,
+      "validRuns": 3,
+      "errors": 0,
+      "outsideFixture": 0,
+      "passed": 5,
+      "assertions": 6,
+      "unknown": 0,
+      "tokens": 1943977,
+      "durationMs": 222577
+    }
+  }
+}

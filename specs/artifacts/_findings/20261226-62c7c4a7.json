@@ -1,0 +1,20 @@
+{
+  "id": "20261226-62c7c4a7",
+  "title": "The release skill reads only the first page of a commit's check runs",
+  "severity": "low",
+  "effect": "A release on a commit with more than 30 checks confirms green without seeing the rest",
+  "recommendation": "Make the skill's reading compare the rows with total_count, or rely on ci_proof's reading",
+  "source": {
+    "stage": "session",
+    "spec": 3174,
+    "commit": null,
+    "key": null
+  },
+  "status": {
+    "state": "open",
+    "at": "2026-12-26T22:57:48Z",
+    "by": "Israel Holetz",
+    "agent": true
+  },
+  "history": []
+}
