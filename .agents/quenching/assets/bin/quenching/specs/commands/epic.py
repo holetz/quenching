@@ -256,7 +256,8 @@ def _merge_record_explains_the_head(member: dict, state: str) -> bool:
     return bool(pr) and state == "MERGED" and named == pr
 
 
-def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict[str, str]:
+def pr_states(members: dict, root: str | None = None, timeout: int = 15, *, trust_record: bool = False,
+              limit: int | None = None) -> dict[str, str]:
     """`member id -> PR state` for every archived member carrying a `pr:` record, read from `root`
     (the repository `--root` names, not the process cwd) with `gh pr view`, or `az repos pr show`
     when the origin is Azure DevOps. A lookup that fails, or whose head is not the member's
@@ -267,14 +268,16 @@ def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict
     pays the slowest of them rather than their sum; the answer keeps the members' order.
 
     Under `defer_lookups` nothing waits: a member whose `merge:` record names its PR is `MERGED`
-    with no lookup, and the rest answer from memory, unverified until the background answers."""
+    with no lookup, and the rest answer from memory, unverified until the background answers. `trust_record` reads
+    the `merge:` record so in any process. `limit` bounds the members looked up, in the order given: the rest are
+    left out."""
     wanted = [(str(sid), m, split_ref(sid)[0]) for sid, m in members.items()
               if m and m["phase"] == "archive" and pr_number(m)]
     deferred = _DEFERRED
     recorded = {sid for sid, m, _ in wanted
-                if deferred is not None and _merge_record_names_the_pr(m)}
+                if (trust_record or deferred is not None) and _merge_record_names_the_pr(m)}
     out: dict[str, str] = dict.fromkeys(recorded, "MERGED")
-    wanted = [w for w in wanted if w[0] not in recorded]
+    wanted = [w for w in wanted if w[0] not in recorded][:limit]
     provider = (_provider(root) or "github") if any(r is None for _, _, r in wanted) else None
     origin = origin_remote(root or os.getcwd()) if deferred is not None and provider else ""
 

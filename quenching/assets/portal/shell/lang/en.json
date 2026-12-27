@@ -1462,5 +1462,11 @@
   "o deploy foi recusado: confira os módulos escolhidos e os conflitos do plano; o detalhe está no terminal do portal": "the deploy was refused: check the chosen modules and the conflicts of the plan; the detail is in the portal's terminal",
   "o store recusou o pedido; o detalhe está no terminal do portal": "the store refused the request; the detail is in the portal's terminal",
   "`{name}` não é um id de spec": "`{name}` is not a valid spec id",
-  "`{name}` passa de {limit} caracteres": "`{name}` is longer than {limit} characters"
+  "`{name}` passa de {limit} caracteres": "`{name}` is longer than {limit} characters",
+  "o pull request não teve merge": "the pull request is not merged",
+  "o pull request não foi lido": "the pull request was not read",
+  "pelo menos {what}": "at least {what}",
+  "{what} (parcial)": "{what} (partial)",
+  "nenhum valor {basis} entre os lidos": "no {basis} value among those read",
+  "Há contribuição de pull request não lido: o total é um piso.": "A contribution's pull request was not read: the total is a floor."
 }

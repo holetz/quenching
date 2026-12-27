@@ -64,7 +64,9 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
 `openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
-with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`).
+with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` with the `verdict` of
+`contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
+`totals` of `keyResult`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -480,6 +482,13 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   `totals` adds `count` (of `specs`) and, on a measure, `progress` per basis, 0 to 1: a `sum` is an
   amount against the distance from `baseline` to `target`, a `latest` or `average` is a level
   between them. The text output names each row left out, with its reason.
+- **Delivered or not.** An archived, not abandoned spec with a `pr:` record is judged by the rule of
+  an epic's member: its PR not merged is `unmerged`, not
+  read is `unread`. Either one is the row's `verdict`, leaves `specs`, `count`, `pending`, `measured`
+  and `estimated` (a `planned` row counts nowhere already) and is listed in `totals.unmerged` or
+  `totals.unread`; with any `unread`, `totals.floor` says the totals are a floor. A `merge:` record
+  naming the PR proves it with no lookup. One read asks the provider about at most 40 specs, newest
+  first: the rest are `unread`.
 - **A writer that read first.** `okr-set --expect <version>` (the objective's) and `okr-link
   --expect <version>` (the contribution's; empty: none) are compared inside the store write, on
   every retry: a different one is `sp-okr-changed` and nothing is written. `okr-link --motive` is

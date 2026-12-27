@@ -15,6 +15,7 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
+from quenching.specs.commands.epic import pr_states
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -22,12 +23,15 @@ from quenching.specs.okrs import (ARTIFACT, BASES, MAX_PER_SPEC, STATUSES, TEXT_
                                   contribution_problem, contributions, corrected, described,
                                   has_email, is_contribution, locked_change, objective_problems,
                                   printable, result_problems, results_of, STATES, summary,
-                                  totals, version_of, with_elements, writable)
+                                  totals, UNPROVEN, version_of, with_elements, writable)
+from quenching.specs.parse.epics import member_state
 from quenching.specs.parse.fields import scalar_break, set_frontmatter_record
 from quenching.specs.roles import is_agent_run
 from quenching.specs.schema import is_abandoned
 
 _SET_FLAGS = ("name", "start", "end", "owner", "state", "text", "kr")
+#: The most pull requests one read asks the provider about; the specs past it read `unread`.
+LOOKUPS = 40
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -65,30 +69,41 @@ def _result_line(result: dict) -> str:
             + _totals_line(result))
 
 
-def _abandoned(backend, ids) -> set:
-    """The spec ids among `ids` that were given up: they leave every count."""
+def _judged(backend, ids, root: str) -> tuple[set, dict[str, str]]:
+    """`(gone, doubts)` of the spec `ids`, from one read of them: the ones given up, which leave every count, and
+    `{id: one of UNPROVEN}` of the archived ones the delivery rule of an epic (`member_state`, PR looked up) does not
+    call delivered. The newest specs are looked up first."""
     read = getattr(backend, "read_specs", None)
     found = read([str(i) for i in ids]) if read and ids else {}
-    return {i for i in ids if (info := found.get(str(i))) and is_abandoned(
+    held = {str(i): found[str(i)] for i in sorted(ids, key=lambda i: (len(str(i)), str(i)), reverse=True)
+            if str(i) in found}
+    gone = {i for i in ids if (info := held.get(str(i))) and is_abandoned(
         info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))}
+    archived = {i: info for i, info in held.items() if info.get("phase") == "archive"
+                and (info.get("frontmatter") or {}).get("pr") and i not in {str(g) for g in gone}}
+    states = pr_states(archived, root, trust_record=True, limit=LOOKUPS) if archived else {}
+    words = {"unmerged": "unmerged", "unverified": "unread"}
+    said = {i: words.get(member_state(info, states.get(i), looked_up=True)) for i, info in archived.items()}
+    return gone, {i: said[str(i)] for i in ids if said.get(str(i))}
 
 
 _LEFT = ("abandoned", "noEvidence", "outOfRange", "otherUnit")
 
 
-def _detailed(result: dict, held: dict, gone: set) -> dict:
+def _detailed(result: dict, held: dict, gone: set, doubts: dict) -> dict:
     """The key result with its `totals` and the `contributions` behind them, each with the
-    `version` a correction expects and, when it is left out of the counts, why (`left`)."""
-    total = totals(result, held, gone)
-    left = {i: key for key in _LEFT for i in total.get(key, ())}
+    `version` a correction expects, the `verdict` of a spec not proven delivered and, when it is left out of the
+    counts, why (`left`)."""
+    total = totals(result, held, gone, doubts)
+    left = {i: key for key in (*_LEFT, *UNPROVEN) for i in total.get(key, ())}
     rows = [{**held[i], "spec": i, "version": version_of(held[i]),
-             **({"left": left[i]} if i in left else {})}
+             **({"verdict": doubts[i]} if i in doubts else {}), **({"left": left[i]} if i in left else {})}
             for i in sorted(held, key=lambda i: (len(str(i)), str(i)))]
     return {**result, "totals": total, "contributions": rows}
 
 
 def _with_totals(items: list[dict], held: dict | None,
-                 backend=None) -> tuple[list[dict], list[int]]:
+                 backend, root: str) -> tuple[list[dict], list[int]]:
     """`(objectives, unreadable specs)`: each key result with what the specs' contributions add
     up to. `held` is `{spec id: okr.json text}`; None (nothing to read them from) adds nothing."""
     if held is None:
@@ -98,8 +113,8 @@ def _with_totals(items: list[dict], held: dict | None,
     for spec, doc in read.items():
         for row in (doc or {}).get("contributions", []):
             rows.setdefault((str(row.get("okr")), str(row.get("kr"))), {})[spec] = row
-    gone = _abandoned(backend, sorted({spec for found in rows.values() for spec in found}))
-    out = [{**item, "keyResults": [_detailed(r, rows.get((item["id"], str(r.get("id"))), {}), gone)
+    gone, doubts = _judged(backend, sorted({spec for found in rows.values() for spec in found}), root)
+    out = [{**item, "keyResults": [_detailed(r, rows.get((item["id"], str(r.get("id"))), {}), gone, doubts)
                                    for r in results_of(item)]}
            if results_of(item) else item for item in items]
     return out, sorted(spec for spec, doc in read.items() if doc is None)
@@ -107,10 +122,13 @@ def _with_totals(items: list[dict], held: dict | None,
 
 def _totals_line(result: dict) -> str:
     total = result.get("totals") or {}
-    if not (total.get("specs") or total.get("planned") or total.get("abandoned")):
+    if not any(total.get(key) for key in ("specs", "planned", "abandoned", *UNPROVEN)):
         return ""
-    said = [f"{len(total['specs'])} spec(s)"]
-    said += [f"{basis} {total[basis]}" for basis in BASES if total.get(basis) is not None]
+    floor = bool(total.get("floor"))
+    # A mean or a last value has no lower bound: it only lacks what was not read.
+    lacks = "at least " if result.get("combine") in (None, "sum") else "partial "
+    said = [f"{'at least ' if floor else ''}{len(total['specs'])} spec(s)"]
+    said += [f"{basis} {lacks if floor else ''}{total[basis]}" for basis in BASES if total.get(basis) is not None]
     said += [f"{key} {len(total[key])}" for key in ("pending", "planned") if total.get(key)]
     return (f"\n      contributed: {' · '.join(said)}"
             + "".join(f"\n      not counted: {_left_line(row)}"
@@ -118,7 +136,8 @@ def _totals_line(result: dict) -> str:
 
 
 _WHY_LEFT = {"abandoned": "the spec was abandoned", "noEvidence": "no evidence",
-             "outOfRange": "out of range or no number", "otherUnit": "another unit"}
+             "outOfRange": "out of range or no number", "otherUnit": "another unit",
+             "unmerged": "its pull request is not merged", "unread": "its pull request was not read"}
 
 
 def _left_line(row: dict) -> str:
@@ -152,7 +171,7 @@ def cmd_okrs(args, root: str, out: Emitter) -> int:
     backend = open_backend(root)[0] if items else None
     read = getattr(backend, "read_spec_artifacts", None)
     items = [{**o, "version": version_of(o)} for o in items]
-    items, broken = _with_totals(items, read(ARTIFACT) if read else None, backend)
+    items, broken = _with_totals(items, read(ARTIFACT) if read else None, backend, root)
     if broken:
         extra["unreadableContributions"] = broken
     ident = getattr(args, "okr", None)
