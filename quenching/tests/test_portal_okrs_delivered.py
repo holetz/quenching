@@ -3,9 +3,14 @@ temporary git store with a local bare remote; the provider is faked and every na
 import contextlib
 import io
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
+import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -17,6 +22,7 @@ except ModuleNotFoundError:
 import test_portal_okrs as screen
 from quenching.specs.commands import epic as epic_cmd
 from quenching.specs.commands.cli import main
+from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import okrs as okrs_cmd
 
 ARCHIVED = "---\ntitle: {title}\ndate: 2026-01-01\noutcome: done\npr:\n  number: {pr}\n{merge}---\n"
@@ -24,9 +30,14 @@ MERGED_BY_RECORD = "merge:\n  strategy: merge-commit\n  pr: {pr}\n"
 
 
 class Delivered(screen.Case):
-    def delivery(self, pr, recorded=False):
-        merge = MERGED_BY_RECORD.format(pr=pr) if recorded else ""
+    def delivery(self, pr, recorded=False, extra=""):
+        merge = (MERGED_BY_RECORD.format(pr=pr) if recorded else "") + extra
         return self.spec(phase="archive", text=ARCHIVED.format(title=f"Entrega {pr}", pr=pr, merge=merge))
+
+    def work(self, spec, branch):
+        """Stamp the `branch.work` of an archived spec."""
+        self.fresh()
+        self.assertEqual(0, self.cli("record", spec, "branch", "--set", "base=develop", "--set", f"work={branch}")[0])
 
     def agreed(self):
         """`(state by spec, totals)`, after asserting the screen and the CLI give the same."""
@@ -40,40 +51,148 @@ class Delivered(screen.Case):
                          {r["spec"]: r.get("left") for r in shown["contributions"]})
         return states, shown["totals"]
 
+    def linked(self, *specs):
+        for spec in specs:
+            self.link(spec)
+
+    def provider(self, answers):
+        """Patch the one call: `answers` is `{PR: (state, head) | None}`; the queries made are returned."""
+        queries = []
+
+        def run(argv, **_kwargs):
+            queries.append(argv)
+            data = {alias: {"pullRequest": answers[int(n)] and dict(zip(("state", "headRefName"), answers[int(n)]))}
+                    for alias, n in re.findall(r"(p\d+): repository\([^)]*\) \{ pullRequest\(number: (\d+)", argv[4])}
+            return subprocess.CompletedProcess(argv, 1, json.dumps({"data": data}).encode(), b"")
+
+        patched = mock.patch.object(epic_cmd, "run_network", run)
+        patched.start()
+        self.addCleanup(patched.stop)
+        return queries
+
+    def merged_here(self, pr, branch):
+        """A merge of PR `pr` from `branch` in a remote ref of the clone, as `git fetch` leaves it."""
+        def git(*argv, data=None):
+            return subprocess.run(["git", "-C", self.path, *argv], input=data, capture_output=True, text=True,
+                                  check=True).stdout.strip()
+
+        tree = git("hash-object", "-w", "-t", "tree", "--stdin", data="")
+        first = git("commit-tree", tree, "-m", "a")
+        second = git("commit-tree", tree, "-p", first, "-m", "b")
+        subject = f"Merge pull request #{pr} from acme/{branch}"
+        git("update-ref", "refs/remotes/origin/develop",
+            git("commit-tree", tree, "-p", first, "-p", second, "-m", subject))
+        patched = mock.patch.object(okrs_cmd, "origin_remote", lambda _root: "https://github.com/acme/app.git")
+        patched.start()
+        self.addCleanup(patched.stop)
+
     def test_the_row_the_total_and_the_verb_say_the_same_delivery(self):
         self.declare()
         merged, open_pr, lost = self.delivery(1), self.delivery(2), self.delivery(3)
-        recorded = self.delivery(4, recorded=True)
-        for spec in (merged, open_pr, lost, recorded):
-            self.link(spec)
-        answers = {"1": ("MERGED", "", ""), "2": ("OPEN", "", ""), "3": None}
-        asked = []
+        recorded, renamed = self.delivery(4, recorded=True), self.delivery(5)
+        in_git = self.delivery(6, extra="branch:\n  work: fix/six\n")
+        unreadable = self.spec(phase="archive", text="---\ntitle: X\ndate: 2026-01-01\noutcome: done\npr: 7\n---\n")
+        self.linked(merged, open_pr, lost, recorded, renamed, in_git, unreadable)
+        self.merged_here(6, "fix/six")
+        queries = self.provider({1: ("MERGED", "a"), 2: ("OPEN", "b"), 3: None, 5: ("MERGED", "other")})
+        self.work(renamed, "fix/five")
+        self.fresh()
+        self.cli("okrs")
+        self.assertEqual(1, len(queries), "one call for all of them")
+        self.assertEqual({"1", "2", "3", "5"}, set(re.findall(r"number: (\d+)", queries[0][4])),
+                         "what the merge record or git proves is not asked")
+        states, totals = self.agreed()
+        self.assertEqual({merged: "done", open_pr: "unmerged", lost: "unread", recorded: "done", renamed: "unread",
+                          in_git: "done", unreadable: "unread"}, states)
+        self.assertEqual((90, 3, True), (totals["measured"], totals["count"], totals["floor"]))
+        self.assertEqual([int(open_pr)], [int(i) for i in totals["unmerged"]])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--root", self.path, "okrs", "cadastro-rapido"])
+        self.assertIn("at least 3 spec(s)", out.getvalue())
+        self.assertIn("at least 90", out.getvalue())
+        with mock.patch.object(okrs_cmd, "LOOKUPS", 1):
+            queries.clear()
+            self.fresh()
+            self.cli("okrs")
+        self.assertEqual(["5"], re.findall(r"number: (\d+)", queries[0][4]), "newest first")
 
-        def view(member, *_args):
-            asked.append(epic_cmd.pr_number(member))
-            return answers[epic_cmd.pr_number(member)]
+    def test_nothing_undecided_or_only_planned_asks_nothing(self):
+        self.declare()
+        recorded, planned = self.delivery(4, recorded=True), self.delivery(2)
+        self.link(recorded)
+        self.fresh()
+        self.assertEqual(0, self.cli("okr-link", planned, "cadastro-rapido", "espera", "--status", "planned",
+                                     "--why", "parcela")[0])
+        queries = self.provider({})
+        states, totals = self.agreed()
+        self.assertEqual([], queries)
+        self.assertEqual({recorded: "done", planned: "unread"}, states)
+        self.assertNotIn("floor", totals)
 
-        with mock.patch.object(epic_cmd, "_pr_view", view):
-            states, totals = self.agreed()
-            self.assertEqual({merged: "done", open_pr: "unmerged", lost: "unread", recorded: "done"}, states)
-            self.assertEqual((60, 2), (totals["measured"], totals["count"]))
-            self.assertEqual(([int(open_pr)], [int(lost)], True),
-                             ([int(i) for i in totals["unmerged"]], [int(i) for i in totals["unread"]], totals["floor"]))
-            self.assertNotIn("4", asked, "a merge record naming the PR costs no lookup")
-            out = io.StringIO()
-            with contextlib.redirect_stdout(out):
-                main(["--root", self.path, "okrs", "cadastro-rapido"])
-            text = out.getvalue()
-            self.assertIn("at least 2 spec(s)", text)
-            self.assertIn("at least 60", text)
+    def test_a_spec_the_store_does_not_return_is_not_delivered(self):
+        self.declare()
+        spec = self.spec("Sumida")
+        self.link(spec)
+        with mock.patch.object(GitBackend, "read_specs", lambda _self, ids: {str(i): None for i in ids}):
+            self.fresh()
+            totals = self.cli("okrs")[1]["okrs"][0]["keyResults"][0]["totals"]
+        self.assertEqual((0, True), (totals["count"], totals["floor"]))
 
-            # past the limit nothing is asked and nothing is taken as delivered: newest first
-            asked.clear()
-            with mock.patch.object(okrs_cmd, "LOOKUPS", 1, create=True):
+    @unittest.skipIf(os.name == "nt", "the fake `gh` is a shebang script")
+    def test_a_provider_that_hangs_is_killed_with_its_children_and_reads_unread(self):
+        self.declare()
+        spec = self.delivery(1)
+        self.link(spec)
+        with tempfile.TemporaryDirectory() as tmp:
+            pids = pathlib.Path(tmp, "pid")
+            gh = pathlib.Path(tmp, "gh")
+            gh.write_text(f"#!/bin/sh\nsleep 60 &\necho $! > {pids}\nwait\n", "utf-8")
+            gh.chmod(0o755)
+            with mock.patch.dict(os.environ, {"PATH": tmp + os.pathsep + os.environ["PATH"]}), \
+                    mock.patch.object(okrs_cmd, "LOOKUP_SECONDS", 1):
+                started = time.monotonic()
                 states, totals = self.agreed()
-            self.assertEqual({merged: "unread", open_pr: "unread", lost: "unread", recorded: "done"}, states)
-            self.assertEqual({"3"}, set(asked))
-            self.assertEqual((30, True), (totals["measured"], totals["floor"]))
+                self.assertLess(time.monotonic() - started, 20)
+            child = int(pids.read_text())
+        self.assertEqual(({spec: "unread"}, True), (states, totals["floor"]))
+        for _ in range(100):
+            try:
+                if pathlib.Path(f"/proc/{child}/stat").read_text().split(") ")[1][0] == "Z":
+                    break
+            except OSError:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("the child of the killed provider is still running")
+
+    def test_the_screen_answers_before_the_provider_does(self):
+        self.declare()
+        spec = self.delivery(1)
+        self.link(spec)
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def view(*_args):
+            release.wait(30)
+            return ("MERGED", "a", "")
+
+        with mock.patch.object(epic_cmd, "_DEFERRED", epic_cmd.DeferredLookups()), \
+                mock.patch.object(epic_cmd, "_pr_view", view):
+            started = time.monotonic()
+            row = self.row(spec)
+            self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual("unread", row["step"])
+
+    def test_on_azure_one_list_call_answers_and_an_older_pr_is_not_read(self):
+        def member(n):
+            return {"frontmatter": {"pr": {"number": str(n)}}}
+
+        rows = [{"pullRequestId": 1, "status": "completed", "sourceRefName": "refs/heads/a"}]
+        with mock.patch.object(epic_cmd, "_asked", return_value=rows) as asked:
+            views = epic_cmd._one_call([("1", member(1), None), ("2", member(2), None)], "azure-boards", ".", 1)
+        self.assertEqual([("MERGED", "a", ""), None], views)
+        self.assertEqual((1, ["az", "repos", "pr", "list"]), (asked.call_count, asked.call_args[0][0][:4]))
 
     def test_both_screens_have_words_for_every_reason_to_leave_a_row_out(self):
         assets = pathlib.Path(__file__).resolve().parents[1] / "assets"

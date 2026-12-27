@@ -7,15 +7,18 @@ with its history. `okr-link` records, corrects or retires what one spec gave one
 from __future__ import annotations
 
 import json
+import subprocess
 
+from quenching.common.config import origin_remote
 from quenching.common.output import say as print
+from quenching.common.workref import PR_FROM_RE
 from quenching.specs import activity, iterations
 from quenching.specs.areas import resolve_person
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
-from quenching.specs.commands.epic import pr_states
+from quenching.specs.commands.epic import _merge_record_names_the_pr, pr_states
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -24,14 +27,17 @@ from quenching.specs.okrs import (ARTIFACT, BASES, MAX_PER_SPEC, STATUSES, TEXT_
                                   has_email, is_contribution, locked_change, objective_problems,
                                   printable, result_problems, results_of, STATES, summary,
                                   totals, UNPROVEN, version_of, with_elements, writable)
-from quenching.specs.parse.epics import member_state
+from quenching.specs.parse.epics import member_state, pr_number
 from quenching.specs.parse.fields import scalar_break, set_frontmatter_record
+from quenching.specs.parse.records import unreadable_record
 from quenching.specs.roles import is_agent_run
 from quenching.specs.schema import is_abandoned
 
 _SET_FLAGS = ("name", "start", "end", "owner", "state", "text", "kr")
-#: The most pull requests one read asks the provider about; the specs past it read `unread`.
-LOOKUPS = 40
+#: The most pull requests one read asks the provider about, newest spec first; the specs past it read `unread`.
+LOOKUPS = 100
+#: What the one call to the provider may take, so the whole answer stays near 10 s.
+LOOKUP_SECONDS = 8
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -69,22 +75,60 @@ def _result_line(result: dict) -> str:
             + _totals_line(result))
 
 
-def _judged(backend, ids, root: str) -> tuple[set, dict[str, str]]:
+def _merged_in_git(root: str) -> set[tuple[str, str]]:
+    """`(PR, head)` of the pull request merges the local branches and remote refs already hold. Nothing is fetched."""
+    try:
+        r = subprocess.run(["git", "-C", root, "log", "--merges", "--format=%s", "--grep=^Merge pull request",
+                            "--branches", "--remotes"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return set()
+    return {(found[1], found[2]) for line in r.stdout.splitlines() if (found := PR_FROM_RE.match(line))}
+
+
+def _git_proves(info: dict, merges: set, origin: str) -> bool:
+    """Whether a merge in git names the spec's PR and its `branch.work`, in the repository of `origin`."""
+    pr, branch = info["frontmatter"].get("pr"), info["frontmatter"].get("branch")
+    work = str(branch.get("work", "")).strip() if isinstance(branch, dict) else ""
+    url = str(pr.get("url", "")).lower() if isinstance(pr, dict) else ""
+    # A GitHub URL of another repository numbers its PRs apart from the ones merged here.
+    if "/pull/" in url:
+        repo = "/".join(url.split("/pull/")[0].split("/")[-2:])
+        if not origin.lower().rstrip("/").removesuffix(".git").replace(":", "/").endswith("/" + repo):
+            return False
+    number = pr_number(info)
+    # GitHub writes `owner/branch`; Azure's merge subject, the branch alone.
+    return bool(work) and any(n == number and work in (head, head.partition("/")[2]) for n, head in merges)
+
+
+def _judged(backend, ids, counted: set, root: str) -> tuple[set, dict[str, str]]:
     """`(gone, doubts)` of the spec `ids`, from one read of them: the ones given up, which leave every count, and
-    `{id: one of UNPROVEN}` of the archived ones the delivery rule of an epic (`member_state`, PR looked up) does not
-    call delivered. The newest specs are looked up first."""
+    `{id: one of UNPROVEN}` of those not proven delivered, by the rule of an epic's member (`member_state`). The
+    provider is asked only about an archived spec in `counted` (it holds a contribution that is not `planned`) that
+    neither its `merge:` record nor git already proves."""
     read = getattr(backend, "read_specs", None)
     found = read([str(i) for i in ids]) if read and ids else {}
-    held = {str(i): found[str(i)] for i in sorted(ids, key=lambda i: (len(str(i)), str(i)), reverse=True)
-            if str(i) in found}
-    gone = {i for i in ids if (info := held.get(str(i))) and is_abandoned(
+    held = {i: found.get(str(i)) for i in sorted(ids, key=lambda i: (len(str(i)), str(i)), reverse=True)}
+    gone = {i for i, info in held.items() if info and is_abandoned(
         info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))}
-    archived = {i: info for i, info in held.items() if info.get("phase") == "archive"
-                and (info.get("frontmatter") or {}).get("pr") and i not in {str(g) for g in gone}}
-    states = pr_states(archived, root, trust_record=True, limit=LOOKUPS) if archived else {}
+    said, open_ = {}, {}
+    for i, info in held.items():
+        if i in gone:
+            continue
+        if info is None or info.get("phase") == "archive" and unreadable_record(info, "pr") is not None:
+            said[i] = "unread"
+        elif info.get("phase") == "archive" and pr_number(info) and not _merge_record_names_the_pr(info):
+            open_[i] = info
+    if open_:
+        merges, origin = _merged_in_git(root), origin_remote(root)
+        open_ = {i: info for i, info in open_.items() if not _git_proves(info, merges, origin)}
+    asked = {str(i): info for i, info in [(i, v) for i, v in open_.items() if i in counted][:LOOKUPS]}
+    states = pr_states(asked, root, LOOKUP_SECONDS, one_call=True) if asked else {}
     words = {"unmerged": "unmerged", "unverified": "unread"}
-    said = {i: words.get(member_state(info, states.get(i), looked_up=True)) for i, info in archived.items()}
-    return gone, {i: said[str(i)] for i in ids if said.get(str(i))}
+    for i, info in open_.items():
+        if word := words.get(member_state(info, states.get(str(i)), looked_up=True)):
+            said[i] = word
+    return gone, said
 
 
 _LEFT = ("abandoned", "noEvidence", "outOfRange", "otherUnit")
@@ -113,7 +157,8 @@ def _with_totals(items: list[dict], held: dict | None,
     for spec, doc in read.items():
         for row in (doc or {}).get("contributions", []):
             rows.setdefault((str(row.get("okr")), str(row.get("kr"))), {})[spec] = row
-    gone, doubts = _judged(backend, sorted({spec for found in rows.values() for spec in found}), root)
+    counted = {spec for found in rows.values() for spec, row in found.items() if row.get("status") != "planned"}
+    gone, doubts = _judged(backend, sorted({spec for found in rows.values() for spec in found}), counted, root)
     out = [{**item, "keyResults": [_detailed(r, rows.get((item["id"], str(r.get("id"))), {}), gone, doubts)
                                    for r in results_of(item)]}
            if results_of(item) else item for item in items]
