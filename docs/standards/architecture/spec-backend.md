@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3131 (ADR 0030); spec 3143
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143
 maintainer: quenching
 ---
 
@@ -393,6 +393,15 @@ and discuss under. The spec on the branch stays the source of truth.
   A local write never reaches the tracker. The first tick is a transition, because it moves the
   stage to `executing`. One spec whose facts changed is one request per sync, however many local
   writes changed it, and progress and summary ride along without causing a write.
+- **A composite's card follows its members.** A spec moved when it starts or stops being live
+  (`in-progress`, `ready`, `unmerged`) or done between the two tips. A push that moves one also
+  asks each open composite that holds it, when the lane derived at the new tip differs from the
+  one derived at the previous tip; a changed composite is asked for that difference too. A lane
+  that stays is no request, so the card's member lines and count refresh at its next one. Only
+  the direct holder can differ, because a member's status comes from its own document. Holders are
+  found by one `git grep` of the open documents, run only when a spec moved, and no document is
+  read beyond them and the members their state needs. A failed search is a card failure that names
+  each moved spec.
 - **Azure Boards.** Writes use `az boards work-item create|update`, which accept a PAT, and never
   `az rest`. `azurePlacement` (area, iteration, board column, declared state) is applied at
   create and at transitions only, so a tick never undoes a move on the board.
@@ -400,7 +409,8 @@ and discuss under. The spec on the branch stays the source of truth.
   at creation, where there is no spec yet). A card write that fails after the push landed, or a
   card provider the sync cannot resolve, is reported beside the successful result, as
   `cardFailures` entries (`sp-card-failed`, naming the spec) and a warning line, and never turns
-  the sync into a failure; the next transition refreshes the card. A capture reports only the
+  the sync into a failure; nothing retries it, and the next transition refreshes the card (a
+  composite's, its next lane change or own transition). A capture reports only the
   failures of a sync it made itself: a server keeps the backend between commands, and the failure of
   an earlier push may be solved by now.
 - **Migration.** `cq specs migrate --to git` is a dry run unless `--write`. It writes every spec
