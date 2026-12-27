@@ -186,9 +186,17 @@ describe("2476: a entrada gigante da revisão de fim", () => {
       return (spent.user + spent.system) / 1000
     }
     cost(40) // aquece o JIT, que encareceria só a primeira medida
-    const small = [cost(40), cost(40), cost(40)].sort((a, b) => a - b)[1]
-    // Dois tamanhos na mesma máquina, sem teto em segundos. Cinco vezes os heredocs: linear custa 5x,
-    // hoje custa de 10 a 12x, quadrático custa 25x. O limite do teste é só a trava.
-    expect(cost(200) / small).toBeLessThan(15)
+    // Dois tamanhos na mesma máquina, sem teto em segundos. Cada razão é de medidas vizinhas e de janelas
+    // parecidas: um comando de 200 heredocs contra a média de cinco de 40. Vale a mediana de três razões.
+    const paired = () => {
+      let small = 0
+      for (let i = 0; i < 5; i++) small += cost(40) / 5
+      return cost(200) / small
+    }
+    const ratio = [paired(), paired(), paired()].sort((a, b) => a - b)[1]
+    // Cinco vezes os heredocs: linear custa 5x, quadrático puro 25x; o guard de hoje deu de 8,6 a 13,8x em
+    // 40 execuções. Pega só um custo quadrático que domina: 20 `command.split("\n")` a mais por heredoc
+    // reprovam, 10 nem sempre, 3 passam.
+    expect(ratio).toBeLessThan(15)
   }, 300_000)
 })
