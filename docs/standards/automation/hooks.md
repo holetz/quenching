@@ -359,8 +359,9 @@ bodies first and, when one denies, writes the answer without loading a repositor
 denial would only add a reason; a body that records refused calls does not see that one). stdout is
 the dispatcher's: before any body loads, fd 1 and `sys.stdout` point at stderr, and the answer goes
 to a copy of the original, so a `print`, a closed or swapped `sys.stdout` and a child process change
-nothing. What a repository body can still take away is an `ask` or a warning, by ending the process
-or by holding the interpreter lock past the deadline.
+nothing. What a repository body can still take away, by ending the process or by holding the
+interpreter lock past the deadline, is an `ask`, a warning or another repository body's denial. It
+also runs after quenching's bodies, on what they left of the deadline.
 
 **What one start costs, and why one.** Measured on 2026-12-27 (CLI 2.1.358, Linux, Python 3.12.3, 12
 cores, loaded). With a handler per rule, a command holding `$(…)`, a backtick or `$VAR` started every
