@@ -166,9 +166,13 @@ def _misread(value: str, run: list[str]) -> bool:
 def record_defect(text: str, name: str) -> str | None:
     """The raw lines of a record the document holds and the reader did not return whole, or None
     when it was read, or there is none. Kept per document: every scope a spec is in asks again."""
-    if name.casefold() not in text.casefold():
+    wanted = name.casefold()
+    if wanted not in text.casefold():
         return None
     body, outside = _block(text)
+    # Only these lines can answer, and "pr" is in "## Problem": a document that names it below them is not scanned.
+    if wanted not in "\n".join([*body, *outside]).casefold():
+        return None
     for line, value, run in _entries(outside)[1:]:
         if _head(line) == name and _shaped(value, run[0] if run else "", name):
             return " ".join([line.strip(), *(ln.strip() for ln in run)])

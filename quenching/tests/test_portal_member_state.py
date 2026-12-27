@@ -106,6 +106,25 @@ await show(html`<${GanttView} tick=${0} />`);
 """
 
 
+class AFeatureUnderABlockedEpic(store.StoreCase):
+    """The portal's own reading of it says what `status` says (spec 3232)."""
+
+    add = TheSameStateOnEveryScreen.add
+
+    def test_the_composition_holds_what_the_inherited_block_holds(self):
+        story = self.add(store.CAPTURED.format(title="Dentro"))
+        feature = self.add("---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                           f"- [ ] S1 Dentro — spec: #{story}\n")
+        epic = self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] S1 F — spec: #{feature}\n")
+        self.cli("discover", epic, "blocked: a person decides")
+        code, found = store_loan.verb(self.root, ["compositions", feature], None)
+        self.assertEqual(0, code, found)
+        said = [i["status"] for i in self.cli("status", feature)["composition"]["items"]]
+        self.assertEqual(["blocked"], said)
+        self.assertEqual(said, [i["status"] for i in found["compositions"][feature]["items"]])
+
+
 class AStoryOfAnotherRepositoryThatIsNotRead(store.StoreCase, Screens):
     """The store's index does not list it: the composition of its feature does, and it counts on every screen."""
 

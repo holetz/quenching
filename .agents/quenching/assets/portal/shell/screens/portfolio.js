@@ -86,11 +86,13 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   const named = [...new Set(rows.map((r) => r.person).filter(Boolean))].sort(byText);
   const answering = [...named.map((p) => ["p:" + p, p]), ...(rows.some((r) => !r.person) ? [["-", tr("Sem responsável")]] : [])];
   const who = named.length > 1 && answering.some(([id]) => id === choice) ? choice : "";   // uma opção que sumiu não filtra
-  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind))
-    && (!who || (who === "-" ? !r.person : "p:" + r.person === who)));
-  const shown = base.filter((r) => (!health || r.health === health) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q)));
   const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort(byText);
   const types = [...new Map(rows.flatMap((r) => (r.types || []).map((t) => [t.id, t.name])))];
+  const inTeam = teams.includes(team) ? team : "";                      // como em `who`: o que sumiu não filtra
+  const ofKind = types.some(([id]) => id === kind) ? kind : "";
+  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!inTeam || r.team === inTeam) && (!ofKind || (r.types || []).some((t) => t.id === ofKind))
+    && (!who || (who === "-" ? !r.person : "p:" + r.person === who)));
+  const shown = base.filter((r) => (!health || r.health === health) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q)));
   const people = rows.some((r) => r.person);
   const chips = [["", tr("Todos"), base.length], ...Object.entries(HEALTH).map(([id, [word]]) => [id, word, base.filter((r) => r.health === id).length])];
   const quarters = [...new Set(rows.map(quarterOf).filter(Boolean))].sort();
@@ -134,9 +136,9 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
       <${SearchField} label=${tr("Filtrar épicos por nome")} value=${text} onInput=${setText} test="pf-text" />
       ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${mode} onPick=${setGroup} test="pf-group" /></span>` : null}
       <${Segmented} label=${tr("Saúde")} options=${chips} value=${health} onPick=${setHealth} test="pf-health" />
-      ${teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
+      ${teams.length ? html`<${Select} label=${tr("Time")} value=${inTeam} all=${tr("Todos")} options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
       ${named.length > 1 ? html`<${Select} label=${tr("Responsável")} value=${who} all=${tr("Todos")} options=${answering} onPick=${setChoice} />` : null}
-      ${types.length ? html`<${Select} label=${tr("Tipo")} value=${kind} all=${tr("Todos")} options=${types} onPick=${setKind} />` : null}
+      ${types.length ? html`<${Select} label=${tr("Tipo")} value=${ofKind} all=${tr("Todos")} options=${types} onPick=${setKind} />` : null}
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> ${tr("Ocultar concluídos")}</label>
       <span class="note end" data-test="pf-shown">${trn("{shown} de {n} épico", "{shown} de {n} épicos", rows.length, { shown: shown.length })}</span></div>
     ${picked.length ? html`<div class="filter-note" role="status"><span>${trn("{n} épico selecionado", "{n} épicos selecionados", picked.length)}</span>
