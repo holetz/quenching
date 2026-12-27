@@ -25,6 +25,8 @@ Git says what is the same content; the host says which runs happened on it. No l
   every required check is still needed to prove.
 * **`repeated`** lists each workflow that ended green on the content more than once, by push or PR,
   with the minutes of each run. It does not depend on the verdict.
+* **On GitHub the pages are asked ahead**, each once and at most `READS` at a time, and judged in a fixed order:
+  a read that failed counts only when the verdict comes to it, as if they were made one after another.
 
 `state` is `proved`, `not-proved` or `unknown` (the host did not answer, or not enough); `reasons`
 says why for the last two. Without `--commit` it judges the last merge into the primary of the remote,
@@ -37,6 +39,8 @@ from __future__ import annotations
 import json
 import os
 import re
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 from urllib.parse import quote
 
@@ -49,6 +53,7 @@ from quenching.git.base import branch_flow
 from quenching.git.pull import _tool as _host_tool
 
 PAGE = 100
+READS = 6
 AZURE_TOP = 200
 RED = ("failure", "timed_out", "startup_failure", "failed")
 GREEN = ("success", "succeeded")
@@ -69,14 +74,18 @@ def _tool(cwd: str, *argv: str) -> tuple[int, str, str]:
 
 
 def _json(argv: list[str], what: str):
-    code, out, err = _tool("", *argv)
+    return _parsed(argv[0], _tool("", *argv), what)
+
+
+def _parsed(tool: str, answer: tuple[int, str, str], what: str):
+    code, out, err = answer
     if code != 0:
         said = (err or out).strip().splitlines()
-        raise Unanswered(f"{what}: {said[-1] if said else f'{argv[0]} exited {code}'}")
+        raise Unanswered(f"{what}: {said[-1] if said else f'{tool} exited {code}'}")
     try:
         return json.loads(out)
     except json.JSONDecodeError:
-        raise Unanswered(f"{what}: {argv[0]} returned an unreadable payload") from None
+        raise Unanswered(f"{what}: {tool} returned an unreadable payload") from None
 
 
 def _when(stamp: object) -> datetime:
@@ -122,17 +131,46 @@ def _ending(run: dict) -> str:
     return f"ended {run['conclusion']}" if run["completed"] else "is not finished"
 
 
+def _ended_red(run: dict) -> bool:
+    return run["completed"] and run["conclusion"] in RED
+
+
+def _may_hide_a_red(run: dict) -> bool:
+    return not run["completed"] or run["conclusion"] in CANCELLED
+
+
 class GitHub:
     """Runs by commit, and the jobs of a run by the name a required check carries."""
 
     def __init__(self, repo: str, primary: str):
-        self.repo, self.primary = repo, primary
+        self.primary = primary
+        self._pool = ThreadPoolExecutor(READS)
+        self._asked: dict[str, Future] = {}
+        self._required = self._pool.submit(required_checks.read, _tool, repo, "gh", primary)
+
+    def close(self) -> None:
+        """Drop the reads still queued and wait for the running ones, so none outlives the answer."""
+        self._pool.shutdown(cancel_futures=True)
+
+    def _ahead(self, path: str) -> Future:
+        """Ask for `path`, once, without waiting. Only `_api` judges what came, a failure included."""
+        if path not in self._asked:
+            self._asked[path] = self._pool.submit(_tool, "", "gh", "api", f"repos/{{owner}}/{{repo}}/{path}")
+        return self._asked[path]
 
     def _api(self, path: str, what: str):
-        return _json(["gh", "api", f"repos/{{owner}}/{{repo}}/{path}"], what)
+        return _parsed("gh", self._ahead(path).result(), what)
+
+    @staticmethod
+    def _runs_of(commit: str) -> str:
+        return f"actions/runs?head_sha={commit}&per_page={PAGE}"
+
+    @staticmethod
+    def _jobs_of(run: dict, *, every_attempt: bool = False) -> str:
+        return f"actions/runs/{run['id']}/jobs?{'filter=all&' if every_attempt else ''}per_page={PAGE}"
 
     def required(self) -> list[str]:
-        row = required_checks.read(_tool, self.repo, "gh", self.primary)
+        row = self._required.result()
         if row["state"] == "unreadable":
             raise Unanswered(f"the required checks of {self.primary}: {row['why']}")
         return row["contexts"]
@@ -149,31 +187,39 @@ class GitHub:
                                         for p in same if (p.get("head") or {}).get("sha") == head)
 
     def runs(self, content: dict) -> list[dict]:
-        found, from_pr = [], None
-        for commit in filter(None, (content["commit"], content["head"])):
-            page = self._api(f"actions/runs?head_sha={commit}&per_page={PAGE}", f"the runs of {commit[:9]}")
+        found: list[dict] = []
+        commits = [commit for commit in (content["commit"], content["head"]) if commit]
+        for commit in commits:
+            self._ahead(self._runs_of(commit))
+        if content["head"] and content["pr"] is not None:
+            self._ahead(f"pulls/{content['pr']}")
+        for commit in commits:
+            page = self._api(self._runs_of(commit), f"the runs of {commit[:9]}")
             if page.get("total_count", 0) > PAGE:
                 raise Unanswered(f"the runs of {commit[:9]}: more than {PAGE}")
-            for row in page.get("workflow_runs") or []:
-                event = row.get("event")
-                if event in PR_EVENTS:
-                    if commit != content["head"] or content["pr"] is None:
-                        continue
-                    if from_pr is None:
-                        from_pr = self._only_into_primary(content["pr"], commit)
-                    if not from_pr:
-                        continue
-                elif event not in OWN_EVENTS:
-                    continue
-                found.append(_run(row["id"], str(row["path"]).split("@")[0], event, commit,
-                                  row.get("status") == "completed", row.get("conclusion"),
-                                  row.get("run_started_at"), row.get("updated_at")))
+            of_the_pr = PR_EVENTS if commit == content["head"] and content["pr"] is not None else ()
+            listed = [_run(row["id"], str(row["path"]).split("@")[0], row.get("event"), commit,
+                           row.get("status") == "completed", row.get("conclusion"),
+                           row.get("run_started_at"), row.get("updated_at"))
+                      for row in page.get("workflow_runs") or [] if row.get("event") in (*OWN_EVENTS, *of_the_pr)]
+            if not any(map(_ended_red, [*found, *listed])):   # a red run decides without the jobs
+                self._jobs_ahead(listed)
+            if any(run["event"] in PR_EVENTS for run in listed) and not self._only_into_primary(content["pr"], commit):
+                listed = [run for run in listed if run["event"] not in PR_EVENTS]
+            found += listed
         return found
+
+    def _jobs_ahead(self, runs: list[dict]) -> None:
+        for run in filter(_may_hide_a_red, runs):
+            self._ahead(self._jobs_of(run, every_attempt=True))
+        for run in runs:
+            if run["completed"]:
+                self._ahead(self._jobs_of(run))
 
     def red_jobs(self, run: dict) -> list[str]:
         """The jobs of a cancelled or unfinished run whose last attempt that ended them ended them red."""
         what = f"the jobs of run {run['id']}, {_ending(run)}"
-        page = self._api(f"actions/runs/{run['id']}/jobs?filter=all&per_page={PAGE}", what)
+        page = self._api(self._jobs_of(run, every_attempt=True), what)
         jobs = page.get("jobs") if isinstance(page, dict) else None
         if not isinstance(jobs, list) or page.get("total_count") != len(jobs):
             raise Unanswered(f"{what}: the list did not come whole")
@@ -194,7 +240,7 @@ class GitHub:
         for run in runs:
             if not run["completed"] or set(wanted) <= good:
                 continue
-            page = self._api(f"actions/runs/{run['id']}/jobs?per_page={PAGE}", f"the jobs of run {run['id']}")
+            page = self._api(self._jobs_of(run), f"the jobs of run {run['id']}")
             good |= {job.get("name") for job in page.get("jobs") or [] if job.get("conclusion") in GREEN}
         return good
 
@@ -205,6 +251,9 @@ class Azure:
     def __init__(self, repo: str, primary: str, url: str):
         self.repo, self.primary, self.url = repo, primary, url
         self.verdict = build_policy.read(_tool, repo, url, primary)
+
+    def close(self) -> None:
+        """Its reads are made one at a time, so nothing is left running."""
 
     def required(self) -> list[str]:
         if self.verdict["state"] == "unreadable":
@@ -270,7 +319,7 @@ def _hidden_red(host: "GitHub | Azure", runs: list[dict]) -> list[dict]:
     """The cancelled and unfinished runs with a red job. One that is found decides, though another did not answer."""
     red, unanswered = [], None
     for run in runs:
-        if not run["completed"] or run["conclusion"] in CANCELLED:
+        if _may_hide_a_red(run):
             try:
                 if jobs := host.red_jobs(run):
                     red.append({**run, "jobs": jobs})
@@ -287,7 +336,7 @@ def judge(host: "GitHub | Azure", content: dict) -> dict:
     try:
         out["runs"] = runs = host.runs(content)
         out["repeated"] = _repeated(runs)
-        out["red"] = [run for run in runs if run["completed"] and run["conclusion"] in RED]
+        out["red"] = [run for run in runs if _ended_red(run)]
         out["red"] = out["red"] or _hidden_red(host, runs)
         if out["red"]:
             out["state"] = "not-proved"
@@ -299,7 +348,8 @@ def judge(host: "GitHub | Azure", content: dict) -> dict:
         if not wanted:
             out["reasons"] = [f"{host.primary} requires no check, so nothing says which run is the gate"]
             return out
-        missing = [name for name in wanted if name not in host.passed(runs, wanted)]
+        passed = host.passed(runs, wanted)
+        missing = [name for name in wanted if name not in passed]
     except Unanswered as exc:
         out["reasons"] = [str(exc)]
         return out
@@ -357,7 +407,8 @@ def cmd_proof(args) -> int:
         verdict = {"state": "unknown", "required": [], "runs": [], "red": [], "repeated": [],
                    "reasons": [f"{remote} is not an `origin` on GitHub or Azure DevOps, so no CI was asked"]}
     else:
-        verdict = judge(host, content)
+        with closing(host):
+            verdict = judge(host, content)
     payload = {"ok": verdict["state"] == "proved", "releaseBranch": primary, **content, **verdict}
     emit(args.json, payload, _render(payload))
     return OK if payload["ok"] else FINDINGS
