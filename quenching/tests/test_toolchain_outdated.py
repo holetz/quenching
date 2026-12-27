@@ -849,6 +849,167 @@ class Outdated(unittest.TestCase):
                          tuple(REGISTRY[POLICY_KEY][k] for k in ("choices", "default", "scope")))
 
 
+class Revision(unittest.TestCase):
+    """Spec 3189: the check of a release reads the commit being released, not the checkout."""
+
+    VULNERABLE = LOCK
+    CLEAN = LOCK.partition('[[package]]\nname = "deep"')[0]   # without the vulnerable package
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name, "repo")
+        self.root.mkdir()
+        self.world = World()
+        for name in ("run", "request"):
+            patch = mock.patch.object(sources, name, getattr(self.world, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.world.records["deep"] = [advisory("deep", "PyPI", {"introduced": "0"})]
+        self.git("init", "-q", "-b", "main")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T"),
+                           ("commit.gpgsign", "false"), ("core.hooksPath", str(self.root / "none"))):
+            self.git("config", key, value)
+        self.put("uv.lock", self.CLEAN)
+        self.policy("low")
+        self.commit("clean")
+
+    def git(self, *argv: str, cwd: pathlib.Path | None = None) -> str:
+        return subprocess.run(["git", *argv], cwd=cwd or self.root, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def put(self, name: str, text: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def policy(self, severity: str | None = "low", **more) -> None:
+        release = ({"blockVulnerabilityFrom": severity} if severity else {}) | more
+        self.put(".agents/quenching.json", json.dumps({"specs": {"release": release}}))
+
+    def commit(self, subject: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", subject)
+        return self.git("rev-parse", "HEAD")
+
+    def branch(self, name: str) -> str:
+        """Commit what was put on a branch of its own, and go back to `main`."""
+        self.git("checkout", "-q", "-b", name)
+        sha = self.commit(name)
+        self.git("checkout", "-q", "main")
+        return sha
+
+    def cli(self, *argv: str, root: pathlib.Path | None = None) -> tuple[int, dict]:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            code = main(["--root", str(root or self.root), "outdated", "--json", *argv])
+        return code, json.loads(out.getvalue())
+
+    def test_the_commit_is_judged_whatever_the_checkout_holds(self):
+        self.put("uv.lock", self.VULNERABLE)
+        sha = self.branch("released")
+        self.assertEqual(0, self.cli()[0])
+        before = self.git("status", "--porcelain"), self.git("rev-parse", "HEAD")
+        place = self.root.parent / "tmp"
+        place.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(place)):
+            code, payload = self.cli("--rev", "released")
+        self.assertEqual((1, sha, str(self.root)), (code, payload["commit"], payload["root"]))
+        self.assertEqual(["deep 0.1: GHSA-1"], payload["blocking"])
+        self.assertIn(f"at commit {sha}", human(payload))
+        self.assertEqual(before, (self.git("status", "--porcelain"), self.git("rev-parse", "HEAD")))
+        self.assertEqual([], list(place.iterdir()))
+        self.put("uv.lock", self.VULNERABLE)   # uncommitted
+        self.assertEqual(1, self.cli()[0])
+        self.assertEqual(0, self.cli("--rev", "HEAD")[0])
+        self.assertIsNone(self.cli()[1]["commit"])
+
+    def test_the_block_and_the_exceptions_are_the_commit_s(self):
+        self.put("uv.lock", self.VULNERABLE)
+        self.commit("vulnerable")
+        self.policy(None)
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((1, "low"), (code, payload["policy"]["from"]))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "no block")
+        self.policy("low")
+        self.assertEqual(0, self.cli("--rev", "HEAD")[0])
+        self.world.osv_down = True
+        self.commit("block again")
+        self.policy("low", uncheckedExceptions=[{"dependency": name, "reason": "x"}
+                                                for name in ("web", "lint", "deep")])
+        self.assertEqual(0, self.cli()[0])
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((1, []), (code, payload["exceptions"]["used"]))
+
+    def test_a_commit_takes_no_declaration_from_above_the_temporary_folder(self):
+        self.git("rm", "-q", "-r", ".agents")
+        self.commit("no configuration")
+        above = self.root.parent / "above"
+        (above / ".agents").mkdir(parents=True)
+        (above / ".agents" / "quenching.json").write_text(
+            json.dumps({"specs": {"release": {"blockVulnerabilityFrom": "low"}}}), encoding="utf-8")
+        with mock.patch.object(tempfile, "tempdir", str(above)):
+            code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((0, None), (code, payload["policy"]["from"]))
+
+    def test_a_folder_of_the_repository_reads_its_own_part_under_the_top_s_block(self):
+        self.put("site/uv.lock", self.VULNERABLE)
+        self.commit("site")
+        code, payload = self.cli("--rev", "HEAD", root=self.root / "site")
+        self.assertEqual((1, ["uv.lock"]), (code, payload["ecosystems"][0]["sources"]))
+
+    def test_a_configuration_file_that_cannot_be_read_refuses(self):
+        blob = self.git("rev-parse", "HEAD:.agents/quenching.json")
+        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((2, "tc-revision-unreadable"), (code, payload["code"]))
+        self.assertIn(".agents/quenching.json", payload["message"])
+
+    def test_an_invalid_policy_of_the_commit_refuses_and_names_the_commit(self):
+        self.policy("severe")
+        sha = self.commit("severe")
+        self.policy("low")
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((2, "sp-selective-config-invalid"), (code, payload["code"]))
+        self.assertNotIn(tempfile.gettempdir() + os.sep + "cq-outdated", payload["message"])
+        self.assertNotIn(sha[:12] + "/", payload["message"])
+
+    def test_what_the_commit_lists_and_cannot_be_read_is_unchecked(self):
+        self.put("web/package.json", json.dumps({"dependencies": {"ui": "1"}}))
+        self.put(".github/workflows/ci.yml", WORKFLOW)
+        self.commit("more")
+        blob = self.git("rev-parse", "HEAD:web/package.json")
+        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        # a symbolic link written into the tree, so the case needs no privilege to make one
+        link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
+                              input="elsewhere", capture_output=True, text=True).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{link},linked/uv.lock")
+        self.git("commit", "-q", "-m", "link")
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual(1, code)
+        self.assertEqual({"web/package.json", "linked/uv.lock"},
+                         {entry["source"] for entry in payload["unchecked"]
+                          if entry["source"] == entry["dependencies"][0]})
+        self.assertIn("linked/uv.lock", human(payload))
+
+    def test_an_unreadable_file_stops_even_where_nothing_else_is_declared(self):
+        self.git("rm", "-q", "uv.lock")
+        self.git("commit", "-q", "-m", "no lock")
+        link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
+                              input="elsewhere", capture_output=True, text=True).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{link},uv.lock")
+        self.git("commit", "-q", "-m", "link")
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((1, []), (code, payload["ecosystems"]))
+        self.assertIn("not checked for vulnerabilities", human(payload))
+
+    def test_a_revision_that_names_no_commit_refuses(self):
+        for rev in ("nope", "-x", "HEAD:uv.lock"):
+            with self.subTest(rev=rev):
+                code, payload = self.cli(f"--rev={rev}")
+                self.assertEqual((2, "tc-revision-unknown"), (code, payload["code"]))
+
+
 class Versions(unittest.TestCase):
     def test_order(self):
         ordered = ["1.0.dev1", "1.0", "1.0.post1", "1.0.1", "v1.2", "1.10", "2.0.0-rc.1", "2.0.0"]

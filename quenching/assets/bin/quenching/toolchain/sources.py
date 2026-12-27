@@ -626,7 +626,7 @@ def _npm_updates(folder: str, name: str, versions: set[str], cutoff: str) -> lis
 
 
 @contextlib.contextmanager
-def _throwaway_folder():
+def throwaway_folder():
     """A temporary folder that a SIGTERM removes too: the default action skips every `finally`. Only
     the main thread may set a handler, and one the process already has is left alone."""
     with tempfile.TemporaryDirectory(prefix="cq-outdated-") as folder:
@@ -658,7 +658,7 @@ def _lend_settings(settings: Path, folder: str) -> None:
         shutil.copymode(settings, lent)
 
 
-def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
+def npm_answer(root: Path, lock: str, cutoff: str, snapshot: Any = None) -> Answer:
     answer = Answer()
     packages = read_json(root / lock).get("packages")
     if not isinstance(packages, dict) or not packages:
@@ -701,7 +701,7 @@ def npm_answer(root: Path, lock: str, cutoff: str) -> Answer:
     if not locked:
         return answer
 
-    with _throwaway_folder() as folder:
+    with throwaway_folder() as folder:
         Path(folder, "package.json").write_text("{}\n", encoding="utf-8")
         settings = (root / lock).parent / ".npmrc"   # the target's registry
         if settings.is_file():
@@ -851,14 +851,14 @@ def _action(slug: str, shas: dict[str, set[str]], cwd: str,
     return name, list(pinned.values()), answer
 
 
-def actions_answer(root: Path, workflows: list[str], cutoff: str) -> Answer:
+def actions_answer(root: Path, workflows: list[str], cutoff: str, cwd: Path) -> Answer:
     answer = Answer()
     pins: dict[str, dict[str, set[str]]] = {}
     for path in workflows:
         for slug, ref in action_uses(root, path):
             if is_sha(ref):
                 pins.setdefault(slug, {}).setdefault(ref, set()).add(path)
-    found = _each(sorted(pins), lambda slug: _action(slug, pins[slug], str(root), cutoff),
+    found = _each(sorted(pins), lambda slug: _action(slug, pins[slug], str(cwd), cutoff),
                   answer.reasons)
     for _name, _versions, part in found:
         answer.add(part)
