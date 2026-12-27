@@ -28,8 +28,7 @@ is a scope (a path inside a front), and the flow is `align`.
 
 Each front's text lives in a reference its own module installs:
 `.agents/quenching/references/<front>-align/align.md` and `…/status.md` (`security` has the latter
-only), with its bands and contracts beside them. A front whose module is not installed has no
-folder: it is `not-installed: <module>`. The `knowledge` status is the `status` flow of
+only), with its bands and contracts beside them. The `knowledge` status is the `status` flow of
 `/quenching-knowledge`, run inline; the `components` align carries the `harness-align` step (`.agents/quenching/references/components-align/harness-align.md`).
 
 **Following a front.** Read its reference whole, once, and follow it inline, with the inherited
@@ -111,6 +110,9 @@ inside one, probe only that front and mark the others skipped by scope.
   `malformed` to `flows`, or report them when it is out. Never rewrite a human-edited file. Exit 0 conforms.
 - **leaked secrets** (not a front, only with `security` installed) — follow
   `.agents/quenching/references/security-align/leak-offer.md`, never under the batch OK.
+- **findings to return** (not a front, only on a run of every front and with `quenching-specs`
+  installed) — `.agents/quenching/references/align/findings-return.md` §The probe. A `digest` is work:
+  the conformant stop below does not end the run.
 
 **Not applicable** is a front whose probe found no declared root or conventional signal;
 **skipped** is an explicit scope exclusion or an earlier hard failure. A present front with no
@@ -184,13 +186,15 @@ Ask one yes at a time.
 
 ### Re-probe and convergence
 
-Re-run the applicability probes and cross-front edges after a pass. Check whether design added
-standards, components changed the automation registry, ops changed the operations inventory or
-registry, proof gained resources for generated listings, toolchain changed runtime/dependency
-evidence, delivery changed workflow reachability, opensource wrote an artifact another front reads,
-or flows changed `.agents/quenching.json`. A changed edge
-justifies another pass under the same authorization; an unchanged pass with residue is residue, not
-a reason to spin. Stop at convergence, residue, or the cap of 3 cross-front passes.
+Re-run the applicability probes and cross-front edges after a pass: what one front wrote
+may be another's input (standards, registries, inventories, generated listings, runtime evidence, workflow
+reachability, community artifacts, `.agents/quenching.json`). A changed edge
+justifies another pass under the same authorization; an unchanged one is residue. Stop at convergence, residue, or the cap of 3 cross-front passes.
+
+### The return to quenching
+
+Only on a `digest`: follow §The question of the same reference. It publishes outside the repository: the
+Authorization OK never covers it, and an unattended run sends nothing.
 
 ### Report
 
@@ -218,8 +222,6 @@ audit: follow `.agents/quenching/references/security-align/status.md` (it runs
 
 ## Invariants
 
-- Residue owned by `/quenching-knowledge add`, `/quenching-knowledge learn`,
-  `/quenching-knowledge define`, `/quenching-specs develop`, `/quenching-specs conclude`
-  or `/quenching-components command-new` goes to that command.
+- Residue goes to the command that owns it.
 - Never delete or retire a skill on `sk-unused`: the human decides.
 - The `.claude/` surface and any visual world are installed only on a front's own plan.

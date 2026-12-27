@@ -74,6 +74,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/home.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
@@ -544,6 +546,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/finding_return.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/findings_import.py": "source",
@@ -619,6 +623,8 @@
     ".agents/quenching/assets/bin/quenching/specs/effort.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/finding_return.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
 
@@ -949,6 +955,8 @@
     ".agents/quenching/references/align/convergence.md": "source",
 
     ".agents/quenching/references/align/evidence-doctrine.md": "source",
+
+    ".agents/quenching/references/align/findings-return.md": "source",
 
     ".agents/quenching/references/align/sweep-doctrine.md": "source",
 
