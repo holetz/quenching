@@ -232,7 +232,13 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
 
 def open_blocks(backend, infos: dict[str, dict] | None = None) -> dict[str, tuple[str, str]]:
     """`inherited_blocks` over the store. `infos`: every open spec, when the caller read them; a
-    member outside them is read only below a blocked one."""
+    member outside them is read only below a blocked one. A kept answer is not edited."""
+    if infos is None:
+        return backend.kept_by_heads("open_blocks", lambda: _inherited_over(backend, None))
+    return _inherited_over(backend, infos)
+
+
+def _inherited_over(backend, infos: dict[str, dict] | None) -> dict[str, tuple[str, str]]:
     def batch(ids: list) -> dict:
         return backend.read_specs([int(i) if str(i).isdigit() else i for i in ids]) if ids else {}
 

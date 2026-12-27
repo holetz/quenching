@@ -1473,6 +1473,20 @@ class GitBackend(SpecBackend):
             held = self._kept[name] = (key, make())
         return held[1]
 
+    def kept_by_heads(self, name: str, make):
+        """`kept` under the two commits that decide what a read sees. Kept only when both were read
+        and still stand once `make` is done: a ref that moved in between keys nothing."""
+        if not self.keep_derived:
+            return make()
+        heads = self._heads()
+        held = self._kept.get(name)
+        if held is not None and held[0] == heads:
+            return held[1]
+        value = make()
+        if self._heads() == heads and not (self.tip_unread or self.pending_unread):
+            self._kept[name] = (heads, value)
+        return value
+
     def archive_key(self) -> tuple[tuple[int, str], ...]:
         """`(id, blob)` of every archived document."""
         snapshot = self._view()

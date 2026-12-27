@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import os
 
-from quenching.common.output import say as print
+from quenching.common.output import answer_json, say as print
 from quenching.common.config import keeps_git_store, repository_document
 from quenching.common.io import write_text
 from quenching.specs import claims
@@ -244,7 +244,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         obj = {"ok": True, **front_fields(root), "lean": True, "count": total,
                "specs": rows, "unavailable": unavailable, **page}
         if args.json:
-            print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
+            print(answer_json(_contracted(obj, "specList", args)))
             return 0
         print(f"specs — {backend.name} lean front ({len(rows)})")
         for row in rows:
@@ -319,7 +319,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     mark_waits(backend, rows, seen)
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
-        print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
+        print(answer_json(_contracted(obj, "specList", args)))
         return 0
     if not rows:
         print(f"no specs on the {backend.name} front")
@@ -477,7 +477,7 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
     rows = [_brief_row(got[i]) if got.get(i) else {"id": i, "found": False} for i in ids]
     obj = {"ok": True, "specs": rows}
     if args.json:
-        print(json.dumps(out.announced(obj), indent=2, ensure_ascii=False))
+        print(answer_json(out.announced(obj)))
         return 0
     print(out.receipt_line(), end="")
     for row in rows:
@@ -728,8 +728,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         print(_line(_project(out.announced(obj), fields)))
         return 0
     if args.json:
-        print(json.dumps(_contracted(out.announced(obj), "specStatus", args), indent=2,
-                         ensure_ascii=False))
+        print(answer_json(_contracted(out.announced(obj), "specStatus", args)))
         return 0
     scope = plan = obj
     service, sections, records, ready = (obj["service"], obj["sections"], obj["records"],
