@@ -448,6 +448,13 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         others = {key: specs for key, specs in others.items() if specs}
         taken = taken_back(sid, others, local, seen.get("proven", {}), documents)
         left = {key: specs for key, specs in others.items() if key not in taken}
+        # Already counted here and still elsewhere (a take-back whose other write was dropped): the
+        # other record loses it, whether or not this one changes.
+        twice = {key: specs for key in read if key in mine and (specs := held_by.get(key, set()) - {sid})}
+        if info and not unavailable:
+            for key in taken_back(sid, twice, local, seen.get("proven", {}), documents):
+                for holder in twice[key]:
+                    moves.setdefault((holder, sid), set()).add(key)
         if left:
             own = [row for row in own if session_key(row[0], row[1]) not in left]
             sessions[sid] = own

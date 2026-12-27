@@ -358,7 +358,12 @@ this machine reads it shorter than the holder stored it, or when the record that
 kept. A record that loses a session keeps every other entry as stored, `date` too, and no clock is
 read for it: its numbers are the sums of what is left, so a kept session that overlapped the moved
 one does not get those minutes back. A dry run and a write list every field they change, old and
-new, on every record they write. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
+new, on every record they write.
+
+A take-back writes two records, and a push can refuse one of them. When that one is dropped
+(`cq specs push --drop <id>`), measuring the taking spec again repairs it: a session it already
+holds, whose own calls work it and no other, leaves every other record. Until then a dropped
+holder write leaves the session counted twice, and a dropped taker write leaves it in neither. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
 OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.
