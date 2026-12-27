@@ -10,8 +10,8 @@ Warns (exit 0 + context); never blocks. It is not a security boundary: it reads 
 so a hook path set through a variable, an alias or `git config` before the call goes unseen.
 
 Each regex is a fast path; a hit is confirmed on the parsed command, so text that only mentions
-a blanket `git add` or a bypass flag (an echo, a quoted message, a heredoc line that is not `git`)
-stays silent. Lines are split on newlines when each parses alone, else the whole command is one
+a blanket `git add` or a bypass flag (an echo, a quoted message, a heredoc line that is not `git`,
+the source a `python3` or `node` here-document holds) stays silent. Lines are split on newlines when each parses alone, else the whole command is one
 stream; input that is not JSON or does not tokenize keeps the regex's verdict.
 
 Runs under Claude Code and the GitHub Copilot harness, from bash, PowerShell or cmd — the deploy
@@ -33,6 +33,10 @@ BYPASS_STRETCH = re.compile(r"[^\n]+")
 GIT = re.compile("git")
 GIT_ANY_CASE = re.compile("git", re.I)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# A here-document with a quoted delimiter that Python or Node reads: its lines are that program's
+# source, which the shell never runs.
+SOURCE_BODY = re.compile(r"""^([^\n]*?(?:^|[;&|(])[ \t]*(?:[\w./-]*/)?(?:python[0-9.]*|node)(?=[ \t<])"""
+                         r"""[^\n;&|]*<<-?[ \t]*(['"])(\w+)\2[^\n]*)\n(?s:.*?)^[ \t]*\3$""", re.M)
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
 GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
                         "--config-env")
@@ -155,7 +159,7 @@ def _hits(raw: str) -> set[str]:
         return set()
     try:
         command = json.loads(raw)["tool_input"]["command"]
-        streams = _streams(command)
+        streams = _streams(SOURCE_BODY.sub(r"\1", command))
     except (ValueError, KeyError, TypeError):
         return fast
     confirmed: set[str] = set()

@@ -1,6 +1,7 @@
 """`warn-git-add-all.py` — the PreToolUse guard that flags blanket staging without ever blocking."""
 
 import _paths  # noqa: F401
+import importlib.util
 import json
 import pathlib
 import random
@@ -192,6 +193,31 @@ class TheFastPathCost(unittest.TestCase):
         assert_linear(self, self.body.decide, event, 1250)
         flagged = self.body.decide(json.dumps({"tool_input": {"command": command + "git add -A\n"}}))
         self.assertIn("/quenching-git commit", flagged["systemMessage"])
+
+
+class TheSourceAHeredocHolds(unittest.TestCase):
+    """The one shell handler reads every command (spec 3245), scripts that edit text included."""
+
+    def body(self):
+        spec = importlib.util.spec_from_file_location("warn_heredoc", HANDLER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def answer(self, command):
+        return self.body().decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}))
+
+    def test_a_python_or_node_source_is_not_read_as_commands(self):
+        for opener in ("python3 - <<'PY'", 'cd a && /usr/bin/python3 <<"PY"', "node <<'PY'"):
+            with self.subTest(opener=opener):
+                self.assertEqual({}, self.answer(f"{opener}\ns = 'don''t'\ngit commit --no-verify\ngit add .\nPY"))
+
+    def test_what_the_shell_runs_is_still_warned(self):
+        for command in ("bash <<'E'\ngit add .\nE", "python3 <<'E'\nx\nE\ngit add -A",
+                        "git add -A; python3 <<'E'\nx\nE", "python3 <<E\ngit add .\nE",
+                        "cat > python.sh <<'E'\ngit add .\nE"):
+            with self.subTest(command=command):
+                self.assertIn("systemMessage", self.answer(command))
 
 
 if __name__ == "__main__":

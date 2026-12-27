@@ -185,9 +185,9 @@ blocked.** The same `assets/hooks/test-required.py` answers the dispatcher throu
 `opencode-guard` applies the same rules (`testRun` in `judge.ts`). Both read the `tests.scopes`
 block `cq deploy` writes into [`rules.json`](#the-declarative-rules) from the repository's own
 configuration, so a changed scope takes effect at the next `cq deploy --write` and `--check` reports
-the difference. `modules.json` declares the three handlers with `"when": "testScopes"`: a target
-with no scope gets none and starts no process. The `PreToolUse` `if` rules are derived from the last
-plain word of each scope, plus `*cq*proof*run*`.
+the difference. `modules.json` declares the three hooks with `"when": "testScopes"`: a target
+with no scope gets none. On a shell call the body reads the command only when it names `proof` or
+the last plain word of a scope (quotes and backslashes set aside).
 
 - **A test run** is a shell segment that runs a declared scope (assignments, wrappers, `bash`, `sh`,
   `./` and the interpreter's version set aside; the slot takes one argument that is not an option, or
@@ -280,62 +280,18 @@ excerpts, so a field they do not mention is **inconclusive**, never "ignored".
 counts as such an error is **inconclusive**. VS Code also reads `.claude/settings.json`, and its
 Local harness gates the Claude files behind `chat.useClaudeHooks`. So neither `args` nor `mcp_tool`
 enters the deployed entry on the strength of this survey: each needs a run on a real Copilot first.
-**`if` is the exception, by the owner's decision (2026-12-03, spec 2291):** it is published in
-`.claude/settings.json` and the Claude-family settings before a Copilot run is measured, risk
-accepted. A Copilot that ignored it would run every handler on every shell call; what one that
-rejected it would do stays **inconclusive**.
+**`if` is the exception** (owner, 2026-12-03, spec 2291): it is published in `.claude/settings.json`
+before a Copilot run is measured. **Protection never depends on a runtime honouring it** (2026-12-13,
+spec 2316): every shipped body refilters on its own (`test_hook_rules_cost.py`), and since spec 3245
+the deploy writes no `if` for a shipped shell body. **Residual risk:** a runtime that refuses the
+whole hooks file because of an `if` field would switch every hook off; nothing detects that today.
 
-**Decision of 2026-12-13 (spec 2316, epic 2443) replaces that accepted risk.** Protection never
-depends on a runtime honouring `if`: every hook with `if` in `quenching/assets/modules.json`
-refilters in its own body (a `FAST` pre-check, as `guard-shell.py` does), and
-`quenching/tests/test_hook_rules_cost.py` (`IfIsRefilteredInTheBody`) fails when one does not — a call its
-rules do not name gets `{}` with no file read and no process. A runtime that ignores `if` therefore
-only pays cost. No live Copilot proof is required. **Residual risk:** a runtime that refuses the
-whole hooks file because of the `if` field would switch every hook off; nothing detects that today.
-`cq doctor` is where to flag it when a detection exists.
-
-**Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
-`Bash` handlers, each appending a marker, and ran
-`claude -p "Run exactly this bash command once and then reply DONE: echo probe" --setting-sources project --mcp-config <probe.json> --strict-mcp-config --allowedTools "Bash(echo:*)" --debug-file <log>`.
-The handler with `"if": "Bash(git *)"` left no marker and the log reads
-`Skipping hook due to if condition "Bash(git *)" not matching`: **a non-matching `if` starts no
-process**. The handler with `"if": "Bash(echo *)"`, the one with none, the exec form and the
-`mcp_tool` one all ran.
-
-**Measured on `PostToolUse` too** (2026-12-04, CLI 2.1.336, Linux, spec 2321). A throwaway project
-declared five `PostToolUse` `Bash` handlers, each appending its hook input to a marker file, and
-ran `claude -p` with `--setting-sources project --strict-mcp-config --allowedTools "Bash" --debug-file <log>`.
-On `ls` the handler with `"if": "Bash(nomatch-zzz *)"` left no marker and the log reads
-`Skipping hook due to if condition "Bash(nomatch-zzz *)" not matching`: **a non-matching `if`
-starts no process here either**. On `.agents/quenching/bin/cq deploy --check` the handler with
-`"if": "Bash(*cq deploy *)"` wrote the command to its marker and the log reads
-`Hooks: PostToolUse:Bash [cat >> "$CLAUDE_PROJECT_DIR"/marker-deploy.jsonl; …] finished with status 0`;
-the one with none ran on every call. The full `settings.json`, prompts and log lines are in spec
-2321 `## Validation`. With the rules 2321 declared for `pending` (`Bash(*cq deploy *)`,
-`Bash(*scripts.toolchain.test*)`, `Bash(*verify_repo.sh*)`), `cd <repo> && python3
-quenching/assets/bin/cq deploy --target . --write`, `.agents/quenching/bin/cq deploy --check`,
-`QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` and `python3 -m scripts.toolchain.test
---affected` each matched its rule, and `ls`, `git status --short` and `echo cq deploy` matched none.
-Spec 2327 replaced the deploy rule with `Bash(*cq*deploy*--write*)`: the literal space missed
-`cq.cmd deploy`, a doubled space and a tab, all of which the body clears, and the `Stop` then
-charged a deploy already done. With no literal space the rule matches every launcher and spacing
-the body's `DEPLOYED` accepts, and `--write` still keeps `cq deploy --check` and `echo cq deploy`
-out (`quenching/tests/test_pending_hook.py`, `fnmatch` standing in for the harness wildcard).
-`PostToolUse` fires only when the command succeeded, so a failed command reaches no handler at all.
-
-**The cost it would save** is one dispatcher run per shell call: **median 70 ms** (min 50, max 91,
-30 runs, Linux, Python 3.12.3) for an event neither body acts on. Reproduce from the repository
-root; the key is `median_ms`:
-
-```bash
-python3 -I -c "import json,os,subprocess,time,statistics
-c=json.load(open('.claude/settings.json'))['hooks']['PreToolUse'][0]['hooks'][0]['command']
-e=json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','tool_input':{'command':'ls -la'}})
-v=dict(os.environ,CLAUDE_PROJECT_DIR=os.getcwd());t=[]
-for _ in range(30):
-    s=time.perf_counter();subprocess.run(['bash','-c',c],input=e,capture_output=True,text=True,env=v);t.append((time.perf_counter()-s)*1000)
-print('median_ms=%.0f'%statistics.median(t))"
-```
+**Measured on Claude Code** (CLI 2.1.334 and 2.1.336, Linux, a throwaway project whose handlers
+appended to a marker, `claude -p` with `--debug-file`): a handler whose `if` does not match starts no
+process (the log reads `Skipping hook due to if condition … not matching`), on `PreToolUse` and on
+`PostToolUse`; `PostToolUse` fires only when the command succeeded. A rule that names more than the
+program also starts its handler on a command holding `$(…)`, a backtick or `$VAR`, and one handler
+takes one rule, so a list of rules is a list of processes (spec 3245, below).
 
 ## What this repo's own surface does under it
 
@@ -366,89 +322,56 @@ dispatcher is not installed — the absence guard, inside Python — and otherwi
 the cwd the walk has nowhere to go, so the guard answers `{}` rather than a `.agents` outside the
 project.
 
-**One process per `(event, matcher)` and `if` rule, never one per hook.** Claude Code starts every
-matching hook handler in parallel, so one handler per body costs one interpreter start per body.
-The deploy writes **one** group per `(event, matcher)` pair declared in `owned.hooks`: the bodies
-with no `if` share one handler, and each distinct `if` rule gets a handler of its own running the
-same polyglot line over only the bodies whose list holds that rule, its `timeout` the widest of
-those bodies. `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
-declaration order. The answers combine: the first `permissionDecision: deny` wins and every deny
-reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`; a body that answers
-`{"decision": "block", "reason": …}` (`Stop`, `SubagentStop`, `PostToolUse`) blocks the event and the
-reasons join with `" "`. A body that is not
-installed, has no `decide` or raises is skipped; an error of the dispatcher itself prints `{}`; it
-always exits 0. A body stays runnable alone as `__main__`. An entry of the older one-per-body
-layout, or an entry without the `if` a body now declares, is still recognised as quenching's by its
-marker path, so `cq deploy --check` reports it as `settings` drift and one `--write` replaces it, in
-place, by the pair's handlers; a key the user added to a handler of the same rule stays. A body's `SystemExit`
-— at import or inside `decide` — skips that body like an exception does, and the others still
-answer.
+**One process per shell call, whatever the command.** Claude Code starts every matching handler in
+parallel, so the deploy writes one group per `(event, matcher)` pair of `owned.hooks` and, for a
+shell pair (matcher of `Bash`, `PowerShell`, `bash`, `powershell` only, on `PreToolUse` or
+`PostToolUse`), **one handler with no `if`** over every body. A narrower shell matcher of the same
+event joins the wider one. Two cases keep `if`: a pair whose bodies all declare the same single rule
+(it starts nothing on other calls, and one process on those), and a pair that is not a shell's, which
+gets one handler per rule as before. `dispatch.py` reads stdin once, calls each body's
+`decide(raw) -> dict` and combines the answers in declaration order: the first
+`permissionDecision: deny` wins and every deny reason is kept; `systemMessage` joins with `"; "`,
+`additionalContext` with `" "`; a `{"decision": "block", "reason": …}` (`Stop`, `SubagentStop`,
+`PostToolUse`) blocks and the reasons join. A body that is not installed, has no `decide`, raises or
+calls `sys.exit` is skipped; an error of the dispatcher itself prints `{}`; it always exits 0. A body
+stays runnable alone as `__main__`. An older layout (one handler per body, or per rule) is still
+recognised as quenching's by its marker path, so `cq deploy --check` reports `settings` drift and one
+`--write` replaces it in place; a key the user added to any handler it replaces stays (`async`,
+`asyncRewake` and `once` only where all of them had it).
 
-**The `if` filter.** `if` is a nonempty list of permission rules (`Tool` or `Tool(pattern)`, such
-as `Bash(git *)`). Claude Code takes exactly one rule per handler and starts no process for a
-handler whose rule does not match, so a body declares the calls it has something to say about and
-every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a double quote or a line
-break is refused, and so is `if` on any event but `PreToolUse` and `PostToolUse`, the two where the
-skip was measured (below): on `SessionStart` a handler carrying it never runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
-subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
-form no rule names (`bash -c "git commit …"`) reaches no body. A command that
-matches two rules starts two processes, whose identical denies the harness combines. A body whose
-check cannot be written as such rules declares no `if`. A harness that ignored the field would run
-every handler on every call.
+**A body is loaded only if it may have something to say.** Compiling and running `guard-shell.py`
+costs about 10 ms, the other bodies under 1 ms each, so the dispatcher loads `guard-shell` only when
+its own `FAST` pattern matches the command, and `test-required` reaches the shell tokenizer only when
+a word of a scope is there. Every shipped body refilters on its own (`test_hook_rules_cost.py`).
 
-**A command behind `env`.** The [hooks reference](https://code.claude.com/docs/en/hooks) says
-"Leading `VAR=value` assignments are stripped before matching", and the
-[permissions page](https://code.claude.com/docs/en/permissions) lists the wrappers it strips
-(`timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`) without `env`. So
-`guard-shell` names `Bash(env *)` itself. Measured on 2026-12-27 (CLI 2.1.358, Linux, `claude -p` in
-a throwaway project whose hooks wrote a marker and denied the call):
+**Repository bodies with `if`.** A body of `shared.dispatch.bodies` may not refilter, so its rules
+still hold: the deploy writes them to `rules.json` (`dispatch`), with the shells of a narrower
+matcher, and the dispatcher skips the body only when the command surely matches none. The reading is
+a superset of Claude Code's: each literal word of a rule is looked for anywhere in the command, and
+the body runs whenever the answer is not sure (a substitution or variable on a rule that names more
+than the program, a heredoc, an unpaired quote, a PowerShell alias, no `CLAUDE_CODE_ENTRYPOINT`, a
+tool other than `Bash` and `PowerShell`). A harness that ignores `if` keeps running it.
 
-| Command | `Bash(env *)` | The program's own rule |
-| --- | --- | --- |
-| `env -i gh pr merge 1`, also after `ls &&` | runs | `Bash(gh pr *)` runs too |
-| `env FOO=1 git push` | runs | `Bash(git *)` runs too |
-| `env -i gh -R o/r pr merge 1`, `env -i /usr/bin/gh pr merge 1` | runs | `Bash(gh pr *)` does not |
-| `/usr/bin/env -i gh pr merge 1` | does not | `Bash(gh pr *)` runs |
-| `FOO=1 git push` | does not | `Bash(git *)` runs |
-
-That CLI looks past `env` in fact, which neither page promises: the rule covers what the program's own
-rule misses, and every `env …` command if that reading changes. Cost: one more hook start, median 36 ms (30
-runs, `env FOO=1 ls`), only on a command that has an `env …` part.
-
-**`guard-shell` names `git`, `gh` and `az` by name and by path** (`Bash(gh *)`, `Bash(*/gh *)`, the
-same for the other two, and the `PowerShell(…)` twins). Measured on 2026-12-27 (CLI 2.1.358, Linux,
-`claude -p` in a throwaway project: one handler per rule wrote a marker, and one with no `if` denied
-every call, so no command ran):
-
-| Command | Rule that starts, of the two |
-| --- | --- |
-| `gh --version`, `gh`, `gh -R o/r pr view 1 --help`, `"gh" --version` | `Bash(gh *)` |
-| `/usr/bin/gh …`, `./gh …`, `"/usr/bin/gh" …`, also after `FOO=1` or `ls &&` | `Bash(*/gh *)` |
-| `git …`, `az …` by name; `/usr/bin/git …`, `/usr/bin/az …` | the same pair of each program |
-| `gh.exe --version` in the Bash tool | neither |
-
-A rule that names more than the program (`gh pr *`, `*/gh *`, `*/az *`, `az *repos pr *`) also started
-on a line with `$(…)` or backticks where `gh *` and `az *` did not. On every probed line where
-`Bash(gh pr *)` or `Bash(az *repos pr *)` started, `Bash(*/gh *)` or `Bash(*/az *)` started too, so
-`guard-shell` dropped the two narrow rules; `deny-claude-coauthor` keeps its `gh pr *`, so a `gh pr`
-call starts two processes. In the PowerShell tool (`pwsh` on Linux; Windows was not run) `gh *` and
-`az *` started on every line the narrow rules did, case was ignored, `gh.exe` started
-`PowerShell(gh *)`, and `& $gh pr merge 1` started no rule, the narrow ones included. No rule names a
-backslash path: not measured. Sources, read
-as search excerpts: the [permissions page](https://code.claude.com/docs/en/permissions) gives
-`PowerShell(…)` rules the shape of the Bash ones, resolves common aliases and ignores case; the
-[hooks reference](https://code.claude.com/docs/en/hooks) says a rule naming more than the program
-runs the hook on `$(…)`, backticks or `$VAR`. Neither excerpt mentions `.exe`: what is said of
-`gh.exe` here is measured only, and nothing was run on Windows. Cost: a call that started nothing before, as `gh --version`, pays one
-guard start, median 44 ms (30 runs), beside 30 ms for the command.
+**What one start costs, and why one.** Measured on 2026-12-27 (CLI 2.1.358, Linux, Python 3.12.3, 12
+cores, loaded). With a handler per rule, a command holding `$(…)`, a backtick or `$VAR` started every
+rule that names more than the program: 20 handlers here, 148 ms wall and 1,057 ms of CPU, against
+52 ms and 51 ms for one process that runs every body. Every round that closed a gap of the filter
+added rules. Of 1,083 shell commands of one machine's sessions, 73% had started no hook, 17% one and
+10% sixteen or more. One start on every call costs about 100 ms less CPU per call on average; wall
+time is about even, because a plain command now pays about 30 ms: it breaks even when one command in
+five holds `$` or a backtick. The entry imports the dispatcher, so its cached bytecode is used (29 ms
+against 38 ms through `runpy`). `-S` is not used: it saves about 2 ms and takes site-packages from
+repository bodies.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
 their parent died. So the dispatcher bounds itself: stdin and every body run on a worker thread,
 and the main thread waits `--deadline=<seconds>` — the entry's `timeout` minus 5 s, at least 1 —
-then prints `{}` and ends the process with `os._exit(0)`. **The deadline fails open**, exactly like
+then prints what is in (`{}` when nothing is) and ends the process with `os._exit(0)`. **The deadline fails open**, exactly like
 the harness timeout it precedes: a body that would have denied but had not answered yet is cut, and
-the call goes through. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
+the call goes through. In a shared shell handler each body runs in a thread of its own and the
+deadline prints the answers already in, so a slow body takes no other's denial; a body that holds
+the interpreter lock (a runaway regular expression) still does. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
 under an on-access antivirus where the chain takes 10–30 s; the repository changes it with
 `shared.dispatch.timeout` (integer ≥ 6), and `SessionStart` keeps its own 300 s.
 
@@ -458,9 +381,8 @@ document only — and shares the interpreter start of its handler instead of pay
 `.py` relative to the repository root in letters, digits, `_`, `.`, `-` and `/`, with no `..`
 segment; `event` is `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` or `SubagentStop`; anything else refuses the deploy
 (`ct-deploy-dispatch`) before a file is written, and a missing file only warns. The body exposes
-the same `decide(raw) -> dict`, joins the handlers of its `(event, matcher)` by the same `if` rule,
-after quenching's bodies — the handler without `if` when it declares none, and a pair quenching does
-not declare gets a group of its own — and the
+the same `decide(raw) -> dict`, joins the handler of its `(event, matcher)` after quenching's bodies — a
+pair quenching does not declare gets a group of its own — and the
 dispatcher resolves it against the root four levels above `.agents/quenching/assets/hooks/`,
 skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
@@ -476,7 +398,9 @@ on `PostToolUse` of Edit/Write, clears it when the shell finishes a `cq deploy �
 **once**: it deletes the marker as it blocks and answers `{}` under `stop_hook_active`, so the turn
 after the reminder is never blocked again. The quiet path costs one `os.path.exists`. Its
 `PostToolUse` is declared twice: Edit/Write and PowerShell with no `if`, and Bash with the one rule
-`Bash(*cq*deploy*--write*)` — so any other Bash call starts no process. The rule only saves cost:
+`Bash(*cq*deploy*--write*)` — the one rule of its pair, so it stays on the handler and any other
+`Bash` call starts no process. It names every launcher and spacing the body's `DEPLOYED` accepts
+(`test_pending_hook.py`), and `--write` keeps `cq deploy --check` out. The rule only saves cost:
 the body still matches the command itself, so a harness that ignores `if` gets the same result, and
 the PowerShell tool, never measured, keeps the unfiltered handler. Shipped with `quenching-specs`: `spec-pointer` shares the
 `SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
@@ -525,9 +449,9 @@ names. The identities are one constant (`AGENTS`), never a branch per client: a 
 one entry and one test case. A `Co-Authored-By:` naming a person passes. The body's name is
 historical — the declaration, the matcher and the settings entry stay stable while the scope widens.
 Rung 1 does not suffice: a skill-scoped hook misses every commit made outside
-`/quenching-git commit`. Its `if` names `git *`, `gh pr *` and `*cq git *` for `Bash` and
-`PowerShell`. Cost claim: every shell call matching one of those rules × one regex over the raw input
-inside the shared dispatcher process, zero tokens on no-match; any other call starts no process; the JSON is parsed only when that regex names a co-author. It denies rather than
+`/quenching-git commit`. Cost claim: every shell call × one regex over the raw input inside the
+shared dispatcher process, zero tokens on no-match; the JSON is parsed only when that regex names a
+co-author. It reads `gh` also as `gh.exe`, by path and with `-R`/`--repo` before `pr`. It denies rather than
 rewrites, because `updatedInput` applies only paired with `allow`, which would auto-approve the
 whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 `QUENCHING_ALLOW_CLAUDE_COAUTHOR=1` stays accepted.
@@ -537,13 +461,14 @@ whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 command that skips the git hooks — `--no-verify`, `git commit -n`, `git -c core.hooksPath=` — since
 the leak and identity gates only exist while those hooks run. Both rules share one body, so a shell
 call runs them in one body; the file keeps its first rule's name because the dispatcher is handed
-it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × one
+it by name. Cost claim: every shell call × one
 pass over the raw input per rule inside the shared dispatcher process — each rule's fast path is
 `git` then the rest, searched from the first `git` of each stretch the rule reads (between
 separators for staging, between newlines for the bypass), since read as one regex it rescanned the
 text once per `git` and took 45 s on 10,000 lines, past the dispatcher's deadline — zero tokens on
-no-match, and no process on any other call; a fast-path hit is confirmed on the tokenized
-command, so a quoted commit message or an `echo` that only mentions a flag stays silent. It reads the command text only — a hook path
+no-match; a fast-path hit is confirmed on the tokenized
+command, so a quoted commit message or an `echo` that only mentions a flag stays silent, and so
+does the source a `python3` or `node` here-document with a quoted delimiter holds. It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
@@ -605,13 +530,12 @@ with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (als
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. In Claude Code the hook starts only for a command one of its `if` rules matches; `Bash(env *)` starts it for `env …`, as measured above. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
+destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Its `if` names `git`, `gh` and `az`, by name and by path, for both shells, the wrapped push and branch
-rules, plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*`, `*.env*` and `env *` for `Bash` and `*worktree add*` for
-`PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
-inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
+copy by variable, alias or script goes unseen. Cost claim: every shell call × one regex (the
+dispatcher's copy of the body's `FAST`, so the body is not even compiled) and, on a hit, a tokenize
+inside the shared dispatcher process; zero tokens on no-match. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
 
 **The branch of the primary checkout.** Under `shared.git.worktreeGuard: true` only, `guard-shell`
@@ -817,10 +741,11 @@ on the message.
 **`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
 `shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on `pytest`
 with no target, which no declared scope expresses; the `verify_repo.sh` runs are the shipped
-`test-required`'s. Its `if` names `*pytest*` for `Bash` and `PowerShell`. It reads the command
+`test-required`'s. It declares `if` `*pytest*` for `Bash` and `PowerShell`, which the dispatcher of
+the shared handler applies. It reads the command
 through the tokenizer of `quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent.
 Cost claim: every shell call matching the rule × one regex and, on a hit, one tokenize inside the
-dispatcher process; zero tokens on no-match and no process on any other call.
+dispatcher process; zero tokens on no-match; on any other call the body is not loaded.
 
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
