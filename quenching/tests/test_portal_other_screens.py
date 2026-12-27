@@ -144,6 +144,16 @@ class BoardSpecPageAndGantt(Archived):
         _, lane, cards = self.done(self.board(refuse=True))
         self.assertEqual((1, ["unread"] * 3), (lane["count"], sorted(v for v in cards.values() if v)))
 
+    def test_the_home_feed_calls_a_spec_done_only_when_merged_and_asks_only_for_what_it_shows(self):
+        titles = {e.href.rsplit(":", 1)[1]: e.title for e in self.board().today(self.ctx)}
+        self.assertEqual({self.spec["merged"]: "Spec concluída", self.spec["unmerged"]: "Spec arquivada sem merge",
+                          self.spec["unread"]: "Spec arquivada, pull request não lido",
+                          self.spec["bare"]: "Spec concluída"}, titles)
+        self.asked.clear()
+        with mock.patch.object(tarefas, "MAX_TODAY", 2):        # the two newest: no `pr`, and unread
+            self.assertEqual(2, len(self.board().today(self.ctx)))
+        self.assertEqual([[self.spec["unread"]]], self.asked)
+
     def test_the_spec_page_ends_its_trail_on_the_verdict(self):
         panel = tarefas.Tarefas(loan=store_loan)
         for kind, step, state, title in (("merged", "done", "done", "Concluída"),

@@ -73,7 +73,8 @@ _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Sp
            "approved": (noted("Spec aprovada"), "ok"), "branch": (noted("Construção iniciada"), "running"),
            "pr": (noted("PR aberto"), "running"), "merge": (noted("Mesclada"), "ok"),
            "reviewed": (noted("Revisada"), "running"), "revoked": (noted("Aprovação revogada"), "unknown")}
-
+#: An archived spec that is no delivery yet, by its verdict.
+_UNPROVEN = {"unmerged": noted("Spec arquivada sem merge"), "unread": noted("Spec arquivada, pull request não lido")}
 
 
 def _version(rows: list[dict]) -> str:
@@ -587,6 +588,7 @@ class Tarefas(Panel):
         events = [e for e in feed.get("events") or () if local_day(str(e.get("at") or "")) >= day]
         if feed.get("omitted") and events and len(events) == len(feed["events"]):
             found.since = str(events[0].get("at") or "")
+        shown: list[tuple[dict, str, str]] = []
         for event in reversed(events):
             spec_id = str(event.get("spec") or "")
             row = rows.get(spec_id) or {}
@@ -598,15 +600,24 @@ class Tarefas(Panel):
             if kind is None or not spec_id or (kind, spec_id) in seen:
                 continue
             seen.add((kind, spec_id))
+            shown.append((event, kind, spec_id))
+            if len(shown) == MAX_TODAY:
+                break
+        # The pull requests of the closings shown, and of no other.
+        verdicts = pr_verdicts(partial(self._verb, ctx), rows,
+                               (spec_id for _, kind, spec_id in shown if kind == "archive"))
+        for event, kind, spec_id in shown:
+            row = rows.get(spec_id) or {}
             title, state = tr(_EVENTS[kind][0]), _EVENTS[kind][1]
-            if kind == "archive" and not delivered(row):
-                title, state = tr("Spec abandonada"), "unknown"
+            if kind == "archive":
+                if not delivered(row):
+                    title, state = tr("Spec abandonada"), "unknown"
+                elif verdict := verdicts.get(spec_id):
+                    title, state = tr(_UNPROVEN[verdict]), "attention"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
                                f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
                                state))
-            if len(found) == MAX_TODAY:
-                break
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:

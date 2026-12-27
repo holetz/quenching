@@ -678,6 +678,8 @@
  "Aprovação revogada em {date}: {reason}": "Approval revoked on {date}: {reason}",
  "Para revogar a aprovação antes da construção:": "To revoke the approval before the build:",
  "Spec aprovada": "Spec approved",
+ "Spec arquivada sem merge": "Spec archived, not merged",
+ "Spec arquivada, pull request não lido": "Spec archived, pull request not read yet",
  "Spec capturada": "Spec captured",
  "Spec concluída": "Spec done",
  "Specs": "Specs",
