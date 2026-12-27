@@ -313,6 +313,10 @@ _WHY = {
          "git could not move {ref}: {said or f'git push exited {code}'}",
          'git push exited {code}',
         ],
+        'specs/finding_return.py': [       # why the return stays, as `Kept` tells it
+         'git {argv[0]} exited {run.returncode}',
+         'git {*GIT_NEEDED}.{*GIT_NEEDED} or newer',
+        ],
     },
     "a hook's own words: a fixed verb, a matched spec id, or the command it refused": {
         'hooks/guard-shell.py': [
