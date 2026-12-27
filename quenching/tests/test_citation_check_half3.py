@@ -28,11 +28,14 @@ BASE = {
     f"{PLUGIN}/assets/knowledge/standards/agents/communication.md": "# Communication\n",
     f"{PLUGIN}/assets/templates/automation/skills-standard.md": "# Skills\n",
 }
+# One prose file beside the assets above, so neither side of the sweep is empty unless a test says so.
+PROSE = f"{PLUGIN}/references/base.md"
+BASE[PROSE] = "# Base\n"
 TREES = ("skills/s/SKILL.md", "references/r.md", "agents/a.md")
 
 
 class CitationCheckHalf3(unittest.TestCase):
-    def run_check(self, text, tree="references/r.md", extra=None):
+    def run_check(self, text, tree="references/r.md", extra=None, drop=()):
         with tempfile.TemporaryDirectory() as directory:
             repo = pathlib.Path(directory)
             script = repo / PLUGIN / "assets" / "checks" / CHECK.name
@@ -40,6 +43,8 @@ class CitationCheckHalf3(unittest.TestCase):
             shutil.copy2(CHECK, script)
             files = {**BASE, **(extra or {}), f"{PLUGIN}/{tree}": text + "\n"}
             for relative, body in files.items():
+                if drop and relative.startswith(drop):
+                    continue
                 path = repo / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(body, encoding="utf-8")
@@ -128,6 +133,24 @@ class CitationCheckHalf3(unittest.TestCase):
 
     def test_a_short_form_that_names_no_standard_is_no_claim(self):
         self.assert_passes(f"`{CARRIED}` `pkg/notes.md` `notes.md` `<area>/{NAME}`")
+
+    def assert_inconclusive(self, reason, text, tree="references/r.md", extra=None, drop=()):
+        result = self.run_check(text, tree, extra, drop)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn(reason, result.stdout)
+
+    def test_no_tracked_standard_is_inconclusive(self):
+        self.assert_inconclusive("no standard is tracked", f"`{CARRIED}`", drop=("docs/",))
+
+    def test_no_prose_swept_is_inconclusive(self):
+        self.assert_inconclusive("no prose file was swept", f"`{CARRIED}`", "assets/bin/m.py",
+                                 drop=(PROSE,))
+
+    def test_no_installed_asset_swept_is_inconclusive(self):
+        self.assert_inconclusive(
+            "no file under assets/ was swept", f"`{SHORT}`",
+            extra={f"{PLUGIN}/references/{SHORT}": "# R\n"},
+            drop=(f"{PLUGIN}/assets/knowledge/", f"{PLUGIN}/assets/templates/"))
 
     def test_no_citation_at_all_is_inconclusive(self):
         self.assertEqual(self.run_check("nothing cited").returncode, 2)

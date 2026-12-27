@@ -339,8 +339,8 @@ def derive_labels(info: dict, schema: dict | None = None) -> list[str]:
 # The prefix `derive_labels` renders under, RESERVED so that storage and rendering can share
 # one native surface. `tags` is stored in the very field the `spec:` labels render onto —
 # issue `labels`, `System.Tags` on a work item — so without a reserved half the two mechanisms
-# would each read the other's writes as the spec's own content. Stored is not
-# projected.
+# would each read the other's writes as the spec's own content. The `spec:`
+# prefix is reserved: it is rendered, never read back as a declared tag.
 SPEC_LABEL_PREFIX = "spec:"
 
 

@@ -1006,6 +1006,13 @@ standards = {rel[len("docs/"):] for rel in listed.split("\x00") if rel.endswith(
 names = {os.path.basename(tail) for tail in standards}
 names -= {os.path.basename(rel) for rel in shipped}
 names -= {os.path.basename(tail) for tail in standards if reachable(tail)}
+# Each counted alone: one citation count lets either side of the sweep hide an empty other.
+for size, reason in ((len(standards), "no standard is tracked under docs/standards/"),
+                     (sum(not rel.startswith(ASSETS) for rel in shipped), "no prose file was swept"),
+                     (sum(rel.startswith(ASSETS) for rel in shipped), "no file under assets/ was swept")):
+    if not size:
+        print("  %s\n  nothing could be measured — this is not a pass" % reason)
+        sys.exit(2)
 
 
 def short_claim(rel, cited):
