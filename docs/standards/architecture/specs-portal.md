@@ -735,7 +735,9 @@ that would change a spec another session has a pending write on is refused, nami
 when the move changes no level, which writes nothing. A refusal or a rejected push keeps nothing. A push with no answer
 reads the remote once; when that does not settle it, the answer is `502 sp-host-save-unknown`, the ref is kept, and
 nothing sends it again or removes it. **The person checks the order before moving again.** The board's `version` is what
-stops a replayed request: there is no nonce, and no answer is kept.
+stops a replayed request: there is no nonce, and no answer is kept, so a request replayed after the board has returned to
+the very order and levels it was made on moves the spec again, as that person. The `version` is judged on the fetch that
+opens the write: a push that replays over another clone's write to other specs does not judge it again.
 
 **The trace.** Each spec the move changes gets one activity event with the person as `actor`, `via: host` and `host`, the
 name of the host. The git commit and the push use the identity and the credential of the server, so git does not say who
