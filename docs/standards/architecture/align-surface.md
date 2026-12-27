@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Align surface — one align per front, probe first
-description: The aligned-front column — one align per local front carrying its content stages, the `security` and `git` pillars declared outside the conductor, the probe-before-inventory rule that makes a no-op align cost a couple of tool calls, the rule that no sweep records itself, and the conductor categories sharing the cycle-authorization contract — `/align` conducts the eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`); none reimplements what it conducts
-resource: quenching/skills/quenching-align/SKILL.md, quenching/references/knowledge-align/align.md, quenching/references/design-align/align.md, quenching/references/components-align/align.md, quenching/references/ops-align/align.md, quenching/references/proof-align/align.md, quenching/references/toolchain-align/align.md, quenching/references/delivery-align/align.md, quenching/references/opensource-align/align.md, quenching/references/security-align/status.md, quenching/assets/bin/quenching/design/**, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/toolchain/**, quenching/assets/bin/quenching/delivery/**, quenching/assets/bin/quenching/security/**, quenching/references/align/**, quenching/references/proof-align/**
+description: The aligned-front column — one align per local front carrying its content stages, the `security` and `git` pillars declared outside the conductor, the probe-before-inventory rule that makes a no-op align cost a couple of tool calls, the rule that no sweep records itself, and the conductor categories sharing the cycle-authorization contract — `/align` conducts the eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`) and the `flows` check over the pillars; none reimplements what it conducts
+resource: quenching/skills/quenching-align/SKILL.md, quenching/references/knowledge-align/align.md, quenching/references/design-align/align.md, quenching/references/components-align/align.md, quenching/references/ops-align/align.md, quenching/references/proof-align/align.md, quenching/references/toolchain-align/align.md, quenching/references/delivery-align/align.md, quenching/references/opensource-align/align.md, quenching/references/flows-align/align.md, quenching/references/security-align/status.md, quenching/assets/bin/quenching/design/**, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/toolchain/**, quenching/assets/bin/quenching/delivery/**, quenching/assets/bin/quenching/security/**, quenching/references/align/**, quenching/references/proof-align/**
 tags: [architecture, aligns, commands, probe, convergence]
-timestamp: 2026-08-31
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log; lineage in ADR 0004
+source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149; lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -34,10 +34,11 @@ The executable order has one owner: the declaration table in
 | `proof → toolchain` | toolchain reads the proof gate and tool declarations without taking ownership of proof |
 | `toolchain → delivery` | delivery consumes runtime and dependency provenance from the toolchain surface |
 | `delivery → opensource` | opensource aggregates the catalog answers the earlier fronts own, after they converged, and writes only its community artifacts |
+| `opensource → flows` | flows compares the git, release and specs flows, reading the configuration and the workflows the earlier fronts settle |
 
 The conductor has a separate named `Applicability` stage before those front stages. Each applicable
 front then runs as `Front: knowledge`, `Front: design`, `Front: components`, `Front: ops`,
-`Front: proof`, `Front: toolchain`, `Front: delivery` and `Front: opensource`; absent fronts are `not applicable`, scoped exclusions are `skipped`, and a present
+`Front: proof`, `Front: toolchain`, `Front: delivery`, `Front: opensource` and `Front: flows`; absent fronts are `not applicable`, scoped exclusions are `skipped`, and a present
 front with no findings is `conformant`. This standard explains the membership and edges; it does not
 create a second executable order list.
 
@@ -46,7 +47,7 @@ create a second executable order list.
 <!-- rules -->
 
 An axis belongs in the plugin's meta-work surface only when its ownership shape is explicit. The
-axis must answer one of two different questions:
+axis must answer one of three different questions:
 
 - **Front:** does a local tree belong to this axis, can a probe find drift in that tree, and can a
   static verifier decide whether it conforms? A front converges that tree toward a canonical shape,
@@ -55,6 +56,11 @@ axis must answer one of two different questions:
 - **Pillar:** does the axis answer or report live questions about the target repository without
   owning a tree that this plugin converges? A pillar may expose commands and reports, but it does
   not earn an align, doctor, bands contract, or conductor row merely because it has a name.
+- **Conducted pillar check:** does a target's live state differ from what quenching recommends, in a
+  way existing verbs already answer? It earns a conductor row, an `align.md` and a `status.md` only
+  when each of its checks is a read-only verb with a decidable answer and a named remedy. It owns no
+  tree, no `cq` route, no doctor and no configuration namespace. `flows` is the one there is: it reads
+  the `git` and `specs` pillars, which stay pillars.
 
 The front test is conjunctive: a tree without a drift probe or a decisive verifier is not a front.
 A failed front test routes the question to pillar evaluation; it is not an automatic rejection.
@@ -99,11 +105,12 @@ conductor boundary; it does not transfer ownership between toolchain, delivery o
 | `opensource` | `/quenching-align opensource` |
 | `security` | **none** — read-only pillar; see §The security subject is pillar-shaped, above |
 | `git` | **none** — see §The git pillar has no align, below |
-| all eight aligned fronts | `/align` — conducts them in dependency order, on one nested OK |
+| `flows` | `/quenching-align flows` — a conducted pillar check, over `git` and `specs`; see §The axis contract, above |
+| all eight aligned fronts and `flows` | `/align` — conducts them in dependency order, on one nested OK |
 
 The column has eight aligned local fronts (`knowledge`, `design`, `components`, `ops`, `proof`,
-`toolchain`, `delivery`, `opensource`), one provider-owned axis with no local tree (`specs`), and two
-intentionally alignless pillars (`security`, `git`). Each non-front has its own structural reason.
+`toolchain`, `delivery`, `opensource`), one conducted pillar check (`flows`), one provider-owned axis
+with no local tree (`specs`), and two intentionally alignless pillars (`security`, `git`). Each non-front has its own structural reason.
 
 There is no `align-and-update` anywhere. The previous surface was a 2×4 matrix — a structural
 align plus a looping content conductor per front — which gave equal billing to conductors that
@@ -153,6 +160,10 @@ human's own word, per that command's own doctrine — never something an align s
 because deleting a branch is exactly the kind of irreversible action the align surface otherwise
 conducts only through a stage's own gate.
 
+**What `flows` compares is the flow, not the hygiene**: whether a check is required to merge, whether
+a guard is on, whether the CI proves one tree twice. Each has an answer and a remedy, and most remedies
+take their own yes, because they change how people work or belong to the host.
+
 The two real loops survive where the looping is real: `/quenching-align knowledge` keeps its
 internal fixpoint (memory → harness → glossary feed each other), and `/align` keeps the
 cross-front pass, because the eight aligned fronts feed each other (the design front's standards,
@@ -180,11 +191,11 @@ The conductor contract is shared, never owned by a single command. Conductors ar
 
 | The conductor | What it conducts | The contract |
 | --- | --- | --- |
-| `/align` | the eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`), in dependency order, on one nested OK | `align/convergence.md` — cited, never restated |
+| `/align` | the eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`) and then `flows`, in dependency order, on one nested OK | `align/convergence.md` — cited, never restated |
 
 The provider-owned specs front has no conductor row: its commands handle individual lifecycle
 stages and retain their own authorization and verification boundaries. The same
-conduct-never-reimplement rule binds `/align`, which invokes only the eight local fronts listed
+conduct-never-reimplement rule binds `/align`, which invokes only the rows listed
 above.
 
 ## Probe before the inventory

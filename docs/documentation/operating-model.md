@@ -1,12 +1,12 @@
 ---
 type: documentation
 title: The operating model
-description: The map the whole plugin fits on — seven local fronts, the specs axis, the read-only security and git pillars, and conductor-shaped commands that never reimplement what they conduct.
+description: The map the whole plugin fits on — eight local fronts, the specs axis, the read-only security and git pillars, and conductor-shaped commands that never reimplement what they conduct.
 resource: quenching/README.md
 tags:
   - documentation
   - architecture
-timestamp: 2026-08-31
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front, §The 58 commands; docs/standards/architecture/align-surface.md §Conductor order and dependency edges
@@ -19,14 +19,16 @@ maintainer: Israel Holetz
 probes before it plans.** The rest of the plugin's command surface hangs off that
 sentence.
 
-A repository has seven local surfaces where drift accumulates, and quenching gives each one a
+A repository has eight local surfaces where drift accumulates, and quenching gives each one a
 *front*: a namespace of commands. The `specs` axis has no local tree, while
 `security` and `git` are **pillars** rather than fronts — they answer live questions without
-owning a tree that an align converges.
+owning a tree that an align converges. `flows` is the check over `git` and `specs`: it compares how the
+target branches, checks, releases and tracks work with what quenching recommends, and owns no tree
+either.
 
 ```mermaid
 flowchart TD
-    ALL["/quenching-align — one OK, seven local fronts"]
+    ALL["/quenching-align — one OK, eight local fronts"]
     ALL -->|conducts first| K["knowledge front<br/>/docs/ OKF bundle"]
     K -->|dependency| D["design front<br/>/.design/ DTCG source"]
     D -->|dependency| C["components front<br/>.claude/ surface"]
@@ -34,6 +36,8 @@ flowchart TD
     O -->|dependency| P["proof front<br/>verification surface"]
     P -->|dependency| T["toolchain front<br/>manifests · locks · pins"]
     T -->|dependency| V["delivery front<br/>workflow · release reachability"]
+    V -->|dependency| L["opensource front<br/>license · community"]
+    L -->|dependency| W["flows check<br/>git · release · specs"]
     S["specs axis<br/>GitHub issues · Azure Boards"]
     K -.->|"distillation → glossary work"| S
     C -.->|"registry → bundle listing"| K
@@ -77,9 +81,9 @@ honest dry runs: they report in the same finding vocabulary the align would act 
 The conductor-shaped commands are bound by the same rule — **every write is made by the command
 that owns it**:
 
-- `/quenching-align` conducts the seven local fronts in dependency order on one OK. Authorization
+- `/quenching-align` conducts the eight local fronts, then `flows`, in dependency order on one OK. Authorization
   nests one level: each front align inherits the OK and never re-asks — while anything touching
-  product code, and every irreversible close, still gates on its own.
+  product code, every irreversible close and most changes of `flows` still gate on their own.
 - The `specs` axis has no conductor: capture, definition, execution and close are
   separate commands, each with its own authorization and verification contract.
 

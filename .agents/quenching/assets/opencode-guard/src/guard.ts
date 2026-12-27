@@ -64,6 +64,7 @@ export interface Host {
 export const POINTER_KEY = "quenching.spec"
 export const PENDING_KEY = "quenching.pending"
 export const WIDE_KEY = "quenching.wide-run"
+export const WARN_KEY = "quenching.warning"
 /** O marcador que `adopt-worktree` deixa no diretório git de uma worktree ligada. */
 export const PRIMARY_MARKER = "quenching-primary"
 /** A trava de uma vaga: `quenching: <holder> · <session> · <host> · <date>` (`slots.py`). */
@@ -191,8 +192,6 @@ const merge = (...all: Found[]): Found => ({
 })
 
 export interface Guard {
-  /** Os avisos que ainda esperam entrega, por sessão. */
-  readonly pending: Map<string, string[]>
   evaluate(event: PermissionEvaluation): Promise<void> | void
   shell(event: ShellCreate): void
   /**
@@ -209,15 +208,6 @@ export interface Guard {
 export function guard(
   env: Env, base: string, limit: number = MAX_TIMEOUT_MS, host?: Host, now: () => number = Date.now,
 ): Guard {
-  const pending = new Map<string, string[]>()
-
-  const note = (sessionID: string, warns: string[]): void => {
-    if (!warns.length) return
-    const held = pending.get(sessionID) ?? []
-    for (const text of warns) if (!held.includes(text)) held.push(text)
-    pending.set(sessionID, held)
-  }
-
   // --- por sessão: o que se grava uma vez e o que muda com o trabalho ---------------------------
 
   const begun = new Set<string>()
@@ -339,6 +329,31 @@ export function guard(
       })
     })
 
+  /** Por sessão, os avisos da última mensagem que avisou e o valor gravado (`undefined`: não se sabe). */
+  const warned = new Map<string, { messageID?: string; texts: string[]; value?: string | null }>()
+
+  /**
+   * Entrega os avisos na entrada `WARN_KEY`: os das chamadas de uma mensagem se somam, e a primeira chamada
+   * que passa numa mensagem seguinte a retira ou a troca pelos dela. Valor igual não é regravado, então o
+   * mesmo aviso em chamadas seguidas é anunciado uma vez. Sem `messageID`, só soma. Nunca rejeita.
+   */
+  const note = async (sessionID: string, messageID: string | undefined, warns: string[]): Promise<void> => {
+    const held = warned.get(sessionID)
+    if (!host || (!held && !warns.length)) return
+    const later = !!messageID && !!held?.messageID && held.messageID !== messageID
+    const texts = later ? [] : [...(held?.texts ?? [])]
+    for (const text of warns) if (!texts.includes(text)) texts.push(text)
+    const value = texts.join("\n") || null
+    warned.set(sessionID, { messageID: messageID ?? held?.messageID, texts, value })
+    if (held && held.value === value) return
+    const written = await within(host.instruction(sessionID, WARN_KEY, value).then(() => true))
+    // Uma gravação que falhou ou demorou não conta: a próxima chamada grava de novo.
+    const current = warned.get(sessionID)
+    if (!current || current.value !== value) return
+    if (!written) current.value = undefined
+    else if (value === null) warned.delete(sessionID)
+  }
+
   // O ponteiro é cortesia: roda dentro da avaliação de permissão, então não a segura nem a derruba.
   const writePointer = async (sessionID: string): Promise<void> => {
     if (!host) return
@@ -405,9 +420,10 @@ export function guard(
     decision === "deny" ? text : decision === "ask" ? `${text} ${NOBODY}` : null
 
   /** O que se segue a uma chamada que passa: o aviso guardado, o ponteiro e as pendências. */
-  const passed = (sessionID: string, warns: string[], paths: string[], command: string | null): Promise<void> | void => {
-    note(sessionID, warns)
-    if (host) return begin(sessionID).then(() => track(sessionID, paths, command))
+  const passed = (
+    sessionID: string, messageID: string | undefined, warns: string[], paths: string[], command: string | null,
+  ): Promise<void> | void => {
+    if (host) return note(sessionID, messageID, warns).then(() => begin(sessionID)).then(() => track(sessionID, paths, command))
   }
 
   /** Por sessão, a última mensagem com chamada de shell e os comandos crus que passaram nela. */
@@ -435,11 +451,10 @@ export function guard(
       if (held?.messageID === event.messageID) held.commands.push(command)
       else cleared.set(event.sessionID, { messageID: event.messageID, commands: [command] })
     }
-    return passed(event.sessionID, found.warn, [], command)
+    return passed(event.sessionID, event.messageID, found.warn, [], command)
   }
 
   return {
-    pending,
     pointer: writePointer,
     evaluate(event) {
       const action = event.action.toLowerCase()
@@ -466,13 +481,12 @@ export function guard(
         event.message = refused
         return host ? begin(event.sessionID) : undefined
       }
-      return passed(event.sessionID, found.warn, edited, command)
+      return passed(event.sessionID, event.source?.messageID, found.warn, edited, command)
     },
     tool(event) {
       if (WORKTREE_TOOL.test(event.tool)) {
         if (env.rules.at(base)?.git.worktreeGuard === true) throw new Error(WORKTREE_REFUSAL)
-        note(event.sessionID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
-        return
+        return note(event.sessionID, event.messageID, [`${WORKTREE_REFUSAL} (\`shared.git.worktreeGuard\` refuses it)`])
       }
       if (SHELL_TOOL.test(event.tool)) return shellCall(event)
       if (!EDIT_TOOL.test(event.tool)) return
