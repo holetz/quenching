@@ -99,6 +99,139 @@ def _test_count(tree: ast.AST) -> int:
     return count
 
 
+_Functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+_Probes = dict[str, str]
+_Marks = dict[str, set[str]]
+
+
+def _dotted(node: ast.AST) -> str:
+    if isinstance(node, ast.Attribute):
+        return f"{_dotted(node.value)}.{node.attr}"
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+def _probed(node: ast.AST, probes: _Probes, whiches: set[str]) -> str | None:
+    """The literal a `which` looks up, written in place or through a name bound to that call."""
+    if isinstance(node, ast.NamedExpr):
+        node = node.value
+    if isinstance(node, ast.Name):
+        return probes.get(node.id)
+    if isinstance(node, ast.Call) and _dotted(node.func) in whiches and node.args:
+        first = node.args[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            return first.value
+    return None
+
+
+def _absent(condition: ast.AST, probes: _Probes, whiches: set[str]) -> set[str]:
+    """The tools whose absence alone makes `condition` true, so an `and` names none."""
+    if isinstance(condition, ast.BoolOp) and isinstance(condition.op, ast.Or):
+        return set().union(*(_absent(value, probes, whiches) for value in condition.values))
+    if isinstance(condition, ast.UnaryOp) and isinstance(condition.op, ast.Not):
+        tool = _probed(condition.operand, probes, whiches)
+    elif (isinstance(condition, ast.Compare) and len(condition.ops) == 1
+            and isinstance(condition.ops[0], (ast.Is, ast.Eq))
+            and isinstance(condition.comparators[0], ast.Constant)
+            and condition.comparators[0].value is None):
+        tool = _probed(condition.left, probes, whiches)
+    else:
+        return set()
+    return {tool} if tool else set()
+
+
+def _bind(probes: _Probes, node: ast.AST, whiches: set[str]) -> None:
+    if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+        tool = _probed(node.value, probes, whiches)
+        if tool:
+            probes[node.targets[0].id] = tool
+        else:
+            probes.pop(node.targets[0].id, None)
+
+
+def _skipping_if(node: ast.AST, probes: _Probes, whiches: set[str]) -> set[str]:
+    """An `if` on an absent tool whose body skips. A body that can also fail or raise is left
+    alone: the test does not only skip."""
+    if not isinstance(node, ast.If):
+        return set()
+    skips = any(isinstance(item, ast.Expr) and isinstance(item.value, ast.Call)
+                and _dotted(item.value.func) == "pytest.skip" for item in node.body)
+    fails = any(isinstance(inner, ast.Raise)
+                or (isinstance(inner, ast.Call) and _dotted(inner.func) == "pytest.fail")
+                for item in node.body for inner in ast.walk(item))
+    return _absent(node.test, probes, whiches) if skips and not fails else set()
+
+
+def _body_skips(function: ast.AST, probes: _Probes, whiches: set[str]) -> set[str]:
+    local = dict(probes)
+    for node in ast.walk(function):
+        _bind(local, node, whiches)
+    return set().union(*(_skipping_if(node, local, whiches) for node in ast.walk(function)))
+
+
+def _mark_skips(node: ast.AST, probes: _Probes, marks: _Marks, whiches: set[str]) -> set[str]:
+    """The tools a `skipif` mark waits for: written in place, listed, or held in a name."""
+    if isinstance(node, ast.Name):
+        return marks.get(node.id, set())
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return set().union(*(_mark_skips(item, probes, marks, whiches) for item in node.elts))
+    if not (isinstance(node, ast.Call) and _dotted(node.func).endswith("mark.skipif")):
+        return set()
+    conditions = node.args[:1] or [item.value for item in node.keywords if item.arg == "condition"]
+    return set().union(*(_absent(item, probes, whiches) for item in conditions))
+
+
+def _scope_skips(body: list[ast.stmt], probes: _Probes, marks: _Marks, inherited: set[str],
+                 whiches: set[str], prefix: str) -> set[tuple[str, str]]:
+    """`(tool, test)` for the tests of a module or a `Test*` class. A fixture or helper of the
+    same scope that skips counts for the tests that name it, or for all of them when autouse."""
+    probes, marks, inherited = dict(probes), dict(marks), set(inherited)
+    helpers: _Marks = {}
+    for statement in body:
+        _bind(probes, statement, whiches)
+        inherited |= _skipping_if(statement, probes, whiches)
+        if (isinstance(statement, ast.Assign) and len(statement.targets) == 1
+                and isinstance(statement.targets[0], ast.Name)):
+            tools = _mark_skips(statement.value, probes, marks, whiches)
+            if statement.targets[0].id == "pytestmark":
+                inherited |= tools
+            else:
+                marks[statement.targets[0].id] = tools
+        if isinstance(statement, _Functions) and not statement.name.startswith("test"):
+            tools = _body_skips(statement, probes, whiches)
+            if any(isinstance(item, ast.Call) and _is_fixture_decorator(item)
+                   and any(key.arg == "autouse" and isinstance(key.value, ast.Constant)
+                           and key.value.value is True for key in item.keywords)
+                   for item in statement.decorator_list):
+                inherited |= tools
+            helpers[statement.name] = tools
+    result: set[tuple[str, str]] = set()
+    for statement in body:
+        if not isinstance(statement, (*_Functions, ast.ClassDef)):
+            continue
+        marked = inherited.union(*(_mark_skips(item, probes, marks, whiches)
+                                   for item in statement.decorator_list))
+        if isinstance(statement, ast.ClassDef):
+            if statement.name.startswith("Test"):
+                result |= _scope_skips(statement.body, probes, marks, marked, whiches,
+                                       f"{prefix}{statement.name}.")
+        elif statement.name.startswith("test"):
+            named = {node.id for node in ast.walk(statement) if isinstance(node, ast.Name)}
+            named |= {item.arg for item in statement.args.args + statement.args.kwonlyargs}
+            tools = marked | _body_skips(statement, probes, whiches)
+            tools = tools.union(*(helpers[name] for name in named if name in helpers))
+            result |= {(tool, prefix + statement.name) for tool in tools}
+    return result
+
+
+def _tool_skips(tree: ast.Module) -> tuple[tuple[str, str], ...]:
+    """The tests that skip when a tool named by a literal is absent from the machine."""
+    whiches = {"shutil.which"}
+    whiches.update(alias.asname or alias.name for node in ast.walk(tree)
+                   if isinstance(node, ast.ImportFrom) and node.module == "shutil"
+                   for alias in node.names if alias.name == "which")
+    return tuple(sorted(_scope_skips(tree.body, {}, {}, set(), whiches, "")))
+
+
 def _layer_for(relative: str, layers: dict[str, dict[str, Any]]) -> str | None:
     parts = relative.split("/")
     return parts[0] if parts and parts[0] in layers else None
@@ -326,7 +459,7 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
             if _TEST_RE.match(filename) and not relative.startswith("fixtures/"):
                 layer = _layer_for(relative, config["layers"])
                 tests.append(TestModule(relative, layer, _marker_for(layer), imports,
-                                        _test_count(tree)))
+                                        _test_count(tree), _tool_skips(tree)))
 
     gate = _gate(repo_root, config["ratchetPath"])
     measured = tuple(item["relative"] for item in config["measuredRoots"])

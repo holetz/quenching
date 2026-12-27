@@ -442,7 +442,9 @@ class ProofLayerBodyContracts(unittest.TestCase):
         assert_tool_call(self, steps[5]["body"], "proof_read", verb="doctor")
 
 
-class ProofFixtureTrees(unittest.TestCase):
+class ProofTarget(unittest.TestCase):
+    """A throwaway target with one proof root, built the way the doctor reads it."""
+
     @contextlib.contextmanager
     def _target(self, *, layers=None, measured=None, addopts="--strict-markers",
                 markers=("unit",), coverage_floor=80, ci=True,
@@ -509,6 +511,7 @@ class ProofFixtureTrees(unittest.TestCase):
     def _codes(self, **kwargs):
         return {item.code for item in self._findings(**kwargs)}
 
+class ProofFixtureTrees(ProofTarget):
     def test_clean_tree_has_no_findings(self):
         self.assertEqual(set(), self._codes())
 
@@ -892,6 +895,90 @@ class ProofFixtureTrees(unittest.TestCase):
                         self.assertEqual(0, main(["--root", str(root), command, "--json"]))
 
 
+class ASkipOnAToolNoCiNames(ProofTarget):
+    MARK = "@pytest.mark.skipif(shutil.which('{}') is None, reason='x')\n"
+
+    def _skips(self, source, *, layer="unit", ci_text=None, template=None, ci=True, **kwargs):
+        header = "import shutil\nimport pytest\n"
+        with self._target(extra_tests={f"{layer}/test_tool.py": header + source}, ci=ci,
+                          **kwargs) as inventory:
+            root = Path(inventory.repo_root)
+            if ci_text is not None:
+                (root / ".github" / "workflows" / "extra.yml").write_text(ci_text, encoding="utf-8")
+            if template is not None:
+                (root / "steps").mkdir()
+                (root / "steps" / "setup.yml").write_text(template, encoding="utf-8")
+                (root / "azure-pipelines.yml").write_text(
+                    "steps:\n- template: steps/setup.yml\n", encoding="utf-8")
+            inventory, _ = build_inventory(str(root))
+            return [item for item in run_checks(inventory) if item.code == "pf-skip-tool"]
+
+    def _marked(self, tool="frobnicate"):
+        return self.MARK.format(tool) + "def test_a(): pass\n"
+
+    def test_every_form_of_the_skip_is_one_warning_per_tool_with_its_tests(self):
+        forms = {
+            "decorator": self._marked(),
+            "pytestmark": "pytestmark = pytest.mark.skipif(not shutil.which('frobnicate'), "
+                          "reason='x')\ndef test_a(): pass\n",
+            "named mark": "NEEDS = pytest.mark.skipif(shutil.which('frobnicate') is None or False, "
+                          "reason='x')\n@NEEDS\ndef test_a(): pass\n",
+            "in the body": "def test_a():\n    if shutil.which('frobnicate') is None:\n"
+                           "        pytest.skip('x')\n",
+            "through a name": "def test_a():\n    found = shutil.which('frobnicate')\n"
+                              "    if not found:\n        pytest.skip('x')\n",
+            "fixture": "@pytest.fixture\ndef tool():\n    if shutil.which('frobnicate') is None:\n"
+                       "        pytest.skip('x')\ndef test_a(tool): pass\ndef test_b(): pass\n",
+            "class": self.MARK.format("frobnicate") + "class TestA:\n    def test_a(self): pass\n",
+        }
+        for name, source in forms.items():
+            with self.subTest(name):
+                [found] = self._skips(source)
+                self.assertEqual("warning", found.severity)
+                self.assertEqual("`frobnicate`: 1 test(s) of a required layer skip when it is "
+                                 "absent, and no CI file names it", found.message)
+
+    def test_one_line_per_tool_counts_its_tests(self):
+        source = (self._marked() + self.MARK.format("frobnicate") + "def test_b(): pass\n"
+                  + self.MARK.format("zetool") + "def test_c(): pass\n")
+        self.assertEqual([["`frobnicate`:", "2"], ["`zetool`:", "1"]],
+                         [item.message.split()[:2] for item in self._skips(source)])
+
+    def test_what_is_not_an_absent_literal_tool_stays_silent(self):
+        cases = {
+            "runner tool": self._marked("git"),
+            "not a literal": "NAME = 'frobnicate'\n@pytest.mark.skipif(shutil.which(NAME) is None, "
+                             "reason='x')\ndef test_a(): pass\n",
+            "and": "@pytest.mark.skipif(shutil.which('frobnicate') is None and False, reason='x')\n"
+                   "def test_a(): pass\n",
+            "present": "@pytest.mark.skipif(shutil.which('frobnicate') is not None, reason='x')\n"
+                       "def test_a(): pass\n",
+            "fails where asked": "def test_a():\n    if shutil.which('frobnicate') is None:\n"
+                                 "        if True:\n            pytest.fail('x')\n"
+                                 "        pytest.skip('x')\n",
+        }
+        for name, source in cases.items():
+            with self.subTest(name):
+                self.assertEqual([], self._skips(source))
+
+    def test_a_ci_file_that_names_the_tool_silences_it_and_a_comment_does_not(self):
+        named = "steps:\n  - run: apt-get install -y frobnicate\n"
+        self.assertEqual([], self._skips(self._marked(), ci_text=named))
+        self.assertEqual([], self._skips(self._marked(), template=named))
+        comment = "# frobnicate\nsteps:\n  - run: make  # frobnicate\n  - run: frobnicated\n"
+        self.assertEqual(1, len(self._skips(self._marked(), ci_text=comment)))
+
+    def test_no_ci_no_required_layer_or_another_runner_says_nothing(self):
+        self.assertEqual([], self._skips(self._marked(), ci=False))
+        self.assertEqual([], self._skips(self._marked(), layers={
+            "unit": {"reach": "nothing", "budget": 2, "required": False}}))
+        with self._target(extra_tests={"unit/test_tool.py": "import shutil\nimport pytest\n"
+                                       + self._marked()}) as inventory:
+            other = replace(inventory, runner="unittest")
+            self.assertNotIn("pf-skip-tool", {item.code for item in run_checks(other)})
+            self.assertIn("not-applicable", conditional_status(other)["pf-skip-tool"])
+
+
 class MeasuredRootNormalisation(unittest.TestCase):
     @staticmethod
     def _payload(name, covered, statements, total=55.0):
@@ -1013,7 +1100,7 @@ class BandsMappingCoverage(unittest.TestCase):
         mapping = bands.split("## The complete mapping", 1)[1].split("<!--", 1)[0]
         rows = [line for line in mapping.splitlines()
                 if line.startswith(("| Mechanical |", "| Structural |", "| Judgement |"))]
-        emitted = set(re.findall(r'_error\(\s*"(pf-[a-z-]+)"', checks))
+        emitted = set(re.findall(r'(?:_error|Finding)\(\s*"(pf-[a-z-]+)"', checks))
         self.assertIn("pf-readme-stale", emitted)
         for code in sorted(emitted):
             # the order finding is the one the mapping splits, by a stated condition
