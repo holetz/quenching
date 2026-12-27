@@ -8,7 +8,8 @@ from __future__ import annotations
 import json
 import os
 
-from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, LEGACY_CONFIG_FILE, artifact_language, config_name,
+from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, LEGACY_CONFIG_FILE,
+                                     artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
@@ -16,6 +17,7 @@ from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, LEGACY_CO
                                      hidden_config, keeps_git_store, language_in,
                                      posix_path, repeated_key, store_declaration)
 from quenching.common.git import _git
+from quenching.common.output import shell_line
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
 from quenching.specs.iterations import iterations_leftover, read_milestones, with_elements
@@ -494,8 +496,9 @@ def _lost_restriction(root: str) -> dict | None:
         return None
     return {"code": "sp-role-policy-unread", "exit": 2, "config": name,
             "message": f"{name} is gone from the working tree and its version in HEAD restricts "
-                       f"these writes; nothing was written — run `git restore {name}`, or commit "
-                       "the deletion if it was meant"}
+                       "these writes; nothing was written — run "
+                       f"`{shell_line(['git', 'restore', name])}`, or commit the deletion if it was "
+                       "meant"}
 
 
 def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict | None = None) -> dict:
