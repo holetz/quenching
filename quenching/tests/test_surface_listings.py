@@ -209,18 +209,21 @@ class ListingSurfaceTests(unittest.TestCase):
 
     def test_gate_measures_on_the_newest_python_and_the_floor_runs_the_whole_suite(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?ms)^  gate:\n(.*?)(?=^  \S)", declared).group(1)
-        self.assertIn("python-version: ['3.11', '3.13']", job)
-        self.assertNotIn("github.event_name", job)
-        steps = re.split(r"(?m)^      - ", job)
-        gate = [s for s in steps if "scripts/verify_repo.sh" in s]
-        self.assertEqual(len(gate), 1)
-        self.assertIn("if: matrix.python-version == '3.13'", gate[0])
-        self.assertIn('QUENCHING_TEST_SLOTS="$(nproc)"', gate[0])
-        floor = [s for s in steps if "pytest quenching/tests" in s]
-        self.assertEqual(len(floor), 1)
-        self.assertIn("if: matrix.python-version == '3.11'", floor[0])
-        self.assertNotIn("--cov", floor[0])
+        jobs = dict(re.findall(r"(?ms)^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)",
+                               declared.split("\njobs:\n", 1)[1]))
+        gate = [name for name, job in jobs.items() if "bash scripts/verify_repo.sh\n" in job]
+        self.assertEqual(["suite"], gate)
+        self.assertIn("python-version: '3.13'", jobs["suite"])
+        self.assertIn('QUENCHING_TEST_SLOTS="$(nproc)"', jobs["suite"])
+        self.assertIn("QUENCHING_GATE_PART_COVERAGE:", jobs["suite"])
+        self.assertNotIn("QUENCHING_TEST_SCOPE", declared)
+        floor = [name for name, job in jobs.items() if "uv run pytest" in job]
+        self.assertEqual(["suite-floor"], floor)
+        self.assertIn("python-version: '3.11'", jobs["suite-floor"])
+        self.assertIn('--seed "$SEED" quenching/tests >', jobs["suite-floor"])
+        self.assertNotIn("--cov", jobs["suite-floor"])
+        for name in ("suite", "suite-floor", "gate", "gate-floor"):
+            self.assertNotIn("github.event_name", jobs[name])
 
     def test_windows_gate_is_a_manual_workflow_outside_push_ci(self):
         ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
