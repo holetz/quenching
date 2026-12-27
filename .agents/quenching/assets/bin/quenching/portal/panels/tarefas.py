@@ -931,9 +931,6 @@ class Tarefas(Panel):
             for i in comp.get("items") or ()
         ]
         rows = {r["id"]: r for r in self._open(ctx)}
-        own = {m["spec"] for m in members}
-        waits = _by_spec([w for w in self._waiting(ctx) if w.get("spec") in own],
-                         {m["spec"] for m in members if m["done"]})
         for m in members:
             row = rows.get(m["spec"]) or {}
             m.update(lane="done" if m["done"] else "unread" if m["status"] == "unreadable" else "blocked" if row.get("stage") == "blocked" else row.get("lane", ""),
@@ -943,6 +940,10 @@ class Tarefas(Panel):
             m["blocked"] = m["blocked"] or bool(row.get("openBlock"))
         epic_id = str(status["id"])
         features, loose_stories, releases = self._features(ctx, members, rows)
+        held = [*members, *(s for f in features for s in f["stories"])]      # its members and its features' stories
+        own = {m["spec"] for m in held}
+        waits = _by_spec([w for w in self._waiting(ctx) if w.get("spec") in own],
+                         {m["spec"] for m in held if m["done"]})
         nodes, undated = self._dates(ctx)
         self._detail(features, loose_stories, nodes, waits)
         self._ties(members, features, [*loose_stories, *releases], nodes)
@@ -954,11 +955,12 @@ class Tarefas(Panel):
         who, team = person_of(status), status.get("team")
         due = (status.get("service") or {}).get("due") or None
         lines = _malformed(comp.get("malformedTasks"))
+        inside = [m for f in features for m in f.get("malformedTasks") or ()]
         judged = [(s["spec"] or s["label"], "blocked" if s.get("status") == "blocked" else s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
         return {
-            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines))] if lines else []), *missed]),
+            "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed]),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
             "team": marcos.team_names(config).get(team, team) if team else None,
@@ -1053,6 +1055,7 @@ class Tarefas(Panel):
             features.append({**story(member), "stories": inside, "about": words["about"], "criteria": words["criteria"],
                              "criteria_text": "" if words["criteria"] else words["accepted"],
                              **({"unread_sections": missed} if missed else {}),
+                             **({"malformedTasks": bad} if (bad := _malformed(comp.get("malformedTasks"))) else {}),
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 

@@ -16,6 +16,7 @@ const unreadCount = (members) => members.filter((m) => m.lane === "unread").leng
 const storiesTold = told("{n} story", "{n} stories", "stories: não se sabe"), releasesTold = told("{n} release", "{n} releases", "releases: não se sabe"), doneTold = told("{n} concluída", "{n} concluídas", "concluídas: não se sabe");
 // Uma feature que não foi lida deixa as stories dela fora da conta: o que se soma no épico é um piso.
 const doneOf = (done, total, partial) => (!partial ? tr("{done} de {total}", { done, total }) : total ? tr("{done} de ao menos {total}", { done: floor(done, true), total }) : "?");
+const linesTold = (n) => trn("{n} linha não lida", "{n} linhas não lidas", n);
 const stepOf = (members) => ORDER.find((step) => members.some((m) => (m.lane || "triage") === step)) || "triage";
 
 // ---- o grafo -------------------------------------------------------------------------------------------------
@@ -188,16 +189,18 @@ const daysLeft = (iso) => {
 const range = (a, b) => (a ? (a === b ? dayMonth(a) : tr("{start} a {end}", { start: dayMonth(a), end: dayMonth(b) })) : "");
 
 // Uma feature (ou o grupo das stories sem feature) que abre as suas stories.
-function Feature({ id, kicker, title, lane, stories, unread, retry, steps, team, dates, open, selected, onToggle, onPick, onAdd }) {
+function Feature({ id, kicker, title, lane, stories, unread, lines, retry, steps, team, dates, open, selected, onToggle, onPick, onAdd }) {
   const work = stories.filter((s) => s.level !== "release" && !s.dropped);
   const done = work.filter((s) => s.done).length;
   const share = work.length ? Math.round((done / work.length) * 100) : 0;
+  const summed = lines ? [tr("{counted} concluídas", { counted: doneOf(done, work.length, true) }), linesTold(lines)].join(" · ")
+    : trn("{done} de {n} story · {share}%", "{done} de {n} stories · {share}%", work.length, { done, share });
   return html`<div class=${"wave" + (selected ? " selected" : "")} data-feature=${id}>
       <button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title }) : tr("Abrir {title}", { title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       <button type="button" class="wave-pick" aria-pressed=${selected} onClick=${onPick}>
         <span><span class="kicker">${kicker}</span><strong>${title}</strong></span>
         ${lane === "dropped" ? html`<${Tag} tone="outline">${tr("Abandonada")}<//>` : html`<${StepPill} step=${lane} />`}
-        <span>${unread ? html`<span class="sub" data-test="stories-unread">${tr("stories não lidas")}</span>` : html`<${SegBar} parts=${parts(work)} thin /><span class="sub">${trn("{done} de {n} story · {share}%", "{done} de {n} stories · {share}%", work.length, { done, share })}${unreadCount(work) ? " · " + trn("{n} não lida", "{n} não lidas", unreadCount(work)) : ""}</span>`}</span>
+        <span>${unread ? html`<span class="sub" data-test="stories-unread">${tr("stories não lidas")}</span>` : html`<${SegBar} parts=${parts(work)} thin /><span class="sub">${summed}${unreadCount(work) ? " · " + trn("{n} não lida", "{n} não lidas", unreadCount(work)) : ""}</span>`}</span>
         <span class="sub">${team ? html`<strong>${team}</strong><br />` : null}${dates}</span></button>
       ${onAdd ? html`<button type="button" class="btn btn-small" onClick=${onAdd}>${tr("+ story")}</button>` : null}</div>
     ${open && unread ? html`<${NotRead} reason=${unread} retry=${retry} />` : null}
@@ -289,7 +292,7 @@ export function EpicView({ id, tick }) {
   const isDone = (w) => w.members.length > 0 && w.members.every((m) => m.done || m.dropped);
   const [health, tone] = HEALTH[e.health.key];
   const adds = e.writable && may(e, "tarefas/child-new");
-  const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: tr("FEATURE {n}", { n: String(n + 1).padStart(2, "0") }), title: f.title, lane: f.lane, stories: f.stories, unread: f.unread, team: f.team, dates: range(f.start, f.end), feature: f })),
+  const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: tr("FEATURE {n}", { n: String(n + 1).padStart(2, "0") }), title: f.title, lane: f.lane, stories: f.stories, unread: f.unread, lines: (f.malformedTasks || []).length, team: f.team, dates: range(f.start, f.end), feature: f })),
     ...(e.loose_stories.length ? [{ id: "none", kicker: tr("SEM FEATURE"), title: tr("Stories soltas do épico"), lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "", dates: "" }] : [])];
   const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done" && !f.dropped) || e.features[0];
   const listed = groups.flatMap((g) => g.stories);
@@ -300,11 +303,14 @@ export function EpicView({ id, tick }) {
   const byDue = [...listed, ...e.releases].filter((s) => !s.done).flatMap((s) => s.milestones).filter((m) => m.due).sort((x, y) => x.due.localeCompare(y.due))[0];
   const doneFeatures = features.filter((f) => f.done).length;
   const lost = e.features.filter((f) => f.unread).length;
-  const partial = lost > 0;
+  // Uma linha que não se lê pode ser uma story: com ela, o que se conta também é um piso.
+  const lines = e.malformedTasks.length + e.features.reduce((n, f) => n + (f.malformedTasks || []).length, 0);
+  const partial = lost > 0 || lines > 0;
   const unread = e.unread || {};
   const goal = unread.Proposal || (!e.objective && unread.Problem);
   const outside = [unreadCount(stories) ? trn("{n} não lida", "{n} não lidas", unreadCount(stories)) : "",
-    lost ? trn("fora as de {n} feature não lida", "fora as de {n} features não lidas", lost) : ""].filter(Boolean).join(" · ");
+    lost ? trn("fora as de {n} feature não lida", "fora as de {n} features não lidas", lost) : "", lines ? linesTold(lines) : ""].filter(Boolean).join(" · ");
+  const unsure = partial || unreadCount([...stories, ...e.releases]) > 0;   // algo que pode esperar não foi lido
   const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial);
   const barLabel = partial ? [tr("{counted} concluídas", { counted }), ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
     .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
@@ -326,8 +332,8 @@ export function EpicView({ id, tick }) {
         .filter(([, n]) => n).map(([step, n]) => tr("{n} em {step}", { n, step: STEP_WORD[step].toLowerCase() })).join(" · ")} />` : null}
       ${byDue ? html`<${Kpi} label=${tr("Próximo marco")} value=${dayMonth(byDue.due)} text=${`${byDue.name}${daysLeft(byDue.due)}${partial ? tr(" · entre as stories lidas") : ""}`} href="#/portfolio/marcos" />` : null}
       <div class=${"kpi" + (e.waiting.length ? " kpi-marked" : "")}><span class="kpi-label">${tr("Esperando você")}</span>
-        <span class="kpi-value">${trn("{n} decisão", "{n} decisões", e.waiting.length)}</span>
-        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : tr("nada espera por você")}</span></div>
+        <span class="kpi-value">${unsure && !e.waiting.length ? "?" : trn("{n} decisão", "{n} decisões", e.waiting.length, { n: floor(e.waiting.length, unsure) })}</span>
+        <span class="kpi-text">${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : unsure ? tr("não se sabe se algo espera") : tr("nada espera por você")}</span></div>
     </div>
     <${EffortTotals} path=${read("effort-epic", { id: e.id })} tick=${tick} />
     <div class="columns-2">
@@ -340,6 +346,8 @@ export function EpicView({ id, tick }) {
             : html`<${Markdown} text=${e.done_when} />`}</div>` : null}</div><//>` : null}
         <${Teams} teams=${e.teams} partial=${partial} />
         <${Malformed} lines=${e.malformedTasks} />
+        ${e.features.filter((f) => f.malformedTasks).map((f) => html`<div data-test="feature-lines" key=${f.spec}>
+          <p class="note">${tr("Na feature #{id}:", { id: f.spec })}</p><${Malformed} lines=${f.malformedTasks} /></div>`)}
         <section class="card card-flush" aria-label=${tr("Features e stories")} data-test="members">
           <div class="waves-head"><h2>${tr("Features e stories")}</h2><span class="note">${tr("clique numa feature para ver o detalhe ao lado, e na seta de uma spec para ver do que ela depende e o que libera · as etiquetas mostram o marco que cada story atende")}</span>
             <span class="end"><button type="button" class="btn btn-small" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>

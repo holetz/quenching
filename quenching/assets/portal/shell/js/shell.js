@@ -4,7 +4,7 @@
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useResource, Icon, StateBadge,
   Loading, Empty, ErrorState, Offline, ScreenFooter, ago, clock, daysSince, api, refusalText, retryFailed, may,
-  useErrorBoundary, LANGUAGE, tr, trn,
+  useErrorBoundary, LANGUAGE, tr, trn, unreadPanels,
 } from "./kit.js";
 
 // Início abre o menu sem título; Suporte fica no pé; as seções de uma extensão ficam entre Specs e Suporte, com o título
@@ -173,8 +173,11 @@ function Brand({ data }) {
 
 const DOT = { critical: "dot-critical", attention: "dot-accent", ok: "dot-ok" };
 
-function Notices({ items, counted, failed }) {
-  const none = failed ? tr("Avisos: os avisos não foram lidos") : counted ? tr("Avisos: nada espera por você") : tr("Avisos: lendo o store");
+function Notices({ items, panels, counted, failed }) {
+  const lost = unreadPanels(panels);
+  const missing = lost.length ? tr("Não foi lido: {panels}.", { panels: lost.join(", ") }) : "";
+  const none = failed ? tr("Avisos: os avisos não foram lidos") : missing ? tr("Avisos: {missing}", { missing })
+    : counted ? tr("Avisos: nada espera por você") : tr("Avisos: lendo o store");
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -188,13 +191,15 @@ function Notices({ items, counted, failed }) {
   const shown = items.slice(0, 6);
   return html`<div class="notices" ref=${box}>
     <button type="button" class="top-btn" aria-expanded=${open} onClick=${() => setOpen(!open)} data-test="notices"
-      aria-label=${items.length ? trn("Avisos: {n} item espera por você", "Avisos: {n} itens esperam por você", items.length) : none}>
-      <${Icon} name="bell" size=${18} />${items.length ? html`<span class="top-count">${items.length > 99 ? "99+" : items.length}</span>` : null}</button>
+      aria-label=${items.length ? [trn("Avisos: {n} item espera por você", "Avisos: {n} itens esperam por você", items.length), missing].filter(Boolean).join(". ") : none}>
+      <${Icon} name="bell" size=${18} />${items.length ? html`<span class="top-count">${items.length > 99 ? "99+" : items.length + (missing ? "+" : "")}</span>`
+        : missing ? html`<span class="top-count">?</span>` : null}</button>
     ${open ? html`<div class="top-menu" data-test="notices-menu"><strong class="menu-title">${tr("Avisos")}</strong>
       ${shown.length ? shown.map((i) => html`<a href=${i.href || link(i.panel)} onClick=${() => setOpen(false)}>
         <span class=${"dot " + (DOT[i.state] || "")} aria-hidden="true"></span>
         <span class="menu-text"><strong>${i.title}</strong><span>${i.text}</span></span>
-        <span class="menu-age">${ago(daysSince(i.since))}</span></a>`) : html`<p>${failed ? tr("Os avisos não foram lidos.") : counted ? tr("Nada espera por você.") : tr("Lendo o store…")}</p>`}
+        <span class="menu-age">${ago(daysSince(i.since))}</span></a>`) : missing ? null : html`<p>${failed ? tr("Os avisos não foram lidos.") : counted ? tr("Nada espera por você.") : tr("Lendo o store…")}</p>`}
+      ${missing ? html`<p data-test="not-read">${missing}</p>` : null}
       ${items.length ? html`<a class="menu-all" href="#/tarefas/decide" onClick=${() => setOpen(false)}>${tr("Ver tudo o que espera ({n})", { n: items.length })}</a>` : null}
     </div>` : null}</div>`;
 }
@@ -525,7 +530,7 @@ function App() {
       <${Brand} data=${data} />
       <div class="top-search"><button type="button" class="top-field" onClick=${() => setPalette(true)} data-test="open-palette"
         aria-keyshortcuts="Control+K Slash"><${Icon} name="search" size=${15} width=${2} /><span>${tr("Buscar telas e specs…")}</span><kbd>CTRL + K</kbd></button></div>
-      <${Notices} items=${data ? data.inbox : []} counted=${Boolean(shell.data)} failed=${Boolean(shell.error && !shell.data)} />
+      <${Notices} items=${data ? data.inbox : []} panels=${data ? data.panels : []} counted=${Boolean(shell.data)} failed=${Boolean(shell.error && !shell.data)} />
       <button type="button" class="top-btn" onClick=${toggle} data-test="theme" title=${theme === "dark" ? tr("Tema claro") : tr("Tema escuro")}
         aria-label=${theme === "dark" ? tr("Usar o tema claro") : tr("Usar o tema escuro")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} size=${18} /></button>
     </header>
