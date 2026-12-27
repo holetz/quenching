@@ -79,6 +79,26 @@ def lane(stage: object, records: set[str]) -> str:
     return "review" if found == "build" and records & {"reviewed", "pr"} else found
 
 
+def state_of(verdict: object, has_spec: bool, stage: object, records: set[str], blocked: bool,
+             abandoned: bool) -> str:
+    """Where a member stands, the same on every screen: `done`, `dropped`, `unmerged`, `unread`, `blocked`, else the
+    step of the open spec (`lane`). `verdict` is the member's status in the composition of its epic or feature, None
+    when there is none; `has_spec` whether it names one. The verdict wins over the archive, so an archived spec is no
+    delivery by itself. A spec that is named and does not exist is blocked."""
+    if abandoned:
+        return "dropped"
+    if verdict in ("done", "dropped"):
+        # An archived spec with no `outcome` and not abandoned is delivered; a member with no spec was dropped.
+        return "done" if verdict == "done" or has_spec else "dropped"
+    if verdict == "unmerged":
+        return "unmerged"
+    if verdict in ("unverified", "unreadable"):
+        return "unread"
+    if verdict in ("blocked", "missing") and has_spec or stage == "blocked" or blocked:
+        return "blocked"
+    return lane(stage, records)
+
+
 def age_days(day: object) -> int | None:
     """Whole days since `day` (an ISO date), or None when it is not one."""
     try:
