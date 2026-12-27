@@ -590,6 +590,45 @@ class ProofFixtureTrees(ProofTarget):
             },
         ))
 
+    def _untested(self, test: str, pyproject: str = "") -> list:
+        with self._target(ops=True, extra_tests={
+                "unit/test_entry.py": test + "\ndef test_entry(): pass\n"}) as built:
+            root = Path(built.repo_root)
+            (root / "tools/scripts").mkdir(parents=True)
+            (root / "tools/scripts/rotate.py").write_text("def main(): return 0\n")
+            config = root / ".claude/quenching.json"
+            data = json.loads(config.read_text())
+            data["ops"]["opsRoot"] = "tools/scripts"
+            config.write_text(json.dumps(data))
+            with (root / "pyproject.toml").open("a") as handle:
+                handle.write(pyproject)
+            inventory, err = build_inventory(str(root))
+            self.assertEqual({}, err)
+            return [(item.severity, item.message) for item in run_checks(inventory)
+                    if item.code == "pf-untested-entrypoint"]
+
+    def test_an_import_under_a_declared_package_root_is_evidence(self):
+        where = '\n[tool.setuptools.packages.find]\nwhere = [".", "tools"]\n'
+        self.assertEqual("error", self._untested("import scripts.rotate")[0][0])
+        for test in ("import scripts.rotate", "from scripts import rotate",
+                     "from scripts.rotate import main"):
+            with self.subTest(test):
+                self.assertEqual([], self._untested(test, where))
+
+    def test_a_test_that_names_or_loads_the_file_is_evidence(self):
+        for test in ('PATH = "tools/scripts/rotate.py"', 'NAME = "rotate.py"',
+                     'MODULE = "tools.scripts.rotate:main"',
+                     'import importlib\nimportlib.import_module("rotate")',
+                     'import runpy\ndef load(name): runpy.run_path(name)\nload("rotate")'):
+            with self.subTest(test):
+                self.assertEqual([], self._untested(test))
+
+    def test_a_stem_only_mentioned_is_one_warning_and_no_mention_is_an_error(self):
+        found = self._untested('TABLE = "the rotate table"')
+        self.assertEqual(["warning"], [severity for severity, _ in found])
+        self.assertIn("1 operations entry point(s)", found[0][1])
+        self.assertEqual(["error"], [severity for severity, _ in self._untested('X = "rotated"')])
+
     def test_silent_untested_entrypoint_reports_not_applicable_without_ops(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
