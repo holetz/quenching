@@ -21,8 +21,8 @@ area):
 checkout has no link for it yet, the link to the shared sibling store (the same `_materialise`
 `cq git worktree link` runs), so the first write already lands where every worktree sees it. The
 link is also ignored in the common `info/exclude`, so a checkout of a branch cut before the
-declaration stays clean. A real directory where the link would be is used as it is, with a warning: it is never moved or
-removed here. `legacy` names the folders the subject left in `.quenching/` before the declaration,
+declaration stays clean. A real directory where the link would be is used as it is, with a
+warning: it is never moved or removed here. `legacy` names the folders the subject left in `.quenching/` before the declaration,
 which stay where they are. `cq git workarea` prints what `ensure` returns.
 """
 from __future__ import annotations

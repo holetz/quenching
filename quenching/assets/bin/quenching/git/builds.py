@@ -1,6 +1,7 @@
 """`cq git builds` — the build folders the project declares in `shared.buildDirs`, which live
-outside the repository, and the entries of the shared work area (`shared.workArea`). By default a listing: each folder's immediate children, their size, what
-keeps them and what this user does not own. `--delete` removes only the listed paths named one by
+outside the repository, and the entries of the shared work area (`shared.workArea`). By default a
+listing: each folder's immediate children, their size, what keeps them and what this user does not
+own. `--delete` removes only the listed paths named one by
 one, each inspected again right before its removal and its size printed before the first one goes.
 
 The work area is listed subject by subject, only in the store `cq git worktree link` made beside
@@ -9,8 +10,8 @@ the repository, never in `.quenching/`. An entry is free once nothing changed in
 belongs to the target that named it: its name is reported and nothing in it is offered.
 
 Nothing here follows a symlink or raises a privilege. No remote is contacted, except that the phase
-of the specs in the work area comes from the spec store, which may fetch its own branch. No git call writes in
-a repository it finds or runs a command its config names. A child holding uncommitted or unpushed git
+of the specs in the work area comes from the spec store, which may fetch its own branch. No git call
+writes in a repository it finds or runs a command its config names. A child holding uncommitted or unpushed git
 work stays, in any of its git directories (submodules and linked worktrees included), and so does
 one whose processes or mounts cannot be read. What another user (root) owns is only reported.
 Removal walks by directory descriptors, so a platform without them (Windows) only lists.
