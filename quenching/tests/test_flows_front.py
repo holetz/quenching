@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FRONT = ROOT / "quenching" / "references" / "flows-align"
 BIN = ROOT / "quenching" / "assets" / "bin" / "quenching"
 
-READS = {"git_read": ("preflight", "release_status", "release_proof", "conventions"),
+READS = {"git_read": ("preflight", "release_status", "release_proof", "release_files", "conventions"),
          "config_read": ("check",), "specs_read": ("doctor",)}
 # code → (payload fields its row reads, the module that emits them)
 FIELDS = {
@@ -33,6 +33,8 @@ FIELDS = {
     "flow-release-config": (("findings",), "git/release_status.py"),
     "flow-release-stuck": (("unpushed", "pending", "undone", "undoneDoubtful"), "git/release_status.py"),
     "flow-proof-repeated": (("repeated",), "git/release_proof.py"),
+    "flow-changelog-shared": (("shared",), "git/release_files.py"),
+    "flow-version-behind": (("behind",), "git/release_files.py"),
     "flow-guard-off": (("review",), "config/__init__.py"),
     "flow-githooks-inactive": ((), None),
     "flow-conventions-unread": (("configUnknown", "configBad", "namingRefusedBy"), "git/conventions.py"),
@@ -43,6 +45,7 @@ FIELDS = {
 RIGHTS = ("flow-rights-autonomy", "flow-rights-people")
 NEVER_UNDER_THE_RUN = ("flow-push", "flow-store", "flow-host-auth", "flow-ci-idle", "flow-checks-optional",
                        "flow-gate-unnamed", "flow-release-stuck", "flow-proof-repeated", "flow-guard-off",
+                       "flow-changelog-shared", "flow-version-behind",
                        "flow-githooks-inactive")
 
 
@@ -71,6 +74,11 @@ class FlowsFront(unittest.TestCase):
             for verb in verbs:
                 assert_tool_call(self, probe, tool, verb=verb)
                 self.assertEqual("read", CATALOG[f"{tool.removesuffix('_read')}_{verb}"].cls)
+
+    def test_the_files_are_read_after_the_status_fetched(self):
+        probe = self.align.split("## The probe", 1)[1].split("## The checks", 1)[0]
+        self.assertLess(probe.index('verb="release_status"'), probe.index('verb="release_files"'))
+        self.assertIn("after `release_status`", " ".join(probe.split()))
 
     def test_the_guard_keys_exist(self):
         for key in re.findall(r"`(shared\.git\.\w+)`", self.rows["flow-guard-off"][1]):
