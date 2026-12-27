@@ -437,7 +437,7 @@ class GitBackend(SpecBackend):
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
-        self._actor_memo: tuple[str | None, dict] | None = None
+        self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
     def card(self):
@@ -737,6 +737,8 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
+    #: The `name` of the host whose request writes through this instance, carried by its events.
+    host_name: str | None = None
     #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
     undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
@@ -2264,10 +2266,12 @@ class GitBackend(SpecBackend):
             changes[path] = text
 
     def author(self) -> str | None:
-        """Who an element's history names: the directory person, else git's author name."""
+        """Who an element's history names: the directory person, else git's author name, which is
+        never given where a host answers for the person of the request."""
+        from quenching.specs.directory import ACTING
         person = self._event_actor().get("actor") or {}
-        if person.get("id"):
-            return person["id"]
+        if person.get("id") or ACTING.get() is not None:
+            return person.get("id")
         code, out = self._idents["GIT_AUTHOR_IDENT"]
         name = out.partition("<")[0].strip() if code == 0 else ""
         return name if name and "@" not in name else None
@@ -2482,7 +2486,7 @@ class GitBackend(SpecBackend):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
-                    override=override))
+                    override=override, host=self.host_name))
             if spec_id in wrote:
                 if len(events) == first:
                     events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
@@ -2500,11 +2504,14 @@ class GitBackend(SpecBackend):
 
     def _event_actor(self) -> dict:
         """`match_actor` over the directory (the branch's `specs.people`, else the repository
-        file's) with the identity `_guard_identity` already read — once per instance and
-        `QUENCHING_ACTOR` value. Only the person id and `via` reach an event."""
-        from quenching.specs.directory import ACTOR_ENV, match_actor, read_directory
-        override = os.environ.get(ACTOR_ENV)
-        if self._actor_memo is not None and self._actor_memo[0] == override:
+        file's) with the identity `_guard_identity` already read — once per instance,
+        `QUENCHING_ACTOR` value and person of the request. A request a host answers for is that
+        person, by id (`via: host`), or nobody: never the identity of the process. Only the person
+        id and `via` reach an event."""
+        from quenching.specs.directory import ACTING, ACTOR_ENV, match_actor, read_directory
+        acting = ACTING.get()
+        key = (os.environ.get(ACTOR_ENV), acting)
+        if self._actor_memo is not None and self._actor_memo[0] == key:
             return self._actor_memo[1]
         specs = None
         text = self._config_text()
@@ -2519,14 +2526,19 @@ class GitBackend(SpecBackend):
             specs = obj.get("specs") if isinstance(obj, dict) else None
         people_raw = specs.get("people") if isinstance(specs, dict) else None
         people = read_directory({"people": people_raw or []})[0]
+        if acting is not None:
+            person = next((p for p in people if p["id"] == acting), None)
+            found = {"actor": person, "via": "host" if person else None, "ambiguous": []}
+            self._actor_memo = (key, found)
+            return found
         if "GIT_AUTHOR_IDENT" not in self._idents:
             code, out, _ = self._git("var", "GIT_AUTHOR_IDENT")
             self._idents["GIT_AUTHOR_IDENT"] = (code, out.decode("utf-8", "replace"))
         code, ident = self._idents["GIT_AUTHOR_IDENT"]
         name = ident.partition("<")[0].strip() if code == 0 else ""
         email = identity.ident_email(ident) if code == 0 else ""
-        found = match_actor(people, override=override, name=name or None, email=email or None)
-        self._actor_memo = (override, found)
+        found = match_actor(people, override=key[0], name=name or None, email=email or None)
+        self._actor_memo = (key, found)
         return found
 
     def _merged_events(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
