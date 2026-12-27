@@ -67,11 +67,12 @@ def _demand(ranked: list[tuple], cfg: dict) -> dict:
 
 
 def _activity(root: str, scope: dict, person: str | None, day: str) -> dict:
-    """The feed over `DEFAULT_SINCE` back from the snapshot's `day` at the current UTC time, so
-    the window follows the same day every other block is derived against."""
-    from datetime import datetime, date
+    """The feed over `DEFAULT_SINCE` back from now, moved by the distance between the snapshot's
+    `day` and today, so the window follows the same day every other block is derived against."""
+    from datetime import date
+    from quenching.specs.iterations import today
     from quenching.specs.activity import DEFAULT_SINCE, activity_payload, now_utc
-    now = datetime.combine(date.fromisoformat(day), now_utc().timetz())
+    now = now_utc() + (date.fromisoformat(day) - date.fromisoformat(today()))
     obj, err = activity_payload(root, since=DEFAULT_SINCE, team=scope.get("team"),
                                 area=scope.get("area"), actor=person, now=now)
     if err:
@@ -175,7 +176,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
 def _text(obj: dict) -> str:
     a, risks = obj["actor"], obj["risks"]
     who = f"{a['id']} ({', '.join(a['roles']) or 'no roles'})" if a["id"] else "no actor"
-    lines = [f"context — {obj['day']} (UTC)" + (f", scope {obj['scope']}" if obj.get("scope")
+    lines = [f"context — {obj['day']}" + (f", scope {obj['scope']}" if obj.get("scope")
                                                 else ""),
              f"  actor: {who} · may {', '.join(a['may']) or '—'}",
              f"  teams: {', '.join(t['id'] for t in obj['teams']['items']) or '—'}",

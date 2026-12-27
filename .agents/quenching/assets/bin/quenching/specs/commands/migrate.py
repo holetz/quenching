@@ -17,11 +17,11 @@ import hashlib
 import json
 import os
 import re
-from datetime import datetime, timezone
 
 from quenching.common.config import (DEFAULT_PROVIDER, config_path, find_repo_root,
                                      personal_layers, repository_document, store_declaration)
 from quenching.common.config import load_config as load_envelope
+from quenching.common.dates import today
 from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.io import write_text
 from quenching.common.leak import guard_text
@@ -308,7 +308,7 @@ def _record_of(source, items: list[tuple[int, str, str]]) -> dict:
         str(part).rstrip("/") for part in (getattr(source, "org", None),
                                            getattr(source, "project", None)) if part)
     return {"provider": source.name, "source": without_credentials(place),
-            "date": datetime.now(timezone.utc).date().isoformat(),
+            "date": today(),
             "specs": {str(i): spec_hash(phase, text) for i, phase, text in items}}
 
 

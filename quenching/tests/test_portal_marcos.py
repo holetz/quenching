@@ -149,6 +149,25 @@ class LocalDay(MarcosCase):
         self.assertIsNone(marcos.situation({"due": today.isoformat()}, totals, None))
         self.assertEqual(marcos.situation({"due": (today - timedelta(days=1)).isoformat()}, totals, None), "late")
 
+    def test_the_screen_and_the_verbs_agree_about_today(self):
+        in_another_day(self)
+        today, yesterday = date.today().isoformat(), (date.today() - timedelta(days=1)).isoformat()
+        config = {"specs": {"milestones": [{"id": "primeiro", "due": yesterday},
+                                           {"id": "segundo", "due": today}]}}
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        screen = self.panel.marcos(self.ctx, {"id": "primeiro"})
+        cards = {m["id"]: m for m in screen["milestones"]}
+        listed = {m["id"]: m for m in self.cli("milestones")["milestones"]}
+        self.assertEqual((listed["primeiro"]["state"], listed["segundo"]["state"]), ("past", "open"))
+        self.assertEqual(cards["primeiro"]["situation"]["key"], "late")
+        self.assertNotEqual((cards["segundo"]["situation"] or {}).get("key"), "late")
+        forecast = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")
+        ranked = self.cli("rank")
+        self.assertEqual({screen["today"], forecast["day"], ranked["day"]}, {today})
+        states = {r["id"]: (r["service"]["dueState"], r["service"]["daysToDue"]) for r in ranked["specs"]}
+        self.assertEqual(states[int(self.both)], ("late", -1))
+
 
 class Effort(MarcosCase):
     def test_the_totals_of_a_milestone_are_the_ones_the_verb_answers_and_are_read_apart(self):

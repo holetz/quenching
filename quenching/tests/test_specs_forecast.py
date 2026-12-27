@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -23,13 +24,16 @@ try:
 except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+from quenching.specs import activity
 from quenching.specs import forecast as fc
 from quenching.specs import iterations as iterations_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs.commands import context as context_mod
 from quenching.specs.commands import doctor as doctor_mod
 from quenching.specs.commands.output import Emitter
 from quenching.specs.config import load_config
+from test_portal_marcos import in_another_day
 from test_specs_git_backend import GitStoreFixture, _sh
 
 TODAY = "2026-11-29"
@@ -147,6 +151,24 @@ class TheDays(unittest.TestCase):
                           rows[0]["classOfService"]))
         self.assertTrue(fc.in_scope(done(1, "x", team="core"), CFG, "core", None))
         self.assertFalse(fc.in_scope(done(1, "x", team="docs"), CFG, "core", None))
+
+
+class TheDayOfAMoment(unittest.TestCase):
+    def test_a_departure_and_a_start_stamped_now_fall_on_the_local_day(self):
+        in_another_day(self)
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        today = datetime.date.today().isoformat()
+        evs = [event(1, now, "record", "approved"), event(1, now, "archive")]
+        self.assertEqual((today, "event"), fc.departure_of(done(1, today), evs))
+        self.assertEqual((today, "approved-event"), fc.cycle_start(spec(1), evs, "commitment"))
+
+    def test_the_window_of_the_context_feed_ends_now(self):
+        in_another_day(self)
+        answer = ({"since": None, "events": []}, None)
+        with mock.patch.object(activity, "activity_payload", return_value=answer) as feed:
+            context_mod._activity(".", {}, None, iterations_mod.today())
+        gap = abs(datetime.datetime.now(datetime.timezone.utc) - feed.call_args.kwargs["now"])
+        self.assertLess(gap, datetime.timedelta(minutes=5))
 
 
 class TheCycleStart(unittest.TestCase):
