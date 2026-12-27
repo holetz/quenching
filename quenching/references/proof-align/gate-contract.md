@@ -124,7 +124,7 @@ pipeline.
 Report every `undetermined` entry of the doctor's `conditional` beside this answer, so a clean probe
 does not read as a gate that was seen.
 
-The align edits neither `AGENTS.md` nor the CI: the owner decides.
+For this the align edits neither `AGENTS.md` nor the CI: the owner decides.
 
 ## The batch run
 
@@ -172,6 +172,26 @@ A third question, with findings or without and with no `pf-*` code: when the tar
 not by exact words: a translated or renamed section is there. Name the missing ones and ask once; on
 a yes, add those sections in the copy's language, leaving what the owner wrote as it is. No copy, or
 no shipped file in this install, is nothing to report.
+
+## The machine guard
+
+A fourth question, with findings or without and with no `pf-*` code: does the test command that
+`AGENTS.md` names ask the machine first? The offer is pending when a line there runs the target's
+tests without `config machine`, `shared.machineGuard.enabled` is not `false` and
+`shared.align.declined` lacks `proof-machine-guard`. With no test command there, there is nothing to
+offer.
+
+Ask **once**, as a question of its own that no batch OK covers, showing the line as it would read:
+
+`.agents/quenching/bin/cq config machine --wait && <test command>` <!-- cli: the exit code is the answer -->
+
+Say what it does: the command waits while the machine is busy and exits 75 when the wait ends still
+held, nothing running is stopped, and with `CI` set it never waits. On a yes, edit that line alone.
+On an explicit no, keep the list already in `shared.align.declined`, add `proof-machine-guard`, and
+write it with
+`config_write(verb="set", key="shared.align.declined", value=<JSON list>, layer="project")`; no
+answer writes nothing. An unattended run or a sub-agent says the pending offer in one line of its
+report, asks nothing and records nothing.
 
 ## A test that skips on an absent tool
 
