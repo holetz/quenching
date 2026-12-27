@@ -445,9 +445,11 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
 _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    "cq toolchain outdated",
    ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
-                                          "stops the release; absent, it is only reported."),
+                                          "stops the release, and so does a dependency that could not be "
+                                          "checked; absent, both are only reported."),
    ("Vulnerabilidade que para o release", "A partir desta severidade, uma vulnerabilidade conhecida "
-                                          "de uma dependência para o release; ausente, só é relatada."),
+                                          "de uma dependência para o release, e uma dependência que não pôde "
+                                          "ser verificada também; ausente, as duas são só relatadas."),
    choices=["low", "moderate", "high", "critical"])
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),

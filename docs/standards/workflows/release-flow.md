@@ -98,8 +98,11 @@ on the decision sheet, before the tests. It is no stage of its own.
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.
 - **Nothing blocks by default.** `specs.release.blockVulnerabilityFrom` declares from which severity a
-  known vulnerability stops the release; one of unknown severity stops it too. An ecosystem that is
-  `not-measured` is reported and does not stop it.
+  known vulnerability stops the release; one of unknown severity stops it too.
+- **With that key declared, a dependency that was not checked stops the release too**, offline
+  included: "not checked" never passes as "none found". The verb names each one, the reason and the
+  command to run again (`cq toolchain outdated`). A failed lookup of newer versions only stops
+  nothing, and without the key a `not-measured` ecosystem is only reported.
 - **Where `select` is off** no sheet exists, and the target runs the verb on demand. So does one that
   releases rarely: nothing schedules it.
 

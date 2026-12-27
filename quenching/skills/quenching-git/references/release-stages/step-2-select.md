@@ -23,7 +23,7 @@ proposal by name, with the spec that brings it. `probableDependencies` left out 
 `specs:` with `autonomous` is the answer, unless it leaves a `dependsOn` out: then ask. A sub-agent
 without an answer returns `STATE: blocked`, `NOTE: needs-human:` carrying the sheet.
 
-**Dependencies go on the same sheet.** What the human approves of `outdated` becomes one maintenance spec (patch and minor together, each major its own answer), merged into the integration branch and selected before step 3; exit 1 stops the release, and `not-measured` is said as such.
+**Dependencies go on the same sheet.** What the human approves of `outdated` becomes one maintenance spec (patch and minor together, each major its own answer), merged into the integration branch and selected before step 3; exit 1 stops the release, and `not-measured` is said as such. With `blockVulnerabilityFrom` declared, a dependency not checked for vulnerabilities (`unchecked`) is exit 1 too: show each one with its reason; fix the reason and run the verb again.
 
 **One spec** conducts its own release: nothing is created. **Several** → a release spec, a composite:
 ```text

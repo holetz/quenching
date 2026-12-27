@@ -151,6 +151,12 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **State.** `measured` means every question about the ecosystem was answered. Anything else is
   `not-measured` with its `reasons`, and never reads as up to date; what was found is still listed. A
   declared ecosystem outside the table is `not-measured`.
+- **`unchecked`** lists what was not checked for vulnerabilities, apart from `reasons`: ecosystem,
+  lock or manifest, dependency names (the file, where they cannot be read) and reason. It counts an
+  unanswered source, an ecosystem no reader covers, a manifest without a lock, an action pinned by tag
+  or branch or without a version tag, a package from git, a file or a path outside the repository, and
+  a private registry or action. The project's own path packages (inside the repository) do not count,
+  nor does a failed lookup of newer versions only.
 - **`notCompared`** names what has no exact version to compare: a manifest without a lock, an action
   pinned by tag or branch, a package from git or a local path. It does not change the state; the names not asked about
   (below) do.
@@ -190,7 +196,7 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
   finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
 - **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
-  (`specs.release.blockVulnerabilityFrom`) blocks; 2 is an invalid policy, or a configuration that
+  (`specs.release.blockVulnerabilityFrom`) blocks, or, with it declared, an `unchecked` dependency; 2 is an invalid policy, or a configuration that
   cannot be read.
 - Folders named `fixtures`, `testdata` or `node_modules`, and what `cq deploy` installed, declare
   nothing.
