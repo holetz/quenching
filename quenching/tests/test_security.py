@@ -68,6 +68,12 @@ class SecurityQuestions(unittest.TestCase):
             hooks_path(shipped)
             self.assertEqual(("relaxed", "warn"),
                              (leak_check(root).state, leak_check(root).details["leakCheck"]))
+            self.assertFalse(leak_check(root).details["declared"])
+            config = root / ".agents" / "quenching.json"
+            for value, declared in (("warn", True), ("wrn", False)):
+                config.write_text(f'{{"shared": {{"git": {{"leakCheck": "{value}"}}}}}}', encoding="utf-8")
+                got = leak_check(root)
+                self.assertEqual(("relaxed", declared), (got.state, got.details["declared"]), value)
             (root / ".agents" / "quenching.json").write_text(
                 '{"shared": {"git": {"leakCheck": "block"}}}', encoding="utf-8")
             self.assertEqual("present", leak_check(root).state)
