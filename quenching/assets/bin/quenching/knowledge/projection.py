@@ -7,7 +7,7 @@ definitions — because the glossary sat OUTSIDE `docs_dir` and could only reach
 The route machine is gone. With it went the whole machine that existed to serve it: `HOMES`, the publication-map parser, and the
 bundle-link -> published-route rewriting (`rewrite_link`, `_published_target`, `render_route` and
 their helpers). Links inside the bundle now resolve natively, so there is nothing left to rewrite.
-Removed rather than deprecated, per `standards/workflows/retiring-a-standard.md`.
+Removed rather than deprecated.
 
 The snippet survives because it is a genuine derivation, not a copy: `*[term]: definition` lines
 the `abbr` extension consumes. It is `.txt` because every `.md` under `docs_dir` is a page, and a

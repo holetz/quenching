@@ -327,7 +327,7 @@ def _repository_authorizes(repo: str, url: str, default: str | None, commit: str
     `default` branch, holds a literal `true` at `AGENT_RELEASE` and names `published` as its release
     branch (`default` when it names none), each declared once. The anchor is the remote's, never a
     branch name, file or layer of the checkout, and no `refs/replace`: an agent could write any of
-    those for itself. A rule for a cooperating agent, not a wall (`versioning-release.md`)."""
+    those for itself. A rule for a cooperating agent, not a wall."""
     if not default or not commit:
         return False
     if _git_run(repo, "cat-file", "-e", f"{commit}^{{commit}}")[0] != 0:

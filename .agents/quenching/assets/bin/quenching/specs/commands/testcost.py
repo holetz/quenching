@@ -12,7 +12,7 @@ Three modes, one per call, none of which writes:
 - `--check --specs <ids>` reads this spec's `test-cost.json` artifact and the test indexes of the
   given specs, and lists each original test no kept test covers and no cut removed (exit 1).
 
-The contract (`docs/standards/workflows/release-flow.md`): the command is `shlex.split`, run with
+The contract: the command is `shlex.split`, run with
 no shell, with the repository root as cwd and `timeoutSeconds` as its limit; stdin carries
 `{"version": 1, "spec", "tests", "run"?}` and stdout must answer
 `{"version": 1, "tests": [{"test", "minutes", "cost", "impact"?}]}`. `/quenching-git release`

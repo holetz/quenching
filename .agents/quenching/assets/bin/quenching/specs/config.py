@@ -124,12 +124,12 @@ DEFAULT_BACKEND = None
 # `hooks` defaults to {} — an absent key declares no events, and that is the normal case.
 # The shape is checked at the read: an event must map to a list of hook objects each
 # carrying a non-empty string `command`; anything else is left out of the read. One filter
-# rides on that shape check — `enabled: false` never leaves here, per extension-points.md —
+# rides on that shape check — `enabled: false` never leaves here —
 # and `condition` is carried along untouched for the owning executor, never evaluated by the
 # parser. `optional` is normalised to a boolean so a hook runner can report its failure policy
 # without guessing what an absent field means.
 
-# `profiles` has NO default — an absent key declares nothing, which install-profiles.md reads
+# `profiles` has NO default — an absent key declares nothing, which reads
 # as all seven local fronts eligible for the root align, the ordinary case. Like `hooks`, its
 # shape is checked at the read (`installed` must be a list of non-empty strings) and its content is
 # carried as data: the align conductor owns the scope decision, not this loader.
@@ -225,7 +225,7 @@ def _read_hooks(out: dict, values: dict) -> None:
                 if not (isinstance(command, str) and command.strip()):
                     continue
                 if hook.get("enabled") is False:
-                    # extension-points.md: filtered at the read, never announced.
+                    # Filtered at the read, never announced.
                     continue
                 row: dict = {"command": command.strip(), "optional": hook.get("optional") is True}
                 for field, kind in (("optional", bool), ("condition", str), ("prompt", str)):

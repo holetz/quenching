@@ -369,8 +369,7 @@ def validate_spec(backend: SpecBackend, s: dict,
         out.append(_finding("sp-frontmatter-unparsed", "warn",
                             f"{where}: `{a['key']}`: {a['detail']}", spec=spec_id, path=where,
                             kind=a["kind"], key=a["key"],
-                            remedy=ANOMALY_REMEDIES[a["kind"]]
-                                   + " — see /docs/standards/code/frontmatter-parser.md"))
+                            remedy=ANOMALY_REMEDIES[a["kind"]]))
 
     schema = load_schema()
     for name, rspec in schema.get("frontmatter", {}).get("records", {}).items():
