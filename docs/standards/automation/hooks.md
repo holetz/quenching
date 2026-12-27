@@ -434,7 +434,12 @@ on a line with `$(…)` or backticks where `gh *` and `az *` did not. On every p
 call starts two processes. In the PowerShell tool (`pwsh` on Linux; Windows was not run) `gh *` and
 `az *` started on every line the narrow rules did, case was ignored, `gh.exe` started
 `PowerShell(gh *)`, and `& $gh pr merge 1` started no rule, the narrow ones included. No rule names a
-backslash path: not measured. Cost: a call that started nothing before, as `gh --version`, pays one
+backslash path: not measured. Sources, read
+as search excerpts: the [permissions page](https://code.claude.com/docs/en/permissions) gives
+`PowerShell(…)` rules the shape of the Bash ones, resolves common aliases and ignores case; the
+[hooks reference](https://code.claude.com/docs/en/hooks) says a rule naming more than the program
+runs the hook on `$(…)`, backticks or `$VAR`. Neither excerpt mentions `.exe`: what is said of
+`gh.exe` here is measured only, and nothing was run on Windows. Cost: a call that started nothing before, as `gh --version`, pays one
 guard start, median 44 ms (30 runs), beside 30 ms for the command.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
