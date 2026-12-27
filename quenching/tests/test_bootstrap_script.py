@@ -64,11 +64,11 @@ def hook(event, args):
                 refuse(event, args[at])
     elif event.startswith("socket.") and event not in ("socket.__new__", "socket.gethostname"):
         refuse(event, args[1:])
-    elif event == "subprocess.Popen":
+    elif event in ("subprocess.Popen", "os.posix_spawn"):  # `subprocess` may start its child by the second
         found = shutil.which(os.fsdecode(args[0])) or os.fsdecode(args[0])
         if not inside(found) and os.path.realpath(found) != git:
             refuse(event, args[1])
-    elif event in ("os.system", "os.exec", "os.posix_spawn", "os.spawn"):
+    elif event in ("os.system", "os.exec", "os.spawn"):
         refuse(event, args[0])
 
 
@@ -181,7 +181,8 @@ class TheGuard(unittest.TestCase):
                      "os.chmod(outside, 0o700)", "shutil.rmtree(outside)",
                      "socket.create_connection(('127.0.0.1', 9), 1)",
                      "socket.getaddrinfo('localhost', 80)",
-                     "subprocess.run(['/bin/sh', '-c', 'true'])", "os.system('true')"):
+                     "subprocess.run(['/bin/sh', '-c', 'true'])", "os.system('true')",
+                     "os.posix_spawn('/bin/sh', ['sh', '-c', 'true'], {})"):
             with self.subTest(code=code):
                 done = self.attempt(code)
                 self.assertEqual(97, done.returncode, done.stderr)
@@ -189,7 +190,8 @@ class TheGuard(unittest.TestCase):
 
     def test_a_write_inside_git_and_a_stand_in_go_through(self):
         done = self.attempt("(inside / 'x').write_text('x'); subprocess.run(['git', '--version'], check=True)\n"
-                            "subprocess.run(['python3'], check=True); print(sorted(os.environ))")
+                            "subprocess.run(['python3'], check=True); print(sorted(os.environ))\n"
+                            "os.waitpid(os.posix_spawn(shutil.which('python3'), ['python3'], {}), 0)")
         self.assertEqual(0, done.returncode, done.stderr)
         self.assertNotIn("USER'", done.stdout)
 
