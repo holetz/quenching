@@ -13,13 +13,14 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import lent
 from quenching.common.config import find_repo_root
+from quenching.portal import panel as pm
 from quenching.portal import server as srv
+from quenching.portal.panels import tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import mcp as specs_mcp
 from quenching.specs import roles, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli as specs_cli
-from quenching.specs.schema import canonical_headings
 
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
@@ -261,17 +262,14 @@ class Rights(unittest.TestCase):
         self.assertNotIn("denied", self.get("/api/panels/tarefas/board", read_only=True))
 
     def test_the_inbox_offers_no_action_the_role_is_refused(self):
-        spec = "---\ntitle: Beta\ndate: 2026-01-01\n---\n\n" + "".join(
-            f"## {h}\n\n{'- [ ] 1.1 build it' if h == 'Tasks' else h + ' text.'}\n\n"
-            for h in canonical_headings())
-        backends_mod._BACKEND_CACHE[self.root].create_spec("plans", spec)
+        def offering(panel, ctx):   # the queues of `tarefas` offer no write (spec 3155): another panel's may
+            return [pm.InboxItem(panel.id, "1", "Beta", action={"label": "Aprovar", "write": "approve"})]
+
         for who, offered in (("ana", True), ("bruno", False)):
-            with self.subTest(who):
+            with self.subTest(who), mock.patch.object(tarefas.Tarefas, "inbox", offering):
                 self.actor(who)
-                store_loan._ANSWERS.clear()
-                found = [i for i in self.get("/api/shell")["inbox"] if i["kind"] == "approval"]
-                self.assertEqual(1, len(found))
-                self.assertEqual(offered, bool(found[0]["action"]))
+                found = [i for i in self.get("/api/shell")["inbox"] if i["panel"] == "tarefas"]
+                self.assertEqual([offered], [bool(i["action"]) for i in found])
 
 
 if __name__ == "__main__":

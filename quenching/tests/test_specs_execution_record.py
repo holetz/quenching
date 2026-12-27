@@ -102,6 +102,49 @@ class Mixed(unittest.TestCase):
             self.assertEqual("last", open_block(second(held, "blocked: last")))
 
 
+def event(at: str, kind: str, *, eid: str = "a", fields=(), decisions=(), agent=None, actor=None) -> dict:
+    return {"id": eid, "at": at, "kind": kind, "spec": 1, "actor": actor, "fields": list(fields),
+            **({"decisions": [execution.decision_key(line) for line in decisions]} if decisions else {}),
+            **({} if agent is None else {"agent": agent})}
+
+
+APPROVED = event("2027-01-02T10:00:00Z", "record", eid="b", fields=["approved"])
+
+
+class AddedAfterTheApproval(unittest.TestCase):
+    LINE = "- 2027-01-02 — decision: B is in scope"
+
+    def added(self, events, line=LINE):
+        return execution.added_after([line], events, "2027-01-02")
+
+    def test_the_order_of_the_feed_decides_on_the_day_of_the_approval(self):
+        same = "2027-01-02T10:00:00Z"
+        later = event(same, "section", eid="c", decisions=[self.LINE], agent=True, actor="ana")
+        self.assertEqual([{"date": "2027-01-02", "by": {"agent": True, "person": "ana"},
+                           "text": "B is in scope"}], self.added([later, APPROVED]))
+        self.assertEqual([], self.added([event(same, "section", decisions=[self.LINE]), APPROVED]))
+
+    def test_by_says_whether_an_agent_wrote_it_and_names_the_person_only_when_known(self):
+        later = event("2027-01-02T11:00:00Z", "section", decisions=[self.LINE], agent=False)
+        self.assertEqual({"agent": False}, self.added([APPROVED, later])[0]["by"])
+
+    def test_the_latest_approval_counts(self):
+        line = event("2027-01-02T11:00:00Z", "section", decisions=[self.LINE])
+        again = event("2027-01-02T12:00:00Z", "record", fields=["approved"])
+        self.assertEqual([], self.added([APPROVED, line, again]))
+
+    def test_an_untraced_line_counts_only_from_a_later_day_and_has_no_writer(self):
+        self.assertEqual([], self.added([APPROVED]))
+        self.assertEqual([], self.added([APPROVED], "- decision: undated"))
+        self.assertEqual([{"date": "2027-01-03", "text": "late"}],
+                         self.added([], "- 2027-01-03 — decision: late"))
+
+    def test_without_the_approval_event_only_a_later_day_counts(self):
+        same = event("2027-01-02T11:00:00Z", "section", decisions=[self.LINE])
+        self.assertEqual([], self.added([same]))
+        self.assertEqual(1, len(self.added([{**same, "at": "2027-01-03T11:00:00Z"}])))
+
+
 class Verbs(steps_test.VerbFixture):
     """Over a temporary git store, so the registry exists."""
 

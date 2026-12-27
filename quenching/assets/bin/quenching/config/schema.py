@@ -604,6 +604,10 @@ _k("shared.projections", "strings", [], "ops", "project", "cq deploy",
    ("Client projections", "The client file families cq deploy writes from the same source; `github` writes `.github/agents/`, `.github/instructions/` and `.github/workflows/copilot-setup-steps.yml`, and seeds `REVIEW.md`."),
    ("Projeções por cliente", "As famílias de arquivos por cliente que o cq deploy escreve da mesma fonte; `github` escreve `.github/agents/`, `.github/instructions/` e `.github/workflows/copilot-setup-steps.yml`, e semeia o `REVIEW.md`."))
 
+_k("shared.align.declined", "strings", [], "ops", "project", "cq config check",
+   ("Declined configuration advice", "Advice the align gave about the configuration and a person refused; each stays out until its evidence changes. The align writes it."),
+   ("Conselhos de configuração recusados", "Conselhos que o align deu sobre a configuração e uma pessoa recusou; cada um fica de fora até a evidência mudar. O align o escreve."))
+
 _k("shared.evalGrader.harness", "string", "gateway", "proof", "either", "scripts/run_evals.py, command-eval",
    ("Eval grader harness", "The harness that grades evaluation runs: a profile name such as `claude`, `opencode` or `gateway`."),
    ("Harness do avaliador", "O harness que dá nota às avaliações: nome de um perfil, como `claude`, `opencode` ou `gateway`."))

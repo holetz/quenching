@@ -1,5 +1,5 @@
 """The shipped `pre-commit` and `pre-push` look for leaked secrets in what is being committed or
-pushed (`cq git leak`): they warn by default, refuse under `shared.git.leakCheck: block`, and let
+pushed (`cq git leak`, and for a commit `cq git identity --staged --leak`): they warn by default, refuse under `shared.git.leakCheck: block`, and let
 the operation through, in one line, when the check itself cannot run (spec 3166).
 
 No secret here is real: each is assembled at run time from pieces no scanner reads as a token."""
@@ -201,13 +201,78 @@ class ShippedHooks(Repository):
 
     def test_a_check_that_is_missing_is_one_line_and_never_refuses(self):
         self.mode("block")
-        self.launcher('[ "$2" != leak ] || exit 127')
+        self.launcher('case "$*" in *leak*) exit 127 ;; esac\n'
+                      f'exec {shlex.quote(sys.executable)} {shlex.quote(str(CQ))} "$@"')
         self.stage("a.txt", INVENTED)
         for argv in (("commit", "-q", "-m", "one"), ("push", "-q", "origin", "main")):
             with self.subTest(argv=argv):
                 done = self.git(*argv)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertEqual(1, done.stderr.count("leaks were not judged"), done.stderr)
+
+    def logged(self, first: str = "") -> pathlib.Path:
+        """The real launcher, noting each call it gets; `first` runs before it answers."""
+        log = self.root.parent / "calls"
+        log.unlink(missing_ok=True)
+        self.launcher(f'echo "$2 $3 $4" >> {shlex.quote(str(log))}\n{first}\n'
+                      f'exec {shlex.quote(sys.executable)} {shlex.quote(str(CQ))} "$@"')
+        return log
+
+    def test_a_commit_asks_cq_once(self):
+        log = self.logged()
+        self.stage("a.txt", "clean\n")
+        self.assertEqual(0, self.git("commit", "-q", "-m", "one").returncode)
+        self.assertEqual(["identity --staged --leak"], log.read_text(encoding="utf-8").splitlines())
+
+    def test_an_identity_outside_the_allowlist_refuses_before_the_scan(self):
+        self.declare('{"shared": {"gitIdentity": {"allowedEmails": ["other@example.org"]}}}')
+        log = self.logged()
+        self.stage("a.txt", INVENTED)
+        done = self.git("commit", "-q", "-m", "one")
+        self.assertNotEqual(0, done.returncode)
+        self.assertIn("email-not-allowed", done.stderr)
+        self.assertNotIn("leak check", done.stderr)
+        self.assertEqual(["identity --staged --leak"], log.read_text(encoding="utf-8").splitlines())
+
+    def test_a_joined_call_with_no_answer_is_asked_again_one_at_a_time(self):
+        older = 'case "$*" in *--leak*) exit 3 ;; esac'       # what a `cq` without the flag says
+        killed = 'case "$*" in *--leak*) kill -9 $$ ;; esac'
+        for number, first in enumerate((older, killed)):
+            with self.subTest(first=first):
+                self.mode("block")
+                log = self.logged(first)
+                self.stage("a.txt", INVENTED)
+                done = self.git("commit", "-q", "-m", "one")
+                self.assertNotEqual(0, done.returncode)
+                self.assertIn("refused", done.stderr)
+                self.assertEqual(["identity --staged --leak", "identity --staged --root",
+                                  "leak --staged --root"],
+                                 [" ".join(line.split()[:3]) for line in
+                                  log.read_text(encoding="utf-8").splitlines()])
+                self.stage("a.txt", f"clean {number}\n")
+                done = self.git("commit", "-q", "-m", "two")
+                self.assertEqual(0, done.returncode, done.stderr)
+
+    def test_an_identity_that_cannot_run_refuses(self):
+        self.launcher("exit 127")
+        self.stage("a.txt", "clean\n")
+        self.assertNotEqual(0, self.git("commit", "-q", "-m", "one").returncode)
+
+    def test_the_joined_call_is_for_a_commit_and_for_text(self):
+        for argv in (("--pre-push", "--leak"), ("--staged", "--leak", "--json")):
+            with self.subTest(argv=argv):
+                done = self.run_in(sys.executable, CQ, "git", "identity", *argv)
+                self.assertEqual((3, ""), (done.returncode, done.stdout))
+
+    def test_a_leak_half_that_raises_before_the_scan_never_reads_as_an_identity_refusal(self):
+        self.stage("a.txt", INVENTED)
+        program = ("import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+                   "import quenching.git.identity as verb; verb.cmd_leak = lambda args: {}['gone']; "
+                   "sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')")
+        done = self.run_in(sys.executable, "-c", program, CQ.parent, CQ, "git", "identity",
+                           "--staged", "--leak")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertIn("leaks were not judged", done.stderr)
 
     def commits_and_pushes_unjudged(self, reason: str = ""):
         """A commit and a push both go on, each saying one line and nothing else."""
@@ -255,7 +320,7 @@ class ShippedHooks(Repository):
                  "sys.path.insert(0, sys.argv.pop(1)); import quenching.git.identity as verb; "
                  "verb.LEAK_SECONDS = 2; runpy.run_path(sys.argv[0], run_name='__main__')")
         cq = " ".join(shlex.quote(str(a)) for a in (CQ, CQ.parent))
-        self.launcher(f'[ "$2" != leak ] || PATH={shlex.quote(str(tools))}:$PATH\n'
+        self.launcher(f'case "$*" in *leak*) PATH={shlex.quote(str(tools))}:$PATH ;; esac\n'
                       f'exec {shlex.quote(sys.executable)} -c {shlex.quote(short)} {cq} "$@"')
         self.stage("a.txt", INVENTED)
         self.commits_and_pushes_unjudged("2 s")

@@ -31,7 +31,10 @@ def unknown_codes():
                        for path in (ROOT / "assets").rglob("*")
                        if path.is_file() and path.suffix != ".md" and "__pycache__" not in path.parts)
     composed = {f"{prefix}-{name}" for prefix, name in COMPOSED.findall(assets)}
-    known = set(re.findall(CODE, assets)) | composed | NOT_EMITTED
+    # `flows` has no module: its codes are the first cells of the table in its `align.md`
+    table = (ROOT / "references/flows-align/align.md").read_text(encoding="utf-8")
+    flows = set(re.findall(r"^\| `(flow-[a-z0-9-]+)` \|", table, re.MULTILINE))
+    known = set(re.findall(CODE, assets)) | composed | flows | NOT_EMITTED
     prefixes = {code.split("-")[0] for code in [*DECLARED.findall(assets), *composed]}
     for folder in ("skills", "references", "agents"):
         for path in sorted((ROOT / folder).rglob("*.md")):

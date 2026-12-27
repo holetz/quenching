@@ -124,12 +124,12 @@ For each task the policy says to verify:
    It keeps a red command's
    exit and exits 1 when the runner reports none collected or all skipped. That refusal leaves the
    task unchecked: make a test run (dependency, environment variable, selection), and where none can
-   run here it is a required proof that cannot run
-   (`/docs/standards/workflows/task-execution.md`).
+   run here it is a required proof that cannot run.
 3. **Fails** → classify it first. Reproduce the failure in the base worktree (`.quenching/red`): it
    reproduces there → it is **pre-existing**, not this task's, and
-   `/docs/standards/workflows/task-execution.md` §Pre-existing errors applies: a declared
-   `[fix-preexistente]` task when the four criteria hold, else a spec captured with `specs_write(verb="create")`; the `verify:` keeps its scope. It does not reproduce → it is this task's own: read the failure, change
+   a declared `[fix-preexistente]` task applies when the four criteria hold (cause diagnosed and
+   reproduced on the base, few files and no contract changed, an existing verification proves it, no
+   human decision), else a spec captured with `specs_write(verb="create")`; the `verify:` keeps its scope. It does not reproduce → it is this task's own: read the failure, change
    the code, and run it again.
 
 **Ask the machine before a test run.** Chain the guard in front of the command:

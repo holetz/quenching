@@ -285,6 +285,95 @@ class TheEdit(unittest.TestCase):
             ordered = keep.keep_json(text, json.dumps({"a": new}), "a")
             self.assertEqual(json.dumps({"a": new}), json.dumps(json.loads(ordered)))
 
+    COMMENTED = ('{\n  // mine\n  "theme": "dark", // the dark one\n  /* two\n     lines */\n'
+                 '  "plugins": [\n    // first\n    "a", // about a\n    "b" // about b\n  ],\n'
+                 '  "url": "http://x/*y*/" // not a comment inside\n}\n')
+
+    def commented(self, change, text=COMMENTED):
+        document = keep._jsonc(text).value
+        change(document)
+        made = keep.keep_json(text, json.dumps(document), "permission")
+        self.assertEqual(document, keep._jsonc(made).value)
+        return made
+
+    def test_a_file_with_comments_changes_only_where_the_document_does(self):
+        text = self.COMMENTED
+        for change, old, new in (
+                (lambda d: None, "", ""),
+                (lambda d: d["plugins"].append("c"),
+                 '"b" // about b\n', '"b", // about b\n    "c"\n'),
+                (lambda d: d["plugins"].insert(0, "c"),
+                 '[\n    // first', '[\n    "c",\n    // first'),
+                (lambda d: d["plugins"].__setitem__(0, "c"), '"a",', '"c",'),
+                (lambda d: d.update(depth={"n": 4}), '// not a comment inside\n',
+                 '// not a comment inside\n  "depth": {\n    "n": 4\n  }\n'),
+                (lambda d: d.update(theme="light"), '"dark"', '"light"')):
+            with self.subTest(new=new):
+                expected = text.replace(old, new, 1) if old else text
+                if "depth" in new:
+                    expected = expected.replace('/*y*/" //', '/*y*/", //')
+                self.assertEqual(expected, self.commented(change))
+                self.assertEqual(crlf(expected), self.commented(change, crlf(text)))
+
+    def test_a_removed_member_leaves_every_comment(self):
+        self.assertEqual(
+            '{\n  "p": [\n    // one\n    "a"\n    // two\n  ],\n}\n',
+            self.commented(lambda d: d["p"].remove("b"),
+                           '{\n  "p": [\n    // one\n    "a",\n    // two\n    "b"\n  ],\n}\n'))
+        self.assertEqual('["b"] // x', keep.keep_json('["a", "b"] // x', '["b"]'))
+        self.assertEqual('["a"] // x', keep.keep_json('["a", "b"] // x', '["a"]'))
+
+    def test_a_trailing_comma_stays_and_an_empty_list_with_a_comment_takes_a_member(self):
+        self.assertEqual('{\n  "a": [\n    1,\n    2,\n  ],\n}',
+                         self.commented(lambda d: d["a"].append(2), '{\n  "a": [\n    1,\n  ],\n}'))
+        self.assertEqual('{\n  "a": [\n    1\n    // none yet\n  ]\n}', self.commented(
+            lambda d: d["a"].append(1), '{\n  "a": [\n    // none yet\n  ]\n}'))
+
+    def test_a_rule_order_that_has_a_meaning_is_followed_with_comments_too(self):
+        text = '{\n  "permission": {\n    // last wins\n    "edit": "ask"\n  }\n}\n'
+        made = keep.keep_json(text, json.dumps(
+            {"permission": {"external_directory": {"x": "allow"}, "edit": "ask"}}), "permission")
+        self.assertEqual(["external_directory", "edit"], list(keep._jsonc(made).value["permission"]))
+        self.assertIn("// last wins", made)
+
+    def test_an_edit_that_would_lose_a_comment_or_a_file_that_does_not_parse_is_refused(self):
+        for original, document in (('{"a": {"b": 1 /* why */}}', {"a": 2}),
+                                   ('{"a": [1, /* why */ {"k": 1 /* x */}]}', {"a": [1]}),
+                                   ('{"a": 1 // open', {"a": 2}), ('{"a": 1} /* open', {"a": 2}),
+                                   ('{"a": 1 // x\n} trailing', {"a": 2})):
+            with self.subTest(original=original), self.assertRaises(ValueError):
+                keep.keep_json(original, json.dumps(document))
+
+    def test_any_edit_of_a_commented_file_holds_the_document_or_is_refused(self):
+        rng = random.Random(3138)
+
+        def value(depth):
+            kind = rng.randrange(6 if depth else 3)
+            if kind > 3:
+                return {rng.choice("abcdef"): value(depth - 1) for _ in range(rng.randrange(1, 4))}
+            return ([value(depth - 1) for _ in range(rng.randrange(4))] if kind == 3
+                    else [None, rng.randrange(3), '// "x"/*],{'][kind])
+
+        kept = 0
+        for turn in range(3000):
+            old = {"a": value(2), "b": value(2)}
+            new = {**old, rng.choice("abc"): value(2)}
+            lines = json.dumps(old, indent=rng.choice([2, "\t"])).split("\n")
+            text = "\n".join(line + rng.choice(["", "", f" // {turn} {at}", f" /* {at} */", f"\n// {at}"])
+                             for at, line in enumerate(lines)) + "\n/* end */\n"
+            text = rng.choice([str, crlf])(text)
+            try:
+                made = keep.keep_json(text, json.dumps(new))
+            except ValueError:
+                continue
+            kept += 1
+            self.assertEqual(json.dumps(new, sort_keys=True),
+                             json.dumps(keep._jsonc(made).value, sort_keys=True))
+            self.assertEqual(keep._comments(text), keep._comments(made))
+            self.assertEqual(made, keep.keep_json(made, json.dumps(new)))
+            self.assertEqual("\r\n" in text, "\r\n" in made)
+        self.assertGreater(kept, 1500)
+
     def test_lines_keep_their_endings(self):
         self.assertEqual("a\r\nb\nc\r\nd\r\n", keep.keep_lines("a\r\nb\nd\r\n", "a\nb\nc\nd\n"))
         self.assertEqual("a\nb", keep.keep_lines("a\nb", "a\nb\n"))

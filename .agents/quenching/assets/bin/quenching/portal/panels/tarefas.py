@@ -145,7 +145,6 @@ def _wait(item: Mapping[str, Any]) -> dict:
         target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = tr("pronta e sem aprovação")
-        target.update(version=item.get("version"))
     elif item.get("openBlock"):
         reason = tr("bloqueada: {reason}", reason=item['openBlock'])
     elif item.get("malformed"):
@@ -473,7 +472,7 @@ class Tarefas(Panel):
         """Everything `waiting` lists, each thing once (the verb repeats it under each person), oldest first. The
         rule is the verb's; a screen about some specs picks theirs out."""
         found: dict[tuple, dict] = {}
-        for group in (payload or self._verb(ctx, "waiting", "--versions"))["groups"]:
+        for group in (payload or self._verb(ctx, "waiting"))["groups"]:
             for item in group["items"]:
                 wait = _wait(item)
                 found.setdefault((item["kind"], wait["id"]), wait)
@@ -577,13 +576,10 @@ class Tarefas(Panel):
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
-        agent = self._agent_run()     # then no one-click approval: the spec's own screen says how a person approves
+        # No action, an approval included: only the page of the spec, which shows its text, approves.
         return [
             InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
-                      href=_where(w)[1], since=w["since"], kind=w["kind"],
-                      action={"label": tr("Aprovar"), "write": "approve",
-                              "body": {"spec": w["spec"], "version": w["version"]}}
-                      if w["kind"] == "approval" and not agent else {})
+                      href=_where(w)[1], since=w["since"], kind=w["kind"])
             for w in self._waiting(ctx)
         ]
 
@@ -842,6 +838,10 @@ class Tarefas(Panel):
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
             "discoveries": [text for line in execution.old_notes(held) if (text := line[2:].strip())],
             "decisions": [line.split("decision:", 1)[1].strip() for line in execution.decision_lines(held)],
+            # By its text, each decision added after the approval: `{}`, or who wrote it.
+            "after_approval": {d["text"]: {**d.get("by", {}), **({"person": people.get(d["by"]["person"], d["by"]["person"])}
+                                                                if "person" in d.get("by", {}) else {})}
+                               for d in (status.get("afterApproval") or {}).get("decisions") or ()},
             **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
@@ -1168,11 +1168,10 @@ class Tarefas(Panel):
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and
         the attention it asks, as the verb answers them."""
-        found = self._verb(ctx, "waiting", "--versions")
+        found = self._verb(ctx, "waiting")
         rights = self._rights(ctx)
-        approval = ["approve", "note"] if rights["can_approve"] else ["note"]
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
-                  "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") or w.get("note") else []}
+                  "actions": ["note"] if w.get("spec") or w.get("note") else []}
                  for w in self._waiting(ctx, found)]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
                    **({} if g["person"] else {"name": tr("sem pessoa definida")}),

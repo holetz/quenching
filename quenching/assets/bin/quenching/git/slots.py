@@ -31,7 +31,7 @@ from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
 from quenching.common.links import _is_link as _is_dir_link, _linked_part
 from quenching.common.moved_slots import moved_slots
-from quenching.common.slot_paths import INSIDE, inside_dir, is_inside, slot_number
+from quenching.common.slot_paths import FREE_REASON, INSIDE, inside_dir, is_inside, slot_number
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
 from quenching.git import liveness
@@ -45,10 +45,6 @@ _NETWORK_REFUSALS = ("git-worktree-fetch-failed", "git-worktree-remote-unreadabl
 DEFAULTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30}
 REASON_PREFIX = "quenching: "
 SEP = " · "
-# A slot returned to the pool stays locked under this reason: the client's own worktree cleanup
-# runs `git worktree remove` without `-f -f`, and git refuses a locked tree, so the warm `.venv`
-# survives. It carries no holder and is never the mutex: `acquire` swaps it for its own reason.
-FREE_REASON = REASON_PREFIX + "available"
 # A held slot younger than this is a runner still reading, not a parked one.
 RECENT_LOCK_MINUTES = 60
 WORKSPACE_HEADER = (

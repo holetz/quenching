@@ -14,8 +14,6 @@ const FIRST = 8;
 function Item({ item, readOnly, done }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // Recusada por ter mudado: a fila não mostra o texto, então a linha passa a levar à spec em vez de aprovar de novo.
-  const [changed, setChanged] = useState(false);
   const action = item.action && item.action.write ? item.action : null;
   const [word, tone] = item.unread ? [tr("Não lido"), "neutral"] : KIND[item.kind] || STATE[item.state] || [tr("Ver"), "neutral"];
   const run = async () => {
@@ -26,7 +24,6 @@ function Item({ item, readOnly, done }) {
       done();
     } catch (e) {
       setError(e.message);
-      if (e.status === 409 && action.write === "approve") setChanged(true);
     } finally {
       setBusy(false);
     }
@@ -36,10 +33,10 @@ function Item({ item, readOnly, done }) {
     <${Tag} tone=${tone}>${word}<//>
     <div class="queue-text"><a href=${href}>${item.title}</a><span class="note">${item.text}</span></div>
     <span class="note">${ago(daysSince(item.since))}</span>
-    ${changed ? html`<a class="btn btn-small btn-accent" data-test="item-read" href=${href}>${tr("Ler a spec")}</a>`
-      : action ? html`<button type="button" class="btn btn-small btn-accent" data-test="item-action" disabled=${busy || readOnly}
+    ${action ? html`<button type="button" class="btn btn-small btn-accent" data-test="item-action" disabled=${busy || readOnly}
       title=${readOnly ? tr("O portal está em modo só leitura.") : undefined} onClick=${run}>${action.label || action.write}</button>`
-      : html`<a class="btn btn-small btn-accent" href=${href}>${item.kind === "decision" && !item.unread ? tr("Decidir") : tr("Ver")}</a>`}
+      : html`<a class="btn btn-small btn-accent" data-test="item-open" href=${href}>${!item.unread && item.kind === "approval" ? tr("Ler e aprovar")
+        : !item.unread && item.kind === "decision" ? tr("Decidir") : tr("Ver")}</a>`}
     ${error ? html`<span class="action-error" role="alert" data-test="action-error">${tr("Não feito: {error}", { error })}</span>` : null}
   </li>`;
 }

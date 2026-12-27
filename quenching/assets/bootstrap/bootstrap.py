@@ -7,13 +7,17 @@ Generated into `.quenching/bootstrap/` by `cq deploy`; run it by hand. Nothing h
                             manual, 2 error
     bootstrap.py --write    list every write outside the repository, back up each file it changes
                             into .quenching/bootstrap/backups/<date-time>/, then apply
+    --without-plugin NAME   leave one OpenCode plugin out; with --write, for good
+    --with-plugin NAME      turn one that was left out or removed on again
 
-Idempotent: a second `--write` with everything done writes nothing. A JSON file carrying comments
-is never rewritten; its item is `manual` and prints the exact snippet to paste.
+Idempotent: a second `--write` with everything done writes nothing. An OpenCode configuration with
+comments is edited in place with every comment kept; one that cannot be, or any other JSON file
+carrying comments, is left alone: its item is `manual` and prints the exact snippet to paste.
 """
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -22,13 +26,15 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 CONFIG = json.loads(r"""__CONFIG__""")
 
 DEPTH = 4
 MAX_REQUESTS = 100
-# The marketplace and the plugins this repository published before it retired them: the bootstrap
-# installs none of them, and `--cleanup-plugins` unregisters what is still there.
+LOCK_WAIT = 60  # seconds a `--write` waits for another one
+# The marketplace and the plugins this repository published before it retired them:
+# `--cleanup-plugins` unregisters what is still there.
 MARKETPLACE = "quenching"
 RETIRED_FOR_CLAUDE = ("quenching-hud", "quenching-vitrine", "quenching-cache")
 RETIRED_FOR_OPENCODE = ("integrations/opencode-vitrine",)
@@ -36,6 +42,20 @@ RETIRED_FOR_OPENCODE = ("integrations/opencode-vitrine",)
 # copilot-chat that a VS Code shipping the chat built in refuses to downgrade to.
 VSCODE_EXTENSIONS = ("GitHub.copilot-chat",)
 OPENCODE_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
+# The OpenCode plugins this script installs, by plugin id: their folder in the deploy payload, their
+# package name and what the person reads before `--write` turns one on.
+PLUGINS = {
+    "quenching-cache": {
+        "source": "opencode-cache", "package": "quenching-cache-opencode",
+        "does": "reads the size, time and model of the chat's last reply in OpenCode and shows how "
+                "long its prompt cache stays warm and what the next message costs; no network of "
+                "its own"},
+    "quenching-quota": {
+        "source": "opencode-quota", "package": "quenching-quota-opencode",
+        "does": "reads your Claude subscription token (OpenCode's auth.json, else Claude Code's "
+                ".credentials.json), sends it only to its own provider, Anthropic "
+                "(api.anthropic.com), and shows how much of the 5-hour and weekly windows is used"},
+}
 
 REPO = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
@@ -79,16 +99,29 @@ def launcher_path() -> Path:
     return home() / ".local" / "bin" / ("cq.cmd" if WINDOWS else "cq")
 
 
-def launcher_text() -> str:
-    return (WINDOWS_LAUNCHER if WINDOWS else POSIX_LAUNCHER).replace("@REPO@", str(REPO))
+def launcher_text(checkout: str | None = None) -> str:
+    return (WINDOWS_LAUNCHER if WINDOWS else POSIX_LAUNCHER).replace("@REPO@", checkout or str(REPO))
+
+
+def launcher_fallback(text: str) -> str | None:
+    """The checkout a launcher this script wrote falls back to, while that checkout still has a `cq`:
+    one that works for another repository of this person is kept."""
+    if "cq launcher installed by the quenching bootstrap" not in text:
+        return None
+    pattern = (r'^set "dir=([^%\r\n]+)"\r?$' if WINDOWS
+               else r'^exec "([^$\n]+)/\.agents/quenching/bin/cq" "\$@"$')
+    found = re.findall(pattern, text, re.M)
+    name = "cq.cmd" if WINDOWS else "cq"
+    return found[-1] if found and (Path(found[-1]) / ".agents/quenching/bin" / name).is_file() else None
 
 
 def jsonc_loads(text: str):
     """JSON with `//` and `/* */` comments and trailing commas."""
-    out, index, size = [], 0, len(text)
+    out, index, size, comma = [], 0, len(text), None  # `comma`: the last token, when it is one
     while index < size:
         char = text[index]
         if char == '"':
+            comma = None
             end = index + 1
             while end < size and text[end] != '"':
                 end += 2 if text[end] == "\\" else 1
@@ -100,10 +133,15 @@ def jsonc_loads(text: str):
         elif text.startswith("/*", index):
             close = text.find("*/", index + 2)
             index = size if close < 0 else close + 2
+            out.append(" ")
         else:
+            if char in "}]" and comma is not None:
+                out[comma] = " "
+            if not char.isspace():
+                comma = len(out) if char == "," else None
             out.append(char)
             index += 1
-    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+    return json.loads("".join(out))
 
 
 def read_document(path: Path):
@@ -124,6 +162,15 @@ def read_document(path: Path):
         return None, False, f"not JSON: {exc}"
 
 
+def editable(path: Path) -> dict:
+    """The document of `path` to change, empty for a file not there yet. `ValueError` when it cannot be
+    read now: what the plan read may have changed since."""
+    document, _strict, error = read_document(path) if path.is_file() else ({}, True, None)
+    if error or not isinstance(document, dict):
+        raise ValueError(f"{path} could not be read ({error or 'the root must be an object'})")
+    return document
+
+
 def dump(document) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
@@ -134,18 +181,27 @@ def dump(document) -> str:
 # __OPENCODE_RULES__
 
 
-def write_document(path: Path, document) -> None:
-    """`document` written to `path`; a file already there keeps every line that did not change."""
+def document_text(path: Path, document) -> str:
+    """The text of `path` holding `document`: a file already there keeps its comments and every line
+    that did not change. `ValueError` when it cannot."""
     text = dump(document)
     if path.is_file():
         # OpenCode reads `permission` in the order of its keys: what a merge reorders there stays so.
         text = keep_json(path.read_bytes().decode("utf-8"), text, "permission")  # noqa: F821 - embedded above by the deploy
-    path.write_bytes(text.encode("utf-8"))
+        if jsonc_loads(text) != document:
+            raise ValueError("the edited text does not read back as the intended document")
+    return text
 
 
-def action(item: str, state: str, detail: str, writes=(), apply=None, snippet: str | None = None) -> dict:
+def write_document(path: Path, document) -> None:
+    path.write_bytes(document_text(path, document).encode("utf-8"))
+
+
+def action(item: str, state: str, detail: str, writes=(), apply=None, snippet: str | None = None,
+           file: Path | None = None) -> dict:
+    """`file`: the one `snippet` is pasted into, so what is pending in it prints together."""
     return {"item": item, "state": state, "detail": detail, "writes": [str(w) for w in writes],
-            "apply": apply, "snippet": snippet}
+            "apply": apply, "snippet": snippet, "file": file}
 
 
 # ---- launcher -------------------------------------------------------------------------------
@@ -164,10 +220,10 @@ def with_path_entry(value: str, entry: str) -> str:
     return os.pathsep.join([*path_entries(value), entry])
 
 
-def _write_launcher() -> None:
+def _write_launcher(text: str) -> None:
     target = launcher_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(launcher_text().encode("utf-8"))
+    target.write_bytes(text.encode("utf-8"))
     if not WINDOWS:
         os.chmod(target, 0o755)
 
@@ -196,11 +252,14 @@ def plan_launcher(backup: Path) -> list[dict]:
     target = launcher_path()
     current = target.read_bytes().decode("utf-8", "replace") if target.is_file() else None
     executable = WINDOWS or (target.is_file() and os.access(target, os.X_OK))
-    if current == launcher_text() and executable:
-        out = [action("launcher", "ok", f"{target} is current")]
+    fallback = launcher_fallback(current or "")
+    wanted = launcher_text(fallback)
+    if current == wanted and executable:
+        other = f"; outside a repository it runs the `cq` of {fallback}" if fallback else ""
+        out = [action("launcher", "ok", f"{target} is current{other}")]
     else:
         what = "create" if current is None else "replace (backed up)"
-        out = [action("launcher", "todo", f"{what} {target}", [target], _write_launcher)]
+        out = [action("launcher", "todo", f"{what} {target}", [target], lambda: _write_launcher(wanted))]
     directory = str(target.parent)
     if WINDOWS:
         value, _kind = _user_path()
@@ -353,24 +412,46 @@ def plan_python() -> list[dict]:
 
 # ---- OpenCode -------------------------------------------------------------------------------
 
+def opencode_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or home() / ".config") / "opencode"
+
+
 def opencode_files() -> list[Path]:
-    """The user's OpenCode config files that exist, as OpenCode reads them."""
+    """The user's OpenCode config files that exist, as OpenCode reads them; one reached by two paths
+    counts once."""
     paths = [Path(os.environ["OPENCODE_CONFIG"])] if os.environ.get("OPENCODE_CONFIG") else []
-    base = os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")
-    paths += [Path(base) / "opencode" / name for name in OPENCODE_NAMES]
-    return [path for path in dict.fromkeys(paths) if path.is_file()]
+    paths += [opencode_home() / name for name in OPENCODE_NAMES]
+    found = {}
+    for path in paths:
+        if path.is_file():
+            found.setdefault(path.resolve(), path)
+    return list(found.values())
 
 
 def _edit_json(path: Path, mutate) -> None:
-    document, _strict, _error = read_document(path)
+    document = editable(path)
     mutate(document)
-    write_document(path, document)
+    _write_new(path, document)
+
+
+def edit_refusal(path: Path, mutate) -> str | None:
+    """Why `_edit_json` would refuse this change, found without writing: the file is then left alone."""
+    try:
+        document = editable(path)
+        mutate(document)
+        document_text(path, document)
+    except ValueError as exc:
+        return f"{path} is not rewritten ({exc})"
+    return None
 
 
 def plan_opencode_depth() -> list[dict]:
+    def mutate(document: dict) -> None:
+        document["experimental"]["subagent_depth"] = DEPTH
+
     out = []
     for path in opencode_files():
-        document, strict, error = read_document(path)
+        document, _strict, error = read_document(path)
         if error or not isinstance(document, dict):
             out.append(action("opencode-depth", "manual", f"{path} could not be read ({error})"))
             continue
@@ -379,16 +460,14 @@ def plan_opencode_depth() -> list[dict]:
             continue  # no global block to hide: the deploy writes the depth into the project file
         if isinstance(block.get("subagent_depth"), int) and block["subagent_depth"] >= DEPTH:
             out.append(action("opencode-depth", "ok", f"{path} sets experimental.subagent_depth"))
-        elif not strict:
-            out.append(action("opencode-depth", "manual",
-                              f"{path} carries comments, so it is not rewritten",
+        elif why := edit_refusal(path, mutate):
+            out.append(action("opencode-depth", "manual", why, file=path,
                               snippet=f'add to its "experimental" block:  "subagent_depth": {DEPTH}'))
         else:
             out.append(action("opencode-depth", "todo",
                               f"set experimental.subagent_depth to {DEPTH} in {path} (a project "
                               "`experimental` block replaces this one, so the depth lives here)",
-                              [path], lambda p=path: _edit_json(
-                                  p, lambda d: d["experimental"].update(subagent_depth=DEPTH))))
+                              [path], lambda p=path: _edit_json(p, mutate)))
     return out or [action("opencode-depth", "ok", "no global `experimental` block; the project file "
                           "carries the depth")]
 
@@ -403,27 +482,300 @@ def retired_opencode_entries(document: dict) -> list[str]:
 
 
 def plan_opencode_cleanup() -> list[dict]:
+    def mutate(document: dict) -> None:
+        gone = retired_opencode_entries(document)
+        document["plugins"] = [entry for entry in document["plugins"] if entry not in gone]
+
     out = []
     for path in opencode_files():
-        document, strict, error = read_document(path)
+        document, _strict, error = read_document(path)
         if error or not isinstance(document, dict):
             out.append(action("opencode-cleanup", "manual", f"{path} could not be read ({error})"))
             continue
         retired = retired_opencode_entries(document)
         if not retired:
             continue
-        if not strict:
-            out.append(action("opencode-cleanup", "manual", f"{path} carries comments, so it is not rewritten",
+        if why := edit_refusal(path, mutate):
+            out.append(action("opencode-cleanup", "manual", why, file=path,
                               snippet="remove from its \"plugins\" array:  " + ", ".join(f'"{e}"' for e in retired)))
             continue
-
-        def apply(p=path) -> None:
-            def mutate(doc: dict) -> None:
-                gone = retired_opencode_entries(doc)
-                doc["plugins"] = [e for e in doc["plugins"] if e not in gone]
-            _edit_json(p, mutate)
-        out.append(action("opencode-cleanup", "todo", f"unlist {', '.join(retired)} from {path}", [path], apply))
+        out.append(action("opencode-cleanup", "todo", f"unlist {', '.join(retired)} from {path}", [path],
+                          lambda p=path: _edit_json(p, mutate)))
     return out
+
+
+# ---- the OpenCode plugins --------------------------------------------------------------------
+# Each is copied to a folder of the person's, beside a state file of what was added or left out, so
+# it outlives this repository. Running this script is the person's opt-in: the deploy turns none on.
+
+PLUGIN_KEYS = ("plugins", "plugin")
+MARKER = ".quenching-plugin.json"
+GUARD_NAMES = ("quenching-guard", "opencode-guard")
+
+
+def plugin_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or home() / ".local" / "share") / "quenching" / "plugins"
+
+
+def plugin_state() -> Path:
+    return plugin_home() / "state.json"
+
+
+def plugin_choices() -> tuple[dict, str | None]:
+    """`({plugin: "added" | "removed"}, error)`."""
+    if not plugin_state().is_file():
+        return {}, None
+    document, _strict, error = read_document(plugin_state())
+    if error is None and not isinstance(document, dict):
+        error = "the root must be an object"
+    return (document, None) if error is None else ({}, error)
+
+
+def _remember(name: str, choice: str) -> None:
+    _write_new(plugin_state(), {**plugin_choices()[0], name: choice})
+
+
+def entry_target(entry) -> str | None:
+    """The path or package a `plugins` entry names: a text, `{"package": …, "options": …}` or the
+    older `[path, options]`."""
+    if isinstance(entry, dict):
+        entry = entry.get("package")
+    elif isinstance(entry, list):
+        entry = entry[0] if entry else None
+    return entry if isinstance(entry, str) else None
+
+
+def entry_path(target: str, config: Path) -> Path | None:
+    """The path an entry of `config` names, or None for a package name."""
+    if target.startswith("file:"):
+        target = unquote(target[5:].removeprefix("//"))
+        target = target.lstrip("/") if WINDOWS else target
+    elif not (os.path.isabs(target) or re.match(r"(\.{1,2}|~)([\\/]|$)", target)):
+        return None
+    return config.parent / os.path.expanduser(target)
+
+
+def package_named(target: str, config: Path) -> tuple[str, bool]:
+    """`(name, exists)` of the package an entry names: read from its `package.json`, else the last
+    part of its path."""
+    path = entry_path(target, config)
+    if path is None:
+        return target[:1] + target[1:].partition("@")[0], True
+    last = re.split(r"[\\/]", target.rstrip("\\/"))[-1]
+    if not path.exists():
+        return last, False
+    folder = path if path.is_dir() else path.parent
+    for candidate in (folder, *folder.parents):
+        if (candidate / "package.json").is_file():
+            document = read_document(candidate / "package.json")[0]
+            return str(document.get("name")) if isinstance(document, dict) else last, True
+    return last, True
+
+
+def plugin_entries(documents: list[tuple[Path, dict]]) -> list[dict]:
+    """Every plugin the global configuration loads: `file`, `target`, `path`, the package `name`,
+    `exists`, and `off` for an entry whose leading `-` turns a plugin off."""
+    found = []
+    for config, document in documents:
+        for key in PLUGIN_KEYS:
+            entries = document.get(key)
+            for target in map(entry_target, entries if isinstance(entries, list) else []):
+                if not target:
+                    continue
+                off = target.startswith("-")
+                name, exists = package_named(target[off:], config)
+                found.append({"file": config, "target": target, "off": off, "name": name,
+                              "exists": exists, "path": entry_path(target[off:], config)})
+    # OpenCode also loads each package folder it finds here, with no entry.
+    folder = opencode_home() / "plugins"
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if (path / "package.json").is_file():
+            found.append({"file": folder, "target": path.name, "off": False, "exists": True,
+                          "name": package_named(str(path), folder)[0], "path": path})
+    return found
+
+
+def _version(text) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", str(text)))
+
+
+def copy_state(name: str) -> str:
+    """The per-user copy: `absent`, `foreign` (not written by this script), `broken` (a file is
+    gone), `older` than this repository's, or `current`."""
+    folder = plugin_home() / name
+    if not os.path.lexists(folder):
+        return "absent"
+    marker = read_document(folder / MARKER)[0]
+    if folder.is_symlink() or not isinstance(marker, dict) or not isinstance(marker.get("files"), list):
+        return "foreign"
+    if not all((folder / str(rel)).is_file() for rel in marker["files"]):
+        return "broken"
+    return "older" if _version(marker.get("version")) < _version(CONFIG.get("version")) else "current"
+
+
+def plugin_source(name: str) -> Path:
+    return REPO / ".agents" / "quenching" / "assets" / PLUGINS[name]["source"]
+
+
+def _install_copy(name: str) -> None:
+    """The payload's plugin as the per-user copy, built beside it and swapped in whole."""
+    folder = plugin_home() / name
+    new, old = folder.with_name(f".{name}.new"), folder.with_name(f".{name}.old")
+    for leftover in (new, old):
+        if leftover.exists():
+            shutil.rmtree(leftover)
+    shutil.copytree(plugin_source(name), new)
+    files = sorted(path.relative_to(new).as_posix() for path in new.rglob("*") if path.is_file())
+    (new / MARKER).write_text(dump({"version": CONFIG.get("version"), "files": files}), encoding="utf-8")
+    if folder.exists():
+        folder.rename(old)
+    new.rename(folder)
+    if old.exists():
+        shutil.rmtree(old)
+
+
+def _list_plugin(document: dict, target: str) -> None:
+    document.setdefault("plugins", []).append(target)
+
+
+def _repoint(document: dict, dead: str, target: str) -> None:
+    """Every entry that names `dead` names `target`, its options kept."""
+    def moved(entry):
+        if entry_target(entry) != dead:
+            return entry
+        if isinstance(entry, dict):
+            return {**entry, "package": target}
+        return [target, *entry[1:]] if isinstance(entry, list) else target
+
+    for key in PLUGIN_KEYS:
+        if isinstance(document.get(key), list):
+            document[key] = [moved(entry) for entry in document[key]]
+
+
+def plan_opencode_plugins(without=(), again=()) -> list[dict]:
+    """One line for each of `PLUGINS`. A plugin the person lists some other way is left as it is,
+    and one the person removed or left out is not added again."""
+    documents, unread = [], []
+    for path in opencode_files():
+        document, _strict, error = read_document(path)
+        if error or not isinstance(document, dict):
+            unread.append(f"{path} could not be read ({error or 'the root must be an object'})")
+        else:
+            documents.append((path, document))
+    entries = plugin_entries(documents)
+    return [_plan_plugin(name, documents, unread, entries, name in without, name in again)
+            for name in PLUGINS] + plan_opencode_guard(entries)
+
+
+def plan_opencode_guard(entries: list[dict]) -> list[dict]:
+    """The global entries of the guard that load nothing or load it a second time. The project's copy
+    travels with the repository and stays; a global entry is the person's to remove."""
+    project = REPO / ".opencode" / "plugins" / "quenching-guard"
+    out = []
+    for entry in entries:
+        if entry["name"] not in GUARD_NAMES or entry["off"]:
+            continue
+        if not entry["exists"]:
+            why = "names a folder that does not exist"
+        elif (project / "package.json").is_file():
+            why = f"loads quenching-guard a second time here, beside {project}"
+        else:
+            continue
+        out.append(action("opencode-guard", "manual", f"`{entry['target']}` in {entry['file']} {why}: "
+                          "remove it from there"))
+    return out
+
+
+def _plan_plugin(name: str, documents: list, unread: list[str], entries: list[dict],
+                 leave_out: bool, again: bool) -> dict:
+    folder, state = plugin_home() / name, copy_state(name)
+    names = (name, PLUGINS[name]["source"], PLUGINS[name]["package"])
+
+    def line(kind: str, said: str, writes=(), apply=None, snippet=None, file=None) -> dict:
+        return action("opencode-plugins", kind, f"{name} — {said}. It {PLUGINS[name]['does']}; "
+                      "it runs no program but `cq`, and removing its `plugins` entry turns it off",
+                      writes, apply, snippet, file)
+
+    mine = [entry for entry in entries if entry["name"] in names or entry["path"] == folder]
+    on = [entry for entry in mine if not entry["off"]]
+    listed = [entry for entry in on if entry["exists"] or entry["path"] == folder]
+    dead = [entry for entry in on if entry not in listed]
+    choices, error = plugin_choices()
+    if error:
+        return line("manual", f"{plugin_state()} could not be read ({error}): repair it, or delete "
+                    "it to forget which plugins you turned off")
+    if leave_out:
+        if on:
+            return line("manual", f"to leave it out, remove `{on[0]['target']}` from "
+                        f"{on[0]['file']}, then run this again")
+        if choices.get(name) == "removed":
+            return line("n/a", "left out")
+        return line("todo", f"leave it out from now on, remembered in {plugin_state()}",
+                    [plugin_state()], lambda: _remember(name, "removed"))
+
+    stale = state in ("absent", "broken", "older")
+    carried = (plugin_source(name) / "package.json").is_file()
+    missing = f"{plugin_source(name)} is not there: run `cq deploy --write` in {REPO}, then this again"
+    if len(listed) > 1:
+        every = ", ".join(f"`{entry['target']}` in {entry['file']}" for entry in listed)
+        return line("manual", f"listed {len(listed)} times: {every}; keep one and remove the rest")
+    if listed:
+        where = f"listed in {listed[0]['file']} as `{listed[0]['target']}`"
+        if dead:
+            return line("manual", f"{where}; `{dead[0]['target']}` in {dead[0]['file']} names a "
+                        "folder that does not exist: remove it from there")
+        if not stale or not any(entry["path"] == folder for entry in listed):
+            return line("ok", where)
+        what = "update" if state == "older" else "repair"
+        if not carried:
+            return line("manual", f"{what} its copy: {missing}")
+        return line("todo", f"{what} its copy in {folder}", [folder], lambda: _install_copy(name))
+    off = [entry for entry in mine if entry["off"]]
+    if off:
+        return line("n/a", f"turned off by `{off[0]['target']}` in {off[0]['file']}")
+    if choices.get(name) and not again and not dead:
+        return line("n/a", ("left out" if choices[name] == "removed" else "you removed its entry")
+                    + f"; `bootstrap.sh --write --with-plugin {name}` turns it on again")
+    if state == "foreign":
+        return line("manual", f"{folder} was not written by this script, so it is not replaced: "
+                    "move it away")
+    if stale and not carried:
+        return line("manual", missing)
+
+    quoted = json.dumps(str(folder), ensure_ascii=False)
+    if dead:
+        config, gone = dead[0]["file"], dead[0]["target"]
+        what = f"`{gone}` in {config} names a folder that does not exist: point it to {folder}"
+        snippet = f'in its "plugins" list, replace {json.dumps(gone, ensure_ascii=False)} with {quoted}'
+    else:
+        config = next((path for path, document in documents if isinstance(document.get("plugins"), list)),
+                      documents[0][0] if documents else opencode_home() / "opencode.json")
+        what = f"install it in {folder} and list it in {config}"
+        snippet = f'add to its "plugins" list:  {quoted}'
+
+    def mutate(document: dict) -> None:
+        if dead:
+            _repoint(document, gone, str(folder))
+        else:
+            _list_plugin(document, str(folder))
+
+    held = dict(documents).get(config, {})
+    why = ("; ".join(unread) if unread
+           else f"{config} has a `plugins` that is not a list"
+           if not isinstance(held.get("plugins", []), list) else edit_refusal(config, mutate))
+    copy = [folder] if stale else []
+    if why:
+        # The copy goes in all the same, so the line to paste names a folder that exists.
+        file = config if documents else opencode_files()[0]
+        return line("todo" if copy else "manual", (f"copy it to {folder}; " if copy else "") + why, copy,
+                    (lambda: _install_copy(name)) if copy else None, snippet, file)
+
+    def apply() -> None:
+        if stale:
+            _install_copy(name)
+        _edit_json(config, mutate)
+        _remember(name, "added")
+    return line("todo", what, [*copy, config, plugin_state()], apply)
 
 
 # ---- access to the slots and the sibling stores ---------------------------------------------
@@ -495,7 +847,7 @@ def plan_claude_access() -> list[dict]:
                        snippet=snippet)]
 
     def apply() -> None:
-        doc = read_document(target)[0] if target.is_file() else {}
+        doc = editable(target)
         rules = doc.setdefault("permissions", {}).setdefault("allow", [])
         rules.extend(rule for rule in wanted if rule not in rules)
         _write_new(target, doc)
@@ -511,18 +863,17 @@ def plan_opencode_access() -> list[dict]:
         return _no_family("opencode-access")
     wanted = family_patterns(primary, str(home()))
     existing = opencode_files()
-    target = existing[0] if existing else Path(
-        os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")) / "opencode" / "opencode.json"
+    target = existing[0] if existing else opencode_home() / "opencode.json"
     documents, unread = [], []
-    mine, strict = {}, True
+    mine = {}
     for path in existing:
-        document, plain, error = read_document(path)
+        document, _strict, error = read_document(path)
         if error or not isinstance(document, dict):
             unread.append(f"{path} could not be read ({error or 'the root must be an object'})")
             continue
         documents.append((path == target, document))
         if path == target:
-            mine, strict = document, plain
+            mine = document
     missing, lost = external_access(documents, mine, wanted,  # noqa: F821 - embedded
                                     str(home()))
     note = ""
@@ -540,20 +891,20 @@ def plan_opencode_access() -> list[dict]:
         {"action": "external_directory", "resource": p, "effect": "allow"}) for p in missing)
     if unread:
         return [action("opencode-access", "manual", f"{'; '.join(unread)}; a refusal in it may "
-                       f"prevail, so nothing is written: repair it first{note}", snippet=snippet)]
+                       f"prevail, so nothing is written: repair it first{note}", snippet=snippet,
+                       file=target)]
     if not extendable(mine):  # noqa: F821 - embedded
         return [action("opencode-access", "manual", f"{target} holds a permission shape this script "
-                       f"does not extend, so it is not rewritten{note}", snippet=snippet)]
-    if not strict:
-        return [action("opencode-access", "manual",
-                       f"{target} carries comments, so it is not rewritten{note}", snippet=snippet)]
+                       f"does not extend, so it is not rewritten{note}", snippet=snippet,
+                       file=target)]
 
-    def apply() -> None:
-        doc = read_document(target)[0] if target.is_file() else {}
-        allow_directories(doc, [p for p in missing if p not in external_allowed(doc)])  # noqa: F821 - embedded
-        _write_new(target, doc)
+    def mutate(document: dict) -> None:
+        allow_directories(document, [p for p in missing if p not in external_allowed(document)])  # noqa: F821 - embedded
+
+    if why := edit_refusal(target, mutate):
+        return [action("opencode-access", "manual", why + note, snippet=snippet, file=target)]
     return [action("opencode-access", "todo", f"allow the slots and the stores in {target}: "
-                   + ", ".join(missing) + note, [target], apply)]
+                   + ", ".join(missing) + note, [target], lambda: _edit_json(target, mutate))]
 
 
 # ---- Claude Code ----------------------------------------------------------------------------
@@ -663,7 +1014,7 @@ def plan_vscode() -> list[dict]:
                           snippet=snippet))
     else:
         def apply() -> None:
-            doc = read_document(target)[0] if target.is_file() else {}
+            doc = editable(target)
             doc["chat.agent.maxRequests"] = MAX_REQUESTS
             target.parent.mkdir(parents=True, exist_ok=True)
             write_document(target, doc)
@@ -707,13 +1058,14 @@ def retired_plugins_found() -> bool:
     return False
 
 
-def build_plan(backup: Path, cleanup: bool = False) -> list[dict]:
+def build_plan(backup: Path, cleanup: bool = False, without=(), again=()) -> list[dict]:
     harnesses = CONFIG.get("harnesses", [])
     out = plan_launcher(backup)
     if "claude" in harnesses:
         out += plan_python() + plan_claude_access()
     if "opencode" in harnesses:
-        out += plan_opencode_depth() + plan_opencode_access()
+        out += (plan_opencode_depth() + plan_opencode_access()
+                + plan_opencode_plugins(without, again))
         if cleanup:
             out += plan_opencode_cleanup()
     if "claude" in harnesses and cleanup:
@@ -723,21 +1075,80 @@ def build_plan(backup: Path, cleanup: bool = False) -> list[dict]:
     return out
 
 
-def back_up(path: str, backup: Path) -> str | None:
+def lock_path() -> Path:
+    """One file for the person, whatever the repository or the XDG variables of the terminal."""
+    return home() / ".local" / "share" / "quenching" / "bootstrap.lock"
+
+
+def _try_lock(handle: int) -> bool:
+    try:
+        if WINDOWS:
+            import msvcrt
+            msvcrt.locking(handle, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EDEADLK):
+            return False
+        raise
+    return True
+
+
+def take_lock() -> int:
+    """The open lock file: closing it, or the end of the process however it ends, releases the lock.
+    The file itself stays, since removing it would let two runs hold two different ones."""
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        deadline, said = time.monotonic() + LOCK_WAIT, False
+        while not _try_lock(handle):
+            if not said:
+                said = True
+                print(f"bootstrap: another bootstrap run is writing; waiting up to {LOCK_WAIT} s",
+                      file=sys.stderr, flush=True)
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"another bootstrap run still holds {path} after {LOCK_WAIT} s; "
+                                   "run this again when it ends")
+            time.sleep(0.1)
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle
+
+
+def free_backup() -> Path:
+    """A backup folder no run has used: two runs in one second, or a clock set back, never share one."""
+    folder = REPO / ".quenching" / "bootstrap" / "backups"
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    name, number = stamp, 1
+    while os.path.lexists(folder / name):
+        number += 1
+        name = f"{stamp}-{number}"
+    return folder / name
+
+
+def back_up(path: str, backup: Path) -> str:
     source = Path(path)
-    if not source.is_file():
-        return None
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(source).lstrip("/\\"))
-    backup.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, backup / name)
+    while os.path.lexists(backup / name):  # two paths may read the same once their signs are replaced
+        name += "_"
+    (shutil.copytree if source.is_dir() else shutil.copy2)(source, backup / name)
     return str(backup / name)
 
 
 def report(actions: list[dict]) -> None:
+    files = [item["file"] for item in actions if item["snippet"] and item["file"]]
     for item in actions:
         print(f"  {item['state']:<6} {item['item']}: {item['detail']}")
-        if item["snippet"]:
+        if item["snippet"] and files.count(item["file"]) < 2:
             print(f"         paste: {item['snippet']}")
+    for path in dict.fromkeys(path for path in files if files.count(path) > 1):
+        print(f"  all that is pending in {path}:")
+        for item in actions:
+            if item["snippet"] and item["file"] == path:
+                print(f"         paste: {item['snippet']}")
 
 
 def main(argv: list[str]) -> int:
@@ -747,11 +1158,32 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--write", action="store_true", help="list, back up and apply")
     parser.add_argument("--cleanup-plugins", action="store_true",
                         help="also unregister the retired quenching plugins (opt-in)")
+    parser.add_argument("--without-plugin", action="append", default=[], choices=sorted(PLUGINS),
+                        help="leave this OpenCode plugin out; with --write, remembered")
+    parser.add_argument("--with-plugin", action="append", default=[], choices=sorted(PLUGINS),
+                        help="turn on again a plugin that was left out or removed")
     args = parser.parse_args(argv)
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    backup = REPO / ".quenching" / "bootstrap" / "backups" / stamp
+    if set(args.without_plugin) & set(args.with_plugin):
+        parser.error("the same plugin is named in --without-plugin and --with-plugin")
+    if not args.write:
+        return run(args)
+    # The plan is made under the lock too: one made before another run's writes would repeat them.
     try:
-        actions = build_plan(backup, args.cleanup_plugins)
+        held = take_lock()
+    except OSError as exc:
+        print(f"bootstrap: nothing was written: {exc}", file=sys.stderr)
+        return 2
+    try:
+        return run(args)
+    finally:
+        os.close(held)
+
+
+def run(args: argparse.Namespace) -> int:
+    backup = free_backup()
+    try:
+        chosen = (backup, args.cleanup_plugins, args.without_plugin, args.with_plugin)
+        actions = build_plan(*chosen)
     except OSError as exc:
         print(f"bootstrap: {exc}", file=sys.stderr)
         return 2
@@ -772,15 +1204,16 @@ def main(argv: list[str]) -> int:
     print(f"backups go to {backup}\n")
     # every path is backed up once, before any apply: a second item on the same file would
     # otherwise copy the already-edited file over the original
-    backed_up = set()
-    for item in todo:
-        for path in item["writes"]:
-            if str(Path(path)) in backed_up:
-                continue
-            backed_up.add(str(Path(path)))
-            saved = back_up(path, backup)
-            if saved:
-                print(f"  backed up {path} -> {saved}")
+    paths = dict.fromkeys(str(Path(path)) for item in todo for path in item["writes"])
+    existing = [path for path in paths if os.path.exists(path)]
+    try:
+        if existing:
+            backup.mkdir(parents=True)  # refused when the folder exists, so nothing in it is overwritten
+        for path in existing:
+            print(f"  backed up {path} -> {back_up(path, backup)}")
+    except (OSError, shutil.Error) as exc:
+        print(f"bootstrap: the backup failed, so nothing was changed: {exc}", file=sys.stderr)
+        return 2
     failed = False
     for item in todo:
         try:
@@ -791,7 +1224,7 @@ def main(argv: list[str]) -> int:
             print(f"  failed {item['item']}: {exc}", file=sys.stderr)
     if failed:
         return 2
-    remaining = [a for a in build_plan(backup, args.cleanup_plugins) if a["state"] in ("todo", "manual")]
+    remaining = [a for a in build_plan(*chosen) if a["state"] in ("todo", "manual")]
     return 1 if remaining else 0
 
 
