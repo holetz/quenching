@@ -13,18 +13,18 @@ target-local launcher it installs (below).
 A body that runs `cq` declares `Bash(cq:*)` in its `allowed-tools`, which the deploy rewrites the
 same way; without it the call prompts (or is denied in a never-prompt session).
 
-The command is followed by the front and its subcommand: `.agents/quenching/bin/cq specs ...`, `.agents/quenching/bin/cq git ...`,
-`.agents/quenching/bin/cq knowledge ...`, `.agents/quenching/bin/cq components ...`, `.agents/quenching/bin/cq design ...`, `.agents/quenching/bin/cq ops ...`, `.agents/quenching/bin/cq proof ...`,
-`.agents/quenching/bin/cq toolchain ...`, `.agents/quenching/bin/cq delivery ...` and `.agents/quenching/bin/cq security ...`. **There is no second form and no third
+The command is followed by one of the fronts above and its subcommand, as in
+`.agents/quenching/bin/cq specs ...`. **There is no second form and no third
 rung**: the tool resolves through the deploy's payload, and a target's `.claude/hooks/` and `.claude/settings.json` stay out of it.
 
 Branch on the **exit code** (0 ok · 1 findings · 2 refusal) and the `--json` payload, never on
 prose.
 
-**With the `quenching` MCP server connected, a body calls the tool.** One
-long-lived process keeps the store read, where each shell call starts a Python.
-
-**Two doors, one resolution.** With the server connected the call is the tool (§Citing a verb in a body); with no server, or a verb with no tool, it is the CLI (§The fallback: a session with no server, §Where a body still writes the CLI), launched from the payload the deploy installs (§Deploy mode: the target-local payload). Each of those is its own section below, loaded by name.
+**Two doors, one resolution.** With the `quenching` MCP server connected a body calls the tool
+(§Citing a verb in a body): one long-lived process, where each shell call starts a Python. With no
+server, or a verb with no tool, it is the CLI (§The fallback: a session with no server, §Where a body
+still writes the CLI), launched from the payload the deploy installs (§Deploy mode: the target-local
+payload).
 
 ## Citing a verb in a body: the tool, with named arguments
 
@@ -143,13 +143,5 @@ from its own `__file__`.
 
 ## Write the resolved path literally on every invocation
 
-Write `cq` on each call (zsh does not word-split a variable holding an interpreter plus a path). **Chain several writes so a failure stops the run** —
-`set -e`, or `&&` between them:
-
-```bash
-set -e
-.agents/quenching/bin/cq specs section my-spec "Proposal" --write <<'EOF'
-…
-EOF
-.agents/quenching/bin/cq specs validate --spec my-spec --json
-```
+Write `cq` on each call (zsh does not word-split a variable holding an interpreter plus a path).
+**Chain several writes so a failure stops the run** — `set -e`, or `&&` between them.

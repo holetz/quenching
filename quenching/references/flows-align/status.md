@@ -5,8 +5,8 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*)
 # /quenching-align status flows — read the git, release and specs flows
 
 The read-only view of the front. Read
-[flows-align/align.md](.agents/quenching/references/flows-align/align.md) §The probe §The checks: they
-are the one list of reads and codes.
+[flows-align/align.md](.agents/quenching/references/flows-align/align.md) §The probe §The checks §The remedies:
+they are the one list of reads and codes.
 
 ## Workflow
 

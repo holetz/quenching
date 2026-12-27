@@ -13,9 +13,8 @@ from __future__ import annotations
 from datetime import date
 
 from quenching.specs.okrs import writable
-from quenching.specs.parse.epics import parse_items
+from quenching.specs.parse.epics import reach
 from quenching.specs.parse.fields import has_email, scalar_break
-from quenching.specs.parse.refs import is_remote
 from quenching.specs.projects import links
 
 STATES = ("proposed", "open", "done", "dropped")
@@ -90,21 +89,6 @@ def said(row: dict) -> str:
             f"{'waits for ' + str(row['owner']) if row['owner'] else 'no owner'}"
             f"{', due ' + row['due'] if row['due'] else ''}"
             f"{', proposed' if row['state'] == 'proposed' else ''})")
-
-
-def reach(ids: list[str], read) -> set[str]:
-    """`ids` and every local spec their composition lists, at any depth: a step on an epic holds
-    its stories. `read(ids)` gives `{id: info}`."""
-    seen, front = set(ids), list(ids)
-    while front:
-        found, front = read(front), []
-        for info in found.values():
-            for item in parse_items(info) if info else ():
-                member = str(item["spec"] or "").strip().removeprefix("#")
-                if member and not is_remote(member) and member not in seen:
-                    seen.add(member)
-                    front.append(member)
-    return seen
 
 
 def by_spec(items: list[dict], read) -> dict[str, list[dict]]:

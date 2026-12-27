@@ -28,7 +28,9 @@ It reads this session's transcript and returns the branch, the spec that owns it
 `null`: no spec, never an invented one), the files edited, the commits made and the user's last
 real message. An id stated in the conversation or in `$ARGUMENTS` wins over `spec`. A refusal
 (`sp-handoff-no-transcript`) leaves the facts to the conversation, and the report says the facts
-were not read. **Done when:** the spec id or its explicit absence is decided, and the facts are in
+were not read. `sp-handoff-ambiguous-session` means other sessions of the repository are live:
+run its `cli` in this session's shell, or else the line of the candidate that is this session —
+never pick one by guess; unable to tell, treat the facts as not read. **Done when:** the spec id or its explicit absence is decided, and the facts are in
 hand or their absence is stated.
 
 ### 3. Draft it on the template

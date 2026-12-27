@@ -152,6 +152,61 @@ def unblock_command(spec_id) -> str:
     return shell_line(["cq", "specs", "discover", str(spec_id), "unblocked: <what was decided>"])
 
 
+def reach(ids: list[str], read) -> set[str]:
+    """`ids` and every local spec their composition lists, at any depth: a step on an epic holds
+    its stories. `read(ids)` gives `{id: info}`."""
+    seen, front = set(ids), list(ids)
+    while front:
+        found, front = read(front), []
+        for info in found.values():
+            for item in parse_items(info) if info else ():
+                member = str(item["spec"] or "").strip().removeprefix("#")
+                if member and not is_remote(member) and member not in seen:
+                    seen.add(member)
+                    front.append(member)
+    return seen
+
+
+def inherited_blocks(infos: dict[str, dict], read) -> dict[str, tuple[str, str]]:
+    """`{spec: (the composite whose open block holds it, its reason)}`: the ONE rule of an inherited
+    block. `infos` is every open spec (only an open one holds); `read` as in `reach`, asked only
+    below a blocked one."""
+    found: dict[str, tuple[str, str]] = {}
+    for holder in sorted(infos):
+        if (why := open_block(infos[holder])) is not None:
+            for spec in reach([holder], read) - {holder}:
+                found.setdefault(spec, (holder, why))
+    return found
+
+
+def block_of(info: dict, inherited: dict[str, tuple[str, str]]) -> tuple[str, str] | None:
+    """`(holder, reason)` of the block that holds an open spec: its own, else an inherited one."""
+    if info.get("phase") != "plans":
+        return None
+    if (why := open_block(info)) is not None:
+        return str(info.get("id")), why
+    return inherited.get(str(info.get("id")))
+
+
+def block_said(holder: str, why: str) -> str:
+    return f"blocked: {why} — once answered: `{unblock_command(holder)}`"
+
+
+def hold_blocked(info: dict, derived: dict, inherited: dict) -> dict:
+    """`derived` of the composite `info` with what a block holds counted `blocked`: its own block
+    holds every open member, another composite's the member it reaches."""
+    own = block_of(info, inherited)
+    for item in (*derived["items"], *derived.get("under", ())):
+        if item["status"] not in ("ready", "in-progress", "not-ready", "waiting"):
+            continue
+        held = own or inherited.get(str(item["spec"]))
+        if held:
+            item.update(status="blocked", inherited=block_said(*held))
+    ready = [i for i in derived["ready"] if i["status"] != "blocked"]
+    return {**derived, "ready": ready,
+            "groups": _groups(info, derived["items"], derived.get("under", []))}
+
+
 def member_state(member: dict | None, pr_state: str | None = None,
                  looked_up: bool = False) -> str:
     """`missing`, `done`, `unmerged` (archived `done` whose PR is explicitly not `MERGED`),

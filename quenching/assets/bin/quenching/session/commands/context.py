@@ -9,7 +9,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from quenching.common.output import FINDINGS, OK, REFUSAL, emit, refuse
+from quenching.common.output import FINDINGS, OK, REFUSAL, emit, flag_value, refuse
 from quenching.session.commands.cache import opencode_db, opencode_requests
 from quenching.session.commands.cost import _meta
 from quenching.session.cqcalls import MCP_NAME, logical
@@ -259,10 +259,10 @@ def cmd_context(args) -> int:
                 or os.environ.get("CLAUDE_CODE_SESSION_ID"))
     if not selector:
         # An MCP server process does not inherit the harness's session variable; its shell does.
-        cli = "cq components session context --json"
         marker = getattr(args, "self_marker", None)
-        cli += (f" --self {shlex.quote(marker)}" if marker
-                else f" --agent {shlex.quote(args.agent)}" if args.agent else "")
+        named = (flag_value("--self", marker) if marker
+                 else flag_value("--agent", args.agent) if args.agent else [])
+        cli = shlex.join(["cq", "components", "session", "context", "--json", *named])
         return refuse({"code": "se-no-live-session", "cli": cli, "message":
                        "pass a transcript/session id or set OPENCODE_SESSION_ID or CLAUDE_CODE_SESSION_ID; "
                        "the harness's shell exports it: run `cli` there"},
