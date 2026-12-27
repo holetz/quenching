@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import _paths  # noqa: E402,F401
 from _tools import bash  # noqa: E402
 
 CHECK = pathlib.Path(__file__).resolve().parents[1] / "assets" / "checks" / "citation-check.sh"
