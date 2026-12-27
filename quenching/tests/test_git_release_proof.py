@@ -261,9 +261,9 @@ class OnGitHub(Proof):
             "a full page of rules": ([gate, *[other] * 99], None, "may be incomplete"),
             "the protection not answered": ([gate], (1, "", "gh: HTTP 502"), "HTTP 502"),
             "the protection left out": ([gate], {"protected": True}, "did not say"),
-            "rules in an unknown shape": ({"message": "x"}, classic, "unknown shape"),
-            "a check with no name": ([gate, {**gate, "parameters": {"required_status_checks": [{}]}}], None, "name"),
-            "checks in an unknown shape": ([gate, {**gate, "parameters": {}}], None, "name"),
+            "rules in an unknown shape": ({"message": "x"}, classic, "not understood"),
+            "a check with no name": ([gate, {**gate, "parameters": {"required_status_checks": [{}]}}], None, "not understood"),
+            "checks in an unknown shape": ([gate, {**gate, "parameters": {}}], None, "not understood"),
         }
         for name, (rules, branch, said) in cases.items():
             with self.subTest(name=name):
@@ -323,6 +323,67 @@ class OnGitHub(Proof):
         for name, branch in cases.items():
             with self.subTest(name=name):
                 self.a_green_gate([gate], branch)
+                self.assertEqual("proved", self.proof()["state"])
+
+    def test_an_answer_of_no_known_shape_never_proves_with_or_without_other_checks(self):
+        self.promote()
+        gate = {"context": "Gate", "integration_id": 1}
+        def rule(*checks: object, **parameters: object) -> dict:
+            return {"type": "required_status_checks",
+                    "parameters": {"required_status_checks": list(checks), **parameters}}
+        def block(**keys: object) -> dict:
+            return {"protected": True, "protection": {"required_status_checks": keys}}
+        none = {"protected": False}
+        classic = {
+            "an empty block": block(),
+            "only unknown keys": block(required=["Lint"]),
+            "an unknown key beside the names": block(contexts=[], checks=[], required=["Lint"]),
+            "no contexts": block(enforcement_level="everyone", checks=[]),
+            "an unknown level": block(enforcement_level="some", contexts=[], checks=[]),
+            "a nameless check": block(contexts=[], checks=[{}]),
+            "a non-text check": block(contexts=[], checks=[{"context": 5}]),
+            "an unknown key of a check": block(contexts=[], checks=[{"context": "Lint", "when": 1}]),
+        }
+        rules = {
+            "a nameless rule check": [rule({})],
+            "a non-text rule check": [rule({"context": 5})],
+            "a list as a rule context": [rule({"context": ["Lint"]})],
+            "no parameters": [{"type": "required_status_checks"}],
+            "parameters that are text": [{"type": "required_status_checks", "parameters": "Lint"}],
+            "an unknown parameter": [rule(workflows=["Lint"])],
+            "an unknown key of a rule check": [rule({"context": "Lint", "when": 1})],
+            "an unknown key of the rule": [{**rule(), "also": ["Lint"]}],
+            "a rule that is text": ["Lint"],
+            "a rule with no type": [{"parameters": {}}],
+        }
+        cases = {f"{name}, alone": ([], branch) for name, branch in classic.items()}
+        cases |= {f"{name}, beside a green one": ([rule(gate)], branch) for name, branch in classic.items()}
+        cases |= {f"{name}, alone": (rows, none) for name, rows in rules.items()}
+        cases |= {f"{name}, beside a green one": ([rule(gate), *rows], none) for name, rows in rules.items()}
+        cases["rules that are no list, alone"] = ({"message": "x"}, none)
+        cases["a branch that is no object, beside a green one"] = ([rule(gate)], ["x"])
+        for name, (rows, branch) in cases.items():
+            with self.subTest(name=name):
+                self.a_green_gate(rows, branch)
+                got = self.proof(code=1)
+                self.assertEqual(("unknown", ["the protection of main was not understood"]),
+                                 (got["state"], got["reasons"]))
+
+    def test_the_documented_full_shapes_still_prove(self):
+        self.promote()
+        source = {"ruleset_source_type": "Repository", "ruleset_source": "o/r", "ruleset_id": 1}
+        rules = [{"type": "deletion", **source},
+                 {"type": "required_status_checks", **source, "parameters": {
+                     "strict_required_status_checks_policy": True, "do_not_enforce_on_create": False,
+                     "required_status_checks": [{"context": "Gate", "integration_id": 15368}]}}]
+        full = {"url": "u", "contexts_url": "u", "strict": True, "enforcement_level": "non_admins",
+                "contexts": ["Gate"], "checks": [{"context": "Gate", "app_id": None}]}
+        off = {"enforcement_level": "off", "contexts": [], "checks": []}
+        for name, block in (("full", full), ("off and empty", off),
+                            ("no checks key", {"enforcement_level": "everyone", "contexts": ["Gate"]})):
+            with self.subTest(name=name):
+                self.a_green_gate(rules, {"protected": True, "protection": {
+                    "enabled": True, "required_status_checks": block}})
                 self.assertEqual("proved", self.proof()["state"])
 
     def test_only_the_required_check_proves(self):

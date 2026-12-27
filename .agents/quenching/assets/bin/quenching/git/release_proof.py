@@ -191,10 +191,13 @@ class GitHub:
 
     def required(self) -> list[str]:
         row = self._required.result()
+        if row.get("unclear") and row["state"] == "unreadable":
+            raise Unanswered(row["unclear"])
         if row["state"] == "unreadable":
             raise Unanswered(f"the required checks of {self.primary}: {row['why']}")
         if row.get("partial"):
             self.partial = f"the required checks of {self.primary}: {row['partial']}"
+        self.partial = row.get("unclear") or self.partial
         return row["contexts"]
 
     def _only_into_primary(self, number: int, head: str) -> bool:
