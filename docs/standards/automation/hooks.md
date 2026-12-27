@@ -233,7 +233,7 @@ makes the two calls one at a time: the identity refuses when it cannot run, the 
 but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
 `assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
 identity and leak checks. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
-the leak scan and then the shipped ones.
+the shipped ones.
 
 It judges only where `shared.git.protectBranches` is `true`
 ([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:

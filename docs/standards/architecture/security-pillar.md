@@ -80,8 +80,8 @@ of the pattern it matched. Exactly one mode is required:
 
 | Mode | Scans | Caller |
 | --- | --- | --- |
-| `--staged` | the index's content and the configured `user.email`; with an allowlist declared, the author and committer the commit will carry | the `pre-commit` hook |
-| `--pre-push [--remote <name>]` | the commits named on stdin by git: added lines, messages, author and committer emails (patterns, and the allowlist when declared). A new ref is judged against the destination's remote-tracking refs only (`--remote`, the hook's first argument), or whole without it; an existing ref excludes its old tip and, with `--remote`, the destination's remote-tracking refs too, so a merge of an already published base is not judged again | the `pre-push` hook |
+| `--staged` | the index's content and the configured `user.email`; with an allowlist declared, the author and committer the commit will carry | a person, or a hook of the target's own |
+| `--pre-push [--remote <name>]` | the commits named on stdin by git: added lines, messages, author and committer emails (patterns, and the allowlist when declared). A new ref is judged against the destination's remote-tracking refs only (`--remote`, the hook's first argument), or whole without it; an existing ref excludes its old tip and, with `--remote`, the destination's remote-tracking refs too, so a merge of an already published base is not judged again | a person, or a hook of the target's own |
 | `--all` | every tracked file | the repository gate, which CI runs |
 
 Three pattern sets feed one scanner, from one module (`quenching/common/leak.py`) that the specs
@@ -102,8 +102,8 @@ guard):
 - **Path patterns**, built at run time from `$HOME`: the home directory and the slug Claude Code
   derives from it. No user name is written into the repository, so a machine with another `$HOME`
   finds nothing that only exists on this one.
-- **A private denylist** outside the repository, one case-insensitive regex per line. The hooks fail
-  closed without it (exit 2); `--generic-only` skips it, for CI, which never sees it.
+- **A private denylist** outside the repository, one case-insensitive regex per line. `cq security leak` fails
+  closed without it (exit 2), the shipped hooks do not require it; `--generic-only` skips it, for CI, which never sees it.
 
 **One resolver finds the denylist**, for `cq security leak`, the store write and the store sync
 (`denylist_source`). The first that answers wins:
@@ -142,8 +142,11 @@ on its line; the value stops at whitespace, quotes and `= , : ; ? & / @ ( ) [ ] 
 neighbouring variable name, column or host does not count). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
-the content, never by weakening a pattern or passing `--no-verify`. This repository's own two hooks,
-under `scripts/githooks/`, refuse a finding without the key; pointing `core.hooksPath` at them is a per-machine choice.
+the content, never by weakening a pattern or passing `--no-verify`. This repository declares
+`leakCheck: block`, and its own two hooks under `scripts/githooks/` only run the shipped ones, so a
+finding refuses here by the same scan a target gets, and a scan that cannot run lets the operation
+through, with CI's `--all --generic-only` behind it. Pointing `core.hooksPath` at them is a
+per-machine choice.
 
 ### The identity allowlist
 

@@ -22,8 +22,9 @@ bash scripts/verify_repo.sh
 
 ### The leak hooks
 
-`scripts/githooks/` carries a `pre-commit` and a `pre-push` hook that run `cq security leak`: they
-refuse a commit or a push that carries a CPF, a CNPJ, a Databricks host, token or cluster id, a
+`scripts/githooks/` carries a `pre-commit` and a `pre-push` hook that run the shipped ones, and
+this repository declares `shared.git.leakCheck: block` in
+[`.agents/quenching.json`](.agents/quenching.json): they refuse a commit or a push that carries a CPF, a CNPJ, a Databricks host, token or cluster id, a
 private key or an absolute path under your home directory. Point
 git at them once per checkout:
 
@@ -31,10 +32,14 @@ git at them once per checkout:
 git config core.hooksPath scripts/githooks
 ```
 
-The hooks run the generic patterns only (`--generic-only`), like the repository gate
-(`cq security leak --all --generic-only`) and CI. There is no private denylist: a list of
-organization-specific terms kept next to the repository would itself be the trace it should prevent,
-so it was retired on 2026-10-27, and keeping those terms out is a review duty on every change. A finding is fixed
+The hooks scan what is staged or pushed, never the whole tree, and a scan that cannot run is one
+line on stderr and lets the operation through; the repository gate
+(`cq security leak --all --generic-only`) and CI scan every tracked file with the generic patterns.
+The repository carries no private denylist: a list of organization-specific terms kept next to it
+would itself be the trace it should prevent, so it was retired on 2026-10-27, and keeping those terms
+out is a review duty on every change. A private denylist of your own machine, outside the repository,
+counts in the hooks when it exists
+([security-pillar.md](docs/standards/architecture/security-pillar.md) §The leak gate). A finding is fixed
 by removing the content, never by weakening a pattern or passing `--no-verify`.
 
 The same two hooks refuse an author or committer email outside
