@@ -82,6 +82,7 @@ FETCH_TTL_S = 30
 TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process re-reads it
 MAX_ATTEMPTS = 5
 RESERVE_ATTEMPTS = 40   # reserving an id: every creator racing for one may win a lap first
+PUSH_RACE_S = 10        # past its attempts, a sync that other writers keep beating goes on this long
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
 #: How long a fetch repeats itself while this `.git` will not take the tracking ref.
@@ -3027,7 +3028,8 @@ class GitBackend(SpecBackend):
         with `--force-with-lease=<branch>:<T>`, so the branch always holds a single commit.
 
         Every attempt re-reads the pending ref; a stale lease fetches and retries up to
-        `MAX_ATTEMPTS`; a remote that refuses the rewrite receives the same tree as a
+        `MAX_ATTEMPTS`, and past them while the branch keeps moving (other writers are winning) and
+        `PUSH_RACE_S` has not passed; a remote that refuses the rewrite receives the same tree as a
         fast-forward child of T (`history: appended`), unless that tree is T's own. A push with no
         answer asks the remote (`_ask_landed`): one that landed is a success. A sync that
         would leave the remote tree as it is pushes nothing, except a collapse `collapse` asks
@@ -3047,11 +3049,16 @@ class GitBackend(SpecBackend):
         attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
         tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
         disputed = ""      # what git said, while the last refusal was a dispute for the ref
-        for attempt in range(attempts):
+        attempt, moved, stop = -1, 0, time.monotonic() + PUSH_RACE_S     # moved: last lap the tip did
+
+        def lap(n: int) -> bool:
+            return n < attempts or n < moved + attempts and time.monotonic() < stop
+
+        while lap(attempt := attempt + 1):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
-                pause = random.uniform(0, min(0.1 * 2 ** attempt, 1.6))
-                left = time_left()
+                pause = random.uniform(0, min(0.1 * 2 ** min(attempt, 4), 1.6))
+                left, before = time_left(), tip
                 time.sleep(pause if left is None else min(pause, left))
                 try:
                     if time_left() != 0:
@@ -3065,6 +3072,8 @@ class GitBackend(SpecBackend):
                                    "attempts to push; nothing was written"
                                    + (f"; git said: {disputed}" if disputed else ""),
                                    attempts=attempt)
+                if tip != before:
+                    moved = attempt
             tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
                 (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop, replay.get("base", {}))
@@ -3139,7 +3148,7 @@ class GitBackend(SpecBackend):
                                f"{said.strip() or code}; whether it was written is not known"
                                f"{kept}{again}", remote=self.remote)
             # A lock that stays ends the last attempt with git's own message.
-            if (refused and not disputed) or (disputed and attempt == attempts - 1):
+            if (refused and not disputed) or (disputed and not lap(attempt + 1)):
                 code_name = "sp-git-push-transport-retried" if _RETRIED_LINE in said \
                     else "sp-git-push-failed"
                 raise _refusal(code_name,
@@ -3150,8 +3159,8 @@ class GitBackend(SpecBackend):
                                # the remote said no word: not holding it yet is no proof it never will
                                **({"unconfirmed": True} if unsure else {}))
         raise _refusal("sp-git-cas-exhausted",
-                       f"branch '{self.branch}' kept moving — {attempts} attempts were "
-                       "rejected; nothing was written", attempts=attempts)
+                       f"branch '{self.branch}' kept moving — {attempt} attempts were "
+                       "rejected; nothing was written", attempts=attempt)
 
     def _ask_landed(self, tip: str | None, commit: str) -> tuple[bool | None, str | None]:
         """`(landed, the tip now)` of a push of `commit` over `tip` that got no answer, by one

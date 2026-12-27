@@ -131,6 +131,21 @@ class WriteTurn(fixture.GitStoreFixture):
                 turn.turn(root) as waited:
             self.assertFalse(waited)
 
+    def test_synced_writers_of_a_slow_remote_all_land(self):
+        roots = self._roots()[:1]
+        hook = os.path.join(self.remote, "hooks", "pre-receive")
+        with open(hook, "w", encoding="utf-8") as script:
+            script.write("#!/bin/sh\nsleep 1\n")
+        os.chmod(hook, 0o755)
+        writers = [GitBackend(roots[0]) for _ in range(6)]
+
+        def work(n):
+            writers[n]._store(lambda view: ({f"specs/probe/{n}.txt": f"{n}\n"}, None), f"probe {n}")
+
+        self.assertEqual([], self._at_once(6, work))
+        for n in range(6):
+            self.assertEqual(f"{n}\n", self.remote_file(f"specs/probe/{n}.txt"))
+
 
 if __name__ == "__main__":
     unittest.main()

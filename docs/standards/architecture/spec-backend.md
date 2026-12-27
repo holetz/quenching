@@ -7,7 +7,7 @@ tags: [architecture, specs, backend, interface, serialization]
 timestamp: 2026-12-27
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143; spec 3247
 maintainer: quenching
 ---
 
@@ -223,6 +223,13 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   its base text leaves an empty pending commit, which `status` reports as nothing pending and the
   next sync retires without pushing. The leak guard and the identity check run before that commit,
   and `_store` stays the one path that moves the pending ref or the branch.
+- **Local writers wait their turn.** A local write holds an advisory lock on `quenching-write.turn`
+  in the common git directory (`common/turn.py`) around its read, its commit and its
+  compare-and-swap, so the writers of one clone and its worktrees queue instead of losing to each
+  other. The lock is a courtesy and the compare-and-swap stays the guard: a writer that cannot take
+  it (no lock support, or 10 s passed, or the thread's deadline) writes all the same, and the
+  operating system drops the lock of a process that died. It is never held over the network, and a
+  sync does not take it.
 - **A host's write has a pending ref of its own.** A write made for a person through a host (`store_loan.writing`,
   [specs-portal.md](specs-portal.md) §The one write of the core a host may be given) builds on the fetched tip and moves
   `refs/quenching/pending-host/<branch>/<token>`, with a writer token of its own in the activity feed. It never moves or
@@ -244,7 +251,8 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   with `--force-with-lease=refs/heads/<branch>:<T>` (an empty lease when the branch does not exist
   yet). The branch therefore always holds a single commit, and the lease is the compare-and-swap.
   A sync carries every pending change of the clone, not only the spec that triggered it. A stale
-  lease fetches and retries, five attempts at most, then refuses with `sp-git-cas-exhausted`. A
+  lease fetches and retries: five attempts, and more while the branch keeps moving (other writers
+  are winning) and 10 s have not passed; then it refuses with `sp-git-cas-exhausted`. A
   sync that would leave the remote tree unchanged pushes nothing, unless `cq specs push` collapses
   a branch holding more than one commit.
 - **A dispute for the ref retries like a stale lease.** Another writer holding or moving the branch
