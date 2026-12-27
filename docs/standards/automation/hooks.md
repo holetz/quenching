@@ -861,7 +861,14 @@ bodies read), never by a copy of the values.
 - **Session surfaces**: no session permission rule is written — one is read after the agent's and the
   last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
   the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer, the deploy and
-  test pendings and the wide-run warning; the `compaction` hook writes the pointer again.
+  test pendings, the wide-run warning and the held warnings; the `compaction` hook writes the pointer again.
+- **A held warning is delivered in `quenching.warning`** (the notices of `guard-shell` and of the
+  native `worktree_create` without `worktreeGuard`). The calls of one message add up, without repeats;
+  the first call that passes in a later message removes the entry or replaces it with its own. The
+  entry is written only when its value changes, so the same warning in calls in a row is announced
+  once, and again after it was removed; a failed write is retried by the next call and never refuses
+  one. A call with no message id only adds. Delivery was read from the OpenCode sources and is tested
+  on a fake host, not seen in a real client.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's
   `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's

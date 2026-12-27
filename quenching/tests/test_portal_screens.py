@@ -236,6 +236,7 @@ for (const late of [changed, (p) => p.reject({message: "não"})]) {
 NOTE = """
 let tree, stale = 0;
 const dones = [];
+const useSendKey = () => (send, body) => send(body);      // the key itself is `test_portal_resend`'s
 const render = () => { at = 0; tree = NoteForm({spec: "7", onDone: (n) => dones.push(n), onStale: () => stale++}); };
 const found = (node, name) => {
   if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, name), null);
@@ -263,7 +264,7 @@ class RefusedNote(unittest.TestCase):
     """A refused note keeps what was typed and says why inside the form (spec 2973)."""
 
     def form(self, body: str) -> None:
-        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef"))
+        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef", "useSendKey"))
 
     def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
         self.form("""

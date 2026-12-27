@@ -96,6 +96,7 @@ WHEN = {
     "knowledge_listing": "the generated listing rows of standards/index.md",
     "config_check": "the seeded keys the file lacks, not a validation",
     "config_host": "the work host and its dispatch plan",
+    "config_machine": "may heavy work start now: ok, hold or unknown",
     "proof_doctor": "static checks, without running the suite",
     "proof_ratchet": "coverage floors, from an existing artifact",
     "toolchain_outdated": "newer versions and known vulnerabilities, asked over the network",
