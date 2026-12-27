@@ -33,7 +33,7 @@ from quenching.specs.commands.plan import fetch_first
 from quenching.specs.config import load_config
 from quenching.specs.directory import ACTING
 from quenching.specs.parse import edit
-from quenching.specs.parse.epics import member_state, parse_items
+from quenching.specs.parse.epics import hold_blocked, member_state, parse_items
 from quenching.specs.parse.sections import OMITTED_LINE
 
 # The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
@@ -273,11 +273,12 @@ def _compositions(root: str, ids: list[str]) -> int:
             members_, unreadable = members.read_members(
                 backend, list(dict.fromkeys(s for held in listed.values() for s in held)), root)
             states = epic_commands.pr_states(members_, root)
+            inherited = members.open_blocks(backend)
             found = {}
             for k, held in listed.items():
                 derived = derive(backend, holders[k], {s: members_.get(s) for s in held}, unreadable & set(held),
                                  root, {s: states[s] for s in held if s in states})
-                found[k] = composition_view(holders[k], derived)
+                found[k] = composition_view(holders[k], hold_blocked(holders[k], derived, inherited))
         except BackendRefusal as refused:
             err = refused.err
     if err:
