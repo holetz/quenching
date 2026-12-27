@@ -12,7 +12,7 @@ import posixpath
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from quenching.common.config import CONFIG_FILES, DEFAULT_PROVIDER, active_provider
+from quenching.common.config import CONFIG_FILES_IN_GIT, DEFAULT_PROVIDER, active_provider
 from quenching.common.ecosystems import is_read
 from quenching.common.git import _git_run, path_text
 
@@ -130,7 +130,7 @@ def _linked_home(repo: str, sha: str, oid: str, path: str, prefix: str) -> None:
 
 
 def is_configuration(path: str) -> bool:
-    return any(path == name or path.endswith(f"/{name}") for name in CONFIG_FILES)
+    return any(path == name or path.endswith(f"/{name}") for name in CONFIG_FILES_IN_GIT)
 
 
 def hidden(snapshot: Snapshot) -> str:

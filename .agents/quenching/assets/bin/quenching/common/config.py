@@ -26,6 +26,8 @@ CONFIG_FILE = os.path.join(".agents", "quenching.json")
 # `migrate` is what moves it, and a home beside it is reported as shadowed.
 CLAUDE_CONFIG_FILE = os.path.join(".claude", "quenching.json")
 CONFIG_FILES = (CONFIG_FILE, CLAUDE_CONFIG_FILE)
+# The same two as git names them, on every system.
+CONFIG_FILES_IN_GIT = tuple(name.replace(os.sep, "/") for name in CONFIG_FILES)
 LEGACY_CONFIG_FILE = "config.json"
 USER_CONFIG_ENV = "QUENCHING_USER_CONFIG"
 LOCAL_CONFIG_FILE = os.path.join(".agents", "quenching.local.json")

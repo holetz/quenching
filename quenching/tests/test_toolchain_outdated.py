@@ -895,6 +895,11 @@ class Revision(unittest.TestCase):
         self.git("commit", "-q", "-m", subject)
         return self.git("rev-parse", "HEAD")
 
+    def drop(self, blob: str) -> None:
+        stored = self.root / ".git" / "objects" / blob[:2] / blob[2:]
+        stored.chmod(0o600)   # git keeps it read-only, which Windows does not let go
+        stored.unlink()
+
     def branch(self, name: str) -> str:
         """Commit what was put on a branch of its own, and go back to `main`."""
         self.git("checkout", "-q", "-b", name)
@@ -965,7 +970,7 @@ class Revision(unittest.TestCase):
 
     def test_a_configuration_file_that_cannot_be_read_refuses(self):
         blob = self.git("rev-parse", "HEAD:.agents/quenching.json")
-        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        self.drop(blob)
         code, payload = self.cli("--rev", "HEAD")
         self.assertEqual((2, "tc-revision-unreadable"), (code, payload["code"]))
         self.assertIn(".agents/quenching.json", payload["message"])
@@ -984,7 +989,7 @@ class Revision(unittest.TestCase):
         self.put(".github/workflows/ci.yml", WORKFLOW)
         self.commit("more")
         blob = self.git("rev-parse", "HEAD:web/package.json")
-        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        self.drop(blob)
         # a symbolic link written into the tree, so the case needs no privilege to make one
         link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
                               input="elsewhere", capture_output=True, text=True).stdout.strip()
