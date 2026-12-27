@@ -27,8 +27,9 @@ from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import create as create_mod
 from quenching.specs.commands import migrate as migrate_mod
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse import derive_info
+from quenching.specs.parse import board_state_of, derive_info
 from quenching.specs.parse.edit import upsert_section
+from quenching.specs.parse.epics import derive_composition, parse_items
 from quenching.specs.parse.fields import set_frontmatter_record
 
 
@@ -508,10 +509,12 @@ class CardSyncRequests(GitStoreFixture):
         self.assertNotIn("cardFailures", self.backend.push())
         self.assertEqual([], self._asked())
 
-    def test_a_member_that_moved_asks_for_itself_only(self):
+    def test_a_member_that_moved_asks_for_itself_and_its_epic_once(self):
         self._approve(20)
         self.backend.push()
-        self.assertEqual([("update", 20, "A", "plans", "approved", "story", [])], self._asked())
+        self.assertEqual([("update", 20, "A", "plans", "approved", "story", []),
+                          ("update", 22, "Composite", "plans", "executing", "feature",
+                           self._rows())], self._asked())
 
     def test_a_leaf_of_no_composite_asks_for_itself(self):
         self._approve(23)
@@ -575,8 +578,8 @@ class CardSyncRequests(GitStoreFixture):
                           ("sp-card-failed", 22, "sp-az-no-project")],
                          [(f["code"], f["id"], f["cause"]) for f in failures])
 
-    def _blob_reads(self):
-        """The `git cat-file` processes one cold sync spends on the cards."""
+    def _reads(self):
+        """The `git cat-file` and `git grep` processes one cold sync spends on the cards."""
         syncing = GitBackend(self.backend.repo_root, card=self.fake)
         real, cards_of = syncing._git, syncing._sync_cards
         ran, inside = [], []
@@ -597,19 +600,225 @@ class CardSyncRequests(GitStoreFixture):
         with mock.patch.object(syncing, "_git", git), \
                 mock.patch.object(syncing, "_sync_cards", sync_cards):
             syncing.push()
-        return ran.count("cat-file")
+        return ran.count("cat-file"), ran.count("grep")
 
     def test_a_write_that_changes_no_spec_reads_no_document(self):
         self.backend.write_artifact(20, "note.md", "a note\n")
-        self.assertEqual(0, self._blob_reads())
+        self.assertEqual((0, 0), self._reads())
 
-    def test_a_changed_leaf_costs_one_read(self):
+    def test_a_changed_leaf_that_did_not_move_costs_one_read_and_no_search(self):
+        self._write(23, self._text(23) + "\n<!-- note -->\n")
+        self.assertEqual((1, 0), self._reads())
+
+    def test_a_moved_leaf_of_no_composite_costs_one_read_and_one_search(self):
         self._approve(23)
-        self.assertEqual(1, self._blob_reads())
+        self.assertEqual((1, 1), self._reads())
+
+    def test_a_moved_member_of_one_epic_costs_three_reads_and_one_search(self):
+        self._approve(20)
+        self.assertEqual((3, 1), self._reads())
 
     def test_a_changed_composite_costs_one_more_for_its_members(self):
-        self._approve(22)
-        self.assertEqual(2, self._blob_reads())
+        self._write(22, self._text(22) + "\n<!-- note -->\n")
+        self.assertEqual((2, 0), self._reads())
+
+
+def _epic_doc(title, *members):
+    items = "".join(f"- [ ] S{n} Item {n} \u2014 spec: #{sid}\n" for n, sid in enumerate(members, 1))
+    return _doc_with_tasks(title).replace("## Tasks\n\n- [ ] 1.1 first\n- [ ] 1.2 second\n",
+                                          "## Tasks\n\n" + items)
+
+
+class EpicCards(GitStoreFixture):
+    """A push that moves a member asks the card of each composite that holds it, when its lane
+    differs. 20 and 21 are stories; each test creates the composites it needs from 22 on."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake = FakeCard(next_number=20)
+        self.backend = GitBackend(self.clone("a"), card=self.fake)
+        for title in ("A", "B"):
+            self.backend.create_spec("plans", _doc_with_tasks(title))
+
+    def _epic(self, title, *members):
+        self.backend.create_spec("plans", _epic_doc(title, *members))
+
+    def _push(self):
+        self.fake.calls.clear()
+        result = self.backend.push()
+        return [(c[1], c[2]["board"]) for c in self.fake.calls if c[0] == "update"], result
+
+    def _asked(self):
+        return [number for number, _ in self._push()[0]]
+
+    def _write(self, sid, edit):
+        info = self.backend.read_spec(sid)[0]
+        self.backend.write_spec(info, edit(info["text"]))
+
+    def _record(self, sid, name, value):
+        self._write(sid, lambda t: set_frontmatter_record(t, name, value))
+
+    def _approve(self, sid):
+        self._record(sid, "approved", {"by": "human", "date": "2026-01-02"})
+
+    def _done(self, sid):
+        self._write(sid, lambda t: t.replace("---\n", "---\noutcome: done\n", 1))
+        self.backend.move_spec(self.backend.read_spec(sid)[0], "archive")
+
+    def test_several_members_in_one_push_ask_their_epic_once(self):
+        self._epic("Epic", 20, 21)
+        self._push()
+        self._approve(20)
+        self._approve(21)
+        self.assertEqual([20, 21, 22], self._asked())
+
+    def test_an_archived_done_member_that_unblocks_a_sibling_asks_the_epic(self):
+        self.backend.create_spec("plans", _epic_doc("Epic", 20, 21).replace(
+            "spec: #21", "spec: #21 \u2014 after: S1"))
+        self._approve(21)
+        self._push()
+        self.fake.calls.clear()
+        self._done(20)                  # `move_spec` pushes by itself
+        self.assertEqual([(20, "archived"), (22, "executing")],
+                         [(c[1], c[2]["board"]) for c in self.fake.calls])
+
+    def test_a_member_moved_from_one_epic_to_another_asks_each_once(self):
+        self._epic("From", 20)
+        self._epic("To", 21)
+        self._approve(20)
+        self._push()
+        self._write(22, lambda t: t.replace("spec: #20", "spec: #999"))
+        self._write(23, lambda t: t.replace("spec: #21", "spec: #20"))
+        self._record(20, "reviewed", {"date": "2026-01-03"})
+        self.assertEqual([20, 22, 23], self._asked())
+
+    def test_an_item_taken_off_asks_the_epic_though_no_member_moved(self):
+        self._epic("Epic", 20, 21)
+        self._approve(20)
+        self._push()
+        self._write(22, lambda t: t.replace("- [ ] S1 Item 1 \u2014 spec: #20\n", ""))
+        asked, _ = self._push()
+        self.assertEqual([22], [n for n, _ in asked])
+        self.assertNotEqual("executing", asked[0][1])
+
+    def test_an_epic_and_its_member_changed_together_ask_it_once(self):
+        self._epic("Epic", 20)
+        self._push()
+        self._approve(20)
+        self._write(22, lambda t: t + "\n<!-- note -->\n")
+        self.assertEqual([20, 22], self._asked())
+
+    def test_a_removed_live_member_asks_the_epic(self):
+        self._epic("Epic", 20)
+        self._approve(20)
+        self._push()
+        self.fake.calls.clear()
+        self.backend._store(lambda snapshot: ({"specs/20.md": None}, []), "remove 20")
+        self.assertEqual([22], [c[1] for c in self.fake.calls])
+
+    def test_every_written_form_of_the_reference_is_found(self):
+        self.backend.create_spec("plans", _epic_doc("Bare", 20).replace("spec: #20", "spec:20"))
+        self.backend.create_spec("plans", _epic_doc("Wide", 20).replace("spec: #20", "SPEC : 20"))
+        self._push()
+        self._approve(20)
+        self.assertEqual([20, 22, 23], self._asked())
+
+    def test_a_section_edit_and_a_later_tick_search_and_ask_no_epic(self):
+        self._epic("Epic", 20)
+        self._write(20, lambda t: t.replace("- [ ] 1.1 first", "- [x] 1.1 first"))
+        self._approve(20)
+        self._push()
+        real, ran = self.backend._git, []
+        with mock.patch.object(self.backend, "_git",
+                               lambda *a, **kw: ran.append(a[0]) or real(*a, **kw)):
+            self._write(20, lambda t: t + "\n<!-- note -->\n")
+            self._write(20, lambda t: t.replace("- [ ] 1.2 second", "- [x] 1.2 second"))
+            self.assertEqual([], self._asked())
+        self.assertNotIn("grep", ran)
+
+    def test_an_epic_whose_lane_stays_is_reviewed_or_is_archived_is_not_asked(self):
+        self._epic("Stays", 20, 21)
+        self._epic("Reviewed", 20)
+        self._epic("Archived", 20)
+        self._approve(21)
+        self._record(23, "reviewed", {"date": "2026-01-03"})
+        self.backend.move_spec(self.backend.read_spec(24)[0], "archive")
+        self._push()
+        self._approve(20)
+        self.assertEqual([20], self._asked())
+
+    def test_only_the_direct_holder_of_nested_epics_is_asked(self):
+        self._epic("Direct", 20)
+        self._epic("Above", 22)
+        self._push()
+        self._approve(20)
+        self.assertEqual([20, 22], self._asked())
+
+    def test_a_failed_epic_request_keeps_the_push_and_is_not_repeated(self):
+        self._epic("Epic", 20)
+        self._push()
+        self._approve(20)
+        self.fake.fail_updates = True
+        _, result = self._push()
+        self.assertEqual("collapsed", result["history"])
+        self.assertEqual([("sp-card-failed", 20), ("sp-card-failed", 22)],
+                         [(f["code"], f["id"]) for f in result["cardFailures"]])
+        self.fake.fail_updates = False
+        self._write(20, lambda t: t + "\n<!-- note -->\n")
+        self.assertEqual([], self._asked())
+
+    def test_a_failed_holder_search_is_a_card_failure_and_never_a_failed_push(self):
+        self._epic("Epic", 20)
+        self._push()
+        self._approve(20)
+        real = self.backend._git
+
+        def git(*argv, **kw):
+            return (2, b"", "boom") if argv[0] == "grep" else real(*argv, **kw)
+
+        with mock.patch.object(self.backend, "_git", git):
+            asked, result = self._push()
+        self.assertEqual("collapsed", result["history"])
+        self.assertEqual([20], [n for n, _ in asked])
+        self.assertEqual([("sp-card-failed", 20, "sp-git-failed")],
+                         [(f["code"], f["id"], f["cause"]) for f in result["cardFailures"]])
+
+
+class NestedEpicLanes(GitStoreFixture):
+    """A member's status in a composite comes from the member's own document, so only the composite
+    that holds a moved spec can change lane: what is above it reads a document that did not move."""
+
+    def test_a_member_move_changes_no_lane_above_its_direct_holder(self):
+        backend = GitBackend(self.clone("a"), card=FakeCard(next_number=20))
+        backend.create_spec("plans", _doc_with_tasks("Member"))              # 20
+        backend.create_spec("plans", _epic_doc("Direct", 20))                # 21
+        backend.create_spec("plans", _epic_doc("Above", 21))                 # 22
+        backend.create_spec("plans", _epic_doc("Top", 22))                   # 23
+
+        def lane(sid):
+            info = backend.read_spec(sid)[0]
+            keys = [str(i["spec"]) for i in parse_items(info)]
+            derived = derive_composition(info, backend.read_specs(keys))
+            return board_state_of(info, [{"status": i["status"]} for i in derived["items"]])
+
+        def write(edit):
+            info = backend.read_spec(20)[0]
+            backend.write_spec(info, edit(info["text"]))
+
+        moves = [
+            lambda: write(lambda t: set_frontmatter_record(t, "approved",
+                                                           {"by": "human", "date": "2026-01-02"})),
+            lambda: write(lambda t: t.replace("- [ ] 1.1 first", "- [x] 1.1 first")),
+            lambda: write(lambda t: t.replace("---\n", "---\noutcome: done\n", 1)),
+            lambda: backend.move_spec(backend.read_spec(20)[0], "archive"),
+        ]
+        direct, above = [lane(21)], [(lane(22), lane(23))]
+        for move in moves:
+            move()
+            direct.append(lane(21))
+            above.append((lane(22), lane(23)))
+        self.assertGreater(len(set(direct)), 1, direct)      # the moves do move the holder
+        self.assertEqual([above[0]] * len(above), above)
 
 
 class CardConfiguration(GitStoreFixture):
