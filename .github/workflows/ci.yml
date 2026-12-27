@@ -264,7 +264,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          NEEDS: ${{ toJSON(needs) }}
+          # One "<job> <result>" line per job of `needs`, and no output: the whole object outgrows
+          # what one variable holds, and bash does not start.
+          NEEDS: |
+            suite ${{ needs.suite.result }}
+            gate ${{ needs.gate.result }}
+            suite-floor ${{ needs.suite-floor.result }}
+            gate-floor ${{ needs.gate-floor.result }}
+            windows ${{ needs.windows.result }}
+            lint ${{ needs.lint.result }}
+            functional ${{ needs.functional.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -273,7 +282,7 @@ jobs:
           open="$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")"
           open="${open%%$'\n'*}"
-          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "- \(.key): \(.value.result)"' <<<"$NEEDS")"
+          failed="$(awk 'NF && $2 != "success" { print "- " $1 ": " $2 }' <<<"$NEEDS")"
           if [ -z "$failed" ]; then
             if [ -n "$open" ]; then gh issue close "$open" --comment "Green again: $RUN"; fi
             exit 0
