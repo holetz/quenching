@@ -203,6 +203,12 @@ class Unread(Repo):
                               stderr=subprocess.PIPE) as declared:
             return leak._textconv_commits(str(self.root), shas, declared)
 
+    def test_a_git_failure_while_asking_about_paths_carries_its_words_as_text(self):
+        self.textconv()
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            self.converting(["1" * 40])
+        self.assertIsInstance(raised.exception.stderr, str)
+
     def test_the_default_textconv_driver_applies_with_no_attribute(self):
         self.textconv(pattern=None, driver="default")
         self.stage("a.txt", f"key {KEY}\n".encode())

@@ -845,8 +845,11 @@ def _textconv_commits(root: str, shas: list[str], declared: subprocess.Popen) ->
     `declared`, a `_TEXTCONV_KEYS` process. In bytes: a path is asked about as git wrote it,
     whatever its encoding."""
     def ask(*args: str, fed: bytes = b"") -> bytes:
-        return subprocess.run(["git", *args], cwd=root, input=fed, check=True,
-                              capture_output=True).stdout
+        done = subprocess.run(["git", *args], cwd=root, input=fed, capture_output=True)
+        if done.returncode:     # text, as every other git failure a caller words
+            raise subprocess.CalledProcessError(done.returncode, done.args,
+                                                stderr=done.stderr.decode(errors="replace"))
+        return done.stdout
 
     keys, error = declared.communicate()
     if declared.returncode not in (0, 1):
