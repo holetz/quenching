@@ -79,8 +79,20 @@ def launcher_path() -> Path:
     return home() / ".local" / "bin" / ("cq.cmd" if WINDOWS else "cq")
 
 
-def launcher_text() -> str:
-    return (WINDOWS_LAUNCHER if WINDOWS else POSIX_LAUNCHER).replace("@REPO@", str(REPO))
+def launcher_text(checkout: str | None = None) -> str:
+    return (WINDOWS_LAUNCHER if WINDOWS else POSIX_LAUNCHER).replace("@REPO@", checkout or str(REPO))
+
+
+def launcher_fallback(text: str) -> str | None:
+    """The checkout a launcher this script wrote falls back to, while that checkout still has a `cq`:
+    one that works for another repository of this person is kept."""
+    if "cq launcher installed by the quenching bootstrap" not in text:
+        return None
+    pattern = (r'^set "dir=([^%\r\n]+)"\r?$' if WINDOWS
+               else r'^exec "([^$\n]+)/\.agents/quenching/bin/cq" "\$@"$')
+    found = re.findall(pattern, text, re.M)
+    name = "cq.cmd" if WINDOWS else "cq"
+    return found[-1] if found and (Path(found[-1]) / ".agents/quenching/bin" / name).is_file() else None
 
 
 def jsonc_loads(text: str):
@@ -164,10 +176,10 @@ def with_path_entry(value: str, entry: str) -> str:
     return os.pathsep.join([*path_entries(value), entry])
 
 
-def _write_launcher() -> None:
+def _write_launcher(text: str) -> None:
     target = launcher_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(launcher_text().encode("utf-8"))
+    target.write_bytes(text.encode("utf-8"))
     if not WINDOWS:
         os.chmod(target, 0o755)
 
@@ -196,11 +208,14 @@ def plan_launcher(backup: Path) -> list[dict]:
     target = launcher_path()
     current = target.read_bytes().decode("utf-8", "replace") if target.is_file() else None
     executable = WINDOWS or (target.is_file() and os.access(target, os.X_OK))
-    if current == launcher_text() and executable:
-        out = [action("launcher", "ok", f"{target} is current")]
+    fallback = launcher_fallback(current or "")
+    wanted = launcher_text(fallback)
+    if current == wanted and executable:
+        other = f"; outside a repository it runs the `cq` of {fallback}" if fallback else ""
+        out = [action("launcher", "ok", f"{target} is current{other}")]
     else:
         what = "create" if current is None else "replace (backed up)"
-        out = [action("launcher", "todo", f"{what} {target}", [target], _write_launcher)]
+        out = [action("launcher", "todo", f"{what} {target}", [target], lambda: _write_launcher(wanted))]
     directory = str(target.parent)
     if WINDOWS:
         value, _kind = _user_path()
