@@ -19,6 +19,16 @@ const doneOf = (done, total, partial, unread) => (!partial ? tr("{done} de {tota
 const linesTold = (n) => trn("{n} linha não lida", "{n} linhas não lidas", n);
 const stepOf = (members) => ORDER.find((step) => members.some((m) => (m.lane || "triage") === step)) || "triage";
 
+// A etapa de uma feature é a das stories dela, como no Gantt; sem story viva, é a dela mesma.
+function withSteps(e) {
+  const features = e.features.map((f) => {
+    const live = f.stories.filter((s) => !s.dropped);
+    return f.dropped || !live.length ? f : { ...f, lane: stepOf(live) };
+  });
+  const steps = new Map(features.map((f) => [f.spec, f.lane]));
+  return { ...e, features, members: e.members.map((m) => (steps.has(m.spec) ? { ...m, lane: steps.get(m.spec) } : m)) };
+}
+
 // ---- o grafo -------------------------------------------------------------------------------------------------
 
 const NODE = { min: 150, max: 210, h: 74, gy: 24, top: 34 };
@@ -282,7 +292,7 @@ export function EpicView({ id, tick }) {
   const [ask, setAsk] = useState(null);
   const [notice, setNotice] = useState(null);
   const epic = useResource(read("epic", { id }), tick);
-  const e = epic.data;
+  const e = epic.data && withSteps(epic.data);
   const crumbs = [{ text: tr("Specs") }, { text: tr("Portfólio"), href: "#/portfolio" }, { text: e ? e.title : tr("Épico {id}", { id }) }];
   if (!e) return html`<${Page} crumbs=${crumbs}><${ResourceView} resource=${epic} /><//>`;
   const waves = e.groups.map((g) => {

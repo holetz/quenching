@@ -1623,17 +1623,21 @@ class Deploy(unittest.TestCase):
                     for g in self.settings()["hooks"]["PreToolUse"] for h in g["hooks"] if "if" in h}
         self.assertEqual(len(own), len(handlers) + 1)  # + the `guard-edits` handler with no `if`
         every = "deny-claude-coauthor warn-git-add-all guard-shell"
-        pull, deny, guard = "deny-claude-coauthor guard-shell", "deny-claude-coauthor", "guard-shell"
+        deny, guard = "deny-claude-coauthor", "guard-shell"
         self.assertEqual({"Bash(git *)": every, "PowerShell(git *)": every,
                           "Bash(*git *push*)": guard, "Bash(*git *branch*)": guard,
                           "PowerShell(*git *push*)": guard, "PowerShell(*git *branch*)": guard,
-                          "Bash(gh pr *)": pull, "PowerShell(gh pr *)": pull,
+                          "Bash(gh pr *)": deny, "PowerShell(gh pr *)": deny,
+                          "Bash(gh *)": guard, "PowerShell(gh *)": guard,
+                          "Bash(*/gh *)": guard, "PowerShell(*/gh *)": guard,
+                          "Bash(*/git *)": guard, "PowerShell(*/git *)": guard,
                           "Bash(*cq git *)": deny, "PowerShell(*cq git *)": deny,
                           "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
                           "Bash(*&)": guard, "Bash(*worktree add*)": guard,
                           "Bash(*.env*)": guard, "Bash(env *)": guard,
                           "PowerShell(*worktree add*)": guard,
-                          "Bash(az *repos pr *)": guard, "PowerShell(az *repos pr *)": guard}, handlers)
+                          "Bash(az *)": guard, "PowerShell(az *)": guard,
+                          "Bash(*/az *)": guard, "PowerShell(*/az *)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
@@ -1671,9 +1675,9 @@ class Deploy(unittest.TestCase):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
         # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell,
-        # the `env` rule, the 2 `az repos pr` rules and the 4 wrapped push and branch rules of guard-shell,
-        # one editing handler
-        self.assertEqual(20, len(self.hook_commands()))
+        # the `env` rule, the 2 `az` rules and the 4 wrapped push and branch rules of guard-shell,
+        # the 8 of guard-shell for `gh` by name and `git`, `gh` and `az` by path, one editing handler
+        self.assertEqual(28, len(self.hook_commands()))
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(7, len(self.hook_commands()))

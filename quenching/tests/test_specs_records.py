@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import io
 import json
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.frontmatter import parse_frontmatter
@@ -19,6 +20,7 @@ from quenching.specs.commands import task as task_module
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.fields import parse_field_date, record_field_value_error
 from quenching.specs.commands.validate import validate_spec
+from quenching.specs.parse import records
 from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.schema import MERGE_STRATEGIES, capture_form, load_schema
 
@@ -257,6 +259,17 @@ class UncheckTask(unittest.TestCase):
         self.assertNotIn("commit: 1234567", text)
         self.assertIn("- prior discovery", text)
         self.assertIn("- task 1.1 unchecked: revert commit 7654321", text)
+
+
+
+class ARecordNamedOnlyBelowTheHeadings(unittest.TestCase):
+    """No line the check answers from names it, so no line is read: "pr" is in every "## Problem" (spec 3232)."""
+
+    def test_the_document_is_not_scanned(self):
+        text = "---\ntitle: T\ndate: 2026-01-01\n---\n\n## Problem\n\nThe pr and the branch.\n"
+        records.record_defect.cache_clear()
+        with mock.patch.object(records, "_entries", side_effect=AssertionError("scanned")):
+            self.assertEqual([None, None], [records.record_defect(text, n) for n in ("pr", "branch")])
 
 
 if __name__ == "__main__":
