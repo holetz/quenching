@@ -296,7 +296,8 @@ overlapped another session.
 **A recorded session changes only with `--replace`, except to grow.** A plain write adds a session
 or grows one, so a second machine adds its own and measuring twice counts nothing twice. It never
 lowers or drops one: a session that reads shorter or empty here is kept and reported, and a session
-this machine no longer holds stays as it is.
+this machine no longer holds stays as it is. The one other exception is a session taken back by
+direct evidence, below.
 
 A plain write moves a number only when a builder's time came in, a new session or a longer one.
 Each `elapsed` share is then computed over every session the record keeps and this machine reads
@@ -345,7 +346,16 @@ for a spec other than its own, or launched a session, at any depth, whose eviden
 they say where it ran or what to leave alone.
 
 A session another spec's record already counts is left there and reported under `elsewhere`, so
-none is counted twice; a record written before this rule keeps the sessions it holds. A removed
+none is counted twice; a record written before this rule keeps the sessions it holds.
+
+**Direct evidence takes a session back.** A session may be counted by another spec before it did
+anything that names its own: it planned first, on an inherited or signalled spec, and built later.
+When the measure of a spec reads a session whose own calls work that spec and no other, the session
+moves: it enters that record and leaves every record that held it, in one write, reported under
+`moved`; a record left with no session is dropped. The order of planning and building does not
+matter. It stays where it is when the evidence is inherited or only a signal, names two specs, when
+this machine reads it shorter than the holder stored it, or when the record that would take it is
+kept. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
 OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.
