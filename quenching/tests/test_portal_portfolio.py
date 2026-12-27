@@ -582,5 +582,14 @@ class Served(StoreCase):
         self.assertEqual(status, 422)
 
 
+class PartlyWritten(unittest.TestCase):
+    def test_a_write_that_failed_after_part_of_it_never_says_nothing_was_written(self):
+        for code in ("sp-git-fetch-failed", "sp-role-policy-unread"):
+            with self.subTest(code=code), contextlib.redirect_stderr(io.StringIO()):
+                said = reading.partial(pm.Refused(409, code, "gone"), "o time de #1").message
+                self.assertIn("já gravado: o time de #1", said)
+                self.assertNotIn("nada foi gravado", said)
+
+
 if __name__ == "__main__":
     unittest.main()
