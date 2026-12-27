@@ -25,7 +25,7 @@ from quenching.common.frontmatter import key_name, parse_frontmatter
 # sub-issues, a listing of 8 pages and 4.4 MB taking 8.4s that EVERY specs command pays, and a
 # `write_spec` on a ten-task spec spending twelve round trips where one would do.
 #
-# What the collapse buys, beyond the calls: the round-trip obligation `spec-backend.md` puts on
+# What the collapse buys, beyond the calls: the round-trip obligation of
 # an external backend stops being a property to check and becomes the thing that is stored. No
 # anchors, no positional keys, no two-part retirement of a removed task's marker — the three
 # mechanisms that produced this backend's only two measured defects (every `### N.` group

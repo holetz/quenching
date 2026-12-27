@@ -34,8 +34,7 @@ def parse_resource(value: str) -> list[tuple[str, str]]:
 
     A comma-separated list of globs and paths is a *plugin convention*, not an OKF
     rule — three of the five real values in this repo's own bundle are lists and
-    nothing documented the format, so it is parsed here and stated in
-    `/docs/standards/quality/bundle-verification.md`.
+    nothing documented the format, so it is parsed here.
 
     kind is one of:
       `path`    a plain repo-root-relative path.
@@ -57,8 +56,9 @@ def _split_entries(value: str) -> list[str]:
     precisely so it is never judged — but splitting first shreds one written entry into pieces,
     and the INNER pieces of a group carry no brace at all. `a/{x.md,y.md,z.md}` became `a/{x.md`
     (unknown, skipped), `y.md` (a bare `path`, reported as matching nothing on disk) and `z.md}`
-    (unknown, skipped). Measured on the plugin's own bundle the day it was fixed: `ops-front.md`
-    and `ops`, two WARNs against entries nobody wrote, on a doc whose real `resource` resolves.
+    (unknown, skipped). Measured on the plugin's own bundle the day it was fixed: two
+    WARNs, on `ops-front` and `ops`, entries nobody wrote, on a doc whose real `resource`
+    resolves.
     """
     entries: list[str] = []
     depth, current = 0, []

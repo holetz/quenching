@@ -317,7 +317,7 @@ verification: <VERIFICATION>
      anchor.
 
      Example of a parsed bullet:
-       - `/docs/standards/naming/command-surface.md` — the bijection rule for wrappers
+       - `/docs/standards/<area>/<concept>.md` — the rule it will write
 
      The sibling sub-headings are prose for the reader and are deliberately NOT parsed: they
      name paths the spec never promised to write. A spec with no such sub-heading declares
