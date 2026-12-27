@@ -101,11 +101,21 @@ guard):
   emoji joiner U+200D), bidi controls, the Unicode tag block, and a BOM anywhere but the start of a
   file. Command bodies, references and imported docs load straight into an agent's context, so an
   invisible character there is an instruction no human reviewer sees.
-- **Path patterns**, built at run time from `$HOME`: the home directory and the slug Claude Code
-  derives from it. No user name is written into the repository, so a machine with another `$HOME`
-  finds nothing that only exists on this one.
+- **Path patterns**, built at run time from `$HOME` and `%USERPROFILE%` (a Windows shell may set
+  only the second): the home directory, with either separator for the Windows one, and the slug
+  Claude Code derives from it. No user name is written into the repository, so a machine with another
+  home finds nothing that only exists on this one. The store guard rewrites a `%USERPROFILE%` path
+  only when the rest of the text passes, so a denylist term inside it still refuses the write.
 - **A private denylist** outside the repository, one case-insensitive regex per line. `cq security leak` fails
   closed without it (exit 2), the shipped hooks do not require it; `--generic-only` skips it, for CI, which never sees it.
+
+**A file holding a NUL byte is read too, and one that is not read is named.** UTF-16 and UTF-32,
+with a mark or without, and UTF-8 with stray NUL bytes are decoded and judged, in all three modes; in
+`--pre-push` this covers every file git shows as binary, and only the lines no parent holds. Any
+other such file (an image, an archive), a symlink `--all` cannot follow, a blob a push cannot read and
+whatever passes 2 MiB of these files in one scan are listed (`unread` in the payload, one warning line
+otherwise). The list never refuses and never changes the exit code. The limit keeps the hooks' scan
+inside its 60 seconds, past which it judges nothing.
 
 **One resolver finds the denylist**, for `cq security leak`, the store write and the store sync
 (`denylist_source`). The first that answers wins:

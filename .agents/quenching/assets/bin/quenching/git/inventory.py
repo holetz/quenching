@@ -165,16 +165,16 @@ def _messages(repo: str, *revs: str) -> list[tuple[str, str]]:
     return _bodies(repo, "--topo-order", *revs)
 
 
-def copied_from(repo: str, body: str, strict: bool = False) -> set[str]:
+def copied_from(repo: str, body: str) -> set[str]:
     """The shas the message `body` says its commit copies, by trailer. A trailer already in the
     message of another of those sources says where *that* one came from; under a source this clone
-    lacks nobody can tell, so the trailers above it are not counted either. Under `strict` a source
-    this clone holds and git cannot read refuses (spec 2776)."""
+    lacks nobody can tell, so the trailers above it are not counted either. A source this clone holds
+    and git cannot read refuses."""
     found = TRAILER_RE.findall(body)
     own = set(found)
     for at, source in enumerate(found if len(found) > 1 else []):
         code, text, err = _git_run(repo, "log", "-1", "--format=%B", source, "--")
-        if code != 0 and strict and _git_run(repo, "rev-parse", "--verify", "--quiet",
+        if code != 0 and _git_run(repo, "rev-parse", "--verify", "--quiet",
                                              f"{source}^{{commit}}")[0] != 1:   # 1: not in the clone
             raise _refusal("git-inventory-git-failed", f"git log failed: {err.strip() or f'exit {code}'}")
         own -= set(TRAILER_RE.findall(text) if code == 0 else found[:at])
@@ -337,7 +337,7 @@ def _carried(repo: str, undone: list[tuple[str, str]]) -> set[str]:
     prove no promotion, yet undoing the commit undoes them too (spec 2776)."""
     found = set()
     for sha, text in undone:
-        inherited = {s for s in set(TRAILER_RE.findall(text)) - copied_from(repo, text, strict=True)
+        inherited = {s for s in set(TRAILER_RE.findall(text)) - copied_from(repo, text)
                      if _in_clone_commit(repo, s)}
         if inherited:
             delta, _ = _deltas(repo, inherited | {sha})
@@ -367,13 +367,13 @@ def _reverts(repo: str, release: str, integration: str,
             undone = [m for name in here for m in _messages(repo, name, f"^{name}^1")]
             hits = {s for s, _ in undone}
             if on == release and sha not in taken and not sources.intersection(mine):
-                for source in copied_from(repo, body, strict=selective):
+                for source in copied_from(repo, body):
                     standing.setdefault(source, []).append(sha)
                 taken |= hits
                 sources |= set() if mine else hits
             if not names:
                 continue
-            hits = hits.union(*(copied_from(repo, text, strict=selective) for _, text in undone))
+            hits = hits.union(*(copied_from(repo, text) for _, text in undone))
             if selective:
                 hits |= _carried(repo, undone)
             if on == release and not all(TRAILER_RE.search(text) for _, text in undone):
