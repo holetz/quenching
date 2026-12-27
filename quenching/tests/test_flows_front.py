@@ -53,12 +53,19 @@ class FlowsFront(unittest.TestCase):
     def setUp(self):
         self.align = (FRONT / "align.md").read_text(encoding="utf-8")
         self.status = (FRONT / "status.md").read_text(encoding="utf-8")
-        table = self.align.split("## The checks", 1)[1].split("### ", 1)[0]
-        self.rows = {}
-        for line in table.splitlines():
+        self.rows, remedies = self.table("The checks"), self.table("The remedies")
+        self.assertEqual(set(self.rows), set(remedies))
+        for code, cells in remedies.items():
+            self.rows[code] = [*self.rows[code], *cells[1:]]
+
+    def table(self, title: str) -> dict:
+        section = self.align.split(f"## {title}", 1)[1].split("\n## ", 1)[0].split("### ", 1)[0]
+        found = {}
+        for line in section.splitlines():
             cells = [cell.strip() for cell in line.strip("|").split(" | ")]
             if code := re.match(r"`(flow-[a-z-]+)`$", cells[0]):
-                self.rows[code.group(1)] = cells
+                found[code.group(1)] = cells
+        return found
 
     def test_each_code_reads_a_field_its_verb_emits(self):
         self.assertEqual(set(FIELDS), set(self.rows))
@@ -114,6 +121,15 @@ class FlowsFront(unittest.TestCase):
         rule = self.align.split("### A key nothing reads", 1)[1].split("### ", 1)[0]
         self.assertIn("`near`", rule)
         self.assertIn('named["near"]', (BIN / "config" / "__init__.py").read_text(encoding="utf-8"))
+
+    def test_a_row_without_a_proposal_is_information_and_that_is_said_once(self):
+        text = " ".join(self.align.split())
+        self.assertEqual(1, text.count("without one it is information"))
+        self.assertNotIn("a row without `proposal`", text)
+
+    def test_the_local_gate_refusal_and_the_declined_changelog_answer_their_rows(self):
+        self.assertIn("local gate closes the specs", self.rows["flow-gate-unnamed"][1])
+        self.assertIn("`changelog.declined` false", self.rows["flow-changelog-shared"][1])
 
     def test_status_reads_the_one_table_and_never_writes(self):
         titles = {title for _, title in headings(self.align)}

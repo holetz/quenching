@@ -4,10 +4,10 @@ title: Align surface — one align per front, probe first
 description: The aligned-front column — one align per local front carrying its content stages, the `security` and `git` pillars declared outside the conductor, the probe-before-inventory rule that makes a no-op align cost a couple of tool calls, the rule that no sweep records itself, and the conductor categories sharing the cycle-authorization contract — `/align` conducts the eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`) and the `flows` check over the pillars; none reimplements what it conducts
 resource: quenching/skills/quenching-align/SKILL.md, quenching/references/knowledge-align/align.md, quenching/references/design-align/align.md, quenching/references/components-align/align.md, quenching/references/ops-align/align.md, quenching/references/proof-align/align.md, quenching/references/toolchain-align/align.md, quenching/references/delivery-align/align.md, quenching/references/opensource-align/align.md, quenching/references/flows-align/align.md, quenching/references/security-align/status.md, quenching/assets/bin/quenching/design/**, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/toolchain/**, quenching/assets/bin/quenching/delivery/**, quenching/assets/bin/quenching/security/**, quenching/references/align/**, quenching/references/proof-align/**
 tags: [architecture, aligns, commands, probe, convergence]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149, spec 3165; lineage in ADR 0004
+source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149, spec 3165; lineage in ADR 0004; spec 3219
 maintainer: quenching
 ---
 
@@ -41,6 +41,11 @@ front then runs as `Front: knowledge`, `Front: design`, `Front: components`, `Fr
 `Front: proof`, `Front: toolchain`, `Front: delivery`, `Front: opensource` and `Front: flows`; absent fronts are `not applicable`, scoped exclusions are `skipped`, and a present
 front with no findings is `conformant`. This standard explains the membership and edges; it does not
 create a second executable order list.
+
+A clean run reads the skill up to its conformant stop and no further: the authorization, the fronts'
+turns, the re-probe, the report and the status flow are in `align/conduct.md`, read only by a run with
+work or a `status` run. In the flows front, `§The checks` says what is a finding and `§The remedies`
+what is done about one.
 
 ## The axis contract
 

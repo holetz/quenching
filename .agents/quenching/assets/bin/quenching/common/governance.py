@@ -58,14 +58,18 @@ def leak_mode(root: str) -> tuple[str, list[str], str | None]:
 
 
 def leak_hooks(root: str) -> dict:
-    """What the leak check does in this clone: `{deployed, hooksPath, active, mode, warnings,
-    command}`; `active` when the hooks git runs call it, `None` when git could not answer."""
+    """What the leak check does in this clone: `{deployed, hooksPath, active, mode, declared,
+    warnings, command}`; `active` when the hooks git runs call it, `None` when git could not answer."""
     readable, hooks_path = _hooks_path(root)
     active = None if readable is None else bool(hooks_path) and hooks_call(
         root, hooks_path, "git leak", "security leak", "assets/githooks/{name}")
     mode, warnings, _ = leak_mode(root)
+    try:    # an explicit value is the project's answer; the mode alone does not say it was given
+        declared = repository_document(root)[0]["shared"]["git"]["leakCheck"] in LEAK_MODES
+    except (KeyError, TypeError):
+        declared = False
     return {"deployed": os.path.isdir(os.path.join(root, GITHOOKS)), "hooksPath": hooks_path,
-            "active": active, "mode": mode, "warnings": warnings,
+            "active": active, "mode": mode, "declared": declared, "warnings": warnings,
             "command": None if active else HOOKS_COMMAND if not hooks_path
             else f"the hooks in core.hooksPath {hooks_path} must call {GITHOOKS}"}
 

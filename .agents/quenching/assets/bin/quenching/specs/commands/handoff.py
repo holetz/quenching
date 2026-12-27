@@ -18,16 +18,19 @@ The section list a handoff carries is `quenching/skills/quenching-specs/referenc
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import time
 import unicodedata
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from quenching.common.config import GitFlowRefusal
 from quenching.common.git import _git_run, status_lines
 from quenching.common.io import write_text
 from quenching.common.leak import normalize_paths, take_masked
+from quenching.common.output import caller_root, shell_line
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, display_locator
@@ -213,7 +216,6 @@ def _commits_since(root: str, when: str | None) -> list[str]:
 
 def _opencode_facts(args, root: str, out: Emitter):
     """(path label, how, facts) for an OpenCode session, or an exit code after the refusal."""
-    import os
     from quenching.session.opencode_transcript import OpenCodeError, read_opencode
     try:
         lines, label, how, _sid = read_opencode(args.session, Path(root), getattr(args, "opencode_db", None))
@@ -227,9 +229,91 @@ def _opencode_facts(args, root: str, out: Emitter):
     return label, how, facts
 
 
+LIVE_MINUTES = 60   # `git/slots.py`'s RECENT_LOCK_MINUTES: how long a silent session still counts
+
+
+def _claude_sessions(root: str) -> list[dict]:
+    """The live Claude Code sessions of `root`'s repository that have a transcript to read."""
+    from quenching.session.live import _alive
+    from quenching.session.transcript import newest, own_sessions, projects_root, resolve_project_dirs
+    from quenching.session.worktrees import same_repository
+    registry = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "sessions"
+    projects = projects_root()
+    if not registry.is_dir():   # nothing lists the running ones: the last write decides
+        dirs, _how = resolve_project_dirs(Path(root).resolve())
+        found = []
+        for path in own_sessions(dirs, Path(root).resolve()):
+            if time.time() - path.stat().st_mtime >= LIVE_MINUTES * 60:
+                break
+            found.append({"session": path.stem, "cwd": None, "transcript": path})
+    else:
+        found = []
+        for entry in sorted(registry.glob("*.json")):
+            try:
+                info = json.loads(entry.read_text(encoding="utf-8"))
+                sid, cwd = str(info["sessionId"]), str(info["cwd"])
+                if not _alive(info["pid"]) or not same_repository(cwd, root):
+                    continue
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            path = newest(projects.glob(f"*/{sid}.jsonl"))
+            if path is not None:
+                found.append({"session": sid, "cwd": cwd, "transcript": path})
+    return [{"session": row["session"], "harness": "claude", "cwd": row["cwd"],
+             "lastWrite": datetime.fromtimestamp(row["transcript"].stat().st_mtime, timezone.utc)
+                                  .strftime("%Y-%m-%dT%H:%M:%SZ")}
+            for row in found]
+
+
+def _opencode_sessions(root: str, explicit_db: str | None) -> list[dict]:
+    """The root OpenCode sessions of `root`'s repository written in the last `LIVE_MINUTES`."""
+    from quenching.session.commands.cache import opencode_db
+    path = opencode_db(explicit_db)
+    if not path.is_file():
+        return []
+    import sqlite3
+    from quenching.session.worktrees import same_repository
+    since = (time.time() - LIVE_MINUTES * 60) * 1000
+    try:
+        db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
+        try:
+            rows = db.execute("SELECT id, directory, time_updated FROM session_v2 "
+                              "WHERE parent_id IS NULL AND time_updated >= ?", (since,)).fetchall()
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return []
+    return [{"session": sid, "harness": "opencode", "cwd": cwd,
+             "lastWrite": datetime.fromtimestamp(at / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+            for sid, cwd, at in rows if cwd and same_repository(cwd, root)]
+
+
+def _refuse_ambiguous(args, root: str, out: Emitter, live: list[dict]) -> int:
+    """No guess between live sessions: list them, each with the line that reads it."""
+    from quenching.mcp.server import in_tool_call   # deferred: only this refusal asks
+    base = [CQ, "specs", *([f"--root={root}"] if caller_root() else []), "handoff", "facts",
+            *([f"--opencode-db={args.opencode_db}"] if args.opencode_db else []),
+            *(["--json"] if args.json else [])]
+    for row in live:
+        row["cli"] = shell_line([*base, f"--session={row['session']}"])
+    lines = [f"  {r['harness']} {r['lastWrite']} {r['cwd'] or '-'}: {r['cli']}" for r in live]
+    return out.emit_err(args.json, {
+        "code": "sp-handoff-ambiguous-session", "exit": 2, "candidates": live,
+        # this session's own shell exports its id; a plain terminal does not, so no line for it
+        **({"cli": shell_line(base)} if in_tool_call() else {}),
+        "message": f"{len(live)} sessions of this repository are live and none is known to be "
+                   "yours; run the line of yours"
+                   + (", or `cli` in this session's shell" if in_tool_call() else "")
+                   + "\n" + "\n".join(lines)})
+
+
 def _facts(args, root: str, out: Emitter) -> int:
     from quenching.session.transcript import resolve_transcript   # the session pillar's resolver
-    import os
+    if not (args.session or args.transcript or os.environ.get("CLAUDE_CODE_SESSION_ID")
+            or os.environ.get("OPENCODE_SESSION_ID")):
+        live = [*_claude_sessions(root), *_opencode_sessions(root, args.opencode_db)]
+        if len(live) > 1:
+            return _refuse_ambiguous(args, root, out, live)
     if _wants_opencode(args, os.environ):
         found = _opencode_facts(args, root, out)
         if isinstance(found, int):
@@ -384,7 +468,8 @@ def add_parser(sub, add_json) -> None:
                                                 "branch and its spec, read from the session transcript"))
     fp.add_argument("--session", help="the session id, Claude Code's or OpenCode's `ses_…` (default: "
                                       "CLAUDE_CODE_SESSION_ID, then OPENCODE_SESSION_ID, then the most "
-                                      "recent session of this checkout)")
+                                      "recent session of this checkout; refused while several of "
+                                      "the repository are live)")
     fp.add_argument("--transcript", help="a transcript path, instead of a session id")
     fp.add_argument("--opencode-db", metavar="PATH", help="the OpenCode database (default: "
                                                           "QUENCHING_OPENCODE_DB, else the XDG data dir)")
