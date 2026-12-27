@@ -195,6 +195,46 @@ class ALongBranchThatCarriesTheSpec(CarriedBase):
         self.assertTrue(carried.names("Merged PR 3: x", "Related work items: #9, #1", "1"))
         self.assertFalse(carried.names("feat(x): 1.1 work", "", "1"))
 
+    def test_a_revert_of_the_specs_merge_is_no_proof(self):
+        for subject in ('Revert "Merge pull request #9 from o/plan/1-x"',
+                        'Revert "plan/1-x: 1.1 work"'):
+            self.assertFalse(carried.names(subject, "", "1"), subject)
+        self.assertFalse(carried.names('Revert "Merged PR 9: x"', "Related work items: #1", "1"))
+
+    def test_work_items_count_only_on_a_line_that_starts_with_them(self):
+        self.assertFalse(carried.names("chore: x", 'see "Related work items: #1" there', "1"))
+        self.assertFalse(carried.names("chore: x", "> Related work items: #1", "1"))
+        self.assertTrue(carried.names("Merged PR 3: x", "text\n\nRelated work items: #1", "1"))
+
+    def test_a_subject_prefix_counts_only_in_the_branch_form(self):
+        prose = "/".join(("docs", "1-notes are stale"))   # prose, not a cited path
+        for subject in (prose, f"{prose}: fix them"):
+            self.assertFalse(carried.names(subject, "", "1"), subject)
+        for subject in ("plan/1-x: 1.1 work", "plan/1-x: merge (merge-commit)",
+                        "Merge pull request #9 from o/plan/1-x",
+                        "Merge pull request 9 from plan/1-x into develop",
+                        "Merge branch 'plan/1-x' into develop",
+                        "Merge remote-tracking branch 'origin/plan/1-x'"):
+            self.assertTrue(carried.names(subject, "", "1"), subject)
+
+    def test_an_unreadable_history_is_refused_at_record(self):
+        gh = CarriedGh(tip=self.sha("develop"), head="develop", base="main")
+        status, result = self.call(gh, "record", spec="1", head="develop", remote=lambda *a: {})
+        self.assertEqual((status, result.get("code")), (2, "git-pr-spec-carry-unread"), result)
+        self.untouched()
+
+    def test_record_of_a_merged_one_reads_the_merged_range(self):
+        tip = self.sha("develop")
+        git(self.repo, "switch", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Merge pull request #7 from o/develop",
+            "develop")
+        gh = CarriedGh(tip=tip, merge_commit=self.sha("main"), head="develop", base="main",
+                       states=("MERGED",))
+        status, result = self.call(gh, "record", spec="1", head="develop", remote=self.remote)
+        self.assertEqual((status, result.get("ok")), (0, True), result)
+        self.assertEqual(result["pr"]["reason"], "carried")
+        self.untouched()
+
     def test_record_accepts_it_and_stamps_nothing(self):
         gh = CarriedGh(tip=self.sha("develop"), head="develop", base="main")
         status, result = self.call(gh, "record", spec="1", head="develop", remote=self.remote)

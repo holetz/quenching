@@ -196,6 +196,36 @@ class AzureMergeTests(unittest.TestCase):
         self.assertEqual((code, result["ok"], read.call_count), (0, True, 1), result)
         stamp.assert_not_called()
 
+    def long_branch(self, **changes):
+        """Azure's merge of `develop` into `master` with a spec that only carries it."""
+        pr = {**PR, "sourceRefName": "refs/heads/develop", **changes}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "master"}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow), \
+                mock.patch("quenching.git.carried.carries", return_value=(True, "")), \
+                mock.patch.object(pull, "_stamp_merge") as stamp:
+            code, result = self.run_merge(prs=[pr], spec="1", records=OTHERS)
+        stamp.assert_not_called()
+        self.assertEqual(self.bodies, [])
+        return code, result
+
+    def test_a_forks_long_branch_is_refused(self):
+        for status in ("active", "completed"):
+            code, result = self.long_branch(status=status, forkSource={"name": "fork"},
+                                            lastMergeTargetCommit={"commitId": "b" * 40})
+            self.assertEqual((code, result["code"]), (2, "git-pr-spec-head-mismatch"), result)
+
+    def test_a_completed_one_with_no_merge_range_is_refused(self):
+        code, result = self.long_branch(status="completed")
+        self.assertEqual((code, result["code"]), (2, "git-pr-spec-carry-unread"), result)
+        self.assertIn("no merge range", result["message"])
+
+    def test_record_of_a_completed_one_reads_its_merge_range(self):
+        pr = {**PR, "status": "completed", "lastMergeTargetCommit": {"commitId": "b" * 40}}
+        with mock.patch.object(pull, "_provider", return_value="azure-boards"), \
+                mock.patch.object(pull, "_az", return_value=(0, json.dumps(pr), "")):
+            *_, ends = pull._pr_ends(226343, URL, "develop")
+        self.assertEqual(ends(), ("b" * 40, HEAD))
+
     def test_another_specs_pull_request_is_refused_before_the_policies(self):
         with mock.patch.object(pull, "_stamp_merge") as stamp:
             for status in ("active", "completed"):
