@@ -13,6 +13,7 @@ import re
 
 from quenching.specs import activity, iterations
 from quenching.specs.backends import open_backend
+from quenching.specs.commands.fields import revoked_refusal
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
@@ -344,6 +345,10 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if not t:
         return _refuse(args, out, "sp-unknown-task", f"no task '{ident}' in {info['id']}",
                        f"error: no task '{ident}' in {info['id']}", task=ident)
+    # A tick is progress of a build: judged on the document already read.
+    if (args.check or args.descope) and (refusal := revoked_refusal(info)):
+        return _refuse(args, out, refusal["code"], refusal["message"],
+                       f"refused: {refusal['message']}", status=2, task=ident)
     if add:
         return _add_files(args, out, backend, info, t, ident, root)
 

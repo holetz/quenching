@@ -311,6 +311,36 @@ class TheRace(RevokeFixture):
         self.assertIsNone(self.record("revoked"))
 
 
+class ProgressOnARevokedSpec(RevokeFixture):
+    def setUp(self):
+        super().setUp()
+        body = "### 1. A\n\n- [ ] 1.1 Fazer\n      files: a.txt\n"
+        with mock.patch("sys.stdin", io.StringIO(body)):
+            self.assertEqual(0, self.cli("section", self.one, "Tasks", "--write")[0])
+        self.approve()
+        self.assertEqual(0, self.revoke()[0])
+
+    def test_no_tick_and_no_pr_record_and_no_extra_fetch(self):
+        before = self.document()
+        sentence = self.assert_refused("sp-record-revoked", self.cli(
+            "record", self.one, "branch", "--set", "base=develop", "--set", "work=feat/x"))
+        with mock.patch.object(GitBackend, "read_spec_fetched",
+                               side_effect=AssertionError("an extra fetch")):
+            for argv in (("--check", "1.1"), ("--descope", "1.1", "--reason", "fora")):
+                said = self.assert_refused("sp-record-revoked",
+                                           self.cli("task", "--spec", self.one, *argv))
+                self.assertEqual(sentence["message"], said["message"])
+            said = self.assert_refused("sp-record-revoked", self.cli(
+                "record", self.one, "pr", "--set", "number=1", "--set",
+                "url=https://example.test/1", "--set", "date=2027-01-10"))
+        self.assertEqual(sentence["message"], said["message"])
+        self.assertEqual(before, self.document())
+
+    def test_the_tick_goes_on_after_a_person_approves_again(self):
+        self.approve()
+        self.assertEqual(0, self.cli("task", "--spec", self.one, "--check", "1.1")[0])
+
+
 class ApprovingAgain(RevokeFixture):
     def setUp(self):
         super().setUp()
