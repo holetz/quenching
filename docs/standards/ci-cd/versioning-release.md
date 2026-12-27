@@ -4,7 +4,7 @@ title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
 resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py, scripts/toolchain/ci_proof.py
 tags: [release, versioning, lockstep, plugin, distribution]
-timestamp: 2026-12-20
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635; Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740, spec 2630; lineage in ADR 0004, 0013, 0017
@@ -48,9 +48,19 @@ the release does not wait for it when the tree is already proved, and a red one 
 ended stops the release.
 
 `python3 -m scripts.toolchain.ci_proof --commit <rev>` is that reading (exit 0 proved, 1 not proved,
-2 could not tell), and `verify_repo.sh --ci-proved` asks it about `HEAD`. A skipped test is named by
-the JUnit report `ci.yml` keeps, so a run without one, or whose report expired, proves nothing for a
-skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
+2 could not tell), and `verify_repo.sh --ci-proved` asks it about `HEAD`. The tree may differ from
+`HEAD` in `CHANGELOG.md` alone.
+
+The full gate runs in parts ([test-cost.md](test-cost.md) §The full gate runs in parts), so the reading
+takes the legs from the matrices of `ci.yml` at the commit and wants all of them:
+
+- every part of both Pythons and both summing jobs ended in `success`; a missing or skipped one is not
+  proved, although GitHub counts a skipped required check as passed;
+- the log of every measured part names its own share, a measured suite that passed and the commit the
+  summing job checked out;
+- the skipped steps and tests are those of all the measured parts. Each part keeps a JUnit report of its
+  own, which names its skipped tests: a part that counts a skip and whose report is absent or expired
+  proves nothing. A step printed `DEFERRED:` ran in another part or job and is not a skip.
 
 The runs of a tree are asked by head commit, one reading for each commit of the clone that has the
 tree, never from the workflow's newest runs: an older red or unfinished run of the same content counts

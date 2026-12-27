@@ -2,12 +2,12 @@
 type: standard
 title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
-resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, scripts/toolchain/windows_job.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
+resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, scripts/toolchain/ci_proof.py, scripts/toolchain/windows_job.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [tests, performance, gate, temp, workers, ci]
 timestamp: 2026-12-27
 audience: both
 authority: current
-source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as three different proofs; spec 628 — the dedicated runner's budget and the measured cell
+source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as proofs; spec 628 — the dedicated runner's budget; spec 3213 — the full gate in parts
 maintainer: Israel Holetz
 ---
 
@@ -59,8 +59,8 @@ registration, so many one-file runs do not shrink a gate's share; it waits 480 s
 waits 300 s in four cycles (`QUENCHING_TEST_SLOT_TIMEOUT` replaces the 480 and the 300). No slot and no
 reading: an xdist worker, a nested run, `--collect-only`, `--help`, `--version` and the fixture and
 marker listings. A run that turns the configuration off (`-o addopts=`, `-c`) and the `unittest`
-fallback stay without a budget. The matrix cell that calls pytest directly declares the runner's CPUs,
-like the others.
+fallback stay without a budget. The CI job that calls pytest directly declares the runner's CPUs, like
+the others.
 
 **No new run starts while the machine guard holds.** The head of the queue asks
 [the machine guard](/docs/standards/workflows/machine-guard.md) before it takes a free slot; only
@@ -92,7 +92,7 @@ it ran on 4. A declared budget is the one case a lone gate takes whole; peers st
 ## Coverage is measured where it is cheap
 
 The floor needs one measured run of the whole suite per commit, not one per interpreter. The
-measured run belongs to the newest interpreter of the matrix, where coverage traces through
+measured run belongs to the newest interpreter, where coverage traces through
 `sys.monitoring`; the floor interpreter (`requires-python`) runs the whole suite unmeasured, which
 is the compatibility proof. On 3.11 the C tracer made the suite cost 608 s against 170 s for the
 same suite unmeasured on 3.13 in the same run, and that cell was the whole wall time of CI.
@@ -148,7 +148,7 @@ merge, the failing tests and the reproduction. CI writes no spec; a session capt
 
 **This repository's batch is nightly.** `ci.yml` runs on a schedule on `develop`, its default
 branch, and by a manual start; a red run opens or comments on one issue and the next green run
-closes it, and each matrix cell keeps its junit report as an artifact. No run follows N merges:
+closes it, and each part of the suite keeps its junit report as an artifact. No run follows N merges:
 nothing measured asks for more than one a day. Measured in spec 3072: between 2026-11-29 and
 2026-12-25 the full gate ran 22 times on promotions from `develop`, on 8 days, with gaps of 7 and 8
 days, and was red twice, neither clearly a test the selection missed. The gaps are the reason for
@@ -276,8 +276,8 @@ gate is whole, on every machine.
   run the parts as they ran and as the new figures split that run's own durations.
 - **Part 1 also runs the steps that are not pytest**; the others stop after pytest. A part with no
   file of the selection says so and passes; a part with files keeps every pytest exit, 5 included.
-- **A measured run is not split**: the coverage floor cannot be proved on a piece, so part 1 runs
-  the whole suite.
+- **A measured run is not split here**: the coverage floor cannot be proved on a piece, so part 1 runs
+  the whole suite. Only a caller that sums the parts' data splits one (§The full gate runs in parts).
 - **The final job runs always and is red** unless every part ended in `success` (a skipped required
   check counts as passed), and unless the parts' manifests agree on the commit, the seed and the
   selection, are disjoint and add up to it.
@@ -294,6 +294,36 @@ The light gate runs the focused Windows tests when the diff selects one of them.
 - **The job runs beside the suite**, so a run lasts the longer of the two.
 - **`Gate light` accepts** a successful selection with a successful job, or with a skipped job that
   nothing selected. A red, cancelled or timed out job and a failed selection are red.
+
+## The full gate runs in parts
+
+`ci.yml` runs the suite in 4 parallel jobs on each Python, split as the light gate's by
+`scripts/toolchain/shard.py` with the same stored weights. `suite` (3.13) and `suite-floor` (3.11) are
+the parts; `gate` and `gate-floor` sum them and carry the names the ruleset of `main` requires,
+`Gate (Python 3.13)` and `Gate (Python 3.11)`. The matrix of each is the one place that sets its
+number of parts.
+
+- **A summing job always runs and is green only when** every part ended in `success` and
+  `shard check --full` accepts the manifests: parts 1 to n once, one seed and selection, disjoint, none
+  empty, the commit checked out, and a selection equal to every test file under `quenching/tests`. A
+  part that is missing, empty, skipped, failed or cancelled is red.
+- **The coverage floor is checked once, on the combined data of the 3.13 parts.** With
+  `QUENCHING_GATE_PART_COVERAGE=<file>` a part measures its share, checks no floor, leaves its data in
+  that file and seals the file's sha256 in its manifest. `gate` refuses a file that is missing, empty
+  or not the sealed one before `coverage combine`, which takes fewer files in silence; a repeated run
+  also keeps the artifacts of every attempt under one name.
+- **A hand-off prints `DEFERRED:`, never `SKIPPED:`.** The release runs locally every step the CI
+  skipped ([versioning-release.md](versioning-release.md) §The release takes the CI's proof), and what
+  another part or job runs was not skipped.
+- **Part 1 of 3.13 also runs the steps that are not pytest.** The 3.11 parts run pytest alone, on the
+  files `shard split` names, and stop when it names none.
+- **A part is limited to 20 minutes and a summing job to 10.**
+
+**Why 4.** Before, one job per Python ran the whole suite: over the 6 green promotions of 2026-12-23 to
+2026-12-27 a run took 837 s at the median (537 to 920 s), more than 90% of it pytest. Simulated with
+the per-file durations of 22 green jobs, 3 parts end under the 8-minute target but pass it with a suite
+25% longer; 4 stay at 6.8 minutes then, for 27.2 runner minutes against 23.4. A promotion now asks for
+13 jobs instead of 5, so the queue bar of the light gate holds here too, with the same way out: 3 parts.
 
 ## The evidence
 
