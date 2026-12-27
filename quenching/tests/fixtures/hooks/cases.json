@@ -20039,11 +20039,11 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "cd ~/nope/../../../../../../../../../../../../..$ROOT; git switch feature"
+     "command": "cd ~/nope/../../../../../../../../../..$ROOT; git switch feature"
     },
     "cwd": "$PRIMARY"
    },
-   "name": "shell: branch switch, denied, `~` and a missing folder towards a worktree: cd ~/nope/../../../../../../../../../../../../..$ROOT; git switch feature",
+   "name": "shell: branch switch, denied, `~` and a missing folder towards a worktree: cd ~/nope/../../../../../../../../../..$ROOT; git switch feature",
    "expect": {
     "decision": "deny",
     "contains": "/quenching-git branch"
@@ -20071,11 +20071,11 @@
    "event": {
     "tool_name": "Bash",
     "tool_input": {
-     "command": "cd ~/../../../../../../../../../../../..$ROOT; git switch feature"
+     "command": "cd ~/../../../../../../../../..$ROOT; git switch feature"
     },
     "cwd": "$PRIMARY"
    },
-   "name": "shell: branch switch, passes, `~` towards a worktree: cd ~/../../../../../../../../../../../..$ROOT; git switch feature",
+   "name": "shell: branch switch, passes, `~` towards a worktree: cd ~/../../../../../../../../..$ROOT; git switch feature",
    "expect": {
     "decision": "allow"
    }
@@ -23465,6 +23465,80 @@
           "command": "gh pr create --base develop"
         },
         "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: named home, a switch after cd ~user from outside the repository is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd ~root/../../..$ROOT && git switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: named home, a switch by git -C ~user is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git -C ~root/../../..$ROOT switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: named home, an unknown user names no home",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd ~no-such-user-3221/../../..$ROOT && git switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
       },
       "expect": {
         "decision": "allow"

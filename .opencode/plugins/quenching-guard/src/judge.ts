@@ -4,13 +4,12 @@
  * casamento não lê arquivo nem inicia processo: o filtro rápido decide antes de tokenizar, e o disco
  * só é tocado quando uma regra precisa do repositório.
  */
-import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { realPath, type Probe } from "./probe.ts"
 import { RELATIVE, type Rules, type RulesReader, type Section } from "./rules.ts"
 import {
-  ASSIGNMENT, azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts, program,
-  Overrun, quotedSubstitutions, segments, spent, tokensOf, withoutRedirects, type GitCall,
+  ASSIGNMENT, azCall, budget, check, commandWords, CR_MARK, type Delimiter, DELIMITERS, ghCall, gitCall, homeOf, isSeparator, legacyHeredocAt, lex, stripNoise, type Mode, moved, opener, optionValue, parts, program,
+  Overrun, quotedSubstitutions, segments, spent, tilde, tokensOf, withoutRedirects, type GitCall,
 } from "./shell.ts"
 
 export interface Found {
@@ -1304,8 +1303,8 @@ function judgeShellText(env: Env, words: string[], directory: string | null, kno
 
 /** `directory` after `cd target` as the text writes it: `moved` collapses `missing/..`, which bash does not. */
 function asWritten(directory: string | null, target: string): string | null {
-  const tilde = target === "~" || target.startsWith("~/")
-  const expanded = tilde ? `${homedir().replace(/\/+$/, "")}${target.slice(1)}` || "/" : target
+  const named = homeOf(target)
+  const expanded = named ? `${named.home.replace(/\/+$/, "")}${named.rest}` || "/" : target
   if (isAbsolute(expanded)) return expanded
   return directory === null ? null : `${directory}${directory.endsWith("/") ? "" : "/"}${expanded}`
 }
@@ -1998,9 +1997,21 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   }
   try {
     judgeOptioned(env, tokens, directory, found)
+    judgeNamed(env, tokens, directory, found)
   } catch (error) {
     if (error instanceof Overrun || error instanceof RangeError) throw error
     // raised, it would drop the denials this reading already has
+  }
+}
+
+/** The reading once more with `~user` resolved, as the Python guard reads it; it only adds. */
+function judgeNamed(env: Env, tokens: string[], directory: string | null, found: Found): void {
+  if (tilde.named || !tokens.some((token) => /~[\p{L}_]/u.test(token))) return
+  tilde.named = true
+  try {
+    judgeReading(env, tokens, directory, found)
+  } finally {
+    tilde.named = false
   }
 }
 

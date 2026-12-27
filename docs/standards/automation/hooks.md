@@ -603,7 +603,9 @@ variable pass. A slot deleted but not pruned still counts as registered.
 **Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
 quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is
 judged too). After a `cd` to a directory that does not exist, a switch joined by anything but `&&`
-is also judged where the shell stayed. A constant text given to `sh -c` or `bash -c` is judged as a
+is also judged where the shell stayed. A `~user` is that user's home; the OpenCode guard finds it in
+`/etc/passwd` and also judges the text with the name left as written, so it may refuse a switch the
+hook lets pass. A constant text given to `sh -c` or `bash -c` is judged as a
 command, from the directory of its segment, its denials only. The body of a here-document whose
 group is piped to a shell is that shell's input. Known limits, both bodies: a script written and run
 in the same call; a `"$( )"` or a backtick is read where the call starts, not after its `cd`; a
