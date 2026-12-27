@@ -51,7 +51,7 @@ def _entries(repo: str, sha: str) -> list[tuple[str, str, str, str]]:
     """`(mode, type, oid, path)` of every entry of the commit's tree."""
     code, out, err = _git(repo, "ls-tree", "-r", "-z", "--full-tree", sha)
     if code != 0:
-        raise Unreadable(f"git could not list the tree of {sha}: {err.strip()}")
+        raise Unreadable(f"the tree of {sha} could not be listed: {err.strip()}")
     rows = []
     for record in filter(None, out.split("\0")):
         head, _, path = record.partition("\t")
@@ -88,7 +88,7 @@ def materialize(repo: str, sha: str, folder: str, *, only=is_read) -> Snapshot:
     about, the top of the repository or a folder below it."""
     code, out, err = _git(repo, "rev-parse", "--show-prefix")
     if code != 0:
-        raise Unreadable(f"git could not place {repo} in its repository: {err.strip()}")
+        raise Unreadable(f"{repo} could not be placed in its repository: {err.strip()}")
     prefix = out.strip("\n")
     top = Path(folder)
     (top / ".git").mkdir()   # stops every search for a configuration or a repository above
