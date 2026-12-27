@@ -268,6 +268,18 @@ class TheRace(RevokeFixture):
         self.assertEqual((2, "sp-claim-git"), (code, said["code"]), said)
         self.assertEqual({}, claims.Store(self.path).heads(self.one))
 
+    def test_a_second_acquire_that_cannot_fetch_gives_back_the_lease_it_held(self):
+        self.assertEqual(0, self.claim()[0])
+        store = claims.Store(self.path)
+        held = store.read(self.one)[0]
+        refused = BackendRefusal({"code": "sp-git-fetch-failed", "message": "sem resposta"})
+        later = claims.now() + datetime.timedelta(minutes=10)
+        with mock.patch.object(claims, "now", return_value=later), \
+                mock.patch.object(GitBackend, "read_spec_fetched", side_effect=refused):
+            code, said = self.claim()
+        self.assertEqual((2, "sp-claim-git"), (code, said["code"]), said)
+        self.assertEqual(held, store.read(self.one)[0])
+
     def test_after_it_landed_nothing_starts_on_either_machine(self):
         self.assertEqual(0, self.cli("show", self.one, root=self.other)[0])   # a cache to outdate
         self.assertEqual(0, self.revoke()[0])

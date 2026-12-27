@@ -191,7 +191,10 @@ def _change(args, root, store, me, spec_id, out) -> int:
         try:
             revoked = _revoked(root, spec_id)
         except claims.ClaimError:
-            store.swap(spec_id, None, written[-1])
+            if current and current["live"]:
+                _give_back(store, spec_id, sha, written[-1])
+            else:
+                store.swap(spec_id, None, written[-1])
             raise
         if revoked:
             store.swap(spec_id, None, written[-1])
@@ -210,6 +213,15 @@ def _change(args, root, store, me, spec_id, out) -> int:
     verb = {"acquire": "acquired", "renew": "renewed", "take": "taken"}[action]
     out.emit(args.json, payload, f"{spec_id}: {verb} until {lease_new['expires']} ({store.scope})")
     return 0
+
+
+def _give_back(store, spec_id: str, before: str, written: str) -> None:
+    """Put the live lease the write replaced back. A remote that refuses it too keeps the new one:
+    the spec is never left with none."""
+    try:
+        store.swap(spec_id, before, written)
+    except claims.ClaimError:
+        pass
 
 
 def _reread(store, spec_id, me, root) -> dict | None:
