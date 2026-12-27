@@ -501,7 +501,8 @@ refuses only part of it, and any doubt, leaves the pattern missing, with the rul
 is to repair the file first. Both read the one decision of `deploy/opencode_rules.py`. A held pattern whose directory before the first glob no
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
-block — `chat.tools.terminal.autoApprove` with the three `cq` forms and
+block — `chat.tools.terminal.autoApprove` with the three `cq` forms, a `false` rule for
+`specs finding-return --write` (a safeguard, not a barrier: a flag split with quotes passes it) and
 `chat.tools.terminal.blockDetectedFileWrites: "never"`, the only value that stops the
 outside-workspace write block — and the Copilot CLI invocation, one `--add-dir` per existing slot or
 store. The file stays the user's: the deploy never writes or rewrites `.vscode/settings.json`, and
@@ -866,7 +867,8 @@ the steps that make a cloud session usable — checkout, the Python the target d
 the deploy runtime is `uvx` (its launcher needs it) or the declared setup calls `uv` or `uvx` (the
 runner carries neither), and the declared `shared.worktreeSetup` verbatim. A setup that calls `uv`
 gets the action pinned by commit SHA, the one this repository's CI runs; the call is read in command
-position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of
+position, past keywords and assignments and never inside a comment or a quoted string, so
+`pip install uv` adds no step; a `uv` inside `bash -c '…'` or a script is not read. The step changes no `permissions:`. It is a projection of
 declarations, not a harness: the path and the job name are dated client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
 deletes it on the next `--write`. The client only runs it from the default branch.
 

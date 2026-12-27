@@ -133,12 +133,18 @@ class Projection(unittest.TestCase):
 
     def test_a_call_to_uv_is_the_command_not_a_mention(self):
         for command in ("uv sync", "uvx ruff", "test -L .venv || uv sync --frozen",
-                        "UV_LINK_MODE=copy uv sync", "npm ci\nuv run x.py", "(uv sync)"):
+                        "UV_LINK_MODE=copy uv sync", "npm ci\nuv run x.py", "(uv sync)",
+                        "if true; then uv sync; fi", "for d in a b; do uv sync; done",
+                        "! uv --version", "{ uv sync; }", "time uv sync", "time -p uv sync",
+                        "env X=1 uv sync", 'A="b c" uv sync', "npm ci && \\\n  uv sync",
+                        "npm ci  # don't\nuv sync", 'PY="$(uv python find)"', "`uv --version`"):
             with self.subTest(command=command):
-                self.assertTrue(translate.CALLS_UV.search(command))
-        for command in ("pip install uv", "make uv-lock", "python3 -m venv .venv", "uvicorn app"):
+                self.assertTrue(translate.calls_uv(command))
+        for command in ("pip install uv", "make uv-lock", "python3 -m venv .venv", "uvicorn app",
+                        "true # then; uv sync", "npm ci # (uv sync)", "echo 'a; uv sync'",
+                        'echo "(uv)"', "echo '$(uv sync)'", "bash -c 'uv sync'"):
             with self.subTest(command=command):
-                self.assertFalse(translate.CALLS_UV.search(command))
+                self.assertFalse(translate.calls_uv(command))
 
     def test_the_pinned_action_is_the_one_this_repository_ci_runs(self):
         workflows = PLUGIN_ROOT.parent / ".github/workflows"
