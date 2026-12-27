@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-from quenching.common.config import CONFIG_FILES
+from quenching.common.config import CONFIG_FILES_IN_GIT
 from quenching.common.deploy import PAYLOAD, manifest_path, read_manifest
 from quenching.common.git import _git_run, path_text
 
@@ -78,7 +78,7 @@ def is_read(path: str) -> bool:
             or any(name in locks for locks in _SIBLING_LOCKS.values())
             or any(fnmatch(name, pattern) for pattern, _ecosystem in _OTHERS)):
         return True
-    beside = (*CONFIG_FILES, Path(manifest_path("")).as_posix())
+    beside = (*CONFIG_FILES_IN_GIT, Path(manifest_path("")).as_posix())
     return any(path == known or path.endswith(f"/{known}") for known in beside)
 
 
