@@ -81,7 +81,7 @@ of the pattern it matched. Exactly one mode is required:
 | Mode | Scans | Caller |
 | --- | --- | --- |
 | `--staged` | the index's content and the configured `user.email`; with an allowlist declared, the author and committer the commit will carry | a person, or a hook of the target's own |
-| `--pre-push [--remote <name>]` | the commits named on stdin by git: added lines, messages, author and committer emails (patterns, and the allowlist when declared). A new ref is judged against the destination's remote-tracking refs only (`--remote`, the hook's first argument), or whole without it; an existing ref excludes its old tip and, with `--remote`, the destination's remote-tracking refs too, so a merge of an already published base is not judged again | a person, or a hook of the target's own |
+| `--pre-push [--remote <name>]` | the commits named on stdin by git: added lines, messages, author and committer emails (patterns, and the allowlist when declared). A new ref is judged against the destination's remote-tracking refs only (`--remote`, the hook's first argument), or whole without it; an existing ref excludes its old tip and, with `--remote`, the destination's remote-tracking refs too, so a merge of an already published base is not judged again | the `pre-push` hook of this repository |
 | `--all` | every tracked file | the repository gate, which CI runs |
 
 Three pattern sets feed one scanner, from one module (`quenching/common/leak.py`) that the specs
@@ -143,9 +143,10 @@ neighbouring variable name, column or host does not count). The marks are the ho
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
 the content, never by weakening a pattern or passing `--no-verify`. This repository declares
-`leakCheck: block`, and its own two hooks under `scripts/githooks/` only run the shipped ones, so a
-finding refuses here by the same scan a target gets, and a scan that cannot run lets the operation
-through, with CI's `--all --generic-only` behind it. Pointing `core.hooksPath` at them is a
+`leakCheck: block`, and its hooks under `scripts/githooks/` differ by side. `pre-commit` only runs the
+shipped one, so a commit may pass when the scan cannot run, with a warning or, with no launcher, in
+silence. The push is the refusal: `pre-push` runs `cq security leak --pre-push --generic-only` before
+the shipped hook, and a scan that cannot run stops the push. Pointing `core.hooksPath` at them is a
 per-machine choice.
 
 ### The identity allowlist
