@@ -66,8 +66,9 @@ asks on the complex track, and the go/no-go that is the origin of an `approved` 
 nothing for a person to decide, the pass stamps `by: session` (or `by: orchestrator-forced` when a
 conductor declared autonomy; `by: low-gear` survives only as history), and the record says which of
 the three happened.
-The substitution is legitimate only where the authority was declared or evidenced beforehand and the
-record names it.
+The substitution is legitimate only where the authority was declared or evidenced beforehand, the
+record names it, and the pass announces the record's URL before any read, repeats it in the report
+and names the automatic stamp on its own line.
 
 **Nesting is one level of authorization, not two gates.** When `/quenching-align` invokes a front align, the
 front align does **not** ask for its own OK — it inherits the authorization and passes it down

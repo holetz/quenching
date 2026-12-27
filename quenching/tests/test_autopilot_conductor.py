@@ -33,7 +33,6 @@ ROOT = Path(__file__).resolve().parents[2]
 AUTOPILOT = ROOT / "quenching/skills/quenching-specs/references/autopilot.md"
 TEXT = AUTOPILOT.read_text(encoding="utf-8")
 STEPS = workflow_steps(AUTOPILOT)
-CACHE_SECTION = "The prompt cache is a per-harness measurement"
 ROUND_READER = "the next round's step 1, resuming from the round record"
 
 
@@ -96,10 +95,9 @@ class ResumeInsteadOfRelaunch(unittest.TestCase):
 
 
 class BriefWithAStablePrefix(unittest.TestCase):
-    def test_step_5_cites_the_cache_measurement(self):
+    def test_step_5_reads_the_cache_verb(self):
         body = STEPS[5]["body"]
         assert_tool_call(self, body, "components_read", verb="session_cache")
-        self.assertIn(CACHE_SECTION.split(" is ")[0], body)
 
     def test_the_orchestrator_brief_carries_its_ceiling(self):
         # Contract: the spec-orchestrator reads `maxWorkers=` from its prompt (its step 1).

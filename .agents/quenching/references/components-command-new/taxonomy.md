@@ -4,8 +4,9 @@ In a target repo this rule is stamped to `docs/standards/automation/skills.md` f
 `assets/templates/automation/skills-standard.md`; this file is the plugin-side owner.
 
 **Owned elsewhere — cite, never restate.** The
-invocation/permission decision table, the scoped-`allowed-tools` rule, and the description
-caps are `skills.md`'s and `lint`'s; the registry zone's row format in
+invocation/permission decision table and the scoped-`allowed-tools` rule are
+`docs/standards/automation/skills.md`'s; the description caps are `components_read(verb="lint")`'s
+`sk-*` codes; the registry zone's row format in
 `components_write(verb="registry_reindex")`. Findings arrive as `sk-*` codes and are named by code, never by
 restated threshold.
 
@@ -30,7 +31,7 @@ fits; it is never forced.**
 - **Category, no single real folder tied to the skill** — e.g. `git` for a `commit`
   skill: a subject, not a repo folder. The skill nests flat under the category. A target's
   own bare-cited `git`-category `commit` and this plugin's `/quenching-git commit` coexist: the
-  citation forms separate them (`naming/command-surface.md` §Two citation forms).
+  citation forms separate them.
 - **Category, and a real folder tied to the skill** — the folder either **nests** inside
   the category or is **replaced** by it, per the convention already established for that
   category in *that* target repo (below). Several unrelated folders still fit neither and

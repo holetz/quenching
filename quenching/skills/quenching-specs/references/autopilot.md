@@ -244,8 +244,7 @@ Each prompt is ≤ 1,500 characters, and it OPENS with the fixed text every prom
 shares — the word `autonomous`, the base, the model passed explicitly and the sentence "No git
 stash, checkout or reset; work only in your worktree." — and CLOSES with the variables: the spec
 id, the worktree, the epic id and the decision it carries. A fixed prefix lets two
-prompts of the same type share a cacheable prefix; the gain between distinct agents is assumed (the table of `context-discipline.md` §The prompt cache is a
-per-harness measurement covers generations inside one agent), and `components_read(verb="session_cache")` would confirm or refute it. Two members with a
+prompts of the same type share a cacheable prefix; the gain between distinct agents is assumed (the measured prompt cache covers generations inside one agent), and `components_read(verb="session_cache")` would confirm or refute it. Two members with a
 dependency run in series; without one, in parallel (up to `maxWorkers` workers). Every launch counts
 in `launches`, and the ceilings above bind it.
 **A repair is conducted by this session, whatever its complexity**, the other members of its composite
