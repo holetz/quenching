@@ -20,6 +20,8 @@ delegates the building: reading, mapping, building and reviewing are agents
 `quenching-spec-reviewer`, which this conductor launches at step 6). Decomposition is a step of develop, run in this session. The spec-orchestrator's protocol (waves, workers, spec-verifier, acceptance, publication) lives in
 `agents/spec-orchestrator.md`.
 
+**What may leave a real target** binds what you write: the rule is in [execute step 4](.agents/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md).
+
 **Why `Bash` is unrestricted here.** Step 1 and step 7 run the gate the target's root harness
 declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose command no fixed grant can name. Other commands are `cq` or `git`.
 
