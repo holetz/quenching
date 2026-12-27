@@ -1,7 +1,8 @@
 """Every write of the portal with a remote that does not answer: its address is in no response, and what git said is
 printed on the portal's terminal.
 
-The writes come from the server's own table, so a new one fails here until it is sent too. The address is a name no
+The writes come from the server's own table, so a new one fails here until it is sent too, each with the code of the
+refusal it must reach. The address is a name no
 resolver knows (`.invalid`): nothing leaves the machine."""
 import contextlib
 import io
@@ -9,6 +10,7 @@ import json
 import os
 import pathlib
 import sys
+import tempfile
 import time
 import unittest
 from unittest import mock
@@ -25,35 +27,48 @@ from quenching.specs import roles, store_loan
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.commands import cli
+from quenching.portal.panel import Refused
 
 MARKER = "marker3150"
 ADDRESS = f"https://{MARKER}.invalid/acme/{MARKER}.git"
 TAILS = ("o detalhe está no terminal do portal",)
-BODIES = {
-    "configuracao/set": {"layer": "project", "key": "shared.language", "value": "en", "apply": True, "expected": None},
-    "deploy/apply": {"modules": ["specs"], "planId": "x"},
-    "okrs/objective": {"create": True, "name": "Objective", "version": ""},
-    "okrs/result": {"objective": "o", "name": "Result", "version": ""},
-    "okrs/contribution": {"spec": "1", "okr": "o", "kr": "k", "version": ""},
-    "tarefas/rank": {"spec": "1", "before": "2", "version": ""},
-    "tarefas/capture": {"title": "By portal", "problem": "x"},
-    "tarefas/note": {"spec": "1", "text": "a risk"},
-    "tarefas/approve": {"spec": "1", "version": {"title": "", "sections": {}}},
-    "tarefas/child-new": {"parent": "1", "title": "Story", "problem": "x"},
-    "tarefas/milestone-link": {"spec": "1", "milestone": "m1"},
-    "tarefas/effort": {"spec": "1", "decide": 5, "review": 5, "act": 5, "why": "because", "version": ""},
-    "revisao/message": {"target": "spec", "id": "1", "subject": "risk", "text": "a message"},
-    "revisao/read": {"ids": ["n1"]},
-    "revisao/place": {"specs": ["1"], "milestone": "m1"},
-    "portfolio/milestone-new": {"name": "Milestone"},
-    "portfolio/milestone-date": {"milestone": "m1", "due": "2027-01-01", "was": ""},
-    "portfolio/milestone-order": {"ids": ["m1"], "was": []},
-    "portfolio/milestone-link": {"spec": "1", "milestone": "m1"},
-    "portfolio/epic-link": {"epic": "1", "specs": ["2"]},
-    "portfolio/epic-new": {"title": "Epic", "problem": "x"},
-    "portfolio/epic-team": {"specs": ["1"], "team": "t", "shown": {"1": ""}},
-    "portfolio/rank": {"spec": "1", "before": "2", "version": ""},
+#: `write -> (body, the code its own run refuses it with)` over a clone that holds its copy of the store: the role
+#: policy is read from the copy, so each write passes the guard and stops at its own refusal. `{a}` and `{b}` are specs.
+WRITES = {
+    "configuracao/set": ({"layer": "project", "key": "shared.language", "value": "en", "apply": True,
+                          "expected": None}, "cq-config-key-unknown"),
+    "deploy/apply": ({"modules": ["specs"], "planId": "x"}, "sp-deploy-bad-modules"),
+    "okrs/objective": ({"create": True, "name": "Objective", "version": ""}, "sp-git-fetch-failed"),
+    "okrs/result": ({"create": True, "objective": "o", "name": "Result", "kind": "participation", "version": ""},
+                    "sp-git-fetch-failed"),
+    "okrs/contribution": ({"spec": "{a}", "objective": "o", "result": "k", "motive": "m", "remove": True,
+                           "version": ""}, "sp-git-fetch-failed"),
+    "tarefas/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
+    "tarefas/capture": ({"title": "By portal", "problem": "x\n## Design"}, "sp-write-nested-heading"),
+    "tarefas/note": ({"spec": "999", "text": "a risk"}, "sp-unknown-id"),
+    "tarefas/approve": ({"spec": "{a}", "version": {"spec": "{a}", "title": "", "sections": {}}}, "sp-git-fetch-failed"),
+    "tarefas/child-new": ({"parent": "999", "title": "Story", "problem": "x"}, "sp-unknown-id"),
+    "tarefas/milestone-link": ({"spec": "{a}", "milestone": "m1"}, "sp-unknown-milestone"),
+    "tarefas/effort": ({"spec": "{a}", "decide": 5, "review": 5, "act": 5, "why": "because", "version": ""},
+                       "sp-git-fetch-failed"),
+    "revisao/message": ({"kind": "spec", "id": "999", "subject": "risk", "text": "a message"}, "sp-unknown-id"),
+    "revisao/read": ({"ids": ["n1"]}, "sp-note-unknown"),
+    "revisao/place": ({"specs": ["{a}"], "milestone": "m1"}, "sp-git-fetch-failed"),
+    "portfolio/milestone-new": ({"name": "Milestone", "due": "2027-01-01"}, "sp-git-fetch-failed"),
+    "portfolio/milestone-date": ({"milestone": "m1", "due": "2027-01-01", "why": "x", "was": ""},
+                                 "sp-unknown-milestone"),
+    "portfolio/milestone-order": ({"order": ["m1"], "version": "x"}, "sp-portal-order-changed"),
+    "portfolio/milestone-link": ({"spec": "{a}", "milestone": "m1"}, "sp-unknown-milestone"),
+    "portfolio/epic-link": ({"epic": "999", "spec": "{a}"}, "sp-unknown-id"),
+    "portfolio/epic-new": ({"title": "Epic", "problem": "x\n## Design"}, "sp-write-nested-heading"),
+    "portfolio/epic-team": ({"specs": ["{a}"], "team": "t", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
+    "portfolio/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
 }
+#: With no copy of the store every write of the role policy stops at the guard, which reads the remote; the three the
+#: policy does not cover stop at their own refusal.
+NO_COPY = {"configuracao/set": "cq-config-key-unknown", "deploy/apply": "sp-deploy-bad-modules",
+           "revisao/read": "sp-note-unknown"}
+READS = ("/api/send", "/api/shell", "/api/search", "/api/panels/tarefas/board", "/api/panels/portfolio/portfolio")
 
 
 class UnreachableRemote(GitStoreFixture):
@@ -86,6 +101,9 @@ class UnreachableRemote(GitStoreFixture):
             with mock.patch.object(sys, "stdin", io.StringIO()), contextlib.redirect_stdout(io.StringIO()), \
                     contextlib.redirect_stderr(io.StringIO()):
                 cli.main(["--root", path, "new", title.lower(), "--title", title, "--json"])
+        with contextlib.redirect_stdout(io.StringIO()) as listed, contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["--root", path, "list", "--json"])
+        self.specs = sorted(str(spec["id"]) for spec in json.loads(listed.getvalue())["specs"])
         _sh(path, "config", "remote.origin.url", ADDRESS)
         if not copy:
             for ref in _sh(path, "for-each-ref", "--format=%(refname)", "refs/quenching", "refs/remotes",
@@ -103,11 +121,12 @@ class UnreachableRemote(GitStoreFixture):
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken", "Origin": "http://127.0.0.1:4321",
                    "Content-Type": "application/json"}
         writes = [f"{panel.id}/{name}" for panel in portal.panels for name in panel.writes()]
-        self.assertEqual(sorted(BODIES), sorted(writes), "give each write of the portal a body here")
-        calls = [("POST", f"/api/panels/{write}", BODIES[write]) for write in writes]
+        self.assertEqual(sorted(WRITES), sorted(writes), "give each write of the portal a body and its refusal here")
+        a, b = self.specs
+        calls = [("POST", f"/api/panels/{write}",
+                  json.loads(json.dumps(WRITES[write][0]).replace("{a}", a).replace("{b}", b))) for write in writes]
         calls += [("POST", "/api/refresh", {}), ("POST", "/api/send", {})]
-        calls += [("GET", route, None) for route in ("/api/send", "/api/shell", "/api/search",
-                                                     "/api/panels/tarefas/board", "/api/panels/portfolio/epics")]
+        calls += [("GET", route, None) for route in READS]
         answers = {}
         terminal = io.StringIO()
         with contextlib.redirect_stderr(terminal), mock.patch.object(sys, "__stderr__", terminal):
@@ -117,28 +136,56 @@ class UnreachableRemote(GitStoreFixture):
                 self.settle()
         return answers, terminal.getvalue()
 
-    def check(self, copy):
+    def check(self, copy, expected):
         answers, terminal = self.drive(self.project("a" if copy else "b", copy))
         leaked = [call for call, (_, head, body) in answers.items()
                   if MARKER in (json.dumps(head) + body.decode("utf-8")).lower()]
         self.assertEqual([], leaked, {call: answers[call][2].decode("utf-8") for call in leaked})
-        return answers, terminal
+        said = {write: json.loads(answers[f"POST /api/panels/{write}"][2]) for write in WRITES}
+        self.assertEqual(expected, {write: answer.get("code") for write, answer in said.items()})
+        for write, answer in said.items():
+            self.assertGreaterEqual(answers[f"POST /api/panels/{write}"][0], 400, (write, answer))
+            self.assertEqual(answer["message"], answer["error"], write)
+        for route in READS:
+            self.assertEqual(200, answers[f"GET {route}"][0], route)
+        self.assertIn(MARKER, terminal)
+        return said
 
     def test_a_clone_with_no_copy_of_the_store_refuses_every_write_without_the_address(self):
-        answers, terminal = self.check(copy=False)
-        said = {call: json.loads(body) for call, (_, _, body) in answers.items() if call.startswith("POST /api/panels/")}
-        for write in ("tarefas/capture", "tarefas/approve", "tarefas/child-new", "tarefas/rank", "revisao/message"):
-            with self.subTest(write):
-                status = answers[f"POST /api/panels/{write}"][0]
-                answer = said[f"POST /api/panels/{write}"]
-                self.assertGreaterEqual(status, 400, answer)
-                self.assertIn(TAILS[0], answer["message"])
-                self.assertEqual(answer["message"], answer["error"])
-        self.assertIn(MARKER, terminal)
+        said = self.check(False, {write: NO_COPY.get(write, "sp-role-policy-unread") for write in WRITES})
+        self.assertIn(TAILS[0], said["tarefas/capture"]["message"])
 
-    def test_a_clone_with_its_copy_keeps_the_address_out_of_what_it_says_of_the_send(self):
-        _, terminal = self.check(copy=True)
-        self.assertIn(MARKER, terminal)
+    def test_a_clone_with_its_copy_stops_each_write_at_its_own_refusal_without_the_address(self):
+        said = self.check(True, {write: code for write, (_, code) in WRITES.items()})
+        self.assertIn(TAILS[0], said["okrs/objective"]["message"])
+
+
+class OnlyQuenchingSpeaks(unittest.TestCase):
+    def test_no_panel_payload_carries_its_own_store_read(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        portal = srv.Portal(root.name, "t0ken", port=4321)
+        headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken", "Origin": "http://127.0.0.1:4321",
+                   "Content-Type": "application/json"}
+        raw = {"storeRead": {"code": "sp-git-fetch-failed", "message": ADDRESS}, "rows": []}
+        reads = [(panel, name) for panel in portal.panels for name in panel.reads()]
+        self.assertTrue(reads)
+        for panel, name in reads:
+            with self.subTest(f"{panel.id}/{name}"), \
+                    mock.patch.object(panel, "reads", lambda name=name: {name: lambda ctx, query: dict(raw)}):
+                status, _, body = portal.handle("GET", f"/api/panels/{panel.id}/{name}", headers)
+                self.assertEqual(200, status, body)
+                self.assertEqual([], [k for k in ("storeRead", MARKER) if k in body.decode("utf-8")])
+
+    def test_a_known_code_keeps_the_roles_and_the_remedy_and_hides_the_words_of_git(self):
+        extra = {"allowed": ["pm", "lead"], "remedy": "run `cq specs roles`", "override": ADDRESS}
+        with contextlib.redirect_stderr(io.StringIO()):
+            known = Refused(403, "sp-role-forbidden", ADDRESS, extra)
+            unknown = Refused(422, "sp-nobody-knows", ADDRESS, extra)
+        self.assertIn("pm ou lead", known.message)
+        self.assertEqual({"allowed": ["pm", "lead"], "remedy": "run `cq specs roles`"}, known.extra)
+        self.assertNotIn("remedy", unknown.extra)
+        self.assertNotIn(MARKER, known.message + unknown.message)
 
 
 if __name__ == "__main__":

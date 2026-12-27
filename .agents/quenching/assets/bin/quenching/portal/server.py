@@ -77,7 +77,7 @@ from quenching.common.loopback import bind_refusal, is_loopback
 from quenching.common.output import OK, emit, printable, refuse, stdout
 from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRefused, mount, plain, tell
 from quenching.portal.panel import (ACTIONS, Action, Caller, Panel, PortalContext, Refused, Request, _log, check,
-                                    shown_reason, weight)
+                                    said_by, shown_reason, weight)
 from quenching.portal.panels import all_panels
 from quenching.portal.words import Written, language as spoken, speaking, tr
 
@@ -175,7 +175,12 @@ def _is_json(headers: dict) -> bool:
 def _payload(answer: object, guest: bool) -> dict:
     """The body a write answers with."""
     said = plain(answer) if guest else answer
-    return {"ok": True, **(said if isinstance(said, dict) else {"result": said})}
+    return {"ok": True, **(_unread(said) if isinstance(said, dict) else {"result": said})}
+
+
+def _unread(answer: dict) -> dict:
+    """`answer` without a panel's `storeRead`: only the server says it, in the portal's words."""
+    return {k: v for k, v in answer.items() if k != "storeRead"}
 
 
 class _Same:
@@ -829,11 +834,13 @@ class Portal:
         try:
             if isinstance(panel, Guest):
                 answer = plain(read(self.context(guest=True), query))
-                return _validated(headers, {**answer, **self._denied()} if isinstance(answer, dict) else answer)
+                if isinstance(answer, dict):
+                    answer = {**_unread(answer), **self._store_read(), **self._denied()}
+                return _validated(headers, answer)
             with self.lock, self._one_read():
                 answer = read(self.context(), query)
                 if isinstance(answer, dict):
-                    answer = {**answer, **self._store_read(), **self._denied()}
+                    answer = {**_unread(answer), **self._store_read(), **self._denied()}
                 return _validated(headers, answer)
         except Refused as refused:
             return _refusal(refused, isinstance(panel, Guest))
@@ -958,7 +965,7 @@ class Portal:
         except FAILURES as exc:  # noqa: BLE001 — see `_broke`
             if guest or not (err := getattr(exc, "err", None)):
                 return self._broke(panel, name, exc)
-            return _refusal(Refused(409, str(err.get("code")), str(err.get("message"))))      # a refusal of the store
+            return _refusal(Refused(409, str(err.get("code")), str(err.get("message")), said_by(err)))  # of the store
         finally:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it

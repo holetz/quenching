@@ -163,7 +163,8 @@ class Write(Case):
         self.project.write_text("[1]")
         body = self.set(confirm=True)[1]
         self.assertEqual(("a configuração não foi gravada: confira a chave, o valor, a camada e o arquivo; o detalhe está "
-                          "no terminal do portal", False), (body["message"], "remedy" in body))
+                          "no terminal do portal", "fix the file by hand; set never rewrites a file it cannot read"),
+                         (body["message"], body.get("remedy")))
 
 
 class ReadOnly(Case):

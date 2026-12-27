@@ -93,7 +93,9 @@ export const REFUSALS = {
   "sp-portal-no-caller": tr("A sua sessão terminou: abra o portal de novo pelo endereço de onde ele é servido."),
   "sp-portal-not-allowed": tr("Quem serve este portal não autorizou você a fazer isto."),
 };
-export const refusalText = (code, message) => (Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
+// A de papel vem do servidor quando ele a escreveu: é a frase que diz quem pode.
+export const refusalText = (code, message) => (code === "sp-role-forbidden" && message ? message
+  : Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
 
 // O último ETag e o dado de cada GET: uma tela já vista aparece na hora com ele, e um 304 do servidor o confirma sem
 // transferir nada.

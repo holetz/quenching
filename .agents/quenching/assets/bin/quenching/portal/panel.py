@@ -20,7 +20,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from quenching.common.leak import shown_error
 from quenching.common.config import config_name, posix_path
@@ -135,10 +135,35 @@ _SAID = {code: said for codes, said in {
     ("sp-deploy-refused", "sp-deploy-bad-modules", "sp-deploy-output", "sp-modules-source"):
         noted("o deploy foi recusado: confira os módulos escolhidos e os conflitos do plano; o detalhe "
               "está no terminal do portal"),
+    ("sp-milestone-bad-date",):
+        noted("um marco tem uma data que não é um dia: escreva-a como AAAA-MM-DD; o detalhe está no terminal do portal"),
+    ("sp-milestone-bad-order",):
+        noted("a ordem de um marco não é um número inteiro positivo: corrija a ordem do marco; o detalhe está no terminal do portal"),
+    ("sp-link-missing-member",):
+        noted("o épico lista uma spec que não existe: corrija o número ou tire o item; o detalhe está no terminal do portal"),
+    ("sp-link-unknown-dependency",):
+        noted("a ligação vem depois de um item que o épico não tem: escolha um item da própria lista; o detalhe está no terminal do portal"),
+    ("sp-link-too-large",):
+        noted("o épico tem itens demais para um card: divida a composição; o detalhe está no terminal do portal"),
+    ("sp-link-member-unreadable",):
+        noted("o store de uma spec do épico não pôde ser lido: confira o acesso a ele e tente de novo; o detalhe está no terminal do portal"),
+    ("sp-dep-missing",):
+        noted("uma dependência aponta para uma spec que não existe: corrija o número ou tire a dependência; o detalhe está no terminal do portal"),
+    ("sp-dep-self",):
+        noted("a spec depende dela mesma: tire o próprio número das dependências; o detalhe está no terminal do portal"),
+    ("sp-dep-dropped",):
+        noted("uma dependência foi abandonada: tire-a ou troque por outra spec; o detalhe está no terminal do portal"),
+    ("sp-scope-conflict",):
+        noted("o pedido juntou opções que não combinam: mude uma coisa de cada vez e envie de novo; o detalhe está no terminal do portal"),
+    ("sp-unplaced-unread",):
+        noted("um projeto do store não pôde ser lido, e não se sabe o que está sem lugar: rode `cq specs doctor` e corrija o que ele apontar; o detalhe está no terminal do portal"),
 }.items() for code in codes}
 _UNKNOWN = noted("o store recusou o pedido; o detalhe está no terminal do portal")
 #: What of `extra` stays with a refusal whose words are hidden: what the page acts on.
 _KEPT = ("created", "changed", "conflicts", "plan", "unknown", "action", "actor", "actorRoles", "allowed")
+#: What a verb's refusal says in quenching's own words, kept for a code of the list: the roles that may act and what
+#: to do about it.
+_OURS = ("remedy", "allowed", "config")
 #: How much of a refusal is printed, half from each end: git says the cause last.
 _READ = 2000
 
@@ -149,7 +174,13 @@ def _log(line: str) -> None:
         print(f"quenching portal: refused: {line}", file=sys.stderr)
 
 
-def shown_reason(message: object, code: str = "", config: str | None = None) -> Written:
+def said_by(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """What a verb's refusal carries into the `Refused` a panel raises for it."""
+    return {k: payload[k] for k in _OURS if k in payload}
+
+
+def shown_reason(message: object, code: str = "", config: str | None = None,
+                 allowed: Iterable[str] | None = None) -> Written:
     """What a screen says of a refusal. A sentence the portal wrote (`tr`) stays; any other text is printed on the
     portal's terminal and the screen gets the sentence of its `code`: the words of git carry the address of a remote and
     paths of this machine in more shapes than a pattern can list."""
@@ -159,6 +190,9 @@ def shown_reason(message: object, code: str = "", config: str | None = None) -> 
     if len(text) > _READ:
         text = text[:_READ // 2] + " … " + text[-_READ // 2:]
     _log(f"{code}: {shown_error(' '.join(text.split()))}")
+    if code == "sp-role-forbidden" and allowed:
+        return tr("esta ação é de {roles}: peça a quem tem o papel; o detalhe está no terminal do portal",
+                  roles=tr(" ou ").join(allowed))
     return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
 
 
@@ -171,12 +205,14 @@ class Refused(Exception):
 
     def __init__(self, status: int, code: str, message: str, extra: Mapping[str, Any] | None = None) -> None:
         self.status, self.code, self.given = status, code, message
-        self.message = shown_reason(message, code, (extra or {}).get("config"))
+        self.message = shown_reason(message, code, (extra or {}).get("config"), (extra or {}).get("allowed"))
         super().__init__(self.message)
         self.extra = dict(extra or {})
         self.given_extra = self.extra
         if not isinstance(message, Written):
-            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT}
+            self.extra = {k: v for k, v in self.extra.items() if k in _KEPT or k == "remedy" and code in _SAID}
+            if isinstance(self.extra.get("remedy"), str):
+                self.extra["remedy"] = shown_error(self.extra["remedy"])       # no path of this machine
 
 
 class NotSetUp(str):

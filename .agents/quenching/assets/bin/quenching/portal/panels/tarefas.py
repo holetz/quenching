@@ -23,7 +23,7 @@ from quenching.common.dates import today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
-                                    shown_reason)
+                                    shown_reason, said_by)
 from quenching.portal.panels import marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
@@ -421,12 +421,12 @@ class Tarefas(Panel):
         code = str(payload.get("code") or "sp-portal-verb")
         message = str(payload.get("message") or payload.get("error") or code)
         if any(m in code for m in CONFLICT_MARKERS):
-            raise Refused(409, code, message)
+            raise Refused(409, code, message, said_by(payload))
         if "unknown" in code or "not-found" in code or code.endswith("-no-spec"):
-            raise Refused(404, code, message)
+            raise Refused(404, code, message, said_by(payload))
         if "read-only" in code or "role" in code:
-            raise Refused(403, code, message)
-        raise Refused(422, code, message)
+            raise Refused(403, code, message, said_by(payload))
+        raise Refused(422, code, message, said_by(payload))
 
     def _agent_run(self) -> bool:
         return bool(self.loan().agent_run())
@@ -1273,7 +1273,8 @@ class Tarefas(Panel):
         except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
             if not (payload := getattr(refused, "err", None)):
                 raise
-            raise Refused(409, str(payload.get("code")), str(payload.get("message"))) from None
+            raise Refused(409, str(payload.get("code")), str(payload.get("message")),
+                          said_by(payload)) from None
 
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
@@ -1392,7 +1393,8 @@ class Tarefas(Panel):
         if guard is not None:
             _warning, refusal = guard("plan", ctx.root)
             if refusal:
-                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""),
+                              said_by(refusal))
         text_fields(body, "kind", "title", "story", "problem", "subject")
         parent = spec_ref(body.get("parent"), "parent")
         feature = body.get("kind") == "feature"

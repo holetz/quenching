@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
-                                    SearchItem, Summary)
+                                    SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
                                               wave_title)
@@ -200,8 +200,8 @@ class Portfolio(Panel):
             message = str(payload.get("message") or payload.get("error") or name)
             # `sp-scope-conflict` and friends are bad requests, not a lost race.
             if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
-                raise Refused(409, name, message)
-            raise Refused(422, name, message)
+                raise Refused(409, name, message, said_by(payload))
+            raise Refused(422, name, message, said_by(payload))
         return payload
 
     def _open_specs(self, ctx: PortalContext) -> dict[str, dict]:
