@@ -84,11 +84,11 @@ No total reported: leave `tokens` out. A `holds` that could not be registered ta
 **Then send**: `specs_external(verb="push")`. Refused: stop and say it.
 
 **Duplicates.** For each entry of `duplicateKeys` in the next read, keep the first id and dismiss
-each later one with its row's `from`, only while it is `open` and not `high`; leave any other to
-the person:
+each later one, only while it is `open` and not `high`; leave any other to the person. All of them go
+in one call, each with its row's `from`, and `results` names each one:
 
 ```text
-specs_write(verb="finding_set", finding=<id>, from_state=<from>, dismiss="the same old line was registered twice")
+specs_write(verb="finding_set", finding="<id>=<from>,<id>=<from>", dismiss="the same old line was registered twice")
 ```
 
 Go back to step 3 while the backlog exits 1, up to 8 runs. Stop when a run changes no `remaining`.
