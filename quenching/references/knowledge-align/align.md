@@ -248,8 +248,8 @@ On a yes, make exactly three edits, then report them:
    to git.
 
 `.quenching/` is not a value for the key. When the path already exists in the primary checkout, say
-what it is and ask for another one: a real directory there is not linked. Do not run `cq git workarea`
-here: the first real use creates the folder and the link.
+what it is and ask for another one: a real directory there is not linked. Do not run
+`git_write(verb="workarea")` here: the first real use creates the folder and the link.
 
 **Declining is a complete answer**: nothing becomes non-conformant, and it is not re-offered in the
 same run.
