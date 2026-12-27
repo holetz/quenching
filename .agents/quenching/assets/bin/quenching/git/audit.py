@@ -1419,9 +1419,10 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
             continue
         old = show(fork, path)
         # A path new under a published module root (a schema-1 manifest) is read as new, so no grant is
-        # cleared, and also against its source copy, which adds the deny rules and keys the copy drops.
+        # cleared, and also against its source copy, which adds what the copy drops.
         origin = _origin(path, view) if old is None else None
-        for before in [old] + ([show(fork, origin)] if origin else []):
+        befores = [old] + ([show(fork, origin)] if origin else [])
+        for before in befores:
             unparsed = False
             if frontmatter:
                 agent = bool(AGENT.search(path)) or agent_by_root
@@ -1457,10 +1458,10 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
             except ValueError:
                 pass           # unparseable on either side: the line reading below, as before
         if OPENCODE_CONFIG.search(path):
-            change = _config_change(old, new)
-            if change == "unreadable":
+            changes = {_config_change(before, new) for before in befores}
+            if "unreadable" in changes:
                 found.append({"path": path, "kind": "unknown", "added": ["(unreadable config)"]})
-            elif change == "quiet" and not (listed or run):
+            elif changes == {"quiet"} and not (listed or run):
                 continue           # only inert keys, comments or layout changed
         if surface:
             # `--text`: a `-diff`/`binary` attribute (the base's or the branch's) would print no line

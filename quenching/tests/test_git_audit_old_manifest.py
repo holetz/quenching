@@ -23,6 +23,8 @@ SKILL = "---\nname: s\nallowed-tools: Read, Bash\n---\nbody\n"
 COMMAND = "---\nallowed-tools: Bash\n---\nbody\n"
 DENYING = "---\nname: s\ndisallowedTools: Bash\nmodel: haiku\n---\nbody\n"
 DROPPED = "---\nname: s\n---\nbody\n"
+CONFIG = "opencode.json"
+DENIES = '{"permission":{"bash":"deny"}}\n'
 
 
 def _git(cwd: str, *argv: str) -> None:
@@ -50,7 +52,8 @@ class OldManifest(unittest.TestCase):
                                                 "owned": {"commands": ["specs"], "agents": True}}]}
         _write(self.repo, {f"{SRC}/assets/modules.json": json.dumps(manifest),
                            f"{SRC}/agents/w.md": AGENT, f"{SRC}/skills/s/SKILL.md": SKILL,
-                           f"{SRC}/commands/specs.md": COMMAND, f"{SRC}/skills/d/SKILL.md": DENYING})
+                           f"{SRC}/commands/specs.md": COMMAND, f"{SRC}/skills/d/SKILL.md": DENYING,
+                           f"{SRC}/{CONFIG}": DENIES, f"{SRC}/bad/{CONFIG}": "{\n"})
         _git(self.repo, "add", ".")
         _git(self.repo, "commit", "-q", "-m", "base")
         _git(self.repo, "worktree", "add", "-q", "-b", "spec/1", self.wt)
@@ -83,6 +86,14 @@ class OldManifest(unittest.TestCase):
         got = self.grants({f"{MOD}/skills/d/SKILL.md": DROPPED})
         self.assertEqual(got, [(f"{MOD}/skills/d/SKILL.md", "unknown", ["model"]),
                                (f"{MOD}/skills/d/SKILL.md", "deny", ["Bash"])])
+
+    def test_a_config_copy_that_drops_a_permission_is_listed(self):
+        self.assertEqual(self.grants({f"{MOD}/{CONFIG}": "{}\n"}),
+                         [(f"{MOD}/{CONFIG}", "surface", ["{}"])])
+
+    def test_a_config_copy_of_an_unreadable_source_is_listed_as_unreadable(self):
+        self.assertIn((f"{MOD}/bad/{CONFIG}", "unknown", ["(unreadable config)"]),
+                      self.grants({f"{MOD}/bad/{CONFIG}": "{}\n"}))
 
 
 if __name__ == "__main__":
