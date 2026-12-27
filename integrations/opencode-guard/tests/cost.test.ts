@@ -173,15 +173,22 @@ describe("o custo de uma edição", () => {
 })
 
 describe("2476: a entrada gigante da revisão de fim", () => {
-  it("o caso C (340 heredocs que a regex não fecha) nega o push depois deles, em menos de 20 s", () => {
-    const command = "git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n".repeat(500) + "E-D\n").repeat(340) +
-      "git push --force origin x\n"
+  it("o caso C (heredocs que a regex não fecha) nega o push depois deles, sem custo quadrático", () => {
     const { probe } = counting()
     const env = { probe, rules: new RulesReader(probe), env: {} }
-    const began = process.cpuUsage()
-    expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
-    // CPU, não relógio: a carga de outra suíte não é custo da regra. O limite do teste é só a trava.
-    const spent = process.cpuUsage(began)
-    expect((spent.user + spent.system) / 1000).toBeLessThan(20_000)
+    // CPU, não relógio: a carga de outra suíte não é custo da regra.
+    const cost = (heredocs: number) => {
+      const command = "git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n".repeat(500) + "E-D\n").repeat(heredocs) +
+        "git push --force origin x\n"
+      const began = process.cpuUsage()
+      expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
+      const spent = process.cpuUsage(began)
+      return (spent.user + spent.system) / 1000
+    }
+    cost(40) // aquece o JIT, que encareceria só a primeira medida
+    const small = [cost(40), cost(40), cost(40)].sort((a, b) => a - b)[1]
+    // Dois tamanhos na mesma máquina, sem teto em segundos. Cinco vezes os heredocs: linear custa 5x,
+    // hoje custa de 10 a 12x, quadrático custa 25x. O limite do teste é só a trava.
+    expect(cost(200) / small).toBeLessThan(15)
   }, 300_000)
 })
