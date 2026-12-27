@@ -8,7 +8,8 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*), As
 
 Compares how the target branches, checks, releases and tracks work with what quenching recommends.
 It owns no tree and no `cq` route: every row of §The checks reads a verb that already answers, and
-the only file it writes on its own is `.agents/quenching.json`. The common front contract is in
+the only file it writes on its own is `.agents/quenching.json`.
+It also reviews that file against how the project is used, from the `review` rows of `config check`. The common front contract is in
 [front-align/mold.md](.agents/quenching/references/front-align/mold.md).
 
 Resolve `cq` per
@@ -57,10 +58,14 @@ and, in the target, `cq git hooks --json` <!-- cli: no MCP tool for git hooks --
 | `flow-release-config` | `release_status` has `findings`, or exits 2 over the configuration | the key the finding names | run |
 | `flow-release-stuck` | `release_status` shows `unpushed`, `pending`, `undone` or `undoneDoubtful` in a `signal` | `/quenching-git release` | own |
 | `flow-proof-repeated` | `release_proof` has `repeated` | §A repeated proof | own |
-| `flow-guard-off` | `shared.git.worktreeGuard` or `shared.git.protectBranches` is not `true` in `.agents/quenching.json` | `config_write(verb="set", key=<key>, value="true", layer="project")` | own, per key |
+| `flow-guard-off` | a `review` row of this code: `shared.git.worktreeGuard` or `shared.git.protectBranches` is off | §The review rows | own, per key |
 | `flow-githooks-inactive` | `cq git hooks` would write, or refuses over a foreign path whose hooks do not call the shipped ones | `cq git hooks --write`, or the `remedy` it prints | own |
 | `flow-conventions-unread` | `conventions` has `configUnknown`, `configBad` or `namingRefusedBy` | correct the key it names | run |
 | `flow-key-dead` | `config check` has `unknown` or `malformed` | §A key nothing reads | own or run |
+| `flow-config-redundant` | a `review` row of this code: a key equal to its default that changes nothing | `cq config unset <key> --layer project` <!-- cli: no MCP tool for config unset --> | run |
+| `flow-catalog-unused` | a `review` row of this code: a catalog no recent spec uses | the person removes it from the file; `config set` writes no catalog | own |
+| `flow-rights-autonomy` | a `review` row of this code: the approvals of the last 90 days, by who gave them | none: listed with its evidence | never |
+| `flow-rights-people` | a `review` row of this code: declared people no recent spec names | none: listed with its evidence | never |
 | the `sp-*` code itself | `doctor` has `findings` | the finding's own `remedy` | run for a configuration key; own for a spec, a type in use or a card |
 
 **What a read could not answer is no finding and no conformance.** `unknown`, `unreadable`, `skipped`
@@ -83,6 +88,26 @@ the workflow files or from another check.
   `cq config unset <key> --layer project` <!-- cli: no MCP tool for config unset -->, under the run's OK.
 - `malformed` → the person gives the right value; it takes its own yes.
 
+### The review rows
+
+Each row of `review` has a `part`, its `evidence` numbers and, only when the sample is large enough,
+a `proposal` with the `declineAs` string. Show the numbers and the gain; a row without `proposal`
+is reported and nothing is offered. A key with no row gets no advice.
+
+- `run` → under the run's OK. `flow-config-redundant` with `more` counts rows left out: the next
+  align shows them.
+- `own` → asked per item. A guard is shown apart from the rest, with both its numbers, and its yes is
+  `config_write(verb="set", key=<key>, value="true", layer="project")`.
+- `rights` → a part of its own, evidence only. **No value is proposed, this front never writes the
+  key, and no OK of the run covers it.**
+- `told` (no `code`) → a fact of this machine, never written.
+- `notAnswered` → not answered, with that reason.
+
+A proposal the person refuses is remembered: write `shared.align.declined` with
+`config_write(verb="set", key="shared.align.declined", value=<JSON list>, layer="project")`, the list
+being the one already declared, without the entries of the same code and key, plus the row's
+`declineAs` as given. Only in a run that got its OK; a run declined as a whole writes nothing.
+
 ### A repeated proof
 
 The same workflow ended green more than once on the same content, usually on the PR and again on the
@@ -100,7 +125,7 @@ Say that a cache, a deploy or a publication hanging on the push run would stop w
 
 ### 1. Probe
 
-Run §The probe, then read `AGENTS.md` and the two guard keys. Nothing found → report "flows
+Run §The probe, then read `AGENTS.md`. Nothing found → report "flows
 conformant, nothing to align" with every **not answered** row, and stop.
 
 **Done when:** each row of §The checks is a finding, conformant, not applicable or not answered.
@@ -110,7 +135,8 @@ conformant, nothing to align" with every **not answered** row, and stop.
 List the findings in two blocks: those under the run's OK, and those that take their own, each with
 its evidence and remedy. Under the conductor the first block runs on the inherited OK; run
 directly, it takes one OK. Then ask the second block item by item, each as its own question.
-A decline leaves the item in the report.
+A decline leaves the item in the report, and a declined `review` proposal is recorded
+(§The review rows).
 
 Write only `.agents/quenching.json`, the `AGENTS.md` line and this clone's `core.hooksPath`. A
 branch rule, a workflow, a credential, a runner, a card and a release belong to the person or to the
@@ -128,4 +154,5 @@ declined, what waits for the person, and what was not answered and why.
 ## Invariants
 
 - A key close to a known name is renamed or left; it is never removed.
+- A key of rights is never written.
 - No workflow, branch rule, hook body, permission or `allowed-tools` line is edited here.

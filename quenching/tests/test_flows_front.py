@@ -33,11 +33,14 @@ FIELDS = {
     "flow-release-config": (("findings",), "git/release_status.py"),
     "flow-release-stuck": (("unpushed", "pending", "undone", "undoneDoubtful"), "git/release_status.py"),
     "flow-proof-repeated": (("repeated",), "git/release_proof.py"),
-    "flow-guard-off": ((), None),
+    "flow-guard-off": (("review",), "config/__init__.py"),
     "flow-githooks-inactive": ((), None),
     "flow-conventions-unread": (("configUnknown", "configBad", "namingRefusedBy"), "git/conventions.py"),
     "flow-key-dead": (("unknown", "malformed"), "config/__init__.py"),
+    **{code: (("review",), "config/__init__.py") for code in
+       ("flow-config-redundant", "flow-catalog-unused", "flow-rights-autonomy", "flow-rights-people")},
 }
+RIGHTS = ("flow-rights-autonomy", "flow-rights-people")
 NEVER_UNDER_THE_RUN = ("flow-push", "flow-store", "flow-host-auth", "flow-ci-idle", "flow-checks-optional",
                        "flow-gate-unnamed", "flow-release-stuck", "flow-proof-repeated", "flow-guard-off",
                        "flow-githooks-inactive")
@@ -77,8 +80,27 @@ class FlowsFront(unittest.TestCase):
         for code in NEVER_UNDER_THE_RUN:
             with self.subTest(code=code):
                 self.assertTrue(self.rows[code][3].startswith("own"), self.rows[code][3])
-        self.assertEqual({"flow-release-config", "flow-conventions-unread"},
+        self.assertEqual({"flow-release-config", "flow-conventions-unread", "flow-config-redundant"},
                          {code for code, cells in self.rows.items() if cells[3] == "run"})
+
+    def test_a_key_of_rights_has_no_remedy_and_no_ok(self):
+        for code in RIGHTS:
+            with self.subTest(code=code):
+                self.assertEqual("never", self.rows[code][3])
+                self.assertNotIn("config_write", self.rows[code][2])
+                self.assertNotIn("cq config", self.rows[code][2])
+
+    def test_each_review_code_and_part_is_one_the_rows_carry(self):
+        source = (BIN / "config" / "review.py").read_text(encoding="utf-8")
+        rule = self.align.split("### The review rows", 1)[1].split("### ", 1)[0]
+        for code in (*RIGHTS, "flow-guard-off", "flow-config-redundant", "flow-catalog-unused"):
+            self.assertIn(f'"{code}"', source)
+        for field in ("run", "own", "rights", "told", "notAnswered", "declineAs", "more"):
+            with self.subTest(field=field):
+                self.assertIn(f"`{field}`", rule)
+                self.assertIn(f'"{field}"', source)
+        self.assertIn("`shared.align.declined`", rule)
+        self.assertIn("shared.align.declined", REGISTRY)
 
     def test_a_close_key_has_its_own_rule_and_reads_near(self):
         rule = self.align.split("### A key nothing reads", 1)[1].split("### ", 1)[0]
