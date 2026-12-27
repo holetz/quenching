@@ -178,11 +178,22 @@ function OpenFindings({ findings }) {
     : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code></p>`;
 }
 
+// Uma decisão que entrou depois da aprovação, e quem a escreveu quando se sabe: a de um agente ninguém confirmou.
+function addedLine({ agent, person }) {
+  if (agent) return person ? tr("adicionada depois da aprovação, escrita por um agente ({who}) e não confirmada por uma pessoa", { who: person })
+    : tr("adicionada depois da aprovação, escrita por um agente e não confirmada por uma pessoa");
+  return person ? tr("adicionada depois da aprovação, por {who}", { who: person }) : tr("adicionada depois da aprovação");
+}
+
 function Findings({ spec, limit, retry }) {
   if (unreadNotes(spec)) return html`<${NotRead} reason=${unreadNotes(spec)} retry=${retry} />`;
   const all = [...spec.decisions.map((text) => ["decision", text]), ...spec.discoveries.map((text) => ["discovery", text])];
   if (!all.length) return html`<p class="muted">${tr("Nenhuma registrada.")}</p>`;
-  return all.slice(0, limit || all.length).map(([kind, text]) => html`<div class="finding" data-test=${kind}><strong>${kind === "decision" ? tr("Decisão") : tr("Descoberta")}</strong> · ${inline(text)}</div>`);
+  const added = ([kind, text]) => (kind === "decision" && Object.hasOwn(spec.after_approval, text) ? spec.after_approval[text] : null);
+  // Num cartão cortado, as que entraram depois da aprovação vêm primeiro: nenhuma fica escondida atrás das aprovadas.
+  if (limit) all.sort((a, b) => Boolean(added(b)) - Boolean(added(a)));
+  return all.slice(0, limit || all.length).map((row) => html`<div class="finding" data-test=${row[0]}><strong>${row[0] === "decision" ? tr("Decisão") : tr("Descoberta")}</strong> · ${inline(row[1])}${
+    added(row) ? html`<div data-test="after-approval"><${Tag} tone="accent">${addedLine(added(row))}<//></div>` : null}</div>`);
 }
 
 // As etapas humanas da spec: o que ela espera de uma pessoa e, das concluídas, quem concluiu e o que saiu dali.
