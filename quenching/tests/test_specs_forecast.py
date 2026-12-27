@@ -63,6 +63,12 @@ def event(ident, at, kind, *fields) -> dict:
             "fields": list(fields)}
 
 
+def noon(day: str) -> str:
+    """The UTC stamp of the local noon of `day`: a moment that falls on `day` in any zone."""
+    local = datetime.datetime.fromisoformat(f"{day}T12:00:00")
+    return local.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def daily(n_days: int, per_day: int, until: str = TODAY, start_id: int = 1) -> list[dict]:
     """`per_day` specs archived done on each of the `n_days` days ending at `until`."""
     out, ident = [], start_id
@@ -130,8 +136,8 @@ class TheDays(unittest.TestCase):
     def test_a_departure_is_the_archive_event_then_the_records(self):
         a = done(1, "2026-11-10", pr={"number": 3, "date": "2026-11-09"})
         self.assertEqual(("2026-11-20", "event"), fc.departure_of(a, [
-            event(1, "2026-11-12T12:00:00Z", "archive"),
-            event(1, "2026-11-20T12:00:00Z", "archive")]))
+            event(1, noon("2026-11-12"), "archive"),
+            event(1, noon("2026-11-20"), "archive")]))
         self.assertEqual(("2026-11-10", "reviewed"), fc.departure_of(a, []))
         b = spec(2, outcome="done", pr={"number": 3, "date": "2026-11-09"})
         self.assertEqual(("2026-11-09", "pr"), fc.departure_of(b, []))
@@ -172,10 +178,10 @@ class TheDayOfAMoment(unittest.TestCase):
 
 
 class TheCycleStart(unittest.TestCase):
-    EVENTS = [event(1, "2026-11-02T12:00:00Z", "section", "Tasks"),
-              event(1, "2026-11-03T12:00:00Z", "record", "approved"),
-              event(1, "2026-11-05T12:00:00Z", "section", "Tasks"),
-              event(1, "2026-11-06T12:00:00Z", "record", "branch")]
+    EVENTS = [event(1, noon("2026-11-02"), "section", "Tasks"),
+              event(1, noon("2026-11-03"), "record", "approved"),
+              event(1, noon("2026-11-05"), "section", "Tasks"),
+              event(1, noon("2026-11-06"), "record", "branch")]
 
     def test_each_mode_takes_its_earliest_signal(self):
         info = spec(1, phase="plans", date="2026-10-30",
@@ -549,7 +555,7 @@ class TheFlowVerb(Fixture):
 
     def test_the_feed_dates_a_departure_before_the_records(self):
         archived = self.backend.list_specs("archive")[0]["id"]
-        self.backend.events.append(event(archived, "2026-11-29T12:00:00Z", "archive"))
+        self.backend.events.append(event(archived, noon("2026-11-29"), "archive"))
         _, obj = self.call(self.cmd.cmd_flow)
         self.assertEqual("events+records", obj["history"]["source"])
 
