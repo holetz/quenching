@@ -62,6 +62,8 @@ DENYLIST_ENV = "QUENCHING_DENYLIST_FILE"
 ZERO_SHA = "0" * 40
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 EXCERPT_CHARS = 160
+# What would let a printed name make a line of its own, or write over one.
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 # A Claude Code session scratchpad: `/tmp/claude-<uid>/<project slug>/<session>/scratchpad`.
 _SCRATCHPAD = re.compile(
@@ -137,13 +139,18 @@ class DenylistMissing(DenylistRefused):
         self.path = path
 
 
+def _printable(name: str) -> str:
+    """`name` with each control character written as its escape."""
+    return _CONTROLS.sub(lambda m: m[0].encode("unicode_escape").decode("ascii"), name)
+
+
 class Finding(namedtuple("Finding", "where line label excerpt")):
     """One pattern match, located well enough to fix it."""
 
     __slots__ = ()   # `namedtuple`, not a dataclass: `dataclasses` loads `inspect`, on every git hook
 
     def render(self) -> str:
-        return f"{self.where}:{self.line}: [{self.label}] {self.excerpt}"
+        return f"{_printable(self.where)}:{self.line}: [{self.label}] {self.excerpt}"
 
     def as_dict(self) -> dict:
         return {"where": self.where, "line": self.line, "label": self.label,
@@ -354,8 +361,10 @@ def unread_line(unread: list[str], shown: int = 20) -> str:
 
 def masked_name(text: str, pats: dict[str, re.Pattern[str]]) -> str:
     """`text`, a store path or a commit subject, with every match masked, each name in it judged
-    on its own too: a pattern anchored to a whole name does not match inside a path."""
-    return "".join(_masked(part, pats) for part in re.split(r"([ /])", _masked(text, pats)))
+    on its own too: a pattern anchored to a whole name does not match inside a path. Control
+    characters are escaped, after the masks."""
+    return _printable("".join(_masked(part, pats)
+                              for part in re.split(r"([ /])", _masked(text, pats))))
 
 
 def normalize_paths(text: str, root: str | None = None) -> str:
@@ -524,7 +533,7 @@ def name_findings(path: str, pats: dict[str, re.Pattern[str]]) -> list[Finding]:
     """The hits of the last segment of `path`, the name a person chose, at line 0."""
     shown = masked_name(path, pats)
     name = path.rsplit("/", 1)[-1]
-    return [Finding(shown, 0, label, _masked(name, pats)[:EXCERPT_CHARS])
+    return [Finding(shown, 0, label, _printable(_masked(name, pats))[:EXCERPT_CHARS])
             for label, pattern in pats.items() if pattern.search(name)]
 
 
@@ -704,7 +713,7 @@ def _blobs(root: str, wanted: list[tuple[str, str]]) -> Iterator[tuple[str, byte
             header = reader.stdout.readline().split()
             if len(header) != 3:        # `<sha> missing`, or git ended
                 raise subprocess.CalledProcessError(
-                    128, argv, stderr=f"fatal: cannot read the staged content of {path}")
+                    128, argv, stderr=f"fatal: cannot read the staged content of {_printable(path)}")
             yield path, reader.stdout.read(int(header[2]))
             reader.stdout.read(1)       # the newline that ends each object
 
@@ -790,10 +799,12 @@ def _read_past(wanted: list[tuple[str, str]], new: str, path: str) -> int:
     return position
 
 
-def _scan_binary(root: str, commit: str, patch: str, reader: _Reader) -> list[Finding]:
-    """The lines a commit adds in the files its patch shows as binary: those no parent holds."""
+def _scan_binary(root: str, commit: str, patch: str, reader: _Reader,
+                 judged: tuple = ()) -> list[Finding]:
+    """The lines a commit adds in the files its patch shows as binary, the changes of `judged`
+    aside: those no parent holds."""
     findings: list[Finding] = []
-    changes = list(_binary_changes(patch))
+    changes = [change for change in _binary_changes(patch) if change not in judged]
     wanted = [(sha, path) for path, parents, new in changes
               for sha in (new, *parents) if not _is_zero(sha)]
     read = _blobs(root, wanted)     # one git process for the commit, however many files
@@ -825,30 +836,84 @@ def _scan_binary(root: str, commit: str, patch: str, reader: _Reader) -> list[Fi
     return list(dict.fromkeys(findings))
 
 
+# Which textconv filters are declared; git exits 1 for none.
+_TEXTCONV_KEYS = ["git", "config", "-z", "--name-only", "--get-regexp", r"^diff\..*\.textconv$"]
+
+
+def _textconv_commits(root: str, shas: list[str], declared: subprocess.Popen) -> set[str]:
+    """The commits of `shas` that change a path a textconv filter converts, by the answer of
+    `declared`, a `_TEXTCONV_KEYS` process. In bytes: a path is asked about as git wrote it,
+    whatever its encoding."""
+    def ask(*args: str, fed: bytes = b"") -> bytes:
+        done = subprocess.run(["git", *args], cwd=root, input=fed, capture_output=True)
+        if done.returncode:     # text, as every other git failure a caller words
+            raise subprocess.CalledProcessError(done.returncode, done.args,
+                                                stderr=done.stderr.decode(errors="replace"))
+        return done.stdout
+
+    keys, error = declared.communicate()
+    if declared.returncode not in (0, 1):
+        raise subprocess.CalledProcessError(declared.returncode, _TEXTCONV_KEYS,
+                                            stderr=error.decode(errors="replace"))
+    if not keys or not shas:
+        return set()
+    drivers = {key[len(b"diff."):-len(b".textconv")] for key in keys.split(b"\0") if key}
+    if b"default" in drivers:           # it converts a path with no `diff` attribute
+        drivers.add(b"unspecified")
+    log = ask("-c", "log.diffMerges=separate", "log", "--no-walk", "--stdin", "-m", "--root",
+              "--no-renames", "--name-only", "-z", "--format=%x00%x00%H", fed="\n".join(shas).encode())
+    changed: dict[str, set[bytes]] = {}
+    # A name is never empty and holds no NUL, so two NULs in a row are only the start of a header.
+    for part in log.split(b"\0\0")[1:]:
+        sha, _, names = part.lstrip(b"\0").partition(b"\0")
+        changed.setdefault(sha.decode(), set()).update(
+            name for name in names.removeprefix(b"\n").split(b"\0") if name)
+    paths = set().union(*changed.values())
+    if not paths:
+        return set()
+    told = ask("check-attr", "-z", "--stdin", "diff", fed=b"\0".join(paths) + b"\0").split(b"\0")
+    converted = {path for path, value in zip(told[::3], told[2::3]) if value in drivers}
+    return {sha for sha, names in changed.items() if names & converted}
+
+
 def scan_push(root: str, hook_input: str, pats: dict[str, re.Pattern[str]],
               remote: str | None = None, unread: list[str] | None = None) -> list[Finding]:
     """Emails, messages and added lines of every commit named by `pre-push`'s stdin lines
     (`<local ref> <local sha> <remote ref> <remote sha>`); `remote` is the destination's name,
     the hook's first argument."""
     findings: list[Finding] = []
-    seen: set[str] = set()
     reader = _Reader(pats, unread)
-    for line in hook_input.splitlines():
-        fields = line.split()
-        if len(fields) != 4:
-            continue
-        for sha in _commits_to_push(root, fields[1], fields[3], remote):
-            if sha in seen:
-                continue
-            seen.add(sha)
+    show = ("-c", "core.quotePath=false", "show", "--format=", "--unified=0", "--no-color",
+            "--full-index", "--src-prefix=a/", "--dst-prefix=b/")
+    binaries: dict[str, tuple] = {}
+    # Asked while the commits are listed, so a push waits for no process of its own.
+    with subprocess.Popen(_TEXTCONV_KEYS, cwd=root, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as declared:
+        shas = list(dict.fromkeys(
+            sha for fields in map(str.split, hook_input.splitlines()) if len(fields) == 4
+            for sha in _commits_to_push(root, fields[1], fields[3], remote)))
+        for sha in shas:
             header = _git(root, "show", "-s", "--format=%ae%n%ce%n%B", sha)
             findings.extend(scan_text(f"commit {sha[:12]} (header)", header, pats))
-            patch = _git(root, "-c", "core.quotePath=false", "show", "--format=",
-                         "--unified=0", "--no-color", "--full-index", "--src-prefix=a/",
-                         "--dst-prefix=b/", sha)
+            patch = _git(root, *show, sha)
             findings.extend(scan_text(f"commit {sha[:12]} (diff)",
                                       "\n".join(_added_lines(patch)), pats))
             findings.extend(_scan_binary(root, sha[:12], patch, reader))
+            if "\nBinary files " in patch:
+                binaries[sha] = tuple(_binary_changes(patch))
+        # The bytes a filter replaced are read only for a push nothing above refuses: reading them
+        # can take long enough to leave a push unjudged, or fail.
+        if findings:
+            return findings
+        converting = _textconv_commits(root, shas, declared)
+    # A budget of their own: they take none from what is judged without them.
+    replaced = _Reader(pats, reader.unread)
+    for sha in shas:
+        if sha in converting:
+            raw = _git(root, *show, "--no-textconv", sha)
+            findings.extend(scan_text(f"commit {sha[:12]} (diff)",
+                                      "\n".join(_added_lines(raw)), pats))
+            findings.extend(_scan_binary(root, sha[:12], raw, replaced, binaries.get(sha, ())))
     return findings
 
 
