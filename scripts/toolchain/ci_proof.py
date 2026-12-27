@@ -10,10 +10,10 @@ answer is read from git and from the run itself, through `gh`:
 - its log is a whole, measured gate that passed, and every step and test it skipped is named.
 
 No red may stand: a failed check on the commit, a failed run of the same tree, or a failed job of a
-cancelled or unfinished one. The runs of a tree are asked by each commit of the clone that has it,
-however old; a run on a commit the clone lacks is not seen. There each job is judged by the last attempt that ended it, because a
+cancelled or unfinished one. There each job is judged by the last attempt that ended it, because a
 repeat cancelled before the job, or still running, answered nothing about an earlier red. A list the
-API cuts short of its `total_count` proves nothing.
+API cuts short of its `total_count` proves nothing. The runs of a tree are asked by each commit of
+the clone that has it, however old; a run on a commit the clone lacks is not seen.
 
 In a cancelled run, a red job that started after a cancelled job of the same attempt ended only told
 of the cancellation, as a summary job that always runs does. A job stopped by its own timeout also
