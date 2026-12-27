@@ -19,8 +19,8 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Event, InboxItem, Link, Metric, NotSetUp, Panel,
-                                    PortalContext, Search, SearchItem, Summary)
+from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Card, CardRow, Event, InboxItem, Link, Metric,
+                                    NotSetUp, Panel, PortalContext, Search, SearchItem, Summary)
 from quenching.portal.words import tr
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
@@ -35,6 +35,8 @@ ENDS = (SystemExit, CancelledError)
 FAILURES = (Exception, *ENDS)
 #: How many items of one list of a panel are read: one that never ends would grow until the process does.
 MAX_ITEMS = 200
+#: How many rows one card of a panel holds.
+MAX_ROWS = 8
 _VERSION = re.compile(r"([0-9]{1,4})\.([0-9]{1,4})")
 
 
@@ -213,13 +215,15 @@ class Guest(Panel):
         return Summary("unknown", source=self.source, reason=reason, **more).payload()
 
     def offers(self, name: str) -> bool:
-        """Whether the panel declares its own `name` (`search`): one that does not is never asked."""
+        """Whether the panel declares its own `name` (`search`, `card`): one that does not is never asked."""
         return self.panel is not None and getattr(type(self.panel), name) is not getattr(Panel, name)
 
     def lost(self, question: str, reason: str = "", text: str = "", partial: bool = False) -> Any:
         """What `question` answers when the panel gave nothing: it failed, is late or holds too many threads."""
         if question == "found":
             return [], [{"panel": self.id, "what": self.title, "why": reason or text}]
+        if question == "carded":
+            return {"panel": self.id, "title": self.title, "rows": [], "unread": reason or text, "note": ""}
         return self.unknown(reason, text=text, partial=partial), [], []
 
     def _summary(self, ctx: PortalContext) -> dict[str, Any]:
@@ -266,17 +270,37 @@ class Guest(Panel):
             tell(f"panel {self.id}: search", exc)
             return self.lost("found", tr("a busca falhou: {kind}", kind=type(exc).__name__))
 
-    def _items(self, found: Any, kind: type, *texts: str) -> tuple[list[dict[str, Any]], bool]:
-        """The first `MAX_ITEMS` of `found`, and whether it held more."""
+    def carded(self, ctx: PortalContext) -> dict[str, Any] | None:
+        """The panel's card as plain JSON, or None for none; one it did not give says why in `unread`."""
+        try:
+            if why := self.panel.available(ctx):
+                return None if isinstance(why, NotSetUp) else self.lost("carded", str(why))
+            card = self.panel.card(ctx)
+            if card is None:
+                return None
+            if not isinstance(card, Card):
+                raise TypeError("not a Card")
+            _texts(card, "title", "unread")
+            rows, cut = self._items(card.rows, CardRow, "text", "state", "href", "detail", most=MAX_ROWS)
+            note = tr("o cartão foi cortado em {n} linhas", n=MAX_ROWS) if cut else ""
+            return {"panel": self.id, "title": card.title or self.title, "rows": rows, "unread": card.unread,
+                    "note": note}
+        except FAILURES as exc:  # noqa: BLE001 — one panel's failure costs its own card
+            tell(f"panel {self.id}: card", exc)
+            return self.lost("carded", tr("o cartão falhou: {kind}", kind=type(exc).__name__))
+
+    def _items(self, found: Any, kind: type, *texts: str,
+               most: int = MAX_ITEMS) -> tuple[list[dict[str, Any]], bool]:
+        """The first `most` of `found`, and whether it held more."""
         items, found, end = [], iter(found), object()
-        for item in islice(found, MAX_ITEMS):
+        for item in islice(found, most):
             if not isinstance(item, kind) or getattr(item, "panel", self.id) != self.id:
                 raise TypeError(f"not {kind.__name__}s of this panel")
             _texts(item, *texts)
             if kind is InboxItem and not isinstance(item.unread, bool):
                 raise TypeError("InboxItem.unread must be true or false")
             items.append(plain(item.payload()))
-        return items, len(items) == MAX_ITEMS and next(found, end) is not end
+        return items, len(items) == most and next(found, end) is not end
 
     def answers(self, ctx: PortalContext) -> tuple[dict[str, Any], list[dict], list[dict]]:
         """`(summary, inbox, today)` for the shell, as plain JSON. A list that fails leaves the summary `partial`:

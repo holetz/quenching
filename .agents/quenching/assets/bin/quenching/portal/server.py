@@ -629,7 +629,8 @@ class Portal:
                 with unattended():
                     said = held.run(getattr(guest, question), ctx)
             except BaseException as exc:  # noqa: BLE001 — a panel that ends its thread is one that failed
-                failed = "a busca falhou: {kind}" if question == "found" else "o resumo falhou: {kind}"
+                failed = {"found": "a busca falhou: {kind}", "carded": "o cartão falhou: {kind}"}.get(
+                    question, "o resumo falhou: {kind}")
                 said = held.run(guest.lost, question, held.run(tr, failed, kind=type(exc).__name__))
             ended()
             asked.set_result(said)
@@ -664,7 +665,7 @@ class Portal:
         rows = [{**self._described(panel), "summary": {"state": "unknown", "waiting": 0, "text": "",
                                                        "source": tr(panel.source), "reason": ""}}
                 for panel in self.panels]
-        return {**self._frame(ctx, rows), "inbox": [], "today": [], **self._denied()}
+        return {**self._frame(ctx, rows), "inbox": [], "today": [], "cards": [], **self._denied()}
 
     def _frame(self, ctx: PortalContext, rows: list[dict]) -> dict:
         found = brand.read(self.root)
@@ -685,6 +686,8 @@ class Portal:
         rows, inbox, today = [], [], []
         until = time.monotonic() + GUEST_WAIT
         asked = [(guest, self._ask(guest)) for guest in self.mounted.panels]
+        carded = [(guest, self._ask(guest, "carded")) for guest in self.mounted.panels if guest.offers("card")]
+        cards = []
         with self.lock, self._one_read():
             for panel in self.panels:
                 if isinstance(panel, Guest):
@@ -699,11 +702,16 @@ class Portal:
                             pass
                     if any(item["unread"] for item in inbox if item["panel"] == panel.id):
                         summary["partial"] = True
+                    if type(panel).card is not Panel.card:
+                        cards.extend(self._card(panel, ctx))
         for guest, question in asked:
             summary, items, events = self._answer_of(guest, question, until)
             rows.append({**guest.describe(), "summary": summary})
             inbox.extend(items)
             today.extend(events)
+        for guest, question in carded:
+            if (card := self._answer_of(guest, question, until, "carded")) is not None:
+                cards.append(card)
         # the single queue: heaviest state first, then oldest; what was not read comes after what waits
         inbox.sort(key=lambda i: (i["unread"], -weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
         today.sort(key=lambda e: e["at"], reverse=True)
@@ -711,8 +719,20 @@ class Portal:
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
-        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
+        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards, **self._store_read(),
                 **self._unsent(ctx), **denied}
+
+    @staticmethod
+    def _card(panel: Panel, ctx: PortalContext) -> list[dict]:
+        """The card of a core panel, none or one; one that fails says why."""
+        blank = {"panel": panel.id, "title": tr(panel.title), "rows": [], "unread": "", "note": ""}
+        try:
+            card = panel.card(ctx)
+            if card is None:
+                return []
+            return [{**blank, "title": card.title, "rows": [row.payload() for row in card.rows], "unread": card.unread}]
+        except Exception as exc:  # noqa: BLE001 — one panel's failure costs its own card
+            return [{**blank, "unread": tr("o cartão falhou: {kind}", kind=type(exc).__name__)}]
 
     def search(self) -> dict:
         """The items the panels list for the search, the core's first, and in `unread` what was not searched."""

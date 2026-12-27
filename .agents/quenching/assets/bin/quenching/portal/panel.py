@@ -219,6 +219,34 @@ class Search:
 
 
 @dataclass(frozen=True)
+class CardRow:
+    """One row of a card of the home screen: its text, a state of `STATES`, where the shell opens it and a line of
+    `detail`."""
+
+    text: str
+    state: str = "ok"
+    href: str = ""
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if self.state not in STATES:
+            raise ValueError(f"row state must be one of {', '.join(STATES)}, not {self.state!r}")
+
+    def payload(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Card:
+    """A card a panel gives the home screen: its title, its rows and, in `unread`, why something was not read. The shell
+    draws it; nothing in it is markup."""
+
+    title: str
+    rows: tuple[CardRow, ...] = ()
+    unread: str = ""
+
+
+@dataclass(frozen=True)
 class PortalContext:
     """What a panel may read about the request: the project root, its store, whether writes are off, the language the
     portal answers in and, under an embedding host, who is asking. An extension's panel gets no store."""
@@ -295,6 +323,10 @@ class Panel:
         """The items the panel lists for the search, from what it already holds: never a new read of its source."""
         return Search()
 
+    def card(self, ctx: PortalContext) -> Card | None:  # noqa: ARG002
+        """The panel's card of the home screen, or None for none."""
+        return None
+
     def renew(self, ctx: PortalContext) -> None:
         """A person asked to read again: drop what an extension's panel keeps between reads. Quick, and reads nothing."""
 
@@ -336,6 +368,6 @@ def check(panel: object, sections: tuple[str, ...] = SECTIONS) -> str | None:
 
 
 __all__ = [
-    "ACTIONS", "SECTIONS", "STATES", "Action", "Caller", "Event", "InboxItem", "Link", "Metric", "NotSetUp", "Panel",
+    "ACTIONS", "SECTIONS", "STATES", "Action", "Caller", "Card", "CardRow", "Event", "InboxItem", "Link", "Metric", "NotSetUp", "Panel",
     "PortalContext", "Read", "Refused", "Request", "Run", "Search", "SearchItem", "Summary", "check", "heaviest", "weight",
 ]
