@@ -193,6 +193,37 @@ class Portfolio(StoreCase):
         self.assertIn("2 épicos", summary.text)
 
 
+class CountsOfARow(StoreCase):
+    """A row counts what the epic page counts (spec 3232)."""
+
+    def add(self, text):
+        self.backend.create_spec("plans", text)
+        return str(self.backend.list_specs("plans")[-1]["id"])
+
+    def row(self, epic):
+        return next(r for r in self.panel.portfolio(self.ctx, {})["rows"] if r["id"] == epic)
+
+    def test_the_story_total_is_the_one_the_progress_counts(self):
+        bare = self.add("---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Problem\n\nx\n")
+        epic = self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] S1 Um — spec: #{self.alfa}\n- [ ] S2 Vazia — spec: #{bare}\n")
+        row = self.row(epic)
+        self.assertEqual((2, 2), (sum(row["segments"].values()), row["size"]["stories"]))
+
+    def test_the_next_milestone_is_the_one_of_an_unfinished_spec(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "cedo", "name": "Cedo", "due": "2099-01-01"},
+                                                {"id": "tarde", "name": "Tarde", "due": "2099-02-01"}]}}, handle)
+        done = self.add("---\ntitle: Feita\ndate: 2026-01-01\nmilestones: [cedo]\n---\n\n## Problem\n\nx\n")
+        ahead = self.add("---\ntitle: Falta\ndate: 2026-01-01\nmilestones: [tarde]\n---\n\n## Problem\n\nx\n")
+        epic = self.add("---\ntitle: E\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                        f"- [ ] S1 Feita — spec: #{done}\n- [ ] S2 Falta — spec: #{ahead}\n")
+        archive(self.backend, int(done))
+        row = self.row(epic)
+        self.assertEqual(("tarde", 0), (row["next_milestone"]["id"], row["next_milestone"]["more"]))
+
+
 class OpenBlock(StoreCase):
     def test_every_screen_says_an_open_block(self):
         self.cli("start", self.loose, "2026-01-05")

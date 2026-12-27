@@ -302,7 +302,13 @@ class Portfolio(Panel):
                                          for spec in {m["spec"] for m in members}
                                          if level_of(specs.get(spec) or {}) == "feature")
         found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
-        return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
+        over = ("done", "dropped")
+        unfinished = [m["spec"] for m in members if m["spec"] and m["state"] not in over
+                      # a feature with every story over is over for the milestones it serves, as on the epic page
+                      and not (m["stories"] and all(state in over for state, _ in m["stories"].values()))]
+        unfinished += [s for m in members for s, (state, _) in (m["stories"] or {}).items() if state not in over]
+        unfinished += [s for s, state in carried.items() if s and state not in over]
+        return {**base, "unfinished": unfinished, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step([*({**m, "state": "unsure"} if m["label"] in unsure and m["state"] == "design" else m
                                       for m in members), *inside], specs),
@@ -459,12 +465,11 @@ class Portfolio(Panel):
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
             kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
-            stories = {*below, *(s for s in own if level_of(specs.get(s) or {}) != "feature")} - releases
             row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
-                           "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
+                           "stories": sum(row["segments"].values()), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
-            row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
+            row["next_milestone"] = milestones.next_of([row["id"], *row.pop("unfinished", ())])
             row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
         # A story of a feature that is itself outside every epic is counted inside its feature.
         outside = [s for s in specs.values() if s.get("level") != "epic" and s["id"] not in inside]
