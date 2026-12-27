@@ -129,6 +129,19 @@ assert.match(said(), /o store quebrou/);
 assert.doesNotMatch(said(), /{UNSURE}/);""")
 
 
+    def test_a_session_that_ended_keeps_the_key(self):
+        for name, fixture in FORMS.items():
+            for status in (401, 403):
+                with self.subTest(form=name, status=status):
+                    lost, refused, again = [body for _, body in self.sent(fixture, f"""
+routes[W] = ["cut", [{status}, {{ message: "a sessão terminou" }}], {{ ok: true }}];
+await type(field(), "um texto");
+await sendForm();
+await sendForm();
+await sendForm();""")]
+                    self.assertEqual(lost["form_key"], again["form_key"])
+
+
 class WrittenOnce(revisao_tests.Portal, Screens):
     def setUp(self):
         super().setUp()

@@ -658,7 +658,8 @@ const keepKey = (name, key) => { unanswered.set(name, key); try { sessionStorage
 const dropKey = (name) => { unanswered.delete(name); try { sessionStorage.removeItem(name); } catch { /* só na página */ } };
 
 // `once(send, body)` manda o corpo com um `form_key`: o mesmo corpo leva a mesma chave, e o servidor responde o que o
-// primeiro envio gravou. Um sucesso ou uma recusa a esquecem, e o mesmo texto escrito de novo de propósito é gravado.
+// primeiro envio gravou. Um sucesso ou uma recusa do texto a esquecem, e o mesmo texto escrito de novo de propósito é
+// gravado; a sessão que terminou (401, 403) não julga o texto, então a chave fica.
 export function useSendKey() {
   return async (send, body) => {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
@@ -670,7 +671,8 @@ export function useSendKey() {
       dropKey(name);
       return answer;
     } catch (error) {
-      if (error.status >= 400 && error.status < 500) dropKey(name);     // sem resposta, ou 5xx: pode ter gravado
+      // sem resposta, 5xx ou sessão encerrada: o primeiro envio pode ter gravado
+      if (error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 403) dropKey(name);
       throw error;
     }
   };
