@@ -631,3 +631,13 @@ suppressing a test, editing a `verify:` or `--no-verify` is never a fix; inside 
 task the verifier fails it. Under `autonomous`, an uncontained pre-existing red is a real block of the
 list above (a proof the spec requires cannot run): the run captures the spec, names it in the
 `needs-human:` note and stops.
+
+## What may leave a real target
+
+A **real target** is a repository other than the one the run writes. A run takes out of it only counts
+and quenching's own codes (finding codes, verbs, config keys, exit codes) and versions.
+
+No name, path, text or fixture copied from the target goes into a spec, a commit message, a PR text, a
+finding, a changelog fragment, the report, code or a test; fixtures are invented. This binds the
+conductor as much as the worker, and a brief that sends anyone to a target carries it. Target content
+already committed is not repaired by a later commit: stop before any push and report.
