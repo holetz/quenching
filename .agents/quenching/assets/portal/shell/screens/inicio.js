@@ -3,7 +3,7 @@
 // do painel dono, que continua passando pela política de papéis. O dado é o que o shell já serve em "/api/shell".
 import {
   html, useResource, ResourceView, useState, Empty, api, Page, Card, Kpi, Tag, Select, ago, daysSince, clock, longDate,
-  RoleNote, tr, trn,
+  RoleNote, tr, trn, unreadPanels,
 } from "/static/js/kit.js";
 
 const WEEKDAY = [tr("Domingo"), tr("Segunda"), tr("Terça"), tr("Quarta"), tr("Quinta"), tr("Sexta"), tr("Sábado")];
@@ -45,6 +45,7 @@ function Item({ item, readOnly, done }) {
 }
 
 function Queue({ panels, items, readOnly, done }) {
+  const lost = unreadPanels(panels).join(", ");
   const [panel, setPanel] = useState("");
   const [all, setAll] = useState(false);
   const titles = Object.fromEntries(panels.map((p) => [p.id, p.title]));
@@ -57,7 +58,7 @@ function Queue({ panels, items, readOnly, done }) {
     ? html`<${Select} label=${tr("Painel")} value=${panel} onPick=${setPanel} all=${tr("Todos")} options=${named.map((id) => [id, titles[id] || id])} test="filter-panel" />`
     : tr("ordenada por gravidade e idade");
   return html`<${Card} title=${tr("Minha fila")} note=${note} flush data-test="queue">
-    ${!items.length ? html`<${Empty} text=${tr("Nada espera por você.")} />`
+    ${!items.length ? html`<${Empty} text=${lost ? tr("Não foi lido: {panels}.", { panels: lost }) : tr("Nada espera por você.")} />`
       : html`<ul class="queue">${shown.map((i) => html`<${Item} key=${i.panel + "/" + i.id} item=${i} readOnly=${readOnly && !own.has(i.panel)} done=${done} />`)}</ul>`}
     ${chosen.length > shown.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>${tr("Mostrar os {n}", { n: chosen.length })}</button>` : null}
   <//>`;
@@ -79,9 +80,13 @@ export default function Inicio({ tick }) {
   const now = new Date();
   const hello = now.getHours() < 5 ? tr("Boa noite") : now.getHours() < 12 ? tr("Bom dia") : now.getHours() < 18 ? tr("Boa tarde") : tr("Boa noite");
   const waiting = shell.data ? shell.data.inbox.length : 0;
-  const lead = `${WEEKDAY[now.getDay()]}, ${longDate(now)}${shell.data ? " · " + (waiting ? trn("{n} item espera por você", "{n} itens esperam por você", waiting) : tr("nada espera por você")) : ""}`;
+  const lost = shell.data ? unreadPanels(shell.data.panels).join(", ") : "";
+  const said = [waiting ? trn("{n} item espera por você", "{n} itens esperam por você", waiting) : lost ? "" : tr("nada espera por você"),
+    lost ? tr("não foi lido: {panels}", { panels: lost }) : ""].filter(Boolean).join(" · ");
+  const lead = `${WEEKDAY[now.getDay()]}, ${longDate(now)}${shell.data ? " · " + said : ""}`;
   return html`<div class="home-screen" data-test="home"><${Page} crumbs=${[{ text: tr("Início") }]} title=${hello} lead=${lead}>
     <${ResourceView} resource=${shell}>${(data) => html`
+      ${lost ? html`<p class="notice notice-error" data-test="numbers-missing">${tr("Faltam números de: {panels}.", { panels: lost })}</p>` : null}
       <div class="kpis kpis-large" data-test="cards">${[...data.panels].sort((a, b) => b.order - a.order)
         .flatMap((p) => (p.summary.metrics || []).map((m) => html`<${Kpi} key=${p.id + m.label} ...${m} />`))}</div>
       ${!data.read_only && data.inbox.some((i) => i.kind === "approval") ? html`<${RoleNote} data=${data} writes=${[["tarefas/approve", tr("aprovar")]]} />` : null}
