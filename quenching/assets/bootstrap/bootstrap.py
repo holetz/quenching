@@ -7,6 +7,8 @@ Generated into `.quenching/bootstrap/` by `cq deploy`; run it by hand. Nothing h
                             manual, 2 error
     bootstrap.py --write    list every write outside the repository, back up each file it changes
                             into .quenching/bootstrap/backups/<date-time>/, then apply
+    --without-plugin NAME   leave one OpenCode plugin out; with --write, for good
+    --with-plugin NAME      turn one that was left out or removed on again
 
 Idempotent: a second `--write` with everything done writes nothing. A JSON file carrying comments
 is never rewritten; its item is `manual` and prints the exact snippet to paste.
@@ -22,13 +24,14 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from urllib.parse import unquote
 
 CONFIG = json.loads(r"""__CONFIG__""")
 
 DEPTH = 4
 MAX_REQUESTS = 100
-# The marketplace and the plugins this repository published before it retired them: the bootstrap
-# installs none of them, and `--cleanup-plugins` unregisters what is still there.
+# The marketplace and the plugins this repository published before it retired them:
+# `--cleanup-plugins` unregisters what is still there.
 MARKETPLACE = "quenching"
 RETIRED_FOR_CLAUDE = ("quenching-hud", "quenching-vitrine", "quenching-cache")
 RETIRED_FOR_OPENCODE = ("integrations/opencode-vitrine",)
@@ -36,6 +39,20 @@ RETIRED_FOR_OPENCODE = ("integrations/opencode-vitrine",)
 # copilot-chat that a VS Code shipping the chat built in refuses to downgrade to.
 VSCODE_EXTENSIONS = ("GitHub.copilot-chat",)
 OPENCODE_NAMES = ("opencode.json", "opencode.jsonc", "config.json")
+# The OpenCode plugins this script installs, by plugin id: their folder in the deploy payload, their
+# package name and what the person reads before `--write` turns one on.
+PLUGINS = {
+    "quenching-cache": {
+        "source": "opencode-cache", "package": "quenching-cache-opencode",
+        "does": "reads the size, time and model of the chat's last reply in OpenCode and shows how "
+                "long its prompt cache stays warm and what the next message costs; no network of "
+                "its own"},
+    "quenching-quota": {
+        "source": "opencode-quota", "package": "quenching-quota-opencode",
+        "does": "reads your Claude subscription token (OpenCode's auth.json, else Claude Code's "
+                ".credentials.json), sends it only to its own provider, Anthropic "
+                "(api.anthropic.com), and shows how much of the 5-hour and weekly windows is used"},
+}
 
 REPO = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
@@ -368,11 +385,14 @@ def plan_python() -> list[dict]:
 
 # ---- OpenCode -------------------------------------------------------------------------------
 
+def opencode_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or home() / ".config") / "opencode"
+
+
 def opencode_files() -> list[Path]:
     """The user's OpenCode config files that exist, as OpenCode reads them."""
     paths = [Path(os.environ["OPENCODE_CONFIG"])] if os.environ.get("OPENCODE_CONFIG") else []
-    base = os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")
-    paths += [Path(base) / "opencode" / name for name in OPENCODE_NAMES]
+    paths += [opencode_home() / name for name in OPENCODE_NAMES]
     return [path for path in dict.fromkeys(paths) if path.is_file()]
 
 
@@ -439,6 +459,227 @@ def plan_opencode_cleanup() -> list[dict]:
             _edit_json(p, mutate)
         out.append(action("opencode-cleanup", "todo", f"unlist {', '.join(retired)} from {path}", [path], apply))
     return out
+
+
+# ---- the OpenCode plugins --------------------------------------------------------------------
+# Each is copied to a folder of the person's, beside a state file of what was added or left out, so
+# it outlives this repository. Running this script is the person's opt-in: the deploy turns none on.
+
+PLUGIN_KEYS = ("plugins", "plugin")
+MARKER = ".quenching-plugin.json"
+
+
+def plugin_home() -> Path:
+    return Path(os.environ.get("XDG_DATA_HOME") or home() / ".local" / "share") / "quenching" / "plugins"
+
+
+def plugin_state() -> Path:
+    return plugin_home() / "state.json"
+
+
+def plugin_choices() -> tuple[dict, str | None]:
+    """`({plugin: "added" | "removed"}, error)`."""
+    if not plugin_state().is_file():
+        return {}, None
+    document, _strict, error = read_document(plugin_state())
+    if error is None and not isinstance(document, dict):
+        error = "the root must be an object"
+    return (document, None) if error is None else ({}, error)
+
+
+def _remember(name: str, choice: str) -> None:
+    _write_new(plugin_state(), {**plugin_choices()[0], name: choice})
+
+
+def entry_target(entry) -> str | None:
+    """The path or package a `plugins` entry names: a text, `{"package": …, "options": …}` or the
+    older `[path, options]`."""
+    if isinstance(entry, dict):
+        entry = entry.get("package")
+    elif isinstance(entry, list):
+        entry = entry[0] if entry else None
+    return entry if isinstance(entry, str) else None
+
+
+def entry_path(target: str, config: Path) -> Path | None:
+    """The path an entry of `config` names, or None for a package name."""
+    if target.startswith("file:"):
+        target = unquote(target[5:].removeprefix("//"))
+        target = target.lstrip("/") if WINDOWS else target
+    elif not (os.path.isabs(target) or re.match(r"(\.{1,2}|~)([\\/]|$)", target)):
+        return None
+    return config.parent / os.path.expanduser(target)
+
+
+def package_named(target: str, config: Path) -> tuple[str, bool]:
+    """`(name, exists)` of the package an entry names: read from its `package.json`, else the last
+    part of its path."""
+    path = entry_path(target, config)
+    if path is None:
+        return target[:1] + target[1:].partition("@")[0], True
+    last = re.split(r"[\\/]", target.rstrip("\\/"))[-1]
+    if not path.exists():
+        return last, False
+    folder = path if path.is_dir() else path.parent
+    for candidate in (folder, *folder.parents):
+        if (candidate / "package.json").is_file():
+            document = read_document(candidate / "package.json")[0]
+            return str(document.get("name")) if isinstance(document, dict) else last, True
+    return last, True
+
+
+def plugin_entries(documents: list[tuple[Path, dict]]) -> list[dict]:
+    """Every plugin the global configuration loads: `file`, `target`, `path`, the package `name`,
+    `exists`, and `off` for an entry whose leading `-` turns a plugin off."""
+    found = []
+    for config, document in documents:
+        for key in PLUGIN_KEYS:
+            entries = document.get(key)
+            for target in map(entry_target, entries if isinstance(entries, list) else []):
+                if not target:
+                    continue
+                off = target.startswith("-")
+                name, exists = package_named(target[off:], config)
+                found.append({"file": config, "target": target, "off": off, "name": name,
+                              "exists": exists, "path": entry_path(target[off:], config)})
+    # OpenCode also loads each package folder it finds here, with no entry.
+    folder = opencode_home() / "plugins"
+    for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+        if (path / "package.json").is_file():
+            found.append({"file": folder, "target": path.name, "off": False, "exists": True,
+                          "name": package_named(str(path), folder)[0], "path": path})
+    return found
+
+
+def _version(text) -> tuple[int, ...]:
+    return tuple(int(part) for part in re.findall(r"\d+", str(text)))
+
+
+def copy_state(name: str) -> str:
+    """The per-user copy: `absent`, `foreign` (not written by this script), `broken` (a file is
+    gone), `older` than this repository's, or `current`."""
+    folder = plugin_home() / name
+    if not os.path.lexists(folder):
+        return "absent"
+    marker = read_document(folder / MARKER)[0]
+    if folder.is_symlink() or not isinstance(marker, dict) or not isinstance(marker.get("files"), list):
+        return "foreign"
+    if not all((folder / str(rel)).is_file() for rel in marker["files"]):
+        return "broken"
+    return "older" if _version(marker.get("version")) < _version(CONFIG.get("version")) else "current"
+
+
+def plugin_source(name: str) -> Path:
+    return REPO / ".agents" / "quenching" / "assets" / PLUGINS[name]["source"]
+
+
+def _install_copy(name: str) -> None:
+    """The payload's plugin as the per-user copy, built beside it and swapped in whole."""
+    folder = plugin_home() / name
+    new, old = folder.with_name(f".{name}.new"), folder.with_name(f".{name}.old")
+    for leftover in (new, old):
+        if leftover.exists():
+            shutil.rmtree(leftover)
+    shutil.copytree(plugin_source(name), new)
+    files = sorted(path.relative_to(new).as_posix() for path in new.rglob("*") if path.is_file())
+    (new / MARKER).write_text(dump({"version": CONFIG.get("version"), "files": files}), encoding="utf-8")
+    if folder.exists():
+        folder.rename(old)
+    new.rename(folder)
+    if old.exists():
+        shutil.rmtree(old)
+
+
+def _list_plugin(config: Path, target: str) -> None:
+    document = read_document(config)[0] if config.is_file() else {}
+    document.setdefault("plugins", []).append(target)
+    _write_new(config, document)
+
+
+def plan_opencode_plugins(without=(), again=()) -> list[dict]:
+    """One line for each of `PLUGINS`. A plugin the person lists some other way is left as it is,
+    and one the person removed or left out is not added again."""
+    documents, unread = [], []
+    for path in opencode_files():
+        document, strict, error = read_document(path)
+        if error or not isinstance(document, dict):
+            unread.append(f"{path} could not be read ({error or 'the root must be an object'})")
+        else:
+            documents.append((path, document, strict))
+    entries = plugin_entries([(path, document) for path, document, _strict in documents])
+    return [_plan_plugin(name, documents, unread, entries, name in without, name in again)
+            for name in PLUGINS]
+
+
+def _plan_plugin(name: str, documents: list, unread: list[str], entries: list[dict],
+                 leave_out: bool, again: bool) -> dict:
+    folder, state = plugin_home() / name, copy_state(name)
+    names = (name, PLUGINS[name]["source"], PLUGINS[name]["package"])
+
+    def line(kind: str, said: str, writes=(), apply=None, snippet=None) -> dict:
+        return action("opencode-plugins", kind, f"{name} — {said}. It {PLUGINS[name]['does']}; "
+                      "it runs no program but `cq`, and removing its `plugins` entry turns it off",
+                      writes, apply, snippet)
+
+    mine = [entry for entry in entries if entry["name"] in names or entry["path"] == folder]
+    listed = [entry for entry in mine if not entry["off"]]
+    choices, error = plugin_choices()
+    if error:
+        return line("manual", f"{plugin_state()} could not be read ({error}): repair it, or delete "
+                    "it to forget which plugins you turned off")
+    if leave_out:
+        if listed:
+            return line("manual", f"to leave it out, remove `{listed[0]['target']}` from "
+                        f"{listed[0]['file']}, then run this again")
+        if choices.get(name) == "removed":
+            return line("n/a", "left out")
+        return line("todo", f"leave it out from now on, remembered in {plugin_state()}",
+                    [plugin_state()], lambda: _remember(name, "removed"))
+
+    stale = state in ("absent", "broken", "older")
+    carried = (plugin_source(name) / "package.json").is_file()
+    missing = f"{plugin_source(name)} is not there: run `cq deploy --write` in {REPO}, then this again"
+    if listed:
+        where = f"listed in {listed[0]['file']} as `{listed[0]['target']}`"
+        if not stale or not any(entry["path"] == folder for entry in listed):
+            return line("ok", where)
+        what = "update" if state == "older" else "repair"
+        if not carried:
+            return line("manual", f"{what} its copy: {missing}")
+        return line("todo", f"{what} its copy in {folder}", [folder], lambda: _install_copy(name))
+    if mine:
+        return line("n/a", f"turned off by `{mine[0]['target']}` in {mine[0]['file']}")
+    if choices.get(name) and not again:
+        return line("n/a", ("left out" if choices[name] == "removed" else "you removed its entry")
+                    + f"; `bootstrap.sh --write --with-plugin {name}` turns it on again")
+    if state == "foreign":
+        return line("manual", f"{folder} was not written by this script, so it is not replaced: "
+                    "move it away")
+    if stale and not carried:
+        return line("manual", missing)
+
+    config, strict, held = next(
+        ((path, strict, document) for path, document, strict in documents
+         if isinstance(document.get("plugins"), list)),
+        (documents[0][0], documents[0][2], documents[0][1]) if documents
+        else (opencode_home() / "opencode.json", True, {}))
+    snippet = f'add to its "plugins" list:  {json.dumps(str(folder), ensure_ascii=False)}'
+    why = ("; ".join(unread) if unread
+           else f"{config} has a `plugins` that is not a list" if not isinstance(held.get("plugins", []), list)
+           else f"{config} carries comments, so it is not rewritten" if not strict else None)
+    if why:
+        # The copy goes in all the same, so the line to paste names a folder that exists.
+        copy = [folder] if stale else []
+        return line("todo" if copy else "manual", (f"copy it to {folder}; " if copy else "") + why, copy,
+                    (lambda: _install_copy(name)) if copy else None, snippet)
+
+    def apply() -> None:
+        if stale:
+            _install_copy(name)
+        _list_plugin(config, str(folder))
+        _remember(name, "added")
+    return line("todo", f"install it in {folder} and list it in {config}",
+                [*([folder] if stale else []), config, plugin_state()], apply)
 
 
 # ---- access to the slots and the sibling stores ---------------------------------------------
@@ -526,8 +767,7 @@ def plan_opencode_access() -> list[dict]:
         return _no_family("opencode-access")
     wanted = family_patterns(primary, str(home()))
     existing = opencode_files()
-    target = existing[0] if existing else Path(
-        os.environ.get("XDG_CONFIG_HOME") or str(home() / ".config")) / "opencode" / "opencode.json"
+    target = existing[0] if existing else opencode_home() / "opencode.json"
     documents, unread = [], []
     mine, strict = {}, True
     for path in existing:
@@ -722,13 +962,14 @@ def retired_plugins_found() -> bool:
     return False
 
 
-def build_plan(backup: Path, cleanup: bool = False) -> list[dict]:
+def build_plan(backup: Path, cleanup: bool = False, without=(), again=()) -> list[dict]:
     harnesses = CONFIG.get("harnesses", [])
     out = plan_launcher(backup)
     if "claude" in harnesses:
         out += plan_python() + plan_claude_access()
     if "opencode" in harnesses:
-        out += plan_opencode_depth() + plan_opencode_access()
+        out += (plan_opencode_depth() + plan_opencode_access()
+                + plan_opencode_plugins(without, again))
         if cleanup:
             out += plan_opencode_cleanup()
     if "claude" in harnesses and cleanup:
@@ -740,11 +981,11 @@ def build_plan(backup: Path, cleanup: bool = False) -> list[dict]:
 
 def back_up(path: str, backup: Path) -> str | None:
     source = Path(path)
-    if not source.is_file():
+    if not source.exists():
         return None
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(source).lstrip("/\\"))
     backup.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, backup / name)
+    (shutil.copytree if source.is_dir() else shutil.copy2)(source, backup / name)
     return str(backup / name)
 
 
@@ -762,11 +1003,18 @@ def main(argv: list[str]) -> int:
     mode.add_argument("--write", action="store_true", help="list, back up and apply")
     parser.add_argument("--cleanup-plugins", action="store_true",
                         help="also unregister the retired quenching plugins (opt-in)")
+    parser.add_argument("--without-plugin", action="append", default=[], choices=sorted(PLUGINS),
+                        help="leave this OpenCode plugin out; with --write, remembered")
+    parser.add_argument("--with-plugin", action="append", default=[], choices=sorted(PLUGINS),
+                        help="turn on again a plugin that was left out or removed")
     args = parser.parse_args(argv)
+    if set(args.without_plugin) & set(args.with_plugin):
+        parser.error("the same plugin is named in --without-plugin and --with-plugin")
     stamp = time.strftime("%Y%m%dT%H%M%S")
     backup = REPO / ".quenching" / "bootstrap" / "backups" / stamp
     try:
-        actions = build_plan(backup, args.cleanup_plugins)
+        chosen = (backup, args.cleanup_plugins, args.without_plugin, args.with_plugin)
+        actions = build_plan(*chosen)
     except OSError as exc:
         print(f"bootstrap: {exc}", file=sys.stderr)
         return 2
@@ -806,7 +1054,7 @@ def main(argv: list[str]) -> int:
             print(f"  failed {item['item']}: {exc}", file=sys.stderr)
     if failed:
         return 2
-    remaining = [a for a in build_plan(backup, args.cleanup_plugins) if a["state"] in ("todo", "manual")]
+    remaining = [a for a in build_plan(*chosen) if a["state"] in ("todo", "manual")]
     return 1 if remaining else 0
 
 

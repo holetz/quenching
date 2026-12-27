@@ -22,6 +22,7 @@ sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
 from quenching.common import access  # noqa: E402
 from quenching.deploy import bootstrap, opencode_rules  # noqa: E402
+from quenching.deploy import tree as deploy_tree  # noqa: E402
 
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
@@ -85,8 +86,9 @@ def guarded(root, script, *args, env):
 class Machine:
     """A throwaway home, repository and PATH, with the script rendered under it."""
 
-    def __init__(self, harnesses, vscode=False, version="test", beside=None):
-        """`beside`: another machine whose home and PATH this repository shares."""
+    def __init__(self, harnesses, vscode=False, version="test", beside=None, plugins=False):
+        """`beside`: another machine whose home and PATH this repository shares. `plugins` False: a
+        person who already left both OpenCode plugins out, so no other item's test installs them."""
         self._tmp = tempfile.TemporaryDirectory() if beside is None else None
         self.root = pathlib.Path(self._tmp.name) if beside is None else beside.root
         self.home, self.bin = self.root / "home", self.root / "bin"
@@ -96,6 +98,16 @@ class Machine:
         self.script = self.repo / ".quenching" / "bootstrap" / "bootstrap.py"
         rendered = bootstrap.files(PLUGIN_ROOT, version, harnesses, vscode)
         self.script.write_bytes(rendered[bootstrap.SCRIPT][0])
+        if "opencode" in harnesses:
+            for name in deploy_tree.BANDS:
+                for rel, (data, _mode) in deploy_tree.band_plugin_files(PLUGIN_ROOT, name).items():
+                    path = self.repo / ".agents" / "quenching" / "assets" / name / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            if not plugins:
+                state = self.home / ".local" / "share" / "quenching" / "plugins" / "state.json"
+                state.parent.mkdir(parents=True, exist_ok=True)
+                state.write_text('{"quenching-cache": "removed", "quenching-quota": "removed"}', encoding="utf-8")
         self.launcher_dir = self.home / ".local" / "bin"
         self.on_path = [str(self.launcher_dir)]
         self.calls = self.root / "calls.txt"
@@ -339,25 +351,35 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertIn("ok     opencode-depth", done.stdout)
 
     def retired_config(self, machine, extra=None):
+        """A global config that lists a retired plugin, one of the person's and their own checkout of
+        the two bands, which exists."""
+        root = machine.root / "x"
+        self.kept = [str(root / "mine"), f"{root}/integrations/opencode-quota/",
+                     str(root / "integrations" / "opencode-cache")]
+        for name in ("quota", "cache"):
+            package = root / "integrations" / f"opencode-{name}" / "package.json"
+            package.parent.mkdir(parents=True)
+            package.write_text(json.dumps({"name": f"quenching-{name}-opencode"}), encoding="utf-8")
         config = machine.home / ".config" / "opencode" / "opencode.json"
         config.parent.mkdir(parents=True)
-        document = {"experimental": {"todo": True},
-                    "plugins": ["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"]}
+        self.retired = str(root / "integrations" / "opencode-vitrine")
+        document = {"experimental": {"todo": True}, "plugins": [self.retired, *self.kept]}
         document.update(extra or {})
         config.write_text(json.dumps(document), encoding="utf-8")
         return config
 
-    def test_no_plugin_is_installed_and_a_retired_one_is_only_a_hint(self):
+    def test_a_retired_plugin_is_only_a_hint_and_the_persons_own_bands_are_kept(self):
         machine = self.machine(["opencode", "claude"])
         machine.fake("claude")
         config = self.retired_config(machine)
         done = machine.run("--write")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertIn("rerun with --cleanup-plugins", done.stdout)
-        self.assertNotIn("opencode-plugin", done.stdout)
+        for name, entry in zip(("cache", "quota"), reversed(self.kept)):
+            self.assertIn(f"ok     opencode-plugins: quenching-{name} — listed in {config} as `{entry}`", done.stdout)
         self.assertNotIn("claude-plugins", done.stdout)
         self.assertFalse(machine.calls.exists(), "the bootstrap ran `claude` without being asked to clean up")
-        self.assertEqual(["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"],
+        self.assertEqual([self.retired, *self.kept],
                          json.loads(config.read_text(encoding="utf-8"))["plugins"])
 
     def test_the_cleanup_unlists_only_the_retired_opencode_plugins_and_backs_the_file_up_once(self):
@@ -370,7 +392,7 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertNotIn("rerun with --cleanup-plugins", done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
         # The restored bands are not retired: the cleanup leaves them listed.
-        self.assertEqual(["/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"], document["plugins"])
+        self.assertEqual(self.kept, document["plugins"])
         self.assertEqual(4, document["experimental"]["subagent_depth"])
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
         self.assertEqual(1, len(saved))
