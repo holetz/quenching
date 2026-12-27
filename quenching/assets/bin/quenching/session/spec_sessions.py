@@ -95,6 +95,7 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
 
 def _shell_calls(command: str) -> list:
     """`(acts, id, target directory or None)` of the `cq` commands of one shell command."""
+    command = command.replace("\\\n", " ")       # a line continued with a backslash is one command
     if "cq" not in command or "<<" in command:      # a heredoc's lines are not commands
         return []
     values = {name: value.strip("\"'") for name, value in _SHELL_VAR.findall(command)}
