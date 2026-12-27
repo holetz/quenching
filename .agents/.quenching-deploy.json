@@ -732,6 +732,8 @@
 
     ".agents/quenching/assets/bin/quenching/toolchain/probe.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/toolchain/revision.py": "source",
+
     ".agents/quenching/assets/bin/quenching/toolchain/sources.py": "source",
 
     ".agents/quenching/assets/bootstrap/bootstrap.py": "source",
