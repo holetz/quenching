@@ -4,10 +4,10 @@ title: Front mold
 description: The one binding minimum for a local front declaration, route, align/status surface, disposition bands, with measured domain-specific deltas
 resource: docs/standards/architecture/{design-front.md,ops-front.md,proof-front.md,toolchain-front.md,delivery-front.md,security-pillar.md}, quenching/skills/**
 tags: [architecture, front, mold, design, ops, proof, toolchain, delivery, security]
-timestamp: 2026-08-31
+timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1066 and 1120 — the common front contract, its pre-adoption baseline and the final post-adoption footprint were measured against the tracked front and conductor surfaces
+source: specs 1066 and 1120 — the common front contract, its pre-adoption baseline and the final post-adoption footprint were measured against the tracked front and conductor surfaces; spec 3149 (the `flows` exception)
 maintainer: quenching
 ---
 
@@ -62,6 +62,14 @@ The normalized `cq <front>` route is the front's machine-facing boundary. At the
    namespace; and
 5. stable `doctor` and `status` verbs, where `doctor` verifies the declared surface and `status`
    reads it without writing.
+
+**One exception: the conducted pillar check.** `flows`
+([align-surface.md](align-surface.md) §The axis contract) has no `cq flows` route, because each of its
+checks is a verb of a pillar that already answers. In place of `doctor`, its `align.md` holds the one
+table of checks: code, read, remedy and who says yes. It adopts the rest of the mold: applicability
+first, one plan and one OK, the same reads as closing verifier, a read-only status and a residual
+report. A read that could not answer is reported as not answered, never as a finding or as conformant.
+A new front takes this exception only when it needs no read of its own shape.
 
 The plugin's `/quenching:<front>:align` and `/quenching:<front>:status` bodies are the human-facing
 surface around that route. A front may own extra verbs, but an extra verb is a declared delta and
@@ -149,6 +157,7 @@ The shared minimum does not erase these proven differences:
 | proof | `.agents/quenching.json` owns `proofRoot`, layers, fixtures, measured roots, exclusions and ratchet; layer markers and fixture reach are derived evidence; floors, CI and order evidence remain explicit; the target suite is not run by align or status; `pf-*` findings retain their bands. |
 | toolchain | `.agents/quenching.json` owns the declared toolchain scope; manifests, locks, language pins and tool configuration are inventoried without selecting versions or build policy; `tc-*` findings retain their owners. |
 | delivery | `.agents/quenching.json` and provider-equivalent workflow trees define applicability and inventory; triggers, jobs, reachability and release shape are reported while provider, environment, publication and permission policy remain target-owned; `delivery-*` findings retain their owners. |
+| flows | no owned tree and no route: the checks read `git`, `config` and `specs` verbs; it writes only keys of `.agents/quenching.json`, one `AGENTS.md` line and the clone's `core.hooksPath`; branch rules, workflows and credentials stay with the owner; `flow-*` findings carry their own authorization column in place of `bands.md`. |
 | security | the security pillar answers read-only questions over workflow permissions, secret-ignore coverage, advisory configuration and access ownership; it owns no converging tree, never exposes values and leaves every policy decision with the target owner. |
 
 These deltas are why the mold is a contract and not a shared runtime implementation. No generic

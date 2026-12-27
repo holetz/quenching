@@ -1,4 +1,4 @@
-"""`cq git release draft|tag|publish|status` — the changelog entry travels with the tag, and the tag
+"""`cq git release draft|tag|publish|status|proof` — the changelog entry travels with the tag, and the tag
 reaches the provider's own release surface (spec 2630).
 
 * `draft` builds the `## <version>` entry from what accumulated since the previous tag: the body of
@@ -17,6 +17,7 @@ reaches the provider's own release surface (spec 2630).
   branch, which must name the branch being published as its `releaseBranch` (spec 3012).
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
+* `proof` says whether the CI already judged the content of a commit (`release_proof.py`, spec 3149).
 * The push command handed to a person runs from any directory: it enters the checkout that holds the
   primary branch and calls that checkout's own `cq` (spec 2891).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
@@ -547,7 +548,13 @@ def _status(args) -> int:
     return cmd_status(args)
 
 
-ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status}
+def _proof(args) -> int:
+    from quenching.git.release_proof import cmd_proof
+    return cmd_proof(args)
+
+
+ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status,
+           "proof": _proof}
 
 
 def cmd_release(args) -> int:
@@ -585,5 +592,10 @@ def add_parser(sub) -> None:
     pp = rel.add_parser("status", help="the release's stages: which are on and why, the signal of each "
                                        "and the next one; writes nothing")
     pp.add_argument("--spec", metavar="ID", help="the conducting spec")
+    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
+    pp.add_argument("--json", action="store_true", help="machine-readable output")
+    pp = rel.add_parser("proof", help="whether the CI already judged the content of a commit, and which "
+                                      "workflow judged it more than once; writes nothing")
+    pp.add_argument("--commit", metavar="REV", help="default: the last merge into the remote's primary")
     pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
