@@ -20,6 +20,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 
 from quenching.deploy import bootstrap  # noqa: E402
+from quenching.deploy import tree as deploy_tree  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 
 DIR = ".quenching/bootstrap"
@@ -90,7 +91,14 @@ class Generated(unittest.TestCase):
             (self.target / rel).unlink()
         code, payload = self.deploy("--check")
         self.assertEqual(0, code, payload["changes"])
-        self.deploy("--write")
+        absent = [line for line in payload["warnings"] if "absent here" in line]
+        self.assertEqual(1, len(absent), payload["warnings"])
+        for said in (*bootstrap.FILES, "`cq deploy --write` generates"):
+            self.assertIn(said, absent[0])
+        _code, payload = self.deploy("--write")
+        self.assertFalse([line for line in payload["warnings"] if "absent here" in line])
+        self.assertFalse([line for line in self.deploy("--check")[1]["warnings"]
+                          if "absent here" in line])
         (self.target / bootstrap.SCRIPT).write_text("# stale\n", encoding="utf-8")
         code, payload = self.deploy("--check")
         self.assertEqual(0, code, payload["changes"])
@@ -100,6 +108,33 @@ class Generated(unittest.TestCase):
         code, payload = self.deploy("--check")
         self.assertEqual(0, code)
         self.assertFalse(any(bootstrap.SCRIPT in line for line in payload["warnings"]))
+
+    def test_a_deploy_from_the_targets_own_copy_leaves_the_versioned_files_alone(self):
+        def git(*argv):
+            return subprocess.run(["git", "-C", str(self.target), "-c", "user.name=t",
+                                   "-c", "user.email=t@example.com", *argv], check=True,
+                                  capture_output=True, text=True).stdout
+        with mock.patch.object(deploy_tree, "source_commit", return_value="a" * 40):
+            self.assertEqual(0, self.deploy("--write", "--modules", "core")[0])
+        (self.target / ".gitignore").write_text(".quenching/\nxdg-*/\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-qm", "deployed")
+        for rel in bootstrap.FILES:
+            (self.target / rel).unlink()
+        done = subprocess.run([sys.executable, str(self.target / ".agents/quenching/assets/bin/cq"),
+                               "deploy", "--target", str(self.target), "--write", "--json"],
+                              capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertTrue((self.target / bootstrap.SCRIPT).is_file())
+        self.assertEqual("a" * 40, self.manifest()["sourceCommit"])
+        self.assertEqual("", git("status", "--porcelain"))
+
+    def test_another_source_without_a_commit_records_none(self):
+        with mock.patch.object(deploy_tree, "source_commit", return_value="a" * 40):
+            self.deploy("--write", "--harness", "claude")
+        with mock.patch.object(deploy_tree, "source_commit", return_value=None):
+            self.deploy("--write", "--harness", "claude")
+        self.assertNotIn("sourceCommit", self.manifest())
 
     def test_the_vscode_flag_follows_the_declared_projection(self):
         config = self.target / ".agents/quenching.json"

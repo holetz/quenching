@@ -924,6 +924,9 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     }
     document["bootstrap"] = sorted(bootstrap_files)
     commit = None if hosted else source_commit(source)
+    if not commit and source.resolve() == (target / PAYLOAD).resolve():
+        # Deployed from the target's own copy: its bytes are the ones that commit wrote.
+        commit = (read_manifest(str(target)) or {}).get("sourceCommit")
     if commit:
         # What `cq deploy --write` compares with the next source: a source that no longer holds this
         # commit would take back what the target already carries (`cli.regression`).
