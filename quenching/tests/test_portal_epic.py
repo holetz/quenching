@@ -426,7 +426,7 @@ class UnreadPart(store.StoreCase, Screens):
         for heading, lost in (("Proposal", {"objective": ""}), ("Problem", {}), ("Validation", {"done_when": "", "criteria": []})):
             with self.subTest(heading=heading):
                 data = self.read(lambda argv: argv[0] == "section" and argv[1] == self.epic and heading in argv[2].split(","))
-                self.assertEqual({heading: "o blob não abre"}, data["unread"])
+                self.assertEqual({heading: "o store recusou o pedido; o detalhe está no terminal do portal"}, data["unread"])
                 self.assertEqual({**whole, **lost, "unread": data["unread"]}, data)
 
     def test_a_section_of_a_feature_is_named_on_the_feature(self):
@@ -434,7 +434,7 @@ class UnreadPart(store.StoreCase, Screens):
         self.assertNotIn("unread", data)
         first, second = data["features"]
         self.assertNotIn("unread_sections", first)
-        self.assertEqual({"Problem": "o blob não abre"}, second["unread_sections"])
+        self.assertEqual({"Problem": "o store recusou o pedido; o detalhe está no terminal do portal"}, second["unread_sections"])
         self.assertEqual([{"done": True, "text": "um critério"}], second["criteria"])
         self.assertEqual(2, len(second["stories"]))
 
@@ -443,7 +443,7 @@ class UnreadPart(store.StoreCase, Screens):
         data = self.read(lambda argv: argv[:2] == ["status", self.broken])
         first, second = data["features"]
         self.assertEqual(whole["features"][0], first)
-        self.assertEqual(("o blob não abre", [], "Feature B"), (second["unread"], second["stories"], second["title"]))
+        self.assertEqual(("o store recusou o pedido; o detalhe está no terminal do portal", [], "Feature B"), (second["unread"], second["stories"], second["title"]))
         self.assertEqual([self.whole], [t["id"] for t in second["depends_on"]])
         self.assertEqual({"key": "unread", "reason": f"stories da feature #{self.broken} não lidas"}, data["health"])
         self.assertEqual((whole["edges"], whole["critical_path"]), (data["edges"], data["critical_path"]))
@@ -455,7 +455,7 @@ class UnreadPart(store.StoreCase, Screens):
         for heading, near in (("Proposal", "Objetivo Não foi lido"), ("Validation", "Pronto quando Não foi lido")):
             with self.subTest(heading=heading):
                 self.draw(f"""
-assert.match(said(), /{near}. Motivo: o blob não abre/);
+assert.match(said(), /{near}. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.equal(by("not-read").length, 1);
 assert.match(said(), /2 features · 4 stories/);
 assert.doesNotMatch(said(), /ao menos/);
@@ -474,11 +474,11 @@ assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas 
 const row = page.all((n) => n.attrs["data-feature"] === BROKEN)[0];
 assert.match(row.text, /stories não lidas/);
 assert.doesNotMatch(row.text, /0 de 0|0%/);
-assert.match(by("members")[0].text.replace(/\\s+/g, " "), /Não foi lido. Motivo: o blob não abre/);
+assert.match(by("members")[0].text.replace(/\\s+/g, " "), /Não foi lido. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.equal(by("epic-graph").length, 1);
 await row.all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();
 const side = by("feature-detail")[0].text.replace(/\\s+/g, " ");
-assert.match(side, /Feature B.*Não foi lido. Motivo: o blob não abre.*Depende de Feature A.*Libera Não se sabe o que espera pelas stories dela/);
+assert.match(side, /Feature B.*Não foi lido. Motivo: o store recusou o pedido; o detalhe está no terminal do portal.*Depende de Feature A.*Libera Não se sabe o que espera pelas stories dela/);
 assert.doesNotMatch(side, /Nada espera por ela/);
 """.replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[:2] == ["status", self.broken])
 
@@ -517,7 +517,7 @@ assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /ao menos 3 stories
     def test_the_section_of_a_feature_that_was_not_read_is_named_beside_it(self):
         self.draw("""
 await page.all((n) => n.attrs["data-feature"] === BROKEN)[0].all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();
-assert.match(by("feature-detail")[0].text.replace(/\\s+/g, " "), /Critérios de aceite Não foi lido. Motivo: o blob não abre/);
+assert.match(by("feature-detail")[0].text.replace(/\\s+/g, " "), /Critérios de aceite Não foi lido. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.doesNotMatch(said(), /ao menos/);
 """.replace("BROKEN", f'"{self.broken}"'), lambda argv: argv[0] == "section" and argv[1] == self.broken and "Validation" in argv[2].split(","))
 

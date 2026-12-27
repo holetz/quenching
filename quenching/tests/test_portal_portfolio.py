@@ -12,9 +12,11 @@ import subprocess
 import tempfile
 import unittest
 from datetime import date
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
+from quenching.portal.panel import shown_reason
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, portfolio, reading, tarefas
@@ -237,6 +239,56 @@ class Unread(StoreCase):
         metrics = portfolio.Portfolio(loan=Refusing(lambda argv: argv[:2] == ["status", self.epic])).summary(self.ctx).metrics
         card = next(m for m in metrics if m.label == "Avanço dos épicos")
         self.assertEqual(("?", "1 épico não lido", ()), (card.value, card.text, card.bar))
+
+
+class HistoryNotRead(StoreCase):
+    def test_the_three_numbers_keep_their_place_with_a_clean_reason_and_are_asked_again(self):
+        class NoFlow:
+            refused = True
+
+            def verb(self, root, argv, stdin=None):
+                if argv[0] == "flow" and self.refused:
+                    return 2, {"ok": False, "code": "sp-git-fetch",
+                               "message": "https://forge.example/acme/specs.git was refused at /opt/mirror"}
+                return store_loan.verb(root, argv, stdin)
+
+        loan = NoFlow()
+        panel = portfolio.Portfolio(loan=loan)
+        shown = panel.portfolio(self.ctx, {})["indicators"]
+        self.assertEqual(["Entregas em 4 semanas", "Lead time mediano", "Espera por decisão", "Acima do prazo habitual"],
+                         [i["label"] for i in shown])
+        self.assertEqual({("—", shown_reason(""))},
+                         {(i["value"], i["unread"]) for i in shown if "unread" in i})
+        loan.refused = False
+        self.assertEqual(["Espera por decisão"], [i["label"] for i in panel.portfolio(self.ctx, {})["indicators"]])
+
+
+class FeatureLineStore(StoreCase):
+    """An epic over a feature with a task line the grammar does not read, and no other epic left unread."""
+
+    def setUp(self):
+        with mock.patch(f"{__name__}.BROKEN_EPIC", CAPTURED.format(title="Vazio")):
+            super().setUp()
+        self.backend.create_spec("plans", CAPTURED.format(title="Uma"))
+        story = str(self.backend.list_specs("plans")[-1]["id"])
+        self.backend.create_spec("plans", "---\ntitle: F\ndate: 2026-01-01\nlevel: feature\n---\n\n## Tasks\n\n"
+                                          f"- [ ] S1 Uma — spec: #{story}\n* [ ] S2 not read\n")
+        feature = str(self.backend.list_specs("plans")[-1]["id"])
+        self.backend.create_spec("plans", "---\ntitle: Outro\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                          f"- [ ] F1 F — spec: #{feature}\n- [ ] S2 Solta — spec: #{self.loose}\n")
+        self.of_feature = str(self.backend.list_specs("plans")[-1]["id"])
+
+
+class FeatureLines(FeatureLineStore):
+    def test_an_unread_line_of_a_feature_makes_the_count_a_floor_and_the_summary_partial(self):
+        summary = self.panel.summary(self.ctx)
+        self.assertTrue(summary.partial)
+        card, = (m for m in summary.metrics if m.label == "Avanço dos épicos")
+        self.assertIn("de ao menos", card.text)
+        self.assertEqual(("", ()), (card.unit, card.bar))
+        rows = {r["id"]: r for r in self.panel.portfolio(self.ctx, {})["rows"]}
+        self.assertEqual(1, rows[self.of_feature]["unread_lines"])
+        self.assertNotIn("unread_lines", rows[self.epic])
 
 
 class Checking(StoreCase):
