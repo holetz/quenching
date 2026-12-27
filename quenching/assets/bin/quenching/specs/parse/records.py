@@ -43,6 +43,11 @@ def spec_records(fm: dict, schema: dict | None = None) -> dict:
     return {k: (fm.get(k) or None) for k in record_keys(schema)}
 
 
+def is_revoked(fm: dict) -> bool:
+    """Whether the spec's approval stands taken back: `revoked:` with no `approved:` after it."""
+    return bool(fm.get("revoked")) and not fm.get("approved")
+
+
 # `parse_frontmatter` answers with its last copy of a key and skips a line it cannot place, so a
 # filled dict is not proof that the document's record was read. The functions down to
 # `record_defect` read the lines themselves (spec 2519).

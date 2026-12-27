@@ -1482,6 +1482,40 @@ class GitBackend(SpecBackend):
                 out.append(self._derive(snapshot, spec_id, "archive", path))
         return out
 
+    def read_spec_fetched(self, spec_id: int) -> dict | None:
+        """The spec after one fetch, this clone's unsent writes over it; the remote's own document
+        when the two conflict. None when the store holds none. A remote that does not answer
+        refuses."""
+        self._fetch(resolve=False)
+        self._tip_memo = None
+        tip, pending = self._local_tip(), self._pending()
+        snapshot = self._snapshot(tip)
+        if pending is not None:
+            replay = self._replay(pending, tip)
+            if spec_id not in {c["id"] for c in replay["conflicts"]}:
+                snapshot = _Tree(self, replay["view"])
+        index = self._index(snapshot)
+        if spec_id not in index:
+            return None
+        phase, path = index[spec_id]
+        return derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+
+    def write_spec_now(self, spec_id: int, judge) -> None:
+        """One document rewritten and sent at once, nothing of it left in this clone when it is
+        not: `judge(info)` answers the new text from what the remote holds with the unsent writes
+        over it, again on every attempt, and raises to write nothing."""
+        def apply(snapshot):
+            index = self._index(snapshot)
+            if spec_id not in index:
+                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                               f"'{self.branch}'", id=spec_id)
+            phase, path = index[spec_id]
+            info = derive_info(self._descriptor(spec_id, phase, path), snapshot[path][1])
+            text = guard_store_write(judge(info), self.repo_root, info["text"], BackendRefusal)
+            return {path: text}, None
+
+        self._store(apply, f"write {spec_id}")
+
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
 

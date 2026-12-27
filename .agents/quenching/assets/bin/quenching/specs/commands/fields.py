@@ -9,11 +9,14 @@ from __future__ import annotations
 import datetime
 import json
 import re
+import sys
 
 from quenching.common.output import say as print
 from quenching.common.config import GitFlowRefusal
 from quenching.common.workspace import CQ
+from quenching.specs import claims
 from quenching.specs.backends import open_backend
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config, resolve_type_key
 from quenching.specs.parse import derive_info, execution
@@ -23,7 +26,7 @@ from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, sc
                                           set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title,
                                           set_heading_title, strip_frontmatter_keys)
-from quenching.specs.parse.records import record_keys, unreadable_reason
+from quenching.specs.parse.records import is_revoked, record_keys, unreadable_reason
 from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
                                             is_approval_version, ready_report)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
@@ -427,21 +430,123 @@ def revoked_document(info: dict, reason: str, by: str, person: str, day: str) ->
     return execution.append(derive_info(info, text), "Execution", line), record
 
 
+def _started_refusal(info: dict) -> dict | None:
+    """Why the document of `info` says its build started, or cannot say it did not."""
+    unreadable = unreadable_reason(info, "approved", "branch", "pr", "merge")
+    if unreadable:
+        return {"code": "sp-record-unreadable", "message": unreadable}
+    if info["phase"] == "archive":
+        sign = "the spec is archived"
+    elif held := [n for n in ("branch", "pr", "merge") if info["frontmatter"].get(n)]:
+        sign = f"it carries a `{held[0]}:` record"
+    elif any(t["checked"] or t["blocked"] for t in info["tasks"]):
+        sign = "a task is ticked or blocked"
+    else:
+        return None
+    return _started(sign)
+
+
+def _started(sign: str) -> dict:
+    return {"code": "sp-revoke-started", "sign": sign,
+            "message": f"the build started ({sign}), so the approval stays: stop the build, then "
+                       "abandon the spec or replan it"}
+
+
+def _unreachable(why: str) -> dict:
+    return {"code": "sp-revoke-remote",
+            "message": "the remote could not be reached, and without it no lease keeps a build "
+                       f"from starting meanwhile, so nothing was revoked: {why}"}
+
+
+def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: str) -> dict:
+    """The record written, with the spec's lease held from before the read to after the push;
+    raises `BackendRefusal`."""
+    try:
+        store = claims.Store(root)
+        if store.scope != "remote":
+            raise BackendRefusal(_unreachable("there is no `origin`"))
+        me = claims.holder_of(claims.machine_id(root), claims.session_id())
+        sha, lease = store.read(info["id"])
+        at = claims.now()
+        current = claims.view(lease, me, at) if sha else None
+        if current and current["live"]:
+            raise BackendRefusal(_started(f"{current['holder']} holds a live lease until "
+                                          f"{current['expires']}"))
+        mine = store.make(claims.new_lease(info["id"], me, None, claims.REVOKE_MINUTES, at,
+                                           stage=claims.REVOKE_STAGE))
+        if not store.swap(info["id"], mine, sha):
+            raise BackendRefusal(_started("another writer just took the lease"))
+    except claims.ClaimError as refused:
+        raise BackendRefusal(_unreachable(str(refused))) from None
+    person, day, seen = _actor_id(root), datetime.date.today().isoformat(), {}
+
+    def judge(fresh: dict) -> str:
+        # A second attempt follows a push refused as stale: the spec itself must not have moved.
+        if seen.setdefault("text", fresh["text"]) != fresh["text"]:
+            raise BackendRefusal({"code": "sp-revoke-changed",
+                                  "message": "the spec changed while the revocation was being "
+                                             "sent, so nothing was revoked; read it again"})
+        refusal = _revoke_refusal(args, fresh, reason, by) or _started_refusal(fresh)
+        if refusal:
+            raise BackendRefusal(refusal)
+        text, seen["record"] = revoked_document(fresh, reason, by, person, day)
+        return text
+
+    try:
+        backend.write_spec_now(int(info["id"]), judge)
+    finally:
+        try:
+            store.swap(info["id"], None, mine)
+        except claims.ClaimError as refused:
+            print(f"warning: the revocation's lease stays until it expires: {refused}",
+                  file=sys.stderr)
+    return seen["record"]
+
+
 def _cmd_revoke(args, root: str, out: Emitter, backend, info: dict) -> int:
     reason = args.revoke.strip()
     given = [pair.partition("=")[2].strip() for pair in args.set or []]
     by = given[-1] if given else "human"
-    refusal = _revoke_refusal(args, info, reason, by)
-    if refusal:
-        out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
-                 f"refused: {refusal['message']}")
+    try:
+        # Judged on what the remote holds: an approval or a build of another machine counts.
+        try:
+            info = backend.read_spec_fetched(int(info["id"])) or info
+        except BackendRefusal as refused:
+            raise BackendRefusal(_unreachable(str(refused.err.get("message")))) from None
+        refusal = _revoke_refusal(args, info, reason, by) or _started_refusal(info)
+        if refusal:
+            raise BackendRefusal(refusal)
+        record = _revoke_under_lease(args, root, backend, info, reason, by)
+    except BackendRefusal as refused:
+        out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refused.err},
+                 f"refused: {refused.err.get('message')}")
         return 2
-    text, record = revoked_document(info, reason, by, _actor_id(root),
-                                    datetime.date.today().isoformat())
-    backend.write_spec(info, text)
     out.emit(args.json, {"ok": True, "id": info["id"], "record": "revoked", "value": record},
              f"{info['id']} — approval revoked: {reason}")
     return 0
+
+
+def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
+    """Why `branch:` is not stamped: a revocation under way, or one that stands. A remote that
+    does not answer leaves what the clone holds to judge, as an unreserved build goes on."""
+    if str(info["id"]).isdigit():
+        try:
+            store = claims.Store(root)
+            sha, lease = store.read(info["id"])
+            if sha and claims.revoking(claims.view(lease, "", claims.now())):
+                return {"code": "sp-record-revoking",
+                        "message": "the approval is being revoked now; read the spec again"}
+        except claims.ClaimError:
+            pass
+        try:
+            info = backend.read_spec_fetched(int(info["id"])) or info
+        except (AttributeError, BackendRefusal):
+            pass
+    if not is_revoked(info["frontmatter"]):
+        return None
+    return {"code": "sp-record-revoked",
+            "message": f"the approval of spec {info['id']} was revoked, so no build starts on "
+                       "it: a person approves it again first"}
 
 
 def cmd_record(args, root: str, out: Emitter) -> int:
@@ -627,6 +732,10 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                       "given": merged.get("until"), "message": message},
                      f"refused: {message}")
             return 2
+    if args.name == "branch" and (refusal := _branch_after_revocation(root, backend, info)):
+        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
+        return 2
     if supersede is not None:
         merged["supersedes"] = str(current.get("work", "")).strip()
         merged["reason"] = supersede.strip()

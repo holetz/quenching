@@ -3,15 +3,19 @@ the build and what the readers answer afterwards. Over a temporary git store."""
 from __future__ import annotations
 
 import datetime
+import io
 import json
 import os
 import pathlib
+import shutil
+import subprocess
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
+from quenching.specs import claims
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 
@@ -124,3 +128,157 @@ class TheRevocation(RevokeFixture):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TheBuildStarted(RevokeFixture):
+    """Each sign of a started build refuses, writing nothing."""
+
+    def setUp(self):
+        super().setUp()
+        self.approve()
+
+    def assert_started(self, sign: str, root=None) -> None:
+        before = self.document()
+        said = self.assert_refused("sp-revoke-started", self.revoke(root=root))
+        self.assertIn(sign, said["sign"])
+        self.assertIn("abandon", said["message"])
+        self.assertEqual(before, self.document())
+
+    def stamp(self, name: str, *pairs: str) -> None:
+        sets = [word for pair in pairs for word in ("--set", pair)]
+        code, said = self.cli("record", self.one, name, *sets)
+        self.assertEqual(0, code, said)
+
+    def test_a_branch_record_unsent_or_sent(self):
+        self.stamp("branch", "base=develop", "work=feat/x")
+        self.assert_started("branch:")
+        self.assertEqual(0, self.cli("push")[0])
+        self.assert_started("branch:")
+
+    def test_a_pr_record(self):
+        self.stamp("pr", "number=1", "url=https://example.test/1", "date=2027-01-10")
+        self.assert_started("pr:")
+
+    def test_a_merge_record(self):
+        self.stamp("merge", "strategy=squash", "subject=x")
+        self.assert_started("merge:")
+
+    def test_a_ticked_task_and_a_blocked_one(self):
+        with mock.patch("sys.stdin", io.StringIO("### 1. A\n\n- [ ] 1.1 Fazer\n      files: a.txt\n")):
+            self.assertEqual(0, self.cli("section", self.one, "Tasks", "--write")[0])
+        self.assertEqual(0, self.cli("task", "--spec", self.one, "--block", "1.1",
+                                     "--reason", "espera")[0])
+        self.assert_started("ticked or blocked")
+        self.assertEqual(0, self.cli("task", "--spec", self.one, "--check", "1.1")[0])
+        self.assert_started("ticked or blocked")
+
+    def test_an_archived_spec(self):
+        with mock.patch("sys.stdin", io.StringIO("Abandonada.\n")):
+            self.assertEqual(0, self.cli("section", self.one, "Outcome", "--write")[0])
+        with mock.patch("sys.stdin", io.StringIO("Um problema.\n")):
+            self.assertEqual(0, self.cli("section", self.one, "Problem", "--write")[0])
+        code, said = self.cli("promote", self.one, "--outcome", "abandoned")
+        self.assertEqual(0, code, said)
+        self.assert_started("archived")
+
+    def test_a_run_record_alone_is_no_sign(self):
+        self.stamp("run", "state=continue", "verifier=not-run", "date=2027-01-10")
+        code, said = self.revoke()
+        self.assertEqual(0, code, said)
+
+    def test_a_live_lease_of_this_machine_and_a_lapsed_one(self):
+        self.assertEqual(0, self.cli("claim", "acquire", self.one)[0])
+        self.assert_started("live lease")
+        later = claims.now() + datetime.timedelta(hours=2)
+        with mock.patch.object(claims, "now", return_value=later):
+            code, said = self.revoke()
+        self.assertEqual(0, code, said)
+        self.assertEqual({}, claims.Store(self.path).heads(self.one))
+
+    def test_a_remote_that_does_not_answer(self):
+        before = self.document()
+        away = self.remote + ".away"
+        os.rename(self.remote, away)
+        try:
+            self.assert_refused("sp-revoke-remote", self.cli(
+                "record", self.one, "approved", "--revoke", REASON))
+        finally:
+            os.rename(away, self.remote)
+        self.assertEqual(before, self.document())
+
+    def test_the_revocation_is_on_the_remote_when_it_answers(self):
+        self.assertEqual(0, self.revoke()[0])
+        blob = subprocess.run(["git", "-C", self.remote, "show", f"quenching:specs/{self.one}.md"],
+                              capture_output=True, text=True, check=True).stdout
+        self.assertIn("revoked:", blob)
+        self.assertNotIn("\napproved:", blob)
+        self.assertEqual({}, claims.Store(self.path).heads(self.one))
+
+
+class TheRace(RevokeFixture):
+    """Two clones over one bare remote, and the two sides of one machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.approve()
+        self.assertEqual(0, self.cli("push")[0])
+        self.other = str(pathlib.Path(self.path).parent / f"{pathlib.Path(self.path).name}-outro")
+        subprocess.run(["git", "clone", "--quiet", self.remote, self.other], check=True,
+                       capture_output=True)
+        self.addCleanup(shutil.rmtree, self.other, True)
+
+    def claim(self, action: str = "acquire", root=None):
+        return self.fresh("claim", action, self.one, root=root)
+
+    def stamp_branch(self, root=None):
+        return self.fresh("record", self.one, "branch", "--set", "base=develop", "--set",
+                          "work=feat/x", root=root)
+
+    def test_with_the_builds_lease_held_the_revocation_is_refused(self):
+        self.assertEqual(0, self.claim(root=self.other)[0])
+        before = self.document()
+        self.assert_refused("sp-revoke-started", self.revoke())
+        self.assertEqual(before, self.document())
+
+    def test_with_the_revocations_lease_held_nothing_starts_on_either_machine(self):
+        store = claims.Store(self.path)
+        me = claims.holder_of(claims.machine_id(self.path), "s1")
+        lease = claims.new_lease(self.one, me, None, claims.REVOKE_MINUTES, claims.now(),
+                                 stage=claims.REVOKE_STAGE)
+        self.assertTrue(store.swap(self.one, store.make(lease), None))
+        for root in (self.path, self.other):
+            for action in ("acquire", "renew", "take", "release"):
+                code, said = self.claim(action, root=root)
+                self.assertEqual((1, "revoking"), (code, said.get("reason")), (root, action, said))
+            self.assert_refused("sp-record-revoking", self.stamp_branch(root))
+        self.assert_refused("sp-revoke-started", self.revoke())
+
+    def test_after_it_landed_nothing_starts_on_either_machine(self):
+        self.assertEqual(0, self.cli("show", self.one, root=self.other)[0])   # a cache to outdate
+        self.assertEqual(0, self.revoke()[0])
+        for root in (self.path, self.other):
+            code, said = self.claim(root=root)
+            self.assertEqual((1, "revoked", REASON),
+                             (code, said.get("reason"), said.get("revoked", {}).get("reason")), said)
+            self.assertEqual({}, claims.Store(root).heads(self.one))
+            self.assert_refused("sp-record-revoked", self.stamp_branch(root))
+
+    def test_a_write_on_the_spec_between_the_read_and_the_push_fails_the_revocation(self):
+        real = GitBackend._push
+        raced = []
+
+        def push(backend, lease, commit, **limit):
+            if not raced and "refs/heads/quenching" in (lease or ""):
+                raced.append(True)
+                self.assertEqual(0, self.cli("record", self.one, "branch", "--set", "base=develop",
+                                             "--set", "work=feat/x", root=self.other)[0])
+                self.assertEqual(0, self.cli("push", root=self.other)[0])
+            return real(backend, lease, commit, **limit)
+
+        with mock.patch.object(claims, "revoking", return_value=False), \
+                mock.patch.object(GitBackend, "_push", push):
+            code, said = self.revoke()
+        self.assertEqual((True, 2), (bool(raced), code), said)
+        self.assertIn(said["code"], ("sp-revoke-changed", "sp-revoke-started"), said)
+        self.assertIn("approved:", self.document())
+        self.assertIsNone(self.record("revoked"))
