@@ -16,10 +16,14 @@ flow already holds; its back-merge is step 6 here.
   `needs-human:`). The promote is not done while it is listed.
 - **`promotion: merge`** → its steps 2 and 3, the whole integration branch.
 - **`selective`** → its §Selective promotion with the members' ids. `signal.branch` names the branch
-  step 3 built and pushed: go straight to the PR. `signal.missing` lists commits it lacks: a fix that
+  step 3 built and pushed: go to the PR, after the check below. `signal.missing` lists commits it lacks: a fix that
   arrived later (`resume=true`, and step 3's part f), or a copy that came out empty (`skipped`, reason
   `empty`). The empty one keeps its member in `waiting` until the primary has its trailer: before the PR,
   on that branch, `git commit --allow-empty` with `(cherry picked from commit <sha>)` in the body, and push.
+- **Under `selective`, the pushed promotion branch is checked before its PR.** After its last push and
+  before `pr_create`, read `git_read(verb="release_status", spec=<id>, remote="<remote>")` again.
+  `vulnerabilityCheck: true` → `toolchain_read(verb="outdated", rev="<vulnerabilityCommit>")`; exit 1
+  or 2 stops before the PR, shown as in step 1.
 - A release spec (a composite) goes as `spec=<release>` on `pr_create` and `pr_merge`, which stamp its
   `pr` and `merge`. A spec conducting its own release passes no `spec=`: those records are its own PR's.
 - `waiting` empty with `unreleased` listed → the PR merged and only the stamps are missing: stamp

@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path
 
-from quenching.common.deploy import PAYLOAD, read_manifest
+from quenching.common.config import CONFIG_FILES
+from quenching.common.deploy import PAYLOAD, manifest_path, read_manifest
 from quenching.common.git import _git_run, path_text
 
 UV, NPM, ACTIONS = "uv", "npm", "github-actions"
@@ -36,6 +37,9 @@ _FOREIGN = frozenset({"node_modules", "fixtures", "testdata", ".git", ".venv", "
 _USES = re.compile(r"""^\s*(?:-\s+)?["']?uses["']?\s*:\s*["']?"""
                    r"""([\w.-]+/[\w.-]+)(?:/[^@\s"']*)?@([^\s"'#]+)""", re.MULTILINE)
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_ACTION_FILES = frozenset({"action.yml", "action.yaml"})
+# Read beside the manifests: how a registry is reached.
+_SETTINGS = frozenset({"uv.toml", ".npmrc"})
 
 
 @dataclass
@@ -61,11 +65,45 @@ def read_json(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _files(root: Path) -> list[str]:
-    """The tracked files, or every file of a folder git tracks nothing in."""
-    _code, out, _err = _git_run(str(root), "ls-files", "-z", raw=True)
-    found = [path_text(name) for name in out.split("\0") if name]
-    if not found:
+def _workflow(path: str) -> bool:
+    return (fnmatch(path, ".github/workflows/*.y*ml")
+            or posixpath.basename(path) in _ACTION_FILES)
+
+
+def is_read(path: str) -> bool:
+    """Whether the dependency check reads the file at `path`, or counts that it is there: what a
+    copy of a commit must hold (spec 3189)."""
+    name = posixpath.basename(path)
+    if (name in _LOCKS or name in _SETTINGS or name in _SIBLING_LOCKS or _workflow(path)
+            or any(name in locks for locks in _SIBLING_LOCKS.values())
+            or any(fnmatch(name, pattern) for pattern, _ecosystem in _OTHERS)):
+        return True
+    beside = (*CONFIG_FILES, Path(manifest_path("")).as_posix())
+    return any(path == known or path.endswith(f"/{known}") for known in beside)
+
+
+def ecosystem_of(path: str) -> str | None:
+    """The ecosystem a file that is read belongs to, None for one that belongs to none."""
+    name = posixpath.basename(path)
+    if name in _LOCKS:
+        return _LOCKS[name]
+    if name in ("package.json", ".npmrc"):
+        return NPM
+    if name in ("pyproject.toml", "uv.toml"):
+        return UV
+    if _workflow(path):
+        return ACTIONS
+    return next((ecosystem for pattern, ecosystem in _OTHERS if fnmatch(name, pattern)), None)
+
+
+def _files(root: Path, listed: list[str] | None = None) -> list[str]:
+    """The tracked files, or every file of a folder git tracks nothing in; `listed` names them
+    where `root` is a copy of a commit."""
+    found = listed
+    if found is None:
+        _code, out, _err = _git_run(str(root), "ls-files", "-z", raw=True)
+        found = [path_text(name) for name in out.split("\0") if name]
+    if not found and listed is None:
         for folder, folders, names in os.walk(root):
             folders[:] = [name for name in folders if name not in _FOREIGN]
             here = Path(folder).relative_to(root)
@@ -132,10 +170,10 @@ def is_sha(ref: str) -> bool:
     return _SHA.fullmatch(ref) is not None
 
 
-def declared(root: str | Path) -> dict[str, Declared]:
+def declared(root: str | Path, listed: list[str] | None = None) -> dict[str, Declared]:
     """Every ecosystem the repository declares, by name."""
     root = Path(root)
-    files = _files(root)
+    files = _files(root, listed)
     tracked = set(files)
     found: dict[str, Declared] = {}
 
@@ -159,8 +197,7 @@ def declared(root: str | Path) -> dict[str, Declared]:
                     and not _under(folder, _SIBLING_LOCKS[name], tracked)
                     and _declares_dependencies(root / path)):
                 entry(ecosystem).loose.append(path)
-        if (fnmatch(path, ".github/workflows/*.y*ml")
-                or name in {"action.yml", "action.yaml"}):
+        if _workflow(path):
             uses = action_uses(root, path)
             if any(is_sha(ref) for _slug, ref in uses):
                 entry(ACTIONS).exact.append(path)

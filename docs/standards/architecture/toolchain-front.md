@@ -172,6 +172,27 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **The target's `.npmrc` is read in place**, through a symbolic link in the throwaway folder, so no
   copy of its token exists. Where a link cannot be made, the copy is created readable by its owner
   alone and takes the mode of the source. SIGTERM removes the folder.
+- **`--rev <revision>` (`rev` on the tool) judges a commit** instead of the checkout. The files the
+  check reads, its configuration included, are copied out of the commit's tree into a temporary folder
+  that is its own repository top, and the same readers run there; which names those are is declared in
+  `common/ecosystems.py`. Nothing is fetched or checked out, replace refs are not followed, and the
+  payload names the sha in `commit` (null when the checkout was read). A file the commit lists and that
+  cannot be read (missing object, symbolic link, a path that leaves the folder) is an `unchecked` entry
+  whose dependency is its path; a configuration file in that state refuses (`tc-revision-unreadable`,
+  exit 2). Submodules are not followed. A configuration provider other than the file one is asked about
+  the repository.
+- **Under `--rev`, the commit's `.npmrc` at the lock's folder wins.** Else the checkout's file there is
+  used when git does not track it: linked in place, never copied, printed or reported. Where no
+  symbolic link can be made (some Windows setups) it is not used, and the run says why: what only it
+  reaches is `unchecked`. A file with a credential tied to no registry host is not used either, so a
+  token goes only to the host it names.
+- **Nothing `npm` or a registry says is copied into what the run returns**, with `--rev` or without:
+  either may repeat the token it was sent, and no value is searched for and hidden. A vulnerability
+  keeps the name and version of the lock, and an advisory id, a severity and a `fixedIn` only in their
+  known shapes: else the word `unknown`, which still blocks. A newer version is proposed only when it
+  is a plain release or a usual pre-release word. A failed call is a fixed sentence with npm's error
+  code, when it is a known one, and the command that shows the rest to the person. No registry that
+  `npm` reports is named.
 - **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
   name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
   - `uv`: a package the lock takes from a registry other than PyPI;
@@ -198,8 +219,8 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
   finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
 - **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
-  (`specs.release.blockVulnerabilityFrom`) blocks, or, with it declared, an `unchecked` dependency; 2 is an invalid policy, or a configuration that
-  cannot be read.
+  (`specs.release.blockVulnerabilityFrom`) blocks, or, with it declared, an `unchecked` dependency; 2 is an invalid policy, a configuration that
+  cannot be read, or a `--rev` that names no commit.
 - Folders named `fixtures`, `testdata` or `node_modules`, and what `cq deploy` installed, declare
   nothing.
 
