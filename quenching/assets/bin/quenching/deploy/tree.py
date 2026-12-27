@@ -489,8 +489,11 @@ def _rules_tree(tree: dict, target: Path, harnesses: list[str],
         if not path.is_file() or is_bytecode(path):
             continue
         name = path.stem
-        claude_document, copilot_document = translate.rule_documents(
-            _read(path).decode("utf-8"), name)
+        try:
+            raw = _read(path).decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise translate.RuleError(f"rule {name} is not UTF-8 text: {exc}", name) from exc
+        claude_document, copilot_document = translate.rule_documents(raw, name)
         if claude:
             _add(tree, f"{CLAUDE_RULES}/{name}.md", claude_document.encode("utf-8"))
         if github:
