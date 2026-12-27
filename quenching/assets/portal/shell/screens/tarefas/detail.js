@@ -50,7 +50,7 @@ export function Confirm({ text, action, onConfirm, onClose }) {
     </div><//>`;
 }
 
-// `wait` com uma nota é uma pergunta: o texto responde essa nota em vez de virar descoberta. A recusa fica no formulário,
+// `wait` com uma nota é uma pergunta: o texto responde essa nota em vez de virar outra. A recusa fica no formulário,
 // com o texto: `onDone` é só do sucesso, e `onStale` relê a tela quando o store mudou (409) sem fechar nada.
 export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onStale, onDraft }) {
   const note = wait && wait.note;
@@ -67,13 +67,14 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onSta
     setBusy(true);
     setRefused(null);
     try {
-      let said = tr("Descoberta registrada na #{spec}.", { spec });
+      let said = "";
       if (note) {
         const kind = ["spec", "milestone", "project"].find((k) => wait[k]);
         const sent = await once((body) => writeNote("message", body), { kind, id: wait[kind], subject: wait.subject, text, reply: note });
         said = sent.agent ? tr("Resposta gravada como nota de agente: nada foi encerrado.") : tr("Resposta gravada.");
       } else {
         // uma `decision: ` vai para a spec; o resto vira nota do PO, sobre uma decisão quando pede mudança
+        said = (prefix + text).trimStart().startsWith("decision:") ? tr("Decisão registrada na #{spec}.", { spec }) : tr("Nota registrada na #{spec}.", { spec });
         await once((body) => write("note", body), { spec, text: prefix + text, ...(prefix && !toSpec ? { subject: "decision" } : {}) });
       }
       type("");
@@ -86,13 +87,14 @@ export function NoteForm({ spec, wait, label, prefix = "", action, onDone, onSta
     }
   };
   return html`<form class="form" onSubmit=${save} data-test="note-form">
-    <label>${label || (note ? tr("Resposta") : tr("Descoberta da #{spec}", { spec }))}<textarea rows="3" value=${text} ref=${field} onInput=${(e) => type(e.target.value)}
+    <label>${label || (note ? tr("Resposta") : tr("Nota sobre a #{spec}", { spec }))}<textarea rows="3" value=${text} ref=${field} onInput=${(e) => type(e.target.value)}
       data-test="note-text" maxlength=${note ? 600 : toSpec ? undefined : 600 - prefix.length} required></textarea></label>
+    ${note || prefix ? null : html`<p class="note">${tr("Um texto que começa com `decision:` é registrado como decisão.")}</p>`}
     ${refused ? html`<p class="notice notice-error" role="alert" data-test=${refused.test}>${refused.text}</p>` : null}
-    <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action || (note ? tr("Responder") : tr("Registrar descoberta"))}</button></div></form>`;
+    <div class="dialog-actions"><button type="submit" class="btn" disabled=${busy || !text.trim()} data-test="note-save">${action || (note ? tr("Responder") : tr("Registrar nota"))}</button></div></form>`;
 }
 
-// A descoberta na tela de uma spec aberta. Se ela é concluída com um texto pela metade, o texto fica até a pessoa resolver.
+// A nota na tela de uma spec aberta. Se ela é concluída com um texto pela metade, o texto fica até a pessoa resolver.
 function NoteCard({ spec, onDone, onStale }) {
   const [draft, setDraft] = useState(false);
   const closed = spec.phase !== "plans";
@@ -401,7 +403,7 @@ function History({ records }) {
       : html`<p class="lane-empty">${tr("Nenhum registro ainda.")}</p>`}<//>`;
 }
 
-// A escrita que o `NoteForm` faz: a resposta quando o que espera é uma nota, senão a descoberta.
+// A escrita que o `NoteForm` faz: a resposta quando o que espera é uma nota, senão a nota ou a linha de decisão.
 const noteWrite = (wait) => (wait && wait.note ? "revisao/message" : "tarefas/note");
 
 // Os botões que a tela de uma spec teria, para dizer quais o papel não permite.
@@ -410,7 +412,7 @@ function specWrites(s) {
   return [
     ...(s.waiting && s.waiting.kind === "approval" ? [["tarefas/approve", tr("aprovar")]] : []),
     ...(s.waiting ? [[noteWrite(s.waiting), s.waiting.kind === "approval" ? tr("pedir mudança") : tr("registrar a decisão")]] : []),
-    ...(open ? [["tarefas/note", tr("registrar descoberta")], ["tarefas/effort", tr("fixar o esforço")]] : []),
+    ...(open ? [["tarefas/note", tr("registrar nota")], ["tarefas/effort", tr("fixar o esforço")]] : []),
     ...(open && s.all_milestones.some((m) => !s.milestones.some((x) => x.id === m.id)) ? [["tarefas/milestone-link", tr("ligar a um marco")]] : []),
   ];
 }
@@ -560,7 +562,7 @@ export function DecideView({ tick }) {
       ${item.spec ? html`<span class="note" data-test="minutes">${tr("atenção: {minutes}", { minutes: minutesText(item.minutes) })}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
       ${notable || readable ? html`<span class="page-actions">
-        ${notable ? html`<button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? null : { id: item.id, item, at: group.ids.indexOf(item.id), person: group.person || "-", name: group.name })}>${item.note ? tr("Nota") : tr("Descoberta")}</button>` : null}
+        ${notable ? html`<button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? null : { id: item.id, item, at: group.ids.indexOf(item.id), person: group.person || "-", name: group.name })}>${item.note ? tr("Nota") : tr("Anotar")}</button>` : null}
         ${readable ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>${tr("Ler e aprovar")}</a>` : null}</span>` : null}
       ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} onStale=${decide.reload} /></div>` : null}
     </li>`;
@@ -574,7 +576,7 @@ export function DecideView({ tick }) {
       const all = { ...d.groups[0], person: "", name: tr("Tudo o que espera"), ids: d.items.map((i) => i.id), kept: !d.groups.length };
       const groups = withNoted(d.people ? d.groups : [all], noting);
       const asks = [...(d.items.some((i) => i.kind === "approval") ? [["tarefas/approve", tr("aprovar")]] : []),
-        ...d.items.filter((i) => i.actions.includes("note")).map((i) => [noteWrite(i), i.note ? tr("responder notas") : tr("registrar descoberta")])];
+        ...d.items.filter((i) => i.actions.includes("note")).map((i) => [noteWrite(i), i.note ? tr("responder notas") : tr("registrar nota")])];
       return html`${d.writable ? html`<${RoleNote} data=${d} writes=${asks} />` : null}${d.approve_how && may(d, "tarefas/approve") && d.items.some((i) => i.kind === "approval") ? html`<div class="notice" data-test="approve-how"><p>${inline(d.approve_how)}</p></div>` : null}${groups.map((g) => html`<${Card} flush title=${g.name} note=${g.kept ? "" : askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${d.people ? g.person || "" : undefined}>
           <ul class="queue">${g.ids.map((id) => row(d, item(id), g))}</ul><//>`)}`;
     }}<//><//>`;
