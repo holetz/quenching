@@ -86,7 +86,7 @@ Build one plan grouped by the three bands in `bands.md`:
 | --- | --- | --- |
 | Mechanical | `pf-readme-stale` | `proof_write(verb="readme", write=true)` |
 | Structural | `pf-unmarked`, `pf-stop-first`, `pf-loose-fixture`, `pf-fat-conftest`, `pf-no-floor`, and conditionally `pf-order-unproven` | make bounded gate or fixture-ownership edits; use `proof_write(verb="ratchet", raise_floor=true)` only when the measured surface is unchanged and an artifact exists |
-| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, and conditional `pf-order-unproven` | report evidence and the command that closes it |
+| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, `pf-skip-tool`, and conditional `pf-order-unproven` | report evidence and the command that closes it |
 
 When no layers are declared, every unlayered test stays judgement residue. When `pf-unmeasured-surface` is open, defer every
 floor write in this pass, even when `pf-no-floor` is structural. When `pf-order-unproven` cannot
