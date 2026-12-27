@@ -178,6 +178,16 @@ def member_state(member: dict | None, pr_state: str | None = None,
     return "blocked" if held else "open"
 
 
+def own_status(member: dict | None, state: str) -> str:
+    """A member's item status before its `after:` labels are weighed: `state` (its `member_state`)
+    unless it is open, then `in-progress`, `ready` or `not-ready` off the document itself."""
+    if state != "open":
+        return state
+    if member["frontmatter"].get("approved") or ready_report(member)["ok"]:
+        return "in-progress" if member["stage"] == "executing" else "ready"
+    return "not-ready"
+
+
 def find_cycle(items: list[dict]) -> list[str] | None:
     """Iteratively find one dependency cycle as a label path (`A, B, A`), or `None`.
 
@@ -296,14 +306,7 @@ def derive_epic(info: dict, members: dict[str, dict | None],
         waiting = [d for d in i["after"]
                    if d not in by_label or by_label[d]["memberState"] != "done"]
         i["waitingOn"] = waiting
-        if st != "open":
-            i["status"] = st
-        elif waiting:
-            i["status"] = "waiting"
-        elif m["frontmatter"].get("approved") or ready_report(m)["ok"]:
-            i["status"] = "in-progress" if m["stage"] == "executing" else "ready"
-        else:
-            i["status"] = "not-ready"
+        i["status"] = "waiting" if st == "open" and waiting else own_status(m, st)
         i["checked"] = st == "done"
     cycle = find_cycle(items)
     return {"items": items, "groups": _groups(info, items), "cycle": cycle,

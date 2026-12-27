@@ -132,15 +132,22 @@ The `select` stage runs `cq toolchain outdated`
 ([toolchain-front.md](../architecture/toolchain-front.md) §The dependency check) and shows its answer
 on the decision sheet, before the tests. It is no stage of its own.
 
+- **The check reads the commit being released, not the checkout**: `cq toolchain outdated --rev <commit>`
+  reads the manifests, the locks, `blockVulnerabilityFrom` and `uncheckedExceptions` from it. A block
+  or an exception counts only once it is in that commit: one that is only in the checkout, or under
+  `selective` only on the integration branch, does not apply. The other keys of `specs.release` are
+  read from the checkout.
 - **With `blockVulnerabilityFrom` declared, every release runs the check.** `select` off skips the
   choice of upgrades, never the reading of the dependencies. `release_status` answers
-  `vulnerabilityCheck: true` when `next` is `test` or `promote`, or `publish` where nothing is
-  promoted; step 1 then runs the verb and stops on exit 1 or 2. It asks again at each due stage, so a
-  resumed release checks again. After a promotion a new advisory does not hold the tag of code already
-  on the primary. An invalid or misspelled policy refuses `release_status` itself (exit 2), with
-  `select` on or off.
-- **The verb reads the current checkout**, which may not be the branch being released: until the check
-  takes the revision to read, run the release from a checkout of what is released.
+  `vulnerabilityCheck: true`, with the sha in `vulnerabilityCommit`, when `next` is `test` or `promote`
+  (`<remote>/<base>`), or `publish` where nothing is promoted (the local primary when it holds the
+  remote's, else the remote's); step 1 then runs the verb and stops on exit 1 or 2. It asks again at
+  each due stage, so a resumed release checks again. After a promotion a new advisory does not hold the
+  tag of code already on the primary.
+- **Under `selective`, the promotion branch is checked before its PR**, only when its commit declares
+  the block: step 2 reads the integration branch for the sheet, and step 4 asks `release_status` again
+  once the branch is pushed. A revision that names no commit (`tc-revision-unknown`, exit 2) stops the
+  release. An invalid or misspelled policy in the commit due refuses `release_status` itself (exit 2).
 - **What the human approves becomes one maintenance spec and one PR** into the integration branch:
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.

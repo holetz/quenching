@@ -19,6 +19,10 @@ def build_parser() -> argparse.ArgumentParser:
          ("outdated", "list newer versions and known vulnerabilities of the dependencies")),
     )
     parser.add_argument("--version", action="store_true", help="print the toolchain version")
+    outdated = next(action for action in parser._actions
+                    if isinstance(action, argparse._SubParsersAction)).choices["outdated"]
+    outdated.add_argument("--rev", help="read the files and the policy from this commit, "
+                                        "not from the checkout")
     return parser
 
 
@@ -73,7 +77,7 @@ def main(argv: list[str]) -> int:
                        "choose `doctor`, `status` or `outdated`"}, as_json)
     root = _root(args.root)
     if args.cmd == "outdated":
-        payload, err = check(root)
+        payload, err = check(root, rev=args.rev)
         if payload is None:
             return refuse(err, as_json)
         emit(as_json, payload, human(payload))
