@@ -954,6 +954,8 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
+    ".agents/quenching/assets/upgrades/3119-specs-to-git.json": "source",
+
     ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
 
     ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",

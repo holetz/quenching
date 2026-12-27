@@ -36,10 +36,7 @@ its own `index.md`, rather than a run of `symbol-naming-*.md` files. Each standa
   `null` for the absence of a usable answer, never a sentinel; the former `overview` projection
   and `summary` field are retired, and any future body projection must name one source and one
   shared detector
-* [root-override-validation.md](root-override-validation.md) — Specs are provider-owned, so a root
-  override cannot redirect them to a repository store; provider selection comes from the
-  repository remote, unsupported legacy root settings refuse, and diagnostics report the same
-  configuration fact without inventing a local tree
+* [root-override-validation.md](root-override-validation.md) — Specs are kept on the quenching branch, so no root override redirects them to a second store; the repository file cannot select another one, a tracker it still names is refused, and diagnostics report the same fact without inventing a local tree
 * [superseded-format-recognition.md](superseded-format-recognition.md) — How a recogniser is
   changed when the format it reads is superseded — the new pattern must be asserted against the
   OLD form, because a pattern that describes the new one correctly often matches the old one whole

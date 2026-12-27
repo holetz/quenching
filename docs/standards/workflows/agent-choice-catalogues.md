@@ -43,7 +43,7 @@ own description — and it is still the same shape: a key, and prose an agent re
 | --- | --- | --- | --- |
 | `subjects` | a project area (`framework`, `gold`) | `name`, `team`, `tags` | `/quenching-specs create`'s subject resolution |
 | `tagCatalog` | the tag itself | none — the value IS the description | `/quenching-specs create`'s tag resolution |
-| `workItemTypes` | a nature of work (`incidente`, `tarefa`) | `name`, `classOfService`, `azure`, `github`, `default` | `/quenching-specs create`'s type resolution, `cq specs new --type` and `type`, the default class of service, every backend's `create_spec` |
+| `workItemTypes` | a nature of work (`incidente`, `tarefa`) | `name`, `classOfService`, `azure`, `github`, `default` | `/quenching-specs create`'s type resolution, `cq specs new --type` and `type`, the default class of service, the store's `create_spec` |
 
 ## Why three arrived at the same answer independently
 
@@ -51,8 +51,8 @@ own description — and it is still the same shape: a key, and prose an agent re
 
 `subjects` and `tagCatalog` were designed together, for the same command, so their agreement
 proves less than it looks. `workItemTypes` did not start from either: it was designed to solve one
-narrow problem — a spec's work item type differs by backend and should not force a second
-declaration per backend — and the description-an-agent-reads shape fell out of the SAME
+narrow problem — a spec's work item type differs by tracker and should not force a second
+declaration per tracker — and the description-an-agent-reads shape fell out of the SAME
 constraint that shaped the first two: a human maintains this file, an agent proposes from it, and
 the two never see each other's work directly. Once a config value's whole purpose is to be
 *chosen from*, rather than merely *applied*, this shape is closer to a physical law than a
@@ -87,9 +87,9 @@ repository, and whoever maintains it there is who decides what an entry means. `
 proposed, and an unresolved subject key refuses rather than inventing one. `workItemTypes` follows
 the same closure at the CLI boundary — `cq specs new --type <key>` refuses (`sp-type-unknown`) for
 a key the catalogue does not have, as `cq specs type` does — but is deliberately **not** closed at the resolution boundary
-inside a backend: `resolve_work_item_type` falls through an unresolved or untranslated entry to
-`AZ_SPEC_TYPE`, a floor the other two have no equivalent for, because only `azure-boards`'s create
-REQUIRES an answer and has nowhere else to fall.
+where the card is created: `resolve_work_item_type` falls through an unresolved or untranslated entry to
+`AZ_SPEC_TYPE`, a floor the other two catalogues have no equivalent for, because only the creation
+of an Azure Boards card REQUIRES an answer and has nowhere else to fall.
 
 ## A fourth catalogue
 

@@ -38,7 +38,7 @@ flowchart TD
     T -->|dependency| V["delivery front<br/>workflow · release reachability"]
     V -->|dependency| L["opensource front<br/>license · community"]
     L -->|dependency| W["flows check<br/>git · release · specs"]
-    S["specs axis<br/>GitHub issues · Azure Boards"]
+    S["specs axis<br/>quenching branch · optional tracker cards"]
     K -.->|"distillation → glossary work"| S
     C -.->|"registry → bundle listing"| K
     O -.->|"inventory → proof coverage"| P
