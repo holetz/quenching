@@ -123,11 +123,23 @@ def _milestone_name(due_of: Mapping[str, Any], milestones: Callable[[], Mapping[
     if due_of.get("dueVia") != "milestone":
         return None
     ident = str(due_of.get("dueMilestone") or due_of.get("milestone"))
-    try:
-        declared = milestones().get("milestones") or () if milestones else ()
-    except Refused:
-        declared = ()
+    declared = milestones().get("milestones") or () if milestones else ()
     return next((str(m["name"]) for m in declared if str(m.get("id")) == ident and m.get("name")), ident)
+
+
+def once(read: Callable[[], Mapping[str, Any]]) -> Callable[[], Mapping[str, Any]]:
+    """`read`, made at most one time and only when asked; a refused one answers empty from then on."""
+    held: list[Mapping[str, Any]] = []
+
+    def answer() -> Mapping[str, Any]:
+        if not held:
+            try:
+                held.append(read())
+            except Refused:
+                held.append({})
+        return held[0]
+
+    return answer
 
 
 def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | None, missed: list[str],

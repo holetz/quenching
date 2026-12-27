@@ -321,6 +321,46 @@ class HealthOnTheScreens(store.StoreCase, Screens):
             self.assertEqual(key, found, reason)
             self.assertTrue(reason.startswith(opening), reason)
 
+    def test_the_milestones_are_read_once_however_many_epics_take_a_date_from_one(self):
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "primeiro", "name": "Primeira data", "due": "2999-01-01"}]}}, handle)
+        self.cli("target", self.alfa, "2999-02-01")
+        epics = [self.epic]
+        for title in ("Segundo", "Terceiro"):
+            self.backend.create_spec("plans", f"---\ntitle: {title}\ndate: 2026-01-01\nlevel: epic\n---\n\n## Tasks\n\n"
+                                     f"- [ ] S1 Alfa — spec: #{self.alfa}\n")
+            epics.append(str(self.backend.list_specs("plans")[-1]["id"]))
+        for epic in epics:
+            self.assertTrue(self.cli("milestone", epic, "--add", "primeiro")["ok"])
+        asked, refuse = [], []
+
+        class Counting:
+            def __getattr__(self, name):
+                return getattr(store_loan, name)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if list(argv) == ["milestones"]:
+                    asked.append(argv)
+                    if refuse:
+                        return 1, {"ok": False, "code": "sp-x", "message": "x"}
+                return store_loan.verb(root, argv, stdin)
+
+        ctx = pm.PortalContext(self.root, "p")
+        rows = portfolio.Portfolio(loan=Counting()).portfolio(ctx, {})["rows"]
+        self.assertEqual(3, sum("do marco Primeira data" in r["health_reason"] for r in rows))
+        self.assertEqual(1, len(asked))
+        for read in (lambda: portfolio.Portfolio(loan=Counting()).summary(ctx),
+                     lambda: tarefas.Tarefas(loan=Counting()).epic(ctx, {"id": self.epic})):
+            asked.clear()
+            read()
+            self.assertEqual(1, len(asked))
+        asked.clear()
+        refuse.append(True)
+        portfolio.Portfolio(loan=Counting()).summary(ctx)
+        self.assertEqual(1, len(asked))
+
     def test_a_blocked_story_of_a_feature_is_seen_on_both(self):
         self.backend.create_spec("plans", FEATURE.format(title="Feature A", a=self.alfa, b=self.gama))
         feature = str(self.backend.list_specs("plans")[-1]["id"])
