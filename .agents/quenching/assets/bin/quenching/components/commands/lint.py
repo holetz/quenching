@@ -14,7 +14,7 @@ import os
 import re
 
 from quenching.common.output import finding, report_findings
-from quenching.common.io import read_text
+from quenching.common.io import NotUtf8, read_text, read_utf8
 from quenching.common.frontmatter import key_name, parse_frontmatter, split_key
 from quenching.components.cq_calls import check_cq_calls, extract_calls
 from quenching.components.hooks import hook_ladder_findings
@@ -470,10 +470,16 @@ def lint_agents(root: str, base: str, source: bool = False,
         # the definition `agent_definitions` read, beside a generic `.agents/` surface
         path = os.path.join(claude_side(root), "agents", filename)
         where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
-        if not_utf8(path):
+        try:
+            text = read_utf8(path)
+        except NotUtf8:
             out.append(unreadable_finding(where["path"], where["command"]))
             continue
-        body = body_after_frontmatter(read_text(path) or "")
+        except OSError:     # a dangling or looping link, a directory, no read permission
+            out.append(unreadable_finding(where["path"], where["command"], "cannot be opened",
+                                          "make it a readable file, or remove it"))
+            continue
+        body = body_after_frontmatter(text)
         out.extend(_cq_call_findings(body, where))
         out.extend(mcp_citations.findings(body, where, source=source, mount=mount,
                                           logical=f"agents/{filename}"))
