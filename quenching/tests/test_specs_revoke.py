@@ -17,7 +17,9 @@ import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, contract, mcp
 from quenching.specs.backends import git as git_mod
+from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.parse.sections import approval_version, filled_bodies
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 REASON = "o desenho mudou depois da conversa"
@@ -255,6 +257,21 @@ class TheRace(RevokeFixture):
             self.assert_refused("sp-record-revoking", self.stamp_branch(root))
         self.assert_refused("sp-revoke-started", self.revoke())
 
+    def test_a_lease_taken_between_the_read_and_the_swap_refuses_the_revocation(self):
+        self.assertEqual(0, self.claim(root=self.other)[0])
+        before = self.document()
+        with mock.patch.object(claims.Store, "read", return_value=(None, {})):
+            said = self.assert_refused("sp-revoke-started", self.revoke())
+        self.assertIn("another writer", said["sign"])
+        self.assertEqual(before, self.document())
+
+    def test_a_claim_that_cannot_fetch_the_spec_keeps_no_lease(self):
+        refused = BackendRefusal({"code": "sp-git-fetch-failed", "message": "sem resposta"})
+        with mock.patch.object(GitBackend, "read_spec_fetched", side_effect=refused):
+            code, said = self.claim()
+        self.assertEqual((2, "sp-claim-git"), (code, said["code"]), said)
+        self.assertEqual({}, claims.Store(self.path).heads(self.one))
+
     def test_after_it_landed_nothing_starts_on_either_machine(self):
         self.assertEqual(0, self.cli("show", self.one, root=self.other)[0])   # a cache to outdate
         self.assertEqual(0, self.revoke()[0])
@@ -320,6 +337,24 @@ class ApprovingAgain(RevokeFixture):
         self.addCleanup(shutil.rmtree, other, True)
         self.assert_refused("sp-approved-revoked", self.fresh(
             "record", self.one, "approved", "--set", "by=orchestrator-forced", root=other))
+
+
+class AReadFromBeforeIt(RevokeFixture):
+    def version(self) -> str:
+        info, _ = GitBackend(self.path).read_spec(int(self.one))
+        return json.dumps(approval_version(info["id"], info["frontmatter"].get("title"),
+                                           filled_bodies(info["sections"]), self.path))
+
+    def test_an_approval_over_what_was_read_before_a_revocation_is_refused(self):
+        with mock.patch("sys.stdin", io.StringIO("Um problema.\n")):
+            self.assertEqual(0, self.cli("section", self.one, "Problem", "--write")[0])
+        read = self.version()
+        self.approve()
+        self.assertEqual(0, self.revoke()[0])
+        said = self.assert_refused("sp-approve-changed", self.cli(
+            "record", self.one, "approved", "--set", "by=human", "--expect", read))
+        self.assertIn("revoked", said["changed"])
+        self.assertIsNone(self.record("approved"))
 
 
 class OverMcp(RevokeFixture):

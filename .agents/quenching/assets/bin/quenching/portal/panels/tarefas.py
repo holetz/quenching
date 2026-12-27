@@ -48,7 +48,7 @@ CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
 #: A checklist or bullet line of an acceptance section.
 _CHECK = re.compile(r"^\s*[-*]\s+(?:\[([ xX])\]\s+)?(\S.*)$")
 #: The words a refused approval names a change with.
-CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "Problem": noted("Problema"),
+CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "revoked": noted("Aprovação revogada"), "Problem": noted("Problema"),
            "Proposal": noted("Proposta"),
            "Out of Scope": noted("Fora do escopo"), "Impact": noted("Impacto"),
            "Validation": noted("Critérios de aceite"),
