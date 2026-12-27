@@ -29,8 +29,8 @@ turn comes. Re-read `config_read(verb="check")` then: an earlier front may have 
 
 ## The probe
 
-Independent reads; run them together, except `release_files`, which runs after `release_status`
-answered, so its fetch is already there. Take `config_read(verb="check")` from the conductor when it
+Independent reads; run them together, except `release_files` and `release_proof`, which run after
+`release_status` answered, so its fetch is already there. Take `config_read(verb="check")` from the conductor when it
 already ran it: it is the conductor's first probe, because it may seed the file.
 
 ```text

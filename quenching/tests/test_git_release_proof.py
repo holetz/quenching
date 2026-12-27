@@ -115,6 +115,26 @@ class OnGitHub(Proof):
                          [(r["workflow"], [(x["id"], x["event"], x["minutes"]) for x in r["runs"]])
                           for r in got["repeated"]])
 
+    def fetches(self, *argv: str) -> int:
+        real, calls = release_proof._git_run, []
+
+        def counted(cwd, *args, **kwargs):
+            calls.extend(a for a in args if a == "fetch")
+            return real(cwd, *args, **kwargs)
+
+        with mock.patch.object(release_proof, "_git_run", counted):
+            self.proof(*argv, code=1)
+        return len(calls)
+
+    def test_it_fetches_only_when_the_clone_lags_or_lacks_the_commit(self):
+        self.promote()
+        self.answer()
+        git(self.repo, "fetch", "-q", "origin")
+        self.assertEqual(0, self.fetches())
+        self.assertEqual(0, self.fetches("--commit", self.merge))
+        git(self.repo, "update-ref", "refs/remotes/origin/main", self.head)
+        self.assertEqual(1, self.fetches())
+
     def test_the_pr_alone_proves_the_merge_before_the_push_run_ends(self):
         self.promote()
         self.answer(merge=runs(run(2, "push", None, status="in_progress")), head=runs(run(1, "pull_request")))
