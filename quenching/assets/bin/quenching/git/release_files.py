@@ -34,7 +34,8 @@ WINDOW, MINIMUM = 30, 10
 READ = 1000   # commits of the base searched for the window
 FRAGMENT_DIRS = ("changelog.d", ".changeset", "changes", "newsfragments", ".changes")
 FILES = ("package.json", "pyproject.toml", "Cargo.toml", "VERSION")
-_CORE_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:(?:[-+]|\.?(?:a|b|rc|post|dev))[0-9A-Za-z.+-]*)?$")
+# 18 digits per part: `int` refuses a few thousand, and a real version needs none of them.
+_CORE_RE = re.compile(r"^v?(\d{1,18})\.(\d{1,18})\.(\d{1,18})(?:(?:[-+]|\.?(?:a|b|rc|post|dev))[0-9A-Za-z.+-]*)?$")
 
 
 class Unreadable(Exception):
@@ -110,6 +111,34 @@ def _followed(repo: str, path: str, tags: list[tuple[str, str]]) -> bool:
     return False
 
 
+def _judge(repo: str, tip: str, row: dict, tagged: bool, nearest: str | None,
+           recent: list[tuple[str, str]]) -> None:
+    """Fill `row`, born `unknown`, with what its file says against the tag `nearest`."""
+    path = row["path"]
+    if not tagged:
+        row.update(state="not applicable", reason="no version tag")
+        return
+    if not nearest:
+        row["reason"] = "no version tag of the remote is in the history of the primary this clone holds"
+        return
+    try:
+        row["version"] = _declared(path, _show(repo, tip, path) or "")
+    except Unreadable as exc:
+        row["reason"] = str(exc)
+        return
+    core, released = _core(row["version"]), _core(nearest)
+    if core is None:
+        row["reason"] = "the version is not shaped X.Y.Z"
+    elif core == (0, 0, 0):
+        row["reason"] = "0.0.0 stands for a version set elsewhere"
+    elif core >= released:
+        row["state"] = "agrees" if core == released else "ahead"
+    elif _followed(repo, path, recent):
+        row.update(state="behind", reason=f"lower than the tag {nearest}")
+    else:
+        row["reason"] = f"lower than the tag {nearest}, and it never carried the version of a recent tag"
+
+
 def versions(repo: str, tip: str, tags: dict[str, str]) -> dict:
     """`{tag, versions, versionsReason}` at `tip`, with the remote's version `tags`."""
     listed = _git(repo, "ls-tree", "--name-only", tip, "--", *FILES).split()
@@ -122,28 +151,10 @@ def versions(repo: str, tip: str, tags: dict[str, str]) -> dict:
     for path in present:
         row = {"path": path, "state": "unknown", "version": None, "reason": None}
         rows.append(row)
-        if not tags:
-            row.update(state="not applicable", reason="no version tag")
-            continue
-        if not nearest:
-            row["reason"] = "no version tag of the remote is in the history of the primary this clone holds"
-            continue
         try:
-            row["version"] = _declared(path, _show(repo, tip, path) or "")
-        except Unreadable as exc:
-            row["reason"] = str(exc)
-            continue
-        core, released = _core(row["version"]), _core(nearest)
-        if core is None:
-            row["reason"] = "the version is not shaped X.Y.Z"
-        elif core == (0, 0, 0):
-            row["reason"] = "0.0.0 stands for a version set elsewhere"
-        elif core >= released:
-            row["state"] = "agrees" if core == released else "ahead"
-        elif _followed(repo, path, recent):
-            row.update(state="behind", reason=f"lower than the tag {nearest}")
-        else:
-            row["reason"] = f"lower than the tag {nearest}, and it never carried the version of a recent tag"
+            _judge(repo, tip, row, bool(tags), nearest, recent)
+        except Exception as exc:   # one file never takes the other answers with it
+            row.update(state="unknown", version=None, reason=f"reading it failed ({type(exc).__name__})")
     why = ("no version file" if not present else "no version tag" if not tags else None)
     return {"tag": nearest, "versions": rows, "versionsReason": why}
 

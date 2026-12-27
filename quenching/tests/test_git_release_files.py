@@ -102,6 +102,26 @@ class Files(unittest.TestCase):
             git(self.repo, "rm", "-q", path)
             self.flow.commit("drop")
 
+    def test_an_unexpected_error_or_an_oversized_number_costs_its_file_alone(self):
+        self.flow.direct({"CHANGELOG.md": "seed\n"}, "seed")
+        self.commit({"VERSION": "1.0.0\n", "package.json": '{"version": "1.0.0"}'}, tag="v1.0.0")
+        real = release_files._declared
+
+        def broken(name: str, text: str) -> str:
+            if name == "package.json":
+                raise KeyError("injected")
+            return real(name, text)
+
+        with mock.patch.object(release_files, "_declared", broken):
+            payload = self.read()
+        self.assertEqual({"package.json": "unknown", "VERSION": "agrees"}, self.states(payload))
+        self.assertIn("KeyError", payload["versions"][0]["reason"])
+        self.assertEqual("unknown", payload["changelog"]["state"])
+        self.commit({"package.json": '{"version": "1.0.%s"}' % ("9" * 5000)})
+        payload = self.read()
+        self.assertEqual({"package.json": "unknown", "VERSION": "agrees"}, self.states(payload))
+        self.assertIn("X.Y.Z", payload["versions"][0]["reason"])
+
     def test_the_declared_shapes_are_read(self):
         self.commit({"pyproject.toml": '[tool.poetry]\nversion = "1.0.0"\n',
                      "Cargo.toml": '[workspace]\nmembers = ["a"]\n[workspace.package]\nversion = "1.0.0"\n'},
