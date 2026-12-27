@@ -730,9 +730,17 @@ class Migrate(unittest.TestCase):
         self.commit()
         bytes_of = {rel: (self.repo / rel).read_bytes() for rel in latin}
         places = {"CLAUDE.md": "AGENTS.md", ".claude/commands/velho.md": ".agents/skills/velho/SKILL.md"}
+        refused = self.refuses("--router", "bi")
+        self.assertEqual([".agents/references/latin.md", "wiki/latin.md"],
+                         sorted({c["path"] for c in refused["conflicts"]}))
+        for rel in (".agents/references/latin.md", "wiki/latin.md"):
+            (self.repo / rel).write_bytes("a\u00e7\u00e3o .claude/references/x\n".encode("latin-1"))
+        self.commit()
+        bytes_of = {rel: (self.repo / rel).read_bytes() for rel in latin}
         code, payload = self.run_cli("--write", "--router", "bi")
         self.assertEqual((1, "ct-migrate-unwritten", ["bi"]), (code, payload["code"], payload["applied"]))
-        self.assertEqual(sorted([places.get(rel, rel) for rel in latin] + [".agents/references/broken.md"]),
+        self.assertEqual(sorted([places.get(rel, rel) for rel in latin if rel != "wiki/latin.md"]
+                                + [".agents/references/broken.md"]),
                          [item["path"] for item in payload["unwritten"]])
         for rel in latin:
             self.assertEqual(bytes_of[rel], (self.repo / places.get(rel, rel)).read_bytes())
@@ -1060,8 +1068,14 @@ class Migrate(unittest.TestCase):
         self.assertEqual("ct-migrate-git", payload["code"])
         self.assertIn(".agents: a link", " ".join(payload["refused"]))
 
+    def add_shortcuts(self):
+        """The commands of an old router: each one only loads its flow."""
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".claude/commands/bi/{flow}.md", f"---\ndescription: Run {flow} now.\n---\n"
+                       f"Read .claude/references/bi-flows/{flow}.md and follow it.\n")
+
     def test_an_existing_router_of_the_legacy_layout_drops_its_shortcuts(self):
-        self.add_family()
+        self.add_shortcuts()
         rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
         self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
         for flow in ("alfa", "beta", "gama"):
@@ -1077,7 +1091,7 @@ class Migrate(unittest.TestCase):
         for flag in ("--assume-unchanged", "--skip-worktree"):
             with self.subTest(flag):
                 self.setUp()
-                self.add_family()
+                self.add_shortcuts()
                 rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
                 self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
                 for flow in ("alfa", "beta", "gama"):
@@ -1114,7 +1128,7 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
             for router in ([], ["--router", "bi"]):
                 with self.subTest(legacy=legacy, router=router):
                     self.setUp()
-                    self.add_family()
+                    (self.add_shortcuts if legacy else self.add_family)()
                     if legacy:
                         rows = "".join(f"| `{flow}` | x | y |\n" for flow in ("alfa", "beta", "gama"))
                         self.write(".claude/commands/bi.md", f"---\ndescription: Router.\n---\n{rows}")
@@ -1232,7 +1246,7 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
         self.assertEqual("[k](../../../../ops/references/um.md)\n",
                          (skills / "bi/references/alfa/references/a.md").read_text())
 
-    def test_without_a_router_no_link_is_touched(self):
+    def test_without_a_router_only_a_link_the_move_breaks_is_rewritten(self):
         self.add_linked_family()
         self.write(".agents/skills/bi-alfa/references/a.md", "[k](../SKILL.md)\n")
         self.write(".claude/skills/solo/SKILL.md", "---\nname: solo\n---\n[k](../../agents/runner.md)\n")
@@ -1241,7 +1255,8 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
         self.assertEqual(0, self.run_cli("--write")[0])
         self.assertEqual("[k](../SKILL.md)\n",
                          (self.repo / ".agents/skills/bi-alfa/references/a.md").read_text())
-        self.assertIn("[k](../../agents/runner.md)", (self.repo / ".agents/skills/solo/SKILL.md").read_text())
+        self.assertIn("[k](../../../.claude/agents/runner.md)",
+                      (self.repo / ".agents/skills/solo/SKILL.md").read_text())
         self.assertEqual("[k](.agents/skills/bi-alfa/SKILL.md)\n", (self.repo / "README.md").read_text())
 
     def test_an_existing_router_relinks_its_flows_and_the_links_to_its_shortcuts(self):
@@ -1250,7 +1265,7 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
         for flow in ("alfa", "beta", "gama"):
             self.write(f".agents/skills/bi-{flow}/SKILL.md",
                        f"---\nname: bi-{flow}\ndescription: S.\n---\n"
-                       f"[k](../../references/bi-flows/{flow}.md)\n")
+                       f"Read [k](../../references/bi-flows/{flow}.md)\n")
             self.git("rm", "-q", "-f", f".agents/skills/bi/references/{flow}.md")
             self.write(f".agents/references/bi-flows/{flow}.md",
                        "[r](../../skills/bi/SKILL.md) [s](../../skills/bi-beta/SKILL.md)\n")
@@ -1285,6 +1300,98 @@ os.execv({shutil.which("git")!r}, ["git", *argv])
         self.assertEqual(2, code)
         self.assertIn("shortcut without a reference in the router",
                       {c["why"] for c in payload["conflicts"]})
+
+    def refused_both_ways(self, *argv):
+        """The plan and the write name the same conflicts, and neither writes."""
+        code, plan = self.run_cli(*argv)
+        self.assertEqual(1, code)
+        self.assertEqual(plan["conflicts"], self.refuses(*argv)["conflicts"])
+        return [(c["path"], c["why"]) for c in plan["conflicts"]]
+
+    def add_existing_router(self):
+        self.add_family("bi")
+        self.assertEqual(0, self.run_cli("--write", "--router", "bi")[0])
+        for flow in ("alfa", "beta", "gama"):
+            self.write(f".agents/skills/bi-{flow}/SKILL.md", f"---\nname: bi-{flow}\n---\n"
+                       f"Read `.agents/skills/bi/references/{flow}.md`.\n")
+        self.commit()
+
+    def test_a_shortcut_with_instructions_of_its_own_is_refused(self):
+        self.add_existing_router()
+        path = ".agents/skills/bi-beta/SKILL.md"
+        self.write(path, "---\nname: bi-beta\n---\nRead .agents/skills/bi/references/beta.md\n"
+                         "Never push.\n")
+        self.commit()
+        ((found, why),) = self.refused_both_ways("--router", "bi")
+        self.assertEqual(path, found)
+        self.assertIn("instructions of its own", why)
+
+    def test_a_shortcut_with_a_script_is_refused(self):
+        self.add_existing_router()
+        self.write(".agents/skills/bi-beta/scripts/run.sh", "true\n")
+        self.commit()
+        ((found, _),) = self.refused_both_ways("--router", "bi")
+        self.assertEqual(".agents/skills/bi-beta/scripts/run.sh", found)
+
+    def test_a_member_that_declares_hooks_is_refused(self):
+        self.add_family()
+        path = ".claude/commands/bi/beta.md"
+        self.write(path, "---\ndescription: D.\nhooks:\n  Stop: []\n---\nBody.\n")
+        self.commit()
+        ((found, why),) = self.refused_both_ways("--router", "bi")
+        self.assertEqual(path, found)
+        self.assertIn("hooks", why)
+
+    def test_a_sure_skill_call_to_a_member_calls_the_router(self):
+        self.add_family()
+        self.write(".claude/agents/runner.md",
+                   'Skill(skill="bi-alfa") Skill("bi:beta", args="t u") {"skill": "bi-gama"}\n')
+        self.write(".agents/references/note.md", "Skill(skill='/bi-alfa', args='x')\n")
+        self.commit()
+        _, plan = self.run_cli("--router", "bi")
+        code, payload = self.run_cli("--write", "--router", "bi")
+        self.assertEqual(0, code)
+        self.assertEqual(plan["rewrites"], payload["rewrites"])
+        self.assertEqual({".claude/agents/runner.md", ".agents/references/note.md",
+                          ".agents/skills/bundle-tabela-criar/SKILL.md"},
+                         {item["path"] for item in plan["rewrites"]})
+        self.assertEqual('Skill(skill="bi", args="alfa") Skill("bi", args="beta t u") '
+                         '{"skill": "bi", "args": "gama"}\n',
+                         (self.repo / ".claude/agents/runner.md").read_text())
+        self.assertEqual("Skill(skill='bi', args='alfa x')\n",
+                         (self.repo / ".agents/references/note.md").read_text())
+
+    def test_a_skill_call_with_no_sure_rewrite_is_refused(self):
+        self.add_family()
+        for rel, text in ((".claude/agents/runner.md", "Skill(bi-alfa)\n"),
+                          (".claude/agents/runner.md", "---\nallowed-tools: Skill(bi-alfa:*)\n---\n"),
+                          (".claude/agents/runner.md", 'Skill(skill="bi-alfa", args=f"{x}")\n'),
+                          (".claude/settings.json", '{"deny": ["Skill(bi-alfa)"]}\n'),
+                          ("run.py", 'Skill("bi-alfa")\n')):
+            with self.subTest(text):
+                self.write(rel, text)
+                self.commit()
+                self.assertEqual({rel}, {path for path, _ in self.refused_both_ways("--router", "bi")})
+                self.git("rm", "-q", rel)
+                self.commit()
+
+    def test_the_plan_shows_the_links_the_write_rewrites(self):
+        self.add_linked_family()
+        self.write("README.md", "[k](.agents/skills/bi-alfa/SKILL.md) and /bi-alfa\n")
+        self.write("AGENTS.md", "Run /bi-alfa.\n")
+        self.git("rm", "-q", "-f", "CLAUDE.md")
+        self.commit()
+        _, plan = self.run_cli("--router", "bi")
+        payload = self.run_cli("--write", "--router", "bi")[1]
+        self.assertEqual(plan["rewrites"], payload["rewrites"])
+        self.assertEqual([".agents/skills/bundle-tabela-criar/SKILL.md", "AGENTS.md", "README.md"],
+                         [item["path"] for item in plan["rewrites"]])
+
+    def test_the_plan_names_what_git_would_refuse(self):
+        self.write(".agents/skills/bundle-tabela-criar/SKILL.md", "mine\n")
+        code, payload = self.run_cli()
+        self.assertEqual((1, False), (code, payload["ok"]))
+        self.assertEqual(payload["refused"], self.refuses()["refused"])
 
     def test_two_skills_do_not_make_a_router_candidate(self):
         self.add_family("bi", ("alfa", "beta"))

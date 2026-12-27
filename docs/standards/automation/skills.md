@@ -403,11 +403,20 @@ skills loose) and the human answers before anything moves. Only then does
 existing family whose reference exists, and rewrite `/<family>-<flow>` to `/<family> <flow>` in the
 target's own files. A family not named is not touched, and align offers it again next pass.
 
+**What grouping would lose is refused**, as a conflict of the family, before anything is written: a
+member that declares `hooks:`; a shortcut of an existing router that holds any other file, or a body
+that is more than one line loading its own reference; and a Skill-tool call to a member with no sure
+new spelling. A `Skill(…)` or `{"skill": …}` call with a quoted name and at most one plain string of
+arguments is rewritten to call the router with the flow in its arguments. Everything else, a permission
+rule included, is refused: naming the router there would widen it to every flow. A file that is not
+UTF-8 and holds a link the run would break is refused too. Without `--write` the run names the same
+conflicts and lists the same `rewrites`.
+
 **Links survive the move.** In the same write, every relative Markdown link that worked before still
 works, also when the family comes straight from `.claude/`: in the files that moved, and in any
 tracked `.md` that pointed at one. A link inside code, or one whose target was already missing or is
 deleted by the run, stays as written. So does a link that still leads to its target, unless its text
-goes through a folder the run takes away. Without `--router` no link is recomputed.
+goes through a folder the run takes away. This holds with and without `--router`.
 
 **An edit of the person's that was not staged yet.** Without `--router` it never enters the index:
 there the file only changes path and keeps the content it had, the rewrite stays on disk, and the
@@ -422,7 +431,7 @@ each file in `unstaged`, the line that stages that file and no other, taking the
 **A file that cannot be written** does not stop the others. The run finishes, exits 1 with
 `ct-migrate-unwritten`, and names in `unwritten` the file and each `from`/`to` to change by hand,
 because the same command is refused once the family is grouped. A file that is not UTF-8 is named the
-same way and keeps its bytes; a family member that is not UTF-8 is a conflict, because the router needs
+same way and keeps its bytes, unless it holds a link the run would break; a family member that is not UTF-8 is a conflict, because the router needs
 its `allowed-tools`.
 
 **What is never grouped.** Whatever `.agents/.quenching-deploy.json` lists, and any name with the
