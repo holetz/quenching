@@ -2321,6 +2321,45 @@ def tracks(directory, branch: str, integration: str) -> bool:
         f"refs/heads/{integration}"]
 
 
+FLOW_KEYS = ("integrationBranch", "releaseBranch", "promotion")
+_trimmed = False  # whether the PR rules read `FLOW_KEYS` trimmed, as `cq` does
+
+
+def flow_settings(directory) -> dict:
+    settings = git_settings(directory)
+    if not _trimmed:
+        return settings
+    return {key: value.strip() if key in FLOW_KEYS and isinstance(value, str) else value
+            for key, value in settings.items()}
+
+
+def padded(directory) -> bool:
+    values = map(git_settings(directory).get, FLOW_KEYS)
+    return any(isinstance(value, str) and value != value.strip() for value in values)
+
+
+def judge_pr(words: list[str], directory, found: dict, settled: bool) -> bool:
+    """The rules of a `gh` or `az` call; whether the segment is one."""
+    judge_braces(words, directory, found)
+    args, az = gh_call(words), az_call(words)
+    if args:
+        judge_gh(args, directory, found, settled, words)
+    if az:
+        judge_az(az, directory, found, settled)
+    return bool(args or az) or any("{" in word for word in words)
+
+
+def judge_trimmed_pr(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The same call under the flow names trimmed. It only adds: trimmed alone, a padded name would
+    let pass what the name as written refuses."""
+    global _trimmed
+    _trimmed = True
+    try:
+        judge_pr(words, directory, found, settled)
+    finally:
+        _trimmed = False
+
+
 def unreadable_keys(settings: dict) -> list[str]:
     """What is wrong with each flow key `cq` refuses to read (`git-config-value-invalid`): a branch
     key that is not text, or a `promotion` other than `merge` and `selective`. `null` and blank text
@@ -2384,7 +2423,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     default is left out when it is the declared integration branch, so the correction can reach it.
     `implicit` says the call may name no base, and so go into the default branch. False, and nothing judged,
     when the flow can be read."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     wrong = unreadable_keys(settings)
     if not wrong:
         return False
@@ -2407,7 +2446,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
 
 
 def selective(directory) -> bool:
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     return bool(settings.get("integrationBranch")) and settings.get("promotion") == "selective"
 
 
@@ -2420,7 +2459,7 @@ def judge_release_pr(bases, directory, found: dict) -> None:
     """A PR into the release branch in the integration flow, under `promotion: merge`: only the
     promote reaches it, from the integration branch. `bases` is what each reading of the options
     declares; one that names the release is enough."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     branch = current_branch(directory)
@@ -2440,7 +2479,7 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
     The integration branch is never the head, declared or checked out, even when the local refs say
     the release already has it (they may be stale), and the PR passes only when it is `settled` and
     nothing in the command `expands`: what was judged here is then what runs."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if release not in bases:
@@ -2490,7 +2529,7 @@ def judge_braces(words: list[str], directory, found: dict) -> None:
                 wrong, "a PR with a brace expansion, which hides its base,", config_file(directory)))
             return
         branch = current_branch(directory) or "HEAD"
-        release = git_settings(directory).get("releaseBranch") or "main"
+        release = flow_settings(directory).get("releaseBranch") or "main"
         found["deny"].append(f"a PR from `{branch}` into `{release}` {OWN_COMMAND}")
 
 
@@ -2561,7 +2600,7 @@ def judge_retarget(bases, directory, found: dict) -> None:
     open PR has, so it is denied from every checkout and under every `promotion`."""
     if judge_unreadable(bases, directory, found, implicit=False):
         return
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if integration and release in bases:
@@ -2898,13 +2937,8 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
             judge_git(call, found)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
-        judge_braces(words, where, found)
-        args = gh_call(words)
-        if args:
-            judge_gh(args, where, found, settled, words)
-        az = az_call(words)
-        if az:
-            judge_az(az, where, found, settled)
+        if judge_pr(words, where, found, settled) and padded(where):
+            judge_trimmed_pr(words, where, found, settled)
     try:
         judge_places(tokens, start, found, scoped=True)
         if not _tidy:

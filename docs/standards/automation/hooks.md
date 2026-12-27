@@ -545,7 +545,9 @@ both guards replace the rules above by one: they deny `gh pr create`, `gh pr new
 `origin/HEAD` points at (`main` and `master` when the clone does not say), except the declared `integrationBranch`,
 and the declared `releaseBranch` (`main` when that is not a name), compared without `refs/heads/` on either side; a new PR naming no base goes into the default
 branch and is denied too. A PR into any other branch, a commit and a push pass, and the denial lifts once the key is
-corrected and `cq deploy --write` rewrites `rules.json`. The denial names the configuration file the deploy reads,
+corrected and `cq deploy --write` rewrites `rules.json`. **A padded name.** An `integrationBranch`, `releaseBranch`
+or `promotion` with blanks around it is judged twice by the PR rules, as written and trimmed (as `cq` reads it), and one
+refusal is enough: until the key is corrected, a PR only one of the two readings refuses is refused. The denial names the configuration file the deploy reads,
 the legacy `.claude/quenching.json` while it exists. In the hook, a brace expansion among the words of a new PR is
 also denied while the flow cannot be read. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside

@@ -1112,9 +1112,11 @@ const scope: {
   optioned: boolean
   /** Se `$HOME` é o da sessão: o comando não atribui outro. */
   home: boolean
+  /** Whether the PR rules read the flow names trimmed (`judgePr`). */
+  trimmed: boolean
   /** O comando inteiro em julgamento. */
   command: string
-} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, command: "" }
+} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, trimmed: false, command: "" }
 
 const HOME_PREFIX = /^\$(?:HOME|\{HOME\})(?=\/|$)/
 const CD_OPTIONS = ["-P", "-L", "-e"]
@@ -1560,6 +1562,37 @@ function judgeGh(env: Env, args: string[], directory: string | null, found: Foun
   }
 }
 
+const FLOW_KEYS = ["integrationBranch", "releaseBranch", "promotion"]
+
+/** The settings the PR rules read, with `FLOW_KEYS` trimmed as `cq` does in the pass `scope.trimmed` marks. */
+function flowSettings(env: Env, directory: string | null): Section {
+  const settings = gitSettings(env, directory)
+  if (!scope.trimmed) return settings
+  return Object.fromEntries(Object.entries(settings).map(([key, value]) =>
+    [key, FLOW_KEYS.includes(key) && typeof value === "string" ? value.trim() : value]))
+}
+
+function padded(env: Env, directory: string | null): boolean {
+  const settings = gitSettings(env, directory)
+  return FLOW_KEYS.some((key) => typeof settings[key] === "string" && settings[key] !== (settings[key] as string).trim())
+}
+
+/** The rules of a `gh` or `az` call, once more with the flow names trimmed when one is padded. The second pass
+ *  only adds: trimmed alone, a padded name would let pass what the name as written refuses. */
+function judgePr(env: Env, words: string[], directory: string | null, found: Found): void {
+  const args = ghCall(words)
+  const az = azCall(words)
+  if (args?.length) judgeGh(env, args, directory, found)
+  if (az) judgeAz(env, az, directory, found)
+  if (scope.trimmed || !(args?.length || az) || !padded(env, directory)) return
+  scope.trimmed = true
+  try {
+    judgePr(env, words, directory, found)
+  } finally {
+    scope.trimmed = false
+  }
+}
+
 /** O que está errado em cada chave do fluxo que o `cq` recusa ler, como o `unreadable_keys` do hook. */
 function unreadableKeys(settings: Section): string[] {
   const found = ["integrationBranch", "releaseBranch"]
@@ -1587,7 +1620,7 @@ function remoteDefault(env: Env, root: string): string | null {
  */
 function judgeUnreadable(env: Env, bases: Array<string | null>, directory: string | null, found: Found, implicit: boolean): boolean {
   const root = repository(env, directory)
-  const settings = gitSettings(env, directory)
+  const settings = flowSettings(env, directory)
   const wrong = unreadableKeys(settings)
   if (root === null || !wrong.length) return false
   const fallback = remoteDefault(env, root)
@@ -1611,7 +1644,7 @@ function judgeUnreadable(env: Env, bases: Array<string | null>, directory: strin
 /** `gh pr edit --base <primária>` no fluxo de integração: o comando não diz a head do PR aberto, então nega de todo checkout. */
 function judgeRetarget(env: Env, bases: Array<string | null>, directory: string | null, found: Found): void {
   if (judgeUnreadable(env, bases, directory, found, false)) return
-  const settings = gitSettings(env, directory)
+  const settings = flowSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
   if (!(integration && bases.includes(release))) return
@@ -1628,7 +1661,7 @@ function judgeRetarget(env: Env, bases: Array<string | null>, directory: string 
 function judgeReleasePr(env: Env, bases: Array<string | null>, head: string | null, directory: string | null, found: Found): void {
   // o primeiro é a leitura ingênua, que pode tomar o valor de outra opção por base
   if (judgeUnreadable(env, bases, directory, found, bases.slice(1).some((base) => !base))) return
-  const settings = gitSettings(env, directory)
+  const settings = flowSettings(env, directory)
   const integration = text(settings.integrationBranch)
   const release = text(settings.releaseBranch) || "main"
   const branch = currentBranch(env, directory)
@@ -1706,7 +1739,7 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), command })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, command })
   try {
     scope.reached = reached(env, command, directory)
   } catch {
@@ -1949,10 +1982,7 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     if (call) judgeGit(env, call, found)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
-    const args = ghCall(words)
-    if (args && args.length) judgeGh(env, args, at, found)
-    const az = azCall(words)
-    if (az) judgeAz(env, az, at, found)
+    judgePr(env, words, at, found)
   }
   try {
     judgePlaces(env, tokens, directory, found, true)

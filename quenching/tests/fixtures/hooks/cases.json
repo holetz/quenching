@@ -23322,6 +23322,153 @@
       "expect": {
         "decision": "allow"
       }
+    },
+    {
+      "name": "shell: padded names, a PR into the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: padded names, a retarget to the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr edit 5 --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "retargets"
+      }
+    },
+    {
+      "name": "shell: padded names, an az PR into the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "\tmain",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "az repos pr create --target-branch main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded selective promotion judges the declared head",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "promotion": " selective "
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main --head develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "a PR from `develop`"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded selective promotion still refuses a clean head",
+      "body": "guard-shell",
+      "branch": "hotfix/9-z",
+      "history": "clean",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "promotion": " selective "
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "main"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded integration branch still refuses its own PR",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": " develop ",
+        "releaseBranch": "main",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "main"
+      }
+    },
+    {
+      "name": "shell: padded names, a PR into the integration branch is allowed",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": " develop ",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
     }
   ]
 }
