@@ -163,7 +163,8 @@ def _own_rows(base: str, rows: list[dict]) -> tuple[list[dict], bool]:
 
 def _read_checks(url: str, own_base: str | None = None) -> tuple[str, list[dict], str, bool]:
     """`_checks`, and with `own_base` the PR's own checks alone (`_own_rows`); the last value
-    says an unfinished push row was left out. A red row counts wherever it comes from."""
+    says an unfinished push row was left out. A red row counts wherever it comes from. `skipped`
+    answers every row, and marks `skippedRequired` the ones that make it so."""
     fields = "name,bucket" if own_base is None else "name,bucket,event"
     code, out, err = _gh("pr", "checks", url, "--json", fields)
     try:
@@ -186,8 +187,8 @@ def _read_checks(url: str, own_base: str | None = None) -> tuple[str, list[dict]
         if "skipping" in buckets:
             skipped = _required_skipped(url, checks)
             if skipped:
-                return ("skipped", [c for c in checks if c.get("name") in skipped], err.strip(),
-                        left)
+                return ("skipped", [{**c, "skippedRequired": c.get("name") in skipped}
+                                    for c in checks], err.strip(), left)
         return "green", checks, err.strip(), left
     return "pending", checks, err.strip(), left
 
@@ -260,6 +261,10 @@ def _checks_read(args) -> int:
                       for c in checks if isinstance(c, dict)), key=lambda r: r["name"])
     payload = {"ok": True, "url": args.url, "provider": "github", "state": state, "checks": names,
                "results": results}
+    if state == "skipped":
+        payload["skippedRequired"] = sorted({str(c.get("name")) for c in checks
+                                             if c.get("skippedRequired")})
+        payload["message"] = f"required and skipped: {' '.join(payload['skippedRequired'])}"
     if state == "error":
         reason, message = explain_none(err)
         if reason == "no-workflow":
@@ -360,6 +365,7 @@ def bind_to_head(payload: dict, before: tuple[str, str, bool], after: tuple[str,
             return
         payload.update(state="pending", reason="stale-head", message=message)
     payload.update(checks=[], results=[])
+    payload.pop("skippedRequired", None)
 
 
 def emit_checks(args, payload: dict) -> int:
@@ -750,7 +756,7 @@ def _merge(args) -> int:
         print(f"checks pending; re-reading in {POLL_S}s", file=sys.stderr, flush=True)
         time.sleep(POLL_S)
     names = sorted(str(c.get("name")) for c in checks if isinstance(c, dict)
-                   and (c.get("bucket") not in GREEN or state == "skipped"))
+                   and (c.get("bucket") not in GREEN or c.get("skippedRequired")))
     payload = {"ok": False, "url": args.url, "number": int(match.group(1)), "checks": state,
                "notGreen": names}
     # The base decides only what a non-green state may do; a green PR costs no extra read.

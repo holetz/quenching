@@ -97,19 +97,23 @@ def _leak(args: argparse.Namespace, root: str, as_json: bool) -> int:
         return refuse(identity.refusal(invalid), as_json)
     mode = "staged" if args.staged else "pre-push" if args.pre_push else "all"
     hook_input = sys.stdin.read() if args.pre_push else ""
+    unread: list[str] = []
     try:
         if args.staged:
-            found = leak.scan_staged(root, pats)
+            found = leak.scan_staged(root, pats, unread)
         elif args.pre_push:
-            found = leak.scan_push(root, hook_input, pats, args.remote)
+            found = leak.scan_push(root, hook_input, pats, args.remote, unread)
         else:
-            found = leak.scan_all(root, pats)
+            found = leak.scan_all(root, pats, unread)
         found += identity.findings(mode, root, allow, hook_input, args.remote)
     except subprocess.CalledProcessError as failed:
         return refuse({"code": "leak-git-failed",
                        "message": "git failed while scanning: "
                                   f"{without_credentials(failed.stderr or '').strip()}"}, as_json)
     payload = {"ok": not found, "mode": mode, "genericOnly": bool(args.generic_only),
-               "findings": [f.as_dict() for f in found]}
-    emit(as_json, payload, identity.render("leak gate", mode, found))
+               "unread": unread, "findings": [f.as_dict() for f in found]}
+    text = identity.render("leak gate", mode, found)
+    if unread:
+        text += f"\nwarning: {leak.unread_line(unread)}"
+    emit(as_json, payload, text)
     return 1 if found else 0

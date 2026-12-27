@@ -2044,8 +2044,8 @@ SRC, MOD = "quenching", "integrations/" + "m"
 
 
 class AuditGenerated(RepoCase):
-    """`generated`: the changed paths that are a byte-for-byte copy of their source in a module the
-    BASE manifest declares. Nothing of the branch is executed."""
+    """`generated` proves no copy by a module tree an old manifest names: only the guard package has
+    one (`test_git_audit_guard_copies.py`). Nothing of the branch is executed."""
 
     def setUp(self):
         super().setUp()
@@ -2079,9 +2079,9 @@ class AuditGenerated(RepoCase):
         self.assertTrue(payload["complete"], payload["errors"])
         return payload["generated"]
 
-    def test_a_reproduced_copy_is_generated_and_its_source_is_not(self):
+    def test_a_copy_in_a_module_of_an_old_manifest_is_a_change_like_any_other(self):
         got = self._generated({f"{SRC}/commands/x.md": "y\n", f"{MOD}/commands/x.md": "y\n"})
-        self.assertEqual(got, [f"{MOD}/commands/x.md"])
+        self.assertEqual(got, [])
 
     def test_a_hand_edited_copy_is_not_generated(self):
         self.assertEqual(self._generated({f"{MOD}/commands/x.md": "edited\n"}), [])
@@ -3746,6 +3746,16 @@ class PrChecksVerb(RepoCase):
                                               {"name": "lint", "result": "pass"},
                                               {"name": "old", "result": "cancelled"}])
         self.assertEqual(payload["checks"], ["gate", "lint", "old"])
+
+    def test_a_required_skipped_check_does_not_hide_the_one_that_passed(self):
+        self.env["FAKE_GH_REQUIRED"] = '[{"name":"gate"},{"name":"verifier"}]'
+        payload = self._read('[{"name":"gate","bucket":"skipping"},'
+                             '{"name":"verifier","bucket":"pass"}]')
+        self.assertEqual(("skipped", ["gate", "verifier"], ["gate"]),
+                         (payload["state"], payload["checks"], payload["skippedRequired"]))
+        self.assertIn("required and skipped: gate", payload["message"])
+        self.assertEqual([{"name": "gate", "result": "skipped"},
+                          {"name": "verifier", "result": "pass"}], payload["results"])
 
     def test_none_says_when_the_token_cannot_read_checks_or_the_api_is_unreachable(self):
         denied = self._read("", "1", "HTTP 403: Resource not accessible by personal access token")

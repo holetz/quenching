@@ -1784,28 +1784,19 @@ def _guard_copies(cwd: str, base: str, source: str, changed: list[str],
 def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, str],
                errors: list[dict], cache: dict | None = None) -> dict[str, str]:
     """`{path: source path}` of the changed paths that are a byte-for-byte, same-mode copy of their
-    source: a file of a declared module, or of the `quenching-guard` package. The manifest is read
-    from the BASE, so the branch cannot declare its own outputs."""
+    source: a file of the `quenching-guard` package. The manifest that names the source folder is
+    read from the BASE, so the branch cannot declare its own outputs."""
     if not changed:
         return {}
     code, out, err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{MODULES}")
     if code != 0:
         return {}                         # no manifest at the base: nothing is declared generated
     try:
-        manifest = json.loads(out)
-        source = manifest["source"].strip("/")
-        # A schema-1 manifest (a base before spec 2160) still names published module trees.
-        roots = [m["path"].strip("/") for m in manifest["modules"]
-                 if m.get("published") and m.get("path") and ("generated" in m or "owned" in m)]
+        source = json.loads(out)["source"].strip("/")
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         errors.append(_error(("show", MODULES), 0, f"unreadable module manifest: {exc}"))
         return {}
     sides = _guard_copies(cwd, base, source, changed, env, cache)
-    for path in changed:
-        for root in roots:
-            if root != source and path.startswith(root + "/"):
-                sides[path] = f"{source}/{path[len(root) + 1:]}"
-                break
     files = _tree(cwd, tip, env, errors) if sides else {}
     if files is None:
         return {}

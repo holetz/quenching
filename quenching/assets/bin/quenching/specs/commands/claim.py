@@ -6,10 +6,15 @@ could not answer).
 """
 from __future__ import annotations
 
+from quenching.common.leak import guard_store_write
 from quenching.specs import claims
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.records import is_revoked, unreadable_reason
+
+
+class _Leak(Exception):
+    """A label the leak gate refuses; its argument is the refusal."""
 
 
 def _infos(root: str, ids: list[str]) -> dict:
@@ -93,6 +98,11 @@ def cmd_claim(args, root: str, out: Emitter) -> int:
         if not claims.valid_id(spec_id):
             return out.emit_err(args.json, {"code": "sp-claim-id", "exit": 2,
                                             "message": f"not a spec id: {spec_id!r}"})
+        if action != "release" and args.label:    # it reaches the remote: judged as a store write is
+            try:
+                args.label = guard_store_write(args.label, root, None, _Leak)
+            except _Leak as refused:
+                return out.emit_err(args.json, refused.args[0])
         return _change(args, root, store, me, claims.canonical(spec_id), out)
     except claims.ClaimError as e:
         return out.emit_err(args.json, {"code": "sp-claim-git", "exit": 2, "message": str(e),
