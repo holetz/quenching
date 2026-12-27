@@ -5,9 +5,15 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import sys
 import unittest
 from unittest import mock
 
+try:
+    import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+except ModuleNotFoundError:  # package-qualified unittest invocation from the repository root
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
 from quenching.specs import forecast, store_loan
 from quenching.specs.backends.git import GitBackend
