@@ -1419,6 +1419,13 @@ class GitBackend(SpecBackend):
         info["_git_blob"] = blob
         return info, {}
 
+    def documents(self) -> list[str]:
+        """The text of every spec of one snapshot, in one batched blob load and underived."""
+        snapshot = self._view()
+        blobs = [snapshot.blobs[path] for _, path in self._read_index(snapshot).values()]
+        texts = self._texts(blobs)
+        return [texts[blob] for blob in blobs]
+
     def read_specs(self, spec_ids: list) -> dict[str, dict | None]:
         """N reads from ONE snapshot: one index, one batched blob load, no per-spec listing."""
         snapshot = self._view()
