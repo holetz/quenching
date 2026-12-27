@@ -625,7 +625,8 @@ only when a decision needs a rule, so a call that matches nothing reads no file 
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
-and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
+and `cq deploy --write`; a path under `.specs/` when the repository has a configuration file that
+names no other store than `git` (no `backend` key counts as git; with no file, `.specs/` may belong to another tool);
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
 introduced in the import-memory sources; and content that introduces a match of a generic leak
@@ -821,7 +822,7 @@ bodies read), never by a copy of the values.
 - **The path rules of `guard-edits`** (the generated surface, the primary checkout) deny through
   `permission.hook("evaluate")` (`effect: "deny"` with a `message`).
 - **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
-  hands over an edit tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
+  hands over an edit tool's `input`: a write under `.specs/` in a git store, `context: fork` or a
   `haiku` model introduced in the skill sources, and a leak pattern introduced (in tests and
   fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
@@ -860,7 +861,14 @@ bodies read), never by a copy of the values.
 - **Session surfaces**: no session permission rule is written — one is read after the agent's and the
   last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
   the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer, the deploy and
-  test pendings and the wide-run warning; the `compaction` hook writes the pointer again.
+  test pendings, the wide-run warning and the held warnings; the `compaction` hook writes the pointer again.
+- **A held warning is delivered in `quenching.warning`** (the notices of `guard-shell` and of the
+  native `worktree_create` without `worktreeGuard`). The calls of one message add up, without repeats;
+  the first call that passes in a later message removes the entry or replaces it with its own. The
+  entry is written only when its value changes, so the same warning in calls in a row is announced
+  once, and again after it was removed; a failed write is retried by the next call and never refuses
+  one. A call with no message id only adds. Delivery was read from the OpenCode sources and is tested
+  on a fake host, not seen in a real client.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's
   `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's

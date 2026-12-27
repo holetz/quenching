@@ -1,4 +1,4 @@
-"""Neither direction of `migrate` drops configuration in silence (spec 2862). A real git store on a
+"""`migrate --to git` does not drop configuration in silence (spec 2862). A real git store on a
 temporary bare remote and in-memory doubles."""
 
 import argparse
@@ -10,7 +10,6 @@ from unittest import mock
 
 import _paths  # noqa: F401
 from test_specs_migrate_loss import Store
-from test_specs_migrate_github import GitHubDouble
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
@@ -23,33 +22,6 @@ def tracker():
     source.name = "github"
     source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
     return source
-
-
-class ToTracker(Store):
-    def source(self, document):
-        source = GitBackend(self.clone("a"))
-        source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
-        source._store(lambda view: ({"quenching.json": json.dumps(document)}, None), "config")
-        return source
-
-    def test_every_key_of_the_branch_file_is_printed_or_named(self):
-        source = self.source({"topUnknown": {"a": 1}, "version": 3,
-                              "specs": {"mystery": "kept", "card": {"provider": "none"}}})
-        report = migrate_mod.migrate_to_github(source, GitHubDouble(), write=False)
-        change = report["configChange"]
-        self.assertEqual("kept", change["specs"]["mystery"])
-        self.assertEqual({"topUnknown": {"a": 1}, "version": 3}, change["topLevel"])
-        self.assertEqual(["card"], change["notCarried"])
-
-    def test_a_listed_entry_an_element_shadows_is_named_with_its_values(self):
-        source = self.source({"specs": {}})
-        source.update_element("milestone", "m1", lambda current, specs: (
-            {"id": "m1", "due": "2026-01-01"},
-            {**specs, "milestones": [{"id": "m1", "due": "2026-12-31", "extra": "x"}]}))
-        report = migrate_mod.migrate_to_github(source, GitHubDouble(), write=False)
-        self.assertEqual(1, report["loss"]["configEntries"])
-        self.assertEqual({"id": "m1", "due": "2026-12-31", "extra": "x"},
-                         report["discarded"][0]["values"])
 
 
 class ToGit(Store):
@@ -128,11 +100,6 @@ class ToGit(Store):
             migrate_mod.cmd_migrate(args, target.repo_root, Emitter())
         self.assertIn('artifactLanguage: the branch says "en" and the file "pt-BR"; '
                       "the branch's wins", out.getvalue())
-
-
-class Messages(unittest.TestCase):
-    def test_activity_events_are_said_to_be_expected(self):
-        self.assertIn("expected in every migration", migrate_mod.LOSS_KINDS["events"])
 
 
 if __name__ == "__main__":

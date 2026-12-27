@@ -52,6 +52,15 @@ ended stops the release.
 the JUnit report `ci.yml` keeps, so a run without one, or whose report expired, proves nothing for a
 skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
 
+Three cases that look green are not a proof:
+
+- the commit answers fewer check runs than it counts (`total_count`): could not tell, and a red one
+  among those read is still not proved. The same holds for the job list of a cancelled run;
+- a cancelled run of the same tree holds a job that had already failed, in any attempt: not proved;
+- the checkout holds an untracked `*.py`, `*.so`, `*.pyd` or pytest config file that no committed
+  ignore rule hides, loaded or not: the whole gate runs without asking the CI, and names the files,
+  to be moved before running again.
+
 **The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
 released version into every action of the source's `upgrades` folder that is still at `next`
 ([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file
@@ -221,6 +230,13 @@ on a conflicting PR. `cq git release draft` adds to the `## Unreleased` body eve
 has and the previous tag lacks. Fragments are never deleted or edited once released; a later PR of
 the same spec adds `changelog.d/<id>-<slug>.md`. A target repository may adopt the same convention
 by declaring it in a standard of its own; without one, nothing changes for it.
+
+**Each fragment says how its gain reaches a target repository**, in exactly one line, which
+`cq git release draft` keeps: `Targets: deploy`, `Targets: align <front>: <finding code>`,
+`Targets: upgrade action <id>` or `Targets: none — <why>`. `quenching/tests/test_changelog_targets.py`
+refuses in the PR's CI a missing or malformed line, and a finding code or action the front or tree lacks; the fragments
+older than the rule are its closed list `changelog_targets_exempt.txt`, which gets no new one. A key
+added to the configuration schema also names there the evidence that recommends it to a repository.
 
 ## What a bump does not need to do any more
 

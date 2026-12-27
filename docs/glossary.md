@@ -131,6 +131,8 @@ Fifteen terms to read first; each has its full entry under *Terms*.
   half of a `/quenching-specs develop` pass: it takes a spec from wherever its derived stage leaves
   it to a closed ten-section ready set, filling what is absent and sharpening what is thin, and it
   never overturns what a human settled.
+- [**Conducted pillar check**](standards/architecture/align-surface.md) — a row of the align conductor
+  over what a pillar already answers, with no tree, route or doctor of its own; `flows` is the one there is.
 - [**Context (components)**](standards/naming/command-surface.md) — one of the four sibling contexts
   under the `components` front — `command/`, `agent/`, `hook/`, `harness/` — each named for the
   artifact it mints, none a sub-type of another. A front-level verb sits at the front's own root
@@ -192,9 +194,9 @@ Fifteen terms to read first; each has its full entry under *Terms*.
 - [**Feature**](standards/workflows/spec-composition.md) — a spec with at least one spec item in its
   `## Tasks`, whatever the number of waves; a release spec is not one.
 - [**Finding**](standards/workflows/findings.md) (*achado*) — a defect or a risk somebody saw and did
-  not correct on the spot, kept as one file on the store branch until it is resolved or dismissed. It
-  is not a note, which is a message about a spec, nor a line of `## Execution`, which is a fact of one
-  build.
+  not correct on the spot, kept as one file on the store branch until it is resolved, dismissed or
+  returned to quenching. It is not a note, which is a message about a spec, nor a line of
+  `## Execution`, which is a fact of one build.
 - **Fixpoint** — the state an align reaches when one more pass changes nothing; the loop ends there.
 - [**Fixture library**](standards/architecture/proof-front.md) — the shared home for fixtures needed
   by more than one test module, keeping reusable setup from becoming duplicated module definitions.

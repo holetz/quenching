@@ -243,8 +243,7 @@ def cmd_field(args, root: str, out: Emitter) -> int:
     but never HOW. `args.field` is set by the subparser that dispatched here.
 
     **Not all of them are `FIELD_KEYS`.** That tuple is the four with a faithful native
-    counterpart, and it drives `carry_forward_fields` and the azure backend's
-    `strip_frontmatter_keys` — the keys STORED natively and therefore stripped from the
+    counterpart in a tracker, read back by the migration of an old store.
     None of them is a `record`: these are state, not a judgment with a `writtenBy`/`writeOnce`
     rule of its own — `cmd_verification` argues the same distinction for the one scalar that
     came before them."""

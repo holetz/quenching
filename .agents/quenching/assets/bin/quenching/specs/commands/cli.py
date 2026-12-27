@@ -318,6 +318,9 @@ def _add_section_and_fields(sub) -> None:
                          "here; a stream carrying no heading is one raw body under the one "
                          "heading declared. An empty body refuses (sp-write-empty-body) "
                          "unless --clear asks for it")
+    sp.add_argument("--append", action="store_true",
+                    help="with --write: add the body at the end of each section instead of "
+                         "replacing it; not with --scope or --clear")
     sp.add_argument("--clear", action="store_true",
                     help="with --write: let an empty body through, putting the template's "
                          "guidance back under that heading. Without it an empty stdin — a "
@@ -581,7 +584,8 @@ def _add_steps(sub) -> None:
 # `findings.*` of `quenching.specs.findings`, restated for the same reason as `NOTE_SUBJECTS`.
 FINDING_SEVERITIES = ("high", "medium", "low")
 FINDING_STAGES = ("review", "build", "session", "align", "import")
-FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed")
+FINDING_STATES = ("open", "waiting", "repair", "spec", "resolved", "dismissed",
+                  "returned")
 FINDING_DEFECTS = ("wrong-refusal", "missing-refusal", "crash", "wrong-result",
                    "contradictory-text", "missing-instruction", "needless-cost", "other")
 
@@ -599,7 +603,8 @@ def _add_findings(sub) -> None:
                                                   "them, or how many there are"))
     sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
     sp.add_argument("--state", choices=FINDING_STATES)
-    sp.add_argument("--closed", action="store_true", help="also the resolved and the dismissed")
+    sp.add_argument("--closed", action="store_true", help="also the resolved, the dismissed and the "
+                                                          "returned")
     sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
     sp.add_argument("--path", help="only the ones that name this file or folder")
     sp.add_argument("--theme")
@@ -660,6 +665,45 @@ def _add_findings(sub) -> None:
                                      "needs it")
     sp.add_argument("--by", choices=["human-in-context"],
                     help="an agent writes the person's literal word from this conversation")
+
+
+def _add_finding_return(sub) -> None:
+    sp = add_json(sub.add_parser("finding-return", help="what an align a person runs would send of "
+                                                        "the findings about quenching to its own "
+                                                        "public store"))
+    sp.add_argument("--write", action="store_true",
+                    help="send it, after the person's yes to the return itself")
+    sp.add_argument("--plan", metavar="DIGEST",
+                    help="with --write: the digest of the plan the person was shown")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --write: the person's literal yes from this conversation")
+
+
+def _add_findings_import(sub) -> None:
+    sp = add_json(sub.add_parser("findings-backlog", help="the lines of old `## Discoveries` not "
+                                                          "yet extracted into the registry"))
+    sp.add_argument("--batch", type=int, metavar="N",
+                    help="also the next N lines to judge")
+    sp.add_argument("--since", metavar="YYYY-MM-DD",
+                    help="archived specs captured since this date, instead of the 90-day window")
+    sp.add_argument("--cap", type=int, metavar="N",
+                    help="the open imported findings at which the run stops (50)")
+
+
+def _add_findings_mark(sub) -> None:
+    sp = add_json(sub.add_parser("findings-mark", help="remember the old lines judged to be no "
+                                                       "finding, and record the run"))
+    sp.add_argument("--mark", action="append", metavar="SPEC:HASH=VERDICT",
+                    help="stale, noise, unsure or duplicate:<finding id>; repeat it")
+    sp.add_argument("--held", type=int, metavar="N", help="how many lines of the run held")
+    sp.add_argument("--tokens", type=int, metavar="N",
+                    help="the total the client reported for the dispatch")
+
+
+def _add_findings_move(sub) -> None:
+    sp = add_json(sub.add_parser("findings-move", help="move the old lines of one open spec to "
+                                                       "the new form"))
+    add_spec(sp, True, "id of the open spec")
 
 
 def _add_repair_set(sub) -> None:
@@ -875,6 +919,8 @@ def _add_inspection(sub) -> None:
                     help="with --check: the specs whose indexes are the originals (comma-"
                          "separated or repeated)")
 
+    sub.add_parser("verify-ran", help="pass a test run's output on; exit 1 when no test executed")
+
     sp = add_json(sub.add_parser("scrub", help="list the specs the leak gate flags; --apply "
                                                "normalizes their paths only"))
     sp.add_argument("--apply", action="store_true",
@@ -964,6 +1010,10 @@ def _add_inspection(sub) -> None:
     _add_projects(sub)
     _add_steps(sub)
     _add_findings(sub)
+    _add_finding_return(sub)
+    _add_findings_import(sub)
+    _add_findings_mark(sub)
+    _add_findings_move(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1050,24 +1100,24 @@ def _add_inspection(sub) -> None:
     add_json(sub.add_parser("doctor", help="workspace shape; remedies declared"))
     add_json(sub.add_parser("tracker-store", help="whether the specs are still kept in a tracker: "
                                                   "exit 1 yes, 0 no, 2 unknown"))
+    add_json(sub.add_parser("card-choice", help="whether a person still has to say if the specs "
+                                                "keep their cards: exit 1 yes, 0 no, 2 unknown"))
 
 
 def _add_migrate_export_serve(sub) -> None:
     sp = add_json(sub.add_parser("migrate", help="move the specs of a tracker backend onto the "
-                                                 "`quenching` branch (`--to git`), or the git "
-                                                 "store onto Azure Boards (`--to azure`) or "
-                                                 "GitHub Issues (`--to github`); dry run "
+                                                 "`quenching` branch (`--to git`); dry run "
                                                  "unless --write"))
-    sp.add_argument("--to", choices=["git", "azure", "github"], help="the destination store")
+    sp.add_argument("--to", choices=["git"], help="the destination store")
     sp.add_argument("--write", action="store_true",
                     help="commit the batch to the branch and name the git store in the "
-                         "configuration, or create the work items (default: report only)")
+                         "configuration (default: report only)")
     sp.add_argument("--from", choices=["github", "azure-boards"], dest="from_",
                     help="with --to git: read this tracker, whatever the configuration names; "
                          "for a git store whose tracker still holds specs")
     sp.add_argument("--accept-loss", action="store_true", dest="accept_loss",
-                    help="write although something is not carried: what a tracker cannot hold "
-                         "(notes, artifacts, activity), or a value the branch holds differently")
+                    help="write although something is not carried: a value the branch holds "
+                         "differently")
     sp.add_argument("--dry-run", action="store_true", dest="dry_run", help=argparse.SUPPRESS)
 
     sp = add_json(sub.add_parser("export", help="dump the canonical markdown to disk — "
@@ -1082,18 +1132,6 @@ def _add_migrate_export_serve(sub) -> None:
                                "core: six read tools, seven write tools, human "
                                "confirmation on the gated moves, and read-only "
                                "resources (config, standards, glossary)")
-
-    sp = sub.add_parser("sync", help="the local Azure Boards cache: status, reconcile, apply a "
-                                     "service-hook event, or serve the loopback receiver")
-    ssub = sp.add_subparsers(dest="sync_cmd")
-    add_json(ssub.add_parser("status", help="the cache's path, items, stale count, last reconciliation"))
-    add_json(ssub.add_parser("reconcile", help="compare every id and revision with Azure; "
-                                               "refetch what changed"))
-    add_json(ssub.add_parser("apply", help="record ONE service-hook event read from stdin"))
-    sv = add_json(ssub.add_parser("serve", help="the service-hook receiver, loopback only; the "
-                                                "secret comes from QUENCHING_SYNC_HOOK_SECRET"))
-    sv.add_argument("--port", type=int, default=0, help="port (default: a free one)")
-    sv.add_argument("--host", default="127.0.0.1", help="loopback address only")
 
     sp = add_json(sub.add_parser("serve", help="an alias of `cq portal serve`: the project portal "
                                                 "over the same backend, loopback only"))
@@ -1172,7 +1210,7 @@ class _LazyDispatch(dict):
     """`DISPATCH`, with each value a `"module:function"` string resolved on first use.
 
     A pillar that imports every subcommand at the top pays for all of them on every call (the
-    portal's `http.server` stack, the migrate and sync backends). Keys, `in`, `len` and iteration
+    portal's `http.server` stack, the migrate backends). Keys, `in`, `len` and iteration
     cost nothing; a lookup, `items()` or `values()` imports only the module asked for."""
 
     def __getitem__(self, verb):
@@ -1200,6 +1238,7 @@ DISPATCH: dict = _LazyDispatch({
     "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
     "agent-time": "quenching.specs.commands.agent_time:cmd_agent_time",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
+    "verify-ran": "quenching.specs.commands.verify_ran:cmd_verify_ran",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
     "status": "quenching.specs.commands.read:cmd_status",
@@ -1256,7 +1295,11 @@ DISPATCH: dict = _LazyDispatch({
     "findings": "quenching.specs.commands.findings:cmd_findings",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
+    "finding-return": "quenching.specs.commands.finding_return:cmd_finding_return",
     "repair-set": "quenching.specs.commands.repair:cmd_repair_set",
+    "findings-backlog": "quenching.specs.commands.findings_import:cmd_findings_backlog",
+    "findings-mark": "quenching.specs.commands.findings_import:cmd_findings_mark",
+    "findings-move": "quenching.specs.commands.findings_import:cmd_findings_move",
     "place": "quenching.specs.commands.plan:cmd_place",
     "rank": "quenching.specs.commands.service:cmd_rank",
     "waiting": "quenching.specs.commands.effort:cmd_waiting",
@@ -1270,11 +1313,11 @@ DISPATCH: dict = _LazyDispatch({
     "release": "quenching.specs.commands.release:cmd_release",
     "doctor": "quenching.specs.commands.doctor:cmd_doctor",
     "tracker-store": "quenching.specs.commands.tracker_store:cmd_tracker_store",
+    "card-choice": "quenching.specs.commands.card_choice:cmd_card_choice",
     "migrate": "quenching.specs.commands.migrate:cmd_migrate",
     "export": "quenching.specs.commands.read:cmd_export",
     "serve": "quenching.specs.commands.serve:cmd_serve",
     "mcp": "quenching.specs.mcp:cmd_mcp",
-    "sync": "quenching.specs.commands.sync:cmd_sync",
     "claim": "quenching.specs.commands.claim:cmd_claim",
 })
 
@@ -1323,6 +1366,9 @@ def main(argv: list[str]) -> int:
         args.spec = args.spec or pos
         if getattr(args, "id_required", False) and not args.spec:
             parser.error(f"{args.cmd}: the spec id is required: pass <id> or --spec <id>")
+    if args.cmd == "verify-ran":
+        # a filter inside a verify chain: no repository, configuration or store to resolve
+        return DISPATCH[args.cmd](args, "", Emitter())
     if getattr(args, "no_fetch", False):
         os.environ["QUENCHING_SPECS_NO_FETCH"] = "1"        # before the config load shares the backend
     root = find_repo_root(os.path.abspath(args.root or os.getcwd()))

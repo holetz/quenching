@@ -4,7 +4,7 @@ import { hostname, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
 import {
-  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, WIDE_KEY, guard, register, type GuardContext, type Host,
+  MAX_TIMEOUT_MS, PENDING_KEY, POINTER_KEY, PRIMARY_MARKER, WARN_KEY, WIDE_KEY, guard, register, type GuardContext, type Host,
   type PermissionEvaluation, type ShellCreate, type ToolCall,
 } from "../src/guard.ts"
 import { currentBranch, judgeParts, judgeShell, primaryOf, verdict } from "../src/judge.ts"
@@ -66,16 +66,17 @@ describe("a negação via permissão", () => {
     expect(event.message).toContain("co-authorship")
   })
 
-  it("deixa passar um comando comum e guarda o aviso de um merge cru", () => {
+  it("deixa passar um comando comum e entrega o aviso de um merge cru", async () => {
     const root = repo("warn")
-    const wired = guard(environment(), root)
+    const { host, entries } = recorder()
+    const wired = guard(environment(), root, undefined, host)
     const plain = evaluation("bash", { metadata: { command: "ls -la", cwd: root } })
     wired.evaluate(plain)
     expect(plain.effect).toBe("allow")
     const merge = evaluation("bash", { metadata: { command: "gh pr merge 5 --squash", cwd: root } })
-    wired.evaluate(merge)
+    await wired.evaluate(merge)
     expect(merge.effect).toBe("allow")
-    expect(wired.pending.get("ses_1")?.join(" ")).toContain("cq git pr merge")
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
   })
 
   it("nega a edição de um arquivo gerado e libera o resto", () => {
@@ -838,11 +839,12 @@ describe("a ferramenta nativa worktree_create", () => {
     }
   })
 
-  it("sem a chave só avisa, e não toca outras ferramentas nem o disco", () => {
+  it("sem a chave só avisa, e não toca outras ferramentas nem o disco", async () => {
     const root = repo("tool-warn")
-    const wired = guard(environment(), root)
-    expect(() => wired.tool(call("worktree_create"))).not.toThrow()
-    expect(wired.pending.get("ses_1")?.[0]).toContain("shared.git.worktreeGuard")
+    const { host, entries } = recorder()
+    const wired = guard(environment(), root, undefined, host)
+    await wired.tool(call("worktree_create"))
+    expect(entries.get(WARN_KEY)).toContain("shared.git.worktreeGuard")
     const touches: string[] = []
     const probe: Probe = {
       read: (p) => (touches.push(p), null), stamp: (p) => (touches.push(p), null),
@@ -851,6 +853,99 @@ describe("a ferramenta nativa worktree_create", () => {
     const quiet = guard({ probe, rules: new RulesReader(probe), env: {} }, "/w")
     for (const tool of ["read", "worktree_list", "worktree_remove", "bash", "my_worktree_create_x"]) quiet.tool(call(tool))
     expect(touches).toEqual([])
+  })
+})
+
+describe("a entrada do aviso", () => {
+  const MERGE = "gh pr merge 5 --squash"
+  const LOOP = "while true; do date; sleep 1; done &"
+  const call = (messageID: string | undefined, command: string): ToolCall =>
+    ({ tool: "shell", sessionID: "ses_1", messageID, input: { command } })
+
+  /** Um host que anota cada gravação do aviso; `fail` responde às primeiras no lugar dele. */
+  const warning = (name: string, ...fail: Array<() => Promise<void>>) => {
+    const writes: Array<string | null> = []
+    const { host, entries } = recorder()
+    const wired = guard(environment(), repo(name), undefined, {
+      ...host,
+      instruction: async (sessionID, key, value) => {
+        if (key === WARN_KEY) {
+          writes.push(value)
+          const failing = fail.shift()
+          if (failing) return failing()
+        }
+        await host.instruction(sessionID, key, value)
+      },
+    })
+    const run = async (messageID: string | undefined, command: string) => void (await wired.tool(call(messageID, command)))
+    return { writes, entries, run, wired }
+  }
+
+  it("o mesmo aviso em chamadas seguidas é anunciado uma vez, na mesma mensagem ou na seguinte", async () => {
+    const { writes, run } = warning("warn-once")
+    await run("msg_1", MERGE)
+    await run("msg_1", MERGE)
+    await run("msg_2", MERGE)
+    await run("msg_2", MERGE)
+    await run("msg_3", MERGE)
+    expect(writes).toHaveLength(1)
+    expect(writes[0]!.match(/cq git pr merge/g)).toHaveLength(1)
+  })
+
+  it("soma os avisos de uma mensagem, e a chamada que passa na seguinte retira a entrada", async () => {
+    const { writes, entries, run } = warning("warn-add")
+    await run("msg_1", MERGE)
+    await run("msg_1", LOOP)
+    await run("msg_1", "ls")
+    expect(entries.get(WARN_KEY)!.split("\n")).toHaveLength(2)
+    await run("msg_2", "ls")
+    expect(entries.has(WARN_KEY)).toBe(false)
+    await run("msg_3", "ls")
+    expect(writes).toHaveLength(3)
+    // Retirado, o mesmo aviso é anunciado de novo.
+    await run("msg_4", MERGE)
+    expect(writes).toHaveLength(4)
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
+  })
+
+  it("um aviso de outra mensagem troca o anterior, e uma chamada sem mensagem só soma", async () => {
+    const { entries, run } = warning("warn-swap")
+    await run("msg_1", MERGE)
+    await run(undefined, "ls")
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
+    await run("msg_2", LOOP)
+    expect(entries.get(WARN_KEY)).not.toContain("cq git pr merge")
+    await run(undefined, MERGE)
+    expect(entries.get(WARN_KEY)!.split("\n")).toHaveLength(2)
+  })
+
+  it("a edição de uma mensagem seguinte também retira a entrada", async () => {
+    const { entries, run, wired } = warning("warn-edit")
+    await run("msg_1", MERGE)
+    await wired.evaluate(evaluation("edit", {
+      resources: [join(scratch, "warn-edit", "a.ts")], source: { type: "tool", messageID: "msg_2" },
+    }))
+    expect(entries.has(WARN_KEY)).toBe(false)
+  })
+
+  it("uma gravação recusada ou presa não recusa a chamada, e a seguinte grava de novo", async () => {
+    vi.useFakeTimers()
+    try {
+      for (const [name, failing] of [
+        ["warn-reject", () => Promise.reject(new Error("put"))], ["warn-hang", () => new Promise<void>(() => {})],
+      ] as const) {
+        const { writes, entries, run } = warning(name, failing)
+        const first = run("msg_1", MERGE)
+        await vi.advanceTimersByTimeAsync(1_000)
+        await expect(first).resolves.toBeUndefined()
+        expect(entries.has(WARN_KEY), name).toBe(false)
+        await run("msg_1", MERGE)
+        expect(entries.get(WARN_KEY), name).toContain("cq git pr merge")
+        expect(writes, name).toHaveLength(2)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -954,7 +1049,7 @@ describe("a chamada de shell pela entrada do plugin", () => {
     expect(entries.has(PENDING_KEY)).toBe(false)
     expect(entries.get(POINTER_KEY)).toContain("spec 7")
     await wired.tool(call("echo hi && gh pr merge 5 --squash"))
-    expect(wired.pending.get("ses_1")).toHaveLength(1)
+    expect(entries.get(WARN_KEY)).toContain("cq git pr merge")
   })
 
   it("a shell de outro servidor e uma chamada sem comando não são julgadas", async () => {
@@ -997,11 +1092,19 @@ describe("o conteúdo de uma edição", () => {
     expect(() => wired.tool(call("edit", { filePath: file, oldString: "key", newString: "name" }))).not.toThrow()
   })
 
-  it("recusa a escrita em .specs/ com backend git", () => {
+  it("recusa a escrita em .specs/ com a store git, declarada ou não, e só onde há arquivo de configuração", () => {
     const root = repo("edit-specs")
-    writeFileSync(join(root, ".agents", "quenching.json"), '{"backend": "git"}')
-    const wired = guard(environment(), root)
-    expect(() => wired.tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))).toThrow(/backend: git/)
+    const config = join(root, ".agents", "quenching.json")
+    const write = () => guard(environment(), root).tool(call("write", { filePath: ".specs/plans/7.md", content: "x" }))
+    expect(write).not.toThrow()
+    for (const document of ['{"backend": "git"}', "{}", '{"backend": null}']) {
+      writeFileSync(config, document)
+      expect(write, document).toThrow(/the spec store is the `quenching` branch/)
+    }
+    for (const document of ['{"backend": "github"}', "[]", "{"]) {
+      writeFileSync(config, document)
+      expect(write, document).not.toThrow()
+    }
   })
 })
 

@@ -227,6 +227,17 @@ These are judgement findings, not repairs: moving a temp root, adding a diff sel
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
 
+### Running a declared scope
+
+`cq proof run <task|close|ci>` runs the declared command, keeps its whole output in
+`.quenching/gate/<scope>.log` and prints only the end, so a session does not pay for the log. Declare
+`"rerun"` beside `scopes` with the command that repeats only what failed (`npx jest
+--onlyFailures`): a red run names it.
+
+On a clean tree, `close` and `ci` also leave the record that `cq git pr merge` accepts where the
+project does not demand CI (`shared.ci.enforce`): `ci` for any branch, `close` only for the
+integration branch.
+
 ### The PR check as the closing check
 
 A target whose PR check already runs the gate on the head merged into its base can name that check

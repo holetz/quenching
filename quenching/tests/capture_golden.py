@@ -1,12 +1,13 @@
 """Offline capture cases for the provider-derived specs contract.
 
 Each case uses a throwaway Git repository with a real origin URL. No provider CLI is invoked:
-configuration is read without opening a backend, while refusal cases prove that unknown and
-legacy local providers fail before a local store can appear.
+configuration is read without opening a backend, while refusal cases prove that a tracker store and
+the legacy local one fail before a local store can appear.
 """
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -34,14 +35,15 @@ CASES = {
         "fixture": "provider-github-config.json",
     },
     "provider-azure-config": {
-        "remote": "https://dev.azure.com/org/project/_git/repo",
+        "remote": "git@ssh.dev.azure.com:v3/org/project/repo",
         "command": ["config", "--json"],
         "fixture": "provider-azure-config.json",
     },
-    "provider-unknown-refusal": {
+    "tracker-store-refusal": {
         "remote": "https://forge.example.test/org/repo.git",
+        "config": {"backend": "github"},
         "command": ["list", "--json"],
-        "fixture": "provider-unknown-refusal.json",
+        "fixture": "tracker-store-refusal.json",
     },
     "legacy-files-refusal": {
         "remote": "git@github.com:owner/repo.git",
@@ -52,6 +54,13 @@ CASES = {
 }
 
 
+#: The ssh of a capture: whatever the host, an empty bare repository answers the fetch.
+SSH = """import subprocess, sys
+service = "receive-pack" if "receive-pack" in sys.argv[-1] else "upload-pack"
+sys.exit(subprocess.call(["git", service, {bare!r}]))
+"""
+
+
 def _git(cwd: pathlib.Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True)
 
@@ -60,6 +69,12 @@ def build_workspace(dest: pathlib.Path, remote: str, config: dict | None = None)
     dest.mkdir(parents=True)
     _git(dest, "init", "-q", "-b", "main")
     _git(dest, "remote", "add", "origin", remote)
+    bare, ssh = dest.with_suffix(".git"), dest.with_suffix(".py")
+    _git(dest, "init", "-q", "--bare", str(bare))
+    ssh.write_text(SSH.format(bare=str(bare)), encoding="utf-8")
+    _git(dest, "config", "ssh.variant", "simple")
+    _git(dest, "config", "core.sshCommand",
+         f'"{pathlib.Path(sys.executable).as_posix()}" "{ssh.as_posix()}"')
     if config is not None:
         (dest / ".claude").mkdir()
         (dest / ".claude" / "quenching.json").write_text(
@@ -78,7 +93,8 @@ def capture_case(name: str, root: pathlib.Path) -> dict:
     workspace = build_workspace(root / name, case["remote"], case.get("config"))
     proc = subprocess.run(
         [sys.executable, str(CQ), "specs", "--root", str(workspace), *case["command"]],
-        cwd=str(PLUGIN_ROOT), capture_output=True, text=True)
+        cwd=str(PLUGIN_ROOT), capture_output=True, text=True,
+        env={**os.environ, "GIT_ALLOW_PROTOCOL": "ssh"})       # served by `SSH`: no case reaches a real host
     return {
         "stdout": normalize(proc.stdout, workspace),
         "stderr": normalize(proc.stderr, workspace),

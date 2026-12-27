@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.config import find_repo_root
@@ -23,6 +23,7 @@ from quenching.specs import store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands.cli import main
 from test_portal_honest_read import Refusing
+from test_portal_marcos import in_another_day
 
 CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
 BLOCKED = CAPTURED + "\n## Tasks\n\n- [x] 1. first\n- [!] 2. second — blocked: needs a call\n"
@@ -217,10 +218,25 @@ class Unread(StoreCase):
             return next(m for m in metrics if m.label == "Avanço dos épicos")
 
         whole = progress(lambda argv: False)
-        self.assertEqual(("", "0 de 3 stories concluídas", (("running", 0), ("unknown", 3))), (whole.unit, whole.text, whole.bar))
+        self.assertEqual(("", "0 de 3 stories concluídas", (("done", 0), ("todo", 3), ("unknown", 0))), (whole.unit, whole.text, whole.bar))
         lost = progress(lambda argv: argv[:2] == ["status", self.empty])
         self.assertEqual(("nos épicos lidos", "? de ao menos 3 stories concluídas · 1 épico não lido", ()),
                          (lost.unit, lost.text, lost.bar))
+
+
+    def test_the_summary_is_partial_only_when_an_epic_or_a_member_was_not_read(self):
+        def summary(refuse):
+            return portfolio.Portfolio(loan=Refusing(refuse)).summary(self.ctx)
+
+        self.assertFalse(summary(lambda argv: False).partial)
+        self.assertTrue(summary(lambda argv: argv[:2] == ["status", self.empty]).partial)
+        self.backend.create_spec("plans", EPIC_OF_ANOTHER)
+        self.assertTrue(summary(lambda argv: False).partial)
+
+    def test_the_progress_card_stays_when_an_epic_was_not_read_and_the_read_ones_hold_no_story(self):
+        metrics = portfolio.Portfolio(loan=Refusing(lambda argv: argv[:2] == ["status", self.epic])).summary(self.ctx).metrics
+        card = next(m for m in metrics if m.label == "Avanço dos épicos")
+        self.assertEqual(("?", "1 épico não lido", ()), (card.value, card.text, card.bar))
 
 
 class Checking(StoreCase):
@@ -256,6 +272,7 @@ class Checking(StoreCase):
 
 class Gantt(StoreCase):
     def test_the_bars_edges_and_critical_path_are_the_schedules(self):
+        in_another_day(self)
         data = self.panel.gantt(self.ctx, {})
         schedule = self.cli("schedule", "--all")
         bars = {b["id"]: b for b in data["bars"]}
@@ -270,7 +287,7 @@ class Gantt(StoreCase):
             self.assertEqual(bar["critical"], bar["id"] in schedule["criticalPath"])
         self.assertIn({"from": self.alfa, "to": self.beta}, data["edges"])
         self.assertEqual(data["zoom"], "week")
-        self.assertEqual(data["today"], datetime.now(timezone.utc).date().isoformat())
+        self.assertEqual(data["today"], date.today().isoformat())
         self.assertIsNone(data["reason"])
 
     def test_the_bars_are_grouped_by_epic_with_the_state_of_each(self):

@@ -4,7 +4,7 @@ title: Task execution contract
 description: How a spec's task is executed — the verification policies, `verify:` scoped at authoring, the three causes of a check that can never pass (one of them invisible to the falsification run), `files:` naming the derived artifacts an edit invalidates, the failure budget, one commit per task retained across section boundaries, the two-level review split, the four-event Handoff refresh cadence, the decision-and-real-block contract after approval, and the delegation and [P] disjunction rules
 resource: quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/references/specs-execute/execution.md, quenching/references/specs-develop/artifacts.md, quenching/references/git/commit.md, quenching/assets/bin/quenching/specs/**, quenching/assets/specs/templates/spec.md
 tags: [workflows, specs, execution, verification, commits, delegation, handoff]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: refine-and-execute-specs-flow, cut-specs-execute-turns; history in ADR 0002; spec 2160 (install only by deploy); spec 2345 (the residual sheet); spec 2421 (delivery through the question tool)
@@ -143,6 +143,24 @@ entered with a failing test, and only a second commit, ca65e16, fixed it). When 
 unavoidable, the command runs under `set -o pipefail`, and the exit is read before anything
 shortens the output. Shortening (`tail`, `head`) belongs to reading the result afterwards, never to
 the run that decides the tick.
+
+### A test run that executed no test proves nothing
+
+A task is not committed or ticked when its `verify:` runs a test command that exits 0, the runner
+reports a count and no test executed: none collected, or all skipped. Skipped, deselected, todo and
+incomplete tests do not count as executed, and the sum over every run of the command is what is
+judged. The same holds where the `verify:` runs again as proof, the conclude gate that leans on CI.
+
+The rule is a filter in the chain, not a reading after the tick: the output of a test command goes
+through `cq specs verify-ran`, which keeps the command's own exit when it is not zero. Recognised
+runners: pytest, unittest, jest, vitest, `node --test`, `go test`, `cargo test`, `dotnet test`,
+Maven (surefire and failsafe) and PHPUnit. A `verify:` that runs no test (grep, lint, build) keeps
+the plain chain, and output with no recognised count is decided by the exit code.
+
+What the output cannot say stays unseen: a `go test` package without `-v` whose tests all skipped
+prints only `ok`, `dotnet test` output in another language is not read, and `mvn -q` prints no
+summary. There is no per-task opt-out: a run that can only skip here is a required proof that cannot
+run (§After approval, the executor decides, records and stops only on a real block).
 
 ### A `verify:` that cannot fail proves nothing when it passes
 
@@ -578,7 +596,7 @@ reach is what the declaration names: "up to the PR" does not authorise a merge.
 
 ### What reaches the human at the end is a sequence of questions
 
-Whatever a finished or stopped run leaves for the human — an open tension, a scope-changing
+Whatever a finished or stopped run leaves for the human — a scope-changing
 `decision:` to ratify, a blocked task, a residual `## Open Decisions` entry, a missing `## Outcome`, a PR
 waiting for its merge, an owed post-merge step, a swept spec waiting for a go — reaches them on the
 **residual sheet**, never as a prose list: one `D<n>` per item, option A recommended with its reasoning,
@@ -589,6 +607,11 @@ question tool where it exists, the context in prose first, and in prose alone wh
 `report-mold.md` §The residual sheet. A sub-agent returns the items already in that shape
 (`NOTE: needs-human: D1 …`); under `autonomous` the final report carries the sheet ready and asks
 nothing (spec 2345, 2026-12-07).
+
+**A finding is counted, not listed** (spec 3124). It is not a residual: a run neither asks about it
+nor stops for it, and `conclude`, `autopilot` and `align` end with one line that counts the findings
+waiting and gives `/quenching-specs findings`, the one flow that asks
+([findings.md](findings.md) §Who is asked, and when).
 
 ### The tasks of a repair
 
@@ -626,3 +649,13 @@ suppressing a test, editing a `verify:` or `--no-verify` is never a fix; inside 
 task the verifier fails it. Under `autonomous`, an uncontained pre-existing red is a real block of the
 list above (a proof the spec requires cannot run): the run captures the spec, names it in the
 `needs-human:` note and stops.
+
+## What may leave a real target
+
+A **real target** is a repository other than the one the run writes. A run takes out of it only counts
+and quenching's own codes (finding codes, verbs, config keys, exit codes) and versions.
+
+No name, path, text or fixture copied from the target goes into a spec, a commit message, a PR text, a
+finding, a changelog fragment, the report, code or a test; fixtures are invented. This binds the
+conductor as much as the worker, and a brief that sends anyone to a target carries it. Target content
+already committed is not repaired by a later commit: stop before any push and report.

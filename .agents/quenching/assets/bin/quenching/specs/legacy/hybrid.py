@@ -1,6 +1,6 @@
 """How an old spec store held a document in a tracker item, read back.
 
-The inverse of `backends/hybrid.py`, which writes the form: the marker that tells a spec from any
+Nothing writes this form any more (the tests build old items with it): the marker that tells a spec from any
 other item, the continuation comments of a long body, and the title the tracker keeps."""
 from __future__ import annotations
 

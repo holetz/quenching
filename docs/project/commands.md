@@ -6,7 +6,7 @@ resource: quenching/README.md
 tags:
   - reference
   - commands
-timestamp: 2026-12-16
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: quenching/README.md §The 61 commands (long rows condensed); command set held in lockstep by test_commands_catalog.py
@@ -66,8 +66,9 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 
 | Command | Does |
 | --- | --- |
-| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
+| `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `findings`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
 | `/quenching-specs status` | The front's only **read-only** view: specs by derived stage, the records as history, verifier and provider findings. |
+| `/quenching-specs findings` | The one place that asks about findings: groups them by theme, most severe first, asks through the client's question tool with the recommended option first, and records each answer as repair, spec or dismissed. `conclude`, `autopilot` and `align` only count the ones waiting. |
 | `/quenching-specs create` | ONE spec, ONE call, ONE closing screen — a sentence becomes `## Problem` and `summary:`; a plan file becomes every section it actually supports. |
 | `/quenching-specs develop` | Compose + refine in one pass: takes the spec to a closed ready set, argues with it, ends at the approval close. Records `refined:`; never edits code. |
 | `/quenching-specs execute` | Builds `## Tasks` one verified commit at a time — clean tree, inline worktree cut from the base, `verify:` under the spec's policy, code and tick in ONE commit. |
@@ -192,11 +193,21 @@ align. The specs front hands off to it rather than executing git itself.
 | `/quenching-git promote` | The promote stage of a release, alone: under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
 
+## The flows check
+
+Compares the target's git, release and specs flows with what quenching recommends, over reads that
+already exist.
+
+| Command | Does |
+| --- | --- |
+| `/quenching-align flows` | Reports each difference with its evidence and remedy. A configuration key goes under the one OK; a guard, a rename, a branch rule, a hook or a release asks for its own yes. Edits no workflow. |
+| `/quenching-align status flows` | The same table without writing, and what the host did not answer. |
+
 ## The root commands
 
 | Command | Does |
 | --- | --- |
-| `/quenching-align` | The one align spanning the eight local fronts on ONE confirmation — conducting each front's own align, never reimplementing any. |
+| `/quenching-align` | The one align spanning the eight local fronts and the `flows` check on ONE confirmation — conducting each front's own align, never reimplementing any. |
 
 **Next:** this repository's own local automation surface (four development commands) is the
 [automation registry](automation.md); every term used above resolves in the

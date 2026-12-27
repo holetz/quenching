@@ -342,6 +342,9 @@ is write-only: a generator writes it and no task reads it, so it is listed with 
 no bytes and is never unresolved. A path the repository declares in `specs.estimate.writeOnly`
 (exact or `fnmatch`) gets the same treatment as `writeOnly: "declared by repo"`, which wins over the
 mirror reason; an Impact standard is counted even when declared. Missing/new files and undeclared task inputs remain unresolved.
+The small-tier projection, `cq specs estimate <id> --task`, applies the same discount to the task's
+`files:` and names each file it left out and why (the generated mirror, or the `writeOnly` glob that
+matched); the `pattern:` file always counts.
 The largest section is compared with the worker size estimate above. Total reading volume is
 not a context peak, and even complete declared-input coverage never proves the build fits:
 host/harness overhead, conditional references, outputs, generated code and iterations are excluded.

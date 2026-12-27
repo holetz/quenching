@@ -98,6 +98,8 @@ other than `false` stops too: the PR would take the integration branch's commits
 **An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
 preconditions a check must satisfy is where that distinction is defined for the command surface.
 
+**Where the target declares `proof.cost.scopes`, run the gate as `cq proof run close`** (`ci` for the full scope): it runs the declared command and leaves the record a merge with no CI needs. Its own refusal (exit 2) ran nothing: report it.
+
 **Run the scope the diff justifies.** A check with a `--only`-style selector gets the subset this branch can break, because a harness that spawns agent sessions bills for each. Follow the scope the target's harness declares for closing a spec, else `## Validation`'s; when neither names one, run what it says and report the cost as a finding worth a selector.
 
 The gate passed — the branch is reviewed, distilled, its `## Outcome` written, and proven. For a `done` outcome,
@@ -140,7 +142,7 @@ The one home of this rule; other surfaces cite it. It holds only when all of:
 - this step opens the PR itself (`autonomous`, or the `low` chain);
 - the spec is not a hotfix, whose full-scope gate above stays local.
 
-Then, instead of the local gate: over the base-carrying branch run every task's `verify:` and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>, expect_head=<pushed HEAD>)` leaves `pending`: it stays there, with no results, while the PR's head is another commit (`none` right after a push is re-read for a few minutes). The named check is judged by its own `results` entries, never by `state` alone.
+Then, instead of the local gate: over the base-carrying branch run every task's `verify:` (a test command through `cq specs verify-ran`, per [execution.md](.agents/quenching/references/specs-execute/execution.md) §The validation loop) and the repository's static checks (lint, generated-surface and citation checks), open the PR, and wait in the foreground, up to 30 minutes, until `git_read(verb="pr_checks", url=<url>, expect_head=<pushed HEAD>)` leaves `pending`: it stays there, with no results, while the PR's head is another commit (`none` right after a push is re-read for a few minutes). The named check is judged by its own `results` entries, never by `state` alone.
 
 - `state` `green` and every entry of the named check `pass`: report `GATE: ci <headSha> success` and `GATE_EXIT: not-run`, and only then release the reservation.
 - The named check `fail`, or another check red beside its `pass`: report `GATE: ci <headSha> failure` and treat it as a red local gate; the PR stays unmerged.

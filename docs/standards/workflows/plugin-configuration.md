@@ -18,7 +18,7 @@ maintainer: quenching
 The target repository has one configuration file; the layers around it (user, `quenching` branch) and the few settings read outside it are named below. It is a plain JSON object whose root carries
 provider-neutral metadata and explicit namespaces for settings owned by a front or shared by more
 than one pillar. The file is configuration, not a second specs store: specs remain
-on the `quenching` branch (or, deprecated, in the selected tracker).
+on the `quenching` branch.
 
 ## One configuration home
 
@@ -66,11 +66,11 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 ## The branch layer and the effective view
 
-With root `"backend": "git"`, a third file counts: `quenching.json` on the `quenching` branch, whose
+A third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
 `azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
-with any other `backend` the branch is not read at all. `iterations` left with the sprints (spec
+where `backend` still names a tracker the branch is not read at all. `iterations` left with the sprints (spec
 2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
 `sp-iterations-removed`.
 
@@ -106,11 +106,12 @@ Where a local value lands depends on the key's **scope**, declared once in the k
 - `either` — a preference the team may fix: `shared.autonomy`,
   the rest of `shared.cache`, the rest of `shared.quota`, `shared.okfValidate`. The repository wins; the local value fills a leaf the
   repository leaves out, and beats the user layer.
-- `private` — one person's, on one machine, and a leak if committed: `shared.denylistFile`. The local
+- `private` — one person's, on one machine, and a leak or wrong for others if committed: `shared.denylistFile`. The local
   layer wins, then the primary checkout's local layer, then the user layer. In the versioned file it
   is refused: `cq config check` exits 2, `show` leaves the value out and names the key in `warnings`,
   and every store write stops ([security-pillar.md](../architecture/security-pillar.md) §The leak
-  gate).
+  gate). `shared.machineGuard` is `private` too, because it describes a machine: the same three
+  layers, and a block in the versioned file is ignored ([machine-guard.md](machine-guard.md)).
 
 The local layer merges **leaf by leaf** at the registry's granularity — a local
 `shared.worktreeSlots.max` changes that leaf and keeps the repository's `min` — unlike the user
@@ -133,9 +134,9 @@ denylist stops no write.
 | the `shared.git` keys of `rules.json` | `cq deploy` refuses `ct-deploy-config`, and the installed rules stand. `cq git push` warns, and does not honour a `protectBranches: false`, also over the user file while the repository declares no `shared.git` | a configuration that is there and is not a readable file refuses the deploy; a null key, or a `shared` or `shared.git` that is not an object, is a deploy warning |
 | `specs.release` | every reader of the block refuses `sp-selective-config-invalid` | §The release block |
 
-A file that is **missing**, or that names no `backend`, beside a `quenching` store branch refuses the
-writes to the tracker its remote would imply
-([management-model.md](management-model.md) §Roles and the write policy).
+A file that is **missing**, or that names no `backend`, never sends a write to a tracker: the only store is
+the `quenching` branch, and what happens while it does not exist yet is in
+[spec-backend.md](../architecture/spec-backend.md) §The git store is the source of truth.
 
 "There and not a readable file" is a directory, a broken link (of the file or of its
 folder), or a path a permission hides. A device (`/dev/null`) reads as a file left empty.
@@ -181,8 +182,8 @@ silences `cq specs doctor`'s `sp-config-setup-idempotence`. See
 out: `shared.autonomy`, `shared.contextBudgets`,
 `shared.okfValidate`, `shared.workHost` (its leaves with a non-null default; `target`,
 `dockerContext` and `runner` stay absent because the loader warns on a null),
-`specs.estimate.writeOnly` (empty), the
-detected `shared.profiles.installed`, and `backend: git`. Without `--write` it prints the document
+`specs.estimate.writeOnly` (empty)
+and the detected `shared.profiles.installed`. Without `--write` it prints the document
 and writes nothing. The document is built from the owning modules' own default constants
 (`config/seed.py`), so it cannot drift from the code; the two defaults that live where the
 `quenching-specs` module cannot import them are restated and pinned to their owners by a test.
@@ -191,7 +192,7 @@ and writes nothing. The document is built from the owning modules' own default c
 edited. `cq config check` flattens the file to dotted leaves and lists the seeded leaves it lacks
 (`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
 `malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
-— exit 1 when any list is non-empty, exit 2 when the file is absent or not an object — and reads only the
+— exit 1 when one of these lists is non-empty (`ignored`, which names a `backend: git`, does not count), exit 2 when the file is absent or not an object — and reads only the
 repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
@@ -206,7 +207,6 @@ The root-level envelope is deliberately small:
 
 ```json
 {
-  "backend": "github",
   "shared": {
     "worktreeSetup": "./scripts/wt-setup.sh",
     "sharedPaths": [".cache"],
@@ -260,7 +260,7 @@ A built-in list of unambiguous Python caches applies before the key and cannot b
 `.pyright`, `.tox`, `.nox`, `htmlcov`, `.coverage`, `.coverage.*`, `*.egg-info`, `.eggs`,
 `pip-wheel-metadata`, `.cache`, `.ipynb_checkpoints`, `.hypothesis` and `node_modules`, plus the two
 root caches `cq` writes itself, `.quenching/git-base-cache.json` and `.quenching/git-ci-cache.json`, the
-gate's own output at the root — `.quenching/gate/`, where `scripts/verify_repo.sh` rewrites the gate
+gate's own output at the root — `.quenching/gate/`, where `cq proof run` rewrites the gate
 record `record.json` on every run, the logs `.quenching/gate.log` and `.quenching/gate-<id>.log`
 (`.quenching/gate*.log`) and the exit file a detached gate writes beside them (`.quenching/gate*.exit`) — and the per-user bootstrap `cq deploy --write` regenerates, `.quenching/bootstrap/`, so a slot that only
 holds them is released clean. `build/` and
@@ -281,12 +281,12 @@ Ownership follows the meaning of the key, not the module that happens to read it
 
 | Namespace | Owned declarations | Boundary |
 | --- | --- | --- |
-| root | `backend` | legacy/provider metadata; provider selection comes from `origin`, and from this value only when its host is an SSH alias |
+| root | `backend` | `git` is accepted and changes nothing; a tracker name is refused by every spec command, and until it is changed it still says which host an SSH alias stands for |
 | `shared` | `artifactLanguage`, `worktreeSetup`, `sharedPaths`, `workArea`, `regenerablePaths`, `hooks`, `profiles`, `gitConventions`, `gitIdentity`, `git`, `ci`, `guidance`, `autonomy`, `workHost`, `workspace`, `okfValidate`, `contextBudgets`, `cache`, `projections` | settings used by more than one local surface or by isolation |
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
-| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
+| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost, `cost.rerun` (the command that repeats only what failed) included |
 
 The shared loader discovers the home, parses JSON, derives provider metadata, and classifies the
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
@@ -402,7 +402,7 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   and matches nothing. Absent: nothing is announced ([branching.md](../git/branching.md) §Hotfix and
   the return to the integration branch).
 - `shared.ci.enforce` — `required` (default), `when-present` or `off`: whether `cq git pr merge`
-  demands green CI. A relaxed value needs the gate record `scripts/verify_repo.sh` wrote for the
+  demands green CI. A relaxed value needs the gate record `cq proof run` wrote for the
   PR's head; a red, skipped or unreadable check refuses under every value.
 - `shared.ci.integrationEnforce` — the same values, applied only to a PR whose base, as the provider
   reports it, is the integration branch, where an `affected` gate record also proves; absent
@@ -566,9 +566,9 @@ second home for those keys:
   invalid, the default stands. A timed-out command answers 124 and names the limit and the variable
   (`common/git.py`).
 
-`cq doctor --setup` previews a minimal configuration file from the detected provider and
-fronts, and `--write` confirms it. It records the deprecated root `backend` of the detected tracker;
-`cq config init` (above) is the seed to use, because it writes `backend: git` and every default.
+`cq doctor --setup` previews a minimal configuration file from the detected
+fronts, and `--write` confirms it. It needs an `origin` (`cq-setup-remote-missing`), on any host.
+`cq config init` (above) is the seed to use, because it writes every default.
 
 ## The autonomy block
 
@@ -607,6 +607,7 @@ explicit flag wins over the key.
 | `shared.quota` | `{warnPercent, dangerPercent: integers 1–100, intervalSeconds: integer ≥ 60, showSonnet: boolean}` | `70` / `90` / `300` / `true` | the `quenching-quota` OpenCode plugin's 5-hour and weekly band, through `cq config show --effective`; one usage reading is reused for `intervalSeconds`, never under 60 s |
 | `shared.autonomy.maxLaunches` | integer ≥ 1 | `40` | `/quenching-specs autopilot` (see the autonomy block); the launch ceiling lives only there |
 | `shared.workHost` | `{target, dockerContext, runner, remoteRoot, syncFlags, syncExclude, pullBack, protectedPaths, minFreeGb}` | disabled | `cq config host --plan`; see [work-host.md](work-host.md) |
+| `shared.machineGuard` | `{enabled, waitSeconds, ioPressurePercent, memoryPressurePercent, cpuPressurePercent, minMemoryMb, minDiskMb, minRamDiskMb, maxTemperatureC, maxGpuPercent}` | on | `cq config machine`; see [machine-guard.md](machine-guard.md) |
 | `shared.mcp` | `{mount: "all"\|"specs"\|"core"\|<pillars>, command: [strings], cliFallback: boolean}` | absent; the whole MCP server (`all`) is registered with a resolved direct Python prefix, and the grants keep only the `cq` verbs no MCP tool replaces (`cliFallback: false`) | `cq deploy`; read from the repository document only, never the merged envelope |
 | `shared.dispatch` | `{timeout: integer ≥ 6, bodies: [{path, event: PreToolUse \| PostToolUse \| SessionStart \| Stop \| SubagentStop, matcher, timeout?, if?}]}` — `if`, on `PreToolUse` and `PostToolUse` only | absent; `PreToolUse` waits 30 s with the dispatcher's deadline 5 s under it, and no repository body | `cq deploy`; read from the repository document only; a `path` outside the repository refuses `ct-deploy-dispatch` — see [hooks.md](../automation/hooks.md) |
 | `shared.projections` | a list of client families; `github` today | `[]` — no client projection is written | `cq deploy`; read from the repository document only, `github` writes `.github/agents/` from the same agent source |
@@ -615,7 +616,7 @@ explicit flag wins over the key.
 | `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
 | `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
 | `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |
-| `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` ignores it |
+| `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` applies it too, names what it left out, and always counts the `pattern:` file |
 
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to
 `$QUENCHING_GIT_TIMEOUT_S` (§Settings read outside the file).
@@ -658,15 +659,15 @@ and its declared text under `templates`: a template, never a command ready to ru
 
 ## Provider-derived selection
 
-The provider is derived from the repository's `origin` remote:
+The provider is the code host, for pull requests, CI and the card. It never selects where specs are
+kept, and it is derived from the repository's `origin` remote:
 
-- a `github.com` host selects GitHub Issues;
-- an Azure DevOps host selects Azure Boards;
+- a `github.com` host selects GitHub;
+- an Azure DevOps host selects Azure DevOps;
 - an unrecognized host in an SSH `origin` (an SSH alias, `git@github-work:org/repo.git`) takes the
-  provider the repository declares: `backend: github` or `backend: azure-boards`, or
-  `specs.card.provider: github` under `backend: git`;
-- no recognized remote host is an exit-2 refusal, never a silent switch to another provider. For an
-  SSH host the refusal names the key to declare.
+  provider the repository declares with `specs.card.provider: github`;
+- a command that needs the host refuses with exit 2 when it recognizes none, never a silent switch to
+  another provider. For an SSH host the refusal names the key to declare. Specs need no known host.
 
 The declaration for an SSH alias is bounded:
 
@@ -676,16 +677,15 @@ The declaration for an SSH alias is bounded:
   `v3/<org>/<project>/<repo>` for Azure;
 - on Azure, the `az` pull request calls take the organization from `origin`, and the ones that name a
   repository take the project and repository from it too;
-- the GitHub store and the GitHub card resolve only when `gh repo view` places the repository on
+- the GitHub card, and the reader of an old GitHub store, resolve only when `gh repo view` places the repository on
   github.com; when `gh` cannot say, they refuse before any write. A GitHub Enterprise is refused with
   `sp-gh-host-unsupported`, unless `specs.store.github.repository` names a github.com repository.
   Only an `origin` on `github.com`, `ssh.github.com` or `www.github.com`, compared whole, needs no
   proof;
-- an Azure alias under `backend: git` has no key: `origin` must use `ssh.dev.azure.com`.
+- an Azure alias has no key: `origin` must use `ssh.dev.azure.com`.
 
-The root `backend` value selects the store: `git` for the `quenching` branch, otherwise a
-deprecated tracker backend established from the remote. Unsupported or retired backend values are
-refused. Specs are read and written only after that selection succeeds.
+A root `backend` that names a tracker is refused by every spec command, and an unsupported value too
+([spec-backend.md](../architecture/spec-backend.md) §The git store is the source of truth).
 
 <!-- rationale -->
 
