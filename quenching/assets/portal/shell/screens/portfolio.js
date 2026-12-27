@@ -75,11 +75,17 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
   const [health, setHealth] = useState("");
   const [team, setTeam] = useState("");
   const [kind, setKind] = useState("");
+  const [choice, setChoice] = useState("");
   const [group, setGroup] = useState("none");
   const [hideDone, setHideDone] = useState(true);
   const [open, setOpen] = useState([]);
   const q = text.trim().toLowerCase();
-  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind)));
+  // O valor de uma pessoa leva prefixo: um nome nunca se confunde com "Todos" nem com "Sem responsável" ("-").
+  const named = [...new Set(rows.map((r) => r.person).filter(Boolean))].sort(byText);
+  const answering = [...named.map((p) => ["p:" + p, p]), ...(rows.some((r) => !r.person) ? [["-", tr("Sem responsável")]] : [])];
+  const who = named.length > 1 && answering.some(([id]) => id === choice) ? choice : "";   // uma opção que sumiu não filtra
+  const base = rows.filter((r) => (!hideDone || !isDone(r)) && (!team || r.team === team) && (!kind || (r.types || []).some((t) => t.id === kind))
+    && (!who || (who === "-" ? !r.person : "p:" + r.person === who)));
   const shown = base.filter((r) => (!health || r.health === health) && (!q || r.title.toLowerCase().includes(q) || `#${r.id}`.includes(q)));
   const teams = [...new Set(rows.map((r) => r.team).filter(Boolean))].sort(byText);
   const types = [...new Map(rows.flatMap((r) => (r.types || []).map((t) => [t.id, t.name])))];
@@ -121,6 +127,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
       ${modes.length > 1 ? html`<span class="field">${tr("Agrupar")} <${Segmented} label=${tr("Agrupar")} options=${modes} value=${group} onPick=${setGroup} test="pf-group" /></span>` : null}
       <${Segmented} label=${tr("Saúde")} options=${chips} value=${health} onPick=${setHealth} test="pf-health" />
       ${teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${teams.map((t) => [t, t])} onPick=${setTeam} />` : null}
+      ${named.length > 1 ? html`<${Select} label=${tr("Responsável")} value=${who} all=${tr("Todos")} options=${answering} onPick=${setChoice} />` : null}
       ${types.length ? html`<${Select} label=${tr("Tipo")} value=${kind} all=${tr("Todos")} options=${types} onPick=${setKind} />` : null}
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> ${tr("Ocultar concluídos")}</label>
       <span class="note end" data-test="pf-shown">${trn("{shown} de {n} épico", "{shown} de {n} épicos", rows.length, { shown: shown.length })}</span></div>
