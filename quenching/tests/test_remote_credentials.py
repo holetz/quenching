@@ -148,13 +148,13 @@ class Refusals(Machine):
 
     def test_a_host_github_does_not_keep(self):
         self.origin(self.ALIAS, backend="github")
-        got = self.both("specs", "list", FAKE_URL="https://ghe.example.test/org/repo")
+        got = self.both("specs", "migrate", "--to", "git", FAKE_URL="https://ghe.example.test/org/repo")
         self.assertEqual(("sp-gh-host-unsupported", self.ALIAS_SHOWN), (got["code"], got["remote"]))
         self.assertIn(f"origin ({self.ALIAS_SHOWN})", got["message"])
 
     def test_a_repository_gh_cannot_name(self):
         self.origin(self.ALIAS, backend="github")
-        got = self.both("specs", "list", FAKE_VIEW_FAILS="1")
+        got = self.both("specs", "migrate", "--to", "git", FAKE_VIEW_FAILS="1")
         self.assertEqual(("sp-gh-repo-unresolved", self.ALIAS_SHOWN), (got["code"], got["remote"]))
         self.assertIn(f"origin ({self.ALIAS_SHOWN})", got["message"])
 
@@ -172,7 +172,7 @@ class Refusals(Machine):
         self.origin(f"https://{USER}:{SECRET}@dev.azure.com/org", backend="azure-boards",
                     specs={"azureStates": {"plans": "Active", "archive": "Closed"},
                            "azurePlacement": {"areaPath": "p\\\\a"}})
-        got = self.both("specs", "list")
+        got = self.both("specs", "migrate", "--to", "git")
         self.assertEqual("sp-az-no-project", got["code"], got)
         self.assertIn("origin (https://dev.azure.com/org)", got["message"])
 

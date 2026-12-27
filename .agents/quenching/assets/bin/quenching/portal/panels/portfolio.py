@@ -10,7 +10,7 @@ and `status` carry a spec's tags, the panel does not offer one.
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timezone
+from datetime import date
 from typing import Any, Mapping
 
 from quenching.common.lent import borrow
@@ -286,7 +286,7 @@ class Portfolio(Panel):
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
-                "progress": epic["progress"]}
+                "progress": epic["progress"], **({"unread_lines": epic["malformed"]} if epic["malformed"] else {})}
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
@@ -297,7 +297,8 @@ class Portfolio(Panel):
             trn("{n} membros em risco@@one", "{n} membros em risco", risk)
         if checking:
             text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", checking)
-        return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows))
+        short = any(r["error"] or r.get("unread_lines") or any(m["state"] == "unread" for m in r["members"]) for r in rows)
+        return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows), partial=short)
 
     @staticmethod
     def _metrics(rows: list[dict]) -> tuple[Metric, ...]:
@@ -315,19 +316,22 @@ class Portfolio(Panel):
                         f"{CQ} schedule", "#/portfolio",
                         (("critical", by_health["late"]), ("attention", by_health["risk"]),
                          ("ok", by_health["on-time"]), ("unknown", by_health["undated"] + by_health["unread"])))]
+        lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
+        unopened = trn("{n} épico não lido", "{n} épicos não lidos", lost)
         if total:
             missed = sum(r["segments"].get("unread", 0) for r in rows)
-            lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
             text = trn("{done} de ao menos {total} stories concluídas@@one", "{done} de ao menos {total} stories concluídas",
                        total, done=tr("ao menos {n}", n=done) if done else "?", total=total) if lost else \
                 trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=done,
                     total=total)
             text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
-            text += " · " + trn("{n} épico não lido", "{n} épicos não lidos", lost) if lost else ""
+            text += " · " + unopened if lost else ""
             found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
                                 tr("nos épicos lidos") if lost else "",
                                 text, f"{CQ} status", "#/portfolio",
-                                () if lost else (("running", done), ("unknown", total - done))))
+                                () if lost else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
+        elif lost:
+            found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened, f"{CQ} status", "#/portfolio"))
         return tuple(found)
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
@@ -733,7 +737,7 @@ class Portfolio(Panel):
                           [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
-            "today": datetime.now(timezone.utc).date().isoformat(),
+            "today": marcos.today(),
             "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }

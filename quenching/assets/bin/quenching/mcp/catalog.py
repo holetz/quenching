@@ -115,7 +115,7 @@ CATALOG: dict[str, Row] = {
     **_rows("git", "external", "window open", "window close"),
     "git_window_show": Row("git", ("window", "show"), "read", open_world=True),
     "git_window_check": Row("git", ("window", "check"), "read", open_world=True),
-    **_rows("config", "read", "show", "check", "host"),
+    **_rows("config", "read", "show", "check", "host", "machine"),
     **_rows("config", "write", "init"),
     **_rows("ops", "read", "doctor", "status"),
     **_rows("ops", "write", "registry"),
@@ -209,7 +209,7 @@ CATALOG: dict[str, Row] = {
     # `--pre-push` reads the commits from stdin: a call has none, and the scan of nothing is clean.
     "security_leak": Row("security", ("leak",), "read", hidden=frozenset({"pre_push"})),
     # The verbs `references/**` cites beyond the skill and agent bodies.
-    **_rows("specs", "read", "doctor", "schedule"),
+    **_rows("specs", "read", "doctor", "schedule", "card-choice"),
     # Whether the specs are still in a tracker (spec 3129): a read, though it may ask that tracker.
     "specs_tracker_store": Row("specs", ("tracker-store",), "read", open_world=True),
     **_rows("specs", "write", "title", "depends"),

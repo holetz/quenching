@@ -583,7 +583,7 @@ class GitBackend(SpecBackend):
 
     def write_blocker(self) -> str | None:
         """Also a pending ref this user cannot write: the local write is a ref update."""
-        why = super().write_blocker()
+        why = super().write_blocker() or (self.undecided or {}).get("message")
         if why:
             return why
         code, out, _ = self._git("rev-parse", "--git-path", self.pending_ref)
@@ -734,6 +734,8 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
+    #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
+    undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
     tip_unread: str | None = None        # the same for the tracking tip
     _config_warned = False
@@ -1996,6 +1998,38 @@ class GitBackend(SpecBackend):
         if refused:
             raise refused
 
+    def add_findings(self, items: dict[str, dict], ours) -> dict[str, dict | None]:
+        """Create the open findings `{id: finding}` in ONE commit sent at once, and answer what the
+        branch already holds under some of these ids, open or closed: `{id: finding}`, None for one
+        nobody can read. That one stands as it is.
+
+        Looking for the ids is part of the write, on the view it lands on, so of two writers of one
+        id the first stands. When `ours(finding)` is false for one that is there, nothing is
+        written. No other finding is read, and a branch that is not there, or is empty, is never
+        created (`sp-finding-return-no-store`)."""
+        held: dict[str, dict | None] = {}
+
+        def apply(snapshot):
+            if not snapshot.blobs:
+                raise _refusal("sp-finding-return-no-store", f"branch '{self.branch}' is not there "
+                               "or holds no store; nothing was written")
+            places = {ident: next((p for p in reversed(elements.finding_paths(ident))
+                                   if p in snapshot), None) for ident in items}
+            texts = self._readable([snapshot.blobs[p] for p in places.values() if p])
+            held.clear()
+            held.update({ident: elements.parse(texts[snapshot.blobs[p]], ident)
+                         for ident, p in places.items() if p})
+            changes: dict[str, str | None] = {}
+            if all(ours(f) for f in held.values() if f is not None):
+                for ident in items.keys() - held.keys():
+                    self._element_change(changes, elements.element_path("finding", ident), ident,
+                                         None, None, items[ident])
+            return changes, None
+
+        self._send_at_once(apply, lambda: "return " + " ".join(sorted(items.keys() - held.keys())),
+                           "a returned finding")
+        return held
+
     def open_repair(self, spec_id: int, change) -> None:
         """One spec's document and the findings its repair takes, in ONE commit sent at once.
 
@@ -2332,6 +2366,8 @@ class GitBackend(SpecBackend):
         sends the store to the remote. Every `apply` records the activity events of what it
         changes in the same commit (`_recording`)."""
         require_store_writes()
+        if self.undecided:
+            raise BackendRefusal(self.undecided)
         if apply is not None:
             apply = self._recording(apply)
         heads = getattr(self, "_tip_memo", None)

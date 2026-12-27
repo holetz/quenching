@@ -95,8 +95,8 @@ class RootOption(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as other:
             subprocess.run(["git", "init", "-q", other], check=True)
-            self.assertEqual(code(cwd=other), "sp-provider-unknown")
-            self.assertNotEqual(code("--root", repo, cwd=other), "sp-provider-unknown")
+            self.assertEqual(code(cwd=other), "sp-git-no-remote")
+            self.assertNotEqual(code("--root", repo, cwd=other), "sp-git-no-remote")
 
 
 def folded(*argv):
