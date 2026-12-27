@@ -1,5 +1,5 @@
 {
-  "version": "next",
+  "version": "13.0.0",
   "title": "Move the specs from the tracker to the git store",
   "runner": "command",
   "applies": {

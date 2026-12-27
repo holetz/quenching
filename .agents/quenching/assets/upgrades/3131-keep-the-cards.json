@@ -1,5 +1,5 @@
 {
-  "version": "next",
+  "version": "13.0.0",
   "title": "Decide whether the specs keep their tracker cards",
   "runner": "person",
   "applies": {

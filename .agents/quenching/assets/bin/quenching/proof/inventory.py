@@ -11,6 +11,8 @@ import configparser
 import os
 import re
 import shlex
+from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +99,230 @@ def _test_count(tree: ast.AST) -> int:
         elif isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
             count += 1
     return count
+
+
+# The skip read reports only what the module alone makes certain; any doubt is silence.
+_Functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _dotted(node: ast.AST) -> str:
+    if isinstance(node, ast.Attribute):
+        return f"{_dotted(node.value)}.{node.attr}"
+    return node.id if isinstance(node, ast.Name) else ""
+
+
+def _probe(node: ast.AST) -> str | None:
+    """The tool of a plain `shutil.which("<tool>")`: a `path=` asks about another place."""
+    if (isinstance(node, ast.Call) and _dotted(node.func) == "shutil.which"
+            and len(node.args) == 1 and not node.keywords
+            and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)):
+        return node.args[0].value
+    return None
+
+
+def _absent(condition: ast.AST) -> list[ast.AST]:
+    """The probes whose tool's absence alone makes `condition` true, so an `and` has none."""
+    if isinstance(condition, ast.BoolOp) and isinstance(condition.op, ast.Or):
+        return [probe for value in condition.values for probe in _absent(value)]
+    if isinstance(condition, ast.UnaryOp) and isinstance(condition.op, ast.Not):
+        operand = condition.operand
+    elif (isinstance(condition, ast.Compare) and len(condition.ops) == 1
+            and isinstance(condition.ops[0], (ast.Is, ast.Eq))
+            and isinstance(condition.comparators[0], ast.Constant)
+            and condition.comparators[0].value is None):
+        operand = condition.left
+    else:
+        return []
+    return [operand] if _probe(operand) else []
+
+
+def _guard(node: ast.AST) -> list[ast.AST]:
+    """`if <tool absent>: pytest.skip(...)`, with nothing else in the body."""
+    if (isinstance(node, ast.If) and len(node.body) == 1 and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Call)
+            and _dotted(node.body[0].value.func) == "pytest.skip"):
+        return _absent(node.test)
+    return []
+
+
+def _mark(node: ast.AST, marks: dict[str, list[ast.AST]]) -> list[ast.AST]:
+    """The probes a `skipif` mark waits for: written in place, listed, or held in a name."""
+    if isinstance(node, ast.Name):
+        return marks.get(node.id, [])
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [probe for item in node.elts for probe in _mark(item, marks)]
+    if not (isinstance(node, ast.Call) and _dotted(node.func) == "pytest.mark.skipif"
+            and any(item.arg == "reason" for item in node.keywords)):
+        return []
+    conditions = node.args[:1] or [item.value for item in node.keywords if item.arg == "condition"]
+    return [probe for item in conditions for probe in _absent(item)]
+
+
+def _bound(tree: ast.AST):
+    """Every name `tree` binds, deletes or declares global, in any scope."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            yield node.id
+        elif isinstance(node, (*_Functions, ast.ClassDef)):
+            yield node.name
+        elif isinstance(node, ast.arg):
+            yield node.arg
+        elif isinstance(node, ast.alias):
+            yield node.asname or node.name.split(".")[0]
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            yield from node.names
+        else:  # `except ... as name` and the captures of `match`
+            captured = getattr(node, "name", None) or getattr(node, "rest", None)
+            if isinstance(captured, str):
+                yield captured
+
+
+def _is_the_module(tree: ast.AST, names: Counter, module: str) -> bool:
+    """Every binding of `module` in the file is a plain `import <module>`."""
+    imported = sum(alias.name == module and alias.asname is None
+                   for node in ast.walk(tree) if isinstance(node, ast.Import)
+                   for alias in node.names)
+    patched = any(isinstance(node, ast.Attribute) and not isinstance(node.ctx, ast.Load)
+                  and _dotted(node.value) == module for node in ast.walk(tree))
+    return names[module] == imported and not patched
+
+
+def _scope_skips(body: list[ast.stmt], marks: dict[str, list[ast.AST]], inherited: list[ast.AST],
+                 read: set[ast.AST], prefix: str) -> set[tuple[ast.AST, str]]:
+    """`(probe, test)` for the tests pytest collects from a module or a `Test*` class."""
+    names = Counter(name for statement in body for name in (
+        [statement.name] if isinstance(statement, (*_Functions, ast.ClassDef))
+        else _bound(statement)))
+    result: set[tuple[ast.AST, str]] = set()
+    for statement in body:
+        if (not isinstance(statement, (*_Functions, ast.ClassDef)) or names[statement.name] != 1
+                or any(_is_fixture_decorator(item) for item in statement.decorator_list)):
+            continue
+        probes = inherited + [probe for item in statement.decorator_list
+                              for probe in _mark(item, marks)]
+        read.update(probes)
+        if isinstance(statement, ast.ClassDef):
+            if statement.name.startswith("Test") and not any(
+                    isinstance(item, _Functions) and item.name in ("__init__", "__new__")
+                    for item in statement.body):
+                result |= _scope_skips(statement.body, marks, probes, read,
+                                       f"{prefix}{statement.name}.")
+        elif statement.name.startswith("test"):
+            if isinstance(statement, ast.FunctionDef):
+                # Only the first statement: anything before it may return, fail or raise.
+                first = statement.body[1 if ast.get_docstring(statement) is not None else 0:][:1]
+                guarded = [probe for item in first for probe in _guard(item)]
+                read.update(guarded)
+                probes = probes + guarded
+            result |= {(probe, prefix + statement.name) for probe in probes}
+    return result
+
+
+def _tool_skips(tree: ast.Module) -> tuple[tuple[str, str], ...]:
+    """The tests that surely skip when a tool is absent. A tool the module also probes some
+    other way is left out: that other probe may be what fails in CI instead."""
+    names = Counter(_bound(tree))
+    if (names["*"] or names["__test__"]
+            or any(isinstance(node, ast.Attribute) and node.attr == "__test__"
+                   for node in ast.walk(tree))
+            or not all(_is_the_module(tree, names, module) for module in ("pytest", "shutil"))):
+        return ()
+    marks: dict[str, list[ast.AST]] = {}
+    inherited: list[ast.AST] = []
+    read: set[ast.AST] = set()
+    plain = True  # only the docstring and plain imports so far: a module guard is reached
+    for index, statement in enumerate(tree.body):
+        targets = (statement.targets if isinstance(statement, ast.Assign)
+                   else [statement.target] if isinstance(statement, ast.AnnAssign) else [])
+        if (len(targets) == 1 and isinstance(targets[0], ast.Name) and names[targets[0].id] == 1
+                and statement.value is not None):
+            probes = _mark(statement.value, marks)
+            if targets[0].id == "pytestmark":
+                inherited += probes
+            else:
+                marks[targets[0].id] = probes
+            read.update(probes)
+        elif plain and _guard(statement) and any(
+                item.arg == "allow_module_level" and isinstance(item.value, ast.Constant)
+                and item.value.value is True for item in statement.body[0].value.keywords):
+            inherited += _guard(statement)
+            read.update(_guard(statement))
+        plain = plain and (isinstance(statement, (ast.Import, ast.ImportFrom))
+                           or index == 0 and ast.get_docstring(tree) is not None)
+    found = _scope_skips(tree.body, marks, inherited, read, "")
+    otherwise = set(_probes(tree, read))
+    return tuple(sorted({(_probe(probe), test) for probe, test in found
+                         if not otherwise & {_probe(probe), "*"}}))
+
+
+def _probes(tree: ast.AST, excluded: set[ast.AST] = frozenset()) -> tuple[str, ...]:
+    """What `tree` asks any `which` for, outside `excluded`; `*` where the name is not a literal."""
+    whiches = {"which"} | {alias.asname for node in ast.walk(tree)
+                           if isinstance(node, ast.ImportFrom) and node.module == "shutil"
+                           for alias in node.names if alias.name == "which" and alias.asname}
+    asked: set[str] = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and node not in excluded
+                and _dotted(node.func).split(".")[-1] in whiches):
+            first = node.args[0] if node.args else None
+            literal = isinstance(first, ast.Constant) and isinstance(first.value, str)
+            asked.add(first.value if literal else "*")
+    return tuple(sorted(asked))
+
+
+# What lets a `conftest.py` or a test helper skip or drop a test by itself.
+_SKIP_WORDS = frozenset({"skip", "skipif", "importorskip", "xfail", "collect_ignore",
+                         "collect_ignore_glob", "pytest_ignore_collect"})
+
+
+def _words(tree: ast.AST):
+    """The identifiers and literal strings of `tree`."""
+    for node in ast.walk(tree):
+        for field in ("id", "attr", "name", "value"):
+            word = getattr(node, field, None)
+            if isinstance(word, str):
+                yield word
+
+
+def _helpers(test: Path, repo_root: str, sources: list[Path]) -> set[Path]:
+    """The files of `sources` that `test` imports. An absolute name matches the end of a path,
+    whatever `sys.path` holds."""
+    dotted = {}
+    for path in sources:
+        parts = Path(_rel(str(path), repo_root)).with_suffix("").parts
+        dotted[path] = "." + ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+    found: set[Path] = set()
+    for node in ast.walk(_parse(test)):
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                base = test.parents[node.level - 1] if node.level <= len(test.parents) else test
+                module = ".".join(
+                    part for part in (*Path(_rel(str(base), repo_root)).parts, module)
+                    if part not in ("", "."))
+            names = [module] + [f"{module}.{alias.name}".lstrip(".") for alias in node.names]
+        else:
+            continue
+        found.update(path for path, value in dotted.items()
+                     if any(name and value.endswith("." + name) for name in names))
+    return found - {test}
+
+
+def _unsilenced(skips: tuple[tuple[str, str], ...], test: Path, repo_root: str,
+                sources: list[Path]) -> tuple[tuple[str, str], ...]:
+    """`skips` less what a `conftest.py` above the test, or a helper it imports, could change:
+    one that names the tool silences the tool, one that can skip or drop silences the module."""
+    above = [parent / "conftest.py" for parent in test.parents
+             if parent.is_relative_to(repo_root)]
+    for path in {item for item in above if item.is_file()} | _helpers(test, repo_root, sources):
+        if _SKIP_WORDS.intersection(_words(_parse(path))):
+            return ()
+        text = _read(path)
+        skips = tuple((tool, name) for tool, name in skips
+                      if not re.search(rf"(?<!\w){re.escape(tool)}(?!\w)", text))
+    return skips
 
 
 def _layer_for(relative: str, layers: dict[str, dict[str, Any]]) -> str | None:
@@ -306,12 +532,14 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
     tests: list[TestModule] = []
     fixtures: list[Fixture] = []
     conftests: list[Conftest] = []
+    sources: list[Path] = []
     for directory, dirnames, filenames in os.walk(proof_root):
         dirnames[:] = sorted(name for name in dirnames if name not in _SKIP_DIRS)
         for filename in sorted(filenames):
             if not filename.endswith(".py"):
                 continue
             absolute = Path(directory) / filename
+            sources.append(absolute)
             relative = _rel(str(absolute), proof_root)
             tree = _parse(absolute)
             imports = _imports(tree)
@@ -322,11 +550,16 @@ def build_inventory(root: str) -> tuple[ProofInventory | None, dict]:
                 fixtures.append(Fixture(name, relative, is_library, definitions=dumps))
             if filename == "conftest.py":
                 conftests.append(Conftest(relative, relative.startswith("fixtures/"),
-                                           fixture_names, imports))
+                                           fixture_names, imports, _probes(tree)))
             if _TEST_RE.match(filename) and not relative.startswith("fixtures/"):
                 layer = _layer_for(relative, config["layers"])
                 tests.append(TestModule(relative, layer, _marker_for(layer), imports,
-                                        _test_count(tree)))
+                                        _test_count(tree), _tool_skips(tree)))
+
+    # After the walk: a test may import a helper the walk had not reached.
+    tests = [replace(item, tool_skips=_unsilenced(
+        item.tool_skips, Path(proof_root) / item.path, repo_root, sources))
+        if item.tool_skips else item for item in tests]
 
     gate = _gate(repo_root, config["ratchetPath"])
     measured = tuple(item["relative"] for item in config["measuredRoots"])

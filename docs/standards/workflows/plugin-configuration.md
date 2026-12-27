@@ -653,7 +653,8 @@ repeats it or cannot be read.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
-| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, or with a dependency it could not check, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.uncheckedExceptions` | a list of `{dependency, reason}`, both non-empty and no other key — anything else refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is let through | `cq toolchain outdated`, only with `blockVulnerabilityFrom` declared; see [release-flow.md](release-flow.md) §The dependency check |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
 `window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when

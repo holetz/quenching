@@ -27,6 +27,10 @@ from quenching.specs.commands.output import Emitter
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
+from quenching.specs import store_loan as _store_loan  # noqa: F401  — takes `open_backend` by name
+import _preimport
+
+_preimport.command_modules()  # before `backends.open_backend` is patched
 
 DOC = ("---\ntitle: Feed\ndate: 2026-11-29\n---\n\n# Feed\n\n## Problem\n\n"
        "A secret problem body.\n")

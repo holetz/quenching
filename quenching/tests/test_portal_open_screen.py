@@ -318,7 +318,7 @@ class Typing(Open):
     QUEUE = """
 const { DecideView } = await import(ROOT + "/screens/tarefas/detail.mjs");
 const wait = (n) => ({ id: "approval-" + n, spec: String(n), title: "Spec " + n, kind: "approval", version: "v", where: "#" + n, reason: "pronta",
-  href: "#", since: "2026-01-01", minutes: 5, actions: ["approve", "note"] });
+  href: "#", since: "2026-01-01", minutes: 5, actions: ["note"] });
 const group = (person, ...ids) => ({ person, name: person || "Qualquer pessoa", specs: ids.length, minutes: 5, noBasis: 0, ids: ids.map((n) => "approval-" + n) });
 const queue = (people, items, groups) => ({ ...day, people, items: items.map(wait), groups });
 const P = "/api/panels/tarefas/decide";
@@ -345,7 +345,7 @@ await draw(DecideView, {{}}, 2);
 kept(box, "meio escrito");
 const row = root.all((n) => n.attrs["data-spec"] === "1" && n.all((x) => x === box).length)[0];
 assert.equal(by("decide-gone", row).length, {0 if '1]' in left else 1});
-assert.equal(by("decide-approve", row).length, {1 if '1]' in left else 0});
+assert.equal(by("decide-read", row).length, {1 if '1]' in left else 0});
 await hit("decide-note", by("decide-note", root).findIndex((n) => row.all((x) => x === n).length));
 assert.ok(!field(), "closing it lets the row go");
 assert.equal(by("decide-gone", root).length, 0);
