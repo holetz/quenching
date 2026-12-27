@@ -144,6 +144,24 @@ unavoidable, the command runs under `set -o pipefail`, and the exit is read befo
 shortens the output. Shortening (`tail`, `head`) belongs to reading the result afterwards, never to
 the run that decides the tick.
 
+### A test run that executed no test proves nothing
+
+A task is not committed or ticked when its `verify:` runs a test command that exits 0, the runner
+reports a count and no test executed: none collected, or all skipped. Skipped, deselected, todo and
+incomplete tests do not count as executed, and the sum over every run of the command is what is
+judged. The same holds where the `verify:` runs again as proof, the conclude gate that leans on CI.
+
+The rule is a filter in the chain, not a reading after the tick: the output of a test command goes
+through `cq specs verify-ran`, which keeps the command's own exit when it is not zero. Recognised
+runners: pytest, unittest, jest, vitest, `node --test`, `go test`, `cargo test`, `dotnet test`,
+Maven (surefire and failsafe) and PHPUnit. A `verify:` that runs no test (grep, lint, build) keeps
+the plain chain, and output with no recognised count is decided by the exit code.
+
+What the output cannot say stays unseen: a `go test` package without `-v` whose tests all skipped
+prints only `ok`, `dotnet test` output in another language is not read, and `mvn -q` prints no
+summary. There is no per-task opt-out: a run that can only skip here is a required proof that cannot
+run (§After approval, the executor decides, records and stops only on a real block).
+
 ### A `verify:` that cannot fail proves nothing when it passes
 
 A declared check is a claim about what it would catch, and that claim is itself unverified until

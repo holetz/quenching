@@ -905,6 +905,8 @@ def _add_inspection(sub) -> None:
                     help="with --check: the specs whose indexes are the originals (comma-"
                          "separated or repeated)")
 
+    sub.add_parser("verify-ran", help="pass a test run's output on; exit 1 when no test executed")
+
     sp = add_json(sub.add_parser("scrub", help="list the specs the leak gate flags; --apply "
                                                "normalizes their paths only"))
     sp.add_argument("--apply", action="store_true",
@@ -1219,6 +1221,7 @@ DISPATCH: dict = _LazyDispatch({
     "test-cost": "quenching.specs.commands.testcost:cmd_test_cost",
     "agent-time": "quenching.specs.commands.agent_time:cmd_agent_time",
     "scrub": "quenching.specs.commands.scrub:cmd_scrub",
+    "verify-ran": "quenching.specs.commands.verify_ran:cmd_verify_ran",
     "new": "quenching.specs.commands.create:cmd_new",
     "list": "quenching.specs.commands.read:cmd_list",
     "status": "quenching.specs.commands.read:cmd_status",
@@ -1344,6 +1347,9 @@ def main(argv: list[str]) -> int:
         args.spec = args.spec or pos
         if getattr(args, "id_required", False) and not args.spec:
             parser.error(f"{args.cmd}: the spec id is required: pass <id> or --spec <id>")
+    if args.cmd == "verify-ran":
+        # a filter inside a verify chain: no repository, configuration or store to resolve
+        return DISPATCH[args.cmd](args, "", Emitter())
     if getattr(args, "no_fetch", False):
         os.environ["QUENCHING_SPECS_NO_FETCH"] = "1"        # before the config load shares the backend
     root = find_repo_root(os.path.abspath(args.root or os.getcwd()))
