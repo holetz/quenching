@@ -90,7 +90,7 @@ the order to read it, never the text**, and a spec born from one is written by w
   twice, refuses the whole call.
 - **Each one is judged alone**, by the rules of one finding. The allowed ones go in one commit, and a
   refused one does not hold the others. `results` names each id as `written`, `already` or `refused`
-  with its code. Exit 0: none refused; 1 `sp-finding-partial`: some; 2: all, or a refusal of the
+  with its code. Exit 0: none refused; 1 `sp-finding-partial`: some; 2: all (`sp-finding-none-written`), or a refusal of the
   whole call, with nothing written.
 - **One send, so one outcome.** When the push gets no answer, the same call is run again: a move that
   landed answers `already`. A writer that loses the branch to another judges every finding again over
