@@ -1056,12 +1056,22 @@ def build_plan(backup: Path, cleanup: bool = False, without=(), again=()) -> lis
     return out
 
 
-def back_up(path: str, backup: Path) -> str | None:
+def free_backup() -> Path:
+    """A backup folder no run has used: two runs in one second, or a clock set back, never share one."""
+    folder = REPO / ".quenching" / "bootstrap" / "backups"
+    stamp = time.strftime("%Y%m%dT%H%M%S")
+    name, number = stamp, 1
+    while os.path.lexists(folder / name):
+        number += 1
+        name = f"{stamp}-{number}"
+    return folder / name
+
+
+def back_up(path: str, backup: Path) -> str:
     source = Path(path)
-    if not source.exists():
-        return None
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(source).lstrip("/\\"))
-    backup.mkdir(parents=True, exist_ok=True)
+    while os.path.lexists(backup / name):  # two paths may read the same once their signs are replaced
+        name += "_"
     (shutil.copytree if source.is_dir() else shutil.copy2)(source, backup / name)
     return str(backup / name)
 
@@ -1093,8 +1103,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if set(args.without_plugin) & set(args.with_plugin):
         parser.error("the same plugin is named in --without-plugin and --with-plugin")
-    stamp = time.strftime("%Y%m%dT%H%M%S")
-    backup = REPO / ".quenching" / "bootstrap" / "backups" / stamp
+    backup = free_backup()
     try:
         chosen = (backup, args.cleanup_plugins, args.without_plugin, args.with_plugin)
         actions = build_plan(*chosen)
@@ -1118,15 +1127,16 @@ def main(argv: list[str]) -> int:
     print(f"backups go to {backup}\n")
     # every path is backed up once, before any apply: a second item on the same file would
     # otherwise copy the already-edited file over the original
-    backed_up = set()
-    for item in todo:
-        for path in item["writes"]:
-            if str(Path(path)) in backed_up:
-                continue
-            backed_up.add(str(Path(path)))
-            saved = back_up(path, backup)
-            if saved:
-                print(f"  backed up {path} -> {saved}")
+    paths = dict.fromkeys(str(Path(path)) for item in todo for path in item["writes"])
+    existing = [path for path in paths if os.path.exists(path)]
+    try:
+        if existing:
+            backup.mkdir(parents=True)  # refused when the folder exists, so nothing in it is overwritten
+        for path in existing:
+            print(f"  backed up {path} -> {back_up(path, backup)}")
+    except (OSError, shutil.Error) as exc:
+        print(f"bootstrap: the backup failed, so nothing was changed: {exc}", file=sys.stderr)
+        return 2
     failed = False
     for item in todo:
         try:

@@ -549,7 +549,9 @@ them. The user runs the script by hand:
   exits 0 when nothing is pending, 1 when something is, 2 on an error.
 - `--write` is explicit. It first prints every write outside the repository, backs up each existing
   file it will change into `.quenching/bootstrap/backups/<date-time>/`, then applies. A second run
-  with everything done writes nothing.
+  with everything done writes nothing. Each run that changes a file gets a folder of its own
+  (`<date-time>-2` when the name is taken): a backup never reuses or overwrites one, and a backup
+  that fails stops the run before any change.
 - The items follow the declared harnesses: the `cq` launcher always; `claude-access` (the family's
   `Read/Edit/Write` rules in the user's Claude Code settings) for `claude`; the global
   `subagent_depth` and `opencode-access` (the family's `external_directory` allows in the global

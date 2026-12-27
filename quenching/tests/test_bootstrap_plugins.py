@@ -331,17 +331,22 @@ class Comments(Case):
                 self.assertEqual(1, machine.run("--write").returncode)
                 self.assertEqual(text, machine.config.read_text(encoding="utf-8"))
 
-    def test_each_change_has_its_own_dated_backup(self):
+    def test_each_change_has_its_own_backup_whatever_the_clock_says(self):
         machine = self.machine()
         self.write(machine, self.TEXT, "opencode.jsonc")
+        script = machine.script.read_text(encoding="utf-8")
+        frozen = script.replace('time.strftime("%Y%m%dT%H%M%S")', '"20990101T000000"')
+        self.assertNotEqual(script, frozen)
+        machine.script.write_text(frozen, encoding="utf-8")
         machine.run("--write", "--without-plugin", "quenching-cache")
         between = machine.config.read_text(encoding="utf-8")
-        script = machine.script.read_text(encoding="utf-8")
-        machine.script.write_text(script.replace('time.strftime("%Y%m%dT%H%M%S")', '"20990101T000000"'),
-                                  encoding="utf-8")
         machine.run("--write", "--with-plugin", "quenching-cache")
-        self.assertEqual([self.TEXT, between], [path.read_text(encoding="utf-8")
-                                                for path in self.backups(machine, "*opencode.jsonc")])
+        after = machine.config.read_text(encoding="utf-8")
+        machine.config.write_text(after.replace('"subagent_depth": 4', '"subagent_depth": 1'), encoding="utf-8")
+        lowered = machine.config.read_text(encoding="utf-8")
+        machine.run("--write")
+        self.assertEqual([self.TEXT, between, lowered],
+                         [path.read_text(encoding="utf-8") for path in self.backups(machine, "*opencode.jsonc")])
 
     def test_a_file_that_does_not_parse_is_left_alone_and_the_snippet_printed(self):
         machine = self.machine()
