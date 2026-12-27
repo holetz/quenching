@@ -13,7 +13,7 @@ The rest of this step is read in one call — the post-merge close, the tree, th
 ```text
 specs_write(verb="reconcile", write=true)   # archives merged specs that pass promote's gate
 specs_read(verb="status", spec=<id>)
-specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths"])
+specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths", "guidance.execute"])
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
 git_read(verb="state", spec=<id>)   # `branch`, `isolation`
 ```
@@ -25,6 +25,9 @@ git branch --show-current
 git worktree list
 # and the hook probe of 2b, in this same turn
 ```
+
+**`guidance.execute`** (`shared.guidance.execute`), when not null, is the project's focus and cautions,
+a criterion for the build's judgments.
 
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
