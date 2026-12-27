@@ -2,12 +2,12 @@
 type: standard
 title: Spec claims contract
 description: A build reserves its spec with a lease on the `origin` (`refs/quenching/claims/<id>`, compare-and-swap by push), so two machines never build the same spec — only execute acquires, it renews per task, conclude, a blocked or failed runner and the autopilot's round end release, the reconcile deletes terminal leases, an expired lease frees itself, and taking a live one is the human's call
-resource: quenching/assets/bin/quenching/specs/claims.py, quenching/assets/bin/quenching/specs/commands/claim.py, quenching/assets/bin/quenching/specs/commands/reconcile.py, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-specs/references/autopilot.md, quenching/agents/spec-runner.md, quenching/agents/spec-orchestrator.md
+resource: quenching/assets/bin/quenching/specs/claims.py, quenching/assets/bin/quenching/specs/commands/claim.py, quenching/assets/bin/quenching/specs/commands/reconcile.py, quenching/assets/bin/quenching/specs/commands/fields.py, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-specs/references/autopilot.md, quenching/agents/spec-runner.md, quenching/agents/spec-orchestrator.md
 tags: [workflows, specs, claims, lease, autonomy]
-timestamp: 2026-12-23
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person
+source: epic 404 (specs 405, 406, 407), reservation of specs across machines; epic 749 (spec 752), claim versus responsible person; spec 3200, the revoked approval
 maintainer: quenching
 ---
 
@@ -77,6 +77,29 @@ define), and the `git push --dry-run` that runs it again without publishing. `--
 carry the same in `hook: {name, exit, codes}`. It blames the hook only when git's trace2 events of
 that push record it failing; another refusal shows git's own words. A ref that moved is a lost
 compare-and-swap (exit 1), whatever the hook did.
+
+## A revocation takes the lease, and a revoked spec is not claimed
+
+`cq specs record <id> approved --revoke "<reason>"` takes an approval back while the build has not
+started ([management-model.md](management-model.md) §A revoked approval). The claim is what keeps a
+build from starting meanwhile.
+
+- **The revocation holds the same ref**, `stage: revoke`, from before it writes to after its push,
+  and only when no lease is live, **this machine's included**: a live lease is a started build. It
+  lasts 5 minutes, so one that died holding it frees itself.
+- **A live `revoke` lease is nobody's to use.** `acquire`, `renew`, `take` and `release` answer
+  `revoking` (exit 1) from every machine, its own included.
+- **A revoked spec is not claimed.** `acquire`, `take` and a `renew` of a lapsed lease take the
+  lease first, then fetch the spec; on `revoked` with no `approved` they give the lease back and
+  answer `revoked` (exit 1). Read after the lease, no revocation lands between the check and the
+  answer. A store that cannot be fetched is exit 2 and keeps no lease.
+- **The `branch` stamp refuses too** (`sp-record-revoking`, `sp-record-revoked`), which covers a
+  branch cut with no claim.
+- **No remote, no revocation** (`sp-revoke-remote`). A build goes on unreserved when the remote does
+  not answer; a revocation does not, since nothing would protect it.
+- **Not covered:** a build whose lease lapsed and whose `branch` stamp is still unsent looks not
+  started, and its later push is refused as stale. A clone on an older `cq` knows neither the
+  `revoked` record nor the lease's stage.
 
 ## Choosers
 

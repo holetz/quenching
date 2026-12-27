@@ -17,6 +17,7 @@ from quenching.specs.effort import human_view
 from quenching.specs.notes import open_ids
 from quenching.specs.parse.epics import open_block, presentation_level, unblock_command
 from quenching.specs.parse.fields import redact_email
+from quenching.specs.parse.records import is_revoked, revoked_line
 from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.projects import links
 
@@ -62,7 +63,8 @@ def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
     fm = info.get("frontmatter") or {}
     if info.get("stage") == "ready" and not fm.get("approved") \
             and presentation_level(info) != "epic":
-        return [("approval", "ready and not approved", {})]
+        why = f": the approval was {revoked_line(fm)}" if is_revoked(fm) else ""
+        return [("approval", f"ready and not approved{why}", {})]
     return []
 
 

@@ -144,7 +144,8 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd == "finding-return":
         return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None
     if cmd == "record":
-        writes = getattr(args, "set", None) or getattr(args, "supersede", None)
+        writes = getattr(args, "set", None) or getattr(args, "supersede", None) \
+            or getattr(args, "revoke", None) is not None
         return RECORD_ACTIONS.get(getattr(args, "name", None)) if writes else None
     if cmd == "milestone-set":
         writes = getattr(args, "remove", False) or any(

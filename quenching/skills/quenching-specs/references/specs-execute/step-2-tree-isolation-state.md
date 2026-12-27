@@ -32,6 +32,11 @@ a criterion for the build's judgments.
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
 
+**A `revoked` key in that `status`:** the approval was taken back. **Stop**: cut, claim and write
+nothing, and report its date, who and reason. Only a person approves it again
+(`by=human` or `by=human-in-context`), and no autonomy covers it; a sub-agent returns
+`STATE: blocked` with `NOTE: needs-human: the approval was revoked: <reason>`.
+
 **An `afterApproval` block in that `status`:** before any code, name each of its decisions as added
 after the approval, saying `written by an agent, confirmed by no person` where `by.agent` is true.
 
@@ -50,7 +55,7 @@ specs_external(verb="claim_acquire", claim_id=<id>)
 
 Exit 0 → the lease is this machine's for `shared.autonomy.claimMinutes` (45), a re-acquire by the
 same machine in another session included. Exit 1 `held` → another machine is building it: **stop**
-with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. Taking a live lease (the `take` verb of `.agents/quenching/bin/cq specs claim`, run on `"<id>"`) is the human's call, asked on a decision sheet and recorded with `specs_write(verb="discover", spec=<id>, text="claim: lease taken from <holder>")`; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: held-by: <holder>`. Exit 1 `waits-step` → the spec waits for a human step (`waitsFor`: name, owner, due): **stop**, cut and write nothing, and name each one; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: waits-step: <name>, <owner>, <due>`. Closing it is the person's (`step-set <step> --done "<result>"`), and an agent writes it only as the person's literal answer in this conversation (`by="human-in-context"`). Exit 2 (git could not answer) → report it and build without a reservation.
+with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. Taking a live lease (the `take` verb of `.agents/quenching/bin/cq specs claim`, run on `"<id>"`) is the human's call, asked on a decision sheet and recorded with `specs_write(verb="discover", spec=<id>, text="claim: lease taken from <holder>")`; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: held-by: <holder>`. Exit 1 `waits-step` → the spec waits for a human step (`waitsFor`: name, owner, due): **stop**, cut and write nothing, and name each one; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: waits-step: <name>, <owner>, <due>`. Closing it is the person's (`step-set <step> --done "<result>"`), and an agent writes it only as the person's literal answer in this conversation (`by="human-in-context"`). Exit 1 `revoked` or `revoking` → **stop**, cut and write nothing, as for a `revoked` key above. Exit 2 (git could not answer) → report it and build without a reservation.
 
 **A `done` step in `status.steps`** carries a `result`: it binds the build as an answered decision.
 

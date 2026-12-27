@@ -4,7 +4,7 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
@@ -64,7 +64,7 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
 `openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
-with the `afterApproval` of `specStatus`).
+with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -923,7 +923,8 @@ forecast does not read them.
     p85). `forecast.worse` lists the losers. A side with nothing to do is null. Below `minSamples`
     the answer is `insufficient-history` with no number.
 - **The cycle start** is `specs.flow.cycleStart`: `commitment` (default — the earliest of an
-  `approved` record event and `approved.date`), `execute` (the earliest of a `branch` or `run`
+  `approved` record event and `approved.date`, of the approval in force: the events up to the last
+  revocation are left out), `execute` (the earliest of a `branch` or `run`
   record event, a `## Tasks` write after the approval event and `run.date`, else the
   commitment) or `captured` (the spec's date: lead time). Each sample names its `startVia`. A
   cycle is inclusive days (`end − start + 1`); a departure with no start is `unstarted`.
@@ -1204,6 +1205,35 @@ says which ones did. `afterApproval` is `{count, decisions: [{date, by?, text}]}
   wrote it, so no person confirmed it; `person` is the directory id of the clone that wrote.
 - **Not counted:** text added or rewritten without a `decision:` line, and a line written before the
   feed kept hashes, on the day of the approval.
+
+## A revoked approval
+
+Who may approve takes an approval back with `cq specs record <id> approved --revoke "<reason>"`, or
+`specs_write(verb="record", spec=<id>, name="approved", revoke=<reason>)`, which asks the person
+through the client. It is judged by the role action `approve`.
+
+- **The record.** `approved` is removed, so every reader that asks for it answers not approved and
+  `## Tasks` is editable again. `revoked: {date, by, person?, reason, approvedDate, approvedBy}`
+  holds the last revocation, and `## Execution` gains one `approval revoked:` line each time. The
+  activity feed keeps the approval and the revocation with their actors. No verb writes `revoked`
+  by itself. The reason is one line of at most 200 characters, with no e-mail.
+- **Whose word.** `by` is `human`, or `human-in-context` when the person said it in the
+  conversation; an agent's shell never revokes as `human`.
+- **Only before the build starts.** A `branch`, `pr` or `merge` record, a task ticked or blocked, a
+  live lease or an archived spec refuses (`sp-revoke-started`): stop the build, then abandon the
+  spec or replan it. A `run` record alone is no sign. The race with a build is
+  [spec-claims.md](spec-claims.md) §A revocation takes the lease, and a revoked spec is not claimed.
+- **Sent when answered.** The revocation is pushed before it answers; a change to the spec between
+  the read and the push fails it, and nothing of it stays in the clone.
+- **A read from before it approves nothing.** The version `--expect` compares counts the
+  revocations, so a page or a sheet read earlier is refused (`sp-approve-changed`, `revoked`).
+- **Approving again** is a person's alone: after a revocation, `by=session`,
+  `orchestrator-forced` and `low-gear` are refused (`sp-approved-revoked`). `revoked` stays as
+  history.
+- **Readers.** While there is no `approved`, `status` answers `revoked` and the stage is the derived
+  one, `next` answers `revoked`, the waiting list waits for an approval and says why, the spec page
+  shows date, person and reason, and `/quenching-specs orchestrate` asks a person whatever the
+  `complexity`. No portal button revokes.
 
 ## The activity feed
 

@@ -41,7 +41,13 @@ a `complexity` at or below `runAloneUpTo` (`none` leaves only the approved ones)
 is any other spec with no `approved`. For an epic or a milestone, `order` already holds only what may
 run: `runAloneUpTo` adds nothing to it and no sheet is asked — the `needs-design` and
 `needs-approval` rows of `leftOut` are reported. Nothing needs a
-human → go to step 3. Otherwise ask once on a decision sheet, naming the specs on each side:
+human → go to step 3.
+
+**A spec whose `status` carries `revoked` needs a person**, whatever its `complexity`, and
+`--autonomous` does not cover it: leave it out of the set launched, `order` rows included, and list
+it in step 4 with the reason. It runs after a person approves it again.
+
+Otherwise ask once on a decision sheet, naming the specs on each side:
 
 - **Develop now** — run `/quenching-specs develop <id>` in this session, one spec after another,
   for the specs that need a human, then launch everything. A develop of a `medium` spec costs about
