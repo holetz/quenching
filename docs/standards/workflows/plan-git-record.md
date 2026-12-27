@@ -346,7 +346,7 @@ for a spec other than its own, or launched a session, at any depth, whose eviden
 they say where it ran or what to leave alone.
 
 A session another spec's record already counts is left there and reported under `elsewhere`, so
-none is counted twice; a record written before this rule keeps the sessions it holds.
+none is counted twice; a record written before this rule keeps the sessions it holds, until direct evidence takes one back.
 
 **Direct evidence takes a session back.** A session may be counted by another spec before it did
 anything that names its own: it planned first, on an inherited or signalled spec, and built later.
