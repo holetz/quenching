@@ -181,6 +181,21 @@ class AzureMergeTests(unittest.TestCase):
         self.assertEqual(read.call_args.args[2:], ("b" * 40, HEAD))
         stamp.assert_not_called()
 
+    def test_a_carried_head_is_proven_once_and_not_denied_after_the_merge(self):
+        pr = {**PR, "sourceRefName": "refs/heads/develop"}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "master"}
+        found = {"remote": "origin", "sha": "b" * 40, "error": None}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow), \
+                mock.patch.object(pull, "_head_on_remote", return_value=found), \
+                mock.patch.object(azure_pull, "_branch_moved", return_value=None), \
+                mock.patch("quenching.git.carried.carries",
+                           side_effect=[(True, ""), (False, "gone")]) as read, \
+                mock.patch.object(pull, "_stamp_merge") as stamp:
+            code, result = self.run_merge(prs=[pr, pr, {**pr, "status": "completed"}],
+                                          spec="1", records=OTHERS)
+        self.assertEqual((code, result["ok"], read.call_count), (0, True, 1), result)
+        stamp.assert_not_called()
+
     def test_another_specs_pull_request_is_refused_before_the_policies(self):
         with mock.patch.object(pull, "_stamp_merge") as stamp:
             for status in ("active", "completed"):

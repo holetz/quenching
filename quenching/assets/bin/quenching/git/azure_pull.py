@@ -258,6 +258,10 @@ def merge_azure(args, match: re.Match) -> int:
             return None
         head, base = (str(data.get(key) or "").removeprefix("refs/heads/")
                       for key in ("sourceRefName", "targetRefName"))
+        # Proven once for these two branches: a later read may name commits this clone lacks,
+        # and refusing then would deny a merge that already happened.
+        if owns.get("carried") == (base, head):
+            return None
         source, target = ((data.get(key) or {}).get("commitId") for key in
                           ("lastMergeSourceCommit", "lastMergeTargetCommit"))
         if data.get("status") != "completed":
@@ -266,7 +270,10 @@ def merge_azure(args, match: re.Match) -> int:
             ends = lambda: (str(target), str(source))  # noqa: E731
         else:
             ends = lambda: "the provider names no merge range"  # noqa: E731
-        return _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")), ends, owns)
+        bad = _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")), ends, owns)
+        if owns:
+            owns["carried"] = (base, head)
+        return bad
 
     def uncovered(data: dict) -> dict | None:
         """The refusal of a repair whose review does not cover the head `data` reports."""
