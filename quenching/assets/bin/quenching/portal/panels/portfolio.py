@@ -12,9 +12,11 @@ from __future__ import annotations
 import time
 from datetime import date, datetime, timezone
 from typing import Any, Mapping
+from urllib.parse import quote
 
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
+                                    SearchItem, Summary)
 from quenching.portal.panels import marcos, projetos, tarefas
 from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, partial, person_of, progress, spec_ref,
                                               wave_title)
@@ -155,6 +157,10 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
         if reasons:
             found.append({"label": m["label"], "title": m["title"], "spec": m["spec"], "reason": "; ".join(reasons)})
     return found
+
+
+#: The milestones the card of the home screen lists.
+NEXT_MILESTONES = 5
 
 
 class Portfolio(Panel):
@@ -333,6 +339,30 @@ class Portfolio(Panel):
         elif lost:
             found.append(Metric(tr("Avanço dos épicos"), "?", "", unopened, f"{CQ} status", "#/portfolio"))
         return tuple(found)
+
+    # ── the search and the card of the home screen ───────────────────────────────────────
+    def _declared(self, ctx: PortalContext) -> list[tuple[str, str, str, bool]]:
+        """`(id, name, due, delivered)` of each milestone, from the list alone: no scope and no forecast of each."""
+        return [(str(m["id"]), str(m.get("name") or m["id"]), str(m.get("due") or ""), bool(m.get("delivered")))
+                for m in self._verb(ctx, "milestones").get("milestones") or ()]
+
+    @staticmethod
+    def _milestone_href(ident: str) -> str:
+        return f"#/portfolio/marcos/{quote(ident, safe='')}"
+
+    def search(self, ctx: PortalContext) -> Search:
+        return Search(tuple(SearchItem(self.id, ident, name, self._milestone_href(ident), due, tr("Marco"))
+                            for ident, name, due, _ in self._declared(ctx)))
+
+    def card(self, ctx: PortalContext) -> Card | None:
+        """The nearest dates of the milestones not delivered, the overdue ones first."""
+        ahead = sorted((due, ident, name) for ident, name, due, delivered in self._declared(ctx)
+                       if due and not delivered)
+        today = marcos.today()
+        rows = tuple(CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
+                             tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due))
+                     for due, ident, name in ahead[:NEXT_MILESTONES])
+        return Card(tr("Próximos marcos"), rows) if rows else None
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
