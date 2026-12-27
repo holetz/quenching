@@ -79,7 +79,7 @@ from quenching.portal.extension import ENDS, FAILURES, Extension, Guest, HostRef
 from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel, PortalContext, Refused, Request,
                                     _log, check, said_by, shown_reason, weight)
 from quenching.portal.panels import all_panels
-from quenching.portal.words import Written, language as spoken, speaking, tr
+from quenching.portal.words import Written, language as spoken, noted, speaking, tr
 
 STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
@@ -223,6 +223,47 @@ def _origin(given: str) -> str:
     shown = f"[{host}]" if ":" in host else host
     default = {"http": 80, "https": 443}[parts.scheme]
     return f"{parts.scheme}://{shown}" + ("" if port in (None, default) else f":{port}")
+
+
+#: What a person reads when a host's write was not saved, by code; any other is `_NOT_SAVED`. None holds a word of
+#: git, the remote or an exception.
+_UNSAVED = {code: said for codes, said in {
+    ("sp-host-save-unknown",):
+        noted("não se sabe se a gravação chegou ao remoto: confira a ordem depois de recarregar antes de mover de "
+              "novo; nada será reenviado sozinho"),
+    ("sp-host-pending-foreign",):
+        noted("outra sessão do servidor tem uma gravação ainda não enviada em {list}, e nada foi gravado"),
+    ("sp-host-writes-off", "sp-host-store", "sp-read-only"):
+        noted("este portal não está autorizado a gravar neste repositório; nada foi gravado"),
+    ("sp-host-agent-run",):
+        noted("o servidor do portal roda dentro de um agente, que não grava por ninguém; nada foi gravado"),
+    ("sp-host-no-person", "sp-host-unknown-person", "sp-host-person-ambiguous", "sp-host-no-directory"):
+        noted("o seu acesso não corresponde a uma única pessoa de `specs.people`; nada foi gravado"),
+    ("sp-role-forbidden",):
+        noted("o seu papel não permite esta ação; nada foi gravado"),
+    ("sp-role-policy-unread",):
+        noted("a política de papéis não pôde ser lida, e nada foi gravado"),
+    ("sp-git-fetch-failed",):
+        noted("o remoto do store não respondeu, e nada foi gravado"),
+    ("sp-git-push-failed", "sp-git-push-transport-retried", "sp-git-cas-exhausted", "sp-git-deadline"):
+        noted("o remoto não aceitou a gravação, e nada foi salvo; recarregue e tente de novo"),
+    ("sp-git-stale-write",):
+        noted("o store mudou depois da leitura, e nada foi salvo; recarregue e tente de novo"),
+}.items() for code in codes}
+_NOT_SAVED = noted("a gravação não foi salva; o detalhe está no terminal do portal")
+
+
+def _unsaved(err: dict) -> Refused:
+    """The refusal of a host's write as its person reads it; what git said stays on the server's terminal."""
+    code = str(err.get("code") or "sp-portal-failure")
+    if code.startswith("sp-git-"):
+        shown_reason(err.get("message"), code)
+    status = 502 if code == "sp-host-save-unknown" else \
+        403 if code.startswith(("sp-host-", "sp-role-")) and code != "sp-host-pending-foreign" \
+        or code == "sp-read-only" else 409
+    extra = {key: err[key] for key in ("allowed",) if key in err}
+    named = ", ".join(f"#{i}" for i in err.get("specs") or ())
+    return Refused(status, code, tr(_UNSAVED.get(code, _NOT_SAVED), list=named), extra)
 
 
 def _unusable(data: object) -> str:
@@ -1054,10 +1095,8 @@ class Portal:
         guest = isinstance(panel, Guest)
         if refused := guest and self._ungranted(action):
             return _error(403, *refused)
-        hosted = self._hosted(panel_id, name)
-        if hosted and hosted not in _CALLER.get().writes:
-            return _refusal(Refused(403, "sp-portal-not-allowed",
-                                    tr("o anfitrião deste portal não permite que você faça isto")))
+        if hosted := self._hosted(panel_id, name):
+            return self._write_hosted(panel, name, hosted, data)
         warning = None
         _log.cache_clear()      # what this write is refused for is printed, said before or not
         # a core write checks its further actions itself; an extension's has them checked here
@@ -1083,6 +1122,29 @@ class Portal:
             if self.caller_of is None:
                 self._send()        # a refused write may have written part of it
         return _json(200, {**payload, **({"roles": warning} if warning else {})})
+
+    def _write_hosted(self, panel: Panel, name: str, write: str, data: dict):
+        """A write of the core a host was given, made as the person of the request: the lender fetches, judges them,
+        runs the panel's write on a pending ref of this request and pushes it before the answer. The portal's lock is
+        held only while the panel runs, so no page waits on the network, and no answer is kept: the same form is judged
+        again."""
+        if write not in _CALLER.get().writes:
+            return _refusal(Refused(403, "sp-portal-not-allowed",
+                                    tr("o anfitrião deste portal não permite que você faça isto")))
+        _log.cache_clear()
+        try:
+            with self.lender.writing(self.root, write, self.name) as lane:
+                with self.lock:
+                    payload = _payload(panel.writes()[name].run(self.context(writable=True), data), False)
+                result = lane.save()
+        except Refused as refused:
+            return _refusal(refused)
+        except FAILURES as exc:  # noqa: BLE001 — named in the answer and on stderr
+            if err := getattr(exc, "err", None):
+                return _refusal(_unsaved(err))
+            tell(f"panel {panel.id}: {name}", exc)
+            return _error(500, "sp-portal-failure", f"the portal failed: {type(exc).__name__}")
+        return _json(200, {**payload, "result": result})
 
 
 def _joined(headers) -> dict[str, str]:

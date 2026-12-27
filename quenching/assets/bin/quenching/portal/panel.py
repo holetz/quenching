@@ -35,7 +35,7 @@ SECTIONS = ("overview", "work", "settings")
 #: never imports `specs`).
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
-#: The writes of the core a host may be granted (`quenching.specs.roles.HOST_WRITES`, repeated like `ACTIONS`).
+#: The writes of the core a host may be granted (`HOST_WRITES` of the role policy, repeated like `ACTIONS`).
 HOST_WRITES = ("rank",)
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
