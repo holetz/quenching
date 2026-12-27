@@ -38,7 +38,7 @@ nothing and say "run `cq deploy --target . --write` and start a new session".
 
 ## 3. One wave of runs
 
-A wave is 6 runs. Before each one, ask the machine, with a shell timeout above 300 s:
+A wave is 6 runs. Before each wave, ask the machine, with a shell timeout above 300 s:
 
 ```bash
 cq config machine --wait   # cli: the exit code is the answer
