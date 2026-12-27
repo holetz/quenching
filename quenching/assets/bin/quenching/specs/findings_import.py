@@ -14,7 +14,6 @@ from quenching.specs.parse.execution import OLD_SECTION
 from quenching.specs.parse.sections import parse_sections
 
 WINDOW_DAYS = 90
-CAP = 50
 
 _FENCE = re.compile(r"^ {0,3}(```|~~~)")
 _BLOCK = re.compile(r"^(un)?blocked:")

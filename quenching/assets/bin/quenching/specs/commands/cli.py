@@ -690,7 +690,7 @@ def _add_findings_import(sub) -> None:
     sp.add_argument("--since", metavar="YYYY-MM-DD",
                     help="archived specs captured since this date, instead of the 90-day window")
     sp.add_argument("--cap", type=int, metavar="N",
-                    help="the open imported findings at which the run stops (50)")
+                    help="the open imported findings at which the run stops; no limit when omitted")
 
 
 def _add_findings_mark(sub) -> None:
