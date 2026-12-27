@@ -21,6 +21,8 @@ Git says what is the same content; the host says which runs happened on it. No l
 * **A list that did not come whole is `unknown`**: a GitHub page whose rows are not its `total_count`, or
   Azure builds with a continuation token, a `count` that disagrees, or no response headers to tell. A red
   run that was listed keeps it `not-proved`.
+* **Required checks that may not be whole prove nothing**: where the readers mark their list `partial`, the
+  answer that would be `proved` is `unknown`; a listed check with no green run keeps `not-proved`.
 * **A summary of a cancellation is not a red.** In a cancelled run, a red job that started after a cancelled
   job of the same attempt ended only told of the cancellation, as a summary job that always runs does. With
   a time missing, or equal times, it stays red. A job stopped by its own timeout also ends `cancelled`, so a
@@ -68,7 +70,7 @@ AUTOMATIC = ("push", "individualCI", "batchedCI", *PR_EVENTS)
 # The response headers in the log of `az rest --debug`, the only way it shows them.
 _AZ_LOG = r"(?im)^INFO: cli\.azure\.cli\.core\.util: "
 _HEADERS_RE = re.compile(_AZ_LOG + r"Response headers:")
-_TOKEN_RE = re.compile(_AZ_LOG + r" *'x-ms-continuationtoken':")
+_TOKEN = "x-ms-continuationtoken"  # looked for anywhere in that log: `az` may change the line's shape
 _PR_RE = re.compile(r"^(?:Merge pull request #|Merged PR )(\d+)")
 
 
@@ -160,9 +162,11 @@ class GitHub:
     def __init__(self, repo: str, primary: str):
         self.primary = primary
         self.cut: str | None = None  # why a run list may miss a run
+        self.partial: str | None = None  # why `required` may miss a check
         self._pool = ThreadPoolExecutor(READS)
         self._asked: dict[str, Future] = {}
-        self._required = self._pool.submit(required_checks.read, _tool, repo, "gh", primary)
+        self._required = self._pool.submit(required_checks.read, _tool, repo, "gh", primary,
+                                           mark_partial=True)
 
     def close(self) -> None:
         """Drop the reads still queued and wait for the running ones, so none outlives the answer."""
@@ -187,8 +191,13 @@ class GitHub:
 
     def required(self) -> list[str]:
         row = self._required.result()
+        if row.get("unclear") and row["state"] == "unreadable":
+            raise Unanswered(row["unclear"])
         if row["state"] == "unreadable":
             raise Unanswered(f"the required checks of {self.primary}: {row['why']}")
+        if row.get("partial"):
+            self.partial = f"the required checks of {self.primary}: {row['partial']}"
+        self.partial = row.get("unclear") or self.partial
         return row["contexts"]
 
     def _only_into_primary(self, number: int, head: str) -> bool:
@@ -268,7 +277,8 @@ class Azure:
     def __init__(self, repo: str, primary: str, url: str):
         self.repo, self.primary, self.url = repo, primary, url
         self.cut: str | None = None  # why the build list may miss a build
-        self.verdict = build_policy.read(_tool, repo, url, primary)
+        self.partial: str | None = None  # why `required` may miss a pipeline
+        self.verdict = build_policy.read(_tool, repo, url, primary, mark_partial=True)
 
     def close(self) -> None:
         """Its reads are made one at a time, so nothing is left running."""
@@ -276,6 +286,8 @@ class Azure:
     def required(self) -> list[str]:
         if self.verdict["state"] == "unreadable":
             raise Unanswered(f"the build policies of {self.primary}: {self.verdict['why']}")
+        if self.verdict.get("partial"):
+            self.partial = f"the build policies of {self.primary}: {self.verdict['partial']}"
         return [str(n) for n in self.verdict.get("definitions", [])]
 
     def runs(self, content: dict) -> list[dict]:
@@ -299,7 +311,7 @@ class Azure:
             raise Unanswered("the builds: the list has no `value`")
         if len(rows) >= AZURE_TOP:
             raise Unanswered(f"the builds since {since}: {AZURE_TOP} or more, so the list may be cut")
-        if _TOKEN_RE.search(log):
+        if _TOKEN in log.lower():
             self.cut = f"the builds since {since}: the list was cut at a continuation token"
         elif not _HEADERS_RE.search(log):
             self.cut = f"the builds since {since}: az showed no response headers, so the list may be cut"
@@ -381,6 +393,8 @@ def judge(host: "GitHub | Azure", content: dict) -> dict:
             return out
         passed = host.passed(runs, wanted)
         missing = [name for name in wanted if name not in passed]
+        if not missing and host.partial:
+            raise Unanswered(host.partial)
     except Unanswered as exc:
         out["reasons"] = [str(exc)]
         return out
