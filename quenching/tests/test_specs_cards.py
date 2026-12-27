@@ -575,6 +575,42 @@ class CardSyncRequests(GitStoreFixture):
                           ("sp-card-failed", 22, "sp-az-no-project")],
                          [(f["code"], f["id"], f["cause"]) for f in failures])
 
+    def _blob_reads(self):
+        """The `git cat-file` processes one cold sync spends on the cards."""
+        syncing = GitBackend(self.backend.repo_root, card=self.fake)
+        real, cards_of = syncing._git, syncing._sync_cards
+        ran, inside = [], []
+
+        def git(*argv, **kw):
+            if inside:
+                ran.append(argv[0])
+            return real(*argv, **kw)
+
+        def sync_cards(before, after):
+            syncing._blob_text.clear()          # the worst case: nothing read on the way here
+            inside.append(True)
+            try:
+                return cards_of(before, after)
+            finally:
+                inside.clear()
+
+        with mock.patch.object(syncing, "_git", git), \
+                mock.patch.object(syncing, "_sync_cards", sync_cards):
+            syncing.push()
+        return ran.count("cat-file")
+
+    def test_a_write_that_changes_no_spec_reads_no_document(self):
+        self.backend.write_artifact(20, "note.md", "a note\n")
+        self.assertEqual(0, self._blob_reads())
+
+    def test_a_changed_leaf_costs_one_read(self):
+        self._approve(23)
+        self.assertEqual(1, self._blob_reads())
+
+    def test_a_changed_composite_costs_one_more_for_its_members(self):
+        self._approve(22)
+        self.assertEqual(2, self._blob_reads())
+
 
 class CardConfiguration(GitStoreFixture):
     def test_the_card_is_off_unless_a_provider_is_declared(self):
