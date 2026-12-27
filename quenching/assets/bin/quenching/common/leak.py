@@ -30,10 +30,9 @@ import os
 import re
 import subprocess
 import sys
-from collections import Counter
-from dataclasses import dataclass
+from collections import Counter, namedtuple
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Iterator
 
 from quenching.common.config import DENYLIST_KEY, config_name, denylist_declaration
 from quenching.common.git import GIT_LOCATION_ENV
@@ -137,14 +136,10 @@ class DenylistMissing(DenylistRefused):
         self.path = path
 
 
-@dataclass(frozen=True)
-class Finding:
+class Finding(namedtuple("Finding", "where line label excerpt")):
     """One pattern match, located well enough to fix it."""
 
-    where: str
-    line: int
-    label: str
-    excerpt: str
+    __slots__ = ()   # `namedtuple`, not a dataclass: `dataclasses` loads `inspect`, on every git hook
 
     def render(self) -> str:
         return f"{self.where}:{self.line}: [{self.label}] {self.excerpt}"

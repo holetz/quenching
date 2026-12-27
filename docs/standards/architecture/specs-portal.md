@@ -479,6 +479,13 @@ with the same text are two specs. A leak refusal of these writes names the form'
 a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
 screen's words.
 
+**Sending a note form again (spec 3154).** The forms that add text on the spec screen, in the decision queue and in the
+reply dialog (`tarefas/note`, `revisao/message`) send a `form_key` too, kept as above. The key belongs to the body being
+sent, not to the opened form: the same body carries the same key, a changed one a new key, and a success drops it, so the
+same text written again on purpose is written again. When the answer is lost, the form keeps the text and says that it is
+not known whether it was written, and that sending the same text again does not write it twice while the portal is
+running. A form whose write refuses what already exists, such as a new milestone or objective, sends no key.
+
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
 no arithmetic:** totals, the number of specs, what is left out and the bar positions (`totals.progress`) are what `cq
