@@ -643,10 +643,12 @@ def _add_findings(sub) -> None:
 
     sp = add_json(sub.add_parser("finding-set", help="give one finding a destination, close it, "
                                                      "reopen it or change its severity"))
-    sp.add_argument("finding", help="id of the finding")
+    sp.add_argument("finding", metavar="ID[=FROM][,…]",
+                    help="id of the finding; several, comma-separated, take one move in one commit "
+                         "with --spec, --repair, --resolve or --dismiss")
     sp.add_argument("--from", dest="from_state", metavar="FROM",
                     help="the `from` of the row that was read; leaving waiting, repair or spec "
-                         "needs it")
+                         "needs it (of several ids: the ones with no =FROM of their own)")
     _add_question(sp, "it waits for a person, with this question")
     sp.add_argument("--repair", metavar="SPEC|BRANCH",
                     help="somebody repairs it: an open spec, or the name of a branch")
