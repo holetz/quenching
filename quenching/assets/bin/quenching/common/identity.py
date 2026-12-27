@@ -17,7 +17,8 @@ import os
 import subprocess
 from fnmatch import fnmatchcase
 
-from quenching.common.config import load_config, namespace
+from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
+                                     load_config, namespace, repeated_key)
 from quenching.common.leak import Finding, _commits_to_push, _git
 
 KEY = "shared.gitIdentity.allowedEmails"
@@ -40,9 +41,53 @@ class AllowlistInvalid(Exception):
         self.value = value
 
 
+class ConfigUnreadable(AllowlistInvalid):
+    """Something is where the configuration goes and does not tell what is declared. The message is
+    one line, because it is all a hook prints: the file, the reason and what to fix."""
+
+    def __init__(self, path: str | None, reason: str, fix: str) -> None:
+        Exception.__init__(self, f"{config_name(path)} cannot be checked for {KEY}: {reason}; "
+                                 f"{fix} and run it again")
+
+
+def _hidden(path: str) -> ConfigUnreadable:
+    """The refusal for what sits at `path` and is no file to read; it is never opened."""
+    try:
+        os.stat(path)
+    except PermissionError as denied:
+        return ConfigUnreadable(path, denied.strerror, "restore read permission")
+    except OSError:
+        pass
+    return ConfigUnreadable(path, UNREADABLE, "put a regular file there")
+
+
+def _declared(root: str) -> dict:
+    """The `shared` namespace, once the repository's own file is known to say what it declares.
+    What is absent declares nothing; what is there and cannot be read raises `ConfigUnreadable`."""
+    config = load_config(root, detect_provider_info=False)
+    path = config["path"]
+    if reason := config["unparseable"]:
+        readable = not os.path.exists(path or "") or os.access(path, os.R_OK)
+        raise ConfigUnreadable(path, reason, "repair the JSON (an object, UTF-8 without a BOM)"
+                               if readable else "restore read permission")
+    if not config["present"] and config["source"] == "file":
+        if hidden := hidden_config(find_repo_root(root)):
+            raise _hidden(hidden)
+    document = config["document"] or {}
+    if "shared" in document and not isinstance(document["shared"], dict):
+        raise ConfigUnreadable(path, "`shared` is not an object", "make it an object")
+    if twice := repeated_key(config["duplicateKeys"], KEY):
+        raise ConfigUnreadable(path, f"`{twice}` is declared more than once",
+                               "join the declarations")
+    own = document.get("shared") or {}
+    if "gitIdentity" in own and own["gitIdentity"] is None:
+        raise ConfigUnreadable(path, "`shared.gitIdentity` is null", "make it an object")
+    return namespace(config, "shared")
+
+
 def load_allowlist(root: str) -> list[str] | None:
     """The declared patterns, or `None` when the repository declares none."""
-    block = namespace(load_config(root, detect_provider_info=False), "shared").get("gitIdentity")
+    block = _declared(root).get("gitIdentity")
     if block is None:
         return None
     if not isinstance(block, dict):
@@ -106,7 +151,9 @@ def push_findings(root: str, hook_input: str, patterns: list[str],
 
 
 def refusal(invalid: AllowlistInvalid) -> dict:
-    """The exit-2 payload a verb emits for a malformed declaration."""
+    """The exit-2 payload a verb emits for a malformed declaration or an unreadable file."""
+    if isinstance(invalid, ConfigUnreadable):
+        return {"code": "identity-config-unreadable", "key": KEY, "message": str(invalid)}
     return {"code": "identity-allowlist-invalid", "key": KEY, "message": str(invalid),
             "remedy": f"declare {KEY} as a list such as "
                       '["you@example.org", "*@users.noreply.github.com"], or remove it'}

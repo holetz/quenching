@@ -18,6 +18,9 @@ const segments = (row) => [...["done", "build", "design", "blocked"].map((name) 
 const unreadText = (row) => (row.segments.unread ? " · " + trn("{n} não lida", "{n} não lidas", row.segments.unread) : "");
 const blockedText = (row) => (row.segments.blocked ? " · " + trn("{n} bloqueada", "{n} bloqueadas", row.segments.blocked) : "");
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
+// Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
+const doneText = (row) => (!row.unread_lines ? tr("{done} de {total} concluídas", { done: row.segments.done, total: total(row) })
+  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: row.segments.done ? tr("ao menos {n}", { n: row.segments.done }) : "?", total: total(row) }) : "?");
 const isDone = (row) => total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
 
 function Waves({ row, span }) {
@@ -39,7 +42,6 @@ function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
       onDragStart=${(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; drag.start(row.id); }} onDragEnd=${drag.end}
       onKeyDown=${(e) => { if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); drag.step(row.id, e.key === "ArrowUp" ? -1 : 1); } }}>⠿</button>` : null}</td>` : null}`;
   const over = drag ? { onDragOver: (e) => e.preventDefault(), onDrop: (e) => { e.preventDefault(); drag.drop(row.id); } } : {};
-  const all = total(row);
   const name = html`<span class="pf-name"><a href=${taskHref("epic:" + row.id)}>${row.title}</a>
     <span class="pf-size">${row.tags.map((t) => html`<${Tag}>${t}<//>`)}<span>#${row.id}${row.error ? "" : ` · ${sizeText(row)}`}</span></span></span>`;
   if (row.error) {
@@ -52,7 +54,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
       <td>${name}</td>
       ${team ? html`<td><strong>${row.team || "—"}</strong></td>` : null}
       ${person ? html`<td>${row.person || "—"}</td>` : null}
-      <td><span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="epic-progress">${tr("{done} de {total} concluídas", { done: row.segments.done, total: all })}${blockedText(row)}${unreadText(row)}</span></span></td>
+      <td><span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="epic-progress">${doneText(row)}${blockedText(row)}${unreadText(row)}</span></span></td>
       <td data-test="epic-dates">${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? tr("e mais {more}", { more: row.next_milestone.more }) : ""].filter(Boolean).join(" · ")}</span>`
         : row.due ? html`<span class="muted">${tr("Sem marco")}</span><span class="sub num">${tr("previsto {date}", { date: shortDate(row.due) })}</span>` : html`<span class="muted">${tr("Sem marco")}</span>`}</td>
       <td><${Pill} tone=${tone} data-health=${row.health}>${word}<//><span class="sub" data-test="health-reason">${row.health_reason}</span></td>
@@ -178,7 +180,7 @@ function PortfolioView({ tick }) {
         ...(res.data.subjects.length ? [{ name: "subject", label: tr("Assunto"), value: res.data.default_subject, options: res.data.subjects.map((s) => [s.id, s.name]) }] : [])]} />` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`
       ${d.projects.length ? html`<div class="toolbar"><${Select} label=${tr("Projeto")} value=${project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="pf-project" /></div>` : null}
-      <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} />`)}</div>
+      <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} retry=${res.reload} />`)}</div>
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.",
         "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.", d.checking)}</p>` : null}
       ${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/epic-new", tr("criar épico")], ["portfolio/rank", tr("mudar a ordem")],

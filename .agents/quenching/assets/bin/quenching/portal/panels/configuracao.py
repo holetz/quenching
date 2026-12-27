@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from typing import Mapping
 
-from quenching.portal.panel import Action, Panel, PortalContext, Summary
+from quenching.portal.panel import Action, Panel, PortalContext, Summary, shown_reason
 from quenching.portal.panels import refused
 from quenching.portal.settings_data import STDIO_LOCK, settings_payload, write_payload
 from quenching.portal.words import noted, tr
@@ -27,7 +27,7 @@ class Configuracao(Panel):
     def summary(self, ctx: PortalContext) -> Summary:
         status, body = settings_payload(ctx.root, {})
         if status != 200:
-            return Summary("unknown", source=self.source, reason=body.get("message", tr("o esquema não abriu")))
+            return Summary("unknown", source=self.source, reason=shown_reason(body.get("message", tr("o esquema não abriu")), str(body.get("code"))))
         return Summary("ok", text=tr("{n} chaves", n=len(body["keys"])), source=self.source)
 
     def reads(self):

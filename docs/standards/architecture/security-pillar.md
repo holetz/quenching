@@ -161,6 +161,14 @@ case-insensitively ([`plugin-configuration.md`](../workflows/plugin-configuratio
 - **Malformed** — not a list, empty, or holding a blank or non-string entry — the caller fails
   closed with exit 2 (`identity-allowlist-invalid`; `sp-identity-allowlist-invalid` in the store),
   so a typo never turns the check off.
+- **Unreadable** — something is where the configuration goes and does not tell what is declared —
+  the same callers fail closed with exit 2 (`identity-config-unreadable`; the store keeps its own
+  code): a file that is not a JSON object in UTF-8 without a BOM, an empty one included; no read
+  permission on it or on its folder; a directory, a FIFO or a dangling link in its place; `shared`
+  not an object; `shared.gitIdentity` null; a repeated key that leaves the list unknown. No file, a
+  link to the null device and a `.agents` that is a regular file declare nothing. The message is one
+  line naming the file, the reason and what to fix. The check reads the working tree, so the commit
+  that carries the repaired file is judged by it and passes, with no bypass.
 - **Declared**, every email outside it is a finding labelled `email-not-allowed` that, unlike a
   content excerpt, names the email, followed by the remedy: `git config user.email <an allowed
   address>` before the commit, `git commit --amend --reset-author` after it.

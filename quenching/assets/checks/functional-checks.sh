@@ -31,8 +31,9 @@
 # cp1252 read, a hardcoded marketplace ref, a turn cap, a flaky probe — and not one to a surface
 # regression. A check that has only ever caught itself earns a narrow trigger, not a broad one.
 #
-# Two further triggers, both opt-in by construction. `QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
-# runs checks 1, 2, 4 and 5 inside the repository gate, and there exit 1 OR 2 fails the gate: whoever
+# Two further triggers, both opt-in by construction. `QUENCHING_FUNCTIONAL=1 cq proof run close`,
+# where the declared gate (`proof.cost.scopes.close`) reads that variable, runs checks 1, 2, 4 and 5
+# inside it, and there exit 1 OR 2 fails the gate: whoever
 # asked for the measurement does not accept "inconclusive", and a missing `claude` fails too. Without
 # the variable the gate prints SKIPPED and stays deterministic. `/release` runs that gated form before
 # the bump and blocks on any exit other than 0. CI runs only `--selfcheck` and `--selftest`: it has no

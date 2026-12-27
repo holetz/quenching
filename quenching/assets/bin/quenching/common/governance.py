@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import os
 
-from quenching.common.config import load_config, namespace, repeated_key, repository_document
+from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
+                                     load_config, namespace, repeated_key, repository_document)
 from quenching.common.opencode_guard import (GITHOOKS, _hooks_path, _hooks_text, guard_report,
                                              hooks_call)
 
@@ -25,23 +26,35 @@ HOOK_CONTROLS = (
 )
 
 
-def leak_mode(root: str) -> tuple[str, list[str]]:
-    """`(mode, warnings)` of `shared.git.leakCheck`, read raw from the repository's own file so no
-    user or local layer relaxes a declared block. What cannot be read is `warn`, and said."""
+def leak_mode(root: str) -> tuple[str, list[str], str | None]:
+    """`(mode, warnings, unreadable)` of `shared.git.leakCheck`, read raw from the repository's own
+    file so no user or local layer relaxes a declared block. A file that is there and cannot be read
+    may declare `block`, so it counts as `block`, and `unreadable` names it as the cause."""
     document, info, refusal = repository_document(root)
-    if refusal or info.get("unparseable"):
-        return "warn", [f"the configuration cannot be read, so {LEAK_KEY} is unknown"]
+    if refusal:
+        return "warn", [f"the configuration cannot be read, so {LEAK_KEY} is unknown"], None
+    path, reason = info.get("path"), info.get("unparseable")
+    if not reason and info.get("name") == "file" and not info.get("present"):
+        if hidden := hidden_config(find_repo_root(root)):
+            path, reason = hidden, UNREADABLE
+    document = document or {}
+    if not reason and "shared" in document:
+        if not isinstance(document["shared"], dict):
+            reason = "`shared` is not an object"
+        elif not isinstance(document["shared"].get("git", {}), dict):
+            reason = "`shared.git` is not an object"
+    if reason:
+        cause = f"{config_name(path)} cannot be read ({reason})"
+        return "block", [f"{cause}, so the leak check counts as `block`"], cause
     warnings = []
     if twice := repeated_key(info.get("duplicateKeys"), LEAK_KEY):
         warnings.append(f"`{twice}` is declared more than once, so {LEAK_KEY} may not be the one "
                         "meant; join the declarations")
-    shared = (document or {}).get("shared")
-    git = shared.get("git") if isinstance(shared, dict) else None
-    value = git.get("leakCheck", "warn") if isinstance(git, dict) else "warn"
+    value = document.get("shared", {}).get("git", {}).get("leakCheck", "warn")
     if value not in LEAK_MODES:
         warnings.append(f"{LEAK_KEY} is not one of {', '.join(LEAK_MODES)}; it only warns")
         value = "warn"
-    return value, warnings
+    return value, warnings, None
 
 
 def leak_hooks(root: str) -> dict:
@@ -50,7 +63,7 @@ def leak_hooks(root: str) -> dict:
     readable, hooks_path = _hooks_path(root)
     active = None if readable is None else bool(hooks_path) and hooks_call(
         root, hooks_path, "git leak", "security leak", "assets/githooks/{name}")
-    mode, warnings = leak_mode(root)
+    mode, warnings, _ = leak_mode(root)
     return {"deployed": os.path.isdir(os.path.join(root, GITHOOKS)), "hooksPath": hooks_path,
             "active": active, "mode": mode, "warnings": warnings,
             "command": None if active else HOOKS_COMMAND if not hooks_path
@@ -61,10 +74,11 @@ def declared_controls(root: str) -> dict:
     shared = namespace(load_config(root, detect_provider_info=False), "shared")
     git = shared.get("git") if isinstance(shared.get("git"), dict) else {}
     identity = shared.get("gitIdentity")
+    mode, _, unreadable = leak_mode(root)
     return {"protectBranches": git.get("protectBranches") is True,
             "subjectPatterns": bool(git.get("subjectPatterns")),
             "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,
-            "leakCheck": leak_mode(root)[0] == "block"}
+            "leakCheck": mode == "block" and not unreadable}     # nobody declared that one
 
 
 def _hooks_command(githooks_report: dict) -> str:
