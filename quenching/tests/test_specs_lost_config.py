@@ -38,6 +38,8 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 from _legacy_hybrid import hybrid_wrap
 from quenching.specs.commands import cli, fields
+# Both take `_spec_vs_*` by name: imported here, before `pull` is patched.
+from quenching.git import azure_pull as _azure_pull, worktree as _worktree  # noqa: F401
 
 GITHUB = "git@github.com:org/repo.git"
 AZURE = "git@ssh.dev.azure.com:v3/org/proj/repo"

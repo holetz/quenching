@@ -24,6 +24,8 @@ from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli
 from quenching.specs.commands import epic as epic_mod
+# Takes `ScopeIndex` by name: imported here, before `milestone_scope` is patched.
+from quenching.specs.commands import forecast as _forecast_verb  # noqa: F401
 from quenching.specs.commands.cli import main
 
 SPEC = """---
