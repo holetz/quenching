@@ -167,7 +167,7 @@ other clones without `cq specs push`.
   instance of its own, so no read waits on the network; a concurrent `cq specs push` or an agent's is settled by the
   store itself (compare-and-swap on the pending ref, `--force-with-lease` with retry).
 - **Only the store branch**, never a code branch. The push adds no permission: it carries what was already written
-  under the role policy. A read-only portal, a tracker backend and a clone with no `origin` send nothing and say nothing.
+  under the role policy. A read-only portal and a clone with no `origin` send nothing and say nothing.
 - **A failure loses nothing.** The writes stay pending; `/api/shell` carries `unsent` (`{sending, since, code,
   message}`) and the shell says they are only in this clone, why in one line, and offers to try again
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
@@ -266,8 +266,10 @@ verb that writes, on the document it writes, never on an earlier read.
 - `POST /api/refresh` — brings the store up to date and waits; no write, so `--read-only` and the role policy do not
   refuse it, and the token, `Origin` and `application/json` do. `storeRead` in the answer says the remote did not answer.
 - `GET /api/send` — `unsent` alone; `POST /api/send` tries the sending again.
+- `GET /api/search` — `items` and `unread`, what the panels list for the search and what was not searched (§The
+  extension contract); asked when the palette opens.
 - `GET /api/shell` — `project`, `root`, `sections`, `refreshing`, `refreshedAt` (ms, null before the first), `read_only`, every panel's
-  declaration with its `summary`, `inbox`, the items of every available panel, `today`, the 7 newest
+  declaration with its `summary`, `inbox`, the items of every available panel, `cards`, `today`, the 7 newest
   events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
@@ -477,6 +479,13 @@ with the same text are two specs. A leak refusal of these writes names the form'
 a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
 screen's words.
 
+**Sending a note form again (spec 3154).** The forms that add text on the spec screen, in the decision queue and in the
+reply dialog (`tarefas/note`, `revisao/message`) send a `form_key` too, kept as above. The key belongs to the body being
+sent, not to the opened form: the same body carries the same key, a changed one a new key, and a success drops it, so the
+same text written again on purpose is written again. When the answer is lost, the form keeps the text and says that it is
+not known whether it was written, and that sending the same text again does not write it twice while the portal is
+running. A form whose write refuses what already exists, such as a new milestone or objective, sends no key.
+
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
 no arithmetic:** totals, the number of specs, what is left out and the bar positions (`totals.progress`) are what `cq
@@ -562,8 +571,8 @@ Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned
 does not name. echarts is not vendored.
 
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
-`host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
-`cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+`host`, `port`, the reason and the way out, under `cq portal serve` and its alias
+(`quenching/common/loopback.py`'s `bind_refusal`).
 
 ## The extension contract
 
@@ -590,6 +599,9 @@ lists; the rest may change in any version.
 | `Panel.renew(ctx)` | "Atualizar" was clicked, and the store was already fetched: drop what is kept between reads, within the same deadline as the summaries |
 | `PortalContext.language`, `Words`; `LANGUAGE`, `words` of the kit | since 1.1, optional: the language the portal answers in, and the extension's own words in it (§The language) |
 | `Summary.partial`, `Summary.unset`, `NotSetUp` | the count is a floor ("3+", "?"); nobody set the panel up here, which is no fault |
+| `Panel.search(ctx)` → `Search(items, unread)` | since 1.2, optional: `SearchItem(panel, id, title, href, text, kind)` for the palette, from what the panel already holds and never by a new read of its source; `unread` names the kinds it has not read |
+| `Panel.card(ctx)` → `Card(title, rows, unread)` or None | since 1.2, optional: one card of Home, of `CardRow(text, state, href, detail)` with a state of `STATES`; the shell draws it, and no markup or action comes from the panel |
+| `InboxItem.unread` | since 1.2, optional: the item is something that was not read |
 
 **Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
 every asset. A path is judged by the file it leads to, at the start and at each request, so a link cannot serve
@@ -604,11 +616,23 @@ written fails no answer. `sys.exit` and a cancelled task are failures like any o
 or the task of the host; a `KeyboardInterrupt` goes on to the host. A `Refused` that cannot be sent, by its status or by
 what it carries, is a 500. A screen that throws is replaced by its reason; the menu and the others stand.
 
-**What hangs is bounded where the core asks, not where a screen does.** The summary, the lists and `renew` of a panel run
-outside the portal's lock, on threads of the core, under one deadline for all the panels (`GUEST_WAIT`, 5 s). One that
+**The search, the card and what was not read** (contract 1.2). `GET /api/search` answers `{items, unread}`, each
+`unread` as `{panel, what, why}`; `/api/shell` carries `cards`. A search or a card that raises, hangs or returns what is
+not its type costs only itself: the panel is named (in `unread`, or in the card's own `unread`), and the core's items
+and cards and the same panel's summary and lists are answered whole. A search is cut at `MAX_ITEMS` items and a card at
+`MAX_ROWS` (8) rows, and each says so. An unread item is listed after the ones that wait, carries no action, enters no
+count and leaves its panel's summary `partial`, which is how the bell, the menu and Home say that it was not read; the
+panel leaves it out of `Summary.waiting`, and the bell does not list it. The core lists its objectives and milestones in
+the search, gives the card of the next milestones, and emits no unread item. An extension written for 1.1 mounts and
+answers as before.
+
+**What hangs is bounded where the core asks, not where a screen does.** The summary, the lists, the card, the search and
+`renew` of a panel run outside the portal's lock, on threads of the core, under one deadline for all the panels
+(`GUEST_WAIT`, 5 s). The card and the search are each a question of their own, asked only of a panel that declares it.
+One that
 does not answer is said so, and the same caller waits for the same question instead of asking again. A caller whose
-credential is new on each request is never the same, so the threads are counted too: a panel holds at most 8 for one
-person and 64 in all (`MAX_THREADS_EACH`, `MAX_THREADS_ALL`), and over that it is not asked. A named read or write of a
+credential is new on each request is never the same, so the threads are counted too, for each question apart: a panel
+holds at most 8 for one person and 64 in all (`MAX_THREADS_EACH`, `MAX_THREADS_ALL`), and over that it is not asked. A named read or write of a
 panel has no deadline: it holds the thread the host called `Portal.handle` on, and a write holds the next writes of that panel.
 
 **This contains failures, not malice.** An extension's Python has the power of the host's process, and its modules the
