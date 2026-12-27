@@ -28,7 +28,7 @@ from quenching.portal.panels import marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
-from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
+from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, state_of,
                                              partial as unfinished)
@@ -1050,7 +1050,7 @@ class Tarefas(Panel):
             member.update(dropped=dropped, done=done, blocked=member["blocked"] and not dropped and not done,
                           lane=state)
             return {**member, "type": marcos.type_label(labels, kind), "type_id": kind,
-                    "level": row.get("level") or "story",
+                    "level": level_of(row) or "story",
                     "milestones": milestones.of(spec), "team": teams.get(team, team) if team else None,
                     "assignee": people.get(who, who) if who else None,
                     "tasks": member.get("tasks") or (progress(row.get("tasks")) if row.get("tasks") else None)}
@@ -1062,7 +1062,7 @@ class Tarefas(Panel):
                 loose.append({**member, "level": "story", "dropped": False, "type": None, "type_id": None, "milestones": [], "team": None,
                               "assignee": None, "tasks": None})
                 continue
-            level = (rows.get(spec) or archived.get(spec) or {}).get("level")
+            level = level_of(rows.get(spec) or archived.get(spec) or {})
             if level != "feature":
                 (releases if level == "release" else loose).append(story(member))
                 continue
@@ -1094,7 +1094,8 @@ class Tarefas(Panel):
             features.append({**story(member), "stories": inside, "about": words["about"], "criteria": words["criteria"],
                              "criteria_text": "" if words["criteria"] else words["accepted"],
                              **({"unread_sections": missed} if missed else {}),
-                             **({"malformedTasks": bad} if (bad := _malformed(comp.get("malformedTasks"))) else {}),
+                             **({"malformedTasks": bad} if (bad := _malformed(comp.get("malformedTasks")
+                                                             or (status.get("promote") or {}).get("malformedTasks"))) else {}),
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 

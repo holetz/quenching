@@ -9,7 +9,7 @@ from typing import Any, Callable, Mapping
 from quenching.common.dates import local_day, today
 from quenching.portal.panel import Refused, kept_reason
 from quenching.portal.words import day as written_day, language, noted, tr, trn
-from quenching.specs.parse.epics import organises_work
+from quenching.specs.parse.epics import SPEC_REF_RE, organises_work
 from quenching.specs.schema import is_abandoned
 
 #: The steps of the board, in order: each groups derived stages of the store.
@@ -106,6 +106,17 @@ def age_days(day: object) -> int | None:
         return max(0, (date.fromisoformat(today()) - date.fromisoformat(local_day(str(day)))).days)
     except ValueError:
         return None
+
+
+def level_of(row: Mapping[str, Any]) -> str | None:
+    """The `level` of a row, and `feature` for one whose only spec items are task lines the grammar does not read:
+    the store reads it as a story, and its lines would then be in no count. A spec id alone is no item: a line needs
+    the `— spec:` mark."""
+    level = row.get("level")
+    if level == "story" and any(isinstance(line, Mapping) and SPEC_REF_RE.search(str(line.get("text") or ""))
+                                for line in row.get("malformedTasks") or ()):
+        return "feature"
+    return level
 
 
 def wave_title(title: object, number: int) -> str:

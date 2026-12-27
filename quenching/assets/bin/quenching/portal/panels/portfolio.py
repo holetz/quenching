@@ -18,7 +18,7 @@ from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
+from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
                                               state_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 
@@ -158,7 +158,7 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
 
 def _features(ids, rows: Mapping[str, dict]) -> list[str]:
     """The features among `ids`, each once."""
-    return [s for s in dict.fromkeys(ids) if s and (rows.get(s) or {}).get("level") == "feature"]
+    return [s for s in dict.fromkeys(ids) if s and level_of(rows.get(s) or {}) == "feature"]
 
 
 #: The milestones the card of the home screen lists.
@@ -284,9 +284,10 @@ class Portfolio(Panel):
             if "unread" in left and left <= {"unread", "done"}:
                 unsure.add(m["label"])      # all it has left was not read: it is not a feature to define
             judged += [(m["spec"] or m["label"], m["state"]), *states.items()]
+            row = specs.get(m["spec"]) or {}      # a feature whose lines are unread has no story to count
             m["stories"] = ({s: (state, state == "blocked") for s, state in states.items()
                              if s not in releases and s not in gone}
-                            if states else None)
+                            if states or level_of(row) != row.get("level") else None)
             m["carried"] = {s: state for s, state in states.items() if s in releases}
         # The releases the epic holds, its own and those of its features: no count takes them, the health does.
         carried = {s: state for m in members for s, state in m["carried"].items()}
@@ -300,7 +301,7 @@ class Portfolio(Panel):
         # The epic's own unread task lines and those of its features: either makes every count of it a floor.
         unread = epic["malformed"] + sum(len(specs[spec].get("malformedTasks") or ())
                                          for spec in {m["spec"] for m in members}
-                                         if (specs.get(spec) or {}).get("level") == "feature")
+                                         if level_of(specs.get(spec) or {}) == "feature")
         found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
         return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
@@ -454,8 +455,8 @@ class Portfolio(Panel):
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
             kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
-            stories = {*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")} - releases
-            row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
+            stories = {*below, *(s for s in own if level_of(specs.get(s) or {}) != "feature")} - releases
+            row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
                            "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
@@ -476,7 +477,7 @@ class Portfolio(Panel):
                 "lane": "blocked" if tarefas.blocked(s) else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
-                "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
+                "stories": len(set(below) - releases - gone) if level_of(s) == "feature" else None,
                 "releases": len(releases.intersection(below)),
             })
         project = query.get("project", "")
