@@ -42,7 +42,7 @@ def sync_store(root: str) -> dict:
         result = backend.push(collapse=False)
     except BackendRefusal as exc:
         return {"ok": False, "code": exc.err.get("code"), "message": exc.err.get("message", "")}
-    return {"ok": True, "sent": pending["specs"], "artifacts": pending.get("artifacts") or [],
+    return {"ok": True, "sent": pending["specs"], "artifacts": len(pending.get("artifacts") or []),
             **result}
 
 

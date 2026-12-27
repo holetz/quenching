@@ -335,8 +335,17 @@ class ArtifactOnlyPending(PushVerb):
         self.backend.write_artifact(None, "h.md", "text\n")
         got = push_mod.sync_store(self.path)
         self.assertTrue(got["ok"], got)
-        self.assertEqual(([], ["_handoffs/h.md"]), (got["sent"], got["artifacts"]))
+        self.assertEqual(([], 1), (got["sent"], got["artifacts"]))
         self.assertEqual("text\n", self.remote_file("specs/artifacts/_handoffs/h.md"))
+
+    def test_both_answers_count_the_artifacts_with_one_pending_and_with_none(self):
+        answers = (lambda: self.run_push()[1], lambda: push_mod.sync_store(self.path))
+        for number, answer in enumerate(answers):
+            self.backend.write_artifact(None, f"h{number}.md", "text\n")
+            one = answer()["artifacts"]
+            self.write(1, f"no artifact {number}")
+            none = answer()["artifacts"]
+            self.assertEqual([(int, 1), (int, 0)], [(type(n), n) for n in (one, none)])
 
     def test_the_human_status_says_what_is_waiting_without_naming_a_spec(self):
         self.backend.write_artifact(None, "h.md", "text\n")
