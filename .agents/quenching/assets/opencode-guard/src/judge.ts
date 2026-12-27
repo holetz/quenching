@@ -2387,7 +2387,7 @@ function contentReason(env: Env, root: string, full: string, rel: string, change
   }
   if (whole) [before, after] = [frontmatter(before), frontmatter(after)]
   const allowed = Array.isArray(edits.forkAllowed) ? edits.forkAllowed.map(String) : []
-  if (!allowed.includes(rel) && introduces(expression(edits.fork, true), before, after)) {
+  if (!allowed.includes(rel) && [edits.fork, edits.forkKeyed].some((key) => introduces(expression(key, true), before, after))) {
     return `quenching: \`${rel}\` adds \`context: fork\`, and a forked context cannot ask ` +
       "the human. Keep the command in the session, and delegate the reading to a sub-agent when " +
       "isolation is the goal."

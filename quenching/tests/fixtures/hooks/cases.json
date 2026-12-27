@@ -23543,6 +23543,120 @@
       "expect": {
         "decision": "allow"
       }
+    },
+    {
+      "name": "edits: a fork setting with a double-quoted key is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n\"context\": fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a single-quoted key is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n'context': \"fork\"\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a space before the colon is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\ncontext : fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a quoted fork key rewritten as a plain one stays denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "files": {
+        "quenching/skills/quenching-git/SKILL.md": "---\nname: a\n\"context\": fork\n---\nbody\n"
+      },
+      "event": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "old_string": "\"context\": fork",
+          "new_string": "context: fork"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a quoted fork key already there is allowed",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "files": {
+        "quenching/skills/quenching-git/SKILL.md": "---\nname: a\n\"context\": fork\n---\nbody\n"
+      },
+      "event": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "old_string": "\"context\": fork",
+          "new_string": "name: b\n\"context\": fork"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "edits: another quoted key is allowed",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n\"contexts\": fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
     }
   ]
 }
