@@ -457,6 +457,20 @@ class TheReaders(RevokeFixture):
         self.assertNotIn("revoked", said)
         self.assertEqual(REASON, said["records"]["revoked"]["reason"])
 
+    def test_the_run_set_leaves_it_out_as_revoked_whatever_the_autonomy(self):
+        epic = self.spec("epico")
+        self.assertEqual(0, self.cli("level", epic, "epic")[0])
+        self.assertEqual(0, self.cli("link", "add", epic, self.one)[0])
+        self.approve()
+        self.assertEqual([self.one], self.fresh("next", "--epic", epic)[1]["order"])
+        self.assertEqual(0, self.revoke()[0])
+        for argv in ((), ("--autonomous",)):
+            got = self.fresh("next", "--epic", epic, *argv)[1]
+            self.assertEqual([], got["order"], got)
+            row = got["leftOut"][0]
+            self.assertEqual((self.one, "revoked"), (row["spec"], row["reason"]), got)
+            self.assertIn(REASON, row["why"])
+
     def test_the_additions_count_only_while_approved_and_from_the_latest_approval(self):
         self.approve()
         self.assertEqual(0, self.cli("discover", self.one, "decision: antes da retirada")[0])

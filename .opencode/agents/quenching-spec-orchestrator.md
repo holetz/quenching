@@ -152,6 +152,6 @@ A `needs-human:` or `needs-merge:` NOTE keeps the worker's compact sheet form
 (`needs-human: D1 <question> | A (recomendada): <option> — <why> | B: <option> | próximo: <exact command>`,
 per `questions.md` §The residual sheet), and one you write takes the same form.
 
-Before the totals, one `LEFT OUT: <id> <needs-design|needs-approval|blocked|waiting>` line per `leftOut` row, when there is one.
+Before the totals, one `LEFT OUT: <id> <needs-design|needs-approval|revoked|blocked|waiting>` line per `leftOut` row, when there is one.
 
 Totals: `SPECS: n done / m total · TOKENS: <per model, never one sum> · AUDIT: clean | <what was found> · BUDGET: within | over <…> | not measured`.
