@@ -85,6 +85,18 @@ class IdentityVerb(IdentityRepo):
             self.skipTest("this system creates no symbolic link")
         self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
 
+    def test_a_linked_worktree_with_an_unreadable_file_of_its_own_refuses_there(self):
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        inside = pathlib.Path(self.repo, ".worktrees", "wt")
+        git(self.repo, "worktree", "add", "-q", str(inside))
+        self.assertEqual(0, run(["identity", "--staged", "--root", str(inside)])[0])
+        own = inside / ".agents" / "quenching.json"
+        own.mkdir(parents=True)
+        code, out = run(["identity", "--staged", "--root", str(inside)])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out.get("code")), out)
+        self.assertTrue(out["message"].startswith(f"{own} cannot be checked"), out)
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
     def test_undeclared_judges_nothing(self):
         git(self.repo, "config", "user.email", OUTSIDE)
         code, out = run(["identity", "--staged", "--root", self.repo])

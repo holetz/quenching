@@ -130,14 +130,25 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
-def passed_over_config(repo_root: str) -> str | None:
-    """A legacy configuration that cannot be read and that the current file hides. A `.claude` that
-    is itself a dangling link is passed over: its target may not exist on this machine."""
-    legacy = os.path.join(repo_root, CLAUDE_CONFIG_FILE)
-    folder = os.path.dirname(legacy)
-    if config_path(repo_root) == legacy or os.path.islink(folder) and not os.path.exists(folder):
+def passed_over_config(root: str) -> tuple[str, str | None] | None:
+    """`(path, name)` of a configuration that cannot be read and that the file read hides: a
+    checkout's own under the one it belongs to, named by its path, or the legacy one beside the
+    current file. A `.claude` that is itself a dangling link is passed over: its target may not
+    exist on this machine."""
+    home, top, _ = _config_home(root)
+    own = bool(home and top and home != top)
+    folder = top if own else find_repo_root(root)
+    legacy = os.path.join(folder, CLAUDE_CONFIG_FILE)
+    if not own and config_path(folder) == legacy:
         return None
-    return legacy if something_at(legacy) else None
+    for name in CONFIG_FILES if own else (CLAUDE_CONFIG_FILE,):
+        path = os.path.join(folder, name)
+        parent = os.path.dirname(path)
+        if name == CLAUDE_CONFIG_FILE and os.path.islink(parent) and not os.path.exists(parent):
+            continue
+        if something_at(path):
+            return path, path if own else None
+    return None
 
 
 def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:

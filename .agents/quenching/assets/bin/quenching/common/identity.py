@@ -86,8 +86,8 @@ def _declared(root: str) -> dict:
         if hidden := hidden_config(find_repo_root(root)):
             raise _hidden(hidden)
     elif config["source"] == "file":
-        if legacy := passed_over_config(find_repo_root(root)):
-            raise _hidden(legacy)
+        if passed := passed_over_config(root):
+            raise _hidden(passed[0], name=passed[1])
     document = config["document"] or {}
     if "shared" in document and not isinstance(document["shared"], dict):
         raise ConfigUnreadable(path, "`shared` is not an object", "make it an object")
