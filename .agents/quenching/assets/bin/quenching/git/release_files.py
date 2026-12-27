@@ -143,22 +143,23 @@ def versions(repo: str, tip: str, tags: dict[str, str]) -> dict:
     return {"tag": nearest, "versions": rows, "versionsReason": why}
 
 
-def _pulls(repo: str, tip: str, primary: str) -> list[str]:
+def _pulls(repo: str, tip: str, primary: str | None) -> list[str]:
     """The last `WINDOW` pull requests the first-parent line of `tip` received: a merge commit or a
-    subject with its number, sync merges and merges of the primary back left out."""
-    back = re.compile(rf" from [^/\s]+/(?:{re.escape(primary)}$|back-merge/)|^(?:Merged PR \d+: )?Back-merge ")
+    subject with its number, sync merges and merges of the primary back left out. `primary` is None
+    where the base is the primary: nothing is merged back, and a fork's own `main` is a pull request."""
+    back = re.compile(rf" from [^/\s]+/(?:{re.escape(primary or '')}$|back-merge/)|^(?:Merged PR \d+: )?Back-merge ")
     out = _git(repo, "log", "--first-parent", f"--max-count={READ}", "--format=%H%x1f%P%x1f%s%x1f%b%x1e", tip)
     found = []
     for record in out.split("\x1e"):
         fields = record.strip("\n").split("\x1f")
-        if len(fields) < 4 or back.search(fields[2]) or SYNC_RE.match(fields[2]):
+        if len(fields) < 4 or (primary and back.search(fields[2])) or SYNC_RE.match(fields[2]):
             continue
         if len(fields[1].split()) > 1 or merge_line(fields[2], fields[3])["pr"]:
             found.append(fields[0])
     return found[:WINDOW]
 
 
-def changelog(repo: str, tip: str, primary: str) -> dict:
+def changelog(repo: str, tip: str, primary: str | None) -> dict:
     """`{state, reason, edited, examined}` of the base at `tip`."""
     def said(state: str, reason: str, edited: int | None = None, examined: int | None = None) -> dict:
         return {"state": state, "reason": reason, "edited": edited, "examined": examined}
@@ -221,7 +222,8 @@ def release_files(repo: str, remote: str) -> dict:
         raise StatusRefusal("git-release-fetch-failed",
                             f"this clone does not hold {', '.join(lacking)} of {remote}")
     found = versions(repo, heads[flow["releaseBranch"]], tags)
-    log = changelog(repo, heads[flow["base"]], flow["releaseBranch"])
+    merged_back = flow["releaseBranch"] if flow["base"] != flow["releaseBranch"] else None
+    log = changelog(repo, heads[flow["base"]], merged_back)
     finding = log["state"] == "shared" or any(row["state"] == "behind" for row in found["versions"])
     return {"ok": not finding, "base": flow["base"], "releaseBranch": flow["releaseBranch"],
             "changelog": log, **found}
