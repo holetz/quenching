@@ -239,6 +239,7 @@ class AgentTimeTests(unittest.TestCase):
         self.assertEqual((holder["was"]["total"], holder["was"]["sessions"], holder["total"], holder["sessions"]),
                          ("20.0", "2", 12.0, 2), got)
         self.assertEqual(self.stored(self.ids[1])["total"], "12.0")
+        self.assertEqual([(m["was"], m["total"]) for m in got["moved"]], [("20.0", 12.0)], got)
         fields = next(c["fields"] for c in got["changes"] if c["id"] == self.ids[1])
         self.assertEqual(fields["total"], {"was": "20.0", "now": "12.0"})
 
