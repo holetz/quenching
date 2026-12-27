@@ -14,11 +14,12 @@ import sys
 
 from quenching.common.front import resolve_root
 from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
-                                      DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV, UNREADABLE,
+                                      DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV,
+                                      STORE_KEY_IGNORED, UNREADABLE,
                                       active_provider, denylist_declaration, find_repo_root,
                                       hidden_config, layer_warnings,
                                       local_config_path, posix_path, repository_document,
-                                      language_in)
+                                      language_in, store_declaration)
 from quenching.common.git import _git, real_git_path
 from quenching.common.io import duplicate_keys_message, keep_eol, loads_noting_duplicates, write_text
 from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable,
@@ -214,6 +215,9 @@ def cmd_check(args) -> int:
         human += ("\nnot a BCP-47 tag, read as undeclared:\n"
                   + "\n".join(f"  {k}" for k in malformed))
         named["malformed"] = malformed
+    if "backend" in document and store_declaration(document) == "git":
+        named["ignored"] = ["backend"]
+        human += "\n" + STORE_KEY_IGNORED
     found = bool(missing or unknown or malformed)
     emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing,
                      "unknown": unknown, **named}, human)

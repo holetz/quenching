@@ -5,7 +5,8 @@ name: CI develop
 # Python, Ruff and the static functional guard; the full gate (both Pythons, Windows, the coverage
 # floor) is `ci.yml`: on main, when /quenching-git promote opens develop → main, and on develop
 # nightly or by a manual start.
-# The suite runs in 2 parallel parts of test files; part 1 also runs the steps that are not pytest.
+# The suite runs in parallel parts of test files, as many as the matrix of `suite` lists (the one place
+# that says it); part 1 also runs the steps that are not pytest.
 # `Gate light` is the job that sums them up: the check the ruleset requires and the merge reads.
 on:
   push:
@@ -22,17 +23,21 @@ permissions:
 
 jobs:
   suite:
-    name: Light suite (part ${{ matrix.part }} of 2)
+    name: Light suite (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
-    # One output per leg: a leg leaves the other's name unset, so neither overwrites the other.
+        # Numbered from 1 without a gap. To change how many, change this line only.
+        part: [1, 2, 3, 4]
+    # One output per leg: a leg leaves the others' names unset, so none overwrites another. A name with
+    # no leg stays empty, and `shard check` skips it.
     outputs:
       part_1: ${{ steps.manifest.outputs.part_1 }}
       part_2: ${{ steps.manifest.outputs.part_2 }}
+      part_3: ${{ steps.manifest.outputs.part_3 }}
+      part_4: ${{ steps.manifest.outputs.part_4 }}
     steps:
       # The affected selector diffs against a base the next steps choose: the whole history and that ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +84,7 @@ jobs:
         env:
           QUENCHING_TEST_SCOPE: affected
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
-          QUENCHING_GATE_PART: ${{ matrix.part }}/2
+          QUENCHING_GATE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
           QUENCHING_GATE_PART_MANIFEST: ${{ runner.temp }}/part.json
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
       - name: Publish what this part ran
@@ -109,4 +114,6 @@ jobs:
         env:
           PART_1: ${{ needs.suite.outputs.part_1 }}
           PART_2: ${{ needs.suite.outputs.part_2 }}
-        run: python3 -m scripts.toolchain.shard check "$PART_1" "$PART_2"
+          PART_3: ${{ needs.suite.outputs.part_3 }}
+          PART_4: ${{ needs.suite.outputs.part_4 }}
+        run: python3 -m scripts.toolchain.shard check "$PART_1" "$PART_2" "$PART_3" "$PART_4"
