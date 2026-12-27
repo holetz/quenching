@@ -6,8 +6,7 @@ lands in the checkout that already holds `<base>`, never on the work branch. The
 carry a branch commit home, so a record left on the branch would depend on a branch nobody adopted
 still existing.
 
-`/docs/standards/workflows/plan-git-record.md` §Every record is written where it needs to
-survive is the contract, where a target repo keeps one; this file is the mechanics `conclude.md`'s
+Every record is written where it needs to survive; this file is the mechanics `conclude.md`'s
 steps 3, 4, 5 and 7 cite rather than restate.
 
 ## Locating the checkout and writing into it
@@ -66,8 +65,6 @@ question the offer exists to ask. **Declare that instead of offering it**: name 
 and say the branch stays until the worktree is removed or the human deletes it from there. Only when
 the branch is checked out nowhere does the offer below apply.
 
-Then offer, default **keep** —
-`/docs/standards/workflows/plan-git-record.md` §A branch is deleted with `-d`, never `-D`,
-where a target repo keeps one, governs the offer itself and the refusal. Delete with
+Then offer, default **keep**; a branch is deleted with `-d`, never `-D`. Delete with
 `git_external(verb="prune", branch=<work>)` when `git_read(verb="stale")` lists the branch; when it does
 not, never run `git branch -d <work>`: give the human that command to run in their own terminal.

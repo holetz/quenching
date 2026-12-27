@@ -163,8 +163,8 @@ OKF-valid — additive keys, descriptive types, reserved-file structures):
 4. **`log.md` is retired** — nothing in this plugin creates one, appends to one, or checks
    one. It stays a **reserved** name all the same: a log left over from an earlier alignment
    is still recognized, so it is never read as a malformed concept doc and never blocked.
-   Unreserving it is a different and much worse change than retiring it — see
-   `docs/standards/architecture/retiring-a-reserved-artifact.md`. Provenance that used to
+   Unreserving it is a different and much worse change than retiring it: every leftover
+   log would turn into a malformed doc. Provenance that used to
    land here now lands in the archived spec's `## Outcome`.
 5. **Links:** relative within a home, absolute `/docs/...` across homes.
 6. **Canonical English structure** — folder names **and concept-doc file slugs**, keys, enum

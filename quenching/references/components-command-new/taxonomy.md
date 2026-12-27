@@ -5,7 +5,7 @@ In a target repo this rule is stamped to `docs/standards/automation/skills.md` f
 
 **Owned elsewhere — cite, never restate.** The
 invocation/permission decision table, the scoped-`allowed-tools` rule, and the description
-caps all live in `docs/standards/automation/skills.md`; the registry zone's row format in
+caps are `skills.md`'s and `lint`'s; the registry zone's row format in
 `components_write(verb="registry_reindex")`. Findings arrive as `sk-*` codes and are named by code, never by
 restated threshold.
 

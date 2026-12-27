@@ -3,7 +3,7 @@
 A repair is a spec that carries the `repair` record. It closes the reproduced findings of one review
 together, proves each with tests written before the fix, and is read again by the reviewer before
 its one gate and one PR. Every flow recognises it by that record, which `status` shows as `repair`.
-Without the record nothing here applies. Why it is so: `/docs/standards/workflows/repair.md`.
+Without the record nothing here applies.
 
 Only `specs_write(verb="repair_set")` writes the record and its artifact `repair.json`, in one commit
 sent at once. It exists on the git store alone. The states:

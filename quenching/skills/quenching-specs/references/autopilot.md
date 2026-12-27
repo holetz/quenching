@@ -78,8 +78,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
   first (step 4's append), then hand it back to the SAME agent with
   `SendMessage({to: <agentId>})`, naming the composite and the bullet: the transcript is still warm. **The
   window is a measurement:** read `components_read(verb="session_cache")` (`boundaries`, per harness
-  and model) and compare it with the elapsed time (`docs/standards/automation/context-discipline.md`
-  §The prompt cache is a per-harness measurement). A cold relaunch applies to `budget:` (the invariant above), a host that exposes no channel (no
+  and model) and compare it with the elapsed time. A cold relaunch applies to `budget:` (the invariant above), a host that exposes no channel (no
   `SendMessage` in your grants, or a handle that cannot be messaged), a lost `agentId`, a
   decision taken outside the measured window, and a decision that repeats one already in the
   composite's `## Design`: it goes to the report with both notes, `needs-human` and the
