@@ -22,6 +22,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
 from quenching.specs import activity, contract
+from quenching.specs.parse.execution import decision_key
 from quenching.specs.commands.activity import cmd_activity
 from quenching.specs.commands.output import Emitter
 from quenching.specs.backends.base import BackendRefusal
@@ -58,6 +59,15 @@ class DiffEvents(unittest.TestCase):
         self.assertEqual([("record", ["approved"]), ("link", ["epic"]),
                           ("field", ["start", "tags"]), ("section", ["Problem", "Tasks"])],
                          self.kinds(DOC, after))
+
+    def test_a_section_event_holds_the_hashes_of_the_decision_lines_the_write_added(self):
+        old = DOC + "\n## Discoveries\n\n- decision: kept as it was\n"
+        moved = DOC + "\n## Design\n\n- 2026-11-29 — decision: kept   as it was\n"
+        self.assertNotIn("decisions", activity.diff_events(old, moved, "plans", "plans")[0][2])
+        grown = moved + "- 2026-11-29 — decision: B is now in scope\n"
+        [(_, _, scope)] = activity.diff_events(moved, grown, "plans", "plans")
+        self.assertEqual([decision_key("- decision: B is now in scope")], scope["decisions"])
+        self.assertRegex(scope["decisions"][0], "^[0-9a-f]{12}$")
 
     def test_team_and_area_come_from_the_frontmatter_when_declared(self):
         after = _fm(DOC, "team: core\narea: cli")
@@ -111,6 +121,26 @@ class Recording(GitStoreFixture):
                             for e in events))
         raw = json.dumps(events)
         for leaked in ("fixture@example.test", "body", "session", "contract"):
+            self.assertNotIn(leaked, raw)
+
+    def test_an_added_decision_is_traced_by_hash_alone_with_who_wrote_it(self):
+        backend = GitBackend(self.clone("a"))
+        backend.create_spec("plans", DOC, push=False)
+        for agent, text in (("1", "ship the zebra"), ("0", "drop the walrus")):
+            info, _ = backend.read_spec(1)
+            held = info["text"] if "## Design" in info["text"] else info["text"] + "\n## Design\n\n"
+            with mock.patch.dict(os.environ, {"QUENCHING_AGENT": agent}):
+                backend.write_spec(info, held + f"- decision: {text}\n")
+        traced = backend.list_events()[0][1:]
+        self.assertEqual([([decision_key("- decision: ship the zebra")], True),
+                          ([decision_key("- decision: drop the walrus")], False)],
+                         [(e["decisions"], e["agent"]) for e in traced])
+        backend.push()
+        files = subprocess.run(["git", "ls-tree", "-r", "--name-only", "quenching", "--",
+                                activity.EVENTS_DIR], cwd=self.remote, capture_output=True,
+                               text=True, check=True).stdout.split()
+        raw = "".join(self.remote_file(path) for path in files)
+        for leaked in ("zebra", "walrus", "ship", "drop"):
             self.assertNotIn(leaked, raw)
 
     def test_the_events_survive_the_collapsing_push_and_a_fresh_clone_reads_them(self):
