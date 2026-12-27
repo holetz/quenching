@@ -376,10 +376,17 @@ teclado alcança entra inteiro na parte visível. Qualquer membro abre na sua li
 `after` do épico e das features e do `dependsOn` do cronograma; uma feature responde pelas suas stories.
 
 **A saúde de um épico é uma regra só** (`reading.health`), com a mesma palavra e o mesmo motivo na tela do épico e no
-Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou épico
-vencido), `risk` (spec bloqueada), `unread` (nada disso, mas algo não foi lido: spec de outro store, linha do épico ou
-datas; a tela diz "Não julgada"; as stories de uma feature que não abriu, só na tela do épico, porque o Portfólio as conta
-pelo cronograma), `on-time` (há data) e `undated`. O que não foi lido entra no motivo sob qualquer palavra.
+Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou prazo do
+épico vencido), `risk` (fim planejado depois do prazo do épico, ou spec bloqueada), `unread` (nada disso, mas algo não foi
+lido: spec de outro store, linha do épico ou datas; a tela diz "Não julgada"; as stories de uma feature que não abriu, só
+na tela do épico, porque o Portfólio as conta pelo cronograma), `on-time` (há data) e `undated`. O que não foi lido entra
+no motivo sob qualquer palavra.
+
+O prazo julgado é o que a tela mostra para o épico: o dele ou, sem um, o do marco que ele serve. O fim planejado de um
+membro é o `end` dele, senão o `target`; um fim no próprio dia do prazo está dentro. O motivo diz os specs, as duas datas
+e, quando o prazo vem de um marco, o nome do marco (o id quando ele não tem nome); com o prazo vencido a palavra é `late` e
+o motivo ainda diz o que foi planejado para depois dele. Um épico sem data nenhuma não muda. Os marcos são lidos uma vez
+por página, qualquer que seja o número de épicos: a leitura que a página já faz, senão uma só.
 
 **A página de uma spec** (spec 3030). O resumo mostra 8 tarefas em volta da próxima aberta, com duas antes
 dela quando há, e diz quantas ficam antes e depois. Cada tarefa feita mostra o sha curto do commit que o store

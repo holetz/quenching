@@ -8,6 +8,9 @@ first question:
 components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The four shared mechanics", "§Gathering the evidence"])
 ```
 
+Text drawn from a real target follows **What may leave a real target** in
+[execute step 4](.agents/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md).
+
 Follow §Compose. The track decides who answers:
 
 - **Simple track and declared autonomy:** answer every item from evidence and ask nothing. Record an
