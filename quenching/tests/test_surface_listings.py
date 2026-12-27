@@ -38,7 +38,7 @@ def _commands_on_disk() -> set[str]:
         found.update(f"{skill['command']} {flow}" for flow in router_flows(skill))
     # Since spec 676 a front is an argument of the align conductor, not a router of its own.
     for front in ("knowledge", "components", "design", "ops", "proof", "toolchain",
-                  "delivery", "opensource", "security"):
+                  "delivery", "opensource", "flows", "security"):
         if front != "security":  # the security front has no align, only status
             found.add(f"/quenching-align {front}")
     return found
@@ -111,8 +111,8 @@ class ListingSurfaceTests(unittest.TestCase):
             (DOCS / "standards" / "architecture" / "index.md").read_text(encoding="utf-8"),
         ]
         combined = "\n".join(texts).lower()
-        self.assertGreaterEqual(combined.count("seven"), 1)
-        for stale in ("five local fronts", "five fronts", "five-front order", "develop` → `main",
+        self.assertGreaterEqual(combined.count("eight local"), 4)
+        for stale in ("five local fronts", "seven local fronts", "five fronts", "five-front order", "develop` → `main",
                        "develop` carries"):
             self.assertNotIn(stale, combined)
 

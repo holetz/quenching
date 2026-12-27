@@ -94,6 +94,7 @@ OTHER = {
     "export": ("reads: writes a local directory", ["export", "--all", "--out", "{out}"]),
     "mcp": ("server: each tool is a verb above", None),
     "serve": ("server: the portal refuses through store_loan", None),
+    "verify-ran": ("filters a shell stream: opens no repository and no store", None),
 }
 READS = [
     ["list"], ["status", "1"], ["show", "1"], ["section", "1", "Problem"], ["next"],
@@ -140,7 +141,8 @@ GIT_OTHER = {
     "history diff": (READ, ["history", "diff", "HEAD"]),
     "pr probe": (READ, ["pr", "probe"]), "pr view": (READ, ["pr", "view", "--number", "7"]),
     "pr checks": (READ, ["pr", "checks", "--url", URL]),
-    "release status": (READ, ["release", "status"]), "window show": (READ, ["window", "show"]),
+    "release status": (READ, ["release", "status"]), "release proof": (READ, ["release", "proof"]),
+    "window show": (READ, ["window", "show"]),
     "window check": (READ, ["window", "check", "--base", "main", "--head", "HEAD"]),
     "worktree slots": (READ, ["worktree", "slots"]), "identity": (READ, ["identity", "--staged"]),
     "leak": (READ, ["leak", "--staged"]),
