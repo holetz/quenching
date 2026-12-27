@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3177
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
 maintainer: quenching
 ---
 
@@ -497,7 +497,8 @@ repository without the key already gets the signal without being blocked. For th
 the plugin refuses: no OpenCode permission key does (OpenCode v2.4.4), so the deploy writes none,
 and in a target without the plugin the path is to detect and collect that worktree (spec 2308),
 never to refuse it. The same `true` also makes `guard-shell` and the plugin **deny** a `git switch`
-or `git checkout` that moves the primary checkout off its branch (the free forms are listed in
+or `git checkout` that moves the primary checkout off its branch, a new branch it enters included
+once the repository has a registered slot (the free forms and the passes are listed in
 [hooks.md](../automation/hooks.md), `guard-shell`); without the key nothing is said. A worktree cut that way has
 no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
 `/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
