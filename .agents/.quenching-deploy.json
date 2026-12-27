@@ -1590,6 +1590,12 @@
       "Bash(.agents/quenching/bin/cq:*)",
       "Bash(python .agents/quenching/bin/cq:*)",
       "Bash(python3 .agents/quenching/bin/cq:*)"
+    ],
+    "ask": [
+      "Bash(./.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python .agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python3 .agents/quenching/bin/cq *specs *finding-return*--write*)"
     ]
   },
   "opencodeConfig": {
@@ -1602,6 +1608,12 @@
       "./.agents/quenching/bin/cq *",
       "python3 .agents/quenching/bin/cq *",
       "python .agents/quenching/bin/cq *"
+    ],
+    "ask": [
+      ".agents/quenching/bin/cq *specs *finding-return*--write*",
+      "./.agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python3 .agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python .agents/quenching/bin/cq *specs *finding-return*--write*"
     ]
   }
 }

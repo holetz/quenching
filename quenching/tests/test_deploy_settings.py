@@ -1,6 +1,7 @@
 """The pure merge of quenching's hooks and `attribution` into `.claude/settings.json`."""
 
 import _paths  # noqa: F401
+import fnmatch
 import json
 import os
 import pathlib
@@ -14,6 +15,7 @@ PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
 from quenching.common import modules  # noqa: E402
+from quenching.common import access  # noqa: E402
 from quenching.deploy import mcpfiles, settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -430,6 +432,72 @@ class ThePermissionsMerge(unittest.TestCase):
                            permissions=[self.RULE])
 
 
+class TheAskForTheSend(unittest.TestCase):
+    """`cq specs finding-return --write` publishes, so the deploy asks for it beside the allow."""
+
+    ASK = list(access.CLAUDE_ASK)
+
+    def merge(self, text, recorded=(), wanted=None):
+        return settings.merge(text, [], None, [], permissions=list(access.CLAUDE_BASH),
+                              ask=self.ASK if wanted is None else wanted,
+                              ask_recorded=list(recorded))
+
+    def test_one_ask_per_allowed_spelling_and_a_second_deploy_changes_nothing(self):
+        first = self.merge(None)
+        self.assertEqual(self.ASK, load(first)["permissions"]["ask"])
+        self.assertEqual(self.ASK, first.ask)
+        second = self.merge(first.text, recorded=first.ask)
+        self.assertEqual(first.text, second.text)
+        self.assertEqual(self.ASK, second.ask)
+
+    def test_it_matches_the_send_and_not_the_dry_run(self):
+        def asked(command):
+            return any(fnmatch.fnmatchcase(command, pattern) for pattern in access.RETURN_PATTERNS)
+
+        for prefix in access.CQ_PREFIXES:
+            self.assertTrue(asked(f"{prefix} specs finding-return --write --plan ab"))
+            self.assertTrue(asked(f"{prefix} --root /x specs finding-return --plan ab --write"))
+            self.assertFalse(asked(f"{prefix} specs finding-return --json"))
+            self.assertFalse(asked(f"{prefix} specs findings --write"))
+        self.assertEqual(len(access.CLAUDE_BASH), len(access.RETURN_PATTERNS))
+
+    def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
+        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK]
+        self.assertNotEqual(older, self.ASK)
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *older]}})
+        merged = self.merge(text, recorded=older)
+        self.assertEqual(["Bash(git push:*)", *self.ASK], load(merged)["permissions"]["ask"])
+        self.assertEqual(self.ASK, merged.ask)
+
+    def test_the_users_entries_keep_their_values_and_order(self):
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)"], "deny": ["Read(~/.ssh/**)"],
+                                           "allow": ["Bash(git status)"]}})
+        doc = load(self.merge(text))["permissions"]
+        self.assertEqual(["ask", "deny", "allow"], list(doc))
+        self.assertEqual(["Bash(git push:*)", *self.ASK], doc["ask"])
+        self.assertEqual(["Read(~/.ssh/**)"], doc["deny"])
+        self.assertEqual(["Bash(git status)", *access.CLAUDE_BASH], doc["allow"])
+
+    def test_a_rule_of_the_users_for_the_verb_stays_alone(self):
+        own = "Bash(.agents/quenching/bin/cq specs finding-return:*)"
+        for name in ("allow", "ask", "deny"):
+            merged = self.merge(json.dumps({"permissions": {name: [own]}}))
+            self.assertEqual([], merged.ask, name)
+            self.assertEqual([own] if name == "ask" else [],
+                             load(merged)["permissions"].get("ask", []), name)
+
+    def test_only_a_recorded_ask_leaves(self):
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *self.ASK]}})
+        out = settings.merge(text, [], None, [], ask_recorded=self.ASK)
+        self.assertEqual({"ask": ["Bash(git push:*)"]}, load(out)["permissions"])
+        kept = settings.merge(text, [], None, [], ask_recorded=[])
+        self.assertEqual(text, kept.text)
+
+    def test_an_ask_that_is_not_a_list_refuses(self):
+        with self.assertRaises(settings.SettingsRefusal):
+            self.merge('{"permissions": {"ask": "all"}}')
+
+
 class TheSettingsPlanCarriesTheAccessRules(unittest.TestCase):
     """`cli._settings_merge`: the deploy writes the `cq` rules only, the same on every machine, and
     takes out a path rule an earlier deploy recorded (the per-user bootstrap owns those)."""
@@ -479,12 +547,14 @@ class TheSettingsPlanCarriesTheAccessRules(unittest.TestCase):
         foreign = ["Read(~/elsewhere/repo-slot-*/**)", "Write(~/elsewhere/repo.*/**)"]
         (target / ".claude").mkdir(parents=True, exist_ok=True)
         (target / ".claude" / "settings.json").write_text(
-            json.dumps({"permissions": {"allow": recorded + foreign}}), encoding="utf-8")
+            json.dumps({"permissions": {"allow": recorded + foreign,
+                                        "ask": list(access.CLAUDE_ASK)}}), encoding="utf-8")
         derived = [rule for rule in access.claude_rules(self.tmp, os.path.expanduser("~"))
                    if rule not in recorded]
         self.assertTrue(derived)
         merged = self.cli._settings_merge(
-            target, self.built(), {"claudeSettings": {"permissions": recorded}})
+            target, self.built(), {"claudeSettings": {"permissions": recorded,
+                                                   "ask": list(access.CLAUDE_ASK)}})
         self.assertFalse(merged["changed"])
         text = merged["text"] or (target / ".claude" / "settings.json").read_text()
         self.assertFalse([rule for rule in derived if rule in text])

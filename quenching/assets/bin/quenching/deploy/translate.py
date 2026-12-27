@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 
+from quenching.common import access
 from quenching.common.frontmatter import _split_comment, is_list_item, split_key
 from quenching.common.version import VERSION
 
@@ -377,7 +378,9 @@ def opencode_permissions(tools: str | None, narrow: bool = False,
     granted["edit"] = "allow" if heads & {"Edit", "Write", "NotebookEdit"} else "deny"
     granted["webfetch"] = "allow" if "WebFetch" in heads else "deny"
     if "Bash" in names:
-        granted["bash"] = "allow"
+        # An agent's rules are read after the project's, so the project's `ask` does not reach it,
+        # and `opencode run --auto` answers an `ask` by itself: it denies.
+        granted["bash"] = {"*": "allow", **dict.fromkeys(access.RETURN_PATTERNS, "deny")}
     elif patterns := _cq_patterns(names) + _shell_patterns(names):
         granted["bash"] = {"*": "ask", **dict.fromkeys(patterns, "allow")}
     else:
