@@ -389,6 +389,14 @@ class HostileTextIsReadInLinearTime(unittest.TestCase):
                     self.assertLess(float(done.stdout.split()[-1]), 0.2)
 
 
+class DroppingTheRepositoryPairsLosesNoMatch(unittest.TestCase):
+    def test_a_gh_inside_what_reads_as_a_repository_value_is_still_found(self):
+        body = load_module(HOOKS / "deny-claude-coauthor.py", "message_coauthor")
+        for command in ("x -R)gh pr 1", "git& -R\"gh pr)", "gh --repo= pr -n", "a --repo=gh pr create", "gh -R = pr view"):
+            with self.subTest(command=command):
+                self.assertTrue(body.writes_message(command))
+
+
 class NothingOfTheirsBeforeOurDenial(unittest.TestCase):
     def setUp(self):
         self.dispatch = load_module(HOOKS / "dispatch.py", "order_dispatch")

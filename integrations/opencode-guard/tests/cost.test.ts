@@ -198,7 +198,7 @@ it("reads 20,000 hostile characters for a written message in under 0.2 s", () =>
 })
 
 it("still finds gh pr behind -R and git's verb behind another git", () => {
-  for (const text of ["gh -R o/r pr create", "gh.exe --repo=o/r pr edit 1", "git log git commit", "cq git x"]) {
+  for (const text of ["gh -R o/r pr create", "gh.exe --repo=o/r pr edit 1", "git log git commit", "cq git x", "x -R)gh pr 1", "a --repo=gh pr create"]) {
     expect(writesMessage(text)).toBe(true)
   }
   expect(writesMessage("gh -R o/r issue list")).toBe(false)
