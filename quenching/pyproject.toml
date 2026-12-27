@@ -42,8 +42,22 @@ exclude = ["/dist", "/uv.lock", "**/__pycache__", "**/*.pyc"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "assets/bin/quenching_launch.py" = "launch.py"
-# The OpenCode plugin's source lives above this folder; `cq deploy` reads it from `assets/opencode-guard/`.
+# The OpenCode plugins' source lives above this folder; `cq deploy` reads each from `assets/<its folder>/`.
 # Only the direct wheel carries it: a wheel built from the sdist (`uv build` without `--wheel`) fails.
 "../integrations/opencode-guard/package.json" = "assets/opencode-guard/package.json"
 "../integrations/opencode-guard/README.md" = "assets/opencode-guard/README.md"
 "../integrations/opencode-guard/src" = "assets/opencode-guard/src"
+"../integrations/opencode-cache/package.json" = "assets/opencode-cache/package.json"
+"../integrations/opencode-cache/README.md" = "assets/opencode-cache/README.md"
+"../integrations/opencode-cache/LICENSE" = "assets/opencode-cache/LICENSE"
+"../integrations/opencode-cache/NOTICE.md" = "assets/opencode-cache/NOTICE.md"
+"../integrations/opencode-cache/src" = "assets/opencode-cache/src"
+"../integrations/opencode-cache/gui/init.js" = "assets/opencode-cache/gui/init.js"
+"../integrations/opencode-cache/gui/plugin.toml" = "assets/opencode-cache/gui/plugin.toml"
+"../integrations/opencode-quota/package.json" = "assets/opencode-quota/package.json"
+"../integrations/opencode-quota/README.md" = "assets/opencode-quota/README.md"
+"../integrations/opencode-quota/LICENSE" = "assets/opencode-quota/LICENSE"
+"../integrations/opencode-quota/NOTICE.md" = "assets/opencode-quota/NOTICE.md"
+"../integrations/opencode-quota/src" = "assets/opencode-quota/src"
+"../integrations/opencode-quota/gui/init.js" = "assets/opencode-quota/gui/init.js"
+"../integrations/opencode-quota/gui/plugin.toml" = "assets/opencode-quota/gui/plugin.toml"

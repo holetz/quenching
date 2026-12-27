@@ -4,10 +4,10 @@ title: Spec backend interface
 description: The one spec store is a git branch holding the canonical documents, with an optional tracker card beside each, written at lifecycle transitions; how a repository that still names a tracker is refused, five document primitives, one ID identity and one refusal boundary, and what the reader of an old tracker store relies on until it leaves
 resource: quenching/assets/bin/quenching/specs/backends/**, quenching/assets/bin/quenching/specs/legacy/**, quenching/assets/bin/quenching/specs/commands/**, quenching/references/specs-develop/spec-driven.md, quenching/assets/bin/quenching/common/leak.py
 tags: [architecture, specs, backend, interface, serialization]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3131 (ADR 0030)
+source: history in ADR 0001, ADR 0006 and ADR 0016; spec 2928 — capture reserves only its number; spec 2097; spec 2123; spec 2138; spec 2586; spec 2613; spec 3135; spec 3130; spec 3205; spec 3131 (ADR 0030); spec 3143
 maintainer: quenching
 ---
 
@@ -256,7 +256,12 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   and remote blob, and keeps the pending ref. It lists each write `cq specs push --drop <id>`
   deletes with its `git cat-file -p <blob>` command, and the drop answers the same list. The drop
   takes the unsent notes whose target is that spec too, by their lines: a note the remote holds, a
-  note on anything else and every read mark stay. A conflict
+  note on anything else and every read mark stay. The drop also answers what the branch keeps of
+  those specs (`kept`): the document of each, and every dropped path the branch still holds, each
+  with its `git cat-file -p` command. When the feed records no write of another clone for a
+  conflicting spec that changed on the branch, the refusal says that the change is this clone's own
+  unanswered push and names the path the branch holds (`specs/archive/<id>.md` after a move). A
+  conflict
   seen on a cached tip is judged again on a fresh fetch, once, before the sync refuses. While a
   conflict holds the pending commit on its old base, a local write to a spec the remote changed
   refuses naming that spec and the conflicting ones. A document whose blob differs from the one
@@ -286,6 +291,10 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   whether it was written is not known, what was unsent is kept, and the next sync sends only what
   did not land. A write sent at once (an element, the configuration, an archive move) is not kept:
   read the store before repeating it. A capture reserves another number instead.
+- **One move over several findings is one write sent at once.** `finding-set` with several ids builds
+  one commit and pushes it once, so the accepted moves land together or not at all. A push with no
+  answer names the ids, and the same call settles them: a move that landed answers `already`
+  ([findings.md](/docs/standards/workflows/findings.md) §Several findings, one send).
 - **The pending commit remembers what a push sent.** Before the network call, the push rewrites the
   pending commit with one entry per path it sends, under `specs/.sent/` (`+/<path>` with the blob,
   `-/<path>` for a removal), so a process killed during the push leaves the same note as a lost
@@ -294,6 +303,12 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   landed, a later write is judged from what was sent, so a text put back to the start is a change
   and is sent, or refused by name when another clone wrote the spec; if it did not land, nothing is
   owed. A push thus keeps the unsent writes in a pending commit with another sha.
+- **A phase refusal says when it may be stale.** While the note holds a spec, `promote` answering
+  `sp-same-phase` or `sp-terminal-phase` for it says that the answer comes from this clone's own
+  copy, that the branch may hold the spec in the other phase, and to run `cq specs push` and
+  repeat (`unconfirmed: true` in the payload). Code and exit stay. The note also survives a push
+  refused outright, so the message says "not confirmed", never that it landed. A move sent with no
+  pending write before it leaves no note.
 - **Closing a sync.** The tracking ref moves from the tip the sync read to the pushed commit by
   compare-and-swap, so a newer tip another process fetched meanwhile stays. The pending ref is
   deleted by compare-and-swap against the pending commit the sync sent. A write that replaced it
@@ -378,6 +393,15 @@ and discuss under. The spec on the branch stays the source of truth.
   A local write never reaches the tracker. The first tick is a transition, because it moves the
   stage to `executing`. One spec whose facts changed is one request per sync, however many local
   writes changed it, and progress and summary ride along without causing a write.
+- **A composite's card follows its members.** A spec moved when it starts or stops being live
+  (`in-progress`, `ready`, `unmerged`) or done between the two tips. A push that moves one also
+  asks each open composite that holds it, when the lane derived at the new tip differs from the
+  one derived at the previous tip; a changed composite is asked for that difference too. A lane
+  that stays is no request, so the card's member lines and count refresh at its next one. Only
+  the direct holder can differ, because a member's status comes from its own document. Holders are
+  found by one `git grep` of the open documents, run only when a spec moved, and no document is
+  read beyond them and the members their state needs. A failed search is a card failure that names
+  each moved spec.
 - **Azure Boards.** Writes use `az boards work-item create|update`, which accept a PAT, and never
   `az rest`. `azurePlacement` (area, iteration, board column, declared state) is applied at
   create and at transitions only, so a tick never undoes a move on the board.
@@ -385,7 +409,8 @@ and discuss under. The spec on the branch stays the source of truth.
   at creation, where there is no spec yet). A card write that fails after the push landed, or a
   card provider the sync cannot resolve, is reported beside the successful result, as
   `cardFailures` entries (`sp-card-failed`, naming the spec) and a warning line, and never turns
-  the sync into a failure; the next transition refreshes the card. A capture reports only the
+  the sync into a failure; nothing retries it, and the next transition refreshes the card (a
+  composite's, its next lane change or own transition). A capture reports only the
   failures of a sync it made itself: a server keeps the backend between commands, and the failure of
   an earlier push may be solved by now.
 - **Migration.** `cq specs migrate --to git` is a dry run unless `--write`. It writes every spec

@@ -7,7 +7,7 @@ tags: [automation, hooks, performance, budget]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
+source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -212,11 +212,24 @@ counts as a run.
 <!-- rules -->
 
 **What is being committed or pushed is searched for leaked secrets.** The shipped `pre-commit` and
-`pre-push` call `cq git leak` after the identity check. It judges the staged version of each staged
+`pre-push` look for leaks after the identity check. It judges the staged version of each staged
 file, or the added lines, messages and emails of the commits the push publishes, and never the whole
 tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed and the operation goes
 on; at `block` it is refused. The hook refuses on exit 10 alone: a check that is missing, fails or
-passes 60 seconds is one line on stderr, under `block` too. What counts as a leak is owned by
+passes 60 seconds is one line on stderr, under `block` too.
+
+**A configuration that cannot be read counts as `block`**, because it may declare it: the file is
+there and unreadable, or `shared` or `shared.git` is not an object. The warning and the refusal name
+that file as the cause, and `cq doctor` reports no `leakCheck` control for it. The scan still refuses
+on a finding alone. In the shipped hooks the identity check reads the same file first and stops the
+hook with its own one line, so the leak check says nothing there; `cq git leak` called by a
+repository's own hooks is where the `block` shows.
+
+**`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
+first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
+10 the leak one. Any other code is no answer (a `cq` without the flag, a killed process), and the hook
+makes the two calls one at a time: the identity refuses when it cannot run, the leak check does not.
+`pre-push` keeps the two calls. What counts as a leak is owned by
 [security-pillar.md](../architecture/security-pillar.md) §The leak gate.
 
 ## The branch protection githooks
@@ -227,7 +240,7 @@ passes 60 seconds is one line on stderr, under `block` too. What counts as a lea
 but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
 `assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
 identity and leak checks. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
-the leak scan and then the shipped ones.
+the shipped ones, `pre-push` after its own leak scan.
 
 It judges only where `shared.git.protectBranches` is `true`
 ([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:
@@ -558,14 +571,32 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 common one, `cd`, `git -C` and `env -C`/`--chdir` followed; a directory `env` is given or a `cd` goes to that the text does not fix, as a variable, a substitution or a glob, counts as the primary; so does a call given `--git-dir`, `--work-tree`, `GIT_DIR` or `GIT_WORK_TREE`, whatever directory it runs in) off what it has checked out, because every session working
 there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
-`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
-`--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a
+`master` when neither `origin/HEAD` nor `releaseBranch` says the default), every file restore and everything in a linked worktree or a
 submodule. `-B`, `-C`
 and `--force-create` over an existing local branch other than the free ones are denied, since they
 switch to it and rewrite it; `--force` creates nothing. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
 denied only when the files name a commit (a local or remote branch, a tag, a sha that is no path, an
 ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
 reftable format included, and so do `gh pr checkout`, `git bisect` and `git stash branch`.
+
+**Creating and entering a branch.** Under the same key, the same primary checkout is also refused a
+call that creates a branch and moves onto it: `checkout -b`/`--orphan`/`-t`/`--track`, `switch
+-c`/`--create`/`--orphan`/`-t`/`--track`, and `-B`, `-C`, `--force-create` with a name no local
+branch has. It applies only where the repository uses slots: a `<repo>-slot-N` worktree is registered
+in `<git directory>/worktrees/*/gitdir`, read from the files; no slot, or a list that cannot be read,
+passes. `git branch <name>` moves nothing and stays free, as do the free branches above. Two passes:
+a name starting with `back-merge/` (the recipe `cq git back-merge` prints on a conflict), and a call
+prefixed `QUENCHING_PRIMARY_BRANCH=1`, the person's request for a plain branch, which lifts this
+refusal alone, never the switch to an existing branch. The prefix is written by the flow text
+([isolation.md](../../../quenching/references/git/isolation.md)) and never by the refusal; anything
+that writes a command can write it, and PowerShell has no such prefix form.
+
+**A creation is refused only where the folder is read.** Unlike the switch to an existing branch,
+which takes an unreadable folder for the primary checkout, a creation passes when the folder of the
+call cannot be read: a `cd`, `git -C` or `env -C` to a variable, a substitution or a directory that
+does not exist yet, or a `GIT_DIR`/`--git-dir` that cannot be read. It guards against accidents, not
+intent, so `eval`, `xargs`, `find -exec`, `sudo -u`, `git symbolic-ref` and a folder hidden in a
+variable pass. A slot deleted but not pruned still counts as registered.
 
 **Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
 quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is

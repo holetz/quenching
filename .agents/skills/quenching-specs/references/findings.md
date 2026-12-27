@@ -121,8 +121,14 @@ and a reason follow the same text rule.
 
 **The free answer** that clearly means a row above is restated in one line and recorded; a question is
 answered and the finding asked again; anything else changes nothing and is said. A destination is never
-inferred. One answer for a delivery group writes each member by its own `finding_set`, with its own
-`from`.
+inferred.
+
+**Several findings, one call.** Findings that take the same move with the same value (`spec`,
+`repair`, `resolve` with its proof, `dismiss`) and the same `answer` and `by`, such as one answer for
+a delivery group, go in one call: `finding="<id>=<from>,<id>=<from>"`, with no `from_state`. Read
+`results`, one row per id: each is `written`, `already` or `refused` with its `code`, and `ok: false`
+means some were refused while the others may be written. A different value is a separate call, and
+so are `ask`, `reopen` and `severity`.
 
 **Proof, and `resolved` on a `high` one.** A proof is `commit:<sha>` or `spec:<id>`; a spec counts only
 when archived as `done`, and neither may be the finding's own `source.spec` or `source.commit`. With
@@ -144,10 +150,12 @@ A person who wants several in one repair names their ids in `/quenching-specs de
 
 **Repeats and refusals.**
 
-- `already: true` counts as recorded.
+- `already: true`, or a row of `results` that is `already`, counts as recorded. What follows holds
+  for a refused row as for a refused call.
 - `sp-finding-moved`: overwrite nothing; read `specs_read(verb="findings", finding=<id>)`. Still
   `waiting` or `overdue` → ask once with the new row and its new `from`; else say its new state.
 - `sp-leak`, `sp-email-in-text`: rewrite the text without it.
+- `sp-git-push-unanswered`: run the same call once; a move that landed answers `already`.
 - No network (the send is refused): stop writing and print each unrecorded answer as its
   `cq specs finding-set <id> --from <from> …` command, runnable later as printed. <!-- cli: fallback -->
 
@@ -184,9 +192,9 @@ that no spec is created offline and left unlinked.
    feature: the stories first, then the feature. A create that fails midway stops: name the stories
    made as loose, record their findings on them, leave the rest unchanged.
 6. **Link and record**: on the person's yes,
-   `specs_write(verb="link_add", epic=<parent>, spec=<feature or story>)`; then, for each finding,
-   `specs_write(verb="finding_set", finding=<id>, spec=<story id>, …)` with its own `from_state` and
-   `answer`. A finding points at its story, never at the feature. A refused `link_add` leaves the spec
+   `specs_write(verb="link_add", epic=<parent>, spec=<feature or story>)`; then, for each story,
+   `specs_write(verb="finding_set", finding="<id>=<from>,…", spec=<story id>, …)`, one call for its
+   findings that share an `answer`. A finding points at its story, never at the feature. A refused `link_add` leaves the spec
    loose, said; a finding that moved meanwhile keeps its new state, and the spec created is named.
 
 **Done when:** every `spec` answer has its spec and its finding recorded, or says why not.

@@ -156,6 +156,83 @@ class WhatIsOn(Release):
         self.assertEqual("git-release-remote-unknown", self.cq("release", "status", "--remote", "no")[1]["code"])
 
 
+class VulnerabilityCheck(Release):
+    """With `select` off, the status says when the release owes `cq toolchain outdated`."""
+
+    BLOCK = {"blockVulnerabilityFrom": "high"}
+
+    def committed(self, shared: dict, release: dict, branch: str = "develop") -> str:
+        """Declare, and put the declaration on `branch`: the policy is read from a commit."""
+        git(self.repo, "checkout", "-q", branch)
+        self.configure(shared, release)
+        git(self.repo, "add", "-f", ".agents/quenching.json")
+        git(self.repo, "commit", "-q", "--no-verify", "--allow-empty", "-m", "declare")
+        self.flow.push()
+        return self.flow.head()
+
+    def due(self, spec: str | None = None) -> tuple:
+        payload = self.status(spec)
+        return payload["next"], payload["vulnerabilityCheck"]
+
+    def test_due_before_the_promotion_and_not_after_it(self):
+        self.flow.direct({"CHANGELOG.md": "# Changelog\n", ".gitignore": ".agents/\n"}, "log")
+        self.configure(INTEGRATION)
+        self.assertEqual(("promote", False), self.due())
+        self.configure(INTEGRATION, self.BLOCK)
+        self.assertEqual(("promote", False), self.due(), "a block only in the checkout")
+        sha = self.committed(INTEGRATION, self.BLOCK)
+        self.assertEqual(("promote", True), self.due())
+        self.configure(INTEGRATION)
+        payload = self.status()
+        self.assertEqual((True, sha), (payload["vulnerabilityCheck"], payload["vulnerabilityCommit"]),
+                         "a block the checkout misses")
+        git(self.repo, "checkout", "-q", "--", ".agents/quenching.json")
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Promote", "develop")
+        self.flow.push()
+        self.assertEqual(("publish", False), self.due())
+        pathlib.Path(self.repo, "CHANGELOG.md").write_text("# Changelog\n\n## 1.0.0\n\nx\n",
+                                                           encoding="utf-8")
+        self.assertEqual(0, self.cq("release", "tag", "1.0.0")[0])
+        git(self.repo, "push", "-q", "origin", "main", "1.0.0")
+        self.assertEqual(("return", False), self.due())
+        self.flow.back_merge()
+        self.assertEqual((None, False), self.due())
+
+    def test_due_before_the_test(self):
+        self.member(11)
+        self.flow.direct({"new.txt": "1\n"}, "new")
+        self.committed(INTEGRATION, {"testCost": COST, **self.BLOCK})
+        self.assertEqual(("test", True), self.due())
+
+    def test_due_before_the_publication_of_the_trunk_flow(self):
+        self.flow.hotfix({"CHANGELOG.md": "# Changelog\n"})
+        self.committed({"releaseBranch": "main"}, self.BLOCK, "main")
+        self.assertEqual(("publish", True), self.due())
+        # a commit of the local primary that is not pushed is what gets tagged
+        self.configure({"releaseBranch": "main"}, {})
+        git(self.repo, "add", "-f", ".agents/quenching.json")
+        git(self.repo, "commit", "-q", "--no-verify", "-m", "no block")
+        self.configure({"releaseBranch": "main"}, self.BLOCK)
+        self.assertEqual(("publish", False), self.due())
+
+    def test_not_due_with_select_on(self):
+        self.configure({**INTEGRATION, "promotion": "selective"}, {"testCost": COST, **self.BLOCK})
+        self.assertEqual(("select", False), self.due())
+        self.member(11)
+        self.assertFalse(self.status("11")["vulnerabilityCheck"])
+
+    def test_an_invalid_policy_of_the_commit_due_refuses(self):
+        for wrong in ({"blockVulnerabilityFrom": "severe"}, {"blockVulnerabilityfrom": "high"}):
+            with self.subTest(release=wrong):
+                self.committed(INTEGRATION, wrong)
+                self.configure(INTEGRATION, self.BLOCK)
+                refusal = self.status(code=2)
+                self.assertEqual("sp-selective-config-invalid", refusal["code"])
+                self.assertNotIn("cq-policy-", refusal["message"])
+                git(self.repo, "checkout", "-q", "--", ".agents/quenching.json")
+
+
 class ReleaseOfTwo(Release):
     """Release 90 carries 11 and 12; 13 stays on the integration branch."""
 
@@ -195,6 +272,35 @@ class ReleaseOfTwo(Release):
     def tested_and_archived(self) -> None:
         self.release("outcome: done\ntestCost: {verdict: pass, by: human, actual: 40}\n",
                      phase="archive")
+
+
+class VulnerabilityCheckOfTheBranch(ReleaseOfTwo):
+    """With `select` on, the pushed promotion branch is checked before its PR."""
+
+    def push_branch(self, release: dict) -> str:
+        shared = {**INTEGRATION, "promotion": "selective"}
+        declared = {"testCost": COST, "publish": True}
+        self.promotion_branch(11, 12)
+        self.configure(shared, {**declared, **release})
+        git(self.repo, "add", "-f", ".agents/quenching.json")
+        git(self.repo, "commit", "-q", "--no-verify", "-m", "declare")
+        git(self.repo, "push", "-q", "-f", "origin", "promote/r")
+        sha = self.flow.head()
+        git(self.repo, "checkout", "-q", "develop")
+        self.configure(shared, declared)
+        return sha
+
+    def due(self) -> tuple:
+        payload = self.status("90")
+        return payload["next"], payload["vulnerabilityCheck"], payload["vulnerabilityCommit"]
+
+    def test_only_a_pushed_branch_that_declares_the_block_is_owed_the_check(self):
+        self.tested()
+        self.assertEqual(("promote", False, None), self.due(), "no promotion branch yet")
+        self.push_branch({})
+        self.assertEqual(("promote", False, None), self.due())
+        sha = self.push_branch({"blockVulnerabilityFrom": "high"})
+        self.assertEqual(("promote", True, sha), self.due())
 
 
 class TheWay(ReleaseOfTwo):

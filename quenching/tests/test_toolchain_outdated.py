@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -30,6 +32,7 @@ from quenching.toolchain.cli import main
 from quenching.toolchain.outdated import POLICY_KEY, check, human
 
 ASK_OSV = sources.request   # the tests replace it, except the ones about the request itself
+REAL_RUN = sources.run   # likewise, except the one that needs the real npm
 NOW = datetime(2026, 1, 20, tzinfo=timezone.utc)   # the wait ends at 2026-01-13
 OLD, FRESH = "2026-01-01T00:00:00Z", "2026-01-19T00:00:00Z"
 PIN, NEXT, TAG = "a" * 40, "b" * 40, "c" * 40
@@ -108,7 +111,7 @@ class World:
             settings = pathlib.Path(cwd, ".npmrc")
             lines = settings.read_text(encoding="utf-8").split() if settings.is_file() else []
             return 0, json.dumps({"registry": self.registry,
-                                  **dict(line.split("=", 1) for line in lines)}), ""
+                                  **dict(line.split("=", 1) for line in lines if "=" in line)}), ""
         if argv[:2] == ["npm", "audit"]:
             asked = json.loads(pathlib.Path(cwd, "package-lock.json").read_text(encoding="utf-8"))
             self.public |= {place.rpartition("node_modules/")[2] for place, item
@@ -191,12 +194,12 @@ class Outdated(unittest.TestCase):
     def test_npm_waits_and_stops_at_latest_and_reads_each_version_in_its_range(self):
         self.write("package-lock.json")
         self.world.audit = {"vulnerabilities": {"ui": {"via": [
-            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+            {"url": "https://github.com/advisories/GHSA-9999-9999-9999", "severity": "critical",
              "range": ">=2.0.0 <2.0.1"}, "reached-through-another"]}}}
         part = self.part()
         self.assertEqual([("ui", "1.0.0", "1.1.0", "minor"), ("ui", "1.0.0", "2.0.0", "major")],
                          self.moves(part))
-        self.assertEqual([("GHSA-9", "2.0.0", "critical", "2.0.1")],
+        self.assertEqual([("GHSA-9999-9999-9999", "2.0.0", "critical", "2.0.1")],
                          [(r["id"], r["current"], r["severity"], r["fixedIn"])
                           for r in part["vulnerabilities"]])
         self.assertEqual(["package-lock.json: forked (no registry version)"], part["notCompared"])
@@ -208,10 +211,10 @@ class Outdated(unittest.TestCase):
         self.write("package-lock.json", policy="critical")
         (self.root / "package-lock.json").write_text(json.dumps(lock), encoding="utf-8")
         self.world.audit = {"vulnerabilities": {"next-auth": {"via": [
-            {"url": "https://github.com/advisories/GHSA-9", "severity": "critical",
+            {"url": "https://github.com/advisories/GHSA-9999-9999-9999", "severity": "critical",
              "range": "<5.0.0-beta.30"}]}}}
         payload = self.check()
-        self.assertEqual((False, ["next-auth 5.0.0-beta.1: GHSA-9"]),
+        self.assertEqual((False, ["next-auth 5.0.0-beta.1: GHSA-9999-9999-9999"]),
                          (payload["ok"], payload["blocking"]))
 
     def test_an_action_is_placed_by_its_commit_and_asked_by_its_own_name(self):
@@ -245,6 +248,7 @@ class Outdated(unittest.TestCase):
                          {p["ecosystem"]: p["state"] for p in payload["ecosystems"]})
         self.assertTrue(payload["ok"])
         self.assertIn("not measured: `npm` is not installed", human(payload))
+        self.assertNotIn("BLOCKED", human(payload))
 
     def test_the_text_names_the_lock_only_where_there_are_two(self):
         self.write("package-lock.json")
@@ -527,7 +531,7 @@ class Outdated(unittest.TestCase):
         self.world.registry = None
         part = self.part()
         self.assertEqual((set(), "not-measured"), (self.world.public, part["state"]))
-        self.assertIn("does not tell its registry", part["reasons"][0])
+        self.assertIn("`npm config list` failed", part["reasons"][0])
 
     def test_a_private_registry_is_not_sent_to_osv(self):
         self.write("uv.lock")
@@ -646,6 +650,171 @@ class Outdated(unittest.TestCase):
         self.assertEqual({"cargo": "not-measured", "npm": "not-measured"},
                          {p["ecosystem"]: p["state"] for p in self.check()["ecosystems"]})
 
+    def unchecked(self) -> dict[str, list[str]]:
+        """Each dependency that was not checked, with the reasons."""
+        found: dict[str, list[str]] = {}
+        for entry in self.check()["unchecked"]:
+            for name in entry["dependencies"]:
+                found.setdefault(name, []).append(entry["reason"])
+        return found
+
+    def test_a_source_that_does_not_answer_leaves_every_name_unchecked(self):
+        self.write("uv.lock", "package-lock.json", ".github/workflows/ci.yml")
+        self.world.records = {}
+        self.assertEqual({"forked": ["no registry version"]}, self.unchecked())
+        self.world.osv_down = True
+        self.assertEqual({"web", "lint", "deep", "Own/act", "forked"}, set(self.unchecked()))
+        self.world.osv_down = False
+        for tool, names in (("npm", {"ui", "forked"}), ("git", {"Own/act", "forked"}),
+                            ("gh", {"Own/act", "forked"})):
+            self.world.missing = {tool}
+            with self.subTest(tool=tool):
+                self.assertEqual(names, set(self.unchecked()))
+
+    def test_a_failed_version_lookup_leaves_nothing_unchecked(self):
+        self.write("uv.lock", ".github/workflows/ci.yml")
+        self.world.missing = {"uv"}
+        self.world.releases = []
+        payload = self.check()
+        self.assertEqual({"not-measured"}, {part["state"] for part in payload["ecosystems"]})
+        self.assertEqual([], payload["unchecked"])
+
+    def test_what_the_check_cannot_read_is_named_by_dependency_or_by_file(self):
+        (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        (self.root / "uv.lock").write_text("", encoding="utf-8")
+        (self.root / "site").mkdir()
+        (self.root / "site" / "package-lock.json").write_text("{}", encoding="utf-8")
+        self.write(".github/workflows/ci.yml")
+        (self.root / ".github/workflows/ci.yml").write_text(
+            "steps:\n  - uses: own/tagged@v1\n", encoding="utf-8")
+        self.assertEqual({"Cargo.toml", "package.json", "uv.lock", "site/package-lock.json",
+                          "own/tagged"}, set(self.unchecked()))
+
+    def test_an_action_commit_without_a_version_tag_is_unchecked(self):
+        self.write(".github/workflows/ci.yml")
+        self.world.tags = {"v2.0.0": TAG}
+        self.assertIn("carries no version tag", self.unchecked()["Own/act"][0])
+
+    def test_only_the_projects_own_path_packages_are_not_unchecked(self):
+        (self.root / "libs" / "mine").mkdir(parents=True)
+        package = '[[package]]\nname = "{}"\nversion = "1"\nsource = {}\n'
+        sources_of = {"mine": '{ directory = "libs/mine" }', "edited": '{ editable = "libs/mine" }',
+                      "outside": '{ editable = "../elsewhere" }', "copied": '{ directory = "../x" }',
+                      "fromgit": '{ git = "https://h.example/x" }', "wheel": '{ path = "a.whl" }'}
+        (self.root / "uv.lock").write_text("".join(package.format(*item) for item in
+                                                   sources_of.items()), encoding="utf-8")
+        self.assertEqual({"outside", "copied", "fromgit", "wheel"}, set(self.unchecked()))
+        (self.root / "package-lock.json").write_text(json.dumps({"packages": {
+            "": {}, "node_modules/inner": {"link": True, "resolved": "libs/mine"},
+            "node_modules/outer": {"link": True, "resolved": "../elsewhere"}}}), encoding="utf-8")
+        self.assertEqual({"outside", "copied", "fromgit", "wheel", "outer"}, set(self.unchecked()))
+
+    def test_with_the_policy_an_unchecked_dependency_stops_and_is_named(self):
+        self.write("package-lock.json", policy="critical")
+        self.world.missing = {"npm"}
+        payload = self.check()
+        self.assertEqual((False, []), (payload["ok"], payload["blocking"]))
+        text = human(payload)
+        self.assertIn("BLOCKED by specs.release.blockVulnerabilityFrom", text)
+        self.assertIn("npm ui [package-lock.json]: `npm` is not installed", text)
+        self.assertIn("run `cq toolchain outdated` again", text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(1, main(["--root", str(self.root), "outdated"]))
+
+    def test_every_unchecked_case_stops_only_with_the_policy(self):
+        def cargo():
+            (self.root / "Cargo.toml").write_text("", encoding="utf-8")
+        def loose():
+            (self.root / "package.json").write_text('{"dependencies": {"ui": "1"}}', encoding="utf-8")
+        def tagged():
+            self.write(".github/workflows/ci.yml")
+            (self.root / ".github/workflows/ci.yml").write_text(
+                "steps:\n  - uses: own/tagged@v1\n", encoding="utf-8")
+        def offline():
+            self.write("uv.lock")
+            self.world.osv_down = True
+        def private():
+            self.write(".github/workflows/ci.yml")
+            self.world.repository = {"full_name": "own/act", "private": True}
+        for case in (cargo, loose, tagged, offline, private):
+            for policy, ok in ((None, True), ("critical", False)):
+                with self.subTest(case=case.__name__, policy=policy):
+                    self.setUp()
+                    case()
+                    if policy:
+                        self.write(policy=policy)
+                    self.assertEqual(ok, self.check()["ok"])
+
+    def test_with_the_policy_a_clean_check_or_a_failed_version_lookup_goes_on(self):
+        self.write("uv.lock", ".github/workflows/ci.yml", policy="low")
+        self.assertTrue(self.check()["ok"])
+        self.world.missing = {"uv"}
+        self.assertTrue(self.check()["ok"])
+
+    def declare(self, exceptions, *, policy: str | None = "low",
+                name: str = ".agents/quenching.json") -> None:
+        release = ({"blockVulnerabilityFrom": policy} if policy else {}) | (
+            {} if exceptions is None else {"uncheckedExceptions": exceptions})
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"specs": {"release": release}}), encoding="utf-8")
+
+    def test_an_exception_lets_an_unchecked_dependency_through_and_is_named(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        self.declare([{"dependency": name, "reason": f"why {name}"} for name in ("web", "lint")])
+        payload = self.check()
+        self.assertEqual((False, ["deep"]),
+                         (payload["ok"], [n for e in payload["unchecked"] for n in e["dependencies"]]))
+        self.declare([{"dependency": name, "reason": f"why {name}"}
+                      for name in ("web", "lint", "deep", "gone")])
+        payload = self.check()
+        self.assertEqual((True, []), (payload["ok"], payload["unchecked"]))
+        self.assertEqual({"web", "lint", "deep"},
+                         {row["dependency"] for row in payload["exceptions"]["used"]})
+        text = human(payload)
+        self.assertIn("exception used: web [uv.lock], not checked: OSV did not answer: refused — "
+                      "why web", text)
+        self.assertIn("exception that matches nothing: gone — why gone", text)
+        (self.root / "uv.lock").unlink()
+        self.assertIn("exception that matches nothing: gone", human(self.check()))
+
+    def test_an_exception_never_covers_a_vulnerability_that_was_found(self):
+        self.write("uv.lock")
+        self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"})]
+        self.declare([{"dependency": "web", "reason": "accepted"}])
+        payload = self.check()
+        self.assertEqual((False, ["web 1.2.0: GHSA-1"]), (payload["ok"], payload["blocking"]))
+        self.assertEqual(["web"], [row["dependency"] for row in payload["exceptions"]["unused"]])
+
+    def test_an_exception_without_a_reason_is_refused(self):
+        for bad in ([{"dependency": "web"}], [{"dependency": "web", "reason": "  "}],
+                    [{"reason": "x"}], [{"dependency": "web", "reason": "x", "until": "2027"}],
+                    ["web"], {"web": "x"}):
+            with self.subTest(bad=bad):
+                self.declare(bad)
+                payload, refusal = check(str(self.root), NOW)
+                self.assertIsNone(payload)
+                self.assertEqual("sp-selective-config-invalid", refusal["code"])
+                self.assertIn("uncheckedExceptions", refusal["message"])
+        self.declare([{"dependency": "web"}], policy=None)
+        self.assertTrue(self.check()["ok"], "without the policy nothing changes")
+
+    def test_an_exception_of_the_local_or_user_file_is_not_read(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        everything = [{"dependency": name, "reason": "x"} for name in ("web", "lint", "deep")]
+        self.declare(None)
+        self.declare(everything, name=".agents/quenching.local.json")
+        self.declare(everything, name="user.json")
+        with mock.patch.dict("os.environ",
+                             {"QUENCHING_USER_CONFIG": str(self.root / "user.json")}):
+            payload = self.check()
+        self.assertFalse(payload["ok"])
+        self.assertEqual({"used": [], "unused": []}, payload["exceptions"])
+
     def test_only_a_declared_policy_blocks(self):
         self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity="MODERATE")]
         self.write("uv.lock")
@@ -681,6 +850,389 @@ class Outdated(unittest.TestCase):
     def test_the_policy_key_is_registered_with_the_severities_the_verb_knows(self):
         self.assertEqual((list(SEVERITIES), None, "project"),
                          tuple(REGISTRY[POLICY_KEY][k] for k in ("choices", "default", "scope")))
+
+
+class Revision(unittest.TestCase):
+    """Spec 3189: the check of a release reads the commit being released, not the checkout."""
+
+    VULNERABLE = LOCK
+    CLEAN = LOCK.partition('[[package]]\nname = "deep"')[0]   # without the vulnerable package
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name, "repo")
+        self.root.mkdir()
+        self.world = World()
+        for name in ("run", "request"):
+            patch = mock.patch.object(sources, name, getattr(self.world, name))
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.world.records["deep"] = [advisory("deep", "PyPI", {"introduced": "0"})]
+        self.git("init", "-q", "-b", "main")
+        for key, value in (("user.email", "t@example.com"), ("user.name", "T"),
+                           ("commit.gpgsign", "false"), ("core.hooksPath", str(self.root / "none"))):
+            self.git("config", key, value)
+        self.put("uv.lock", self.CLEAN)
+        self.policy("low")
+        self.commit("clean")
+
+    def git(self, *argv: str, cwd: pathlib.Path | None = None) -> str:
+        return subprocess.run(["git", *argv], cwd=cwd or self.root, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def put(self, name: str, text: str) -> None:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def policy(self, severity: str | None = "low", **more) -> None:
+        release = ({"blockVulnerabilityFrom": severity} if severity else {}) | more
+        self.put(".agents/quenching.json", json.dumps({"specs": {"release": release}}))
+
+    def commit(self, subject: str) -> str:
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", subject)
+        return self.git("rev-parse", "HEAD")
+
+    def drop(self, blob: str) -> None:
+        stored = self.root / ".git" / "objects" / blob[:2] / blob[2:]
+        stored.chmod(0o600)   # git keeps it read-only, which Windows does not let go
+        stored.unlink()
+
+    def branch(self, name: str) -> str:
+        """Commit what was put on a branch of its own, and go back to `main`."""
+        self.git("checkout", "-q", "-b", name)
+        sha = self.commit(name)
+        self.git("checkout", "-q", "main")
+        return sha
+
+    def cli(self, *argv: str, root: pathlib.Path | None = None) -> tuple[int, dict]:
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            code = main(["--root", str(root or self.root), "outdated", "--json", *argv])
+        return code, json.loads(out.getvalue())
+
+    def test_the_commit_is_judged_whatever_the_checkout_holds(self):
+        self.put("uv.lock", self.VULNERABLE)
+        sha = self.branch("released")
+        self.assertEqual(0, self.cli()[0])
+        before = self.git("status", "--porcelain"), self.git("rev-parse", "HEAD")
+        place = self.root.parent / "tmp"
+        place.mkdir()
+        with mock.patch.object(tempfile, "tempdir", str(place)):
+            code, payload = self.cli("--rev", "released")
+        self.assertEqual((1, sha, str(self.root)), (code, payload["commit"], payload["root"]))
+        self.assertEqual(["deep 0.1: GHSA-1"], payload["blocking"])
+        self.assertIn(f"at commit {sha}", human(payload))
+        self.assertEqual(before, (self.git("status", "--porcelain"), self.git("rev-parse", "HEAD")))
+        self.assertEqual([], list(place.iterdir()))
+        self.put("uv.lock", self.VULNERABLE)   # uncommitted
+        self.assertEqual(1, self.cli()[0])
+        self.assertEqual(0, self.cli("--rev", "HEAD")[0])
+        self.assertIsNone(self.cli()[1]["commit"])
+
+    def test_the_block_and_the_exceptions_are_the_commit_s(self):
+        self.put("uv.lock", self.VULNERABLE)
+        self.commit("vulnerable")
+        self.policy(None)
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((1, "low"), (code, payload["policy"]["from"]))
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "no block")
+        self.policy("low")
+        self.assertEqual(0, self.cli("--rev", "HEAD")[0])
+        self.world.osv_down = True
+        self.commit("block again")
+        self.policy("low", uncheckedExceptions=[{"dependency": name, "reason": "x"}
+                                                for name in ("web", "lint", "deep")])
+        self.assertEqual(0, self.cli()[0])
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((1, []), (code, payload["exceptions"]["used"]))
+
+    def test_a_commit_takes_no_declaration_from_above_the_temporary_folder(self):
+        self.git("rm", "-q", "-r", ".agents")
+        self.commit("no configuration")
+        above = self.root.parent / "above"
+        (above / ".agents").mkdir(parents=True)
+        (above / ".agents" / "quenching.json").write_text(
+            json.dumps({"specs": {"release": {"blockVulnerabilityFrom": "low"}}}), encoding="utf-8")
+        with mock.patch.object(tempfile, "tempdir", str(above)):
+            code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((0, None), (code, payload["policy"]["from"]))
+
+    def test_a_folder_of_the_repository_reads_its_own_part_under_the_top_s_block(self):
+        self.put("site/uv.lock", self.VULNERABLE)
+        self.put("site/.github/workflows/ci.yml", WORKFLOW)
+        self.commit("site")
+        code, payload = self.cli("--rev", "HEAD", root=self.root / "site")
+        self.assertEqual((1, {"github-actions": [".github/workflows/ci.yml"], "uv": ["uv.lock"]}),
+                         (code, {part["ecosystem"]: part["sources"] for part in payload["ecosystems"]}))
+
+    def test_a_configuration_file_that_cannot_be_read_refuses(self):
+        blob = self.git("rev-parse", "HEAD:.agents/quenching.json")
+        self.drop(blob)
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((2, "tc-revision-unreadable"), (code, payload["code"]))
+        self.assertIn(".agents/quenching.json", payload["message"])
+
+    def test_an_invalid_policy_of_the_commit_refuses_and_names_the_commit(self):
+        self.policy("severe")
+        sha = self.commit("severe")
+        self.policy("low")
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((2, "sp-selective-config-invalid"), (code, payload["code"]))
+        self.assertNotIn(tempfile.gettempdir() + os.sep + "cq-outdated", payload["message"])
+        self.assertNotIn(sha[:12] + "/", payload["message"])
+
+    def test_what_the_commit_lists_and_cannot_be_read_is_unchecked(self):
+        self.put("web/package.json", json.dumps({"dependencies": {"ui": "1"}}))
+        self.put(".github/workflows/ci.yml", WORKFLOW)
+        self.commit("more")
+        blob = self.git("rev-parse", "HEAD:web/package.json")
+        self.drop(blob)
+        # a symbolic link written into the tree, so the case needs no privilege to make one
+        link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
+                              input="elsewhere", capture_output=True, text=True).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{link},linked/uv.lock")
+        self.git("commit", "-q", "-m", "link")
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual(1, code)
+        self.assertEqual({"web/package.json", "linked/uv.lock"},
+                         {entry["source"] for entry in payload["unchecked"]
+                          if entry["source"] == entry["dependencies"][0]})
+        self.assertIn("linked/uv.lock", human(payload))
+
+    def test_an_unreadable_file_stops_even_where_nothing_else_is_declared(self):
+        self.git("rm", "-q", "uv.lock")
+        self.git("commit", "-q", "-m", "no lock")
+        link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
+                              input="elsewhere", capture_output=True, text=True).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{link},uv.lock")
+        self.git("commit", "-q", "-m", "link")
+        code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual((1, []), (code, payload["ecosystems"]))
+        self.assertIn("not checked for vulnerabilities", human(payload))
+
+    def test_a_revision_that_names_no_commit_refuses(self):
+        for rev in ("nope", "-x", "HEAD:uv.lock"):
+            with self.subTest(rev=rev):
+                code, payload = self.cli(f"--rev={rev}")
+                self.assertEqual((2, "tc-revision-unknown"), (code, payload["code"]))
+
+
+TOKEN = "fake-token-0123456789"
+AUDIT_LOCK = json.dumps({"name": "private-site", "lockfileVersion": 3, "packages": {
+    "": {"name": "private-site", "dependencies": {"ui": "^1.0.0", "echo": "^1.0.0"}},
+    **{f"node_modules/{name}": {"version": "1.0.0",
+                                "resolved": f"https://registry.npmjs.org/{name}/-/{name}-1.0.0.tgz"}
+       for name in ("ui", "echo")}}})
+
+
+class ReleasedNpmrc(unittest.TestCase):
+    """Spec 3189: how a commit's registry is reached, and where its token may go."""
+
+    setUp = Revision.setUp
+    git, put, policy, commit, cli = (Revision.git, Revision.put, Revision.policy, Revision.commit,
+                                     Revision.cli)
+    VULNERABLE, CLEAN = Revision.VULNERABLE, Revision.CLEAN
+    MINE = f"//r.example/:_authToken={TOKEN}\n"
+
+    def release(self) -> None:
+        self.git("rm", "-q", "uv.lock")
+        self.put("package-lock.json", json.dumps(NPM_LOCK))
+        self.commit("npm")
+
+    def seen(self) -> tuple[list[tuple[str, bool, bool]], dict, str]:
+        """What npm found as `.npmrc` at each call: `(text, is a link, a copy lies beside)`."""
+        found: list[tuple[str, bool, bool]] = []
+        place = self.root.parent / "tmp"
+        place.mkdir(exist_ok=True)
+        run = self.world.run
+
+        def spy(argv, cwd, **more):
+            if argv[:2] == ["npm", "config"]:
+                lent = pathlib.Path(cwd, ".npmrc")
+                copies = [path for path in place.rglob("*")
+                          if path.is_file() and not path.is_symlink()
+                          and TOKEN.encode() in path.read_bytes()]
+                found.append((lent.read_text(encoding="utf-8") if lent.is_file() else "",
+                              lent.is_symlink(), bool(copies)))
+            return run(argv, cwd, **more)
+        with mock.patch.object(sources, "run", spy), \
+                mock.patch.object(tempfile, "tempdir", str(place)):
+            _code, payload = self.cli("--rev", "HEAD")
+        return found, payload, json.dumps(payload) + human(payload)
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_the_checkout_s_untracked_file_is_used_in_place_when_the_commit_has_none(self):
+        self.release()
+        self.put(".npmrc", self.MINE)
+        found, _payload, text = self.seen()
+        self.assertEqual([(self.MINE, True, False)], found)
+        self.assertNotIn(TOKEN, text)
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_the_commit_s_file_wins_and_a_tracked_one_of_the_checkout_is_not_used(self):
+        self.release()
+        self.put(".npmrc", "registry=https://r.example/\n")
+        self.commit("settings")
+        self.put(".npmrc", self.MINE)
+        self.assertEqual(["registry=https://r.example/\n"], [text for text, *_ in self.seen()[0]])
+        self.git("checkout", "-q", "--", ".npmrc")
+        self.git("rm", "-q", ".npmrc")
+        self.git("commit", "-q", "-m", "gone")
+        self.put(".npmrc", self.MINE)
+        self.git("add", ".npmrc")   # tracked by the checkout, absent from the commit
+        self.assertEqual([""], [text for text, *_ in self.seen()[0]])
+
+    def test_where_no_link_can_be_made_the_untracked_file_is_not_copied_and_it_says_why(self):
+        self.release()
+        self.put(".npmrc", self.MINE)
+        with mock.patch.object(pathlib.Path, "symlink_to", side_effect=OSError("no privilege")):
+            found, payload, text = self.seen()
+        self.assertEqual([("", False, False)], found)
+        self.assertIn("no symbolic link can be made", payload["ecosystems"][0]["reasons"][0])
+        self.assertTrue(all("no symbolic link" in entry["reason"] for entry in payload["unchecked"]))
+        self.assertNotIn(TOKEN, text)
+
+    def test_a_credential_tied_to_no_host_leaves_the_file_unused(self):
+        self.release()
+        self.put(".npmrc", f"_authToken={TOKEN}\n")
+        found, payload, text = self.seen()
+        self.assertEqual("", found[0][0])
+        self.assertIn("tied to no registry host", payload["ecosystems"][0]["reasons"][0])
+        self.assertNotIn(TOKEN, text)
+
+    def test_the_commit_s_file_that_cannot_be_read_is_not_replaced_by_the_checkout_s(self):
+        self.release()
+        link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
+                              input="elsewhere", capture_output=True, text=True).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{link},.npmrc")
+        self.git("commit", "-q", "-m", "link")
+        self.put(".npmrc", self.MINE)
+        found, payload, _text = self.seen()
+        self.assertEqual("", found[0][0])
+        self.assertIn(".npmrc", [entry["source"] for entry in payload["unchecked"]])
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_with_the_real_npm_the_token_reaches_its_host_alone_and_no_output(self):
+        npm = shutil.which("npm")
+        if npm is None:
+            if os.environ.get("CI"):
+                self.fail("the token test needs npm and may not be skipped in CI")
+            self.skipTest("npm is not installed")
+        received: dict[str, list[str]] = {"own": [], "other": []}
+        other = ""
+
+        def server(who: str, host: str) -> http.server.ThreadingHTTPServer:
+            class Fake(http.server.BaseHTTPRequestHandler):
+                def answer(self, code: int, body: dict, **headers):
+                    text = json.dumps(body).encode()
+                    self.send_response(code)
+                    for name, value in headers.items():
+                        self.send_header(name, value)
+                    self.send_header("Content-Length", str(len(text)))
+                    self.end_headers()
+                    self.wfile.write(text)
+
+                def do_GET(self):
+                    sent = self.headers.get("Authorization") or ""
+                    received[who].append(f"{self.path} {sent}")
+                    if who == "own" and self.path == "/ui":
+                        self.answer(302, {}, Location=f"{other}ui")
+                    else:   # a registry that echoes what it was sent
+                        self.answer(403, {"error": f"refused: {sent}"})
+
+                def do_POST(self):
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                    received[who].append(f"{self.path} {self.headers.get('Authorization') or ''}")
+                    self.answer(200, {})
+
+                def log_message(self, *_args):
+                    pass
+
+            made = http.server.ThreadingHTTPServer((host, 0), Fake)
+            threading.Thread(target=made.serve_forever, daemon=True).start()
+            self.addCleanup(made.server_close)
+            self.addCleanup(made.shutdown)
+            return made
+        own = server("own", "127.0.0.1").server_port
+        other = f"http://localhost:{server('other', 'localhost').server_port}/"
+
+        self.git("rm", "-q", "uv.lock")
+        self.put("package-lock.json", AUDIT_LOCK)
+        self.commit("npm")
+        self.put(".npmrc", f"registry=http://127.0.0.1:{own}/\n"
+                           f"//127.0.0.1:{own}/:_authToken={TOKEN} # ci token\n")
+        home = self.root.parent / "home"
+        home.mkdir()
+        env = {name: value for name, value in os.environ.items()
+               if not name.lower().startswith("npm_config_") and not name.lower().endswith("_proxy")}
+        env |= {"HOME": str(home), "npm_config_userconfig": str(home / "none"),
+                "npm_config_globalconfig": str(home / "none-either"),
+                "npm_config_cache": str(home / "cache"), "npm_config_fetch_retries": "0"}
+        with mock.patch.object(sources, "run", REAL_RUN), mock.patch.dict(os.environ, env, clear=True):
+            code, payload = self.cli("--rev", "HEAD")
+            version = subprocess.run([npm, "--version"], capture_output=True, text=True).stdout.strip()
+        text = json.dumps(payload) + human(payload)
+        self.assertIn(f"/ui Bearer {TOKEN}", received["own"], payload)
+        self.assertIn(f"/echo Bearer {TOKEN}", received["own"], payload)
+        self.assertTrue(received["other"], "the redirect never reached the second host")
+        self.assertNotIn(TOKEN, "".join(received["other"]))
+        self.assertEqual(0, code, payload)
+        self.assertNotIn("refused", text)   # not a word of the registry's answer
+        self.assertIn("failed with E403", text)
+        self.assertNotIn(TOKEN, text)
+        self.assertNotIn("127.0.0.1", text)
+        warnings.warn(f"token test ran against npm {version}: the fake registry received the token "
+                      "and the second host did not", stacklevel=1)
+
+    def test_nothing_a_registry_says_reaches_the_output(self):
+        """Spec 3189: a registry that repeats the token in every field npm can hand on."""
+        self.release()
+        upper = "EFAKETOKEN0123456789"   # a token that looks like an error code
+        self.put(".npmrc", f"//r.example/:_authToken={TOKEN} ;ci\n")
+        said = {"name": TOKEN, "title": TOKEN, "severity": TOKEN, "source": TOKEN,
+                "url": f"https://github.com/advisories/{TOKEN}", "range": f"<99.0.0-{TOKEN}"}
+        audit = {"vulnerabilities": {name: {"name": TOKEN, "via": [said, TOKEN]}
+                                     for name in ("ui", TOKEN)}}
+        views = {"ui": {"versions": [f"9.0.0+{TOKEN}", f"1.5.0.{TOKEN}", TOKEN],
+                        "dist-tags": {"latest": "9.9.9", TOKEN: TOKEN},
+                        "time": {f"9.0.0+{TOKEN}": OLD, f"1.5.0.{TOKEN}": OLD, TOKEN: TOKEN}}}
+        refusal = {"message": TOKEN, "code": upper, "statusCode": TOKEN, "body": TOKEN,
+                   "error": {"code": upper, "summary": TOKEN, "detail": TOKEN}}
+        hostile = {"advisories": {}, "a refused audit": {"audit": refusal},
+                   "a refused view": {"view": refusal}, "a refused config": {"config": refusal}}
+        run = self.world.run
+        for label, refused in hostile.items():
+            def spy(argv, cwd, **more):
+                for step, body in refused.items():
+                    if argv[:2] == ["npm", step]:
+                        return 1, json.dumps(body), f"npm error code {upper}\nnpm error {TOKEN}\n"
+                return run(argv, cwd, **more)
+            for arguments in (("--rev", "HEAD"), ()):
+                with self.subTest(label, arguments=arguments):
+                    self.world.audit, self.world.views = audit, views
+                    with mock.patch.object(sources, "run", spy):
+                        code, payload = self.cli(*arguments)
+                    text = json.dumps(payload) + human(payload)
+                    self.assertNotIn(TOKEN, text)
+                    self.assertNotIn(upper, text)
+                    self.assertEqual(1, code, payload)   # found or unchecked, never a pass
+                    if not refused:
+                        self.assertEqual(
+                            [("unknown", "ui", "unknown", "unknown", "")] * 2,
+                            [(row["id"], row["name"], row["severity"], row["fixedIn"], row["url"])
+                             for row in payload["ecosystems"][0]["vulnerabilities"]])
+
+    def test_two_advisories_with_unreadable_ids_are_two_rows(self):
+        self.release()
+        via = [{"url": "x/first", "severity": "low", "range": "<3.0.0"},
+               {"url": "x/second", "severity": "critical", "range": "<3.0.0"}]
+        self.world.audit = {"vulnerabilities": {"ui": {"via": via}}}
+        _code, payload = self.cli("--rev", "HEAD")
+        self.assertEqual({"low", "critical"}, {row["severity"] for row
+                                               in payload["ecosystems"][0]["vulnerabilities"]})
 
 
 class Versions(unittest.TestCase):

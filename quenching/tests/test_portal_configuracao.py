@@ -158,10 +158,13 @@ class Write(Case):
         self.assertEqual((status, body["code"]), (409, "cq-config-unparseable"))
         self.assertEqual(self.project.read_text(), "[1]")
 
-    def test_a_refusal_carries_the_remedy_the_screen_shows(self):
+    def test_a_refusal_says_what_to_correct_in_one_sentence_of_the_portal(self):
         self.project.parent.mkdir(parents=True)
         self.project.write_text("[1]")
-        self.assertIn("remedy", self.set(confirm=True)[1])
+        body = self.set(confirm=True)[1]
+        self.assertEqual(("a configuração não foi gravada: confira a chave, o valor, a camada e o arquivo; o detalhe está "
+                          "no terminal do portal", "fix the file by hand; set never rewrites a file it cannot read"),
+                         (body["message"], body.get("remedy")))
 
 
 class ReadOnly(Case):

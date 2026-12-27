@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative } from "node:path"
+import { basename, join, relative } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
 import { WARN_KEY, guard } from "../src/guard.ts"
 import { disk } from "../src/probe.ts"
@@ -27,7 +27,7 @@ interface Case {
   files?: Record<string, string>
   tests?: { scopes: Record<string, string> }
   worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
-  layout?: { gitStore?: boolean; gitPointer?: boolean; submodule?: boolean; bare?: boolean; alias?: string }
+  layout?: { gitStore?: boolean; gitPointer?: boolean; submodule?: boolean; bare?: boolean; alias?: string; registered?: string[] }
   event: Record<string, any>
   expect: { decision: string; contains?: string }
 }
@@ -78,6 +78,11 @@ function plainLayout(tmp: string, branch: string, shape: NonNullable<Case["layou
   } else {
     mkdirSync(join(root, ".git"))
     writeFileSync(join(root, ".git", "HEAD"), head)
+  }
+  for (const name of shape.registered ?? []) {
+    const listed = join(root, ".git", "worktrees", basename(name))
+    mkdirSync(listed, { recursive: true })
+    writeFileSync(join(listed, "gitdir"), `${join(root, name, ".git")}\n`)
   }
   if (shape.alias === undefined) return root
   symlinkSync(root, join(tmp, shape.alias), "dir")

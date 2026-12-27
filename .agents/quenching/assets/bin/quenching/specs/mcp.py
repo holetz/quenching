@@ -36,9 +36,9 @@ import json
 import os
 import re
 import sys
-from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
+from quenching.common.dates import today
 from quenching.common.version import VERSION
 from quenching.mcp import server, shorten
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
@@ -490,7 +490,7 @@ def _approved_by(args: dict) -> str:
         raise ToolArgs("`approved` takes in `fields` only `by` and today's `date`: pass `by` "
                        f"beside `name` ({', '.join(APPROVED_BY)}; default human, asked through "
                        "the client)")
-    if "date" in fields and fields["date"].strip() != date.today().isoformat():
+    if "date" in fields and fields["date"].strip() != today():
         raise ToolArgs("`approved` is dated today by the server: leave `date` out")
     inside = _choice(fields, "by", APPROVED_BY)
     if by and inside and by != inside:
@@ -511,10 +511,15 @@ def _by_as_field(args: dict) -> dict:
 
 def _w_record(args: dict) -> list[str]:
     name = _record_name(args)
+    if args.get("revoke") is not None:
+        if name != "approved":
+            raise ToolArgs("`revoke` takes back only `approved`")
+        return ["record", _id(args, "spec", True), name, "--revoke", _text(args, "revoke", True),
+                "--set", f"by={_approved_by(args)}", *_override(args)]
     if name == "approved":
         by = _approved_by(args)
         return ["record", _id(args, "spec", True), name,
-                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
+                "--set", f"date={today()}", "--set", f"by={by}",
                 *_override(args)]
     argv = ["record", _id(args, "spec", True), name, *_rec_fields(_by_as_field(args)),
             *_override(args)]
@@ -641,12 +646,15 @@ def _gate_record(args: dict) -> str | None:
     name = _record_name(args)
     if name not in GATED_RECORDS or _approved_by(args) != "human":
         return None
+    if args.get("revoke") is not None:
+        return (f"Revoke the approval of spec {_id(args, 'spec', True)}, giving as reason: "
+                f"{_text(args, 'revoke', True)}? This records a human decision.")
     return f"Stamp the `{name}` record on spec {_id(args, 'spec', True)}? This records a human decision."
 
 
 def _preflight_record(args: dict, root: str) -> dict | None:
     """`approved` only on a spec that met the ready gate: refuse before asking the human."""
-    if _record_name(args) != "approved":
+    if _record_name(args) != "approved" or args.get("revoke") is not None:
         return None
     code, payload, stderr = run_core(["status", "--spec", _id(args, "spec", True)], root)
     if payload is None or code > 1:
@@ -696,7 +704,8 @@ WRITES: dict[str, tuple] = {
         "in this conversation, never inferred) and `by` session or orchestrator-forced (no human) "
         f"write without asking. {', '.join(FREE_RECORDS)} write without asking. `outcome` "
         "is not here: `specs_promote` is its one writer. `supersede` (branch only, the reason) "
-        "moves a recorded `work` to a rebuilt branch given in `fields`.",
+        "moves a recorded `work` to a rebuilt branch given in `fields`. `revoke` (`approved` "
+        "only, the reason) takes an approval back before the build starts, asked like a stamp.",
         _schema({"spec": SPEC, "name": {"type": "string",
                                          "enum": list(FREE_RECORDS + GATED_RECORDS)},
                  "fields": {"type": "object"},
@@ -705,6 +714,8 @@ WRITES: dict[str, tuple] = {
                                        "else `fields.by`"},
                  "supersede": {"type": "string",
                                "description": "branch only: why the branch was rebuilt"},
+                 "revoke": {"type": "string",
+                            "description": "approved only: why the approval is taken back"},
                  **OVERRIDE},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),

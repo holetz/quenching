@@ -222,7 +222,7 @@ Actions pinned by SHA. A release shows it before the tests, and it runs on deman
 | `/quenching-git conflict-resolve` | Finishes a merge or rebase already stopped on a conflict: reads each side's intention in the sources, resolves hunk by hunk keeping both, runs the target's gate, and ends the operation — stopping uncommitted when the gate fails because of the resolution. |
 | `/quenching-git merge` | Merges a branch home on one of four strategies, offered and never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
-| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and deletes only the paths the human confirms. |
+| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and the old entries of the shared work area, and deletes only the paths the human confirms. |
 | `/quenching-git release` | Conducts one release by stages the configuration turns on: selects the specs, tests them behind a cost gate and the release window, promotes them by PR, publishes the `## X.Y.Z` changelog entry, the annotated tag and the provider's release (a GitHub Release, or on Azure DevOps the tag and its link), and returns the primary to the integration branch. `cq git release status` says where it stands, so any session resumes it. The merge into the primary asks for its own declaration. Runs only when named. |
 | `/quenching-git promote` | The promote stage of a release, alone: under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
@@ -317,7 +317,7 @@ with its sha on the task line; step 5g never writes `origin/HEAD` and aims a dec
 write-only, nothing reads it back, so it is never a second store.
 `cq specs serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` is an alias of `cq portal serve` (below), over the root `cq specs` resolved. The old portal it served, with `--sessions`, `--chat` and the `specs.chat` keys, was removed (spec 2695, [ADR 0028](../docs/decisions/0028-aposentar-o-portal-antigo.md)). `/quenching-specs board` launches the portal.
 
-`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the `quenching` branch. `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
+`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the `quenching` branch. `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. Several ids, comma-separated, take one `--spec`, `--repair`, `--resolve` or `--dismiss` in one commit sent once; each is judged alone and named with its result. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
 
 `cq specs finding-return` sends the findings about quenching itself, seen in another repository, to quenching's own registry, **which is public**. Only `/quenching-align` calls it, and only a run by a person sends: it shows the exact file of each one and the destination, asks a yes of its own, and an unattended run only lists what waits. Seven closed values leave (the id, the severity, the flow, the step, the code, the kind of defect and the version), under a neutral author and with the day alone; no sentence somebody wrote does. Whoever may not push to quenching, by the answer of `gh`, sends nothing and nothing fails.
 
@@ -663,9 +663,11 @@ the deployed one for the same command names. Migrate a target once:
    `AGENTS.md` (legacy `CLAUDE.md`), hooks and scripts — from `/quenching-<module>:<front>:<verb>`
    to `/quenching-<vertical> <flow>`.
 
-The accessory plugins (the HUD, the Specs panes, the prompt-cache band and the quota band, for
-Claude Code and OpenCode) are retired too: the per-user bootstrap installs none of them, and `.quenching/bootstrap/bootstrap.sh --cleanup-plugins` (`--write` to apply)
-unregisters the ones still installed.
+The accessory plugins for Claude Code, and the HUD and the Specs panes for OpenCode, are retired too:
+`.quenching/bootstrap/bootstrap.sh --cleanup-plugins` (`--write` to apply) unregisters the ones still
+installed. For OpenCode, the same script installs the prompt-cache and quota bands:
+`.quenching/bootstrap/bootstrap.sh` says what each one reads and does, `--write` installs them, and
+`--without-plugin <name>` leaves one out for good.
 
 Nothing in the target's `/docs/`, `.agents/quenching.json` (or legacy `.claude/quenching.json`) or
 spec store changes. A project that only read another project's specs through the retired reader

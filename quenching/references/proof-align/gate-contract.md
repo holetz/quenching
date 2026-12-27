@@ -173,6 +173,30 @@ not by exact words: a translated or renamed section is there. Name the missing o
 a yes, add those sections in the copy's language, leaving what the owner wrote as it is. No copy, or
 no shipped file in this install, is nothing to report.
 
+## A test that skips on an absent tool
+
+`pf-skip-tool` is a warning, one line per tool with the number of tests: a test of a required layer
+skips, by `skipif` (on the test, its class, `pytestmark` or a module name) or by a `pytest.skip`
+guard that opens the test or the module, when `shutil.which` of a literal name finds nothing, and no
+CI file names that tool outside a comment. Only a certain skip is reported: a tool that the module or
+a `conftest.py` also asks for in any other way is left alone. Tools every hosted runner carries are never reported, and a
+repository with no CI definition is left to `pf-no-ci`. It says what the tree shows, never that the
+test did not run.
+
+What surrounds the skip may change it, so the check is silent when:
+
+- a module guard has anything above it besides the docstring and plain imports;
+- a `skipif` has no `reason=`;
+- a `conftest.py` above the test file, at any level, or a module the file imports from inside the
+  tests root, names the tool or uses `skip`, `skipif`, `importorskip`, `xfail`, `collect_ignore`,
+  `collect_ignore_glob` or `pytest_ignore_collect`.
+
+Known limits, not read, where a report can be wrong: a hook that deselects tests
+(`pytest_collection_modifyitems`), the code under test, a helper outside the tests root or imported
+only by another helper, a `skip` in the `__init__.py` of a parent package of an imported helper (with
+`from tests.kit.need import a`, `tests/kit/__init__.py` is not read), a plugin or a runner setting, a runner image that already has the tool, and a
+package that installs the tool under another name.
+
 ## Finding codes
 
 The gate contract defines these codes:
@@ -189,6 +213,7 @@ The gate contract defines these codes:
 | `pf-temp-shared` | The declared temp root is the machine's directory, so each run writes the disk. | `error` | judgement |
 | `pf-scope-wide` | The close scope equals the CI scope, so every local run pays the whole suite. | `error` | judgement |
 | `pf-task-wide` | The task scope equals the close scope or has no slot for the target, so every task pays more than what it touched. | `error` | judgement |
+| `pf-skip-tool` | A required-layer test skips when a tool is absent, and no CI file names the tool. | `warning` | judgement |
 | `pf-coverage-missing` | `proof_write(verb="ratchet")` found no coverage artifact; the target's gate has not produced one. | refusal (exit 2) | refusal |
 | `pf-coverage-invalid` | The coverage artifact exists but cannot be read, or is a binary `.coverage` with branch data; `coverage json` is the way out there. | refusal (exit 2) | refusal |
 | `pf-coverage-no-measured-root` | The coverage artifact measures none of the declared measured roots. | refusal (exit 2) | refusal |

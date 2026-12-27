@@ -2,6 +2,8 @@
 (`shared.gitIdentity.allowedEmails`), and nothing else. The hooks `cq deploy` ships call it:
 `--staged` from `pre-commit`, `--pre-push --remote <name>` from `pre-push` with git's ref lines on
 stdin. Exit 0 clean or undeclared, 1 findings, 2 a malformed declaration (fail closed).
+`--staged --leak` is how `pre-commit` asks for both checks in one start of `cq`: the identity first,
+then `cq git leak --staged`, which answers 0 or `LEAK_REFUSED`, never 1 or 2.
 
 `cq git leak` — the leak scanner of `cq security leak` as those same hooks run it. It lives here
 because the `security` package is optional in a target and this one is not. `shared.git.leakCheck`
@@ -18,11 +20,14 @@ import sys
 
 from quenching.common import identity, leak
 from quenching.common.git import run_network
-from quenching.common.output import emit, refuse
+from quenching.common.output import USAGE, emit, refuse
 from quenching.common.remote import without_credentials
 
 
 def cmd_identity(args) -> int:
+    if args.leak and (args.pre_push or args.json):
+        print("cq git identity: --leak goes with --staged only, without --json", file=sys.stderr)
+        return USAGE
     root = os.getcwd()
     try:
         allow = identity.load_allowlist(root)
@@ -41,7 +46,21 @@ def cmd_identity(args) -> int:
     text = (f"identity gate ({mode}): no {identity.KEY} declared; nothing judged"
             if allow is None else identity.render("identity gate", mode, found))
     emit(args.json, payload, text)
-    return 1 if found else 0
+    if found or not args.leak:
+        return 1 if found else 0
+    return _leak_after_identity(args)
+
+
+def _leak_after_identity(args) -> int:
+    """`cmd_leak` behind a clean identity: whatever breaks here never leaves as 1 or 2, the codes the
+    hook reads as an identity refusal."""
+    try:
+        sys.stdout.flush()      # the identity's line comes before the scan's
+        return cmd_leak(args)
+    except Exception as failed:
+        with contextlib.suppress(OSError):
+            print(f"leak check: warning: leaks were not judged: {_one_line(failed)}", file=sys.stderr)
+        return 0
 
 
 LEAKS_SHOWN = 20
@@ -90,10 +109,10 @@ def _unjudged(args, mode: str, why: str) -> tuple[int, str, str]:
 
 def scan_leaks(mode: str, remote: str, as_json: bool) -> int:
     root, push = os.getcwd(), mode == "pre-push"
-    action, found, warnings, judged = "warn", [], [], True
+    action, found, warnings, judged, unreadable = "warn", [], [], True, None
     try:
         from quenching.common.governance import LEAK_KEY, leak_mode
-        action, warnings = leak_mode(root)
+        action, warnings, unreadable = leak_mode(root)
         pats = leak.patterns(root, require_denylist=False)
         found = (leak.scan_push(root, sys.stdin.read(), pats, remote or None) if push
                  else leak.scan_staged(root, pats))
@@ -106,7 +125,8 @@ def scan_leaks(mode: str, remote: str, as_json: bool) -> int:
         carrier = "push" if push else "commit"
         lines.append(f"leak check: {'refused' if refused else 'warning'}: {len(found)} possible "
                      f"leak(s) in this {carrier}"
-                     + ("" if refused else f"; it goes on, because {LEAK_KEY} is not `block`"))
+                     + (f"; {unreadable}, so the leak check counts as `block`" if unreadable
+                        else "" if refused else f"; it goes on, because {LEAK_KEY} is not `block`"))
         lines += [f"  {finding.render()}" for finding in found[:LEAKS_SHOWN]]
         if len(found) > LEAKS_SHOWN:
             lines.append(f"  … and {len(found) - LEAKS_SHOWN} more")

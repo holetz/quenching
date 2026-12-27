@@ -16,6 +16,13 @@ git_external(verb="pr_create", base=<base>, head=<branch>, title="<title>", body
 # azure-boards only, added to the same call:
 #   work_item=<n>, transition_work_items=true, delete_source_branch=true
 ```
+`spec=` names the spec's own branch. It also takes a composite's release PR, and, under
+`flow: integration`, a promotion or a back-merge (the integration branch into the primary, the
+primary or `back-merge/<date>` into the integration branch) that brings a commit naming the spec:
+that one writes no `pr` and no `merge` record (`reason: carried`). `git-pr-spec-carry-unread` means
+the range could not be read; a delivered repair spec opens such a PR without `spec=`, as its refusal
+says.
+
 The verb selects the host from the configured provider and refuses the Azure-only flags on GitHub.
 Its payload carries `number`, `url` (the `webUrl`) and, on Azure, `apiUrl`: show `webUrl` as **Link para revisão** and
 `apiUrl` as **API URL**. For Azure, `webUrl` is

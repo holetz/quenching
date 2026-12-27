@@ -3,7 +3,7 @@
 // do painel dono, que continua passando pela política de papéis. O dado é o que o shell já serve em "/api/shell".
 import {
   html, useResource, ResourceView, useState, Empty, api, Page, Card, Kpi, Tag, Select, ago, daysSince, clock, longDate,
-  RoleNote, StateBadge, tr, trn, unreadPanels,
+  RoleNote, NotRead, StateBadge, tr, trn, unreadPanels,
 } from "/static/js/kit.js";
 
 const WEEKDAY = [tr("Domingo"), tr("Segunda"), tr("Terça"), tr("Quarta"), tr("Quinta"), tr("Sexta"), tr("Sábado")];
@@ -14,8 +14,6 @@ const FIRST = 8;
 function Item({ item, readOnly, done }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  // Recusada por ter mudado: a fila não mostra o texto, então a linha passa a levar à spec em vez de aprovar de novo.
-  const [changed, setChanged] = useState(false);
   const action = item.action && item.action.write ? item.action : null;
   const [word, tone] = item.unread ? [tr("Não lido"), "neutral"] : KIND[item.kind] || STATE[item.state] || [tr("Ver"), "neutral"];
   const run = async () => {
@@ -26,7 +24,6 @@ function Item({ item, readOnly, done }) {
       done();
     } catch (e) {
       setError(e.message);
-      if (e.status === 409 && action.write === "approve") setChanged(true);
     } finally {
       setBusy(false);
     }
@@ -36,10 +33,10 @@ function Item({ item, readOnly, done }) {
     <${Tag} tone=${tone}>${word}<//>
     <div class="queue-text"><a href=${href}>${item.title}</a><span class="note">${item.text}</span></div>
     <span class="note">${ago(daysSince(item.since))}</span>
-    ${changed ? html`<a class="btn btn-small btn-accent" data-test="item-read" href=${href}>${tr("Ler a spec")}</a>`
-      : action ? html`<button type="button" class="btn btn-small btn-accent" data-test="item-action" disabled=${busy || readOnly}
+    ${action ? html`<button type="button" class="btn btn-small btn-accent" data-test="item-action" disabled=${busy || readOnly}
       title=${readOnly ? tr("O portal está em modo só leitura.") : undefined} onClick=${run}>${action.label || action.write}</button>`
-      : html`<a class="btn btn-small btn-accent" href=${href}>${item.kind === "decision" && !item.unread ? tr("Decidir") : tr("Ver")}</a>`}
+      : html`<a class="btn btn-small btn-accent" data-test="item-open" href=${href}>${!item.unread && item.kind === "approval" ? tr("Ler e aprovar")
+        : !item.unread && item.kind === "decision" ? tr("Decidir") : tr("Ver")}</a>`}
     ${error ? html`<span class="action-error" role="alert" data-test="action-error">${tr("Não feito: {error}", { error })}</span>` : null}
   </li>`;
 }
@@ -77,15 +74,18 @@ function PanelCard({ card }) {
   <//>`;
 }
 
-function Today({ events }) {
+function Today({ events, since, unread, retry }) {
   const today = longDate(new Date());
   const mine = events.filter((e) => longDate(new Date(e.at)) === today);
   const dot = { ok: "dot-ok", critical: "dot-critical", running: "dot-running" };
-  return html`<${Card} title=${tr("Hoje")} data-test="today">${mine.length
+  return html`<${Card} title=${tr("Hoje")} data-test="today">
+    ${(unread || []).map((u) => html`<${NotRead} key=${u.panel} reason=${u.reason} retry=${retry} />`)}
+    ${since ? html`<p class="note" data-test="today-since">${tr("Cobre os registros desde as {time}.", { time: clock(since) })}</p>` : null}
+    ${mine.length
     ? html`<ul class="events">${mine.map((e) => html`<li key=${e.at + e.title}><time datetime=${e.at}>${clock(e.at)}</time>
         <span class=${"dot " + (dot[e.state] || "")} aria-hidden="true"></span>
         <a href=${e.href}><strong>${e.title}</strong><span class="note">${e.text}</span></a></li>`)}</ul>`
-    : html`<p class="muted">${tr("Nenhum registro do store hoje.")}</p>`}<//>`;
+    : unread || since ? null : html`<p class="muted">${tr("Nenhum registro do store hoje.")}</p>`}<//>`;
 }
 
 export default function Inicio({ tick }) {
@@ -101,11 +101,11 @@ export default function Inicio({ tick }) {
     <${ResourceView} resource=${shell}>${(data) => html`
       ${lost ? html`<p class="notice notice-error" data-test="numbers-missing">${tr("Faltam números de: {panels}.", { panels: lost })}</p>` : null}
       <div class="kpis kpis-large" data-test="cards">${[...data.panels].sort((a, b) => b.order - a.order)
-        .flatMap((p) => (p.summary.metrics || []).map((m) => html`<${Kpi} key=${p.id + m.label} ...${m} />`))}</div>
+        .flatMap((p) => (p.summary.metrics || []).map((m) => html`<${Kpi} key=${p.id + m.label} ...${m} retry=${shell.reload} />`))}</div>
       ${!data.read_only && data.inbox.some((i) => i.kind === "approval") ? html`<${RoleNote} data=${data} writes=${[["tarefas/approve", tr("aprovar")]]} />` : null}
       <div class="columns-2">
         <div class="wide"><${Queue} panels=${data.panels} items=${data.inbox} readOnly=${data.read_only} done=${shell.reload} /></div>
-        <div class="narrow">${(data.cards || []).map((c) => html`<${PanelCard} key=${c.panel} card=${c} />`)}<${Today} events=${data.today || []} /></div>
+        <div class="narrow">${(data.cards || []).map((c) => html`<${PanelCard} key=${c.panel} card=${c} />`)}<${Today} events=${data.today || []} since=${data.today_since} unread=${data.today_unread} retry=${shell.reload} /></div>
       </div>`}<//>
   <//></div>`;
 }

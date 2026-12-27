@@ -662,6 +662,26 @@ class Writes(unittest.TestCase):
                 "Alternatives Considered", "Open Decisions", "Risks")]})
         self.assertFalse(failed, payload)
 
+    def test_a_revocation_is_asked_with_its_reason_and_a_no_writes_nothing(self):
+        args = {"spec": 1, "name": "approved", "revoke": "mudou o desenho"}
+        payload, failed, asked = self.call("specs_record", args,
+                                           {"action": "accept", "content": {"confirm": False}})
+        self.assertEqual((True, "mcp-confirmation-refused"), (failed, payload["code"]))
+        self.assertIn("Revoke the approval of spec 1", asked[0])
+        self.assertIn("mudou o desenho", asked[0])
+        payload, failed, _ = self.call("specs_record", args)
+        self.assertEqual((True, "mcp-confirmation-unavailable"), (failed, payload["code"]))
+        self.assertNotIn("revoked", self.frontmatter())
+        self.assertEqual(["record", "1", "approved", "--revoke", "mudou o desenho", "--set",
+                          "by=human"], mcp._w_record(args))
+
+    def test_revoke_goes_only_with_approved_and_a_word_of_a_person(self):
+        payload, failed, _ = self.call("specs_record",
+                                       {"spec": 1, "name": "branch", "revoke": "x"})
+        self.assertEqual((True, "mcp-bad-arguments"), (failed, payload["code"]))
+        args = {"spec": 1, "name": "approved", "revoke": "x", "by": "human-in-context"}
+        self.assertIsNone(mcp._gate_record(args))
+
     def test_approved_by_a_session_or_a_conductor_writes_without_asking(self):
         self.fill_ready()
         payload, failed, asked = self.call(

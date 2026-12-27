@@ -27,6 +27,12 @@ A stage counts as done only when every enabled stage before it is, so the previo
 never reads as this one's; `signal` keeps what was seen either way. `next` is the first enabled
 stage not done, None when the release is over.
 
+`vulnerabilityCheck` says the release owes `cq toolchain outdated --rev <vulnerabilityCommit>` before
+`next`. That commit, not the checkout, is where `blockVulnerabilityFrom` is read. With `select` off it
+is due before `test` and `promote` (the integration branch of `<remote>`), and before `publish` where
+nothing is promoted (the primary); with `select` on, only before the PR of a pushed promotion branch.
+This verb never runs it.
+
 It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives; a clone
 without that remote has none) and the store; it writes nothing else. A branch flow declared with a
 wrong type is refused, never read as the trunk flow. A git call that fails is a refusal, never an
@@ -36,7 +42,9 @@ Exit 0 ok Â· 1 the configuration asks for a stage that cannot run (`findings`) Â
 from __future__ import annotations
 
 import os
+import tempfile
 
+from quenching.common import revision
 from quenching.common.config import (GitFlowRefusal, check_flow_branches, load_config,
                                      resolve_promotion)
 from quenching.common.git import _git, _git_run
@@ -52,7 +60,8 @@ from quenching.specs.commands.testcost import ARTIFACT
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import RELEASE_TITLE, parse_items
 from quenching.specs.parse.records import record_of
-from quenching.specs.selective import load_release_stages, release_commands
+from quenching.specs.selective import (load_release_stages, load_vulnerability_policy,
+                                     release_commands)
 
 
 class StatusRefusal(Exception):
@@ -347,6 +356,43 @@ def _signals(repo: str, remote: str, refs: tuple[set[str], dict[str, str]], cfg:
     return signals
 
 
+def _checked_commit(repo: str, remote: str, flow: dict, enabled: dict, signals: dict,
+                    pending: str | None) -> str | None:
+    """The commit `cq toolchain outdated` is owed about before `pending`, None when no stage owes
+    it: with `select` off, what is about to be tested, promoted or tagged; with it on, the pushed
+    promotion branch before its PR."""
+    due = ("test", "promote") + (() if enabled["promote"][0] else ("publish",))
+    if pending not in due:
+        return None
+    if enabled["select"][0]:
+        branch = signals["promote"][1].get("branch") if pending == "promote" else None
+        if not branch:
+            return None
+        ref = f"refs/remotes/{remote}/{branch}"
+    elif pending == "publish":
+        ref = f"refs/remotes/{remote}/{flow['releaseBranch']}"
+        local = f"refs/heads/{flow['releaseBranch']}"
+        if (not _ask(repo, "rev-parse", "--verify", "--quiet", local, answers=(0, 1))[0]
+                and _contained(repo, ref, local)):
+            ref = local
+    else:
+        ref = f"refs/remotes/{remote}/{flow['base']}"
+    return _ask(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")[1].strip()
+
+
+def _policy_at(repo: str, sha: str) -> tuple[str | None, dict]:
+    """The vulnerability policy `sha` declares, or a refusal."""
+    with tempfile.TemporaryDirectory(prefix="cq-policy-") as folder:
+        try:
+            snapshot = revision.materialize(repo, sha, folder, only=revision.is_configuration)
+        except revision.Unreadable as failed:
+            return None, {"code": "tc-revision-unreadable", "message": str(failed)}
+        if why := revision.hidden(snapshot):
+            return None, {"code": "tc-revision-unreadable", "message": why}
+        policy, refusal = load_vulnerability_policy(revision.policy_root(snapshot, repo))
+        return policy, revision.named(refusal, snapshot)
+
+
 def release_status(repo: str, remote: str, spec: str | None) -> dict:
     """The payload; raises `StatusRefusal`, or the refusal of what it reads."""
     config, error = load_release_stages(repo)
@@ -391,6 +437,11 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
         elif (flow["flow"] == "integration" and pub["commitsAfter"] == 0
               and not signals["return"][1]["contained"]):
             pending = "return"
+    commit = _checked_commit(repo, remote, flow, enabled, signals, pending)
+    policy, error = _policy_at(repo, commit) if commit else (None, {})
+    if error:
+        raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
+    check = policy is not None
     run, templates = release_commands({"run": config["run"]},
                                       str(conductor["info"]["id"]) if conductor else None)
     settings = {k: config[k] for k in ("testIndex", "executorRoot", "run", "workItemType")} | run
@@ -398,7 +449,8 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
             "members": conductor["members"] if conductor else [],
             "flow": flow["flow"], "promotion": promotion, "base": flow["base"],
             "releaseBranch": flow["releaseBranch"], "stages": stages,
-            "next": pending,
+            "next": pending, "vulnerabilityCheck": check,
+            "vulnerabilityCommit": commit if check else None,
             "settings": settings | ({"templates": templates} if templates else {}),
             "findings": findings}
 

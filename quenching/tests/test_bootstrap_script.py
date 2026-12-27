@@ -1,10 +1,15 @@
 """The per-user bootstrap script the deploy generates: read-only `--check`, listed and backed-up
-`--write`, idempotence, and JSON with comments left alone. Every run uses a temporary HOME."""
+`--write`, idempotence, and JSON with comments left alone.
+
+Every run is a child with an environment built from scratch, every home under one temporary folder,
+and an audit hook (`GUARD`) that stops it at a write outside that folder, a connection or a command
+other than `git` and the stand-ins. No test reads the person's own home."""
 
 import _paths  # noqa: F401
 import json
 import os
 import pathlib
+import shutil
 import stat
 import subprocess
 import sys
@@ -17,50 +22,186 @@ sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
 from quenching.common import access  # noqa: E402
 from quenching.deploy import bootstrap, opencode_rules  # noqa: E402
+from quenching.deploy import tree as deploy_tree  # noqa: E402
 
 TEMPLATE = PLUGIN_ROOT / "assets" / "bootstrap" / "bootstrap.py"
 POSIX = os.name != "nt"
 
 
+# Runs the script given as argv[2] under an audit hook: argv[1] is the only folder it may write in,
+# and the only one, `git` aside, a command may come from.
+GUARD = r"""
+import os, runpy, shutil, sys
+
+root = os.path.realpath(sys.argv[1])
+git = os.path.realpath(shutil.which("git") or "git")
+WRITES = {"os.mkdir": (0,), "os.rename": (0, 1), "os.remove": (0,), "os.rmdir": (0,),
+          "os.link": (0, 1), "os.symlink": (1,), "os.chmod": (0,), "os.chown": (0,),
+          "os.truncate": (0,), "os.utime": (0,), "shutil.rmtree": (0,), "shutil.move": (0, 1)}
+
+
+def inside(path):
+    path = os.path.join(os.path.realpath(os.path.dirname(os.fsdecode(path)) or "."),
+                        os.path.basename(os.fsdecode(path)))
+    return path == root or path.startswith(root + os.sep)
+
+
+def refuse(event, what):
+    sys.stderr.write(f"GUARD: {event} {what}\\n")
+    sys.stderr.flush()
+    os._exit(97)
+
+
+def hook(event, args):
+    if event == "open":
+        path, _mode, flags = args
+        writes = flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+        if writes and not isinstance(path, int) and path != os.devnull and not inside(path):
+            refuse(event, path)
+    elif event in WRITES:
+        for at in WRITES[event]:
+            if not isinstance(args[at], int) and not inside(args[at]):
+                refuse(event, args[at])
+    elif event.startswith("socket.") and event not in ("socket.__new__", "socket.gethostname"):
+        refuse(event, args[1:])
+    elif event in ("subprocess.Popen", "os.posix_spawn"):  # `subprocess` may start its child by the second
+        found = shutil.which(os.fsdecode(args[0])) or os.fsdecode(args[0])
+        if not inside(found) and os.path.realpath(found) != git:
+            refuse(event, args[1])
+    elif event in ("os.system", "os.exec", "os.spawn"):
+        refuse(event, args[0])
+
+
+sys.argv = sys.argv[2:]
+sys.addaudithook(hook)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def guarded(root, script, *args, env):
+    return subprocess.run([sys.executable, "-I", "-B", "-c", GUARD, str(root), str(script), *args],
+                          env=env, cwd=root, capture_output=True, text=True, encoding="utf-8")
+
+
 class Machine:
     """A throwaway home, repository and PATH, with the script rendered under it."""
 
-    def __init__(self, harnesses, vscode=False, version="test"):
-        self._tmp = tempfile.TemporaryDirectory()
-        root = pathlib.Path(self._tmp.name)
-        self.home = root / "home"
-        self.repo = root / "repo"
-        self.bin = root / "bin"
+    def __init__(self, harnesses, vscode=False, version="test", beside=None, plugins=False):
+        """`beside`: another machine whose home and PATH this repository shares. `plugins` False: a
+        person who already left both OpenCode plugins out, so no other item's test installs them."""
+        self._tmp = tempfile.TemporaryDirectory() if beside is None else None
+        self.root = pathlib.Path(self._tmp.name) if beside is None else beside.root
+        self.home, self.bin = self.root / "home", self.root / "bin"
+        self.repo = self.root / ("repo" if beside is None else "other")
         for folder in (self.home, self.repo / ".quenching" / "bootstrap", self.bin):
-            folder.mkdir(parents=True)
+            folder.mkdir(parents=True, exist_ok=True)
         self.script = self.repo / ".quenching" / "bootstrap" / "bootstrap.py"
         rendered = bootstrap.files(PLUGIN_ROOT, version, harnesses, vscode)
         self.script.write_bytes(rendered[bootstrap.SCRIPT][0])
+        if "opencode" in harnesses:
+            for name in deploy_tree.BANDS:
+                for rel, (data, _mode) in deploy_tree.band_plugin_files(PLUGIN_ROOT, name).items():
+                    path = self.repo / ".agents" / "quenching" / "assets" / name / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(data)
+            if not plugins:
+                state = self.home / ".local" / "share" / "quenching" / "plugins" / "state.json"
+                state.parent.mkdir(parents=True, exist_ok=True)
+                state.write_text('{"quenching-cache": "removed", "quenching-quota": "removed"}', encoding="utf-8")
         self.launcher_dir = self.home / ".local" / "bin"
         self.on_path = [str(self.launcher_dir)]
-        self.calls = root / "calls.txt"
+        self.calls = self.root / "calls.txt"
+        self.forbidden = self.root / "forbidden.txt"
         self.env = {}
+        if beside is None and POSIX:
+            (self.bin / "git").symlink_to(shutil.which("git"))
+            for name in ("npm", "opencode"):
+                self.fake(name, self.forbidden)
+            self.fake("python3").write_text("#!/bin/sh\necho /stand-in/python3\n", encoding="utf-8")
 
-    def fake(self, name):
+    def fake(self, name, record=None):
         """A stand-in executable on PATH that records its argv."""
         path = self.bin / name
-        path.write_text(f'#!/bin/sh\necho "{name} $*" >> "{self.calls}"\n', encoding="utf-8")
+        path.write_text(f'#!/bin/sh\necho "{name} $*" >> "{record or self.calls}"\n', encoding="utf-8")
         path.chmod(0o755)
+        return path
+
+    def environment(self):
+        """Every home the script or a child of it may look for, and nothing inherited."""
+        home = self.home
+        return {"HOME": str(home), "USERPROFILE": str(home),
+                "XDG_CONFIG_HOME": str(home / ".config"),
+                "XDG_DATA_HOME": str(home / ".local" / "share"),
+                "XDG_STATE_HOME": str(home / ".local" / "state"),
+                "XDG_CACHE_HOME": str(home / ".cache"),
+                "APPDATA": str(home / "AppData" / "Roaming"),
+                "LOCALAPPDATA": str(home / "AppData" / "Local"),
+                "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+                "QUENCHING_OPENCODE_DB": str(home / "no-opencode.db"),
+                "PATH": os.pathsep.join([*self.on_path, str(self.bin)]), **self.env}
 
     def run(self, *args):
-        env = {"HOME": str(self.home), "USERPROFILE": str(self.home),
-               "XDG_CONFIG_HOME": str(self.home / ".config"),
-               "CLAUDE_CONFIG_DIR": str(self.home / ".claude"),
-               "PATH": os.pathsep.join([*self.on_path, str(self.bin), "/usr/bin", "/bin"]),
-               "PYTHONDONTWRITEBYTECODE": "1", **self.env}
-        return subprocess.run([sys.executable, "-I", str(self.script), *args], env=env,
-                              capture_output=True, text=True, encoding="utf-8")
+        done = guarded(self.root, self.script, *args, env=self.environment())
+        if done.returncode == 97 or self.forbidden.exists():
+            raise AssertionError(f"the script left its sandbox: {done.stderr}"
+                                 + (self.forbidden.read_text() if self.forbidden.exists() else ""))
+        return done
 
     def tree(self):
         return sorted(str(p.relative_to(self.home)) for p in self.home.rglob("*"))
 
     def close(self):
-        self._tmp.cleanup()
+        if self._tmp:
+            self._tmp.cleanup()
+
+
+@unittest.skipUnless(POSIX, "the POSIX stand-ins")
+class TheGuard(unittest.TestCase):
+    """The proof that no test of the script touches the person's machine: the hook does fire."""
+
+    def attempt(self, code):
+        """`code`, run as the script is, with `outside` a second temporary folder."""
+        with tempfile.TemporaryDirectory() as outside:
+            machine = Machine([])
+            self.addCleanup(machine.close)
+            script = machine.root / "attempt.py"
+            script.write_text(f"import os, pathlib, shutil, socket, subprocess\n"
+                              f"outside = pathlib.Path({outside!r})\n"
+                              f"inside = pathlib.Path({str(machine.home)!r})\n{code}\n", encoding="utf-8")
+            done = guarded(machine.root, script, env=machine.environment())
+            self.assertEqual([], os.listdir(outside))
+            return done
+
+    def test_a_write_a_connection_or_a_command_outside_stops_the_run(self):
+        for code in ("(outside / 'x').write_text('x')", "open(outside / 'x', 'a')",
+                     "(outside / 'x').mkdir()", "os.symlink(inside, outside / 'x')",
+                     "(inside / 'x').write_text('x'); os.replace(inside / 'x', outside / 'x')",
+                     "(inside / 'x').write_text('x'); shutil.copy2(inside / 'x', outside / 'x')",
+                     "(inside / 'x').symlink_to(outside); (inside / 'x' / 'y').write_text('x')",
+                     "os.chmod(outside, 0o700)", "shutil.rmtree(outside)",
+                     "socket.create_connection(('127.0.0.1', 9), 1)",
+                     "socket.getaddrinfo('localhost', 80)",
+                     "subprocess.run(['/bin/sh', '-c', 'true'])", "os.system('true')",
+                     "os.posix_spawn('/bin/sh', ['sh', '-c', 'true'], {})"):
+            with self.subTest(code=code):
+                done = self.attempt(code)
+                self.assertEqual(97, done.returncode, done.stderr)
+                self.assertIn("GUARD: ", done.stderr)
+
+    def test_a_write_inside_git_and_a_stand_in_go_through(self):
+        done = self.attempt("(inside / 'x').write_text('x'); subprocess.run(['git', '--version'], check=True)\n"
+                            "subprocess.run(['python3'], check=True); print(sorted(os.environ))\n"
+                            "os.waitpid(os.posix_spawn(shutil.which('python3'), ['python3'], {}), 0)")
+        self.assertEqual(0, done.returncode, done.stderr)
+        self.assertNotIn("USER'", done.stdout)
+
+    def test_a_call_to_npm_or_opencode_fails_the_test(self):
+        machine = Machine([])
+        self.addCleanup(machine.close)
+        machine.script.write_text("import subprocess; subprocess.run(['opencode', '--version'])\n",
+                                  encoding="utf-8")
+        with self.assertRaisesRegex(AssertionError, "opencode --version"):
+            machine.run()
 
 
 @unittest.skipUnless(POSIX, "the POSIX launcher and `#!/bin/sh` stand-ins")
@@ -109,6 +250,47 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertEqual("#!/bin/sh\necho mine\n", saved[0].read_text(encoding="utf-8"))
         self.assertIn("exec", (machine.launcher_dir / "cq").read_text(encoding="utf-8"))
 
+    def checkout(self, machine):
+        cq = machine.repo / ".agents" / "quenching" / "bin" / "cq"
+        cq.parent.mkdir(parents=True)
+        cq.write_text("#!/bin/sh\n", encoding="utf-8")
+        cq.chmod(0o755)
+        return cq
+
+    def test_two_repositories_settle_on_one_launcher(self):
+        first = self.machine([])
+        second = self.machine([], beside=first)
+        for machine in (first, second):
+            self.checkout(machine)
+        launcher = first.launcher_dir / "cq"
+        self.assertEqual(0, first.run("--write").returncode)
+        written = launcher.read_bytes()
+        for machine in (second, first, second):
+            done = machine.run("--write")
+            self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+            self.assertIn("nothing to write", done.stdout)
+            self.assertEqual(0, machine.run("--check").returncode)
+        self.assertEqual(written, launcher.read_bytes())
+        self.assertIn(f"runs the `cq` of {first.repo}", second.run("--check").stdout)
+
+    def test_a_rewrite_keeps_a_valid_fallback_and_replaces_one_that_is_gone(self):
+        first = self.machine([])
+        second = self.machine([], beside=first)
+        cq = self.checkout(first)
+        self.checkout(second)
+        first.run("--write")
+        launcher = first.launcher_dir / "cq"
+        written = launcher.read_text(encoding="utf-8")
+        launcher.write_text(written.replace("dir=$PWD", "dir=$(pwd)"), encoding="utf-8")
+        self.assertIn("todo   launcher", second.run("--check").stdout)
+        second.run("--write")
+        self.assertEqual(written, launcher.read_text(encoding="utf-8"))
+        cq.unlink()
+        self.assertIn("todo   launcher", second.run("--check").stdout)
+        second.run("--write")
+        self.assertIn(f'exec "{second.repo}/', launcher.read_text(encoding="utf-8"))
+        self.assertEqual(0, second.run("--check").returncode)
+
     def test_a_launcher_dir_off_path_is_manual_and_never_edits_a_profile(self):
         machine = self.machine([])
         machine.on_path = []
@@ -154,16 +336,17 @@ class TheBootstrapScript(unittest.TestCase):
             machine.run("--write")
             self.assertEqual(written, opencode.read_bytes())
 
-    def test_a_global_config_with_comments_is_manual_and_untouched(self):
+    def test_a_global_config_with_comments_is_edited_and_keeps_them(self):
         machine = self.machine(["opencode"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         config.parent.mkdir(parents=True)
         text = '{\n  // mine\n  "experimental": {"todo": true}\n}\n'
         config.write_text(text, encoding="utf-8")
         done = machine.run("--write")
-        self.assertIn("manual opencode-depth", done.stdout)
-        self.assertIn('"subagent_depth": 4', done.stdout)
-        self.assertEqual(text, config.read_text(encoding="utf-8"))
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn("done   opencode-depth", done.stdout)
+        self.assertEqual(text.replace("true}", 'true, "subagent_depth": 4}'), config.read_text(encoding="utf-8"))
+        self.assertIn("nothing to write", machine.run("--write").stdout)
 
     def test_no_global_experimental_block_needs_nothing(self):
         machine = self.machine(["opencode"])
@@ -171,25 +354,35 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertIn("ok     opencode-depth", done.stdout)
 
     def retired_config(self, machine, extra=None):
+        """A global config that lists a retired plugin, one of the person's and their own checkout of
+        the two bands, which exists."""
+        root = machine.root / "x"
+        self.kept = [str(root / "mine"), f"{root}/integrations/opencode-quota/",
+                     str(root / "integrations" / "opencode-cache")]
+        for name in ("quota", "cache"):
+            package = root / "integrations" / f"opencode-{name}" / "package.json"
+            package.parent.mkdir(parents=True)
+            package.write_text(json.dumps({"name": f"quenching-{name}-opencode"}), encoding="utf-8")
         config = machine.home / ".config" / "opencode" / "opencode.json"
         config.parent.mkdir(parents=True)
-        document = {"experimental": {"todo": True},
-                    "plugins": ["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"]}
+        self.retired = str(root / "integrations" / "opencode-vitrine")
+        document = {"experimental": {"todo": True}, "plugins": [self.retired, *self.kept]}
         document.update(extra or {})
         config.write_text(json.dumps(document), encoding="utf-8")
         return config
 
-    def test_no_plugin_is_installed_and_a_retired_one_is_only_a_hint(self):
+    def test_a_retired_plugin_is_only_a_hint_and_the_persons_own_bands_are_kept(self):
         machine = self.machine(["opencode", "claude"])
         machine.fake("claude")
         config = self.retired_config(machine)
         done = machine.run("--write")
         self.assertEqual(0, done.returncode, done.stdout + done.stderr)
         self.assertIn("rerun with --cleanup-plugins", done.stdout)
-        self.assertNotIn("opencode-plugin", done.stdout)
+        for name, entry in zip(("cache", "quota"), reversed(self.kept)):
+            self.assertIn(f"ok     opencode-plugins: quenching-{name} — listed in {config} as `{entry}`", done.stdout)
         self.assertNotIn("claude-plugins", done.stdout)
         self.assertFalse(machine.calls.exists(), "the bootstrap ran `claude` without being asked to clean up")
-        self.assertEqual(["/x/integrations/opencode-vitrine", "/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"],
+        self.assertEqual([self.retired, *self.kept],
                          json.loads(config.read_text(encoding="utf-8"))["plugins"])
 
     def test_the_cleanup_unlists_only_the_retired_opencode_plugins_and_backs_the_file_up_once(self):
@@ -202,23 +395,22 @@ class TheBootstrapScript(unittest.TestCase):
         self.assertNotIn("rerun with --cleanup-plugins", done.stdout)
         document = json.loads(config.read_text(encoding="utf-8"))
         # The restored bands are not retired: the cleanup leaves them listed.
-        self.assertEqual(["/x/mine", "/x/integrations/opencode-quota/", "/x/integrations/opencode-cache"], document["plugins"])
+        self.assertEqual(self.kept, document["plugins"])
         self.assertEqual(4, document["experimental"]["subagent_depth"])
         saved = list((machine.repo / ".quenching" / "bootstrap" / "backups").rglob("*opencode.json"))
         self.assertEqual(1, len(saved))
         self.assertEqual(original, saved[0].read_text(encoding="utf-8"))
         self.assertIn("nothing to write", machine.run("--write", "--cleanup-plugins").stdout)
 
-    def test_a_config_with_comments_is_never_rewritten_by_the_cleanup(self):
+    def test_the_cleanup_keeps_the_comments_of_the_config(self):
         machine = self.machine(["opencode"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         config.parent.mkdir(parents=True)
-        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-vitrine"]\n}\n'
+        text = '{\n  // mine\n  "plugins": ["/x/integrations/opencode-vitrine", "/x/mine"]\n}\n'
         config.write_text(text, encoding="utf-8")
         done = machine.run("--write", "--cleanup-plugins")
-        self.assertIn("manual opencode-cleanup", done.stdout)
-        self.assertIn('"/x/integrations/opencode-vitrine"', done.stdout)
-        self.assertEqual(text, config.read_text(encoding="utf-8"))
+        self.assertIn("done   opencode-cleanup", done.stdout)
+        self.assertEqual('{\n  // mine\n  "plugins": ["/x/mine"]\n}\n', config.read_text(encoding="utf-8"))
 
     def test_the_cleanup_uninstalls_only_the_retired_claude_plugins_that_are_installed(self):
         machine = self.machine(["claude"])
@@ -468,6 +660,14 @@ class TheAccessItems(unittest.TestCase):
         self.assertIn("ok     opencode-access", again.stdout)
         self.assertIn("`*`: ask prevail", again.stdout)
 
+    def test_an_allow_for_everything_needs_no_rule_of_ours(self):
+        machine = self.machine(["opencode"])
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"permissions": [
+            {"action": "*", "resource": "*", "effect": "allow"}]}), encoding="utf-8")
+        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
+
     def test_no_global_opencode_config_gets_the_v1_object(self):
         machine = self.machine(["opencode"])
         done = machine.run("--write")
@@ -499,7 +699,7 @@ class TheAccessItems(unittest.TestCase):
                               "could not be read (not valid UTF-8; save it as UTF-8)", done.stdout)
                 self.assertEqual(data, path.read_bytes())
 
-    def test_a_config_with_comments_is_manual_and_untouched(self):
+    def test_comments_stay_in_the_opencode_config_and_leave_the_claude_settings_to_the_person(self):
         machine = self.machine(["opencode", "claude"])
         config = machine.home / ".config" / "opencode" / "opencode.jsonc"
         settings = machine.home / ".claude" / "settings.json"
@@ -507,11 +707,14 @@ class TheAccessItems(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text('{\n  // mine\n  "theme": "dark"\n}\n', encoding="utf-8")
         done = machine.run("--write")
-        for item in ("opencode-access", "claude-access"):
-            self.assertIn(f"manual {item}", done.stdout)
-        self.assertIn('"external_directory"', done.stdout)
-        for path in (config, settings):
-            self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', path.read_text(encoding="utf-8"))
+        self.assertIn("manual claude-access", done.stdout)
+        self.assertEqual('{\n  // mine\n  "theme": "dark"\n}\n', settings.read_text(encoding="utf-8"))
+        self.assertIn("done   opencode-access", done.stdout)
+        text = config.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith('{\n  // mine\n  "theme": "dark",\n  "permission": {\n'), text)
+        for pattern in self.patterns:
+            self.assertIn(f'"{pattern}": "allow"', text)
+        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
 
     def access(self, document, other=None):
         """`--write` over `document` as the global config (and `other` as a second file)."""
@@ -732,6 +935,18 @@ class ThePathHelper(unittest.TestCase):
         sep = os.pathsep
         self.assertEqual(f"a{sep}b", helper("a", "b"))
         self.assertEqual("a", helper("a", "a"))
+
+    def test_the_windows_launcher_names_its_fallback_while_it_exists(self):
+        namespace = self.load()
+        namespace["WINDOWS"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            text = namespace["launcher_text"](tmp)
+            self.assertIsNone(namespace["launcher_fallback"](text))
+            cq = pathlib.Path(tmp) / ".agents/quenching/bin/cq.cmd"
+            cq.parent.mkdir(parents=True)
+            cq.touch()
+            self.assertEqual(tmp, namespace["launcher_fallback"](text))
+            self.assertIsNone(namespace["launcher_fallback"](text.replace("installed by", "of")))
 
     def test_the_windows_launcher_resolves_the_nearest_repository_first(self):
         namespace = self.load()

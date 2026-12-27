@@ -15,7 +15,8 @@ from quenching.common.git import _git, read_remote_url, remember_remote_url, rem
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
-from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, read_text, write_text
+from quenching.common.io import (NotUtf8, duplicate_keys_message, loads_noting_duplicates, read_text,
+                                 read_utf8, write_text)
 from quenching.common.paths import native_path
 
 
@@ -25,6 +26,8 @@ CONFIG_FILE = os.path.join(".agents", "quenching.json")
 # `migrate` is what moves it, and a home beside it is reported as shadowed.
 CLAUDE_CONFIG_FILE = os.path.join(".claude", "quenching.json")
 CONFIG_FILES = (CONFIG_FILE, CLAUDE_CONFIG_FILE)
+# The same two as git names them, on every system.
+CONFIG_FILES_IN_GIT = tuple(name.replace(os.sep, "/") for name in CONFIG_FILES)
 LEGACY_CONFIG_FILE = "config.json"
 USER_CONFIG_ENV = "QUENCHING_USER_CONFIG"
 LOCAL_CONFIG_FILE = os.path.join(".agents", "quenching.local.json")
@@ -168,9 +171,11 @@ class FileProvider:
         if not info["present"]:
             return None, info
         try:
-            obj, info["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
-        except json.JSONDecodeError as exc:
-            info["unparseable"] = str(exc)
+            obj, info["duplicateKeys"] = loads_noting_duplicates(read_utf8(path))
+        except (OSError, NotUtf8, json.JSONDecodeError) as exc:
+            # The system's own reason, without the path: every message already names the file.
+            info["unparseable"] = ("it is not UTF-8" if isinstance(exc, NotUtf8)
+                                   else exc.strerror if isinstance(exc, OSError) else str(exc))
             return None, info
         if not isinstance(obj, dict):
             info["unparseable"] = f"top level is {type(obj).__name__}, not an object"

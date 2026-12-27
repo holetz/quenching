@@ -94,6 +94,14 @@ class ConfigProviderSeam(unittest.TestCase):
         self.assertTrue(out["unparseable"])
         self.assertEqual(out["data"], {})
 
+    def test_a_file_that_cannot_be_read_says_why_and_not_a_json_error(self):
+        (self.repo / ".claude" / "quenching.json").write_bytes(b"\xff\xfe{}")
+        self.assertEqual(self._load()["unparseable"], "it is not UTF-8")
+        self._file("{}")
+        denied = PermissionError(13, "Permission denied")
+        with mock.patch.object(cfg, "read_utf8", side_effect=denied):
+            self.assertEqual(self._load()["unparseable"], "Permission denied")
+
     def test_file_not_an_object(self):
         self._file("[1]")
         self.assertIn("not an object", self._load()["unparseable"])

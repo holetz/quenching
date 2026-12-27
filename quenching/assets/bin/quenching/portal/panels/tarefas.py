@@ -22,7 +22,8 @@ from urllib.parse import quote
 from quenching.common.dates import today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
+                                    shown_reason, said_by)
 from quenching.portal.panels import marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
@@ -48,7 +49,7 @@ CONFLICT_MARKERS = ("stale", "conflict", "write-once", "changed", "expected")
 #: A checklist or bullet line of an acceptance section.
 _CHECK = re.compile(r"^\s*[-*]\s+(?:\[([ xX])\]\s+)?(\S.*)$")
 #: The words a refused approval names a change with.
-CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "Problem": noted("Problema"),
+CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "revoked": noted("Aprovação revogada"), "Problem": noted("Problema"),
            "Proposal": noted("Proposta"),
            "Out of Scope": noted("Fora do escopo"), "Impact": noted("Impacto"),
            "Validation": noted("Critérios de aceite"),
@@ -69,7 +70,7 @@ MAX_EVENTS = 100_000
 _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Spec concluída"), "ok"),
            "approved": (noted("Spec aprovada"), "ok"), "branch": (noted("Construção iniciada"), "running"),
            "pr": (noted("PR aberto"), "running"), "merge": (noted("Mesclada"), "ok"),
-           "reviewed": (noted("Revisada"), "running")}
+           "reviewed": (noted("Revisada"), "running"), "revoked": (noted("Aprovação revogada"), "unknown")}
 
 
 
@@ -145,7 +146,6 @@ def _wait(item: Mapping[str, Any]) -> dict:
         target.update(note=str(item["note"]), subject=item["kind"])
     elif item["kind"] == "approval":
         reason = tr("pronta e sem aprovação")
-        target.update(version=item.get("version"))
     elif item.get("openBlock"):
         reason = tr("bloqueada: {reason}", reason=item['openBlock'])
     elif item.get("malformed"):
@@ -236,9 +236,9 @@ def _text(body: Mapping[str, Any], name: str, limit: int) -> str:
     value = body.get(name)
     text = value.strip() if isinstance(value, str) else ""
     if not text:
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is required")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` é obrigatório", name=name))
     if len(text) > limit:
-        raise Refused(422, "sp-portal-bad-input", f"`{name}` is longer than {limit} characters")
+        raise Refused(422, "sp-portal-bad-input", tr("`{name}` passa de {limit} caracteres", name=name, limit=limit))
     return text
 
 
@@ -421,13 +421,12 @@ class Tarefas(Panel):
         code = str(payload.get("code") or "sp-portal-verb")
         message = str(payload.get("message") or payload.get("error") or code)
         if any(m in code for m in CONFLICT_MARKERS):
-            raise Refused(409, code, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
-                                        message=message))
+            raise Refused(409, code, message, said_by(payload))
         if "unknown" in code or "not-found" in code or code.endswith("-no-spec"):
-            raise Refused(404, code, message)
+            raise Refused(404, code, message, said_by(payload))
         if "read-only" in code or "role" in code:
-            raise Refused(403, code, message)
-        raise Refused(422, code, message)
+            raise Refused(403, code, message, said_by(payload))
+        raise Refused(422, code, message, said_by(payload))
 
     def _agent_run(self) -> bool:
         return bool(self.loan().agent_run())
@@ -473,7 +472,7 @@ class Tarefas(Panel):
         """Everything `waiting` lists, each thing once (the verb repeats it under each person), oldest first. The
         rule is the verb's; a screen about some specs picks theirs out."""
         found: dict[tuple, dict] = {}
-        for group in (payload or self._verb(ctx, "waiting", "--versions"))["groups"]:
+        for group in (payload or self._verb(ctx, "waiting"))["groups"]:
             for item in group["items"]:
                 wait = _wait(item)
                 found.setdefault((item["kind"], wait["id"]), wait)
@@ -520,10 +519,10 @@ class Tarefas(Panel):
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
         ]
-        closed = self._delivered_since(ctx, DONE_DAYS)
-        if closed is not None:
-            found.append(Metric(tr("Concluídas"), str(len(closed)), "", tr("nos últimos {n} dias", n=DONE_DAYS),
-                                f"{CQ} activity"))
+        closed, why = self._delivered_since(ctx, DONE_DAYS)
+        if closed is not None or why:
+            found.append(Metric(tr("Concluídas"), "—" if why else str(len(closed)), "",
+                                tr("nos últimos {n} dias", n=DONE_DAYS), f"{CQ} activity", unread=why))
         return tuple(found)
 
     def _everything(self, ctx: PortalContext) -> dict[str, dict]:
@@ -531,37 +530,43 @@ class Tarefas(Panel):
         archived one, so no reading of the archive outlives its request."""
         return {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
-    def _delivered_since(self, ctx: PortalContext, days: int) -> list[tuple[dict, str]] | None:
+    def _delivered_since(self, ctx: PortalContext, days: int) -> tuple[list[tuple[dict, str]] | None, str]:
         """`(row, at)` of the specs delivered now whose latest archiving falls in the last `days`, newest first, each
-        once; the home count and the Concluída cards are both this list. None on a store that keeps no activity feed."""
+        once; the home count and the Concluída cards are both this list. None with why the feed was not read, "" on a
+        store that keeps none."""
         since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
         try:
             feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_EVENTS))
-        except Refused:
-            return None
+        except Refused as error:
+            return None, "" if error.code == "sp-activity-unsupported" else error.message
         rows = self._everything(ctx)
         found: dict[str, tuple[dict, str]] = {}
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
             if spec_id in rows and delivered(rows[spec_id]):
                 found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
-        return list(found.values())
+        return list(found.values()), ""
 
     def today(self, ctx: PortalContext) -> list[Event]:
         """What the store recorded today, one line per spec and kind, newest first."""
         try:
             feed = self._verb(ctx, "activity", "--since", today(), "--limit", "200")
-        except Refused:
-            return []
+        except Refused as error:
+            if error.code == "sp-activity-unsupported":
+                return []
+            raise
         rows = self._everything(ctx)
-        found, seen = [], set()
+        found, seen = Events(), set()
+        if feed.get("omitted") and feed.get("events"):
+            found.since = str(feed["events"][0].get("at") or "")
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
             row = rows.get(spec_id) or {}
             kinds = [event.get("kind"), *(event.get("fields") or ())]
             if row.get("phase") != "archive":   # reopened since: it is not concluded now
                 kinds = [k for k in kinds if k != "archive"]
-            kind = next((k for k in kinds if k in _EVENTS), None)
+            # A revocation also names `approved`, the record it removed.
+            kind = "revoked" if "revoked" in kinds else next((k for k in kinds if k in _EVENTS), None)
             if kind is None or not spec_id or (kind, spec_id) in seen:
                 continue
             seen.add((kind, spec_id))
@@ -577,13 +582,10 @@ class Tarefas(Panel):
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
-        agent = self._agent_run()     # then no one-click approval: the spec's own screen says how a person approves
+        # No action, an approval included: only the page of the spec, which shows its text, approves.
         return [
             InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
-                      href=_where(w)[1], since=w["since"], kind=w["kind"],
-                      action={"label": tr("Aprovar"), "write": "approve",
-                              "body": {"spec": w["spec"], "version": w["version"]}}
-                      if w["kind"] == "approval" and not agent else {})
+                      href=_where(w)[1], since=w["since"], kind=w["kind"])
             for w in self._waiting(ctx)
         ]
 
@@ -656,13 +658,16 @@ class Tarefas(Panel):
         lanes = [{"lane": name, "title": tr(title), "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(project or epic or tag or kind or wanted or team or person or text)
-        closed = None if filtered else self._delivered_since(ctx, DONE_DAYS)
+        closed, why = (None, "") if filtered else self._delivered_since(ctx, DONE_DAYS)
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
         for card in done:
             self._name(card, titles, team_of, people, milestones)
         if closed is not None:
             lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "count": len(closed),
                           "days": DONE_DAYS})
+        elif why:
+            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "days": DONE_DAYS,
+                          "unread": why})
         subjects, default_subject = self._subjects(ctx, config)
         # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
         # typed `epic` is no card, so the type is never offered.
@@ -792,7 +797,8 @@ class Tarefas(Panel):
             row = m["rows"][str(status["id"])]
             serves.append({**milestones.chip(ident), "why": marcos.why(row), "situation": m["situation"],
                            "forecast": m["forecast"]})
-        node = self._schedule_nodes(ctx).get(str(status["id"])) or {}
+        nodes, unscheduled = self._schedule_read(ctx)
+        node = nodes.get(str(status["id"])) or {}
         planned = node.get("end") or node.get("target")
         service = status.get("service") or {}
         people, team_of = marcos.people_names(config), marcos.team_names(config)
@@ -822,7 +828,8 @@ class Tarefas(Panel):
             "feature_titles": [{"id": str(c["epic"]), "title": titles.get(str(c["epic"]), f"#{c['epic']}")}
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
-            "waiting": waiting, **self._links(ctx, str(status["id"]), rows),
+            "waiting": waiting, **self._links(ctx, str(status["id"]), rows, nodes),
+            **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
             "phase": status.get("phase", "plans"), "complexity": _complexity(records),
@@ -831,6 +838,7 @@ class Tarefas(Panel):
             **_place(str(status["id"]), status.get("level"), composites),
             "tags": _tags(status), "ready": bool(ready.get("ok")), "missing": list(ready.get("missing") or ()),
             "approved": bool(records.get("approved")),
+            **self._revocation(status, records, tasks, people),
             # Of the stored text this answer was built from, never of a later read nor of the trimmed `bodies`.
             # None when a section was not read: nobody approves a text the screen did not show.
             "version": None if missed else approval_version(status["id"], status.get("title", ""), stored, ctx.root),
@@ -842,6 +850,10 @@ class Tarefas(Panel):
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
             "discoveries": [text for line in execution.old_notes(held) if (text := line[2:].strip())],
             "decisions": [line.split("decision:", 1)[1].strip() for line in execution.decision_lines(held)],
+            # By its text, each decision added after the approval: `{}`, or who wrote it.
+            "after_approval": {d["text"]: {**d.get("by", {}), **({"person": people.get(d["by"]["person"], d["by"]["person"])}
+                                                                if "person" in d.get("by", {}) else {})}
+                               for d in (status.get("afterApproval") or {}).get("decisions") or ()},
             **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
@@ -852,6 +864,21 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    @staticmethod
+    def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
+        """`revoked`, when the approval stands taken back, and `revoke_command` while an approval can still be: the
+        portal has no button for it."""
+        if revoked := status.get("revoked"):
+            revoked = revoked if isinstance(revoked, dict) else {}
+            who = str(revoked.get("person") or "")
+            return {"revoked": {"date": str(revoked.get("date") or ""), "who": people.get(who, who),
+                                "reason": str(revoked.get("reason") or "")}}
+        started = any(records.get(n) for n in ("branch", "pr", "merge")) or status.get("claim") \
+            or any(str(t.get("state", " ")).strip() for t in tasks)
+        if not records.get("approved") or started or status.get("phase", "plans") != "plans":
+            return {}
+        return {"revoke_command": f'{CQ} record {status["id"]} approved --revoke "<motivo>"'}
 
     @staticmethod
     def _trail(status: Mapping[str, Any], records: Mapping[str, Any], gone: bool) -> list[dict[str, str]]:
@@ -878,12 +905,9 @@ class Tarefas(Panel):
                           "note": notes[name] if here <= 0 else ""})
         return found
 
-    def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict]) -> dict[str, list[dict]]:
+    def _links(self, ctx: PortalContext, spec_id: str, rows: list[dict],
+               nodes: Mapping[str, dict]) -> dict[str, list[dict]]:
         """What `spec_id` depends on and what waits for it, from the schedule's own edges."""
-        try:
-            nodes = {str(n["id"]): n for n in self._verb(ctx, "schedule", "--all").get("nodes") or ()}
-        except Refused:
-            return {"depends_on": [], "dependents": []}
         steps = {r["id"]: "blocked" if r["stage"] == "blocked" else r["lane"] for r in rows}
 
         needs = [str(d) for d in (nodes.get(spec_id) or {}).get("dependsOn") or ()]
@@ -1058,17 +1082,23 @@ class Tarefas(Panel):
                              "progress": {"done": sum(1 for s in work if s["done"]), "total": len(work)}})
         return features, loose, releases
 
-    def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
-        """The schedule's nodes by id and, in words, why there are none (a dependency cycle leaves it without any)."""
+    def _schedule_read(self, ctx: PortalContext) -> tuple[dict[str, dict], str]:
+        """The schedule's nodes by id and why it was refused, "" when it was not. A refused schedule still answers
+        what it can (a dependency cycle leaves it without dates)."""
         code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
-        why = tr("dependências em ciclo, {list}",
-                 list=" → ".join("#" + str(i) for i in payload["cycle"])) if payload.get("cycle") else \
-            str(payload.get("message") or payload.get("error") or tr("o cronograma não respondeu"))
-        return {str(n["id"]): n for n in payload.get("nodes") or ()}, [tr("datas não lidas: {why}",
-                                                                          why=why)] if code else []
+        why = ""
+        if code or payload.get("ok") is False:
+            said = payload.get("message") or payload.get("error")
+            if payload.get("cycle"):
+                why = tr("dependências em ciclo, {list}", list=" → ".join("#" + str(i) for i in payload["cycle"]))
+            else:
+                why = shown_reason(said, str(payload.get("code") or "")) if said else tr("o cronograma não respondeu")
+        return {str(n["id"]): n for n in payload.get("nodes") or ()}, why
 
-    def _schedule_nodes(self, ctx: PortalContext) -> dict[str, dict]:
-        return self._dates(ctx)[0]
+    def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:
+        """`_schedule_read`, with the reason as the epic's health says it."""
+        nodes, why = self._schedule_read(ctx)
+        return nodes, [tr("datas não lidas: {why}", why=why)] if why else []
 
     @staticmethod
     def _detail(features: list[dict], loose: list[dict], nodes: Mapping[str, dict], waits: list[dict]) -> None:
@@ -1168,11 +1198,10 @@ class Tarefas(Panel):
     def decide(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
         """What waits for a person, each with the actions it allows, and `waiting`'s groups: who it waits for and
         the attention it asks, as the verb answers them."""
-        found = self._verb(ctx, "waiting", "--versions")
+        found = self._verb(ctx, "waiting")
         rights = self._rights(ctx)
-        approval = ["approve", "note"] if rights["can_approve"] else ["note"]
         items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
-                  "actions": approval if w["kind"] == "approval" else ["note"] if w.get("spec") or w.get("note") else []}
+                  "actions": ["note"] if w.get("spec") or w.get("note") else []}
                  for w in self._waiting(ctx, found)]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
                    **({} if g["person"] else {"name": tr("sem pessoa definida")}),
@@ -1261,8 +1290,8 @@ class Tarefas(Panel):
         except Exception as refused:  # noqa: BLE001 — a store refusal carries its payload in `err`
             if not (payload := getattr(refused, "err", None)):
                 raise
-            raise Refused(409, str(payload.get("code")), tr("o remoto do store não respondeu, e sem ele não dá para "
-                          "conferir o que mudou: nada foi gravado")) from None
+            raise Refused(409, str(payload.get("code")), str(payload.get("message")),
+                          said_by(payload)) from None
 
     def _retried(self, ctx: PortalContext, argv: list[str]) -> tuple[int, dict]:
         for _ in range(ATTEMPTS):
@@ -1381,7 +1410,8 @@ class Tarefas(Panel):
         if guard is not None:
             _warning, refusal = guard("plan", ctx.root)
             if refusal:
-                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""))
+                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""),
+                              said_by(refusal))
         text_fields(body, "kind", "title", "story", "problem", "subject")
         parent = spec_ref(body.get("parent"), "parent")
         feature = body.get("kind") == "feature"

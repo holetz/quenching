@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# pre-commit — refuse a commit whose staged content or author email leaks, then run the shipped
-# `pre-commit` (identity allowlist and branch protection).
+# pre-commit — the shipped `pre-commit` (identity allowlist, leaks, branch protection) through the
+# path this repository points `core.hooksPath` at. `shared.git.leakCheck: block` in
+# .agents/quenching.json is what makes a leak refuse the commit here.
 # Install: git config core.hooksPath scripts/githooks (see CONTRIBUTING.md).
 set -Eeuo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
-# Generic patterns only: there is no private denylist (retired on 2026-10-27; see CONTRIBUTING.md).
-python3 "$ROOT/quenching/assets/bin/cq" security leak --staged --generic-only --root "$ROOT"
 exec "$ROOT/quenching/assets/githooks/pre-commit"

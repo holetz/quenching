@@ -16,5 +16,19 @@ git_read(verb="release_status", spec=<id>, remote="<remote>")   # no spec= when 
 
 `signal` holds what each stage left; `settings` holds the declared `testIndex`, `executorRoot`, `run`
 and `workItemType`. `test` on with no spec, under `promotion: merge` → step 2 first: the release
-carries the whole inventory. A `publish` signal with `unpushed` or `pending` → read step 5's opening
+carries the whole inventory.
+
+`vulnerabilityCheck: true` → before the stage of `next`, check the commit being released,
+`vulnerabilityCommit`; no sheet, no upgrade is chosen:
+
+```text
+.agents/quenching/bin/cq toolchain outdated --rev <vulnerabilityCommit>   # its dependencies and its policy
+```
+
+Exit 1 or 2 stops the release: show what the verb lists, and for an `unchecked` dependency its reason
+and the way out (fix it and run again, or add it with its reason to
+`specs.release.uncheckedExceptions`). A run step 2 made for this stage counts only when its `commit`
+is that sha. Name the `commit` judged with the result.
+
+A `publish` signal with `unpushed` or `pending` → read step 5's opening
 first.

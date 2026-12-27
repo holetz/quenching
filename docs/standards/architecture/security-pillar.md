@@ -80,8 +80,8 @@ of the pattern it matched. Exactly one mode is required:
 
 | Mode | Scans | Caller |
 | --- | --- | --- |
-| `--staged` | the index's content and the configured `user.email`; with an allowlist declared, the author and committer the commit will carry | the `pre-commit` hook |
-| `--pre-push [--remote <name>]` | the commits named on stdin by git: added lines, messages, author and committer emails (patterns, and the allowlist when declared). A new ref is judged against the destination's remote-tracking refs only (`--remote`, the hook's first argument), or whole without it; an existing ref excludes its old tip and, with `--remote`, the destination's remote-tracking refs too, so a merge of an already published base is not judged again | the `pre-push` hook |
+| `--staged` | the index's content and the configured `user.email`; with an allowlist declared, the author and committer the commit will carry | a person, or a hook of the target's own |
+| `--pre-push [--remote <name>]` | the commits named on stdin by git: added lines, messages, author and committer emails (patterns, and the allowlist when declared). A new ref is judged against the destination's remote-tracking refs only (`--remote`, the hook's first argument), or whole without it; an existing ref excludes its old tip and, with `--remote`, the destination's remote-tracking refs too, so a merge of an already published base is not judged again | the `pre-push` hook of this repository |
 | `--all` | every tracked file | the repository gate, which CI runs |
 
 Three pattern sets feed one scanner, from one module (`quenching/common/leak.py`) that the specs
@@ -102,8 +102,8 @@ guard):
 - **Path patterns**, built at run time from `$HOME`: the home directory and the slug Claude Code
   derives from it. No user name is written into the repository, so a machine with another `$HOME`
   finds nothing that only exists on this one.
-- **A private denylist** outside the repository, one case-insensitive regex per line. The hooks fail
-  closed without it (exit 2); `--generic-only` skips it, for CI, which never sees it.
+- **A private denylist** outside the repository, one case-insensitive regex per line. `cq security leak` fails
+  closed without it (exit 2), the shipped hooks do not require it; `--generic-only` skips it, for CI, which never sees it.
 
 **One resolver finds the denylist**, for `cq security leak`, the store write and the store sync
 (`denylist_source`). The first that answers wins:
@@ -123,13 +123,14 @@ with `~` (`leak-denylist-invalid`), and inside the repository it is taken only w
 line is named by its number. A leading byte order mark is ignored, so it never hides the first term.
 
 **The hooks a target receives warn, and refuse only where the repository says so.** The shipped
-`pre-commit` and `pre-push` call `cq git leak --staged` and `--pre-push`: the same scanner and the
-same patterns, in the `git` package because this module is optional in a target. `shared.git.leakCheck`
+`pre-commit` and `pre-push` run `cq git leak --staged` and `--pre-push` (`pre-commit` through
+`cq git identity --staged --leak`, [hooks.md](../automation/hooks.md) §The leak check of the shipped
+githooks): the same scanner and the same patterns, in the `git` package because this module is optional in a target. `shared.git.leakCheck`
 ([`plugin-configuration.md`](../workflows/plugin-configuration.md)) is `warn` by default, so an upgrade
 never stops a team on an old finding, and `block` refuses. The private denylist counts when it exists
 or is declared, and is never required. A check that is missing, fails or passes 60 seconds is one line
 on stderr and the operation goes on. Only exit 10 of `cq git leak` means "refuse": a Python that breaks
-exits 1. The scan runs in a process of its own, ended with its children at the limit. The verb serves only the hooks, so no
+exits 1. Behind the identity, nothing the leak half raises leaves as 1 or 2. The scan runs in a process of its own, ended with its children at the limit. The verb serves only the hooks, so no
 generated grant names it (`HOOK_ONLY` in `mcp/coverage.py`).
 
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
@@ -141,8 +142,12 @@ on its line; the value stops at whitespace, quotes and `= , : ; ? & / @ ( ) [ ] 
 neighbouring variable name, column or host does not count). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
-the content, never by weakening a pattern or passing `--no-verify`. This repository's own two hooks,
-under `scripts/githooks/`, refuse a finding without the key; pointing `core.hooksPath` at them is a per-machine choice.
+the content, never by weakening a pattern or passing `--no-verify`. This repository declares
+`leakCheck: block`, and its hooks under `scripts/githooks/` differ by side. `pre-commit` only runs the
+shipped one, so a commit may pass when the scan cannot run, with a warning or, with no launcher, in
+silence. The push is the refusal: `pre-push` runs `cq security leak --pre-push --generic-only` before
+the shipped hook, and a scan that cannot run stops the push. Pointing `core.hooksPath` at them is a
+per-machine choice.
 
 ### The identity allowlist
 
@@ -156,6 +161,14 @@ case-insensitively ([`plugin-configuration.md`](../workflows/plugin-configuratio
 - **Malformed** — not a list, empty, or holding a blank or non-string entry — the caller fails
   closed with exit 2 (`identity-allowlist-invalid`; `sp-identity-allowlist-invalid` in the store),
   so a typo never turns the check off.
+- **Unreadable** — something is where the configuration goes and does not tell what is declared —
+  the same callers fail closed with exit 2 (`identity-config-unreadable`; the store keeps its own
+  code): a file that is not a JSON object in UTF-8 without a BOM, an empty one included; no read
+  permission on it or on its folder; a directory, a FIFO or a dangling link in its place; `shared`
+  not an object; `shared.gitIdentity` null; a repeated key that leaves the list unknown. No file, a
+  link to the null device and a `.agents` that is a regular file declare nothing. The message is one
+  line naming the file, the reason and what to fix. The check reads the working tree, so the commit
+  that carries the repaired file is judged by it and passes, with no bypass.
 - **Declared**, every email outside it is a finding labelled `email-not-allowed` that, unlike a
   content excerpt, names the email, followed by the remedy: `git config user.email <an allowed
   address>` before the commit, `git commit --amend --reset-author` after it.
@@ -178,7 +191,7 @@ lease is untouched and no hook is skipped. Three callers apply it:
 
 `cq git identity` sits in the `git` package because every deployed target carries it, while this
 module is optional. `cq deploy` ships `pre-commit` and `pre-push` under
-`.agents/quenching/assets/githooks/`, each calling it and then `cq git leak`. Activation stays the per-machine choice
+`.agents/quenching/assets/githooks/`, each judging the identity and then the leaks. Activation stays the per-machine choice
 above: deploy writes no git configuration, and warns while a target declares the list and its
 `core.hooksPath` does not point at those hooks (`git config core.hooksPath
 .agents/quenching/assets/githooks`).
