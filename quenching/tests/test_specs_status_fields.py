@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 try:
     import _paths  # noqa: F401  — must precede the `quenching` import
@@ -17,8 +18,8 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends.memory import MemoryBackend
-from quenching.specs.commands import cli
-from quenching.specs.commands.read import STATUS_FIELDS
+from quenching.specs.commands import cli, read
+from quenching.specs.commands.read import IDENTITY_FIELDS, STATUS_FIELDS
 from quenching.specs.contract import CONTRACTS
 
 DOC = ("---\ntitle: {title}\ndate: 2026-01-01\n"
@@ -86,6 +87,27 @@ class StatusFields(unittest.TestCase):
         self.assertEqual((first["id"], second["id"]), (1, 2))
         self.assertEqual(first["records.run"]["state"], "continue")
         self.assertEqual(missing, {"id": "42", "found": False})
+
+    def test_the_fields_of_the_document_read_as_the_full_payload_does(self):
+        backend = backends_mod._BACKEND_CACHE[self.tmp]
+        backend.create_spec("archive", "---\ntitle: Done\noutcome: done\napproved: banana\n---\n")
+        backend.create_spec("plans", "no frontmatter at all\n")
+        backend.create_spec("plans", "---\ntitle: Epic\nlevel: epic\n---\n\n## Tasks\n\n"
+                                     "- [ ] S1 a — spec: #1\n- [ ] S2 broken — spec #2\n"
+                                     "- [ ] S3 gone — spec: #99\n")
+        fields = sorted(IDENTITY_FIELDS) + ["records.run.state", "records.approved", "title.x"]
+        for ident in ("1", "2", "3", "4", "5"):
+            short = json.loads(self.run_cq("--specs", ident, "--fields", ",".join(fields))[1])
+            full = json.loads(self.run_cq(ident, "--fields", ",".join(fields))[1])
+            self.assertEqual(json.dumps(full), json.dumps(short["specs"][0]), ident)
+
+    def test_the_fields_of_the_document_build_no_full_payload(self):
+        with mock.patch.object(read, "_status_object", side_effect=AssertionError("built")), \
+                mock.patch.object(read, "open_blocks", side_effect=AssertionError("read")):
+            for field in sorted(IDENTITY_FIELDS):
+                self.assertEqual(0, self.run_cq("--specs", "1,2", "--fields", field)[0], field)
+            with self.assertRaises(AssertionError):
+                self.run_cq("--specs", "1", "--fields", "title,openBlock")
 
     def test_fields_does_not_compose_with_the_contract(self):
         code, out = self.run_cq("1", "--fields", "stage", "--contract", CONTRACTS[0])
