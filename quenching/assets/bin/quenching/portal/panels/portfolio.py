@@ -724,9 +724,10 @@ class Portfolio(Panel):
                 except Refused:   # the portfolio shows why; here the epic only has no row
                     continue
         inside = membership({key: {"items": e["members"]} for key, e in lists.items()}, epics)
-        states = {m["spec"]: _state(m, specs) for e in lists.values() for m in e["members"] if m["spec"]}
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
+        states = self._states(ctx, [e["id"] for e in epics if epic_id in ("", e["id"])], lists,
+                              schedule.get("composites") or {}, specs, everything, gone)
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
@@ -805,6 +806,26 @@ class Portfolio(Panel):
         }
 
 
+    def _states(self, ctx: PortalContext, epics: list[str], lists: Mapping[str, dict],
+                composites: Mapping[str, list[dict]], specs: Mapping[str, dict], rows: Mapping[str, dict],
+                gone: set[str]) -> dict[str, str]:
+        """`{spec: state}` of the members of `epics` and of the stories of their features. `lists` are the epics that
+        were read; of one that was not, the store's index says which specs it lists. A member wins over a story."""
+        stories_of = self._stories_of(composites, rows)
+        direct, below = {}, {}
+        for epic in epics:
+            if epic in lists:
+                found = {m["spec"]: _state(m, specs, gone)
+                         for m in (*lists[epic]["members"], *lists[epic]["under"]) if m["spec"]}
+            else:
+                listed = [s for s, held in composites.items() if any(str(c["epic"]) == epic for c in held)]
+                found = self._stories(ctx, epic, listed, specs, gone)[0]
+            direct.update(found)
+            for feature in found:
+                if feature in stories_of:
+                    below.update(self._stories(ctx, feature, stories_of[feature], specs, gone)[0])
+        return {**below, **direct}
+
     def _items(self, ctx: PortalContext, specs: Mapping[str, dict], nodes: list[dict], states: Mapping[str, str],
                milestones: marcos.Milestones, config: Mapping[str, Any], gone: set[str],
                rows: Mapping[str, dict]) -> dict[str, dict]:
@@ -840,14 +861,15 @@ class Portfolio(Panel):
     @staticmethod
     def _bar_state(node: Mapping[str, Any], states: Mapping[str, str], specs: Mapping[str, dict],
                    gone: set[str]) -> str:
-        """The bar's color: the member's state in its epic, else the spec's own step; a closed spec is `done`."""
+        """The bar's color: the state in its epic or feature, else the spec's own step. The archive says `done` only of
+        a spec no open epic or feature of one lists."""
         node_id = str(node["id"])
         if node_id in gone:
             return "dropped"
-        if node.get("phase") == "archive":
-            return "done"
         if node_id in states:
             return states[node_id]
+        if node.get("phase") == "archive":
+            return "done"
         row = specs.get(node_id) or {}
         return _state({"status": None, "stage": row.get("stage"), "spec": node_id}, specs)
 

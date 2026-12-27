@@ -295,6 +295,24 @@ class Delivery(StoreCase):
         self.assertEqual({"text": "Destravar Sumiu", "spec": "999"}, row["next"])
         self.assertEqual(["a spec 999 não existe"], [m["reason"] for m in row["at_risk"]])
 
+    def bars(self, states, loan=store_loan):
+        self.cli("start", self.sent, "2026-01-05")
+        self.cli("start", self.story, "2026-01-05")
+        self.deliver(self.sent, self.story)
+        with mock.patch.object(read_cmd, "pr_states", return_value=states), \
+                mock.patch.object(epic_cmd, "pr_states", return_value=states):
+            data = portfolio.Portfolio(loan=loan).gantt(self.ctx, {})
+        found = {b["id"]: b["state"] for b in data["bars"]}
+        self.assertEqual(found, {i: data["items"][i]["state"] for i in found})
+        return found[self.sent], found[self.story]
+
+    def test_the_gantt_bar_takes_the_verdict_before_the_archive(self):
+        self.assertEqual(("unmerged", "unread"), self.bars({self.sent: "OPEN"}))
+
+    def test_the_gantt_bars_of_an_epic_that_was_not_read_are_not_shown_as_done(self):
+        refused = Refusing(lambda argv: argv == ["status", self.program])
+        self.assertEqual("unread", self.bars({self.sent: "MERGED"}, refused)[0])
+
     def test_the_stories_of_a_feature_that_was_not_read_are_not_shown_as_done(self):
         self.deliver(self.story)
         row = self.row({self.story: "MERGED"}, Refusing(lambda argv: argv == ["status", self.feature]))
