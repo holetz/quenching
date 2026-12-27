@@ -1530,8 +1530,8 @@ class GitBackend(SpecBackend):
         self.write_specs([(info, text)])
 
     def write_specs(self, items: list[tuple[dict, str]]) -> None:
-        """Replace N documents in ONE local pending write — the batch a triage writes its
-        priorities with; the remote sees it at the next sync.
+        """Replace N documents in ONE local pending write — the batch a release stamp, a scrub
+        or an agent-time run writes with; the remote sees it at the next sync.
 
         Each item is checked against the blob its `info` was read at, on every attempt: a
         document that changed under the caller refuses the whole batch."""

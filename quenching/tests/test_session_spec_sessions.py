@@ -222,6 +222,17 @@ class ConductorTests(unittest.TestCase):
         got = self.specs()
         self.assertEqual((got["acquire"], got["claim"], got["merge"], got["argument"]), ("2", "2", "", ""))
 
+    def test_a_comment_ending_in_a_backslash_does_not_hide_the_next_command(self):
+        for command in ("# note \\\ncq specs claim acquire 1", "echo x # it's \\\ncq specs claim acquire 1",
+                        "echo x \\\\\ncq specs claim acquire 1", "echo $# \"#\" && \\\ncq specs claim acquire 1"):
+            self.assertEqual(spec_sessions.call_specs("shell", {"command": command})[0], {"1"}, command)
+
+    def test_a_continued_line_inside_quotes_is_no_command(self):
+        for command in ('echo "x; cq specs claim acquire \\\n1"', "echo 'x; cq specs claim acquire \\\n1'",
+                        "echo $'it\\'s; cq specs claim acquire \\\n1'",
+                        'echo "a \\\ncq specs claim acquire 1"'):
+            self.assertEqual(spec_sessions.call_specs("shell", {"command": command})[0], set(), command)
+
     def test_a_call_aimed_at_another_repository_is_no_evidence(self):
         aimed = {
             "root": ("quenching_specs_external",

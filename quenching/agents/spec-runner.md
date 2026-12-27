@@ -34,7 +34,7 @@ once, and work only there afterwards.
 - **Without `autonomous`, execute and conclude are two spawns.** Without the word `conclude`, run execute only: when execute leaves every task checked and every task's `verify:` green, return `STATE: continue` with `NOTE: execute-done: <n>/<n> tasks; conclude pending`. Given the word `conclude`, skip develop and execute (already done) and run `/quenching-specs conclude`, resuming from the stage `specs_read(verb="status", spec=<id>)` reports; this holds under either policy.
 - **Take the worktree yourself when your prompt names none.**
   `git_read(verb="state", spec=<id>)`: `isolation.own` → work here, after
-  `cq git worktree adopt --json` (exit 0: links, `worktreeSetup`, and `branch: {base, work}` to
+  `.agents/quenching/bin/cq git worktree adopt --json` (exit 0: links, `worktreeSetup`, and `branch: {base, work}` to
   stamp when the spec has none; `git-worktree-primary` or `git-worktree-slot`: nothing to prepare;
   any other refusal stops the run).
   Not own → run `/quenching-git branch "<id>"`, as an authorized cut, from your checkout: it cuts the

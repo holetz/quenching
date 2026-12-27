@@ -281,11 +281,63 @@ class LiveSessions(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "two"}):  # what the shell exports
             self.assertEqual("ask of two", self.printed(got["cli"])["lastUserMessage"])
 
-    def test_one_listed_session_reads_as_before(self):
-        self.session("one", os.getpid())
-        self.session("gone")                    # recent, but the registry does not list it
+    def opencode(self, *sids: str) -> None:
+        """The fixture database: each of `sids` a session of this repository, written just now."""
+        db = sqlite3.connect(os.environ["QUENCHING_OPENCODE_DB"])
+        db.executescript("CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, directory TEXT, time_updated INT);"
+                         "CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INT, data TEXT);"
+                         "CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INT, data TEXT);")
+        for sid in sids:
+            db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'build', ?, ?)",
+                       (sid, str(self.root), int(time.time() * 1000)))
+            db.execute("INSERT INTO session_message VALUES ('m1', ?, 'user', 1, ?)",
+                       (sid, json.dumps({"text": f"ask of {sid}"})))
+        db.commit()
+        db.close()
+
+    def newer_ended(self, sid: str) -> None:
+        """A transcript the registry does not list, written after every other one."""
+        self.session(sid)
+        later = time.time() + 60
+        os.utime(self.projects / f"{sid}.jsonl", (later, later))
+
+    def test_the_only_live_opencode_session_is_read_not_an_ended_claude_one(self):
+        (self.config / "sessions").mkdir()
+        self.newer_ended("gone")
+        self.opencode("ses_a")
         code, got = self.facts()
-        self.assertEqual(0, code, got)
+        self.assertEqual((0, "ask of ses_a"), (code, got.get("lastUserMessage")), got)
+        self.assertEqual("the only live session", got["resolvedBy"])
+        self.assertNotIn("ended", got)
+
+    def test_over_the_mcp_route_the_only_live_opencode_session_is_read(self):
+        from quenching.mcp import catalog, server
+        (self.config / "sessions").mkdir()
+        self.newer_ended("gone")
+        self.opencode("ses_a")
+        reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": "specs_handoff_facts", "arguments": {}}},
+                              str(self.root), None, catalog.surface())
+        got = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual("ask of ses_a", got.get("lastUserMessage"), got)
+
+    def test_the_only_live_claude_session_is_read_not_the_newest_file(self):
+        self.session("one", os.getpid())
+        self.newer_ended("gone")                # the registry does not list it
+        code, got = self.facts()
+        self.assertEqual((0, "ask of one"), (code, got.get("lastUserMessage")), got)
+        self.assertNotIn("ended", got)
+
+    def test_with_no_live_session_what_is_read_is_named_as_ended(self):
+        (self.config / "sessions").mkdir()
+        self.session("gone")
+        code, got = self.facts()
+        self.assertEqual((0, "ask of gone", True), (code, got["lastUserMessage"], got.get("ended")), got)
+        self.assertIn("ended session", got["resolvedBy"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli.main(["--root", str(self.root), "handoff", "facts"])
+        self.assertIn("warning: no session of this repository is live", buf.getvalue())
 
     def test_without_a_registry_two_recent_transcripts_are_refused(self):
         self.session("one")
