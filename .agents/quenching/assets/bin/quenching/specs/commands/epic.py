@@ -251,7 +251,17 @@ def _read_view(got: object, provider: str | None) -> tuple[str, str, str] | None
     return (state, head, str(commit or "")) if state else None
 
 
-_PR_WEB = re.compile(r"https?://([^/]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)/?")
+# A PR's web page on GitHub and on Azure DevOps, with whatever a person copied after the number.
+_PR_WEB = re.compile(r"https?://([^/?#]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)(?:[/?#].*)?")
+_AZURE_WEB = re.compile(r"https?://[^?#]+/_git/[^/?#]+/pullrequest/\d+(?:[/?#].*)?", re.IGNORECASE)
+
+
+def pr_url_unknown(member: dict) -> bool:
+    """Whether the `pr:` record carries a URL that names no PR this reads: its number alone may be another
+    repository's."""
+    rec = member["frontmatter"].get("pr")
+    url = str(rec.get("url", "")).strip() if isinstance(rec, dict) else ""
+    return bool(url) and not (_PR_WEB.fullmatch(url) or _AZURE_WEB.fullmatch(url))
 
 
 def _asked(argv: list[str], root: str | None, timeout: float) -> object:
@@ -277,6 +287,8 @@ def _one_call(wanted: list, provider: str | None, root: str | None, timeout: flo
     aliases, host, local = {}, None, False
     for n, (_, member, repo) in enumerate(wanted):
         web = _PR_WEB.fullmatch(_pr_target(member))
+        if pr_url_unknown(member):
+            continue
         if web:
             if web[1] != (host := host or web[1]):
                 continue

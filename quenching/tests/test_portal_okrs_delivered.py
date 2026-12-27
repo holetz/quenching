@@ -30,8 +30,10 @@ MERGED_BY_RECORD = "merge:\n  strategy: merge-commit\n  pr: {pr}\n"
 
 
 class Delivered(screen.Case):
-    def delivery(self, pr, recorded=False, extra=""):
+    def delivery(self, pr, recorded=False, extra="", url=None):
         merge = (MERGED_BY_RECORD.format(pr=pr) if recorded else "") + extra
+        if url:
+            merge = f"  url: {url}\n" + merge
         return self.spec(phase="archive", text=ARCHIVED.format(title=f"Entrega {pr}", pr=pr, merge=merge))
 
     def work(self, spec, branch):
@@ -70,8 +72,8 @@ class Delivered(screen.Case):
         self.addCleanup(patched.stop)
         return queries
 
-    def merged_here(self, pr, branch):
-        """A merge of PR `pr` from `branch` in a remote ref of the clone, as `git fetch` leaves it."""
+    def merged_here(self, pr, branch, ref="refs/remotes/origin/main", owner="acme"):
+        """A merge of PR `pr` from `owner`'s `branch` in `ref` of the clone."""
         def git(*argv, data=None):
             return subprocess.run(["git", "-C", self.path, *argv], input=data, capture_output=True, text=True,
                                   check=True).stdout.strip()
@@ -79,8 +81,8 @@ class Delivered(screen.Case):
         tree = git("hash-object", "-w", "-t", "tree", "--stdin", data="")
         first = git("commit-tree", tree, "-m", "a")
         second = git("commit-tree", tree, "-p", first, "-m", "b")
-        subject = f"Merge pull request #{pr} from acme/{branch}"
-        git("update-ref", "refs/remotes/origin/develop",
+        subject = f"Merge pull request #{pr} from {owner}/{branch}"
+        git("update-ref", ref,
             git("commit-tree", tree, "-p", first, "-p", second, "-m", subject))
         patched = mock.patch.object(okrs_cmd, "origin_remote", lambda _root: "https://github.com/acme/app.git")
         patched.start()
@@ -116,6 +118,63 @@ class Delivered(screen.Case):
             self.fresh()
             self.cli("okrs")
         self.assertEqual(["5"], re.findall(r"number: (\d+)", queries[0][4]), "newest first")
+
+    def test_a_url_with_a_suffix_is_read_and_one_not_understood_is_never_asked_by_number(self):
+        self.declare()
+        web = "https://github.com/other/lib/pull/"
+        urls = {1: web + "1/files", 2: web + "2?tab=x", 3: web + "3#discussion", 4: "https://github.com/other/lib/issues/4",
+                5: "github.com/other/lib/pull/5"}
+        specs = {pr: self.delivery(pr, url=url) for pr, url in urls.items()}
+        self.linked(*specs.values())
+        queries = self.provider({pr: ("MERGED", "a") for pr in urls})
+        states, _totals = self.agreed()
+        self.assertEqual({specs[1]: "done", specs[2]: "done", specs[3]: "done", specs[4]: "unread",
+                          specs[5]: "unread"}, states)
+        query = queries[0][4]
+        self.assertEqual(3, query.count('repository(owner: "other", name: "lib")'), query)
+        self.assertNotIn("$owner", query)
+
+    def test_only_a_merge_in_the_base_or_release_branch_from_the_own_owner_proves(self):
+        self.declare()
+        work = "branch:\n  work: fix/{}\n"
+        specs = {pr: self.delivery(pr, extra=work.format(pr)) for pr in (1, 2, 3, 4)}
+        self.linked(*specs.values())
+        self.merged_here(1, "fix/1")
+        self.merged_here(2, "fix/2", ref="refs/heads/feature")
+        self.merged_here(3, "fix/3", ref="refs/remotes/fork/main")
+        self.merged_here(4, "fix/4", owner="stranger", ref="refs/remotes/origin/main")
+        queries = self.provider({pr: ("OPEN", f"fix/{pr}") for pr in (1, 2, 3, 4)})
+        self.merged_here(1, "fix/1")
+        states, _totals = self.agreed()
+        self.assertEqual({specs[1]: "done", specs[2]: "unmerged", specs[3]: "unmerged", specs[4]: "unmerged"}, states)
+        self.assertNotIn("1", re.findall(r"number: (\d+)", queries[0][4]))
+
+    def test_the_screen_does_not_wait_for_git(self):
+        self.declare()
+        spec = self.delivery(1, extra="branch:\n  work: fix/1\n")
+        self.link(spec)
+        release, asked = threading.Event(), []
+        self.addCleanup(release.set)
+
+        def merges(*_args):
+            release.wait(30)
+            return {("1", "acme/fix/1")}
+
+        with mock.patch.object(epic_cmd, "_DEFERRED", epic_cmd.DeferredLookups()), \
+                mock.patch.object(epic_cmd, "_pr_view", lambda *_a: asked.append(1)), \
+                mock.patch.object(okrs_cmd, "_merged_in_git", merges), \
+                mock.patch.object(okrs_cmd, "origin_remote", lambda _root: "https://github.com/acme/app.git"):
+            started = time.monotonic()
+            row = self.row(spec)
+            self.assertLess(time.monotonic() - started, 10)
+            self.assertEqual("unread", row["step"])
+            release.set()
+            for _ in range(100):
+                if self.row(spec)["step"] != "unread":
+                    break
+                time.sleep(0.05)
+            self.assertEqual("done", self.row(spec)["step"])
+        self.assertEqual([], asked, "what git proves is not asked")
 
     def test_nothing_undecided_or_only_planned_asks_nothing(self):
         self.declare()

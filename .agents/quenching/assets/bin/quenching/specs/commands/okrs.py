@@ -7,9 +7,11 @@ with its history. `okr-link` records, corrects or retires what one spec gave one
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 
-from quenching.common.config import origin_remote
+from quenching.common.config import load_config as shared_config, origin_remote, resolve_flow
+from quenching.common.git import origin_head_branch
 from quenching.common.output import say as print
 from quenching.common.workref import PR_FROM_RE
 from quenching.specs import activity, iterations
@@ -18,7 +20,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
-from quenching.specs.commands.epic import _merge_record_names_the_pr, pr_states
+from quenching.specs.commands.epic import (_PR_WEB, _merge_record_names_the_pr, deferred_lookups, pr_states,
+                                           pr_url_unknown)
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -76,29 +79,56 @@ def _result_line(result: dict) -> str:
 
 
 def _merged_in_git(root: str) -> set[tuple[str, str]]:
-    """`(PR, head)` of the pull request merges the local branches and remote refs already hold. Nothing is fetched."""
+    """`(PR, head)` of the pull request merges the remote-tracking base and release branches already hold. Nothing is
+    fetched; a repository whose branches cannot be told proves nothing."""
+    def git(*argv: str) -> list[str]:
+        return subprocess.run(["git", "-C", root, *argv], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=2).stdout.splitlines()
+
     try:
-        r = subprocess.run(["git", "-C", root, "log", "--merges", "--format=%s", "--grep=^Merge pull request",
-                            "--branches", "--remotes"], capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=2)
-    except (OSError, subprocess.SubprocessError):
+        flow = resolve_flow(shared_config(root, detect_provider_info=False), origin_head_branch(root), None)
+        wanted = {f"refs/remotes/origin/{flow[key]}" for key in ("base", "releaseBranch")}
+        refs = [ref for ref in git("for-each-ref", "--format=%(refname)", *sorted(wanted)) if ref in wanted]
+        lines = git("log", "--merges", "--format=%s", "--grep=^Merge pull request", *refs, "--") if refs else []
+    except Exception:  # noqa: BLE001 — git only spares a lookup: what it cannot say the provider is asked
         return set()
-    return {(found[1], found[2]) for line in r.stdout.splitlines() if (found := PR_FROM_RE.match(line))}
+    return {(found[1], found[2]) for line in lines if (found := PR_FROM_RE.match(line))}
+
+
+def _merges(root: str) -> set[tuple[str, str]] | None:
+    """`_merged_in_git`, or None while a process that defers its lookups is still reading it in the background."""
+    deferred = deferred_lookups()
+    if deferred is None:
+        return _merged_in_git(root)
+    got = deferred.get(("git-merges", root), lambda: ("GIT", _merged_in_git(root)))
+    return None if got is None else got[1]
 
 
 def _git_proves(info: dict, merges: set, origin: str) -> bool:
-    """Whether a merge in git names the spec's PR and its `branch.work`, in the repository of `origin`."""
+    """Whether a merge in git names the spec's PR and its `branch.work`, in the repository of `origin` and from its
+    owner, where the subject and `origin` name one."""
     pr, branch = info["frontmatter"].get("pr"), info["frontmatter"].get("branch")
     work = str(branch.get("work", "")).strip() if isinstance(branch, dict) else ""
-    url = str(pr.get("url", "")).lower() if isinstance(pr, dict) else ""
-    # A GitHub URL of another repository numbers its PRs apart from the ones merged here.
-    if "/pull/" in url:
-        repo = "/".join(url.split("/pull/")[0].split("/")[-2:])
-        if not origin.lower().rstrip("/").removesuffix(".git").replace(":", "/").endswith("/" + repo):
+    web = _PR_WEB.fullmatch(str(pr.get("url", "")).strip()) if isinstance(pr, dict) else None
+    place = origin.rstrip("/").removesuffix(".git")
+    number, owner = pr_number(info), None
+    if web:
+        # A GitHub URL of another repository numbers its PRs apart from the ones merged here.
+        if not place.lower().replace(":", "/").endswith(f"/{web[2]}/{web[3]}".lower()):
             return False
-    number = pr_number(info)
-    # GitHub writes `owner/branch`; Azure's merge subject, the branch alone.
-    return bool(work) and any(n == number and work in (head, head.partition("/")[2]) for n, head in merges)
+        number, owner = web[4], web[2].lower()
+    elif "://" in place or re.match(r"[^/]+@[^/]+:", place):
+        owner = place.replace(":", "/").split("/")[-2].lower()
+
+    def own(head: str) -> bool:
+        if head == work:        # Azure's merge subject names the branch alone
+            return True
+        if not head.endswith("/" + work):
+            return False
+        named = head[:-len(work) - 1]
+        return "/" not in named and (owner is None or named.lower() == owner)
+
+    return bool(work) and any(n == number and own(head) for n, head in merges)
 
 
 def _judged(backend, ids, counted: set, root: str) -> tuple[set, dict[str, str]]:
@@ -118,11 +148,17 @@ def _judged(backend, ids, counted: set, root: str) -> tuple[set, dict[str, str]]
         if info is None or info.get("phase") == "archive" and unreadable_record(info, "pr") is not None:
             said[i] = "unread"
         elif info.get("phase") == "archive" and pr_number(info) and not _merge_record_names_the_pr(info):
-            open_[i] = info
-    if open_:
-        merges, origin = _merged_in_git(root), origin_remote(root)
+            if pr_url_unknown(info):
+                said[i] = "unread"
+            else:
+                open_[i] = info
+    merges = _merges(root) if open_ else set()
+    if merges:
+        origin = origin_remote(root)
         open_ = {i: info for i, info in open_.items() if not _git_proves(info, merges, origin)}
-    asked = {str(i): info for i, info in [(i, v) for i, v in open_.items() if i in counted][:LOOKUPS]}
+    # While git is still being read the provider is not asked what git may prove.
+    asked = {} if merges is None else {
+        str(i): info for i, info in [(i, v) for i, v in open_.items() if i in counted][:LOOKUPS]}
     states = pr_states(asked, root, LOOKUP_SECONDS, one_call=True) if asked else {}
     words = {"unmerged": "unmerged", "unverified": "unread"}
     for i, info in open_.items():

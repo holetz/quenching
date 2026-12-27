@@ -489,12 +489,14 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   `totals.unread`; with any `unread`, `totals.floor` says the totals are a floor. A spec the store
   does not return, or whose `pr:` record cannot be read, is `unread`.
 - **When the provider is asked.** A `merge:` record naming the PR proves delivery, and so does a
-  merge already in a local or remote ref, `Merge pull request #N from <owner>/<branch.work>` (nothing
-  is fetched). The rest, for a spec holding a contribution that is not `planned`, go in ONE call,
+  merge already in the remote-tracking base or release branch, `Merge pull request #N from
+  <owner>/<branch.work>` with the owner of `origin` (nothing is fetched). A `pr.url` that names no PR
+  page (GitHub `/pull/N`, Azure `/_git/<repo>/pullrequest/N`, any suffix) is `unread` and never asked
+  by its number alone. The rest, for a spec holding a contribution that is not `planned`, go in ONE call,
   at most 100, newest spec first, killed with its process tree after 8 s: what it did not answer is
   `unread`. GitHub takes one GraphQL query with an alias for each PR; `az repos pr list` takes no
   ids, so on Azure DevOps the call reads the newest 1000 PRs of the repository. The portal never
-  waits on the provider: it keeps its own background lookups.
+  waits on the provider or on that git read: it makes both in the background.
 - **A writer that read first.** `okr-set --expect <version>` (the objective's) and `okr-link
   --expect <version>` (the contribution's; empty: none) are compared inside the store write, on
   every retry: a different one is `sp-okr-changed` and nothing is written. `okr-link --motive` is
