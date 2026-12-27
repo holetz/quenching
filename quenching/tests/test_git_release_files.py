@@ -129,6 +129,38 @@ class Files(unittest.TestCase):
         self.flow.declare({"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}})
         self.assertIn("shallow", self.read()["changelog"]["reason"])
 
+    def advance_elsewhere(self) -> None:
+        """Another clone pushes to `main`, so this one lags it."""
+        other = os.path.join(self.flow.root, f"other-{len(os.listdir(self.flow.root))}")
+        git(self.flow.root, "clone", "-q", self.flow.bare, other)
+        git(other, "-c", "user.email=t@example.com", "-c", "user.name=T", "-c", "commit.gpgsign=false",
+            "commit", "-q", "--allow-empty", "--no-verify", "-m", "elsewhere")
+        git(other, "push", "-q", "origin", "main")
+
+    def fetches(self) -> int:
+        real, calls = release_files._git_run, []
+
+        def counted(cwd, *argv, **kwargs):
+            calls.extend(a for a in argv if a == "fetch")
+            return real(cwd, *argv, **kwargs)
+
+        with mock.patch.object(release_files, "_git_run", counted):
+            self.read()
+        return len(calls)
+
+    def test_it_fetches_only_when_the_clone_lags_the_remote(self):
+        self.assertEqual(0, self.fetches())
+        self.advance_elsewhere()
+        self.assertEqual(1, self.fetches())
+        self.assertEqual(0, self.fetches())
+
+    def test_it_adds_no_fetch_after_release_status(self):
+        self.advance_elsewhere()
+        os.chdir(self.repo)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, git_main(["release", "status", "--json"]))
+        self.assertEqual(0, self.fetches())
+
 
 if __name__ == "__main__":
     unittest.main()
