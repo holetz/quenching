@@ -151,6 +151,90 @@ class Unread(Repo):
         self.commit()
         self.assertIn(("a.txt", 1), self.labels(self.push([], old)))
 
+    def textconv(self, pattern: str | None = "*.conv", driver: str = "x", body: str = "print('converted')"):
+        """A textconv filter for `pattern`; its script reads the file at `sys.argv[1]`."""
+        script = self.root / ".git" / "conv.py"
+        script.write_text(f"import sys\n{body}\n", encoding="utf-8")
+        self.git("config", f"diff.{driver}.textconv",
+                 f'"{pathlib.Path(sys.executable).as_posix()}" "{script.as_posix()}"')
+        if pattern:
+            (self.root / ".git" / "info" / "attributes").write_text(f"{pattern} diff={driver}\n",
+                                                                   encoding="utf-8")
+
+    def test_a_push_judges_the_bytes_a_textconv_filter_hides_and_keeps_what_it_converts(self):
+        self.textconv(body="print(''.join(l for l in open(sys.argv[1]) if not l.startswith('key ')).replace('!', ''))")
+        converted = "gl" + "pat-" + "z" * 20
+        self.stage("a.conv", f"key {KEY}\n".encode())
+        self.stage("b.conv", f"token {converted[:5]}!{converted[5:]}\n".encode())
+        self.commit()
+        found = self.push([])
+        self.assertEqual({"aws-access-key-id", "gitlab-token"}, {f.label for f in found})
+        self.assertEqual(len(found), len({(f.label, f.excerpt) for f in found}))
+
+    def test_a_push_reads_the_blobs_a_textconv_filter_hides(self):
+        self.textconv()
+        self.stage("a.conv", TEXTS["marked.txt"])
+        self.stage("b.conv", IMAGE)
+        commit = self.commit()
+        unread: list[str] = []
+        self.assertEqual([("a.conv", 2)], self.labels(self.push(unread)))
+        self.assertEqual([f"commit {commit[:12]}: b.conv"], unread)
+
+    def test_a_merge_is_asked_about_its_paths_whatever_the_log_config_says(self):
+        self.textconv()
+        self.git("config", "log.diffMerges", "off")
+        self.stage("a.conv", b"base\n")
+        self.commit()
+        self.git("checkout", "-q", "-b", "other")
+        self.stage("a.conv", b"other\n")
+        self.commit()
+        self.git("checkout", "-q", "main")
+        self.stage("a.conv", b"main\n")
+        old = self.commit()
+        subprocess.run(["git", "merge", "other"], cwd=self.root, capture_output=True)
+        self.stage("a.conv", f"key {KEY}\n".encode())
+        self.commit()
+        merge = self.git("rev-parse", "HEAD")
+        self.assertIn(merge, self.converting([old, merge]))
+        self.assertIn("aws-access-key-id", [f.label for f in self.push([], old)])
+
+    def converting(self, shas: list[str]) -> set[str]:
+        with subprocess.Popen(leak._TEXTCONV_KEYS, cwd=self.root, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as declared:
+            return leak._textconv_commits(str(self.root), shas, declared)
+
+    def test_the_default_textconv_driver_applies_with_no_attribute(self):
+        self.textconv(pattern=None, driver="default")
+        self.stage("a.txt", f"key {KEY}\n".encode())
+        self.commit()
+        self.assertEqual(["aws-access-key-id"], [f.label for f in self.push([])])
+
+    def test_what_a_textconv_filter_hides_takes_no_budget_from_the_other_files(self):
+        self.textconv()
+        self.stage("a.conv", TEXTS["stray.txt"])
+        self.stage("z.txt", TEXTS["stray.txt"])
+        self.commit()
+        unread: list[str] = []
+        with mock.patch.object(leak, "UNREAD_BUDGET", len(TEXTS["stray.txt"])):
+            found = self.push(unread)
+        self.assertEqual([("a.conv", 2), ("z.txt", 2)], self.labels(found))
+        self.assertEqual([], unread)
+
+    def test_a_commit_with_no_path_the_filter_converts_costs_no_more_git_processes(self):
+        for name in ("a.txt", "b.txt"):
+            self.stage(name, b"clean\n")
+            self.commit()
+        run = subprocess.run
+
+        def shows() -> list:
+            with mock.patch.object(leak.subprocess, "run", side_effect=run) as spy:
+                self.push([])
+            return [c.args[0] for c in spy.call_args_list if "show" in c.args[0]]
+
+        before = len(shows())
+        self.textconv()
+        self.assertEqual(before, len(shows()))
+
 
 @unittest.skipIf(os.name == "nt", "Windows takes no control character in a file name")
 class Names(Repo):
