@@ -332,9 +332,14 @@ that machine, `opencode-cache typecheck`, over a `node_modules` older than the l
 | From the promote PR to a bump allowed | Minutes | Kind |
 | --- | --- | --- |
 | 12.2.0's sequence: promote CI, then the run on `main`, then one local full gate | 14 + 17 + 35 = 66 | sum of measured runs |
-| On the proof: promote CI, then the local remainder | 14 + 3 = 17 | **estimate** |
+| On the proof: promote CI, then the local remainder | 19 | **measured**, release 12.3.0 |
 
-The next release measures the second row, from the promote to the tag.
+Release 12.3.0, on 2026-12-26: the promote PR opened at 19:19 and merged at 19:34 (the slowest job
+13 min 41 s), the proof answered at once, the local remainder took 175 s and the bump was made at
+19:38; the tag, the push and the GitHub Release followed within 15 s. The back-merge then waited
+more than 9 minutes on the push run of `main` over the same commit, with its own light checks green
+at once; [branching.md](/docs/standards/git/branching.md) §Hotfix and the return to the integration
+branch says what it waits for since.
 
 ## Adopting it in a target
 
@@ -359,6 +364,17 @@ file a reader opens cannot drift apart.
 These are judgement findings, not repairs: moving a temp root, adding a diff selector, choosing a
 narrower close scope and narrowing a task scope are changes to the target's runner, and the align
 reports them with the command that closes them instead of editing the runner.
+
+### Running a declared scope
+
+`cq proof run <task|close|ci>` runs the declared command, keeps its whole output in
+`.quenching/gate/<scope>.log` and prints only the end, so a session does not pay for the log. Declare
+`"rerun"` beside `scopes` with the command that repeats only what failed (`npx jest
+--onlyFailures`): a red run names it.
+
+On a clean tree, `close` and `ci` also leave the record that `cq git pr merge` accepts where the
+project does not demand CI (`shared.ci.enforce`): `ci` for any branch, `close` only for the
+integration branch.
 
 ### The PR check as the closing check
 

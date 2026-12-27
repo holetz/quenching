@@ -142,7 +142,9 @@ those trees against the base that matters.
 replacing the manual run decided on 2026-08-11. Since spec 2722,
 `python3 -m scripts.toolchain.test`, with `--affected` or with the test paths the task names, first
 checks the cited paths and commands in the diff's files (`--paths-stdin`): a finding in a committed
-or indexed file stops it before pytest, one in an untracked file only warns.
+or indexed file stops it before pytest, and so does one in an untracked file git does not ignore,
+when it is in a linked worktree or is named as a target. Any other untracked file, a draft of the
+primary checkout, only warns; an ignored file is never read.
 Two limits are accepted: a cited file that disappears while its citer does not change is caught
 only by the gate, and a citing file whose name is not UTF-8 passes both.
 

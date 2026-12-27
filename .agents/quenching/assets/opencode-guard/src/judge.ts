@@ -2274,3 +2274,137 @@ export function judgeEditContent(env: Env, changes: Array<[string, Change]>, dir
   }
   return found
 }
+
+// --- os testes declarados: o espelho de `test_run` em `test-required.py` -----------------------
+
+/** Um lugar do alvo num escopo, `<nome>` ou `{nome}`. */
+const SLOT = /(?<!\$)(?:<[\p{L}\p{M}\p{N}._-]+>|\{[\p{L}\p{M}\p{N}._-]+\})/gu
+/** O que o lugar vira antes de tokenizar: `<path>` se leria como dois redirecionamentos. */
+const HOLE = "__slot__"
+/** Uma opção que escolhe o que roda, e por isso vale pelo alvo. */
+const SELECTORS = ["--affected", "--lf", "--last-failed"]
+const PYTHON = /^(?:python[0-9.]*|py)(?:\.exe)?$/
+const SHELL_PROGRAMS = ["bash", "sh"]
+
+/** Os comandos declarados em `proof.cost.scopes`, do `rules.json` do repositório de `directory`. */
+export function testScopes(env: Env, directory: string | null): Record<string, string> {
+  const scopes = env.rules.at(directory)?.tests.scopes
+  if (!scopes || typeof scopes !== "object" || Array.isArray(scopes)) return {}
+  return Object.fromEntries(Object.entries(scopes).filter((pair): pair is [string, string] => typeof pair[1] === "string" && !!pair[1]))
+}
+
+/** O segmento a partir do programa, sem `bash`, `sh`, `./` e a versão do interpretador; null em `bash -n`. */
+function testWords(input: string[], redirects: boolean): string[] | null {
+  let words = commandWords(redirects ? input : withoutRedirects(input))
+  if (words.length && SHELL_PROGRAMS.includes(program(words[0]))) {
+    words = words.slice(1)
+    while (words.length && words[0].startsWith("-")) {
+      if (words[0].includes("n")) return null
+      words = words.slice(1)
+    }
+  }
+  if (!words.length) return []
+  const first = words[0].startsWith("./") ? words[0].slice(2) : words[0]
+  return [PYTHON.test(program(first)) ? "python" : first, ...words.slice(1)]
+}
+
+/** Os segmentos do comando, o script de um `sh -c` lido como mais deles. */
+function testSegments(command: string, depth = 0): string[][] {
+  return segments(tokensOf(command)).flatMap((words) => {
+    const inner = commandWords(words)
+    return depth < 3 && inner.length > 2 && SHELL_PROGRAMS.includes(program(inner[0])) && inner[1] === "-c"
+      ? testSegments(inner[2], depth + 1)
+      : [words]
+  })
+}
+
+/** Quantas palavras de `words` o escopo `want` toma, ou null. */
+function taken(want: string[], words: string[], options: boolean): number | null {
+  let at = 0
+  for (const [index, expected] of want.entries()) {
+    const hole = expected.indexOf(HOLE)
+    for (;;) {
+      if (at >= words.length) return null
+      const word = words[at]
+      if (hole >= 0) {
+        const head = expected.slice(0, hole)
+        const tail = expected.slice(hole + HOLE.length)
+        if (SELECTORS.includes(word) || (!(!head && word.startsWith("-")) && word.length > head.length + tail.length &&
+          word.startsWith(head) && word.endsWith(tail))) break
+      } else if (word === expected || (!index && expected.includes("/") && word.endsWith(`/${expected}`))) break
+      if (!(options && index && word.startsWith("-"))) return null
+      at += 1
+    }
+    at += 1
+  }
+  return at
+}
+
+/** Para cada lugar em que o comando roda `scope`, as palavras que o seguem ali. */
+function extras(scope: string, command: string[][]): string[][] {
+  const holed = scope.replace(SLOT, HOLE)
+  const redirects = tokensOf(holed).some((word) => /^[<>&|]+$/.test(word) && /[<>]/.test(word))
+  const want = testSegments(holed).map((part) => testWords(part, redirects))
+  if (!want.length || !want.every((words): words is string[] => !!words?.length) || want[0][0].startsWith(HOLE)) return []
+  const got = command.map((part) => testWords(part, redirects))
+  const found: string[][] = []
+  for (let start = 0; start + want.length <= got.length; start += 1) {
+    let count: number | null = null
+    let words: string[] = []
+    for (const [offset, wanted] of want.entries()) {
+      const each = got[start + offset]
+      count = each === null ? null : taken(wanted, each, holed !== scope)
+      if (count === null) break
+      words = each!
+    }
+    if (count !== null) found.push(words.slice(count))
+  }
+  return found
+}
+
+/** O escopo de cada `cq proof run <escopo>` do comando. */
+function proofRuns(command: string[][]): string[] {
+  return command.flatMap((part) => {
+    let words = testWords(part, false) ?? []
+    if (words[0] === "python") words = words.slice(1)
+    return words.length > 3 && ["cq", "cq.cmd"].includes(program(words[0])) && words[1] === "proof" && words[2] === "run" &&
+      ["task", "close", "ci"].includes(words[3]) ? [words[3]] : []
+  })
+}
+
+/** Se `command` roda testes, e se roda mais do que o escopo de uma task. */
+export function testRun(command: string, scopes: Record<string, string>): { ran: boolean; wide: boolean } {
+  // Uma aspa aberta não tokeniza, e um comando assim não roda teste nenhum: o `decide` do Python cala igual.
+  try {
+    return readRun(command, scopes)
+  } catch {
+    return { ran: false, wide: false }
+  }
+}
+
+function readRun(command: string, scopes: Record<string, string>): { ran: boolean; wide: boolean } {
+  const parts = testSegments(command)
+  const task = scopes.task
+  const verbs = proofRuns(parts)
+  let ran = verbs.length > 0
+  let wide = !!task && verbs.some((verb) => verb !== "task")
+  if (task && extras(task, parts).length) return { ran: true, wide }
+  for (const scope of [scopes.close, scopes.ci]) {
+    const found = scope ? extras(scope, parts) : []
+    if (!found.length) continue
+    ran = true
+    if (task && scope !== task && found.some((rest) => rest.every((word) => word.startsWith("-")))) wide = true
+  }
+  return { ran, wide }
+}
+
+/** O aviso de uma rodada mais larga que o escopo de uma task; nunca nega. */
+export function judgeTestRun(env: Env, command: string, cwd: string): Found {
+  const found: Found = { deny: [], ask: [], warn: [] }
+  const scopes = testScopes(env, repository(env, cwd))
+  if (Object.keys(scopes).length && testRun(command, scopes).wide) {
+    found.warn.push(`test-required: this run is wider than one task needs: while a task is open use \`${scopes.task}\` ` +
+      "(`proof.cost.scopes.task`); the close and CI scopes are right at the close of the spec.")
+  }
+  return found
+}

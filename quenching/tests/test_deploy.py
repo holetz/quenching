@@ -305,6 +305,17 @@ class Deploy(unittest.TestCase):
                                   "\n".join(built["warnings"]))
                 self.assertNotIn("quenching-spec-runner", "\n".join(built["warnings"]))
 
+    def test_only_the_reviewer_is_granted_the_run_of_the_gate(self):
+        for mount in ("all", "core"):
+            built = deploy_tree.build_tree(
+                PLUGIN_ROOT, self.target, ["quenching-specs", "quenching-proof"], ["claude", "opencode"],
+                mcp={"mount": mount, "command": ["python3"]})
+            named = {rel.rsplit("/", 1)[-1] for rel, (data, _mode) in built["tree"].items()
+                     if "/agents/spec-" in rel or "/agents/quenching-" in rel or rel.endswith("SKILL.md")
+                     if b"cq proof run" in data.split(b"\n---\n")[0]}
+            with self.subTest(mount=mount):
+                self.assertEqual({"spec-reviewer.md", "quenching-spec-reviewer.md"}, named)
+
     def configure_projections(self, value):
         self.write(".agents/quenching.json",
                    json.dumps({"shared": {"projections": value}}, indent=2) + "\n")
@@ -1902,7 +1913,7 @@ class McpGrants(unittest.TestCase):
         self.assertNotIn("Bash(.agents/quenching/bin/cq:*)", grants)
         self.assertNotIn("Bash(.agents/quenching/bin/cq.cmd:*)", grants)
         for launcher in ("cq", "cq.cmd"):
-            for verb in ("deploy", "specs serve", "specs sync", "portal"):
+            for verb in ("deploy", "specs serve", "specs migrate", "portal"):
                 self.assertIn(f"Bash(.agents/quenching/bin/{launcher} {verb}:*)", grants)
             self.assertNotIn(f"Bash(.agents/quenching/bin/{launcher} specs status:*)", grants)
         self.assertNotIn("take", grants)

@@ -54,6 +54,8 @@
   "triggers": {
     "shouldTrigger": [
       "create a spec",
+      "responder os achados",
+      "answer the findings",
       "crie um épico",
       "refine spec 12 until it is ready",
       "build spec 12 task by task",

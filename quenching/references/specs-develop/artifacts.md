@@ -26,6 +26,10 @@ The call is all or nothing. It refuses with exit 2 and writes none of them on:
 - an empty body (`sp-write-empty-body`): a section with nothing in it is `- none — <reason>`;
 - a repeated heading, or one outside the canonical thirteen.
 
+**To add to a section, pass `append=true`**: the body is only the addition and lands after what is
+there (not with `scope`). A write without it that drops lines answers `removed` and the way back:
+`restore`, a command that prints the document as it was, or `previous`, the old text.
+
 With no server, the CLI takes the same set as a stream on stdin, each body opened by its
 `## <Heading>` line: `cq specs section "<slug>" "<Heading>,<Other Heading>" --write`, <!-- cli: fallback -->
 with the heredoc delimiter quoted (`<<'BODY'`). The headings in the stream must equal the ones on the

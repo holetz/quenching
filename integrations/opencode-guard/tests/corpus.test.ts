@@ -8,7 +8,8 @@ import { disk } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { entry } from "./entry.ts"
 import {
-  NOBODY, changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditContent, judgeProtect, judgeShell, verdict,
+  NOBODY, changesOf, judgeCoauthor, judgeCommitMessage, judgeEdit, judgeEditContent, judgeProtect, judgeShell, judgeTestRun,
+  verdict,
 } from "../src/judge.ts"
 
 const HERE = new URL(".", import.meta.url).pathname
@@ -24,6 +25,7 @@ interface Case {
   branch: string
   git: Record<string, unknown>
   files?: Record<string, string>
+  tests?: { scopes: Record<string, string> }
   worktree?: { pointer?: "relative" | "crlf"; dir?: string; marker?: boolean; originHead?: string; primaryLink?: boolean; links?: Record<string, string>; primaryDirs?: string[]; primaryLinks?: Record<string, string> }
   layout?: { gitStore?: boolean; gitPointer?: boolean; submodule?: boolean; bare?: boolean; alias?: string }
   event: Record<string, any>
@@ -97,6 +99,7 @@ function stage(item: Case, index: number | string) {
   mkdirSync(join(root, RELATIVE, ".."), { recursive: true })
   writeFileSync(join(root, RELATIVE), JSON.stringify({
     version: 1, constants: shipped.constants, edits: shipped.edits, git: item.git, generated: { prefixes: [], files: [] },
+    tests: item.tests ?? { scopes: {} },
   }))
   for (const [rel, content] of Object.entries(item.files ?? {})) {
     mkdirSync(join(root, rel, ".."), { recursive: true })
@@ -119,6 +122,8 @@ async function run(item: Case, index: number): Promise<{ decision: string; text:
       return verdictOf(judgeProtect(env, root, event.mode, event.lines ?? ""))
     case "deny-claude-coauthor":
       return verdict(judgeCoauthor(env, event.tool_input.command, event.cwd))
+    case "test-required":
+      return verdict(judgeTestRun(env, event.tool_input.command, event.cwd))
     case "guard-edits": {
       const changes = changesOf(event.tool_input)
       const paths = changes.map(([path]) => path)

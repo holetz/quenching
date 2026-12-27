@@ -211,8 +211,7 @@ def open_backend(root: str, envelope: dict | None = None) -> tuple[SpecBackend |
         az, err = open_azure_backend(root)
         if err:
             return None, err
-        from quenching.specs.sync import wrap_if_enabled   # local: sync imports this package
-        backend = wrap_if_enabled(az)                       # type: ignore[assignment]
+        backend = az                                        # type: ignore[assignment]
     else:
         return None, provider_refusal(root, cfg)
     if not isinstance(backend, GitBackend) and (cfg.get("present") or root not in _TRACKERS):

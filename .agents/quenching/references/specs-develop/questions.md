@@ -116,8 +116,7 @@ reaches them as the §1 decision sheet.** The end of a flow is any terminal repo
 `/quenching-specs execute` (finished or paused), `/quenching-specs conclude`, `orchestrate`,
 `autopilot` and the router's §Declared autonomy. The residuals are:
 
-- an open tension registered as a finding, a `decision:` that changed scope or a contract and asks to
-  be ratified, a declined candidate that leaves a cost behind;
+- a `decision:` that changed scope or a contract and asks to be ratified;
 - a blocked task, a residual `## Open Decisions` entry, a `## Outcome` still missing;
 - a PR waiting for its merge, a post-merge step still owed (`/quenching-git cleanup`, a `needs-human`
   row of the reconcile), a target acceptance `not performed`;
@@ -134,6 +133,24 @@ language, and the conductor presents those lines as one sheet:
 `NOTE: needs-human: D1 <question> | A (recommended): <option> — <why> | B: <option> | next: <exact command>`.
 **Under `autonomous`** the final report carries the sheet ready and the run continues without an
 answer; the human answers when they read it.
+
+### The findings line
+
+A finding is not a residual: it is counted, never a `D<n>`, never the `→` line and never asked here.
+`/quenching-specs findings` asks it. `conclude` step 9, `autopilot` step 8 and the report of `align`
+print exactly one of these lines, the words in the conversation language, the number and the command
+unchanged:
+
+- `Findings waiting for you: <n> — answer them with /quenching-specs findings`
+- `Findings waiting for you: 0`
+- `Findings waiting for you: not counted (<sp-code>)`
+
+`<n>` is `waiting` + `overdue` of one `specs_read(verb="findings", count=true)`. An answer carrying
+`unreadable`, or a refusal, prints `not counted`. Where the answer is `sp-element-unsupported`, say
+once that this store keeps no findings, instead of the line; with no specs store, print none. Zero is
+printed, so a missing line is always a fault. It is the last line of the report: after the next-step
+block and before any question call or the reply format of a sheet. A sub-agent's fixed return is
+unchanged; the session that talks to the person prints it.
 
 ## Who answers, and who is argued with — the calculated pass
 

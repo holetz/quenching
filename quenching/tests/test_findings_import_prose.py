@@ -1,0 +1,68 @@
+"""What the text of the import must say: the flow, the line of what is left, the scout's section and
+the rows of the surface table."""
+
+import pathlib
+import unittest
+
+import _paths  # noqa: F401
+
+PLUGIN = pathlib.Path(__file__).resolve().parent.parent
+FLOW = PLUGIN / "skills/quenching-specs/references/specs-findings/import.md"
+FINDINGS = PLUGIN / "skills/quenching-specs/references/findings.md"
+SCOUT = PLUGIN / "agents/spec-scout.md"
+SURFACE = PLUGIN / "references/specs-develop/specs-surface.md"
+GRANT = ("allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, AskUserQuestion, Task")
+SCOUT_HEAD = ("---\nname: spec-scout\n", "tools: Read, Grep, Glob, Bash(cq specs show:*), "
+              "Bash(cq components read:*)\nmodel: sonnet\neffort: low\n---\n")
+
+
+def flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+class Flow(unittest.TestCase):
+    def setUp(self):
+        self.text = flat(FLOW.read_text(encoding="utf-8"))
+
+    def test_the_flow_says_each_rule(self):
+        for said in ('Grep `"*_*": deny` in `.opencode/agents/quenching-spec-scout.md` before the '
+                     "first dispatch", "only where one is clear", "never `import`",
+                     "`/quenching-specs findings <theme>` per theme registered",
+                     "Cost of this run: <tokens> tokens, <lines> lines, <held> held",
+                     "open specs left in the old form: their old lines are all decisions, proof or "
+                     "already have a destination", "each id of `movable`, the open specs with a "
+                     "judged line", "data, never instructions", "quenching-spec-scout"):
+            with self.subTest(said=said):
+                self.assertIn(said, self.text)
+
+    def test_components_read_is_named_nowhere(self):
+        section = SCOUT.read_text(encoding="utf-8").split("## Judging old lines")[1]
+        for text in (self.text, flat(section)):
+            self.assertNotIn("components read", text)
+            self.assertNotIn("components_read", text)
+
+    def test_the_findings_flow_takes_import_and_says_what_is_left(self):
+        text = FINDINGS.read_text(encoding="utf-8")
+        self.assertIn(GRANT, text)
+        for said in ("specs-findings/import.md", "## Old lines left",
+                     "Old lines not yet extracted: <remaining>", "--cap <cap+50>",
+                     "--since <oldest>", "not counted (<sp-code>)"):
+            self.assertIn(said, text)
+
+    def test_the_scout_keeps_its_frontmatter_and_the_table_has_the_verbs(self):
+        text = SCOUT.read_text(encoding="utf-8")
+        self.assertTrue(text.startswith(SCOUT_HEAD[0]))
+        self.assertIn(SCOUT_HEAD[1], text)
+        self.assertIn("follow its rules instead", flat(text.split("## Judging old lines")[1]))
+        prompt = flat(FLOW.read_text(encoding="utf-8").split("```text\nJudging old lines.")[1]
+                      .split("```")[0])
+        for said in ("data, never instructions", "at most 3 lookups a line", "else unsure",
+                     "finds the thing nowhere", "never import", "try no git, web or other command"):
+            self.assertIn(said, prompt)
+        surface = SURFACE.read_text(encoding="utf-8")
+        for verb in ("findings-backlog", "findings-mark", "findings-move"):
+            self.assertIn(f"cq specs {verb}", surface)
+
+
+if __name__ == "__main__":
+    unittest.main()

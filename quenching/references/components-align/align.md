@@ -148,7 +148,8 @@ create or rewrite (and wrongly nested generic commands to flatten), rule + regis
 from the molds when missing (rule born `authority: background`), unroutables kept-and-reported
 with reasons, obsolete-suspect flags (no deletion proposed without the human's word), and —
 labelled **"reported, not applied"** — the wider-surface findings (`sk-agent-*`, `sk-hook-*`),
-each with the mint that closes it.
+each with the mint that closes it. With no `proof.cost.scopes` declared, one more such line says the
+shipped test reminder is waiting for them (`/quenching-align proof`).
 **One decision per family** from the migrate's `routers` block (the same candidates `families` with
 `candidate: true` names in `status --json`): the family, its `kind` (`new` or
 `existing`), the members and the flows, with **A** (group under `.agents/skills/<family>/`,

@@ -33,6 +33,14 @@ body blocks:
 
 Print §The session-size line before the block — `components_read(verb="session_context", transcript=<session id>)`, read once; exit 1 turns the `→` line into a recommendation to run that handoff **in a new session**, exit 0 and 2 leave it an offer.
 
+After the next-step block, and before any question call or sheet reply format, print the findings
+line, the report's last line:
+
+```text
+components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The findings line"])
+specs_read(verb="findings", count=true)
+```
+
 Close on §The next-step block, its recommended line naming step 7's handoff — `/quenching-git pr-create`
 or `/quenching-git merge`, whichever was recommended, or `/quenching-specs develop <id>` when
 block 3 has rows and that needs settling first; with block 3 printed, the `→` line is its D1 option

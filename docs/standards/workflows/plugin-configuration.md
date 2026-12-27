@@ -260,7 +260,7 @@ A built-in list of unambiguous Python caches applies before the key and cannot b
 `.pyright`, `.tox`, `.nox`, `htmlcov`, `.coverage`, `.coverage.*`, `*.egg-info`, `.eggs`,
 `pip-wheel-metadata`, `.cache`, `.ipynb_checkpoints`, `.hypothesis` and `node_modules`, plus the two
 root caches `cq` writes itself, `.quenching/git-base-cache.json` and `.quenching/git-ci-cache.json`, the
-gate's own output at the root — `.quenching/gate/`, where `scripts/verify_repo.sh` rewrites the gate
+gate's own output at the root — `.quenching/gate/`, where `cq proof run` rewrites the gate
 record `record.json` on every run, the logs `.quenching/gate.log` and `.quenching/gate-<id>.log`
 (`.quenching/gate*.log`) and the exit file a detached gate writes beside them (`.quenching/gate*.exit`) — and the per-user bootstrap `cq deploy --write` regenerates, `.quenching/bootstrap/`, so a slot that only
 holds them is released clean. `build/` and
@@ -286,7 +286,7 @@ Ownership follows the meaning of the key, not the module that happens to read it
 | `specs` | Azure state and placement mappings, `subjects`, `tagCatalog`, `workItemTypes`, `estimate`, `artifactLanguage`, `card`, `cardAt` | provider-owned plan lifecycle and proposal conventions |
 | `delivery` | `provider` | the delivery front's explicit provider declaration; it chooses no pipeline policy |
 | `ops` | `opsRoot`, `router`, `registry` | operations inventory, router and generated registry |
-| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost |
+| `proof` | `proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof`, `cost` | verification inventory, layers, coverage evidence and the run's declared cost, `cost.rerun` (the command that repeats only what failed) included |
 
 The shared loader discovers the home, parses JSON, derives provider metadata, and classifies the
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
@@ -402,7 +402,7 @@ caller of the base chain ([branching.md](../git/branching.md) §The two flows):
   and matches nothing. Absent: nothing is announced ([branching.md](../git/branching.md) §Hotfix and
   the return to the integration branch).
 - `shared.ci.enforce` — `required` (default), `when-present` or `off`: whether `cq git pr merge`
-  demands green CI. A relaxed value needs the gate record `scripts/verify_repo.sh` wrote for the
+  demands green CI. A relaxed value needs the gate record `cq proof run` wrote for the
   PR's head; a red, skipped or unreadable check refuses under every value.
 - `shared.ci.integrationEnforce` — the same values, applied only to a PR whose base, as the provider
   reports it, is the integration branch, where an `affected` gate record also proves; absent

@@ -176,6 +176,37 @@ It judges only where `shared.git.testRequired` is declared
 It runs no test and judges no coverage or quality. A malformed value warns and judges nothing, and
 the hook fails open like its neighbours.
 
+## The test reminder and the wide-run warning
+
+<!-- rules -->
+
+**Where a repository declares `proof.cost.scopes`, its sessions are reminded of them; nothing is
+blocked.** The same `assets/hooks/test-required.py` answers the dispatcher through `decide`, and
+`opencode-guard` applies the same rules (`testRun` in `judge.ts`). Both read the `tests.scopes`
+block `cq deploy` writes into [`rules.json`](#the-declarative-rules) from the repository's own
+configuration, so a changed scope takes effect at the next `cq deploy --write` and `--check` reports
+the difference. `modules.json` declares the three handlers with `"when": "testScopes"`: a target
+with no scope gets none and starts no process. The `PreToolUse` `if` rules are derived from the last
+plain word of each scope, plus `*cq*proof*run*`.
+
+- **A test run** is a shell segment that runs a declared scope (assignments, wrappers, `bash`, `sh`,
+  `./` and the interpreter's version set aside; the slot takes one argument that is not an option, or
+  `--affected`, `--lf`, `--last-failed`), or `cq proof run <task|close|ci>`. Quoted text and
+  `bash -n` are not runs. A scope that starts with the slot is not written to `rules.json`.
+- **A wide run** is a `close` or `ci` run, or `cq proof run close|ci`, while a different `task` scope
+  is declared. It is warned, never denied, and the text says the run is right at the close.
+- **The reminder.** An edit of a code file leaves `quenching-test-pending` in the worktree's git dir,
+  a test run removes it, and `Stop` removes it and tells the agent once through
+  `additionalContext`, never `decision: block`. Code is what `shared.git.testRequired.code` or
+  `.tests` matches where declared, else anything but `.md`, `.mdx`, `.txt`, `.rst`, `.git/` and
+  `.quenching/`.
+- **In OpenCode** there is no end-of-turn event: both are instruction entries, the reminder
+  (`quenching.pending`) cleared by a test run and the warning (`quenching.wide-run`) by the next run
+  that fits one task.
+
+It does not see an edit made through the shell, it is not wired to `SubagentStop`, and a red run
+counts as a run.
+
 ## The leak check of the shipped githooks
 
 <!-- rules -->
@@ -377,19 +408,18 @@ hook the repository writes into its own `.claude/settings.json`: the declaration
 reviewed like that file, so no new grant is involved. The repository's own older entries stay
 its own; removing them is its change.
 
-**End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three bodies. In this
-repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty markers
+**End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three kinds of body.
+`test-required` is the shipped one ([above](#the-test-reminder-and-the-wide-run-warning)). In this
+repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty marker
 `.quenching/hooks/deploy-pending` (a source under `quenching/skills|references|assets` was edited)
-and `gate-pending` (any edit) on `PostToolUse` of Edit/Write, clears them when the shell finishes a
-`cq deploy … --write` or a test lane (`PostToolUse` of the shell fires only on success, so no exit
-code is read), and `Stop` blocks **once**: it deletes the markers as it blocks and answers `{}` under
-`stop_hook_active`, so the turn after the reminder is never blocked again. The quiet path costs one
-`os.path.exists` per marker. Its `PostToolUse` is declared twice: Edit/Write and PowerShell with no
-`if`, and Bash with one `if` rule per command form it clears — `Bash(*cq*deploy*--write*)`,
-`Bash(*scripts.toolchain.test*)` and `Bash(*verify_repo.sh*)` — so any other Bash call starts no
-process. The rules only save cost: the body still matches the command itself, so a harness that
-ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered
-handler. Shipped with `quenching-specs`: `spec-pointer` shares the
+on `PostToolUse` of Edit/Write, clears it when the shell finishes a `cq deploy … --write`
+(`PostToolUse` of the shell fires only on success, so no exit code is read), and `Stop` blocks
+**once**: it deletes the marker as it blocks and answers `{}` under `stop_hook_active`, so the turn
+after the reminder is never blocked again. The quiet path costs one `os.path.exists`. Its
+`PostToolUse` is declared twice: Edit/Write and PowerShell with no `if`, and Bash with the one rule
+`Bash(*cq*deploy*--write*)` — so any other Bash call starts no process. The rule only saves cost:
+the body still matches the command itself, so a harness that ignores `if` gets the same result, and
+the PowerShell tool, never measured, keeps the unfiltered handler. Shipped with `quenching-specs`: `spec-pointer` shares the
 `SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
 a constant pointer to `cq specs status <id>` for a `plan/<id>-…` or semantic `<type>/<id>-…` branch (`{}` elsewhere);
 `report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
@@ -703,13 +733,12 @@ answer, and the runner and the orchestrator detect the worktree from git, so ado
 on the message.
 
 **`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
-`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on
-`scripts/verify_repo.sh` without a `QUENCHING_TEST_SCOPE` assignment and on `pytest` with no target,
-the narrowest test range `AGENTS.md` asks for. Its `if` names `*verify_repo.sh*` and `*pytest*` for
-`Bash` and `PowerShell`. It reads the command through the tokenizer of
-`quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent. Cost claim: every shell
-call matching one of those rules × one regex and, on a hit, one tokenize inside the dispatcher
-process; zero tokens on no-match and no process on any other call.
+`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on `pytest`
+with no target, which no declared scope expresses; the `verify_repo.sh` runs are the shipped
+`test-required`'s. Its `if` names `*pytest*` for `Bash` and `PowerShell`. It reads the command
+through the tokenizer of `quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent.
+Cost claim: every shell call matching the rule × one regex and, on a hit, one tokenize inside the
+dispatcher process; zero tokens on no-match and no process on any other call.
 
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
@@ -830,8 +859,8 @@ bodies read), never by a copy of the values.
   declared activates them.
 - **Session surfaces**: no session permission rule is written — one is read after the agent's and the
   last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
-  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer and the deploy and
-  gate pendings; the `compaction` hook writes the pointer again.
+  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer, the deploy and
+  test pendings and the wide-run warning; the `compaction` hook writes the pointer again.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's
   `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's

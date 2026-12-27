@@ -214,7 +214,7 @@ class Coverage(unittest.TestCase):
 
     def test_the_residue_keeps_the_exceptions_and_the_verbs_with_no_tool(self):
         specs = coverage.cli_residue(("specs",))
-        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "sync")):
+        for path in (("specs", "serve"), ("specs", "migrate"), ("specs", "export")):
             self.assertIn(path, specs)
         self.assertNotIn(("specs", "status"), specs)
         self.assertEqual(coverage.cli_residue(("git",)),
@@ -230,7 +230,7 @@ class Coverage(unittest.TestCase):
 
     def test_a_pillar_with_no_tool_below_collapses_to_one_path(self):
         self.assertEqual(coverage.cli_residue(("portal",)), [("portal",)])
-        self.assertEqual(coverage.cli_residue(("specs", "sync")), [("specs", "sync")])
+        self.assertEqual(coverage.cli_residue(("specs", "serve")), [("specs", "serve")])
 
     def test_the_whole_router_residue_has_each_path_once_and_never_the_lease_take(self):
         whole = coverage.cli_residue(())
@@ -240,6 +240,13 @@ class Coverage(unittest.TestCase):
         self.assertFalse(any(path[:3] == ("specs", "claim", "take") or path == ("specs",)
                              or path == ("specs", "claim") for path in whole))
         self.assertEqual(coverage.cli_residue(("specs", "claim", "take")), [])
+
+    def test_running_the_gate_reaches_only_the_grant_that_names_it(self):
+        self.assertEqual([("proof", "run")], coverage.cli_residue(("proof", "run")))
+        self.assertEqual([], coverage.cli_residue(("proof",)))
+        self.assertNotIn(("proof", "run"), coverage.cli_residue(()))
+        self.assertEqual([("proof",)], coverage.cli_residue(("proof",), frozenset({"specs"})))
+        self.assertEqual([], catalog.verb_names(("proof", "run")))
 
     def test_a_prefix_that_names_no_verb_is_left_to_the_caller(self):
         self.assertIsNone(coverage.cli_residue(("specs", "bogus")))

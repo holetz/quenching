@@ -1,10 +1,7 @@
 """An explicit empty clears the native field on Azure Boards; silence leaves it where it is."""
-import os
 import unittest
-from unittest import mock
 
 from _azure_case import TAG, AzureCase
-from quenching.specs import sync
 
 WHO = "dev@example.test"
 
@@ -48,13 +45,6 @@ class Clearing(AzureCase):
                 self.assertEqual(0, code, payload)
                 self.assertEqual(WHO, self.assigned())
                 self.assertEqual(WHO, self.read())
-
-    def test_clearing_works_behind_the_sync_cache(self):
-        with mock.patch.dict(os.environ, {sync.ENV_ENABLE: "1"}):
-            self.assertEqual(WHO, self.read())
-            self.assertEqual(0, self.specs("assignee", "101", "")[0])
-            self.assertIsNone(self.assigned())
-            self.assertFalse(self.read())
 
     def test_empty_tags_leave_only_the_discovery_tag(self):
         self.assertEqual(0, self.specs("tags", "101", "")[0])

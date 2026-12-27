@@ -77,7 +77,7 @@ class ManifestSurfaceTests(unittest.TestCase):
         commands = _commands_on_disk()
         expected = {
             "knowledge": 8,
-            "specs": 13,
+            "specs": 14,
             "components": 10,
             "git": 15,
             # The fronts are arguments of `/quenching-align` since spec 676: no skill of their own.
