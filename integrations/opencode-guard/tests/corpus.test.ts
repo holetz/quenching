@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { afterAll, describe, expect, it } from "vitest"
-import { guard } from "../src/guard.ts"
+import { WARN_KEY, guard } from "../src/guard.ts"
 import { disk } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { entry } from "./entry.ts"
@@ -165,12 +165,12 @@ describe("o corpus de conformidade dos hooks", () => {
 
 describe("o corpus da shell pela entrada do plugin", () => {
   const cases: Case[] = corpus.cases.filter((item: Case) => ["guard-shell", "deny-claude-coauthor"].includes(item.body))
-  /** A resposta do plugin a uma chamada: um `ask` é negado, e um aviso fica guardado para a sessão. */
+  /** A resposta do plugin a uma chamada: um `ask` é negado, e um aviso chega à sessão pela entrada de instrução. */
   const answer = async (item: Case, index: string, change: (command: string) => string = (command) => command) => {
     const { env, event } = stage(item, index)
     const wired = await entry(env, event.cwd)
     const got = await wired.shell(change(event.tool_input.command))
-    return { ...got, warned: (wired.wired.pending.get("ses_1") ?? []).join("; ") }
+    return { ...got, warned: wired.entries.get(WARN_KEY) ?? "" }
   }
 
   cases.forEach((item, index) => {
