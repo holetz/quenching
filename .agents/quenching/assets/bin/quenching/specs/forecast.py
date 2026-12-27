@@ -556,6 +556,32 @@ def integration_alert(calendar: dict, archived: list[dict], store: dict, policy:
 
 
 # -- reading the store once -------------------------------------------------------- #
+class _Moved(Exception):
+    """A read the feed changed under: it answers this call and `kept` stores nothing."""
+
+    def __init__(self, events: dict) -> None:
+        super().__init__()
+        self.events = events
+
+
+def feed_events(backend) -> dict[str, list[dict]]:
+    """`events_by_spec` of the whole activity feed: the one read of it, made once per content of
+    the feed (`SpecBackend.kept`), for every forecast and every history. A refused read raises
+    and keeps nothing."""
+    key = backend.events_key()
+
+    def make():
+        events = events_by_spec(backend.list_events(None, None)[0])
+        if key is not None and backend.events_key() != key:
+            raise _Moved(events)
+        return events
+
+    try:
+        return backend.kept("events", key, make, always=True)
+    except _Moved as moved:
+        return moved.events
+
+
 def read_store(backend) -> dict:
     """`{open, archived, events, feed}`: every spec document of both phases in one batch each
     and the whole activity feed; a store with no feed reads `feed: "unsupported"` and only the
@@ -568,8 +594,7 @@ def read_store(backend) -> dict:
         batch = backend.read_specs([s["id"] for s in listed])
         phases[phase] = [batch.get(str(s["id"])) or derive_info(s, "") for s in listed]
     try:
-        events = backend.kept("events", backend.events_key(),
-                              lambda: events_by_spec(backend.list_events(None, None)[0]))
+        events = feed_events(backend)
         feed = "events"
     except BackendRefusal:
         events, feed = {}, "unsupported"
