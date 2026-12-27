@@ -87,6 +87,16 @@ class Case(okr_tests.VerbFixture):
 
 
 class Screen(Case):
+    def test_the_search_lists_each_objective_and_names_what_was_not_read(self):
+        self.assertEqual(pm.Search(), self.panel.search(self.ctx))
+        self.declare()
+        self.fresh()
+        self.assertEqual(pm.Search((pm.SearchItem("okrs", "cadastro-rapido", "Cadastro rápido", "#/okrs/cadastro-rapido",
+                                                  "cadastro-rapido", "Objetivo"),)), self.panel.search(self.ctx))
+        answer = {"okrs": [], "unreadable": ["broken"]}
+        with mock.patch.object(self.panel, "_verb", return_value=answer):
+            self.assertEqual(("Objetivo broken",), self.panel.search(self.ctx).unread)
+
     def test_an_empty_store_answers_no_objective(self):
         data = self.read()
         self.assertEqual(([], [], True), (data["objectives"], data["unreadable"], data["writable"]))
