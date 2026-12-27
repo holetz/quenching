@@ -1074,8 +1074,9 @@ function envOptions(args: string[]): { command: string[]; target: string | null 
 }
 
 /** The command of a segment that `env -C` or `--chdir` runs from another directory, and that
- *  directory, null where the text does not fix it; else null. */
-function envCall(input: string[], start: string | null): { command: string[]; directory: string | null } | null {
+ *  directory, null where the text does not fix it; else null. `optioned` also answers for an `env` with any
+ *  other option, which `commandWords` stops at. */
+function envCall(input: string[], start: string | null, optioned = false): { command: string[]; directory: string | null } | null {
   let words = input
   let directory = start
   let moves = false
@@ -1084,6 +1085,7 @@ function envCall(input: string[], start: string | null): { command: string[]; di
     if (at < 0 || commandWords([...words.slice(0, at), "env"]).length) break
     const options = envOptions(words.slice(at + 1))
     if (options === null) return null
+    moves ||= optioned && !!words[at + 1]?.startsWith("-")
     words = options.command
     const { target } = options
     if (target === null) continue
@@ -1405,6 +1407,7 @@ function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: st
       run = { command: stripped.slice(at), directory }
     }
   }
+  if (!run && !follows) run = envCall(stripped, directory, true)
   if (run) {
     const before = stripped.slice(0, stripped.length - run.command.length)
     judgeMoving(env, before, run.command, run.directory, directory ?? start, found)
@@ -1937,19 +1940,19 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   for (const raw of segments(tokens)) {
     check()
     const stripped = withoutRedirects(raw)
-    const words = commandWords(stripped)
     const step = followedCd(env, stripped, where)
     where = step.directory
     if (step.follows) continue
-    copiesSecret(env, words, where, found)
-    const call = gitCall(words, where)
+    const { command: words, directory: at } = envCall(stripped, where, true) ?? { command: commandWords(stripped), directory: where }
+    copiesSecret(env, words, at, found)
+    const call = gitCall(words, at)
     if (call) judgeGit(env, call, found)
     judgeConsent(stripped, found)
     judgeWrapped(env, stripped, where, found)
     const args = ghCall(words)
-    if (args && args.length) judgeGh(env, args, where, found)
+    if (args && args.length) judgeGh(env, args, at, found)
     const az = azCall(words)
-    if (az) judgeAz(env, az, where, found)
+    if (az) judgeAz(env, az, at, found)
   }
   try {
     judgePlaces(env, tokens, directory, found, true)

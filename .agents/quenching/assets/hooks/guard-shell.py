@@ -1853,9 +1853,10 @@ def env_options(args: list[str]) -> tuple[list[str], str | None] | None:
     return args[index:], target
 
 
-def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None:
+def env_call(words: list[str], directory, optioned: bool = False) -> tuple[list[str], str | None] | None:
     """`(command, directory)` of a segment that `env -C` or `--chdir` runs from another directory, the
-    directory None where the text does not fix it; else None."""
+    directory None where the text does not fix it; else None. `optioned` also answers for an `env` with
+    any other option, which `command_words` stops at."""
     moves = False
     while True:
         at = next((index for index, word in enumerate(words)
@@ -1865,6 +1866,7 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
         options = env_options(words[at + 1:])
         if options is None:
             return None
+        moves = moves or optioned and any(word.startswith("-") for word in words[at + 1:at + 2])
         words, target = options
         if target is None:
             continue
@@ -2126,6 +2128,8 @@ def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | No
         at = next((index for index, word in enumerate(stripped) if os.path.basename(word) == "git"), 0)
         if any(GIT_PLACE.match(word) and word.endswith("$") for word in stripped[:at]):
             run = stripped[at:], directory
+    if not (run or follows):
+        run = env_call(stripped, directory, optioned=True)
     if run:
         words, where = run
         before = stripped[:len(stripped) - len(words)]
@@ -2883,19 +2887,24 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         follows, directory = followed_cd(stripped, directory)
         if follows:
             continue
-        copies_secret(words, directory, found)
-        call = git_call(words, directory)
+        where = directory
+        run = env_call(stripped, directory, optioned=True)
+        if run:
+            words, where = run
+            settled = False
+        copies_secret(words, where, found)
+        call = git_call(words, where)
         if call:
             judge_git(call, found)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
-        judge_braces(words, directory, found)
+        judge_braces(words, where, found)
         args = gh_call(words)
         if args:
-            judge_gh(args, directory, found, settled, words)
+            judge_gh(args, where, found, settled, words)
         az = az_call(words)
         if az:
-            judge_az(az, directory, found, settled)
+            judge_az(az, where, found, settled)
     try:
         judge_places(tokens, start, found, scoped=True)
         if not _tidy:
