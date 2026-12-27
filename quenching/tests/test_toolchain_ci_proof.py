@@ -29,39 +29,7 @@ JOBS = [*SUITE, *FLOOR, "Gate (Python 3.13)", "Gate (Python 3.11)",
         "Windows (focused tests, no administrator rights)",
         "Functional checks (static guards only; the surface-load measurement runs in the opt-in "
         "gate and t...", "Ruff"]
-# The shape of `ci.yml`, cut to what the read looks at.
-WORKFLOW = "name: CI\n\njobs:\n" + "".join(
-    f'''  {key}:
-    name: Full suite {python} (part ${{{{ matrix.part }}}} of ${{{{ strategy.job-total }}}})
-    strategy:
-      fail-fast: false
-      matrix:
-        # Numbered from 1.
-        part: [1, 2, 3, 4]
-    steps:
-      - run: {run}
-      - with:
-          name: junit-{python}-part-${{{{ matrix.part }}}}
-
-  {total}:
-    name: Gate (Python {python})
-    needs: {key}
-    if: always()
-
-''' for key, total, python, run in (
-        ("suite", "gate", "3.13", "uv run bash scripts/verify_repo.sh"),
-        ("suite-floor", "gate-floor", "3.11", "uv run pytest"))) + '''  windows:
-    name: Windows (focused tests, no administrator rights)
-  functional:
-    name: Functional checks (static guards only; the surface-load measurement runs in the opt-in gate and the release)
-  lint:
-    name: Ruff
-  notice:
-    name: Nightly notice
-    needs: [suite, suite-floor, gate, gate-floor, windows, lint, functional]
-    if: >-
-      always() && github.ref == 'refs/heads/develop'
-'''
+WORKFLOW = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 SKIPPED = "quenching/tests/test_design.py::DesignFront::test_compiles"
 MERGE = "5c580db6441e76440e11a21bdb263bcbcf15591d"
 STAMP = "2026-12-25T22:19:11.0000000Z "
