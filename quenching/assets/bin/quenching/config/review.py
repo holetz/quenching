@@ -21,9 +21,9 @@ from quenching.common.git import _git_run
 from quenching.common.worktree_list import worktree_list
 from quenching.config.effective import effective
 from quenching.config.schema import REGISTRY, near_keys, registry_leaves, unknown_leaves
-from quenching.config.seed import flatten, read_repository, seed_document, unset_leaf
+from quenching.config.seed import flatten, seed_document, unset_leaf
 from quenching.git.base import branch_flow
-from quenching.git.slots import survey
+from quenching.git.slots import limits, survey
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import NO_FETCH_ENV, open_git_backend
 
@@ -257,12 +257,13 @@ def _guards(root: str, document: dict) -> list[dict]:
 
 def _slots(root: str) -> list[dict]:
     try:
-        slots = survey(root)["slots"]
+        found = survey(root)
     except GitFlowRefusal:
         return []
+    slots = found["slots"]
     if not slots:
         return []
-    limit = _value(root, read_repository(root) or {}, "shared.worktreeSlots.max")
+    limit = limits(found["primary"])["max"]      # what `acquire` reads, the local layer included
     return [{"key": "shared.worktreeSlots.max", "part": "told",
              "evidence": {"limit": limit, "slots": len(slots),
                           "free": sum(s["state"] == "free" for s in slots)}}]

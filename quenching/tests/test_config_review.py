@@ -227,6 +227,15 @@ class Guards(Repo):
         told, = [r for r in self.rows(document) if r["part"] == "told"]
         self.assertEqual({"limit": 12, "slots": 3, "free": 3}, told["evidence"])
 
+    def test_the_slot_fact_shows_the_limit_of_the_primary_from_a_linked_worktree(self):
+        document = self.declare({})
+        (self.repo / ".agents" / "quenching.local.json").write_text(
+            json.dumps({"shared": {"worktreeSlots": {"max": 26}}}))
+        slot = self.tmp / "repo-slot-1"
+        git(self.repo, "worktree", "add", "-q", "-b", "w1", str(slot))
+        told, = [r for r in review_mod.review_rows(str(slot), document) if r["part"] == "told"]
+        self.assertEqual(26, told["evidence"]["limit"])
+
     def test_it_writes_nothing_and_fetches_nothing(self):
         document = self.declare({})
         self.history(merges=50)
