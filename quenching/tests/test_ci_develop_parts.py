@@ -14,6 +14,10 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 TEXT = (REPO_ROOT / ".github" / "workflows" / "ci-develop.yml").read_text(encoding="utf-8")
 
 
+# The slots the workflow declares for manifests; the matrix fills as many as it lists.
+DECLARED = [int(n) for n in re.findall(r"(?m)^      part_(\d+): ", TEXT)]
+
+
 def _job(name: str) -> str:
     return re.search(rf"(?ms)^  {name}:\n(.*?)(?=^  \S|\Z)", TEXT.split("\njobs:\n")[1]).group(1)
 
@@ -30,7 +34,10 @@ class TheParts(unittest.TestCase):
         self.assertIn("    if: always()\n", job)
         self.assertIn('run: test "$SUITE" = success', job)
         self.assertIn("SUITE: ${{ needs.suite.result }}", job)
-        self.assertIn('scripts.toolchain.shard check "$PART_1" "$PART_2"', job)
+        passed = " ".join(f'"$PART_{part}"' for part in DECLARED)
+        self.assertIn(f"run: python3 -m scripts.toolchain.shard check {passed}\n", job)
+        for part in DECLARED:
+            self.assertIn(f"PART_{part}: ${{{{ needs.suite.outputs.part_{part} }}}}\n", job)
 
     @unittest.skipIf(os.name == "nt", "the step runs on the Linux runner's bash")
     def test_any_result_but_success_is_red(self):
@@ -42,11 +49,16 @@ class TheParts(unittest.TestCase):
 
     def test_every_part_of_the_matrix_is_told_its_share_and_publishes_it(self):
         job = _job("suite")
-        self.assertIn("part: [1, 2]", job)
+        parts = [int(n) for n in re.search(r"(?m)^        part: \[(.+)\]$", job).group(1).split(",")]
+        self.assertEqual(list(range(1, len(parts) + 1)), parts)
+        self.assertEqual(list(range(1, len(DECLARED) + 1)), DECLARED)
+        self.assertLessEqual(len(parts), len(DECLARED), "a leg with no output publishes nothing")
         self.assertIn("fail-fast: false", job)
-        self.assertIn("QUENCHING_GATE_PART: ${{ matrix.part }}/2", job)
+        self.assertIn("QUENCHING_GATE_PART: ${{ matrix.part }}/${{ strategy.job-total }}\n", job)
+        self.assertIn("name: Light suite (part ${{ matrix.part }} of ${{ strategy.job-total }})\n",
+                      job)
         self.assertIn("PYTEST_RANDOMLY_SEED: ${{ github.run_id }}", job)
-        for part in (1, 2):
+        for part in DECLARED:
             self.assertIn(f"part_{part}: ${{{{ steps.manifest.outputs.part_{part} }}}}", job)
 
     def test_the_steps_outside_pytest_run_once(self):
