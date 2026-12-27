@@ -1853,11 +1853,11 @@ def env_options(args: list[str]) -> tuple[list[str], str | None] | None:
     return args[index:], target
 
 
-def env_call(words: list[str], directory, optioned: bool = False) -> tuple[list[str], str | None] | None:
-    """`(command, directory)` of a segment that `env -C` or `--chdir` runs from another directory, the
-    directory None where the text does not fix it; else None. `optioned` also answers for an `env` with
-    any other option, which `command_words` stops at."""
-    moves = False
+def env_call(words: list[str], directory) -> tuple[list[str], str | None, bool] | None:
+    """`(command, directory, moves)` of a segment run by an `env` with options, at which `command_words`
+    stops; else None. `moves`: a `-C` or `--chdir` runs it from another directory, None where the text
+    does not fix it."""
+    optioned = moves = False
     while True:
         at = next((index for index, word in enumerate(words)
                    if program(word) == "env" and not ASSIGNMENT.match(word)), None)
@@ -1866,7 +1866,7 @@ def env_call(words: list[str], directory, optioned: bool = False) -> tuple[list[
         options = env_options(words[at + 1:])
         if options is None:
             return None
-        moves = moves or optioned and any(word.startswith("-") for word in words[at + 1:at + 2])
+        optioned = optioned or any(word.startswith("-") for word in words[at + 1:at + 2])
         words, target = options
         if target is None:
             continue
@@ -1876,7 +1876,7 @@ def env_call(words: list[str], directory, optioned: bool = False) -> tuple[list[
                                 if os.path.basename(word) == "git"), len(words)):]
         unread = set(target) & set("*?[{" + CR_MARK) or target.startswith(("~+", "~-"))
         directory = None if unread else moved(directory, target)
-    return (command_words(words), directory) if moves else None
+    return (command_words(words), directory, moves) if optioned else None
 
 
 # --- where a branch switch runs -------------------------------------------------------------------
@@ -2123,13 +2123,13 @@ def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | No
     """Judges one segment for `judge_env` and returns the directory after it."""
     stripped = without_redirects(raw)
     follows, directory = followed_cd(stripped, directory)
-    run = None if follows else env_call(stripped, directory)
+    optioned = None if follows else env_call(stripped, directory)
+    run = optioned[:2] if optioned and optioned[2] else None
     if not (run or follows):  # `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
         at = next((index for index, word in enumerate(stripped) if os.path.basename(word) == "git"), 0)
         if any(GIT_PLACE.match(word) and word.endswith("$") for word in stripped[:at]):
             run = stripped[at:], directory
-    if not (run or follows):
-        run = env_call(stripped, directory, optioned=True)
+    run = run or optioned and optioned[:2]
     if run:
         words, where = run
         before = stripped[:len(stripped) - len(words)]
@@ -2323,36 +2323,36 @@ def tracks(directory, branch: str, integration: str) -> bool:
 
 FLOW_KEYS = ("integrationBranch", "releaseBranch", "promotion")
 _trimmed = False  # whether the PR rules read `FLOW_KEYS` trimmed, as `cq` does
+_padded = False  # whether they read one that trimming changes
 
 
 def flow_settings(directory) -> dict:
+    """The settings the PR rules read."""
+    global _padded
     settings = git_settings(directory)
-    if not _trimmed:
-        return settings
-    return {key: value.strip() if key in FLOW_KEYS and isinstance(value, str) else value
-            for key, value in settings.items()}
+    trimmed = {key: settings[key].strip() for key in FLOW_KEYS if isinstance(settings.get(key), str)}
+    _padded = _padded or any(settings[key] != value for key, value in trimmed.items())
+    return {**settings, **trimmed} if _trimmed else settings
 
 
-def padded(directory) -> bool:
-    values = map(git_settings(directory).get, FLOW_KEYS)
-    return any(isinstance(value, str) and value != value.strip() for value in values)
-
-
-def judge_pr(words: list[str], directory, found: dict, settled: bool) -> bool:
-    """The rules of a `gh` or `az` call; whether the segment is one."""
+def judge_pr(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The rules of a `gh` or `az` call."""
     judge_braces(words, directory, found)
     args, az = gh_call(words), az_call(words)
     if args:
         judge_gh(args, directory, found, settled, words)
     if az:
         judge_az(az, directory, found, settled)
-    return bool(args or az) or any("{" in word for word in words)
 
 
-def judge_trimmed_pr(words: list[str], directory, found: dict, settled: bool) -> None:
-    """The same call under the flow names trimmed. It only adds: trimmed alone, a padded name would
-    let pass what the name as written refuses."""
-    global _trimmed
+def judge_pr_twice(words: list[str], directory, found: dict, settled: bool) -> None:
+    """`judge_pr`, once more with the flow names trimmed when it read a padded one. The second only
+    adds: trimmed alone, a padded name would let pass what the name as written refuses."""
+    global _trimmed, _padded
+    _padded = False
+    judge_pr(words, directory, found, settled)
+    if not _padded:
+        return
     _trimmed = True
     try:
         judge_pr(words, directory, found, settled)
@@ -2927,9 +2927,9 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         if follows:
             continue
         where = directory
-        run = env_call(stripped, directory, optioned=True)
+        run = env_call(stripped, directory) if words and words[0].startswith("-") else None
         if run:
-            words, where = run
+            words, where, _ = run
             settled = False
         copies_secret(words, where, found)
         call = git_call(words, where)
@@ -2937,8 +2937,7 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
             judge_git(call, found)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
-        if judge_pr(words, where, found, settled) and padded(where):
-            judge_trimmed_pr(words, where, found, settled)
+        judge_pr_twice(words, where, found, settled)
     try:
         judge_places(tokens, start, found, scoped=True)
         if not _tidy:

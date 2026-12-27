@@ -23657,6 +23657,25 @@
       "expect": {
         "decision": "allow"
       }
+    },
+    {
+      "name": "shell: named home, a PR behind env -C ~user is judged only in that home",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C ~root gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
     }
   ]
 }

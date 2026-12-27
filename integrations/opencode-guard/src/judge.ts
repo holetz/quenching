@@ -1072,19 +1072,19 @@ function envOptions(args: string[]): { command: string[]; target: string | null 
   return { command: args.slice(index), target }
 }
 
-/** The command of a segment that `env -C` or `--chdir` runs from another directory, and that
- *  directory, null where the text does not fix it; else null. `optioned` also answers for an `env` with any
- *  other option, which `commandWords` stops at. */
-function envCall(input: string[], start: string | null, optioned = false): { command: string[]; directory: string | null } | null {
+/** The command of a segment run by an `env` with options, at which `commandWords` stops; else null. `moves`: a
+ *  `-C` or `--chdir` runs it from another directory, null where the text does not fix it. */
+function envCall(input: string[], start: string | null): { command: string[]; directory: string | null; moves: boolean } | null {
   let words = input
   let directory = start
   let moves = false
+  let optioned = false
   for (;;) {
     const at = words.findIndex((word) => program(word) === "env" && !ASSIGNMENT.test(word))
     if (at < 0 || commandWords([...words.slice(0, at), "env"]).length) break
     const options = envOptions(words.slice(at + 1))
     if (options === null) return null
-    moves ||= optioned && !!words[at + 1]?.startsWith("-")
+    optioned ||= !!words[at + 1]?.startsWith("-")
     words = options.command
     const { target } = options
     if (target === null) continue
@@ -1096,7 +1096,7 @@ function envCall(input: string[], start: string | null, optioned = false): { com
     const unread = /[*?[{]/.test(target) || target.includes(CR_MARK) || /^~[+-]/.test(target)
     directory = unread ? null : moved(directory, target)
   }
-  return moves ? { command: commandWords(words), directory } : null
+  return optioned ? { command: commandWords(words), directory, moves } : null
 }
 
 // --- where a branch switch runs -----------------------------------------------------------------
@@ -1113,9 +1113,11 @@ const scope: {
   home: boolean
   /** Whether the PR rules read the flow names trimmed (`judgePr`). */
   trimmed: boolean
+  /** Whether they read one that trimming changes. */
+  padded: boolean
   /** O comando inteiro em julgamento. */
   command: string
-} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, trimmed: false, command: "" }
+} = { tidy: true, inherited: [], depth: 0, project: null, reached: null, optioned: false, home: false, trimmed: false, padded: false, command: "" }
 
 const HOME_PREFIX = /^\$(?:HOME|\{HOME\})(?=\/|$)/
 const CD_OPTIONS = ["-P", "-L", "-e"]
@@ -1401,14 +1403,15 @@ function judgeEnv(env: Env, tokens: string[], start: string | null, found: Found
 function judgeEnvSegment(env: Env, raw: string[], from: string | null, start: string | null, found: Found): string | null {
   const stripped = withoutRedirects(raw)
   const { follows, directory } = followedCd(env, stripped, from)
-  let run = follows ? null : envCall(stripped, directory)
+  const optioned = follows ? null : envCall(stripped, directory)
+  let run: { command: string[]; directory: string | null } | null = optioned?.moves ? optioned : null
   if (!run && !follows) { // `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
     const at = stripped.findIndex((word) => basename(word) === "git")
     if (stripped.slice(0, Math.max(at, 0)).some((word) => GIT_PLACE.test(word) && word.endsWith("$"))) {
       run = { command: stripped.slice(at), directory }
     }
   }
-  if (!run && !follows) run = envCall(stripped, directory, true)
+  if (optioned && !waitsForHome()) run ??= optioned
   if (run) {
     const before = stripped.slice(0, stripped.length - run.command.length)
     judgeMoving(env, before, run.command, run.directory, directory ?? start, found)
@@ -1566,24 +1569,21 @@ const FLOW_KEYS = ["integrationBranch", "releaseBranch", "promotion"]
 /** The settings the PR rules read, with `FLOW_KEYS` trimmed as `cq` does in the pass `scope.trimmed` marks. */
 function flowSettings(env: Env, directory: string | null): Section {
   const settings = gitSettings(env, directory)
-  if (!scope.trimmed) return settings
-  return Object.fromEntries(Object.entries(settings).map(([key, value]) =>
-    [key, FLOW_KEYS.includes(key) && typeof value === "string" ? value.trim() : value]))
+  const padded = FLOW_KEYS.filter((key) => text(settings[key]) !== (text(settings[key])?.trim() ?? null))
+  if (!padded.length) return settings
+  scope.padded = true
+  return scope.trimmed ? { ...settings, ...Object.fromEntries(padded.map((key) => [key, text(settings[key])!.trim()])) } : settings
 }
 
-function padded(env: Env, directory: string | null): boolean {
-  const settings = gitSettings(env, directory)
-  return FLOW_KEYS.some((key) => typeof settings[key] === "string" && settings[key] !== (settings[key] as string).trim())
-}
-
-/** The rules of a `gh` or `az` call, once more with the flow names trimmed when one is padded. The second pass
+/** The rules of a `gh` or `az` call, once more with the flow names trimmed when they read a padded one. The second pass
  *  only adds: trimmed alone, a padded name would let pass what the name as written refuses. */
 function judgePr(env: Env, words: string[], directory: string | null, found: Found): void {
+  scope.padded = false
   const args = ghCall(words)
   const az = azCall(words)
   if (args?.length) judgeGh(env, args, directory, found)
   if (az) judgeAz(env, az, directory, found)
-  if (scope.trimmed || !(args?.length || az) || !padded(env, directory)) return
+  if (scope.trimmed || !scope.padded || waitsForHome()) return
   scope.trimmed = true
   try {
     judgePr(env, words, directory, found)
@@ -1738,7 +1738,7 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
-  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, command })
+  Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command })
   try {
     scope.reached = reached(env, command, directory)
   } catch {
@@ -1975,7 +1975,9 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
     const step = followedCd(env, stripped, where)
     where = step.directory
     if (step.follows) continue
-    const { command: words, directory: at } = envCall(stripped, where, true) ?? { command: commandWords(stripped), directory: where }
+    const plain = commandWords(stripped)
+    const run = plain[0]?.startsWith("-") && !waitsForHome() ? envCall(stripped, where) : null
+    const { command: words, directory: at } = run ?? { command: plain, directory: where }
     copiesSecret(env, words, at, found)
     const call = gitCall(words, at)
     if (call) judgeGit(env, call, found)
@@ -2004,9 +2006,15 @@ function judgeReading(env: Env, tokens: string[], directory: string | null, foun
   }
 }
 
+const NAMED_HOME = /~[\p{L}_]/u
+
+/** Whether this pass leaves `~user` as written: it then keeps only the refusals it always gave, and what an
+ *  `env` with options or a padded name adds is judged by `judgeNamed` alone, in the right directory. */
+const waitsForHome = (): boolean => !tilde.named && NAMED_HOME.test(scope.command)
+
 /** The reading once more with `~user` resolved, as the Python guard reads it; it only adds. */
 function judgeNamed(env: Env, tokens: string[], directory: string | null, found: Found): void {
-  if (tilde.named || !tokens.some((token) => /~[\p{L}_]/u.test(token))) return
+  if (!waitsForHome()) return
   tilde.named = true
   try {
     judgeReading(env, tokens, directory, found)
