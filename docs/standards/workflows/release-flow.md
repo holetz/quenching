@@ -103,6 +103,11 @@ on the decision sheet, before the tests. It is no stage of its own.
   included: "not checked" never passes as "none found". The verb names each one, the reason and the
   command to run again (`cq toolchain outdated`). A failed lookup of newer versions only stops
   nothing, and without the key a `not-measured` ecosystem is only reported.
+- **What cannot be checked is let through only by name.** `specs.release.uncheckedExceptions` lists
+  `{dependency, reason}` in the versioned file, never the local or user one, so the exception is
+  reviewed like any change. An entry without a reason is refused. The verb names each exception used and
+  each that matches nothing. It covers "could not be checked" alone, never a vulnerability that was
+  found.
 - **Where `select` is off** no sheet exists, and the target runs the verb on demand. So does one that
   releases rarely: nothing schedules it.
 

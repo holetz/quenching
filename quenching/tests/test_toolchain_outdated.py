@@ -750,6 +750,68 @@ class Outdated(unittest.TestCase):
         self.world.missing = {"uv"}
         self.assertTrue(self.check()["ok"])
 
+    def declare(self, exceptions, *, policy: str | None = "low",
+                name: str = ".agents/quenching.json") -> None:
+        release = ({"blockVulnerabilityFrom": policy} if policy else {}) | (
+            {} if exceptions is None else {"uncheckedExceptions": exceptions})
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"specs": {"release": release}}), encoding="utf-8")
+
+    def test_an_exception_lets_an_unchecked_dependency_through_and_is_named(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        self.declare([{"dependency": name, "reason": f"why {name}"} for name in ("web", "lint")])
+        payload = self.check()
+        self.assertEqual((False, ["deep"]),
+                         (payload["ok"], [n for e in payload["unchecked"] for n in e["dependencies"]]))
+        self.declare([{"dependency": name, "reason": f"why {name}"}
+                      for name in ("web", "lint", "deep", "gone")])
+        payload = self.check()
+        self.assertEqual((True, []), (payload["ok"], payload["unchecked"]))
+        self.assertEqual({"web", "lint", "deep"},
+                         {row["dependency"] for row in payload["exceptions"]["used"]})
+        text = human(payload)
+        self.assertIn("exception used: web [uv.lock], not checked: OSV did not answer: refused — "
+                      "why web", text)
+        self.assertIn("exception that matches nothing: gone — why gone", text)
+        (self.root / "uv.lock").unlink()
+        self.assertIn("exception that matches nothing: gone", human(self.check()))
+
+    def test_an_exception_never_covers_a_vulnerability_that_was_found(self):
+        self.write("uv.lock")
+        self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"})]
+        self.declare([{"dependency": "web", "reason": "accepted"}])
+        payload = self.check()
+        self.assertEqual((False, ["web 1.2.0: GHSA-1"]), (payload["ok"], payload["blocking"]))
+        self.assertEqual(["web"], [row["dependency"] for row in payload["exceptions"]["unused"]])
+
+    def test_an_exception_without_a_reason_is_refused(self):
+        for bad in ([{"dependency": "web"}], [{"dependency": "web", "reason": "  "}],
+                    [{"reason": "x"}], [{"dependency": "web", "reason": "x", "until": "2027"}],
+                    ["web"], {"web": "x"}):
+            with self.subTest(bad=bad):
+                self.declare(bad)
+                payload, refusal = check(str(self.root), NOW)
+                self.assertIsNone(payload)
+                self.assertEqual("sp-selective-config-invalid", refusal["code"])
+                self.assertIn("uncheckedExceptions", refusal["message"])
+        self.declare([{"dependency": "web"}], policy=None)
+        self.assertTrue(self.check()["ok"], "without the policy nothing changes")
+
+    def test_an_exception_of_the_local_or_user_file_is_not_read(self):
+        self.write("uv.lock")
+        self.world.osv_down = True
+        everything = [{"dependency": name, "reason": "x"} for name in ("web", "lint", "deep")]
+        self.declare(None)
+        self.declare(everything, name=".agents/quenching.local.json")
+        self.declare(everything, name="user.json")
+        with mock.patch.dict("os.environ",
+                             {"QUENCHING_USER_CONFIG": str(self.root / "user.json")}):
+            payload = self.check()
+        self.assertFalse(payload["ok"])
+        self.assertEqual({"used": [], "unused": []}, payload["exceptions"])
+
     def test_only_a_declared_policy_blocks(self):
         self.world.records["web"] = [advisory("web", "PyPI", {"introduced": "0"}, severity="MODERATE")]
         self.write("uv.lock")

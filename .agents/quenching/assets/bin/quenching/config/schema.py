@@ -442,6 +442,14 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.uncheckedExceptions", "object", None, "specs", "project",
+   "cq toolchain outdated",
+   ("Dependencies let through unchecked", "A list of `{dependency, reason}` for what cannot be checked "
+                                          "for vulnerabilities; it never covers one that was found. "
+                                          "Edit in the file."),
+   ("Dependências aceitas sem verificação", "Uma lista de `{dependency, reason}` para o que não pode ser "
+                                            "verificado quanto a vulnerabilidades; nunca cobre uma "
+                                            "encontrada. Edite no arquivo."))
 _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    "cq toolchain outdated",
    ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "

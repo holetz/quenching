@@ -156,7 +156,9 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   unanswered source, an ecosystem no reader covers, a manifest without a lock, an action pinned by tag
   or branch or without a version tag, a package from git, a file or a path outside the repository, and
   a private registry or action. The project's own path packages (inside the repository) do not count,
-  nor does a failed lookup of newer versions only.
+  nor does a failed lookup of newer versions only. A name declared in
+  `specs.release.uncheckedExceptions` leaves the list and is reported under `exceptions`
+  ([release-flow.md](../workflows/release-flow.md) §The dependency check).
 - **`notCompared`** names what has no exact version to compare: a manifest without a lock, an action
   pinned by tag or branch, a package from git or a local path. It does not change the state; the names not asked about
   (below) do.
