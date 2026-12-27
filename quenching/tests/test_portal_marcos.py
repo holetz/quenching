@@ -8,7 +8,9 @@ import shlex
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
@@ -31,6 +33,19 @@ CONFIG = {"specs": {"milestones": [
 
 def spec(title, extra="", tasks=""):
     return f"---\ntitle: {title}\ndate: 2026-01-01\n{extra}---\n\n## Problem\n\nx\n{tasks}"
+
+
+def in_another_day(case):
+    """Put the process, for the rest of `case`, in a zone whose day is not the UTC day."""
+    if not hasattr(time, "tzset"):
+        case.skipTest("the zone of a running process cannot be changed here")
+    zone = "Etc/GMT-14" if datetime.now(timezone.utc).hour >= 12 else "Etc/GMT+12"
+    case.addCleanup(time.tzset)
+    patched = mock.patch.dict(os.environ, {"TZ": zone})
+    patched.start()
+    case.addCleanup(patched.stop)
+    time.tzset()
+    case.assertNotEqual(date.today(), datetime.now(timezone.utc).date())
 
 
 class MarcosCase(unittest.TestCase):
@@ -123,6 +138,16 @@ class Screen(MarcosCase):
         self.assertEqual(marcos.situation({"due": "2099-01-01"}, {**totals, "blocked": 1}, None), "risk")
         self.assertEqual(marcos.situation({"due": "2099-01-01"}, totals, {"risk": "on-track"}), "on-time")
         self.assertEqual(marcos.situation({}, {**totals, "remaining": 0}, None), "delivered")
+
+
+class LocalDay(MarcosCase):
+    def test_the_screen_and_the_situation_take_the_local_day_of_the_machine(self):
+        in_another_day(self)
+        today = date.today()
+        self.assertEqual(self.panel.marcos(self.ctx, {"id": "primeiro"})["today"], today.isoformat())
+        totals = {"total": 2, "done": 0, "remaining": 2, "blocked": 0}
+        self.assertIsNone(marcos.situation({"due": today.isoformat()}, totals, None))
+        self.assertEqual(marcos.situation({"due": (today - timedelta(days=1)).isoformat()}, totals, None), "late")
 
 
 class Effort(MarcosCase):

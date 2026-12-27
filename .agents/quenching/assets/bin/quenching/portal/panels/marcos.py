@@ -4,15 +4,17 @@ The scope of a milestone has one computation (`specs/milestone_scope.py`), which
 answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
 nothing on its own. The forecast is `cq specs forecast --milestone`; a store with too little history answers no date
 and no chance, and no screen then invents one. No panel of its own: the `portfolio` and `tarefas` panels use it.
-Every function takes the panel's `verb` (`verb(ctx, *argv)`)."""
+Every function takes the panel's `verb` (`verb(ctx, *argv)`).
+
+`today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
 from __future__ import annotations
 
 import hashlib
 import re
 import unicodedata
-from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
 
+from quenching.common.dates import today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.words import noted, tr, trn
@@ -44,10 +46,6 @@ def effort_totals(verb: Verb, ctx: PortalContext, ident: object) -> dict[str, An
             raise Refused(404, error.code, tr("não há marco `{id}`", id=wanted)) from None
         raise
     return {"effort": found.get("effort"), "cli": shell_line(["cq", "specs", "milestones", wanted, "--json"])}
-
-
-def today() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
 
 
 def people_names(config: Mapping[str, Any]) -> dict[str, str]:
