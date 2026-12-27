@@ -48,6 +48,15 @@ class SpecPointer(unittest.TestCase):
         self.assertEqual({}, self.ask(self.repo("plan/42-x"), source="startup"))
         self.assertEqual({}, pointer.decide("not json"))
 
+    def test_a_subagent_is_told_to_keep_its_callers_task(self):
+        for extra in ({}, {"agent_id": "a1"}):
+            with self.subTest(extra=extra):
+                out = self.ask(self.repo("plan/42-x"), **extra)
+                self.assertEqual({"hookSpecificOutput"}, set(out))
+                text = out["hookSpecificOutput"]["additionalContext"]
+                self.assertIn("If you are a subagent, keep to the task your caller gave you.", text)
+                self.assertNotIn("this session was building", text)
+
     def test_a_linked_worktree_is_followed(self):
         main = self.repo("develop")
         subprocess.run(["git", "-C", main, "-c", "user.name=t", "-c", "user.email=t@t",

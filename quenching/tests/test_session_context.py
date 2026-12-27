@@ -7,6 +7,7 @@ from pathlib import Path
 import shlex
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -204,6 +205,21 @@ class ContextTests(unittest.TestCase):
                              "cq components session context --json --self orchestrator-9")
             self.assertEqual(run("--agent", "a1")[1]["cli"],
                              "cq components session context --json --agent a1")
+
+    def test_the_refusal_command_of_a_dash_led_marker_runs_as_printed(self):
+        with session_env():
+            words = shlex.split(run("--self=-orchestrator-9")[1]["cli"])
+        self.assertEqual("cq", words[0])
+        call = request("a", usage(10, [10]))
+        call["timestamp"] = "2026-11-20T10:00:00Z"
+        call["message"]["content"] = [{"type": "tool_use", "name": "Bash",
+                                       "input": {"command": shlex.join(words)}}]
+        self.write(call)
+        with session_env(CLAUDE_CODE_SESSION_ID=str(self.path)):
+            ran = subprocess.run([sys.executable, str(CQ), *words[1:]], capture_output=True,
+                                 text=True, check=False)
+        self.assertEqual(0, ran.returncode, ran.stdout + ran.stderr)
+        self.assertEqual(10, json.loads(ran.stdout)["peakContext"])
 
     def test_no_selector_refusal_quotes_hostile_marker_and_agent(self):
         """A marker or agent id is one shell word, never a second argument or command."""
