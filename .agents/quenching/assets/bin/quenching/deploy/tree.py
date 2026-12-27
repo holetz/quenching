@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from quenching.common.config import config_name, config_path
 from quenching.common.deploy import dumps_hash_manifest, read_manifest
 from quenching.common.frontmatter import key_name
+from quenching.common.home import REPOSITORY
 from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
                                              OPENCODE_PLUGIN)
 from quenching.common.workspace import TASKS_PATH, snippet as workspace_snippet, tasks_snippet
@@ -324,7 +325,7 @@ def _seed_config(target: Path, profiles: list[str]) -> str:
 
 
 def _uvx_shim(version: str) -> tuple[bytes, bytes]:
-    source = f"git+https://github.com/holetz/quenching@{version}#subdirectory=quenching"
+    source = f"git+https://github.com/{REPOSITORY}@{version}#subdirectory=quenching"
     sh = ("#!/usr/bin/env sh\n"
           f"exec uvx --from \"{source}\" cq \"$@\"\n")
     cmd = ("@echo off\r\n"

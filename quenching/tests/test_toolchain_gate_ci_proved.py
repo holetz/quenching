@@ -77,6 +77,26 @@ class TheCiProvedGate(unittest.TestCase):
         self.assertEqual("R=0 1 quenching/tests", result)
         self.assertNotIn("READ", out)
 
+    def test_an_untracked_file_pytest_could_load_is_named(self):
+        for name in ("conftest.py", "sub/mod.so", "ext.pyd", "sub/pytest.ini", "pyproject.toml"):
+            path = self.repo / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("", encoding="utf-8")
+            result, out = self.proof(0)
+            self.assertEqual("R=0 1 quenching/tests", result, name)
+            self.assertNotIn("READ", out)
+            self.assertIn(f"\n{name}\n", out)
+            path.unlink()
+
+    def test_another_untracked_file_or_an_ignored_one_keeps_the_proof(self):
+        (self.repo / ".git" / "info" / "exclude").write_text("conftest.py\n", encoding="utf-8")
+        (self.repo / "notes.txt").write_text("", encoding="utf-8")
+        self.assertTrue(self.proof(0)[0].startswith("R=1"))
+        (self.repo / "conftest.py").write_text("", encoding="utf-8")
+        self.assertTrue(self.proof(0)[0].startswith("R=0"), "a personal exclude hides nothing")
+        (self.repo / ".gitignore").write_text("conftest.py\n", encoding="utf-8")
+        self.assertTrue(self.proof(0)[0].startswith("R=1"))
+
     def rest(self, skipped: str, ran: str) -> str:
         (self.tmp / "skipped-steps").write_text(skipped, encoding="utf-8")
         script = (

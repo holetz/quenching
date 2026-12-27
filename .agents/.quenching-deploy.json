@@ -74,6 +74,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/home.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
@@ -107,6 +109,8 @@
     ".agents/quenching/assets/bin/quenching/common/prose.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/scopes.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/slot_paths.py": "source",
 
@@ -428,6 +432,8 @@
 
     ".agents/quenching/assets/bin/quenching/proof/readme.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/proof/run.py": "source",
+
     ".agents/quenching/assets/bin/quenching/security/__init__.py": "source",
 
     ".agents/quenching/assets/bin/quenching/security/model.py": "source",
@@ -538,7 +544,11 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/finding_return.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/findings_import.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",
 
@@ -590,8 +600,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/steps.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
@@ -614,7 +622,11 @@
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/finding_return.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/findings_import.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
@@ -693,8 +705,6 @@
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/waiting.py": "source",
 
@@ -934,6 +944,8 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
+    ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
@@ -1132,6 +1144,8 @@
 
     ".agents/skills/quenching-specs/references/execute.md": "source",
 
+    ".agents/skills/quenching-specs/references/findings.md": "source",
+
     ".agents/skills/quenching-specs/references/handoff.md": "source",
 
     ".agents/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1225,6 +1239,8 @@
     ".agents/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
+    ".agents/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".agents/skills/quenching-specs/references/status.md": "source",
 
@@ -1354,6 +1370,8 @@
 
     ".claude/skills/quenching-specs/references/execute.md": "source",
 
+    ".claude/skills/quenching-specs/references/findings.md": "source",
+
     ".claude/skills/quenching-specs/references/handoff.md": "source",
 
     ".claude/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1447,6 +1465,8 @@
     ".claude/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".claude/skills/quenching-specs/references/status.md": "source",
 

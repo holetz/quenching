@@ -1,4 +1,4 @@
-"""The `cq proof` parser: inventory, doctor, ratchet and status."""
+"""The `cq proof` parser: inventory, doctor, ratchet, run and status."""
 from __future__ import annotations
 
 import argparse
@@ -51,6 +51,11 @@ def build_parser() -> argparse.ArgumentParser:
                       help="raise floors to achieved coverage")
     ratchet.add_argument("--artifact", help="coverage.json or .coverage path")
     ratchet.add_argument("--json", action="store_true", help="print machine-readable output")
+    run = sub.add_parser("run", help="run a scope declared in `proof.cost.scopes` and record what it proved")
+    # No `choices`: they would read as verb words in the MCP coverage and in the generated grants.
+    run.add_argument("scope", metavar="task|close|ci", help="the declared scope")
+    run.add_argument("target", nargs="?", help="the file or directory the `task` scope tests")
+    run.add_argument("--json", action="store_true", help="print machine-readable output")
     return parser
 
 
@@ -168,7 +173,7 @@ def main(argv: list[str]) -> int:
     as_json = bool(getattr(args, "json", False))
     if not args.cmd:
         return refuse({"code": "pf-no-command", "message":
-                       "choose `inventory`, `doctor`, `ratchet`, or `status`"}, as_json)
+                       "choose `inventory`, `doctor`, `ratchet`, `run`, or `status`"}, as_json)
     if args.cmd in PAGED_ALONE and args.offset < 0:
         return refuse({"code": "pf-offset-negative",
                        "message": "`--offset` counts items already read: 0 or more"}, as_json)
@@ -218,6 +223,14 @@ def main(argv: list[str]) -> int:
         payload, code = evaluate(config, mode="raise" if args.raise_floor else "check",
                                  artifact=args.artifact)
         emit(as_json, payload, _human_ratchet(payload))
+        return code
+    if args.cmd == "run":
+        from quenching.proof.run import RunRefusal, human, run
+        try:
+            payload, code = run(root, args.scope, args.target)
+        except RunRefusal as refusal:
+            return refuse(refusal.payload, as_json)
+        emit(as_json, payload, human(payload))
         return code
     payload, err = inspect_proof(root)
     if err:

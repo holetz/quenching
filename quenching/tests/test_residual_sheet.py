@@ -115,6 +115,13 @@ class FlowEndTests(unittest.TestCase):
             with self.subTest(body=path.name):
                 self.assertIn("§The residual sheet", text(path))
 
+    def test_the_closing_steps_cite_the_findings_line(self):
+        for path in (SPECS / "references/specs-conclude/step-9-report.md",
+                     SPECS / "references/autopilot.md",
+                     ROOT / "quenching/skills/quenching-align/SKILL.md"):
+            with self.subTest(body=path.name):
+                self.assertIn("§The findings line", text(path))
+
     def test_the_workers_return_the_compact_form(self):
         for name in ("spec-runner.md", "spec-orchestrator.md"):
             with self.subTest(agent=name):
