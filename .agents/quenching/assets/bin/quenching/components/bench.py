@@ -78,7 +78,7 @@ DEFAULT_BUDGET: dict[str, dict[str, int]] = {
     # `direcionamento` is the instruction text itself: the measured total plus 2%, rounded. Only the
     # PR whose total passes it raises it, with the reason in the PR text. Measure with
     # `cq components bench --layers direcionamento`.
-    "direcionamento": {"chars": 1_225_877, "prohibitions": 1_000},
+    "direcionamento": {"chars": 1_267_757, "prohibitions": 1_043},
 }
 
 

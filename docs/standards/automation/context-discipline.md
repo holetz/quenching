@@ -177,6 +177,8 @@ step that fires it**, never by cutting a rule or by raising the limit.
   numbers live in one place, `DEFAULT_BUDGET["direcionamento"]` in
   `quenching/assets/bin/quenching/components/bench.py`, and the repository gate reads them.
   `python3 quenching/assets/bin/cq components bench --layers direcionamento` prints the totals.
+  Last set: 1,267,757 characters and 1,043 prohibitions, from 1,242,899 and 1,023 measured with
+  `develop` at af373c14ad.
   - **Within the ceiling, a PR leaves it alone**, text added or not.
   - **A total above it turns the gate red**, with the excess and the number to set in the message.
     Either the PR cuts text, or it sets the ceiling to the total of its tree merged with `develop`
