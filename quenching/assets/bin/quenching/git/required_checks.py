@@ -11,7 +11,8 @@ none is · `unreadable`: nothing is claimed, and `why` says what the host answer
 somebody bypass it; these reads do not say who, so `present` never means "nobody can".
 
 With `mark_partial`, a `present` row carries `partial`, the why, when `contexts` may not be every
-required check: a full page of rules, a read that did not answer, or a required check with no name.
+required check: a full page of rules, a read that did not answer, a required check with no name, or a
+part of the classic protection that was not understood.
 """
 from __future__ import annotations
 
@@ -69,6 +70,32 @@ def _by_protection(branch: dict) -> list[str] | None:
     return [*(required.get("contexts") or []), *_names(required.get("checks"))]
 
 
+def _is_name(value: object) -> bool:
+    return isinstance(value, str) and value != ""
+
+
+def _is_check(value: object) -> bool:
+    return isinstance(value, dict) and _is_name(value.get("context"))
+
+
+def _understood(branch: dict) -> tuple[dict, bool]:
+    """The classic answer without what was not understood in it, and whether anything was not. A
+    protection or a block that is absent or null is understood."""
+    protection = branch.get("protection")
+    if not isinstance(protection, dict):
+        return branch, protection is not None
+    required = protection.get("required_status_checks")
+    if not isinstance(required, dict):
+        return branch, required is not None
+    kept, odd = dict(required), False
+    for key, known in (("contexts", _is_name), ("checks", _is_check)):
+        if key in required:
+            entries = required[key] if isinstance(required[key], list) else None
+            kept[key] = [entry for entry in entries or [] if known(entry)]
+            odd = odd or entries is None or len(kept[key]) != len(entries)
+    return {**branch, "protection": {**protection, "required_status_checks": kept}}, odd
+
+
 def read(tool: Tool, cwd: str, gh: str, branch: str, *, mark_partial: bool = False) -> dict:
     """`{branch, state, contexts}` plus `why` when unreadable or `partial` when maybe not whole.
     `tool` is preflight's runner."""
@@ -77,6 +104,9 @@ def read(tool: Tool, cwd: str, gh: str, branch: str, *, mark_partial: bool = Fal
     if not rules_why and not isinstance(rules, list):
         rules, rules_why = None, "the rules of the branch came back in an unknown shape"
     summary, summary_why = _get(tool, cwd, gh, f"branches/{ref}")
+    odd = False
+    if mark_partial and isinstance(summary, dict):
+        summary, odd = _understood(summary)
     classic = _by_protection(summary) if isinstance(summary, dict) else None
     if classic is None and not summary_why:
         summary_why = "GitHub did not say what the branch protection requires"
@@ -85,8 +115,9 @@ def read(tool: Tool, cwd: str, gh: str, branch: str, *, mark_partial: bool = Fal
         rules_why = "the list of rules may be incomplete"
     why = "; ".join(dict.fromkeys(w for w in (rules_why, summary_why) if w))
     if contexts:
-        partial = mark_partial and (why or (
-            "a rule may require a check it does not name" if _unnamed(rules or []) else ""))
+        partial = mark_partial and (
+            why or ("a rule may require a check it does not name" if _unnamed(rules or []) else "")
+            or ("a part of the classic protection was not understood" if odd else ""))
         return {"branch": branch, "state": "present", "contexts": contexts,
                 **({"partial": partial} if partial else {})}
     if why:

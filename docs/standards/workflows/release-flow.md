@@ -77,8 +77,11 @@ with members `unstamped` is still pending.
   every required check still has to end green.
 - **What did not come whole, or was not understood, proves nothing.** A run or build list that was cut,
   or a list of required checks or build policies that may miss one, answers `unknown` where it would
-  have answered `proved`; what was listed as red or missing keeps its answer. The other readers of
-  those lists, such as `cq git preflight`, keep theirs.
+  have answered `proved`; what was listed as red or missing keeps its answer. A list may miss one too
+  when a part of the classic branch protection is not understood: a required-checks block that is no
+  object, a `contexts` or `checks` that is no list, or an entry in them with no text name. A block that
+  is absent or null is understood. The other readers of those lists, such as `cq git preflight`, keep
+  theirs.
 - **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
   nothing is skipped.
 

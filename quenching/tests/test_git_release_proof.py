@@ -280,6 +280,51 @@ class OnGitHub(Proof):
         self.a_green_gate([gate, *[{"type": "deletion"}] * 98])
         self.assertEqual("proved", self.proof()["state"])
 
+    def classic(self, **required: object) -> dict:
+        return {"protected": True, "protection": {"required_status_checks": required}}
+
+    def test_a_classic_protection_not_understood_never_proves(self):
+        self.promote()
+        gate = {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Gate"}]}}
+        block = {"protected": True, "protection": {"required_status_checks": "Lint"}}
+        cases = {
+            "a nameless check": self.classic(contexts=[], checks=[{}]),
+            "a check of a non-text name": self.classic(contexts=[], checks=[{"context": 5}]),
+            "a check that is no object": self.classic(contexts=[], checks=["Lint"]),
+            "an empty context": self.classic(contexts=[""], checks=[]),
+            "a context that is no text": self.classic(contexts=[None], checks=[]),
+            "a number among the contexts": self.classic(contexts=[5], checks=[]),
+            "contexts that are no list": self.classic(contexts="Gate", checks=[]),
+            "contexts that are a number": self.classic(contexts=5, checks=[]),
+            "checks that are no list": self.classic(contexts=[], checks={}),
+            "checks that are null": self.classic(contexts=[], checks=None),
+            "a block that is text": block,
+            "a block that is a list": {"protected": True, "protection": {"required_status_checks": []}},
+            "a protection that is no object": {"protected": False, "protection": "Lint"},
+        }
+        for name, branch in cases.items():
+            with self.subTest(name=name):
+                self.a_green_gate([gate], branch)
+                got = self.proof(code=1)
+                self.assertEqual("unknown", got["state"], got)
+                self.assertIn("not understood", got["reasons"][0])
+                self.host.answers["/jobs"] = jobs(Gate="failure")
+                self.assertEqual("not-proved", self.proof(code=1)["state"])
+
+    def test_a_classic_protection_understood_still_proves(self):
+        self.promote()
+        gate = {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Gate"}]}}
+        cases = {
+            "names in both lists": self.classic(contexts=["Gate"], checks=[{"context": "Gate", "app_id": 1}]),
+            "no block": {"protected": True, "protection": {"enabled": True}},
+            "a null block": {"protected": True, "protection": {"required_status_checks": None}},
+            "no protection": {"protected": False},
+        }
+        for name, branch in cases.items():
+            with self.subTest(name=name):
+                self.a_green_gate([gate], branch)
+                self.assertEqual("proved", self.proof()["state"])
+
     def test_only_the_required_check_proves(self):
         self.promote()
         cases = {"another job": jobs(Lint="success"), "skipped": jobs(Gate="skipped"), "red": jobs(Gate="failure")}
