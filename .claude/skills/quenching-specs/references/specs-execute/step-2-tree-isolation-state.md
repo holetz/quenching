@@ -29,6 +29,9 @@ git worktree list
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
 
+**An `afterApproval` block in that `status`:** before any code, name each of its decisions as added
+after the approval, saying `written by an agent, confirmed by no person` where `by.agent` is true.
+
 `git status --porcelain` non-empty on the base, or with `isolation.own` → first compare every path with the next open task's `files:`
 (`specs_read(verb="next")`) plus the deploy's mirrors and manifest: all inside → **adopt the diff
 as that task's interrupted attempt** and go on, per

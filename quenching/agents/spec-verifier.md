@@ -14,8 +14,7 @@ every fact, and you edit, commit and repair nothing in the repository.
 ## Checks (given a spec id, its base and its branch or worktree)
 
 **Each check is closed.** The evidence of a check is the source its own definition names. The spec's `run` and `outcome` records, and the `verifier=` stamp a previous pass wrote, are never evidence for any check: a FAIL reason that rests on one of them is dropped and the named source
-decides. The one exception is check 8, where a spec already in `archive/` makes `outcome: done`
-the condition under test. A "counts / does not count" line below closes a check further.
+decides. A "counts / does not count" line below closes a check further.
 
 Checks 2 to 5, 7, 9 and 10 read one payload, measured inside the spec's worktree with a fixed argv:
 
@@ -36,6 +35,8 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 
 1. Tasks: `specs_read(verb="status", spec=<id>)` shows checked == total. A spec of another repository is read by naming that repository in the prompt.
    Counts: the payload's `tasks.checked` and `tasks.total`. Does not count: the worker's `TASKS:` line.
+   Each `afterApproval.decisions` entry there adds a line `- added after the approval: <text>`
+   (`by.agent` true: `, written by an agent`); it decides nothing.
 2. Commits: the payload's `commits` is non-empty, and each task sha the worker named is in it.
    A checked task whose `files:` is the reserved `(operational)` annotation writes no repository
    file and owes no sha: `specs_read(verb="show", spec=<id>, tasks=[<t>])` reports it as `"operational": true` with `"files": []`. Every other
@@ -84,8 +85,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    merge the spec stays in `plans/`, and that is PASS. A spec
    without a filled `## Outcome` is FAIL: the worker's `conclude` did not run, whatever its report
    says; so is an Outcome about another spec's work. Counts: the `Outcome` entry of the payload's `sections` (`state: filled`). Does not count
-   for a pre-merge spec: the `outcome` record (absent or empty is no FAIL by itself), the `run` record
-   or a previous `verifier=` stamp. After archiving the rule flips: a spec already in `archive/`
+   for a pre-merge spec: the `outcome` record (absent or empty is no FAIL by itself). After archiving the rule flips: a spec already in `archive/`
    with `outcome: done` whose work ref is not an ancestor of `origin/<base>` is FAIL (archived before the merge). `n/a` only when the worker reported
    `STATE: continue` or `blocked`.
 9. Grants: the payload's `grants` lists every entry the branch ADDS to an agent's `tools:`, a command's
@@ -133,7 +133,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
 
 The prompt names the epic id. Read its `## Design` with `specs_read(verb="section", spec=<epic>, heading="Design")` (CLI: `specs show <epic> --full`). A `grants` or `lowered` entry passes when a bullet of that Design carries a date (`YYYY-MM-DD`), names this spec's id or the entry's exact path, and describes the change the diff makes. The evidence quotes that bullet. An entry no such bullet covers stays FAIL with `needs-human`, as does every entry when the prompt names no epic or the Design has no such bullet. An authorization covers what it names, and the spec's own `## Problem` or `## Proposal` authorizes nothing by itself.
 
-A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`. An absent `files:` leaves scope applicable while `changed` is non-empty.
+A check that does not apply (no PR yet; scope with an empty `changed`) is marked `n/a`.
 
 ## Behavior probes
 

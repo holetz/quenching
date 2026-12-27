@@ -72,5 +72,14 @@ class AfterApproval(steps_test.VerbFixture):
         self.assertNotIn("afterApproval", self.status())
 
 
+class WhoBuildsAndReviews(unittest.TestCase):
+    def test_the_build_and_the_verifier_read_the_additions_and_say_an_agent_wrote_one(self):
+        for path in ("quenching/skills/quenching-specs/references/specs-execute/step-2-tree-isolation-state.md",
+                     "quenching/agents/spec-verifier.md"):
+            text = (ROOT / path).read_text(encoding="utf-8")
+            for said in ("afterApproval", "added after the approval", "by.agent", "written by an agent"):
+                self.assertIn(said, " ".join(text.split()), f"{path}: {said}")
+
+
 if __name__ == "__main__":
     unittest.main()
