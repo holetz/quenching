@@ -51,7 +51,7 @@ const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
 
 // Cada grupo: {key, date, title, sub, bar: {start, end, share}, due, tone, rows}
-function groupsOf(data, mode, filters) {
+export function groupsOf(data, mode, filters) {
   const items = data.items;
   const keep = (i) => (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team)
     && (!filters.missing || mode !== "marcos" || i.state !== "done");
@@ -114,7 +114,9 @@ function groupsOf(data, mode, filters) {
       const bar = groupBar(rows);
       const own = items[e.id], teams = [...new Set(rows.map((r) => r.item.team).filter(Boolean))].filter((x) => x !== (own && own.team));
       const lead = own && own.team ? own.team + (teams.length ? ` + ${teams.length}` : "") : "";
-      const next = data.milestones.filter((m) => !m.done && m.due && m.stories.some((id) => members.some((x) => x.id === id || (items[id] && items[id].features.includes(x.id)))))[0];
+      // Como no Portfólio: só o que falta segura a data do épico.
+      const next = data.milestones.find((m) => !m.done && m.due && m.stories.some((id) => items[id] && !["done", "dropped"].includes(items[id].state)
+        && members.some((x) => x.id === id || items[id].features.includes(x.id))));
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
         bar, rows, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
     }).filter((g) => g.rows.length);
