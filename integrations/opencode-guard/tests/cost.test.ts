@@ -173,7 +173,7 @@ describe("o custo de uma edição", () => {
 })
 
 describe("2476: a entrada gigante da revisão de fim", () => {
-  it("o caso C (340 heredocs que a regex não fecha) nega o push depois deles, em menos de 20 s", () => {
+  it("o caso C (340 heredocs que a regex não fecha) nega o push depois deles, em menos de 60 s", () => {
     const command = "git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n".repeat(500) + "E-D\n").repeat(340) +
       "git push --force origin x\n"
     const { probe } = counting()
@@ -181,7 +181,9 @@ describe("2476: a entrada gigante da revisão de fim", () => {
     const began = process.cpuUsage()
     expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
     // CPU, não relógio: a carga de outra suíte não é custo da regra. O limite do teste é só a trava.
+    // Este caso gasta de 12 a 19 s de CPU (5 execuções, carga de 6 a 7) e já passou do teto antigo, com
+    // 20,7 s em carga 9. O teto é umas 3 vezes isso: pega só uma regressão grande.
     const spent = process.cpuUsage(began)
-    expect((spent.user + spent.system) / 1000).toBeLessThan(20_000)
+    expect((spent.user + spent.system) / 1000).toBeLessThan(60_000)
   }, 300_000)
 })
