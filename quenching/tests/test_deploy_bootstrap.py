@@ -115,7 +115,9 @@ class Generated(unittest.TestCase):
                                    "-c", "user.email=t@example.com", *argv], check=True,
                                   capture_output=True, text=True).stdout
         with mock.patch.object(deploy_tree, "source_commit", return_value="a" * 40):
-            self.assertEqual(0, self.deploy("--write", "--modules", "core")[0])
+            # Twice: a second deploy records the upgrade actions the first install is not asked about.
+            for _ in range(2):
+                self.assertEqual(0, self.deploy("--write", "--modules", "core")[0])
         (self.target / ".gitignore").write_text(".quenching/\nxdg-*/\n", encoding="utf-8")
         git("add", "-A")
         git("commit", "-qm", "deployed")
