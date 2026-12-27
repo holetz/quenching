@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-24
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -556,13 +556,21 @@ them. The user runs the script by hand:
   OpenCode config) for `opencode`, both `n/a` outside git (§Access to the slots and the sibling
   stores); the user's `chat.agent.maxRequests` and the Copilot
   extensions when the repository declares `shared.workspace.vscode` or the `github` projection.
-  The script installs no plugin. The opt-in `--cleanup-plugins` adds, for what it finds, the
+  With `opencode` it also installs the two OpenCode plugins (§The OpenCode plugins of the
+  bootstrap). The opt-in `--cleanup-plugins` adds, for what it finds, the
   `claude-cleanup` item (`claude plugin uninstall` of the retired accessory Claude Code plugins)
   and the `opencode-cleanup` item (the retired accessory OpenCode entries unlisted from the global
   `plugins` array); without the flag a
   run that sees one prints a hint and keeps its exit code.
-- A JSON file carrying comments is never rewritten: the item is `manual` and prints the exact
-  snippet. Nothing edits a shell profile.
+- An OpenCode configuration with comments is edited in place: every comment, trailing comma and
+  untouched line stays. An edit that would lose a comment, or a file that does not parse, is not
+  written: the item is `manual` and prints the exact snippet, and the snippets of one file print
+  together. Any other JSON file with comments is always `manual`. Nothing edits a shell profile.
+- The `cq` launcher falls back to one checkout. A launcher whose checkout still has a `cq` is `ok`
+  in every repository, and a rewrite keeps that fallback, so two repositories never take turns.
+- `opencode-access` is `ok` for a pattern a broader `allow` covers (`{"action": "*", "resource":
+  "*"}` included), unless a `deny` or `ask` read after it, or held by another global file, refuses
+  part of the pattern.
 
 Nothing calls the script: no hook, no CI step, no grant and no `allowed-tools` entry. The three
 files are not in the manifest's `files`, because `.quenching/` is not versioned and a clone would
@@ -570,6 +578,29 @@ read their absence as drift; the manifest's `bootstrap` list names them, `--chec
 present copy that differs only as a warning, never as a change (the copy is local and
 regenerable, so a release never turns the gate red; `--write` refreshes it), and `--remove` deletes them and keeps the backups. The
 Claude Code approval of the `quenching` MCP server needs no item: the settings merge already writes it.
+
+### The OpenCode plugins of the bootstrap
+
+<!-- rules -->
+With `opencode` among the harnesses, the payload carries `assets/opencode-cache` and
+`assets/opencode-quota` (their sources in `integrations/`), and the item `opencode-plugins` installs
+them as `quenching-cache` and `quenching-quota`. The deploy turns neither on: running `--write` is the
+person's opt-in, and each plugin has its own line saying what it reads and does. The quota plugin
+reads the Claude subscription token and sends it only to its provider; a test holds the line to the code.
+
+- **Where.** Each is copied to `${XDG_DATA_HOME:-~/.local/share}/quenching/plugins/<name>/` and that
+  path is listed in the global `plugins`, so it outlives the repository. A marker holds the version:
+  a newer repository updates the copy, an older one leaves it. A folder the script did not write is
+  never replaced.
+- **Leaving one out.** `--without-plugin <name>` with `--write` is remembered in `state.json` beside
+  the copies, and so is an entry the person removes later: neither comes back until
+  `--with-plugin <name>`. An entry with a leading `-` always counts as turned off.
+- **What the person already has stays.** A plugin listed another way (a checkout, a package, the
+  `plugin` key, options) is `ok` and not touched. A path that no longer exists is pointed to the copy,
+  its options kept; beside a live entry it is `manual`.
+- **The guard.** `quenching-guard` travels in the project. A global entry of it that names no
+  folder, or loads it a second time beside the project's, is reported as `opencode-guard` and
+  removed by the person.
 
 ## What deploy does not do
 
