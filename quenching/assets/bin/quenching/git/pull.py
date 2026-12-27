@@ -264,6 +264,7 @@ def _checks_read(args) -> int:
     if state == "skipped":
         payload["skippedRequired"] = sorted({str(c.get("name")) for c in checks
                                              if c.get("skippedRequired")})
+        payload["message"] = f"required and skipped: {' '.join(payload['skippedRequired'])}"
     if state == "error":
         reason, message = explain_none(err)
         if reason == "no-workflow":

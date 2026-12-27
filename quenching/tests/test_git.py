@@ -3753,6 +3753,7 @@ class PrChecksVerb(RepoCase):
                              '{"name":"verifier","bucket":"pass"}]')
         self.assertEqual(("skipped", ["gate", "verifier"], ["gate"]),
                          (payload["state"], payload["checks"], payload["skippedRequired"]))
+        self.assertIn("required and skipped: gate", payload["message"])
         self.assertEqual([{"name": "gate", "result": "skipped"},
                           {"name": "verifier", "result": "pass"}], payload["results"])
 
