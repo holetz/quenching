@@ -29,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Numbered from 1 without a gap. To change how many, change this line only.
+        # Numbered from 1 without a gap. Fewer parts change this line only; a part above 4 also needs its
+        # `part_<n>` in `outputs`, and its `PART_<n>` in the `env` and the arguments of `shard check`.
         part: [1, 2, 3, 4]
     # One output per leg: a leg leaves the others' names unset, so none overwrites another. A name with
     # no leg stays empty, and `shard check` skips it.

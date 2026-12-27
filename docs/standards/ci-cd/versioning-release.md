@@ -60,7 +60,9 @@ takes the legs from the matrices of `ci.yml` at the commit and wants all of them
   summing job checked out;
 - the skipped steps and tests are those of all the measured parts. Each part keeps a JUnit report of its
   own, which names its skipped tests: a part that counts a skip and whose report is absent or expired
-  proves nothing. A step printed `DEFERRED:` ran in another part or job and is not a skip.
+  proves nothing. A repeated run keeps the report of every attempt under one name, and no artifact says
+  its attempt: the report read, by artifact id, is the only one kept between the start and the end of
+  the job whose log was read. None, two or a missing time could not tell. A step printed `DEFERRED:` ran in another part or job and is not a skip.
 
 The runs of a tree are asked by head commit, one reading for each commit of the clone that has the
 tree, never from the workflow's newest runs: an older red or unfinished run of the same content counts

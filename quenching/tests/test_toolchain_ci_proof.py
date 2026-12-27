@@ -7,6 +7,7 @@ parts: the job names as the API cuts them and the log lines the read looks for. 
 from __future__ import annotations
 
 import _paths  # noqa: F401
+import io
 import json
 import pathlib
 import subprocess
@@ -14,6 +15,7 @@ import sys
 import tempfile
 import unittest
 import urllib.parse
+import zipfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
@@ -83,19 +85,21 @@ class TheProof(unittest.TestCase):
         self.runs = [self.run]
         self.checks = [{"name": "Ruff", "status": "completed", "conclusion": "success"}]
         self.jobs = [{"id": number, "name": name, "conclusion": "success",
-                      "started_at": "2026-12-25T22:18:52Z"} for number, name in enumerate(JOBS)]
+                      "started_at": "2026-12-25T22:18:52Z", "completed_at": "2026-12-25T22:28:35Z"}
+                     for number, name in enumerate(JOBS)]
         self.jobs_by_id = dict(enumerate(JOBS))
         self.jobs.append({"id": len(JOBS), "name": "Nightly notice", "conclusion": "skipped",
                           "started_at": "2026-12-25T22:18:52Z"})
         self.read_logs(self.base, skipped={2: 1})
-        self.artifacts = [{"name": f"junit-3.13-part-{part}", "expired": False,
+        self.artifacts = [{"id": part, "name": f"junit-3.13-part-{part}", "expired": False,
                            "created_at": "2026-12-25T22:28:30Z"} for part in range(1, PARTS + 1)]
+        # The reports by artifact id, which is the part's number.
         self.junit = {part: "<testsuites/>" for part in range(1, PARTS + 1)}
         self.junit[2] = ('<testsuites><testsuite><testcase classname="quenching.tests.test_design.'
                       'DesignFront" name="test_compiles"><skipped type="pytest.skip" message='
                       '"typst is not installed"/></testcase></testsuite></testsuites>')
         self.cancelled_jobs: list[dict] = []
-        self.unread = {"check_runs": 0, "jobs": 0, "workflow_runs": 0}
+        self.unread = {"check_runs": 0, "jobs": 0, "workflow_runs": 0, "artifacts": 0}
         self.refuse = ""
 
     def read_logs(self, base: str | None, skipped: dict[int, int]) -> None:
@@ -118,14 +122,16 @@ class TheProof(unittest.TestCase):
         self.git("commit", "-q", "-m", name)
         return self.git("rev-parse", "HEAD")
 
-    def gh(self, args: list[str]) -> tuple[int, str, str]:
+    def gh(self, args: list[str], raw: bool = False) -> tuple[int, str | bytes, str]:
         path = args[-1]
         if self.refuse and self.refuse in " ".join(args):
             return 1, "", "HTTP 502"
-        if args[0] == "run":
-            part = int(args[args.index("-n") + 1].removeprefix("junit-3.13-part-"))
-            pathlib.Path(args[-1], "junit.xml").write_text(self.junit[part], encoding="utf-8")
-            return 0, "", ""
+        if path.endswith("/zip"):
+            self.assertTrue(raw, "a zip read as text is corrupted")
+            kept = io.BytesIO()
+            with zipfile.ZipFile(kept, "w") as archive:
+                archive.writestr("junit.xml", self.junit[int(path.split("/")[-2])])
+            return 0, kept.getvalue(), ""
         if path.endswith("/logs"):
             return 0, self.logs[self.jobs_by_id[int(path.split("/")[-2])]], ""
         for part, key, rows in (("/check-runs", "check_runs", self.checks),
@@ -134,7 +140,8 @@ class TheProof(unittest.TestCase):
                 total = len(rows) + self.unread[key]
                 return 0, json.dumps({"total_count": total, key: rows}), ""
         for part, answer in (("/jobs?", {"jobs": self.jobs}),
-                             ("/artifacts?", {"artifacts": self.artifacts})):
+                             ("/artifacts?", {"artifacts": self.artifacts, "total_count":
+                                              len(self.artifacts) + self.unread["artifacts"]})):
             if part in path:
                 return 0, json.dumps(answer), ""
         if "/runs?" in path:  # `self.runs` is newest first, and one page holds 100 of them
@@ -395,8 +402,64 @@ class TheProof(unittest.TestCase):
         self.read_logs(self.base, skipped={2: 2})
         self.assertVerdict(2, "the log counts 2 skipped test(s), the report 1")
 
+    def second_attempt(self) -> None:
+        """Part 2 ran twice: attempt 1 was cancelled after it kept a report of the same name, with as
+        many skips. The other parts keep the times of attempt 1, as the API lists them."""
+        self.run["run_attempt"] = 2
+        self.job(SUITE[1]).update(started_at="2026-12-25T22:29:10Z",
+                                  completed_at="2026-12-25T22:33:00Z")
+        self.artifacts[1]["created_at"] = "2026-12-25T22:32:58Z"
+        self.artifacts.insert(0, dict(self.artifacts[1], id=99, created_at="2026-12-25T22:28:30Z"))
+        self.junit[99] = self.junit[2].replace("test_compiles", "test_draws")
+
+    def test_a_repeated_part_is_read_from_the_attempt_that_counts(self):
+        for newest_first in (False, True):
+            with self.subTest(newest_first=newest_first):
+                self.setUp()
+                self.second_attempt()
+                self.junit[4] = self.junit[2].replace("test_compiles", "test_prints")
+                self.read_logs(self.base, skipped={2: 1, 4: 1})
+                if newest_first:
+                    self.artifacts.reverse()
+                proof = self.assertVerdict(0, "attempt 2")
+                self.assertEqual([SKIPPED, SKIPPED.replace("compiles", "prints")],
+                                 [test for test, _ in proof["skippedTests"]])
+                self.assertIn("junit-3.13-part-2 = artifact 2, junit-3.13-part-4 = artifact 4",
+                              ci_proof.render(proof))
+
+    def test_a_report_whose_attempt_cannot_be_decided_proves_nothing(self):
+        def both_in_the_window():
+            self.artifacts[0]["created_at"] = "2026-12-25T22:30:00Z"
+
+        def kept_after_the_job():
+            self.artifacts[2]["created_at"] = "2026-12-25T22:40:00Z"
+
+        def a_job_without_an_end():
+            self.job(SUITE[1])["completed_at"] = None
+
+        def a_report_without_a_time():
+            self.artifacts[0]["created_at"] = None
+
+        def a_list_cut_short():
+            self.unread["artifacts"] = 1
+
+        def the_right_one_expired():
+            self.artifacts[2]["expired"] = True
+
+        for change, reason in ((both_in_the_window, "2 junit-3.13-part-2 reports"),
+                               (kept_after_the_job, "kept no junit-3.13-part-2 report"),
+                               (a_job_without_an_end, "without a time"),
+                               (a_report_without_a_time, "without a time"),
+                               (a_list_cut_short, "5 of 6 artifacts read"),
+                               (the_right_one_expired, "expired")):
+            with self.subTest(change.__name__):
+                self.setUp()
+                self.second_attempt()
+                change()
+                self.assertVerdict(2, reason)
+
     def test_an_unanswered_ci(self):
-        for part in ("check-runs", "/runs?", "/jobs?", "/logs", "run download"):
+        for part in ("check-runs", "/runs?", "/jobs?", "/logs", "/artifacts?", "/zip"):
             self.refuse = part
             self.assertEqual(2, self.prove()["code"], part)
 

@@ -10,6 +10,8 @@ answer is read from git and from the run itself, through `gh`:
 - the gate ran in parts (one leg of a matrix each) and the job that sums them ended in success. The
   log of every part is a measured part of the gate that passed, on the commit the summing job checked
   out, and every step and test any part skipped is named. The legs are read from the workflow.
+  A repeated run keeps one report of each attempt under one name, so a part's report is taken by
+  artifact id: the one kept while the job that was read ran.
 
 No red may stand: a failed check on the commit, a failed run of the same tree, or a failed job of a
 cancelled or unfinished one. There each job is judged by the last attempt that ended it, because a
@@ -33,14 +35,15 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import io
 import json
 import pathlib
 import re
 import subprocess
 import sys
-import tempfile
 import typing
 import xml.etree.ElementTree as ElementTree
+import zipfile
 
 PROVED, NOT_PROVED, UNKNOWN = 0, 1, 2
 WORKFLOW = ".github/workflows/ci.yml"
@@ -68,10 +71,21 @@ def run(argv: list[str], cwd: pathlib.Path, stdin: str | None = None) -> tuple[i
     return done.returncode, done.stdout, done.stderr
 
 
+def run_gh(root: pathlib.Path, args: list[str], raw: bool = False) -> tuple[int, str | bytes, str]:
+    """`gh` in the checkout; `raw` keeps the bytes of its answer, which a zip needs."""
+    if not raw:
+        return run(["gh", *args], root)
+    try:
+        done = subprocess.run(["gh", *args], cwd=root, capture_output=True, check=False, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 127, b"", str(exc)
+    return done.returncode, done.stdout, done.stderr.decode("utf-8", "replace")
+
+
 class Reader:
     def __init__(self, root: pathlib.Path, gh=None):
         self.root = root
-        self._gh = gh or (lambda args: run(["gh", *args], root))
+        self._gh = gh or (lambda args, raw=False: run_gh(root, args, raw))
 
     def git(self, *args: str) -> str | None:
         code, out, _ = run(["git", *args], self.root)
@@ -105,6 +119,15 @@ class Reader:
             return document if key is None else document[key]
         except (ValueError, KeyError, TypeError):
             raise Refused(UNKNOWN, f"unreadable answer for {path or 'the repository'}") from None
+
+    def artifact(self, artifact_id: int) -> bytes:
+        """The zip of one artifact. By id: a name also answers for the other attempts of the run."""
+        code, out, err = self._gh(
+            ["api", f"repos/{{owner}}/{{repo}}/actions/artifacts/{artifact_id}/zip"], raw=True)
+        if code != 0 or not out:
+            lines = err.strip().splitlines()
+            raise Refused(UNKNOWN, f"artifact {artifact_id} cannot be read: {lines[-1] if lines else code}")
+        return out
 
     def log(self, job: int) -> str:
         path = f"repos/{{owner}}/{{repo}}/actions/jobs/{job}/logs"
@@ -272,20 +295,36 @@ def node_id(root: pathlib.Path, classname: str, name: str) -> str:
     raise Refused(UNKNOWN, f"skipped test {classname}.{name} names no file of this checkout")
 
 
-def skipped_tests(reader: Reader, run_id: int, wanted: str, since: str, count: int) -> list[tuple[str, str]]:
-    """`(node id, reason)` of the tests one part skipped, from the JUnit report it kept."""
-    if count == 0:
-        return []
-    kept = [a for a in reader.api(f"/actions/runs/{run_id}/artifacts?per_page=100", "artifacts")
-            if a["name"] == wanted and not a["expired"] and _when(a["created_at"]) >= _when(since)]
+def report_of(reader: Reader, run_id: int, wanted: str, job: dict) -> int:
+    """The id of the report the job kept, among those every attempt of the run kept under one name.
+
+    The API names no attempt on an artifact, and lists a job that a repeat did not run again under
+    the new attempt with its old times. So the times decide: the one report kept while the job ran."""
+    document = reader.api(f"/actions/runs/{run_id}/artifacts?per_page=100")
+    rows = document["artifacts"]
+    if len(rows) < document["total_count"]:
+        raise Refused(UNKNOWN, f"{len(rows)} of {document['total_count']} artifacts read of run {run_id}")
+    named = [a for a in rows if a["name"] == wanted]
+    if not all([job["started_at"], job["completed_at"], *(a["created_at"] for a in named)]):
+        raise Refused(UNKNOWN, f"the attempt of {wanted} cannot be told without a time")
+    kept = [a for a in named
+            if _when(job["started_at"]) <= _when(a["created_at"]) <= _when(job["completed_at"])]
     if not kept:
-        raise Refused(UNKNOWN, f"{count} skipped test(s), unnamed: the run kept no {wanted} report")
-    with tempfile.TemporaryDirectory() as folder:
-        reader.gh("run", "download", str(run_id), "-n", wanted, "-D", folder)
-        try:
-            report = ElementTree.parse(pathlib.Path(folder, "junit.xml")).getroot()
-        except (OSError, ElementTree.ParseError):
-            raise Refused(UNKNOWN, f"the {wanted} report cannot be read") from None
+        raise Refused(UNKNOWN, f"skipped test(s) unnamed: job {job['id']} kept no {wanted} report")
+    if len(kept) > 1:
+        raise Refused(UNKNOWN, f"{len(kept)} {wanted} reports of the time job {job['id']} ran")
+    if kept[0]["expired"]:
+        raise Refused(UNKNOWN, f"skipped test(s) unnamed: the {wanted} report expired")
+    return kept[0]["id"]
+
+
+def skipped_tests(reader: Reader, artifact_id: int, wanted: str, count: int) -> list[tuple[str, str]]:
+    """`(node id, reason)` of the tests one part skipped, from the JUnit report it kept."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(reader.artifact(artifact_id))) as archive:
+            report = ElementTree.fromstring(archive.read("junit.xml"))
+    except (KeyError, zipfile.BadZipFile, ElementTree.ParseError):
+        raise Refused(UNKNOWN, f"the {wanted} report cannot be read") from None
     found = []
     for case in report.iter("testcase"):
         for mark in case.findall("skipped"):
@@ -341,18 +380,23 @@ def judge(reader: Reader, candidate: dict, sha: str, proof: dict) -> None:
     proof["skippedSteps"] = list(dict.fromkeys(step for said in logs for step in said["skippedSteps"]))
     proof["skippedCount"] = sum(said["skippedCount"] for said in logs)
     tests: list[tuple[str, str]] = []
+    reports: list[tuple[str, int]] = []
     for part, said in zip(parts, logs):
         report = re.search(r"(?m)^ +name: (junit-\S*)\$\{\{ matrix\.[\w-]+ \}\}$", part.block)
         if not report:
             raise Refused(UNKNOWN, f"{part.name!r} keeps no JUnit report of its own")
-        tests += skipped_tests(reader, run_id, report.group(1) + part.leg,
-                               by_name[shown(part.name)]["started_at"], said["skippedCount"])
-    proof["skippedTests"] = sorted(set(tests))
+        if said["skippedCount"]:
+            kept = report.group(1) + part.leg
+            artifact_id = report_of(reader, run_id, kept, by_name[shown(part.name)])
+            reports.append((kept, artifact_id))
+            tests += skipped_tests(reader, artifact_id, kept, said["skippedCount"])
+    proof["skippedTests"], proof["reports"] = sorted(set(tests)), reports
 
 
 def prove(reader: Reader, revision: str) -> dict:
     proof: dict = {"code": UNKNOWN, "commit": revision, "tree": None, "judged": None,
-                   "skippedSteps": None, "skippedCount": None, "skippedTests": None, "reasons": []}
+                   "skippedSteps": None, "skippedCount": None, "skippedTests": None, "reports": [],
+                   "reasons": []}
     try:
         sha = reader.git("rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}")
         if not sha:
@@ -414,6 +458,9 @@ def render(proof: dict) -> str:
         lines.extend(f"  {test} — {reason}" for test, reason in proof["skippedTests"])
     elif proof["skippedCount"] is not None:
         lines.append(f"skipped tests: {proof['skippedCount']}, unnamed")
+    if proof["reports"]:
+        lines.append("reports read: " + ", ".join(
+            f"{name} = artifact {artifact_id}" for name, artifact_id in proof["reports"]))
     lines.extend(f"reason: {reason}" for reason in proof["reasons"])
     verdict = {PROVED: "proved — run the surface-load checks and what the run skipped",
                NOT_PROVED: "not proved — run the whole local gate",

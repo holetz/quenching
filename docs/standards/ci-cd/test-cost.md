@@ -253,9 +253,11 @@ notes and times one pair of reads: it went from 1.02 s to 0.59 s.
 check a ruleset requires and the merge reads. `QUENCHING_GATE_PART=i/n` picks a part; without it the
 gate is whole, on every machine.
 
-- **The matrix of the `suite` job is the one place that sets the number of parts**; the job name and
-  `QUENCHING_GATE_PART` take `n` from `strategy.job-total`. The job declares one manifest output per
-  part and `shard check` skips the empty ones, so lowering the number changes that line alone.
+- **The matrix of the `suite` job sets the number of parts**; the job name and `QUENCHING_GATE_PART`
+  take `n` from `strategy.job-total`. The job declares one manifest output per part, 4 today, and
+  `shard check` skips the empty ones, so up to 4 parts that line alone changes. A part above 4 also
+  needs its `part_<n>` in the `outputs` of `suite`, and its `PART_<n>` in the `env` and the arguments
+  of the `shard check` step of the summing job.
 - **A queue wait above 60 s at the 90th percentile of the four-part runs means going to 3 parts**: more
   jobs per run wait for a runner of the account. Before the change, over 25 runs of 2026-12-26, a part
   waited 9 s on average and 36 s at most.
@@ -300,8 +302,8 @@ The light gate runs the focused Windows tests when the diff selects one of them.
 `ci.yml` runs the suite in 4 parallel jobs on each Python, split as the light gate's by
 `scripts/toolchain/shard.py` with the same stored weights. `suite` (3.13) and `suite-floor` (3.11) are
 the parts; `gate` and `gate-floor` sum them and carry the names the ruleset of `main` requires,
-`Gate (Python 3.13)` and `Gate (Python 3.11)`. The matrix of each is the one place that sets its
-number of parts.
+`Gate (Python 3.13)` and `Gate (Python 3.11)`. The matrix of each sets its
+number of parts, with the same additions above 4 as in the light gate.
 
 - **A summing job always runs and is green only when** every part ended in `success` and
   `shard check --full` accepts the manifests: parts 1 to n once, one seed and selection, disjoint, none
@@ -311,7 +313,8 @@ number of parts.
   `QUENCHING_GATE_PART_COVERAGE=<file>` a part measures its share, checks no floor, leaves its data in
   that file and seals the file's sha256 in its manifest. `gate` refuses a file that is missing, empty
   or not the sealed one before `coverage combine`, which takes fewer files in silence; a repeated run
-  also keeps the artifacts of every attempt under one name.
+  also keeps the artifacts of every attempt under one name, so `ci_proof` takes a part's junit report by
+  id ([versioning-release.md](versioning-release.md) §The release takes the CI's proof).
 - **A hand-off prints `DEFERRED:`, never `SKIPPED:`.** The release runs locally every step the CI
   skipped ([versioning-release.md](versioning-release.md) §The release takes the CI's proof), and what
   another part or job runs was not skipped.
