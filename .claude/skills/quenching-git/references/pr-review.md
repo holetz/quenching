@@ -14,7 +14,7 @@ Reads **unresolved review threads** only.
 ### 1. Resolve the provider, PR and repository
 ```text
 # Read `provider` from this result before choosing a host CLI.
-specs_read(verb="config", fields=["provider"])
+specs_read(verb="config", fields=["provider", "guidance.review"])
 git_read(verb="state")   # Azure only, `remotes`: the `origin` URL
 ```
 
@@ -31,7 +31,8 @@ az repos pr show --id <id> --organization "<org-url>" --output json
 az repos pr list --source-branch "$(git branch --show-current)" --status active \
   --organization "<org-url>" --project "<project>" --repository "<repo>" --output json
 ```
-Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias. On Azure `--detect`
+`guidance.review` (`shared.guidance.review`), when not null, is the project's focus and cautions, a
+criterion for judging the threads. Run only the configured provider's probe; never judge by the `origin` URL, which may be an SSH alias. On Azure `--detect`
 answers from the machine's default organization, so pass the explicit org. On Azure, an explicit argument goes to `show`; with no argument, `list` is filtered to the current
 branch. No PR resolves for the current branch and none was given → say so and stop. More than one
 active Azure PR → show the ids and ask which one to work.

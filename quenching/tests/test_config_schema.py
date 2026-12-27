@@ -16,7 +16,8 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.config import main as config_main
 from quenching.config.effective import DEFAULT_BLOCKS
-from quenching.config.schema import CATEGORIES, REGISTRY, SCOPES, TYPES, unknown_leaves, validate
+from quenching.config.schema import (CATEGORIES, REGISTRY, SCOPES, TYPES, near_keys, unknown_leaves,
+                                     validate)
 from quenching.config.seed import flatten, seed_document
 from quenching.git.conventions import GIT_CONVENTION_KEYS
 from quenching.ops.config import OPS_CONFIG_KEYS
@@ -224,16 +225,75 @@ class Guidance(unittest.TestCase):
     sub-key nothing reads."""
 
     def test_each_flow_takes_a_non_empty_prose_directive(self):
-        for flow in ("autopilot", "improve", "develop", "execute", "review"):
+        for flow in ("autopilot", "improve", "execute", "review"):
             key = f"shared.guidance.{flow}"
             self.assertEqual("x", validate(key, "x")[0])
             self.assertIn("non-empty", validate(key, "  ")[1])
             self.assertEqual("project", REGISTRY[key]["scope"])
 
+    def test_the_flow_that_reads_a_key_names_it(self):
+        root = pathlib.Path(__file__).resolve().parents[1] / "skills"
+        for flow, body in (
+                ("autopilot", "quenching-specs/references/autopilot.md"),
+                ("improve", "quenching-specs/references/improve.md"),
+                ("execute", "quenching-specs/references/specs-execute/step-2-tree-isolation-state.md"),
+                ("review", "quenching-git/references/pr-review.md")):
+            with self.subTest(flow=flow):
+                self.assertIn(f"`shared.guidance.{flow}`", (root / body).read_text(encoding="utf-8"))
+
     def test_an_unknown_flow_is_named(self):
         self.assertEqual(["shared.guidance.autopilto"],
                          unknown_leaves({"shared": {"guidance": {"autopilot": "a",
                                                                  "autopilto": "b"}}}))
+
+    def test_the_removed_develop_key_is_dead_and_not_offered_as_a_rename(self):
+        unknown = unknown_leaves({"shared": {"guidance": {"develop": "a"}}})
+        self.assertEqual(["shared.guidance.develop"], unknown)
+        self.assertEqual({}, near_keys(unknown))
+
+
+def unread_keys(keys) -> list[str]:
+    """The `keys` nothing reads. A key is read when a skill, reference or agent body writes its full
+    name, or a code file holds its last name as a literal or attribute and names its parent. A
+    `shared.guidance.*` key is prose for a flow, so only the body counts. The search is textual: a
+    generic name sharing a file with its parent's passes."""
+    repo = pathlib.Path(__file__).resolve().parents[2]
+    skip = {"schema.py", "seed.py", "plugin-configuration.md"}
+    prose, code = [], []
+    for base in ("quenching", "integrations", "scripts"):
+        for folder, folders, names in os.walk(repo / base):
+            folders[:] = [f for f in folders
+                          if f not in ("tests", "test", "node_modules", "__pycache__", ".venv", "dist")]
+            for name in names:
+                path = pathlib.Path(folder) / name
+                where = path.relative_to(repo).parts
+                if name in skip or ".test." in name:
+                    continue
+                if path.suffix == ".md":
+                    if where[0] == "quenching" and where[1] in ("skills", "references", "agents"):
+                        prose.append(path.read_text(encoding="utf-8"))
+                elif path.suffix in (".py", ".ts", ".tsx", ".js", ".sh") or "githooks" in where:
+                    code.append(path.read_text(encoding="utf-8"))
+    out = []
+    for key in keys:
+        parts = key.split(".")
+        if any(re.search(re.escape(key) + r"\b", text) for text in prose):
+            continue
+        leaf = re.compile(r"""["']%s["']|\.%s\b""" % (parts[-1], parts[-1]))
+        parent = re.compile(r"\b%s\b" % parts[-2] if len(parts) > 1 else "", re.IGNORECASE)
+        if key.startswith("shared.guidance.") or not any(
+                key in text or leaf.search(text) and parent.search(text) for text in code):
+            out.append(key)
+    return out
+
+
+class EveryKeyIsRead(unittest.TestCase):
+    def test_no_registered_key_is_unread(self):
+        self.assertEqual([], unread_keys(REGISTRY))
+
+    def test_a_key_nothing_reads_is_refused(self):
+        made_up = ["shared.guidance.develop", "shared.autonomy." + "nobody" + "Reads"]
+        self.assertEqual(made_up, unread_keys(made_up))
 
 
 class UnknownLeaves(unittest.TestCase):

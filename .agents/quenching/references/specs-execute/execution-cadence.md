@@ -67,19 +67,17 @@ Task 3/7 — 3.2 <task title>
 
 <!-- rules -->
 
-The contract is `/docs/standards/workflows/task-execution.md` §After approval, the executor decides,
-records and stops only on a real block; this section is its loop-side procedure.
+This section is the contract of the loop once `approved` is stamped.
 
 - **Decide what the evidence answers.** The spec, the code, the standards declared under `## Impact`
   and the glossary answer most questions; the recorded intent covers the rest by criterion. The loop
   does not ask.
 - **Record each decision as one line.** `specs_write(verb="discover", spec=<id>, text="decision: <what> — <evidence or
   criterion>")`. A `decision:` line is not one of the four Handoff events and writes no Handoff.
-- **Stop only on a real block**, the closed list of the standard: attempts stop converging; a task
+- **Stop only on a real block**, this closed list: attempts stop converging; a task
   contradicts a standard and the evidence does not choose; the plan needs a new grant, a changed
   frontmatter key or a lowered bar; an undeclared irreversible, merge, push or deploy action; a
   required proof that cannot run; `approved` absent under `autonomous`. Outside the list the loop
   decides and goes on.
-- **A pre-existing red has its own route** (`/docs/standards/workflows/task-execution.md`
-  §Pre-existing errors): proved on the base, fixed by a declared `[fix-preexistente]` task or captured as
+- **A pre-existing red has its own route**: proved on the base, fixed by a declared `[fix-preexistente]` task or captured as
   a spec. Uncontained under `autonomous`, it is a real block that names the captured spec.

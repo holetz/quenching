@@ -239,12 +239,12 @@ verb that writes, on the document it writes, never on an earlier read.
 
 - **Approval.** The reads answer `version`: the spec id, the title and one `section_version` per filled section,
   without `## Execution` and without `## Discoveries`, where the `blocked:` lines are. One function (`approval_version`) makes it on every side, from the STORED bodies the
-  answer was built from, never from a text trimmed for the screen. `spec` answers it, and so does each approval
-  of `decide` and of the home queue (`waiting --versions`). `approve` takes `{spec, version}` and runs
+  answer was built from, never from a text trimmed for the screen. Only the page of a spec approves (spec 3155), so
+  only `spec` answers it: a spec waiting for approval in `decide` or in the home queue carries neither the `approve`
+  action nor a version, and its row is the link "Ler e aprovar" to that page. `approve` takes `{spec, version}` and runs
   `record <id> approved --expect=<version>`: `409 sp-approve-changed` names what changed in `changed`,
   `409 sp-approve-version-missing` is a call without one, `422` a wrong shape. A record, event or note alone refuses
-  nothing. The spec screen reloads and the person approves the current text; a queue shows no text, so the refused
-  row offers "Ler a spec" in place of the button.
+  nothing. The spec screen reloads and the person approves the current text.
 - **Effort.** `effort?id=` answers `version` over the fixed values (an estimate moves with the history and is left
   out); the write takes it and runs `effort --expect`: `409 sp-effort-changed` or `sp-effort-version-missing`.
 - **Configuration.** The confirmation takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
@@ -350,8 +350,8 @@ undeclared one being 422, the problem on its stdin and keeping its indentation: 
 creates nothing), `note` (`capture`;
 a `decision:` text is `discover <id> -- <text>`, any other one is a PO note, `note --subject=risk|decision`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
-`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
-home queue offers no action and the screen says how a person approves: the portal they open themselves, or
+`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how` and
+the screen says how a person approves: the portal they open themselves, or
 `cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
 clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
@@ -433,7 +433,7 @@ situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passe
 forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
 `/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the "hoje" line of
 the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the browser's
-and not UTC; `cq specs forecast`, `milestones` and `rank` take the UTC day.
+and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196).
 
 **The leadership's order (spec 2790).** The cards follow the order `cq specs milestone-order` holds (the ordered ones
 first, then by date and id), as the ranking reads it; an open milestone whose id can name a store element moves by

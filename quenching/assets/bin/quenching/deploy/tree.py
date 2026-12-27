@@ -44,6 +44,10 @@ OPENCODE_AGENTS = ".opencode/agents"
 # in the user's `opencode.json`. The payload copy is what a target-local deploy (whose source is
 # `.agents/quenching`) re-reads.
 GITHUB_AGENTS = ".github/agents"
+# The two opt-in OpenCode plugins. The deploy only carries them in the payload and turns none on:
+# the per-user bootstrap, which a person runs, installs its copy from there.
+BANDS = ("opencode-cache", "opencode-quota")
+BAND_FILES = ("package.json", "README.md", "LICENSE", "NOTICE.md", "src", "gui")
 # The installed text a model reads: where a named mount renders tool citations as CLI lines.
 CITATION_PREFIXES = (PAYLOAD + "/references/", PAYLOAD + "/agents/", PAYLOAD + "/assets/templates/",
                      SKILLS + "/", CLAUDE_SKILLS + "/", CLAUDE_AGENTS + "/",
@@ -182,24 +186,37 @@ def _add_tree(tree: dict, source: Path, rel: str, transform=None, exclude=IGNORE
         _add(tree, PAYLOAD + "/" + relative, data, _mode(path))
 
 
-def guard_plugin_files(source: Path) -> dict[str, tuple[bytes, int]]:
-    """The `quenching-guard` package as `{path inside the package: (bytes, mode)}`: its manifest,
-    README and `src/`, never its `node_modules` or tests. Read from the payload copy, else from the
-    source repository's `integrations/`; `{}` where neither exists (a source without the plugin)."""
-    for candidate in GUARD_SOURCES:
+def _package_files(source: Path, candidates: tuple[str, ...],
+                   names: tuple[str, ...]) -> dict[str, tuple[bytes, int]]:
+    """The `names` of the first of `candidates` that holds a package, as `{path inside it: (bytes,
+    mode)}`, never its `node_modules`; `{}` where none does."""
+    for candidate in candidates:
         root = (source / candidate).resolve()
         if (root / "package.json").is_file():
             break
     else:
         return {}
     files: dict[str, tuple[bytes, int]] = {}
-    for name in GUARD_FILES:
+    for name in names:
         path = root / name
         paths = [path] if path.is_file() else sorted(path.rglob("*")) if path.is_dir() else []
         for item in paths:
             if item.is_file() and not is_bytecode(item) and "node_modules" not in item.parts:
                 files[item.relative_to(root).as_posix()] = (_read(item), _mode(item))
     return files
+
+
+def guard_plugin_files(source: Path) -> dict[str, tuple[bytes, int]]:
+    """The `quenching-guard` package: its manifest, README and `src/`, never its tests. Read from
+    the payload copy, else from the source repository's `integrations/`."""
+    return _package_files(source, GUARD_SOURCES, GUARD_FILES)
+
+
+def band_plugin_files(source: Path, name: str) -> dict[str, tuple[bytes, int]]:
+    """One of the `BANDS`, read like the guard: what OpenCode loads and its licence, never its
+    tests, lockfile or TypeScript settings."""
+    files = _package_files(source, (f"assets/{name}", f"../integrations/{name}"), BAND_FILES)
+    return {rel: item for rel, item in files.items() if not rel.endswith("tsconfig.json")}
 
 
 def load_modules(source: Path) -> dict:
@@ -828,6 +845,12 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
             _add(tree, f"{PAYLOAD}/{GUARD_PAYLOAD}/{rel}", data, mode)
         if any(rel.startswith(OPENCODE_PLUGIN + "/") for rel in tree):
             sweep += [OPENCODE_PLUGIN, PAYLOAD + "/" + GUARD_PAYLOAD]
+        for name in BANDS:
+            files = band_plugin_files(source, name)
+            for rel, (data, mode) in files.items():
+                _add(tree, f"{PAYLOAD}/assets/{name}/{rel}", data, mode)
+            if files:
+                sweep.append(f"{PAYLOAD}/assets/{name}")
 
     # Path-scoped rules: the target's source in the generic layer, one generated copy per client
     # directory a declared client reads.
@@ -901,6 +924,9 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     }
     document["bootstrap"] = sorted(bootstrap_files)
     commit = None if hosted else source_commit(source)
+    if not commit and source.resolve() == (target / PAYLOAD).resolve():
+        # Deployed from the target's own copy: its bytes are the ones that commit wrote.
+        commit = (read_manifest(str(target)) or {}).get("sourceCommit")
     if commit:
         # What `cq deploy --write` compares with the next source: a source that no longer holds this
         # commit would take back what the target already carries (`cli.regression`).

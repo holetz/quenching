@@ -2,12 +2,12 @@
 type: standard
 title: Release flow — the conductor and the specs side
 description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
-resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/git/release_files.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063 and 3149; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
+source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063, 3149 and 3173; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
 maintainer: quenching
 ---
 
@@ -112,6 +112,20 @@ A cost verdict of `stop` or `unknown` is always the human's.
 This repository's own `/release` is the same flow under its configuration (promote everything, version
 lockstep, publish, return), kept as a skill of its own.
 
+**What a target's files say about its releases** is read by `cq git release files`
+(`git_read(verb="release_files")`), from the remote's commits, for `/quenching-align flows`:
+
+- **Version files** (`package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION`, root only, at the
+  primary's tip) against the version tag nearest to it, by `X.Y.Z`. `behind` needs a lower file that
+  carried a tag's own version at one of the last 5 tags.
+- **The changelog:** of the last 30 pull requests of the base, how many edited the root
+  `CHANGELOG.md`. `shared` is at least half, over 10 or more. It is a count of edits and never a claim
+  that pull requests conflicted. A fragment folder, or no changelog, says nothing.
+- **It cannot tell** (`unknown`, with the reason) over a shallow clone, fewer than 10 pull requests, a
+  file that does not parse, a computed or inherited version, `0.0.0`, a workspace root and a lower
+  file that never followed the tags.
+- **It adds no fetch after `release status`:** one `ls-remote`, and a fetch only when the clone lags.
+
 ## The dependency check
 
 The `select` stage runs `cq toolchain outdated`
@@ -122,8 +136,16 @@ on the decision sheet, before the tests. It is no stage of its own.
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.
 - **Nothing blocks by default.** `specs.release.blockVulnerabilityFrom` declares from which severity a
-  known vulnerability stops the release; one of unknown severity stops it too. An ecosystem that is
-  `not-measured` is reported and does not stop it.
+  known vulnerability stops the release; one of unknown severity stops it too.
+- **With that key declared, a dependency that was not checked stops the release too**, offline
+  included: "not checked" never passes as "none found". The verb names each one, the reason and the
+  command to run again (`cq toolchain outdated`). A failed lookup of newer versions only stops
+  nothing, and without the key a `not-measured` ecosystem is only reported.
+- **What cannot be checked is let through only by name.** `specs.release.uncheckedExceptions` lists
+  `{dependency, reason}` in the versioned file, never the local or user one, so the exception is
+  reviewed like any change. An entry without a reason is refused. The verb names each exception used and
+  each that matches nothing. It covers "could not be checked" alone, never a vulnerability that was
+  found.
 - **Where `select` is off** no sheet exists, and the target runs the verb on demand. So does one that
   releases rarely: nothing schedules it.
 

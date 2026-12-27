@@ -26,6 +26,8 @@ def cmd_workarea(args) -> int:
     human = payload["path"]
     if not payload["declared"]:
         human += "\n(shared.workArea is not declared: the legacy .quenching/ of this checkout)"
+    for folder in payload["legacy"]:
+        human += f"\n(files from before the declaration, not moved: {folder})"
     if payload.get("warning"):
         human += f"\n[warning: {payload['warning']}]"
     if payload.get("layout"):

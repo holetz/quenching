@@ -41,3 +41,7 @@ def add_parser(sub) -> None:
     pp.add_argument("--commit", metavar="REV", help="default: the last merge into the remote's primary")
     pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
     pp.add_argument("--json", action="store_true", help="machine-readable output")
+    pp = rel.add_parser("files", help="whether a version file lags the last version tag and the pull "
+                                      "requests share CHANGELOG.md; writes nothing")
+    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
+    pp.add_argument("--json", action="store_true", help="machine-readable output")

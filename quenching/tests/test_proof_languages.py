@@ -10,7 +10,7 @@ from quenching.proof.checks import conditional_status, run_checks
 from quenching.proof.ci import discover_ci
 from quenching.proof.inventory import build_inventory
 
-PYTHON_ONLY = {"pf-unmarked", "pf-empty-layer", "pf-untested-entrypoint"}
+PYTHON_ONLY = {"pf-unmarked", "pf-empty-layer", "pf-skip-tool", "pf-untested-entrypoint"}
 
 
 def _tree(root: Path, manifest: str, ci: str | None, proof: dict | None = None,

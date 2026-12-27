@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
 maintainer: quenching
 ---
 
@@ -292,6 +292,12 @@ The shared loader discovers the home, parses JSON, derives provider metadata, an
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
 namespace. `ops`, `proof`, and `git` consume the common boundary directly; they do not import the
 specs adapter to obtain shared configuration.
+
+**A registered key is read by code or by a flow body.** A key nothing reads lets a project believe it
+declared something, so `test_config_schema.py` refuses one; it leaves the registry with an upgrade
+action instead of staying declared. `shared.guidance.<flow>` is prose, so only a flow body that names
+the key counts as its reader. How a flow weighs that prose against its own rules is stated once, in
+[the shipped table](../../../quenching/references/specs-align/plugin-configuration.md).
 
 ## The `specs.workItemTypes` catalogue
 
@@ -648,7 +654,8 @@ repeats it or cannot be read.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
-| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, or with a dependency it could not check, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.uncheckedExceptions` | a list of `{dependency, reason}`, both non-empty and no other key — anything else refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is let through | `cq toolchain outdated`, only with `blockVulnerabilityFrom` declared; see [release-flow.md](release-flow.md) §The dependency check |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
 `window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when

@@ -145,5 +145,6 @@ def discover_ci(repo_root: str, proof_root: str | None = None,
             randomizes_order=_randomizes(text, python),
             other_language=python and any(_runs(line.strip(), _OTHER_RUNNERS)
                                           for line in text.splitlines()),
+            text=text,
         ))
     return tuple(sorted(result, key=lambda item: item.path))

@@ -88,5 +88,8 @@ def cmd_push(args, root: str, out: Emitter) -> int:
     if gone := result.get("discarded"):
         human += ("\ndiscarded (save the texts now, git prunes them later):"
                   + discard_lines((e["spec"], e) for e in gone))
+    if held := result.get("kept"):
+        human += ("\nthe store branch still holds (a drop does not undo these):"
+                  + discard_lines((e["spec"], e) for e in held))
     out.emit(args.json, obj, human + card_warnings(result.get("cardFailures") or []))
     return OK
