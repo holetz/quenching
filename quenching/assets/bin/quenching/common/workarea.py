@@ -19,8 +19,9 @@ area):
 
 `ensure` creates the subject's folder and, when `shared.workArea` is declared and the primary
 checkout has no link for it yet, the link to the shared sibling store (the same `_materialise`
-`cq git worktree link` runs), so the first write already lands where every worktree sees it. A
-real directory where the link would be is used as it is, with a warning: it is never moved or
+`cq git worktree link` runs), so the first write already lands where every worktree sees it. The
+link is also ignored in the common `info/exclude`, so a checkout of a branch cut before the
+declaration stays clean. A real directory where the link would be is used as it is, with a warning: it is never moved or
 removed here. `cq git workarea` prints what `ensure` returns.
 """
 from __future__ import annotations
@@ -33,7 +34,7 @@ from datetime import datetime
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import real_git_path
-from quenching.common.links import _ignore_warning, _is_link, _materialise, _store_names
+from quenching.common.links import _area_warning, _is_link, _materialise, _store_names
 from quenching.common.paths import native_path
 
 LEGACY = ".quenching"
@@ -138,7 +139,7 @@ def _link_state(primary: str, relative: str) -> tuple[str, str | None]:
     """Materialise the declared area's link in the primary checkout; `(state, warning)`."""
     link = os.path.join(primary, relative)
     if _is_link(link):
-        return "linked", _ignore_warning(primary, relative)
+        return "linked", _area_warning(primary, relative)
     if os.path.isdir(link) and os.listdir(link):
         return "real-directory", (f"'{relative}' is a real directory in the primary checkout, not "
                                   "linked to the shared store; worktrees reach it only once "
@@ -152,7 +153,7 @@ def _link_state(primary: str, relative: str) -> tuple[str, str | None]:
     except OSError as exc:
         os.makedirs(link, exist_ok=True)
         return "real-directory", f"could not link '{relative}' to '{names[0]}': {exc}"
-    return "created", _ignore_warning(primary, relative)
+    return "created", _area_warning(primary, relative)
 
 
 def ensure(repo: str, subject: str | None = None, *, spec: str | None = None,
