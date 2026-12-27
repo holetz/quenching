@@ -2,16 +2,21 @@
 ever listed or removed."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import pathlib
 import subprocess
 import sys
+import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.git import builds
+from quenching.specs.backends.memory import MemoryBackend
 from test_git import RepoCase
 
 
@@ -778,6 +783,279 @@ class Builds(RepoCase):
             result = builds.delete(self.repo, [path])[1]
         self.assertEqual(result["refused"], [{"path": path, "blockers": ["no-longer-listed"]}])
         self.assertEqual(result["failed"], [])
+
+
+@unittest.skipUnless(builds._supported(), "removal needs directory descriptors")
+class WorkArea(RepoCase):
+    """The entries of the shared work area. The clock moves instead of the files: the inode's own
+    time cannot be set back."""
+
+    SUBJECTS = ("specs", "etc", "handoffs", "improve", "autopilot", "slots")
+
+    def setUp(self):
+        super().setUp()
+        self.tmp = os.path.realpath(self.tmp)
+        self.repo = os.path.join(self.tmp, "repo")
+        self.home = os.path.join(self.tmp, "home")
+        os.mkdir(self.home)
+        for patch in (mock.patch.dict(os.environ, {"HOME": self.home}),
+                      mock.patch.object(builds, "spec_phases", self._phases)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        for key in [k for k in os.environ if k.startswith("GIT_")]:
+            del os.environ[key]
+        self.archived = {"7"}
+        self.store = os.path.join(self.tmp, "repo.tmp")
+        self.link = os.path.join(self.repo, ".tmp")
+        self._declare(workArea=".tmp")
+        os.mkdir(self.store)
+        os.symlink(self.store, self.link)
+
+    def _phases(self, _cwd, ids):
+        return {i: "archive" if i in self.archived else "plans" if i == "8" else None for i in ids}
+
+    def _declare(self, **shared):
+        config = pathlib.Path(self.repo, ".agents", "quenching.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"shared": shared}), encoding="utf-8")
+
+    def _put(self, *parts, root=None):
+        path = pathlib.Path(root or self.store, *parts)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x" * 5000, encoding="utf-8")
+        return str(path)
+
+    def _later(self, days):
+        patch = mock.patch.object(builds.time, "time", return_value=time.time() + days * 86400)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def _listed(self):
+        return {os.path.relpath(e["path"], self.store): e["blockers"]
+                for f in builds.survey(self.repo)["folders"] for e in f["entries"]}
+
+    def _path(self, *parts):
+        return os.path.join(self.store, *parts)
+
+    def test_the_windows_are_seven_and_thirty_days(self):
+        self.assertEqual(builds.RETENTION, {"specs": 7, "etc": 30, "handoffs": 30, "improve": 30,
+                                            "autopilot": 30, "slots": 30})
+
+    def test_an_entry_inside_its_window_is_kept(self):
+        self._put("specs", "7", "draft.md")
+        self._put("handoffs", "a.md")
+        self._later(6.9)
+        self.assertEqual(self._listed(), {"specs/7": ["changed-recently"],
+                                          "handoffs/a.md": ["changed-recently"]})
+        refusal, result = builds.delete(self.repo, [self._path("specs", "7")])
+        self.assertIsNone(refusal)
+        self.assertEqual((result["removed"], result["refused"][0]["blockers"]),
+                         ([], ["changed-recently"]))
+
+    def test_an_archived_spec_is_free_after_seven_days_and_the_rest_after_thirty(self):
+        for subject in self.SUBJECTS:
+            self._put(subject, "7", "f")
+        self._later(7.1)
+        self.assertEqual({k for k, v in self._listed().items() if not v}, {"specs/7"})
+        self._later(30.1)
+        self.assertEqual({k for k, v in self._listed().items() if not v},
+                         {f"{subject}/7" for subject in self.SUBJECTS})
+
+    def test_old_modification_times_do_not_make_an_entry_old(self):
+        path = self._put("etc", "unpacked", "f")
+        for where in (path, os.path.dirname(path)):
+            os.utime(where, (1, 1))
+        self.assertEqual(self._listed(), {"etc/unpacked": ["changed-recently"]})
+
+    def test_a_cache_linking_a_file_elsewhere_does_not_renew_the_entry(self):
+        path = self._put("etc", "venv", "f")
+        before = builds._inspect(os.path.dirname(path), None, [])["changed"]
+        time.sleep(0.05)
+        os.link(path, os.path.join(self.tmp, "elsewhere"))
+        self.assertGreater(os.lstat(path).st_ctime, before)
+        self.assertEqual(builds._inspect(os.path.dirname(path), None, [])["changed"], before)
+
+    def test_an_open_or_unknown_spec_is_kept_whatever_its_age(self):
+        self._put("specs", "8", "f")
+        self._put("specs", "nobody", "f")
+        self._later(400)
+        self.assertEqual(self._listed(), {"specs/8": ["spec-open"],
+                                          "specs/nobody": ["spec-unknown"]})
+
+    def test_a_process_inside_keeps_the_entry(self):
+        self._put("etc", "one", "f")
+        self._later(31)
+        with mock.patch.object(builds, "processes_in", return_value=[1]):
+            self.assertEqual(self._listed(), {"etc/one": ["process-inside"]})
+            self.assertEqual(builds.delete(self.repo, [self._path("etc", "one")])[1]["removed"], [])
+
+    def test_nested_git_work_keeps_the_entry(self):
+        self._put("etc", "one", "f")
+        subprocess.run(["git", "init", "-q", self._path("etc", "one")], check=True)
+        self._later(31)
+        self.assertIn("uncommitted-changes", self._listed()["etc/one"])
+
+    def test_only_the_named_path_goes(self):
+        self._put("etc", "one", "f")
+        other = self._put("etc", "two", "f")
+        self._later(31)
+        refusal, result = builds.delete(self.repo, [self._path("etc", "one")])
+        self.assertIsNone(refusal)
+        self.assertEqual(result["removed"], [self._path("etc", "one")])
+        self.assertFalse(os.path.exists(self._path("etc", "one")))
+        self.assertTrue(os.path.exists(other))
+
+    def test_a_path_the_listing_does_not_show_refuses_the_whole_call(self):
+        kept = self._put("etc", "one", "f")
+        legacy = self._put("etc", "one", "f", root=os.path.join(self.repo, ".quenching"))
+        named = self._put("reports", "f")
+        self._later(31)
+        for path in (self.store, self._path("etc"), kept, named, os.path.dirname(named),
+                     os.path.dirname(legacy), os.path.join(self.link, "etc", "one"),
+                     self._path("etc", "..", "etc", "one")):
+            with self.subTest(path=path):
+                refusal, _ = builds.delete(self.repo, [self._path("etc", "one"), path])
+                self.assertEqual(refusal["code"], "git-builds-not-listed")
+        for path in (kept, legacy, named):
+            self.assertTrue(os.path.exists(path))
+
+    def test_the_legacy_folder_is_never_listed(self):
+        legacy = os.path.join(self.repo, ".quenching")
+        kept = self._put("etc", "one", "f", root=legacy)
+        self._later(400)
+        self.assertEqual(self._listed(), {})
+        for declared in (".quenching", ".quenching/tmp"):
+            self._declare(workArea=declared)
+            report = builds.survey(self.repo)
+            self.assertEqual((report["workArea"]["refused"], report["folders"]),
+                             ("legacy-area", []))
+        self.assertTrue(os.path.exists(kept))
+
+    def test_no_removal_goes_through_a_link(self):
+        outside = self._put("elsewhere", "etc", "one", "f", root=self.tmp)
+        away = os.path.join(self.tmp, "elsewhere", "etc")
+        self._put("improve", "one", "f")
+        os.symlink(away, self._path("improve", "one", "out"))
+        os.symlink(away, self._path("improve", "alias"))
+        os.symlink(away, self._path("etc"))
+        self._later(31)
+        folders = {f["declared"]: f for f in builds.survey(self.repo)["folders"]}
+        self.assertEqual((folders[".tmp/etc"]["refused"], folders[".tmp/etc"]["entries"]),
+                         ("symlink", []))
+        self.assertEqual(self._listed()["improve/alias"], ["symlink"])
+        for path in (self._path("etc", "one"), os.path.join(away, "one"),
+                     self._path("improve", "alias", "one")):
+            self.assertEqual(builds.delete(self.repo, [path])[0]["code"], "git-builds-not-listed")
+        result = builds.delete(self.repo, [self._path("improve", "one"),
+                                           self._path("improve", "alias")])[1]
+        self.assertEqual(result["removed"], [self._path("improve", "one")])
+        self.assertTrue(os.path.exists(outside))
+
+    def test_a_subject_that_becomes_a_link_after_the_listing_is_not_followed(self):
+        self._put("etc", "one", "f")
+        outside = self._put("elsewhere", "one", "f", root=self.tmp)
+        self._later(31)
+
+        def swap(_named):
+            os.rename(self._path("etc"), os.path.join(self.tmp, "moved"))
+            os.symlink(os.path.dirname(os.path.dirname(outside)), self._path("etc"))
+
+        result = builds.delete(self.repo, [self._path("etc", "one")], swap)[1]
+        self.assertEqual(result["refused"][0]["blockers"], ["no-longer-listed"])
+        self.assertTrue(os.path.exists(outside))
+
+    def test_an_area_that_is_not_the_shared_store_is_refused(self):
+        away = os.path.join(self.tmp, "away")
+        kept = self._put("etc", "one", "f", root=away)
+        self._later(31)
+        os.remove(self.link)
+        os.symlink(away, self.link)
+        self.assertEqual(builds.survey(self.repo)["workArea"]["refused"], "not-the-shared-store")
+        self.assertEqual(self._listed(), {})
+        os.remove(self.link)
+        self._put("etc", "one", "f", root=self.link)
+        self.assertEqual(builds.survey(self.repo)["workArea"]["refused"], "not-the-shared-store")
+        os.rename(self.link, os.path.join(self.tmp, "real"))
+        os.rmdir(self.store)
+        self.assertEqual(builds.survey(self.repo)["workArea"]["refused"], "not-created")
+        os.symlink(away, self.store)
+        self.assertEqual(builds.survey(self.repo)["workArea"]["refused"], "symlink")
+        self.assertTrue(os.path.exists(kept))
+
+    def test_a_build_folder_over_the_area_does_not_go_around_the_rule(self):
+        self._put("specs", "8", "f")
+        self._declare(workArea=".tmp", buildDirs=[self.store, self._path("specs")])
+        folders = builds.survey(self.repo)["folders"]
+        self.assertEqual([f["refused"] for f in folders], ["work-area", "work-area", None])
+        self.assertEqual(self._listed(), {"specs/8": ["changed-recently", "spec-open"]})
+
+    def test_a_subject_no_rule_covers_is_named_and_not_listed(self):
+        self._put("reports", "f")
+        self._later(400)
+        self.assertEqual(builds.survey(self.repo)["workArea"]["otherSubjects"], ["reports"])
+        self.assertEqual(self._listed(), {})
+
+    def test_the_size_is_printed_before_the_first_removal(self):
+        paths = [self._path("etc", name) for name in ("one", "two")]
+        for path in paths:
+            self._put(path, "f")
+        self._later(31)
+        seen = []
+
+        def announce(named):
+            seen.append([(e["path"], e["bytes"] >= 5000, os.path.exists(e["path"]))
+                         for e in named])
+
+        result = builds.delete(self.repo, paths, announce)[1]
+        self.assertEqual(seen, [[(path, True, True) for path in paths]])
+        self.assertEqual([e["path"] for e in result["named"]], paths)
+        self.assertEqual(result["removed"], paths)
+
+    def test_the_verb_prints_the_size_first(self):
+        path = self._path("etc", "one")
+        self._put("etc", "one", "f")
+        self._later(31)
+        os.chdir(self.repo)
+        for as_json in (False, True):
+            self._put("etc", "one", "f")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = builds.cmd_builds(SimpleNamespace(delete=[path], json=as_json))
+            self.assertEqual(code, 0)
+            if as_json:
+                self.assertEqual(json.loads(out.getvalue())["named"][0]["path"], path)
+            else:
+                lines = out.getvalue().splitlines()
+                self.assertRegex(lines[0], r"^named +\d+ KB .*etc/one$")
+                self.assertEqual(lines[1], f"removed {path}")
+
+
+@unittest.skipUnless(builds._supported(), "removal needs directory descriptors")
+class SpecStore(RepoCase):
+    def test_the_phase_comes_from_the_spec_store_and_an_unread_store_keeps_the_entry(self):
+        repo = os.path.realpath(self.repo)
+        backend = MemoryBackend()
+        text = "---\ntitle: S\ndate: 2020-01-01\n---\n## Problem\nx\n"
+        for phase in ("plans", "archive"):
+            backend.create_spec(phase, text)
+        ids = {info["id"]: info["phase"] for info in backend.list_specs()}
+        self.assertEqual(sorted(ids.values()), ["archive", "plans"])
+        for spec in ids:
+            os.makedirs(os.path.join(repo + ".tmp", "specs", str(spec)))
+        config = pathlib.Path(repo, ".agents", "quenching.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"shared": {"workArea": ".tmp"}}), encoding="utf-8")
+
+        def blockers(opened):
+            with mock.patch("quenching.specs.backends.open_backend", return_value=opened), \
+                    mock.patch.object(builds.time, "time", return_value=time.time() + 8 * 86400):
+                return {os.path.basename(e["path"]): e["blockers"]
+                        for e in builds.survey(repo)["folders"][0]["entries"]}
+
+        self.assertEqual(blockers((backend, None)), {
+            str(spec): [] if phase == "archive" else ["spec-open"] for spec, phase in ids.items()})
+        self.assertEqual(blockers((None, {"code": "x"})),
+                         {str(spec): ["spec-unknown"] for spec in ids})
 
 
 if __name__ == "__main__":
