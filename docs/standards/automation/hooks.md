@@ -7,7 +7,7 @@ tags: [automation, hooks, performance, budget]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
+source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -558,14 +558,25 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 common one, `cd`, `git -C` and `env -C`/`--chdir` followed; a directory `env` is given or a `cd` goes to that the text does not fix, as a variable, a substitution or a glob, counts as the primary; so does a call given `--git-dir`, `--work-tree`, `GIT_DIR` or `GIT_WORK_TREE`, whatever directory it runs in) off what it has checked out, because every session working
 there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
-`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
-`--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a
+`master` when neither `origin/HEAD` nor `releaseBranch` says the default), every file restore and everything in a linked worktree or a
 submodule. `-B`, `-C`
 and `--force-create` over an existing local branch other than the free ones are denied, since they
 switch to it and rewrite it; `--force` creates nothing. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
 denied only when the files name a commit (a local or remote branch, a tag, a sha that is no path, an
 ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
 reftable format included, and so do `gh pr checkout`, `git bisect` and `git stash branch`.
+
+**Creating and entering a branch.** Under the same key, the same primary checkout is also refused a
+call that creates a branch and moves onto it: `checkout -b`/`--orphan`/`-t`/`--track`, `switch
+-c`/`--create`/`--orphan`/`-t`/`--track`, and `-B`, `-C`, `--force-create` with a name no local
+branch has. It applies only where the repository uses slots: a `<repo>-slot-N` worktree is registered
+in `<git directory>/worktrees/*/gitdir`, read from the files; no slot, or a list that cannot be read,
+passes. `git branch <name>` moves nothing and stays free, as do the free branches above. Two passes:
+a name starting with `back-merge/` (the recipe `cq git back-merge` prints on a conflict), and a call
+prefixed `QUENCHING_PRIMARY_BRANCH=1`, the person's request for a plain branch, which lifts this
+refusal alone, never the switch to an existing branch. The prefix is written by the flow text
+([isolation.md](../../../quenching/references/git/isolation.md)) and never by the refusal; anything
+that writes a command can write it, and PowerShell has no such prefix form.
 
 **Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
 quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is

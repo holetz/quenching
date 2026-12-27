@@ -332,6 +332,8 @@ function judgeClean(env: Env, all: string[], directory: string | null, found: Fo
   found.deny.push("`git clean` with `-f` twice deletes the worktree slots in `.worktrees/`, held ones included: use a single `-f`, which skips them, or `-n` to see what would go.")
 }
 const SHA = /^[0-9a-f]{7,40}$/
+/** A atribuição antes do `git` que deixa passar a branch simples pedida pela pessoa. */
+const PRIMARY_BRANCH = "QUENCHING_PRIMARY_BRANCH"
 const LEAVES_HEAD = ["--create", "--orphan", "--patch", "--ours", "--theirs", "--pathspec-from-file"]
 
 /**
@@ -409,26 +411,101 @@ function movesHead(env: Env, subcommand: string, name: string, directory: string
   return refExists(env, gitDir(env, root), base)
 }
 
+/**
+ * O nome que um `git switch`/`checkout` cria e assume com `-b`, `-c`, `--create`, `--orphan`, `-t` ou `--track`
+ * (a ref acompanhada sem o remoto), senão null. `-B`, `-C` e `--force-create` são lidos pelo `switchTarget`.
+ */
+function createdBranch(subcommand: string, args: string[]): string | null {
+  const words: string[] = []
+  let track = false
+  let skip = false
+  const [create, force] = subcommand === "switch" ? ["c", "C"] : ["b", "B"]
+  const longs = subcommand === "switch" ? ["--create", "--orphan"] : ["--orphan"]
+  for (const [index, arg] of args.entries()) {
+    const following = args[index + 1] ?? ""
+    if (skip) skip = false
+    else if (arg === "--") break
+    else if (arg.startsWith("--")) {
+      const equals = arg.indexOf("=")
+      const option = equals < 0 ? arg : arg.slice(0, equals)
+      if (option.length >= 4 && longs.some((long) => long.startsWith(option))) return (equals < 0 ? following : arg.slice(equals + 1)) || null
+      if (option.length >= 4 && "--track".startsWith(option)) track = true
+      else if (option === "--conflict" || (option.startsWith("--force-") && "--force-create".startsWith(option))) skip = equals < 0
+      else if (option.length >= 4 && ["--patch", "--pathspec-from-file"].some((long) => long.startsWith(option))) return null
+    } else if (arg.length > 1 && arg.startsWith("-")) {
+      for (let position = 1; position < arg.length; position += 1) {
+        const letter = arg[position]
+        const attached = arg.slice(position + 1)
+        if (letter === create) return (attached || following) || null
+        if (letter === force || (letter === "p" && subcommand === "checkout")) return null
+        if (letter === "t") {
+          track = true
+          if (["direct", "inherit"].includes(attached)) break
+        }
+      }
+    } else words.push(arg)
+  }
+  if (!track || !words.length) return null
+  const ref = words[0].replace(/^refs\//, "").replace(/^remotes\//, "")
+  return ref.slice(ref.indexOf("/") + 1) || ref
+}
+
+/** Se há uma vaga do primário `root` registrada em `worktrees/*\/gitdir`; uma lista ilegível não tem nenhuma. */
+function holdsSlots(env: Env, root: string, homes: string[]): boolean {
+  const registry = join(gitDir(env, root), "worktrees")
+  return (env.probe.list?.(registry) ?? []).some((name) => {
+    const pointer = firstLine(env, join(registry, name, "gitdir"))
+    if (!pointer) return false
+    const linked = dirname(resolve(registry, name, pointer))
+    return homes.some((home) => isSlotPath(home, linked))
+  })
+}
+
+/** As branches para onde o checkout primário pode ir: a atual, a padrão, a de integração e a de release. */
+function freeBranches(env: Env, directory: string, root: string): Array<string | null> {
+  const settings = gitSettings(env, directory)
+  const release = text(settings.releaseBranch)
+  const byRemote = remoteDefault(env, root)
+  const free = [currentBranch(env, directory), byRemote, text(settings.integrationBranch), release]
+  if (byRemote === null && !release) free.push("main", "master")
+  return free
+}
+
+/** Nega criar `name` e levar o checkout primário para ela, onde há vagas em uso. */
+function judgeCreation(env: Env, subcommand: string, name: string, directory: string, root: string, homes: string[],
+  found: Found): void {
+  if (name.startsWith("back-merge/") || freeBranches(env, directory, root).includes(name) || !holdsSlots(env, root, homes)) return
+  found.deny.push(
+    `\`git ${subcommand}\` here would create a branch and move the primary checkout onto it, under every session working in it: cut it in a slot with \`/quenching-git branch\` (\`cq git worktree acquire\`) and work there; \`git branch <name>\` creates it without moving (\`shared.git.worktreeGuard\`).`,
+  )
+}
+
 /** Nega, sob `shared.git.worktreeGuard`, tirar o checkout primário da sua branch. */
-function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found): void {
+function judgeSwitch(env: Env, subcommand: string, args: string[], directory: string | null, found: Found,
+  overridden = false): void {
   const target = switchTarget(subcommand, args)
+  const created = target === null ? createdBranch(subcommand, args) : null
   const root = repository(env, directory)
-  if (target === null || directory === null || root === null) return
+  if ((target === null && created === null) || directory === null || root === null) return
   const settings = gitSettings(env, directory)
   if (settings.worktreeGuard !== true) return
   const { literal, real } = primariesOf(env, directory)
   const here = realPath(root)
-  if (![literal, real].some((home) => home !== null && realPath(home) === here)) return
+  const homes = [literal, real].filter((home): home is string => home !== null)
+  if (!homes.some((home) => realPath(home) === here)) return
+  if (target === null) {
+    if (!overridden) judgeCreation(env, subcommand, created!, directory, root, homes, found)
+    return
+  }
   const [name, detach, reset] = target
   if (!detach) {
-    const release = text(settings.releaseBranch)
-    const byRemote = remoteDefault(env, root)
-    const free = [currentBranch(env, directory), byRemote, text(settings.integrationBranch), release]
-    if (byRemote === null && !release) free.push("main", "master")
-    if (free.includes(name)) return
+    if (freeBranches(env, directory, root).includes(name)) return
     // um nome novo só cria; uma branch que já existe também é reescrita
     if (reset !== null) {
-      if (!refExists(env, gitDir(env, root), `refs/heads/${name}`)) return
+      if (!refExists(env, gitDir(env, root), `refs/heads/${name}`)) {
+        if (!(overridden || name.includes("$") || name.includes("`"))) judgeCreation(env, subcommand, name, directory, root, homes, found)
+        return
+      }
     } else if (!movesHead(env, subcommand, name, directory, root)) return
   }
   found.deny.push(
@@ -1170,7 +1247,8 @@ function judgeMoving(env: Env, before: string[], words: string[], directory: str
       }
     }
   }
-  for (const place of new Set(places)) judgeSwitch(env, call.subcommand, call.args, place, found)
+  const overridden = before.filter((word) => word.startsWith(`${PRIMARY_BRANCH}=`)).at(-1) === `${PRIMARY_BRANCH}=1`
+  for (const place of new Set(places)) judgeSwitch(env, call.subcommand, call.args, place, found, overridden)
 }
 
 /** The constant text given to `sh -c` and its like, judged as a command run from `directory`. */
