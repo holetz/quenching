@@ -4,7 +4,7 @@ title: The specs portal reads one store and widens nothing without a decision
 description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
 resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py, quenching/assets/bin/quenching/common/language.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128; B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
@@ -432,6 +432,16 @@ stories outside one) and load (epics or features per person per week against a l
 under their team in the directory). Team filters every mode; type and "Só o que falta" filter the milestone mode. A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.
+
+**Filtering by person and grouping by quarter (spec 3157).** Both act on the epics table of the Portfólio alone, not
+on the numbers over it, "Fora de épico" or the Gantt, and use only what the read already answers. The filter
+"Responsável" is offered when the open epics name two people or more (nobody does not make the second); the person is
+the `person` of the row, and "Sem responsável" is an option when an epic has none. The health counts follow the choice.
+"Agrupar" offers "Trimestre" when an epic has a date of its own (`due_is` is `epic`): the quarter is read from the text
+of `due`, with no time zone, and a member's date never puts an epic in one. The groups come earliest first, then "Sem
+data própria" and "Não lidos" (the rows with an error, never said to have no date), and hold every epic the filters let
+through. Only the order by priority drags. A choice whose option is gone after a reload is not applied: the filter goes
+back to "Todos" and the grouping to "Prioridade".
 
 **Marcos.** The panel's read `marcos[?id=]` (`panels/marcos.py`, spec 2760; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a card and the chosen one (by default the next open one) with its
