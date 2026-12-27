@@ -296,6 +296,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/release_files.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_parser.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/release_proof.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
