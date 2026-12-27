@@ -6,7 +6,7 @@ import re
 from datetime import date
 from typing import Any, Callable, Mapping
 
-from quenching.common.dates import today
+from quenching.common.dates import local_day, today
 from quenching.portal.panel import Refused, kept_reason
 from quenching.portal.words import day as written_day, language, noted, tr, trn
 from quenching.specs.parse.epics import organises_work
@@ -101,9 +101,9 @@ def state_of(verdict: object, has_spec: bool, stage: object, records: set[str], 
 
 
 def age_days(day: object) -> int | None:
-    """Whole days since `day` (an ISO date), or None when it is not one."""
+    """Whole days since `day`, an ISO date or a recorded moment (its local day), or None when it is neither."""
     try:
-        return max(0, (date.fromisoformat(today()) - date.fromisoformat(str(day)[:10])).days)
+        return max(0, (date.fromisoformat(today()) - date.fromisoformat(local_day(str(day)))).days)
     except ValueError:
         return None
 

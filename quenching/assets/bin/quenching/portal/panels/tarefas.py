@@ -19,7 +19,7 @@ from functools import partial
 from typing import Any, Mapping
 from urllib.parse import quote
 
-from quenching.common.dates import today
+from quenching.common.dates import local_day, today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
@@ -391,6 +391,10 @@ def _lane(member: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     return "" if state == "triage" and not member["spec"] else state
 
 
+def _day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+
+
 class Tarefas(Panel):
     """The project's specs: board, spec, epics, epic and decide over the `cq specs` verbs."""
 
@@ -545,30 +549,34 @@ class Tarefas(Panel):
         store that keeps none."""
         since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
         try:
-            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_EVENTS))
+            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", _day_before(since), "--limit",
+                              str(MAX_EVENTS))
         except Refused as error:
             return None, "" if error.code == "sp-activity-unsupported" else error.message
         rows = self._everything(ctx)
         found: dict[str, tuple[dict, str]] = {}
         for event in reversed(feed.get("events") or ()):
             spec_id = str(event.get("spec") or "")
-            if spec_id in rows and delivered(rows[spec_id]):
+            if spec_id in rows and delivered(rows[spec_id]) and local_day(str(event.get("at") or "")) >= since:
                 found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
         return list(found.values()), ""
 
     def today(self, ctx: PortalContext) -> list[Event]:
         """What the store recorded today, one line per spec and kind, newest first."""
+        # The store files an event under its UTC day: ask from the day before and keep the local day's.
+        day = today()
         try:
-            feed = self._verb(ctx, "activity", "--since", today(), "--limit", "200")
+            feed = self._verb(ctx, "activity", "--since", _day_before(day), "--limit", "200")
         except Refused as error:
             if error.code == "sp-activity-unsupported":
                 return []
             raise
         rows = self._everything(ctx)
         found, seen = Events(), set()
-        if feed.get("omitted") and feed.get("events"):
-            found.since = str(feed["events"][0].get("at") or "")
-        for event in reversed(feed.get("events") or ()):
+        events = [e for e in feed.get("events") or () if local_day(str(e.get("at") or "")) >= day]
+        if feed.get("omitted") and events and len(events) == len(feed["events"]):
+            found.since = str(events[0].get("at") or "")
+        for event in reversed(events):
             spec_id = str(event.get("spec") or "")
             row = rows.get(spec_id) or {}
             kinds = [event.get("kind"), *(event.get("fields") or ())]
