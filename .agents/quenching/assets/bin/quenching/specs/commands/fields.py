@@ -27,8 +27,7 @@ from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, sc
                                           set_heading_title, strip_frontmatter_keys)
 from quenching.specs.parse.records import is_revoked, record_keys, unreadable_reason
 from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
-                                            is_approval_version, ready_report,
-                                            approval_not_ready)
+                                            is_approval_version, ready_report, approval_not_ready)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
