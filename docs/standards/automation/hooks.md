@@ -546,8 +546,8 @@ names. The identities are one constant (`AGENTS`), never a branch per client: a 
 one entry and one test case. A `Co-Authored-By:` naming a person passes. The body's name is
 historical — the declaration, the matcher and the settings entry stay stable while the scope widens.
 Rung 1 does not suffice: a skill-scoped hook misses every commit made outside
-`/quenching-git commit`. Its `if` names `git *`, `gh pr *` and `*cq git *` for `Bash` and
-`PowerShell`. Cost claim: every shell call matching one of those rules × one regex over the raw input
+`/quenching-git commit`. Its `if` names `git` and `gh` by name and by path and `*cq git *` for
+`Bash` and `PowerShell`, and `env *` and the `.exe` and backslash spellings for `Bash`. Cost claim: every shell call matching one of those rules × one regex over the raw input
 inside the shared dispatcher process, zero tokens on no-match; any other call starts no process; the JSON is parsed only when that regex names a co-author. It denies rather than
 rewrites, because `updatedInput` applies only paired with `allow`, which would auto-approve the
 whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
