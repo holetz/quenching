@@ -127,7 +127,6 @@ on the decision sheet, before the tests. It is no stage of its own.
   `select` on or off.
 - **The verb reads the current checkout**, which may not be the branch being released: until the check
   takes the revision to read, run the release from a checkout of what is released.
-
 - **What the human approves becomes one maintenance spec and one PR** into the integration branch:
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.
