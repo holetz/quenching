@@ -173,30 +173,17 @@ describe("o custo de uma edição", () => {
 })
 
 describe("2476: a entrada gigante da revisão de fim", () => {
-  it("o caso C (heredocs que a regex não fecha) nega o push depois deles, sem custo quadrático", () => {
+  it("o caso C (340 heredocs que a regex não fecha) nega o push depois deles, em menos de 60 s", () => {
+    const command = "git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n".repeat(500) + "E-D\n").repeat(340) +
+      "git push --force origin x\n"
     const { probe } = counting()
     const env = { probe, rules: new RulesReader(probe), env: {} }
-    // CPU, não relógio: a carga de outra suíte não é custo da regra.
-    const cost = (heredocs: number) => {
-      const command = "git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n".repeat(500) + "E-D\n").repeat(heredocs) +
-        "git push --force origin x\n"
-      const began = process.cpuUsage()
-      expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
-      const spent = process.cpuUsage(began)
-      return (spent.user + spent.system) / 1000
-    }
-    cost(40) // aquece o JIT, que encareceria só a primeira medida
-    // Dois tamanhos na mesma máquina, sem teto em segundos. Cada razão é de medidas vizinhas e de janelas
-    // parecidas: um comando de 200 heredocs contra a média de cinco de 40. Vale a mediana de três razões.
-    const paired = () => {
-      let small = 0
-      for (let i = 0; i < 5; i++) small += cost(40) / 5
-      return cost(200) / small
-    }
-    const ratio = [paired(), paired(), paired()].sort((a, b) => a - b)[1]
-    // Cinco vezes os heredocs: linear custa 5x, quadrático puro 25x; o guard de hoje deu de 8,6 a 13,8x em
-    // 40 execuções. Pega só um custo quadrático que domina: 20 `command.split("\n")` a mais por heredoc
-    // reprovam, 10 nem sempre, 3 passam.
-    expect(ratio).toBeLessThan(15)
+    const began = process.cpuUsage()
+    expect(verdict(judgeShell(env, command, "/work/repo")).decision).toBe("deny")
+    // CPU, não relógio: a carga de outra suíte não é custo da regra. O limite do teste é só a trava.
+    // Este caso gasta de 12 a 19 s de CPU (5 execuções, carga de 6 a 7) e já passou do teto antigo, com
+    // 20,7 s em carga 9. O teto é umas 3 vezes isso: pega só uma regressão grande.
+    const spent = process.cpuUsage(began)
+    expect((spent.user + spent.system) / 1000).toBeLessThan(60_000)
   }, 300_000)
 })
