@@ -6,7 +6,6 @@ import {
   html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, LevelTag, SegBar, Segmented, SearchField,
   Select, StepPill, shortDate, dayMonth, waveName, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
-import { floor } from "/static/screens/tarefas/detail.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
 import { ProjetoView } from "/static/screens/portfolio/projeto.js";
@@ -21,7 +20,7 @@ const blockedText = (row) => (row.segments.blocked ? " · " + trn("{n} bloqueada
 const total = (row) => Object.values(row.segments).reduce((n, x) => n + x, 0);
 // Com uma linha de tarefa não lida, do épico ou de uma feature dele, a contagem é um piso: a regra da tela do épico.
 const doneText = (row) => (!row.unread_lines ? tr("{done} de {total} concluídas", { done: row.segments.done, total: total(row) })
-  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: floor(row.segments.done, true), total: total(row) }) : "?");
+  : total(row) ? tr("{done} de ao menos {total} concluídas", { done: row.segments.done ? tr("ao menos {n}", { n: row.segments.done }) : "?", total: total(row) }) : "?");
 const isDone = (row) => total(row) > 0 && row.segments.done === total(row) && !row.open_releases;
 
 function Waves({ row, span }) {
