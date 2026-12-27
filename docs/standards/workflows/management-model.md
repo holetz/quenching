@@ -1225,6 +1225,8 @@ through the client. It is judged by the role action `approve`.
   [spec-claims.md](spec-claims.md) §A revocation takes the lease, and a revoked spec is not claimed.
 - **Sent when answered.** The revocation is pushed before it answers; a change to the spec between
   the read and the push fails it, and nothing of it stays in the clone.
+- **A read from before it approves nothing.** The version `--expect` compares counts the
+  revocations, so a page or a sheet read earlier is refused (`sp-approve-changed`, `revoked`).
 - **Approving again** is a person's alone: after a revocation, `by=session`,
   `orchestrator-forced` and `low-gear` are refused (`sp-approved-revoked`). `revoked` stays as
   history.
