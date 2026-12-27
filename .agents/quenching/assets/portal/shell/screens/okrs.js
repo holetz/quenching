@@ -4,7 +4,7 @@
 // aparece com o motivo, sempre em palavras.
 import {
   html, useState, useEffect, api, useResource, ResourceView, Page, Card, Pill, Tag, StepPill, FormDialog, shortDate,
-  formatNumber, understood, whyNoBar, may, RoleNote, tr, trn,
+  formatNumber, understood, whyNoBar, may, RoleNote, Checking, tr, trn,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/okrs";
@@ -17,6 +17,7 @@ const STATUS = { planned: tr("prevista"), linked: tr("participa"), pending: tr("
 const LEFT = {
   abandoned: tr("a spec foi abandonada"), noEvidence: tr("valor sem evidência"), outOfRange: tr("valor fora do limite ou sem número"),
   otherUnit: tr("unidade diferente da do resultado"),
+  unmerged: tr("o pull request não teve merge"), unread: tr("o pull request não foi lido"),
 };
 const DIRECTION = { up: tr("aumentar"), down: tr("diminuir") };
 const COMBINE = { sum: tr("soma das specs"), average: tr("média das specs"), latest: tr("o valor mais recente") };
@@ -24,6 +25,16 @@ const ROWS = 50;
 
 const number = (value) => formatNumber(value) || "—";
 const amount = (value, unit) => `${number(value)}${unit ? " " + unit : ""}`;
+// Com pull request não lido, contagem e soma são um piso; média e último valor só estão incompletos.
+const share = (totals) => {
+  const count = trn("{n} spec participa", "{n} specs participam", totals.count);
+  return totals.floor ? tr("pelo menos {what}", { what: count }) : count;
+};
+const combined = (result, value) => {
+  const text = amount(value, result.unit);
+  if (!result.totals.floor) return text;
+  return result.combine === "sum" ? tr("pelo menos {what}", { what: text }) : tr("{what} (parcial)", { what: text });
+};
 const period = (p) => (p && (p.start || p.end) ? tr("{start} a {end}", { start: p.start ? shortDate(p.start) : "…", end: p.end ? shortDate(p.end) : "…" }) : tr("sem período"));
 
 function Bars({ result }) {
@@ -35,7 +46,8 @@ function Bars({ result }) {
     <p class="note">${of} · ${DIRECTION[result.direction] || "—"} · ${COMBINE[result.combine] || "—"}</p>
     ${["measured", "estimated"].map((basis) => {
       const share = totals.progress && totals.progress[basis];
-      const text = totals[basis] === null || totals[basis] === undefined ? tr("nenhum valor {basis}", { basis: BASIS[basis] }) : `${BASIS[basis]}: ${amount(totals[basis], result.unit)}`;
+      const none = totals.floor ? tr("nenhum valor {basis} entre os lidos", { basis: BASIS[basis] }) : tr("nenhum valor {basis}", { basis: BASIS[basis] });
+      const text = totals[basis] === null || totals[basis] === undefined ? none : `${BASIS[basis]}: ${combined(result, totals[basis])}`;
       return html`<div class="okr-bar" data-basis=${basis} key=${basis}>
         <span class="okr-bar-text">${text}</span>
         ${share === null || share === undefined ? html`<span class="note">${totals[basis] === null || totals[basis] === undefined ? "" : tr("sem barra: {reason}", { reason: whyNoBar(result) })}</span>`
@@ -51,8 +63,10 @@ function Warnings({ result }) {
   if (!totals) return null;
   const rows = result.contributions || [];
   const left = rows.filter((r) => r.left);
-  const none = !totals.specs.length;
-  return html`${none ? html`<p class="notice okr-warn" data-test="kr-empty"><strong>${tr("Atenção")}</strong> <span>${totals.planned.length
+  const none = !totals.specs.length && !totals.unread && !totals.unmerged;
+  return html`${totals.floor ? html`<p class="notice okr-warn" data-test="kr-floor"><strong>${tr("Não lida")}</strong>
+      <span>${tr("Há contribuição de pull request não lido: os totais não a incluem.")}</span></p>` : null}
+    ${none ? html`<p class="notice okr-warn" data-test="kr-empty"><strong>${tr("Atenção")}</strong> <span>${totals.planned.length
       ? tr("Nenhuma spec contribui ainda: há só contribuições previstas.") : tr("Nenhuma spec contribui para este resultado.")}</span></p>` : null}
     ${totals.pending.length ? html`<p class="notice okr-warn" data-test="kr-pending"><strong>${tr("Medição pendente")}</strong>
       <span>${totals.pending.map((id) => html`<a key=${id} href=${specHref(id)}>#${id}</a> `)}</span></p>` : null}
@@ -66,7 +80,7 @@ function Participation({ result }) {
   if (!totals) return null;
   const rows = (result.contributions || []).filter((r) => !r.left);
   return html`<div class="okr-share">
-    <p>${trn("{n} spec participa", "{n} specs participam", totals.count)}${result.target ? " · " + trn("meta {n} spec", "meta {n} specs", result.target) : ""}</p>
+    <p>${share(totals)}${result.target ? " · " + trn("meta {n} spec", "meta {n} specs", result.target) : ""}</p>
     ${rows.length ? html`<ul class="okr-specs">${rows.slice(0, ROWS).map((r) => html`<li key=${r.spec}><a href=${specHref(r.spec)}>#${r.spec} ${r.title}</a>
       <${StepPill} step=${r.step} />${r.status === "planned" ? html`<${Tag} tone="outline">${tr("prevista")}<//>` : null}</li>`)}</ul>` : null}
     ${rows.length > ROWS ? html`<p class="note">${tr("Mostrando {shown} de {total}; o objetivo lista todas.", { shown: ROWS, total: rows.length })}</p>` : null}</div>`;
@@ -75,7 +89,7 @@ function Participation({ result }) {
 function Result({ result, detail }) {
   return html`<div class="okr-result" data-kr=${result.id}>
     <div class="okr-result-head"><h3 tabindex="-1">${result.name || result.id}</h3><${Tag} tone="outline">${result.kind === "measure" ? tr("medida") : tr("participação")}<//></div>
-    ${result.kind === "measure" ? html`<${Bars} result=${result} />` : detail ? html`<p>${result.totals ? trn("{n} spec participa", "{n} specs participam", result.totals.count) : ""}${result.target ? " · " + trn("meta {n} spec", "meta {n} specs", result.target) : ""}</p>`
+    ${result.kind === "measure" ? html`<${Bars} result=${result} />` : detail ? html`<p>${result.totals ? share(result.totals) : ""}${result.target ? " · " + trn("meta {n} spec", "meta {n} specs", result.target) : ""}</p>`
       : html`<${Participation} result=${result} />`}
     ${result.totals ? html`<${Warnings} result=${result} />` : html`<p class="note">${tr("Este store não guarda contribuições.")}</p>`}</div>`;
 }
@@ -277,7 +291,7 @@ export default function OkrsScreen({ view, tick }) {
       lead=${view ? null : tr("O que cada objetivo pede das specs e o que elas registraram. Medido e estimado nunca se somam.")}
       actions=${!view && data && data.writable && may(data, "okrs/objective") && data.objectives.length
         ? html`<button type="button" class="btn primary" onClick=${() => writes.setAsking({ kind: "objective" })}>${tr("Novo objetivo")}</button>` : null}>
-    <${ResourceView} resource=${res}>${(d) => html`<${Alerts} data=${d} notice=${writes.notice} />
+    <${ResourceView} resource=${res}>${(d) => html`<${Checking} n=${d.checking} /><${Alerts} data=${d} notice=${writes.notice} />
       ${d.writable ? html`<${RoleNote} data=${d} writes=${[["okrs/objective", view ? tr("editar o objetivo") : tr("criar objetivo")],
         ...(view ? [["okrs/result", tr("criar ou editar resultado")], ["okrs/contribution", tr("corrigir contribuição")]] : [])]} />` : null}
       ${!view ? html`<${List} data=${d} writes=${writes} />` : item ? html`<${Detail} item=${item} data=${d} writes=${writes} />`

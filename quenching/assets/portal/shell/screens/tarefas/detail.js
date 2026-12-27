@@ -247,7 +247,7 @@ function LinkForm({ spec, onDone, onClose }) {
 
 const OKR_WORD = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };
 const OKR_BASIS = { measured: tr("medido"), estimated: tr("estimado") };
-const OKR_LEFT = { abandoned: tr("spec abandonada"), noEvidence: tr("sem evidência"), outOfRange: tr("fora do limite ou sem número"), otherUnit: tr("outra unidade") };
+const OKR_LEFT = { abandoned: tr("spec abandonada"), noEvidence: tr("sem evidência"), outOfRange: tr("fora do limite ou sem número"), otherUnit: tr("outra unidade"), unmerged: tr("pull request sem merge"), unread: tr("pull request não lido") };
 
 function Okrs({ spec }) {
   if (!spec.okrs.length) return null;
