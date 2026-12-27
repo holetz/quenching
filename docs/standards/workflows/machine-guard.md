@@ -31,7 +31,9 @@ re-prioritizes work that is already running**.
 - Waiting is for the shell. The MCP server answers one call at a time, so a tool call with `wait`
   is refused at once (`cf-machine-wait-in-tool-call`); the plain read answers there.
 - A project's own test command takes one line: `cq config machine --wait && <test command>`. The
-  `machine-hold:` line tells an exit of the guard from a red test.
+  `machine-hold:` line tells an exit of the guard from a red test. `/quenching-align proof` offers
+  that line once for the test command `AGENTS.md` names, and a refusal is kept in
+  `shared.align.declined` as `proof-machine-guard`.
 
 `unknown` lets a launch through: it cannot justify holding. It is never reported as `ok`.
 

@@ -174,6 +174,31 @@ class KnowledgeAlignmentContract(unittest.TestCase):
             with self.subTest(front=reference.parent.name):
                 self.assertIn("Under the conductor", heading_titles(reference.read_text(encoding="utf-8")))
 
+    def test_a_clean_run_reads_no_more_than_26000_bytes_up_to_its_stop(self):
+        """Spec 3219's count: what a clean run of every front reads, the findings line included."""
+        def part(name, start, end):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            first = text.index(start)
+            return text[first:text.index(end, first + len(start))].encode("utf-8")
+
+        whole = ("skills/quenching-align/SKILL.md", "references/align/tool-resolution.md",
+                 "references/align/findings-return.md", "references/security-align/leak-offer.md")
+        read = sum(len((ROOT / name).read_bytes()) for name in whole)
+        read += len(part("references/flows-align/align.md", "## The probe\n", "## The remedies\n"))
+        read += len(part("references/specs-develop/questions.md", "### The findings line", "\n## "))
+        self.assertLessEqual(read, 26000)
+
+    def test_the_fronts_outside_the_profile_are_reported(self):
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("Report the rest as skipped by profile.", skill)
+
+    def test_a_named_front_makes_only_its_own_offers(self):
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8").split())
+        offers = skill.split("- **one-time offers**", 1)[1].split("**Not applicable**", 1)[0]
+        self.assertIn("each only when its front is probed", offers)
+        self.assertIn("`knowledge`'s `docs-work-area`", offers)
+        self.assertIn("`proof`'s `proof-machine-guard`", offers)
+
     def test_conductor_handles_upgrade_actions_before_the_first_front(self):
         align = conductor()
         step = align[align.index("### Upgrade actions"):align.index("### Applicability")]

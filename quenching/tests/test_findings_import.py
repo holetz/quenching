@@ -244,9 +244,9 @@ class Marking(Store):
         self.assertEqual((1, 2, 1), (said["marked"], said["run"]["lines"], said["run"]["duplicate"]))
         after = self.backlog(exit_code=0)
         self.assertEqual((0, 1, 1), (after["remaining"], after["judged"], after["registered"]))
-        self.assertEqual({"count": 1, "lines": 2, "held": 1, "tokens": 900}, after["runs"])
+        self.assertEqual({"count": 1, "lines": 2, "held": 1, "measured": 1, "tokens": 900}, after["runs"])
         self.ok("findings-mark", "--held", "3")
-        self.assertEqual({"count": 2, "lines": 5, "held": 4, "tokens": 900},
+        self.assertEqual({"count": 2, "lines": 5, "held": 4, "measured": 1, "tokens": 900},
                          self.backlog(exit_code=0)["runs"])
 
     def test_what_is_wrong_is_refused_and_nothing_is_written(self):

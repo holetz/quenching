@@ -55,6 +55,38 @@ class WorkAreaOffer(unittest.TestCase):
         self.assertIn("it moves, renames and removes nothing", self.flat)
         self.assertIn("`.quenching/` is not a value for the key", self.flat)
 
+    def test_a_refusal_is_remembered_and_the_second_run_offers_nothing(self):
+        """The offer is prose, so the run is its stated condition read over a real repository: the
+        key `config check` answers about, and the code in `shared.align.declined`."""
+        code = "docs-work-area"
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(
+            encoding="utf-8").split())
+        self.assertIn(f"`{code}`, no `shared.workArea`", skill)
+        self.assertIn(f"add `{code}`", self.flat)
+        self.assertIn("`shared.align.declined` that holds `docs-work-area`", self.flat)
+        self.assertIn("unattended: one report line each, nothing asked or recorded", skill)
+        self.assertIn("asks nothing and records nothing", self.flat)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = pathlib.Path(tmp).resolve()
+            (repo / ".agents").mkdir()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            path = repo / ".agents" / "quenching.json"
+            path.write_text(json.dumps({"shared": {"align": {"declined": ["flow-changelog-shared"]}}}),
+                            encoding="utf-8")
+
+            def declined():
+                return namespace(load_config(str(repo)), "shared")["align"]["declined"]
+
+            def pending():
+                absent = config_main(["--root", str(repo), "check", "shared.workArea"]) == 1
+                return absent and code not in declined()
+
+            self.assertTrue(pending())
+            self.assertEqual(config_main(["--root", str(repo), "set", "shared.align.declined",
+                                          json.dumps([*declined(), code]), "--layer", "project"]), 0)
+            self.assertFalse(pending())
+            self.assertEqual(declined(), ["flow-changelog-shared", code])
+
     def test_the_three_edits_are_what_the_product_reads(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = pathlib.Path(tmp).resolve() / "repo"

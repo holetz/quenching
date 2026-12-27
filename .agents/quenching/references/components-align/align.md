@@ -166,7 +166,9 @@ shipped test reminder is waiting for them (`/quenching-align proof`).
 `existing`), the members and the flows, with **A** (group under `.agents/skills/<family>/`,
 recommended) and **B** (keep the skills loose). A declined family is not touched and is offered
 again on the next pass. A family with `conflicts` (a `quenching-*` name, a taken destination, a
-shortcut with no reference) is listed and cannot be answered A until the human settles it.
+shortcut with no reference, with content of its own or with a frontmatter key a generated shortcut
+does not carry, a member with `hooks:`, a Skill-tool call with no sure rewrite, an agent under
+`.claude/`, `.agents/` or `.opencode/` `agents/` that preloads a member in `skills:`) is listed and cannot be answered A until the human settles it.
 A migrate **conflict** (two editable copies that disagree) is listed and never confirmed: `--write`
 refuses while one stands, so it is a human's to settle first.
 Wait for the single confirmation; code-coupled items each await their own.
