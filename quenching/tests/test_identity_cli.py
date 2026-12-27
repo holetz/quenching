@@ -59,6 +59,17 @@ class IdentityVerb(IdentityRepo):
         git(self.repo, "commit", "-q", "-m", "base")
         self.base = git(self.repo, "rev-parse", "HEAD").strip()
 
+    def test_a_broken_user_file_refuses_only_where_the_repository_has_no_list(self):
+        own = pathlib.Path(os.environ["QUENCHING_USER_CONFIG"])
+        own.write_text("{", encoding="utf-8")
+        code, out = run(["identity", "--staged", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out["code"]), out)
+        self.assertTrue(out["message"].startswith(f"{own} cannot be checked"), out)
+        self.assertIn("a commit in a repository with its own list still passes", out["message"])
+        self.assertEqual(1, len(out["message"].splitlines()))
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
     def test_undeclared_judges_nothing(self):
         git(self.repo, "config", "user.email", OUTSIDE)
         code, out = run(["identity", "--staged", "--root", self.repo])

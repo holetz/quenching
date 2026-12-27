@@ -45,20 +45,31 @@ class ConfigUnreadable(AllowlistInvalid):
     """Something is where the configuration goes and does not tell what is declared. The message is
     one line, because it is all a hook prints: the file, the reason and what to fix."""
 
-    def __init__(self, path: str | None, reason: str, fix: str) -> None:
-        Exception.__init__(self, f"{config_name(path)} cannot be checked for {KEY}: {reason}; "
-                                 f"{fix} and run it again")
+    def __init__(self, path: str | None, reason: str, fix: str, *, name: str | None = None,
+                 after: str = "") -> None:
+        Exception.__init__(self, f"{name or config_name(path)} cannot be checked for {KEY}: "
+                                 f"{reason}; {fix} and run it again{after}")
 
 
-def _hidden(path: str) -> ConfigUnreadable:
+def _hidden(path: str, **said) -> ConfigUnreadable:
     """The refusal for what sits at `path` and is no file to read; it is never opened."""
     try:
         os.stat(path)
     except PermissionError as denied:
-        return ConfigUnreadable(path, denied.strerror, "restore read permission")
+        return ConfigUnreadable(path, denied.strerror, "restore read permission", **said)
     except OSError:
         pass
-    return ConfigUnreadable(path, UNREADABLE, "put a regular file there")
+    return ConfigUnreadable(path, UNREADABLE, "put a regular file there", **said)
+
+
+def _unread_user_layer(path: str, reason: str) -> ConfigUnreadable:
+    """The refusal over the user's file, where the repository has no list to judge by instead."""
+    said = {"name": path, "after": " (a commit in a repository with its own list still passes)"}
+    if not os.path.isfile(path):
+        return _hidden(path, **said)
+    if not os.access(path, os.R_OK):
+        return ConfigUnreadable(path, "permission denied", "restore read permission", **said)
+    return ConfigUnreadable(path, reason, "repair the JSON (an object, UTF-8 without a BOM)", **said)
 
 
 def _declared(root: str) -> dict:
@@ -82,6 +93,9 @@ def _declared(root: str) -> dict:
     own = document.get("shared") or {}
     if "gitIdentity" in own and own["gitIdentity"] is None:
         raise ConfigUnreadable(path, "`shared.gitIdentity` is null", "make it an object")
+    user = config["userConfig"]
+    if user["unparseable"] and "gitIdentity" not in own:
+        raise _unread_user_layer(user["path"], user["unparseable"])
     return namespace(config, "shared")
 
 
