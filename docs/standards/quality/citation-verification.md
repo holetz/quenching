@@ -1,10 +1,10 @@
 ---
 type: standard
 title: Citation verification
-description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS promises only what the published skeleton delivers, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the spelling rule half 3 rests on (a markdown link promises a destination, a bare inline-code path names a doc the target may not have), that the gate and the task lane run it while no shipped flow does, and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
+description: How citation-check.sh proves a citation resolves against the base it claims — half 1 that the old name died and half 2 that the new name was born, blind and with no allowlist, and half 3 that the prose the plugin SHIPS cites only what a target can have, since a command body and a reference are read inside a target checkout where our standards do not exist — the three scope rules read from the script's own header (the instrument does not measure itself, .specs/ is out of scope, golden/eval fixtures are frozen data), the two spellings half 3 judges (a markdown link against the skeleton, a bare standard path against what a target can have), that the gate and the task lane run it while no shipped flow does, and why the "every red is a harness defect" precedent stays scoped to functional-checks.sh alone until citation-check.sh earns its own evidence (Open Decision 3, opportunistic)
 resource: quenching/assets/checks/citation-check.sh
 tags: [quality, verification, citations, automation]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: revisar-politica-de-assets-checks, references-citam-standards-fora-do-esqueleto, citation-check-dedup-esconde-citadores-repetidos, varredura-de-dependencias-antes-do-banco-shape, 2026-08-18, varrer-caminhos-citados-que-nao-resolvem; lineage in ADR 0004
@@ -72,17 +72,17 @@ None of the three is an allowlist: no path is exempted by being on a list, and e
 about what a tree is describing (the present vs. a frozen or historical record), not an exception
 carved out for convenience.
 
-## Half 3 — the shipped prose promises only what the skeleton delivers
+## Half 3 — the shipped prose cites only what a target can have
 
 Halves 1 and 2 ask their question of **this** checkout. Half 3 asks half 2's question of the prose
 this repository **ships**, against the base that prose is actually read from.
 
-A command body under `quenching/skills/**` and a reference under
-`quenching/references/**` are loaded inside a **target** checkout, with the target's
-paths. The only bundle content the plugin delivers is the skeleton under
-`quenching/assets/knowledge/` — index files and a single leaf standard. So a markdown link
-to a `/docs/standards/**` the skeleton does not carry resolves here and in no other
-repository.
+A command body under `quenching/skills/**`, a reference under `quenching/references/**` and an
+agent under `quenching/agents/**` are loaded inside a **target** checkout, with the target's
+paths. `cq deploy` writes no standard under `/docs/`: a target gets the ones the skeleton
+`quenching/assets/knowledge/` carries, and the `automation/` ones a components flow creates from
+`quenching/assets/templates/automation/<name>-standard.md`. A citation of any other standard
+resolves here and in no other repository.
 
 **Half 2 cannot see this, and is not wrong to miss it.** Its header already states that a shipped
 tree describes another repository, which is why it exempts `assets/knowledge/` and
@@ -92,22 +92,18 @@ this checkout, where every standard exists. The two halves measure the same text
 bases and neither subsumes the other: **half 2 catches a link to a standard that exists nowhere,
 half 3 a link to one that exists only here.**
 
-### The spelling carries the promise
+### Both spellings are refused
 
-Half 3 measures **markdown links only**, and that is the rule rather than a gap:
+| Spelling | Honest only where the file is |
+| --- | --- |
+| a markdown link to `/docs/**.md` | in the published skeleton: a link promises a destination |
+| a bare `docs/standards/**.md` path | in the skeleton, or born from an `automation/` template |
 
-- a **markdown link** to `/docs/**.md` promises a destination, so it is honest only where the
-  published skeleton carries the file;
-- a path written as **bare inline code** names a doc the target may or may not have written, and
-  obliges the sentence around it to stand without it.
-
-The distinction was **read from the repository, not invented for it**. Every conditional citation
-in the shipped prose was already spelled bare, several saying so in the sentence itself — *"follow
-it when present"*, *"if present"*, *"absent + OKF bundle present → the plan offers"* — while the
-binding ones were spelled as links. What was missing was never the convention; it was the
-instrument. Measuring the bare form too would turn every honest conditional mention into a finding
-and leave a rule that reads *never name a standard the target owns*, which is worse than the
-problem.
+Shipped text that needs a rule only this repository's standard holds states the rule in few words;
+it never points there, not even "where the target keeps it". A target's own standards stay
+citable as a directory, a glob or a placeholder (`docs/standards/<area>/x.md`), which the check
+does not read as a file. There is no allowlist and no marker. The bare form passed until spec
+3208, and by then targets were being sent to some twenty standards they never had.
 
 Both spellings of the same promise are one claim: rooted at the repo (`/docs/...`) and written
 relative to the citing file (`../../../../docs/...`) normalize to the same tail before the
@@ -116,7 +112,7 @@ skeleton is consulted.
 <!-- rationale -->
 
 Half 3 carries its own arming proof, in the shape halves 1 and 2 each have: extracting **zero**
-links is exit **2**, "nothing could be measured", never a pass — an empty corpus is how a sweep
+citations is exit **2**, "nothing could be measured", never a pass — an empty corpus is how a sweep
 reports a repository as clean over nothing.
 
 ### The two halves split the same two trees, and the split is the contract
@@ -127,7 +123,7 @@ the boundary between them is decided by **which repository a path is a claim abo
 | Half | Base it resolves against | What it catches |
 | --- | --- | --- |
 | 2 | this checkout | a path or a command name that exists nowhere |
-| 3 | the published skeleton | a markdown link that resolves here and in no other repository |
+| 3 | what a target can have | a link or a bare standard path that resolves in no other repository |
 
 **So half 2 must NOT resolve those two trees' own links against this checkout**, and until
 2026-08-27 it did — reporting as broken the prose that describes another repository correctly, in
@@ -189,7 +185,5 @@ happens, and the rule above is revisited only on that evidence.
   citing the *plugin*, which has no other instrument — see
   [bundle-verification.md](bundle-verification.md) for the former. The opposite direction — the
   *plugin* citing a bundle it does not ship — is half 3's, and has no other instrument either.
-- **Whether a bare inline-code path tells the truth.** Half 3 measures links, by the spelling rule
-  above. A bare path that names a standard as though the target had it, in a sentence that does not
-  stand without it, passes. Tightening the rule waits on the first real case of one misleading a
-  reader inside a target — evidence, not a schedule.
+- **A bare path outside `docs/standards/`.** Half 3 judges bare paths of standards only; a bare
+  path to another bundle home passes.
