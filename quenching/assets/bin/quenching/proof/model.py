@@ -77,6 +77,8 @@ class Conftest:
     library: bool
     fixture_names: tuple[str, ...] = ()
     imports: tuple[str, ...] = ()
+    #: The tools it asks `shutil.which` for; not in the payload.
+    probes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fixture_names", _sorted_strings(self.fixture_names))

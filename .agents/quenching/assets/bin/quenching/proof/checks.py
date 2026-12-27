@@ -130,10 +130,12 @@ def check_skip_tool(inventory: ProofInventory) -> list[Finding]:
         if module.layer in required:
             for tool, test in module.tool_skips:
                 skipped.setdefault(tool, []).append((module.path, test))
+    # A conftest that asks for the tool may be what fails in CI without it.
+    asked = {tool for item in inventory.conftests for tool in item.probes}
     findings: list[Finding] = []
     for tool, tests in sorted(skipped.items()):
         word = re.compile(rf"(?<!\w){re.escape(tool)}(?!\w)")
-        if tool in HOSTED_TOOLS or any(word.search(item.text) for item in inventory.ci):
+        if "*" in asked or tool in HOSTED_TOOLS | asked or any(word.search(item.text) for item in inventory.ci):
             continue
         findings.append(Finding("pf-skip-tool", "warning",
                                 f"`{tool}`: {len(tests)} test(s) of a required layer skip when it "

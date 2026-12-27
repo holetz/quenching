@@ -916,20 +916,31 @@ class ASkipOnAToolNoCiNames(ProofTarget):
     def _marked(self, tool="frobnicate"):
         return self.MARK.format(tool) + "def test_a(): pass\n"
 
-    def test_every_form_of_the_skip_is_one_warning_per_tool_with_its_tests(self):
+    GUARD = "    if shutil.which('frobnicate') is None:\n        pytest.skip('x')\n"
+    FIXTURE = "@pytest.fixture\ndef tool():\n" + GUARD
+    HELPER = "def need():\n" + GUARD
+    NEEDS = "NEEDS = pytest.mark.skipif(shutil.which('frobnicate') is None, reason='x')\n"
+    PROBE = "found = shutil.which('frobnicate')\n"
+
+    def test_every_certain_form_is_one_warning(self):
         forms = {
             "decorator": self._marked(),
+            "keyword condition": "@pytest.mark.skipif(condition=not shutil.which('frobnicate'), "
+                                 "reason='x')\ndef test_a(): pass\n",
             "pytestmark": "pytestmark = pytest.mark.skipif(not shutil.which('frobnicate'), "
                           "reason='x')\ndef test_a(): pass\n",
+            "pytestmark list": self.NEEDS + "pytestmark = [NEEDS]\ndef test_a(): pass\n",
             "named mark": "NEEDS = pytest.mark.skipif(shutil.which('frobnicate') is None or False, "
                           "reason='x')\n@NEEDS\ndef test_a(): pass\n",
-            "in the body": "def test_a():\n    if shutil.which('frobnicate') is None:\n"
-                           "        pytest.skip('x')\n",
-            "through a name": "def test_a():\n    found = shutil.which('frobnicate')\n"
-                              "    if not found:\n        pytest.skip('x')\n",
-            "fixture": "@pytest.fixture\ndef tool():\n    if shutil.which('frobnicate') is None:\n"
-                       "        pytest.skip('x')\ndef test_a(tool): pass\ndef test_b(): pass\n",
+            "annotated mark": self.NEEDS.replace("NEEDS =", "NEEDS: object =")
+                              + "@NEEDS\ndef test_a(): pass\n",
+            "opening the test": "def test_a():\n    '''Doc.'''\n" + self.GUARD,
+            "opening the module": "if shutil.which('frobnicate') is None:\n"
+                                  "    pytest.skip('x', allow_module_level=True)\n"
+                                  "def test_a(): pass\n",
             "class": self.MARK.format("frobnicate") + "class TestA:\n    def test_a(self): pass\n",
+            "method": "class TestA:\n    @pytest.mark.skipif(shutil.which('frobnicate') is None, "
+                      "reason='x')\n    def test_a(self): pass\n",
         }
         for name, source in forms.items():
             with self.subTest(name):
@@ -937,6 +948,98 @@ class ASkipOnAToolNoCiNames(ProofTarget):
                 self.assertEqual("warning", found.severity)
                 self.assertEqual("`frobnicate`: 1 test(s) of a required layer skip when it is "
                                  "absent, and no CI file names it", found.message)
+
+    def test_a_skip_that_is_not_certain_stays_silent(self):
+        guard, fixture, helper, needs = self.GUARD, self.FIXTURE, self.HELPER, self.NEEDS
+        fails = "    if shutil.which('frobnicate') is None and os.environ.get('CI'):\n"
+        test = "@NEEDS\ndef test_a(): pass\n"
+        cases = {
+            "method that skips, function of its name": "def need(): pass\nclass Other:\n"
+                "    def need(self):\n" + guard.replace("    ", "        ")
+                + "def test_a():\n    need()\n",
+            "local named like a helper": helper + "def test_a():\n    need = 1\n    assert need\n",
+            "helper only referenced": helper + "def test_a():\n    assert need\n",
+            "nested never called": "def test_a():\n    def inner():\n"
+                + guard.replace("    ", "        ") + "    assert True\n",
+            "parametrize over a fixture": fixture
+                + "@pytest.mark.parametrize('tool', [1])\ndef test_a(tool): pass\n",
+            "parameter shadows the probe": self.PROBE + "@pytest.mark.parametrize('found', [1])\n"
+                "def test_a(found):\n    if not found:\n        pytest.skip('x')\n",
+            "helper parameter shadows": self.PROBE + "def need(found):\n    if not found:\n"
+                "        pytest.skip('x')\ndef test_a():\n    need(1)\n",
+            "probe assigned after the if": "def test_a():\n    found = 1\n    if not found:\n"
+                "        pytest.skip('x')\n    found = shutil.which('frobnicate')\n",
+            "probe overwritten": "def test_a():\n    if True:\n        " + self.PROBE
+                + "    found = 1\n    if not found:\n        pytest.skip('x')\n",
+            "tuple rebinds": needs + "NEEDS, other = str, 1\n" + test,
+            "for rebinds": needs + "for NEEDS in [str]: pass\n" + test,
+            "annotation rebinds": needs + "NEEDS: object = str\n" + test,
+            "fail or skip": "def test_a():\n" + fails + "        pytest.fail('x')\n"
+                "    elif shutil.which('frobnicate') is None:\n        pytest.skip('x')\n",
+            "skip only outside CI": "def test_a():\n    if not os.environ.get('CI'):\n"
+                + guard.replace("    ", "        "),
+            "mark only outside CI": "@pytest.mark.skipif(shutil.which('frobnicate') is None and not "
+                "os.environ.get('CI'), reason='x')\ndef test_a(): pass\n",
+            "module fails in CI": needs + "if os.environ.get('CI'):\n    assert "
+                "shutil.which('frobnicate')\n" + test,
+            "fixture fails in CI": needs + "@pytest.fixture(autouse=True)\ndef strict():\n" + fails
+                + "        pytest.fail('x')\n" + test,
+            "fail opens, skip follows": "def test_a():\n" + fails + "        pytest.fail('x')\n"
+                + guard,
+            "guard after another statement": "def test_a():\n    return\n" + guard,
+            "guard in try": "def test_a():\n    try:\n" + guard.replace("    ", "        ")
+                + "    finally:\n        pass\n",
+            "guard in loop": "def test_a():\n    for _ in []:\n" + guard.replace("    ", "        "),
+            "guard in with": "def test_a():\n    with open(__file__):\n"
+                + guard.replace("    ", "        "),
+            "guard logs before skipping": "def test_a():\n" + guard.replace(
+                "        pytest", "        print()\n        pytest"),
+            "async body": "async def test_a():\n" + guard,
+            "walrus rebinds": needs + "(NEEDS := str)\n" + test,
+            "del": needs + test + "del test_a\n",
+            "global": needs + "def reset():\n    global NEEDS\n" + test,
+            "import as": needs + "from os import sep as NEEDS\n" + test,
+            "except as": needs + "try: pass\nexcept Exception as NEEDS: pass\n" + test,
+            "star import": needs + "from os.path import *\n" + test,
+            "test redefined": needs + test + "def test_a(): pass\n",
+            "shutil is another": "import os as shutil\n" + self._marked(),
+            "which patched": "shutil.which = str\n" + self._marked(),
+            "which of another place": "@pytest.mark.skipif(shutil.which('frobnicate', path='x') is "
+                "None, reason='x')\ndef test_a(): pass\n",
+            "not collected": needs + "class TestA:\n    __test__ = False\n    @NEEDS\n"
+                "    def test_a(self): pass\n",
+            "class with init": needs + "@NEEDS\nclass TestA:\n    def __init__(self): pass\n"
+                "    def test_a(self): pass\n",
+            **{f"probe name rebound by {how}": self.PROBE + line + "def test_a():\n"
+               "    if not found:\n        pytest.skip('x')\n" for how, line in (
+                   ("tuple", "found, other = 1, 2\n"), ("for", "for found in [1]: pass\n"),
+                   ("annotation", "found: int = 1\n"))},
+            "module fail or skip": fails.replace("    if", "if") + "    pytest.fail('x')\n"
+                "elif shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+            "module skip only outside CI": "if not os.environ.get('CI'):\n"
+                "    if shutil.which('frobnicate') is None:\n"
+                "        pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+            "fixture named like a test": needs + "@pytest.fixture\ndef test_data():\n" + guard,
+            "module guard after a raise": "if os.environ.get('CI'): raise RuntimeError\n"
+                "if shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+            "module skip flag off": "if shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x', allow_module_level=False)\ndef test_a(): pass\n",
+            "imported which fails in CI": "from shutil import which as find\n" + needs
+                + "if os.environ.get('CI'):\n    assert find('frobnicate')\n" + test,
+            "unnamed probe fails in CI": needs + "for name in ['frobnicate']:\n"
+                "    assert shutil.which(name)\n" + test,
+            "module skip without the flag": "if shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x')\ndef test_a(): pass\n",
+        }
+        for name, source in cases.items():
+            with self.subTest(name):
+                self.assertEqual([], self._skips("import os\n" + source))
+
+    def test_a_conftest_that_asks_for_the_tool_silences_it(self):
+        self.assertEqual([], self._skips(
+            self._marked(), conftest="import shutil\nASKED = shutil.which('frobnicate')\n"))
 
     def test_one_line_per_tool_counts_its_tests(self):
         source = (self._marked() + self.MARK.format("frobnicate") + "def test_b(): pass\n"
@@ -953,9 +1056,6 @@ class ASkipOnAToolNoCiNames(ProofTarget):
                    "def test_a(): pass\n",
             "present": "@pytest.mark.skipif(shutil.which('frobnicate') is not None, reason='x')\n"
                        "def test_a(): pass\n",
-            "fails where asked": "def test_a():\n    if shutil.which('frobnicate') is None:\n"
-                                 "        if True:\n            pytest.fail('x')\n"
-                                 "        pytest.skip('x')\n",
         }
         for name, source in cases.items():
             with self.subTest(name):

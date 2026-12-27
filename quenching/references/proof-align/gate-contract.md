@@ -176,8 +176,10 @@ no shipped file in this install, is nothing to report.
 ## A test that skips on an absent tool
 
 `pf-skip-tool` is a warning, one line per tool with the number of tests: a test of a required layer
-skips, by `skipif` or `pytest.skip`, when `shutil.which` of a literal name finds nothing, and no CI
-file names that tool outside a comment. Tools every hosted runner carries are never reported, and a
+skips, by `skipif` (on the test, its class, `pytestmark` or a module name) or by a `pytest.skip`
+guard that opens the test or the module, when `shutil.which` of a literal name finds nothing, and no
+CI file names that tool outside a comment. Only a certain skip is reported: a tool that the module or
+a `conftest.py` also asks for in any other way is left alone. Tools every hosted runner carries are never reported, and a
 repository with no CI definition is left to `pf-no-ci`. It says what the tree shows, never that the
 test did not run.
 
