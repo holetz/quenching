@@ -586,7 +586,10 @@ of quenching: the major moves when something an extension uses is taken away or 
 added. An `Extension` names the one it was written for, and mounts when the major is the same and its minor is not
 newer; anything else refuses to start (`sp-portal-contract`) and says which side to update. The contract is what
 `quenching.portal.host` exports, the attributes of `Panel` and the exports of the kit that `test_portal_extension.py`
-lists; the rest may change in any version.
+lists; the rest may change in any version. `Panel.search` and `Panel.card` are asked only of an extension that declares
+1.2 or later, by the version read once at load, and a missing or unreadable version counts as the oldest: under an older
+one, a method of the panel with either name is its own and is never called. The core's panels are asked whatever an
+extension declares.
 
 | Declared | Rule |
 | --- | --- |
