@@ -281,7 +281,13 @@ export function Card({ title, note, flush, tone, children, ...rest }) {
 
 // Um número com o seu rótulo e a linha que o explica. `barLabel` é o que a barra diz quando as partes são só o que foi
 // lido; sem ele, ela diz as quantidades como exatas.
-export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href }) {
+export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href, unread, retry }) {
+  // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
+  if (unread) {
+    return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
+      <span class="kpi-line"><span class="kpi-value">${value}</span></span><${NotRead} reason=${unread} retry=${retry} />
+      ${source ? html`<span class="kpi-text">${tr("fonte: {source}", { source })}</span>` : null}</div>`;
+  }
   const body = html`<span class="kpi-label">${label}</span>
     <span class="kpi-line"><span class="kpi-value">${value}</span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}

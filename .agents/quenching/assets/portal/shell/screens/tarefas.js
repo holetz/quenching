@@ -256,11 +256,11 @@ function Board({ tick, project, capture }) {
         <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
-          aria-label=${columnName(lane.title, counted(lane), d.partial)}>
+          aria-label=${lane.unread ? `${lane.title}: ${tr("Não foi lido.")}` : columnName(lane.title, counted(lane), d.partial)}>
         <div class="lane-head"><span class=${"mark mark-" + lane.lane} aria-hidden="true"></span><h2>${lane.title}</h2>
-          <span class="note num">${floor(counted(lane), d.partial)}</span>
-          ${lane.days ? html`<span class="end" title=${tr("concluídas nos últimos {days} dias; aparecem as {n} mais novas", { days: lane.days, n: lane.shown.length })}>${tr("{days} dias", { days: lane.days })}</span>` : null}</div>
-        ${lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
+          <span class="note num">${lane.unread ? "—" : floor(counted(lane), d.partial)}</span>
+          ${lane.days && !lane.unread ? html`<span class="end" title=${tr("concluídas nos últimos {days} dias; aparecem as {n} mais novas", { days: lane.days, n: lane.shown.length })}>${tr("{days} dias", { days: lane.days })}</span>` : null}</div>
+        ${lane.unread ? html`<${NotRead} reason=${lane.unread} retry=${board.reload} />` : lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
             writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
       </section>`)}</div>`}`}<//>
     ${asking ? html`<${Confirm} action=${tr("Mover")} onClose=${() => setAsking(null)} onConfirm=${confirmMove}
