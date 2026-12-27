@@ -59,7 +59,7 @@ and, in the target, `cq git hooks --json` <!-- cli: no MCP tool for git hooks --
 | `flow-release-config` | `release_status` has `findings`, or exits 2 over the configuration | the key the finding names | run |
 | `flow-release-stuck` | `release_status` shows `unpushed`, `pending`, `undone` or `undoneDoubtful` in a `signal` | `/quenching-git release` | own |
 | `flow-proof-repeated` | `release_proof` has `repeated` | §A repeated proof | own |
-| `flow-changelog-shared` | `release_files` has `changelog.state` `shared`: show its count of pull requests that edited `CHANGELOG.md` | one line in `AGENTS.md`: each change writes `changelog.d/<id>.md` and no longer edits `CHANGELOG.md`; `cq git release draft` gathers the fragments at the release | own |
+| `flow-changelog-shared` | `release_files` has `changelog.state` `shared`: show its count of pull requests that edited `CHANGELOG.md` | one line in `AGENTS.md`: each change writes `changelog.d/<id>.md` and no longer edits `CHANGELOG.md`; `/quenching-git release` gathers the fragments | own |
 | `flow-version-behind` | a row of `versions` in `release_files` is `behind` | the person sets the file to the released version, or releases the next one above the tag | own |
 | `flow-guard-off` | `shared.git.worktreeGuard` or `shared.git.protectBranches` is not `true` in `.agents/quenching.json` | `.agents/quenching/bin/cq config set --layer project <key> true` | own, per key |
 | `flow-githooks-inactive` | `cq git hooks` would write, or refuses over a foreign path whose hooks do not call the shipped ones | `cq git hooks --write`, or the `remedy` it prints | own |
