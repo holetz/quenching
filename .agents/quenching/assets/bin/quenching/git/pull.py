@@ -58,6 +58,7 @@ from quenching.common.output import (FINDINGS, OK, emit, flag_value, mcp_call, r
                                      shell_line)
 from quenching.common.leak import shown_error
 from quenching.common.tools import spawn_argv
+from quenching.git import carried
 from quenching.git.audit import _branch_ok
 from quenching.specs.commands.fields import cmd_record
 from quenching.specs.backends import open_backend
@@ -424,30 +425,93 @@ def _release_pr(base: str, head: str, sid: str) -> bool:
             and (head == flow["base"] or bool(named)))
 
 
-def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool) -> dict | None:
+def _spec_vs_merge(spec: str, number: int, base: str, head: str, fork: bool, ends=None,
+                   owns: dict | None = None) -> dict | None:
     """`_spec_vs_head` for a merge, which also accepts what is the spec's by another proof, never
     for a fork's head: the PR its `pr` record names, a renamed branch still carrying its id (a
-    `release/` or `hotfix/` one only when the record is of that kind), and a composite's release
-    PR."""
-    bad = _spec_vs_head(spec, head)
-    if not bad or bad["code"] != "git-pr-spec-head-mismatch" or fork:
+    `release/` or `hotfix/` one only when the record is of that kind), and what `_long_branch`
+    proves over `ends()`, the range of the PR; a head accepted as carried marks `owns`."""
+    owns = {} if owns is None else owns
+    long = _long_branch(base, head, ends or _remote_ends(base, head), owns)
+
+    def judge(info: dict, bad: dict) -> dict | None:
+        sid = str(info["id"])
+        if fork:
+            return {**bad, "message": bad["message"] + carried.how(sid)}
+        if str(record_of(info, "pr").get("number")) == str(number):
+            return None
+        named = re.match(r"(?:.+/)?(\d+)-", head)
+        kind = head.partition("/")[0] + "/"
+        if (named and named.group(1) == sid
+                and (kind not in ("release/", "hotfix/")
+                     or str(record_of(info, "branch").get("work") or "").startswith(kind))):
+            return None
+        return long(info, bad)
+    return _spec_vs_head(spec, head, other=judge)
+
+
+def _long_branch(base: str, head: str, ends, owns: dict):
+    """The `other` proof of a long branch's PR: a composite's release PR, as before, else a range
+    that carries the spec (`carried.refusal`), which marks `owns` so no record is written."""
+    def judge(info: dict, bad: dict) -> dict | None:
+        sid = str(info["id"])
+        if has_links(info) and _release_pr(base, head, sid):
+            return None
+        bad = carried.refusal(sid, base, head, ends, bad)
+        if bad is None:
+            owns["carried"] = True
         return bad
-    backend, _ = open_backend(find_repo_root(os.getcwd()))
-    info, _ = read_one(backend, spec, _Quiet())
-    if str(record_of(info, "pr").get("number")) == str(number):
-        return None
-    sid = str(info["id"])
-    carried = re.match(r"(?:.+/)?(\d+)-", head)
-    kind = head.partition("/")[0] + "/"
-    if (carried and carried.group(1) == sid
-            and (kind not in ("release/", "hotfix/")
-                 or str(record_of(info, "branch").get("work") or "").startswith(kind))):
-        return None
-    return None if has_links(info) and _release_pr(base, head, sid) else bad
+    return judge
 
 
-def unreviewed(spec: str | None, head: str | None, base: str, branch: str) -> dict | None:
-    """The refusal of a repair whose review does not cover `head`; None for any other spec."""
+def _remote_ends(base: str, head: str, head_sha: str | None = None):
+    """The range of a PR not merged yet: the tips the remote holds, `head_sha` when the provider
+    already said what the head is."""
+    def read() -> tuple[str, str] | str:
+        shas = []
+        for branch, known in ((base, None), (head, head_sha)):
+            if known:
+                shas.append(known)
+                continue
+            found = _head_on_remote(os.getcwd(), branch)
+            if not found.get("sha"):
+                return found.get("error") or f"the remote does not show branch {branch}"
+            shas.append(found["sha"])
+        return shas[0], shas[1]
+    return read
+
+
+def _merged_ends(url: str):
+    """The range of a merged GitHub PR: its merge commit's first parent to its head."""
+    def read() -> tuple[str, str] | str:
+        _, out, _ = _gh("pr", "view", url, "--json", "mergeCommit,headRefOid")
+        try:
+            data = json.loads(out)
+            return f"{data['mergeCommit']['oid']}^1", str(data["headRefOid"])
+        except (json.JSONDecodeError, KeyError, TypeError):
+            return "the provider names no merge commit"
+    return read
+
+
+def _pr_ends(number: int, url: str) -> tuple[str, str | None, bool]:
+    """The `(base branch, head sha, is a fork's)` of a PR; a fork when the provider cannot say."""
+    if _provider() != "azure-boards":
+        sha, _, base, _, fork = _view(url)
+        return base, sha or None, fork
+    _, out, _ = _az("repos", "pr", "show", f"--id={number}", *azure_detect(os.getcwd()),
+                    "--output=json")
+    try:
+        data = json.loads(out)
+        return (str(data["targetRefName"]).removeprefix("refs/heads/"),
+                str(data["lastMergeSourceCommit"]["commitId"]), bool(data.get("forkSource")))
+    except (json.JSONDecodeError, KeyError, TypeError):
+        return "", None, True
+
+
+def unreviewed(spec: str | None, head: str | None, base: str, branch: str,
+               owns: dict | None = None) -> dict | None:
+    """The refusal of a repair whose review does not cover `head`; None for any other spec. On a
+    head the spec only carries (`owns`), the refusal says to open the PR without `spec=`."""
     if not spec:
         return None
     backend, _ = open_backend(find_repo_root(os.getcwd()))
@@ -460,7 +524,11 @@ def unreviewed(spec: str | None, head: str | None, base: str, branch: str) -> di
     if not info["frontmatter"].get("repair"):
         return None
     from quenching.git.repair_head import refusal    # deferred: only a repair asks
-    return refusal(backend, info, head, base, branch)
+    bad = refusal(backend, info, head, base, branch)
+    if bad and owns and owns.get("carried"):
+        bad = {**bad, "message": f"spec {info['id']} is a repair: its review covers its own "
+                                 f"branch, not {branch}; open this pull request without spec="}
+    return bad
 
 
 def stamp_blocked(stamp: str, without: str | None = None) -> dict | None:
@@ -514,7 +582,7 @@ def _stamp_merge(spec: str, number: int, url: str, subject: str | None = None) -
 def _merged(args, payload: dict, human: str) -> int:
     """Emit a merge that happened, stamping the spec's `merge` record when `--spec` names one."""
     spec = getattr(args, "spec", None)
-    if spec:
+    if spec and "merge" not in payload:   # a carried head arrives with its own answer
         number = int(PR_URL.fullmatch(args.url).group(1))
         payload["merge"] = stamp = _stamp_merge(spec, number, args.url)
         if not stamp["ok"]:
@@ -590,8 +658,10 @@ def _merge(args) -> int:
     if _pr_key(args.url) != _pr_key(own):
         return refuse(_foreign(args.url, own), args.json)
 
+    owns: dict = {}
+
     def already_merged(proof: dict | None = None) -> int:
-        if spec:
+        if spec and not owns:   # a head judged before the merge stays judged
             _, _, *found = _view(args.url)
             base, source, fork = found or ("", "", True)
             if not source:
@@ -599,10 +669,11 @@ def _merge(args) -> int:
                 if isinstance(real, str):
                     return unmerged("unreadable", f"head unreadable: {real}")
                 source = real[1]
-            if bad := _spec_vs_merge(spec, number, base, source, fork):
+            if bad := _spec_vs_merge(spec, number, base, source, fork, _merged_ends(args.url), owns):
                 return refuse(bad, args.json)
         return _merged(args, {"ok": True, "url": args.url, "number": int(match.group(1)),
                               "alreadyMerged": True,
+                              **({"merge": dict(UNSTAMPED)} if owns else {}),
                               **({"provenBackMerge": proof} if proof else {})},
                        f"already merged {args.url}")
 
@@ -630,18 +701,20 @@ def _merge(args) -> int:
     if tip:
         return stale(head, tip)
     if spec and head and source:   # before the checks: another spec's PR spends no CI wait
-        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork,
+                                 _remote_ends(pr_base, source, head), owns):
             return refuse(bad, args.json)
     elif spec and head:
         real = _real_head(number, args.url)
         if isinstance(real, str):
             return unmerged("unreadable", f"head unreadable: {real}")
         source = real[1]
-        if bad := _spec_vs_merge(spec, number, pr_base, source, fork):
+        if bad := _spec_vs_merge(spec, number, pr_base, source, fork,
+                                 _remote_ends(pr_base, source, head), owns):
             return refuse(bad, args.json)
     from quenching.git.window import merge_refusal
 
-    if bad := unreviewed(spec, head, pr_base, source):
+    if bad := unreviewed(spec, head, pr_base, source, owns):
         return refuse(bad, args.json)
 
     held = merge_refusal(os.getcwd(), pr_base, source, head, fork) if head else None
@@ -704,7 +777,7 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not merged: {held['reason']} {held['message']}")
         return FINDINGS
     # Again: the repair may have changed during the CI wait.
-    if bad := unreviewed(spec, now, now_base or pr_base, now_source or source):
+    if bad := unreviewed(spec, now, now_base or pr_base, now_source or source, owns):
         return refuse(bad, args.json)
     judged = pr_base or base   # the base `ci_refusal` judged; an unreadable one is not a move
     if judged and now_base and now_base != judged:
@@ -742,6 +815,8 @@ def _merge(args) -> int:
         emit(args.json, payload, f"not confirmed: {payload['message']}")
         return FINDINGS
     payload["ok"] = True
+    if owns:
+        payload["merge"] = dict(UNSTAMPED)
     return _merged(args, payload, f"merged {args.url} (--merge)")
 
 
@@ -788,6 +863,11 @@ def _record_retrying(ns, quiet: "_Quiet", *, number: int | None = None, key: str
     return 1
 
 
+#: A head that only carries the spec never writes `pr` or `merge`: both are write-once and mean the
+#: spec's entry into the integration branch.
+UNSTAMPED = {"ok": True, "stamped": False, "reason": "carried"}
+
+
 def _stamp(spec: str, number: int, url: str) -> dict:
     """Merge the `pr` record through the same function `cq specs record` runs."""
     quiet = _Quiet()
@@ -802,8 +882,8 @@ def _stamp(spec: str, number: int, url: str) -> dict:
     return {"ok": True, "value": quiet.seen.get("value")}
 
 
-def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
-                  sweep: bool = False) -> dict | None:
+def _spec_vs_head(spec: str, head: str, *, by_name: bool = True, sweep: bool = False,
+                  other=None) -> dict | None:
     """Refuse BEFORE any PR exists: the spec must exist and own `head`.
 
     The spec owns the branch its `branch.work` record names; before that record exists, the
@@ -811,7 +891,8 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
     `worktree add`, where the convention need not carry the id but a name carrying ANOTHER spec's
     id is still refused. With `sweep`, a spec whose archive would refuse `sp-unswept` is refused
     here too, while the conclude that owes the `swept` record is still running (spec 2313).
-    `None` means the pair is fine."""
+    `other(info, refusal)` is a caller's further proof for a head the spec does not own: `None`
+    accepts it. `None` means the pair is fine."""
     quiet = _Quiet()
     backend, err = open_backend(find_repo_root(os.getcwd()))
     info, err2 = (None, err) if err else read_one(backend, spec, quiet)
@@ -832,9 +913,11 @@ def _spec_vs_head(spec: str, head: str, *, by_name: bool = True,
         other = re.match(r"(?:.+/)?(\d+)-", head)
         owned = other is None or other.group(1) == sid
     if not owned:
-        return {"code": "git-pr-spec-head-mismatch",
-                "message": f"spec {sid} does not own branch {head}"
-                           + (f" (its branch record is {work})" if work else "")}
+        bad = {"code": "git-pr-spec-head-mismatch",
+               "message": f"spec {sid} does not own branch {head}"
+                          + (f" (its branch record is {work})" if work else "")}
+        if bad := other(info, bad) if other else bad:
+            return bad
     if sweep and sweep_owed(info.get("frontmatter") or {}):
         return {"code": "git-pr-unswept",
                 "message": f"spec {sid} is approved by orchestrator-forced and carries no `swept` "
@@ -898,7 +981,17 @@ def _record(args) -> int:
         return refuse({"code": "git-pr-record-invalid",
                        "message": "--number must be positive and --url the PR's https webUrl "
                                   "(never an /_apis/ URL)"}, args.json)
+    owns: dict = {}
     bad = _spec_vs_head(args.spec, args.head)
+    if bad and bad["code"] == "git-pr-spec-head-mismatch":   # only then are the PR's ends read
+        base, sha, fork = _pr_ends(number, url)
+        if fork:
+            bad = {**bad, "message": bad["message"] + carried.how(args.spec)}
+        else:
+            ends = _remote_ends(base, args.head, sha)
+            bad = (_spec_vs_head(args.spec, args.head,
+                                 other=_long_branch(base, args.head, ends, owns))
+                   or unreviewed(args.spec, sha, base, args.head, owns) if base else bad)
     if bad:
         return refuse(bad, args.json)
     real = _real_head(number, url)
@@ -911,11 +1004,12 @@ def _record(args) -> int:
         return refuse({"code": "git-pr-record-head-mismatch",
                        "message": f"PR #{real[0]} publishes {real[1]}, not #{number} "
                                   f"{args.head}"}, args.json)
-    stamp = _stamp(args.spec, number, url)
+    stamp = dict(UNSTAMPED) if owns.get("carried") else _stamp(args.spec, number, url)
     payload = {"ok": stamp["ok"], "number": number, "url": url, "head": args.head, "pr": stamp}
     if not stamp["ok"]:
         payload.update(reason="stamp-failed", message=stamp["message"])
-    emit(args.json, payload, f"pr record stamped: #{number} {url}" if stamp["ok"]
+    emit(args.json, payload, f"no `pr` record: {args.head} only carries the spec" if owns.get("carried")
+         else f"pr record stamped: #{number} {url}" if stamp["ok"]
          else f"`pr` record not stamped: {stamp['message']}")
     return OK if stamp["ok"] else FINDINGS
 
@@ -1121,8 +1215,11 @@ def _create(args) -> int:
     if args.work_item is not None and args.work_item < 1:
         return refuse({"code": "git-pr-work-item-invalid",
                        "message": "--work-item must be positive"}, args.json)
+    owns: dict = {}
     if args.spec:
-        bad = _spec_vs_head(args.spec, args.head, sweep=True)
+        bad = _spec_vs_head(args.spec, args.head, sweep=True,
+                            other=_long_branch(args.base, args.head,
+                                               _remote_ends(args.base, args.head), owns))
         if bad:
             return refuse(bad, args.json)
     if args.body == "-":
@@ -1159,7 +1256,7 @@ def _create(args) -> int:
         return refuse(_head_missing(args.head, found["remote"], CALLER_ROOT.get()), args.json)
     unread = (f"head not checked: could not read remote {found['remote']}: {found['error']}"
               if found.get("error") else None)
-    if bad := unreviewed(args.spec, found.get("sha"), args.base, args.head):
+    if bad := unreviewed(args.spec, found.get("sha"), args.base, args.head, owns):
         return refuse(bad, args.json)
     warnings = [note for note in (unread, _behind_warning(cwd, args.head, found)) if note]
     opened = _open_azure(args) if provider == "azure-boards" else _open_github(args)
@@ -1180,14 +1277,16 @@ def _create(args) -> int:
                **({"boards": gate} if gate else {}),
                **({"warnings": warnings} if warnings else {})}
     if args.spec:
-        payload["pr"] = stamp = _stamp(args.spec, number, url)
+        payload["pr"] = stamp = (dict(UNSTAMPED) if owns.get("carried")
+                                  else _stamp(args.spec, number, url))
         if not stamp["ok"]:
             payload.update(ok=False, reason="stamp-failed", message=stamp["message"])
             emit(args.json, payload, f"PR #{number}: {url} opened; `pr` record not stamped: "
                                      f"{stamp['message']}")
             return FINDINGS
     payload["specs"] = specs = sync_store(find_repo_root(os.getcwd()))
-    if args.spec and not specs["ok"]:   # the record lives only in this clone until the sync lands
+    # The record lives only in this clone until the sync lands; a carried head wrote none.
+    if args.spec and not owns.get("carried") and not specs["ok"]:
         payload.update(ok=False, reason="store-not-synced", message=specs.get("message", ""))
         emit(args.json, payload, f"PR #{number}: {url} opened and `pr` record stamped; "
                                  f"spec store not synced: {specs.get('message', '')}")
