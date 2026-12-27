@@ -8,6 +8,7 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
 import signal
 import subprocess
 import sys
@@ -15,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+import warnings
 from datetime import datetime, timezone
 from unittest import mock
 
@@ -30,6 +32,7 @@ from quenching.toolchain.cli import main
 from quenching.toolchain.outdated import POLICY_KEY, check, human
 
 ASK_OSV = sources.request   # the tests replace it, except the ones about the request itself
+REAL_RUN = sources.run   # likewise, except the one that needs the real npm
 NOW = datetime(2026, 1, 20, tzinfo=timezone.utc)   # the wait ends at 2026-01-13
 OLD, FRESH = "2026-01-01T00:00:00Z", "2026-01-19T00:00:00Z"
 PIN, NEXT, TAG = "a" * 40, "b" * 40, "c" * 40
@@ -1008,6 +1011,173 @@ class Revision(unittest.TestCase):
             with self.subTest(rev=rev):
                 code, payload = self.cli(f"--rev={rev}")
                 self.assertEqual((2, "tc-revision-unknown"), (code, payload["code"]))
+
+
+TOKEN = "fake-token-0123456789"
+AUDIT_LOCK = json.dumps({"name": "private-site", "lockfileVersion": 3, "packages": {
+    "": {"name": "private-site", "dependencies": {"ui": "^1.0.0", "echo": "^1.0.0"}},
+    **{f"node_modules/{name}": {"version": "1.0.0",
+                                "resolved": f"https://registry.npmjs.org/{name}/-/{name}-1.0.0.tgz"}
+       for name in ("ui", "echo")}}})
+
+
+class ReleasedNpmrc(unittest.TestCase):
+    """Spec 3189: how a commit's registry is reached, and where its token may go."""
+
+    setUp = Revision.setUp
+    git, put, policy, commit, cli = (Revision.git, Revision.put, Revision.policy, Revision.commit,
+                                     Revision.cli)
+    VULNERABLE, CLEAN = Revision.VULNERABLE, Revision.CLEAN
+    MINE = f"//r.example/:_authToken={TOKEN}\n"
+
+    def release(self) -> None:
+        self.git("rm", "-q", "uv.lock")
+        self.put("package-lock.json", json.dumps(NPM_LOCK))
+        self.commit("npm")
+
+    def seen(self) -> tuple[list[tuple[str, bool, bool]], dict, str]:
+        """What npm found as `.npmrc` at each call: `(text, is a link, a copy lies beside)`."""
+        found: list[tuple[str, bool, bool]] = []
+        place = self.root.parent / "tmp"
+        place.mkdir(exist_ok=True)
+        run = self.world.run
+
+        def spy(argv, cwd, **more):
+            if argv[:2] == ["npm", "config"]:
+                lent = pathlib.Path(cwd, ".npmrc")
+                copies = [path for path in place.rglob("*")
+                          if path.is_file() and not path.is_symlink()
+                          and TOKEN.encode() in path.read_bytes()]
+                found.append((lent.read_text(encoding="utf-8") if lent.is_file() else "",
+                              lent.is_symlink(), bool(copies)))
+            return run(argv, cwd, **more)
+        with mock.patch.object(sources, "run", spy), \
+                mock.patch.object(tempfile, "tempdir", str(place)):
+            _code, payload = self.cli("--rev", "HEAD")
+        return found, payload, json.dumps(payload) + human(payload)
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_the_checkout_s_untracked_file_is_used_in_place_when_the_commit_has_none(self):
+        self.release()
+        self.put(".npmrc", self.MINE)
+        found, _payload, text = self.seen()
+        self.assertEqual([(self.MINE, True, False)], found)
+        self.assertNotIn(TOKEN, text)
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_the_commit_s_file_wins_and_a_tracked_one_of_the_checkout_is_not_used(self):
+        self.release()
+        self.put(".npmrc", "registry=https://r.example/\n")
+        self.commit("settings")
+        self.put(".npmrc", self.MINE)
+        self.assertEqual(["registry=https://r.example/\n"], [text for text, *_ in self.seen()[0]])
+        self.git("checkout", "-q", "--", ".npmrc")
+        self.git("rm", "-q", ".npmrc")
+        self.git("commit", "-q", "-m", "gone")
+        self.put(".npmrc", self.MINE)
+        self.git("add", ".npmrc")   # tracked by the checkout, absent from the commit
+        self.assertEqual([""], [text for text, *_ in self.seen()[0]])
+
+    def test_where_no_link_can_be_made_the_untracked_file_is_not_copied_and_it_says_why(self):
+        self.release()
+        self.put(".npmrc", self.MINE)
+        with mock.patch.object(pathlib.Path, "symlink_to", side_effect=OSError("no privilege")):
+            found, payload, text = self.seen()
+        self.assertEqual([("", False, False)], found)
+        self.assertIn("no symbolic link can be made", payload["ecosystems"][0]["reasons"][0])
+        self.assertTrue(all("no symbolic link" in entry["reason"] for entry in payload["unchecked"]))
+        self.assertNotIn(TOKEN, text)
+
+    def test_a_credential_tied_to_no_host_leaves_the_file_unused(self):
+        self.release()
+        self.put(".npmrc", f"_authToken={TOKEN}\n")
+        found, payload, text = self.seen()
+        self.assertEqual("", found[0][0])
+        self.assertIn("tied to no registry host", payload["ecosystems"][0]["reasons"][0])
+        self.assertNotIn(TOKEN, text)
+
+    def test_the_commit_s_file_that_cannot_be_read_is_not_replaced_by_the_checkout_s(self):
+        self.release()
+        link = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.root, check=True,
+                              input="elsewhere", capture_output=True, text=True).stdout.strip()
+        self.git("update-index", "--add", "--cacheinfo", f"120000,{link},.npmrc")
+        self.git("commit", "-q", "-m", "link")
+        self.put(".npmrc", self.MINE)
+        found, payload, _text = self.seen()
+        self.assertEqual("", found[0][0])
+        self.assertIn(".npmrc", [entry["source"] for entry in payload["unchecked"]])
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_with_the_real_npm_the_token_reaches_its_host_alone_and_no_output(self):
+        npm = shutil.which("npm")
+        if npm is None:
+            if os.environ.get("CI"):
+                self.fail("the token test needs npm and may not be skipped in CI")
+            self.skipTest("npm is not installed")
+        received: dict[str, list[str]] = {"own": [], "other": []}
+        other = ""
+
+        def server(who: str, host: str) -> http.server.ThreadingHTTPServer:
+            class Fake(http.server.BaseHTTPRequestHandler):
+                def answer(self, code: int, body: dict, **headers):
+                    text = json.dumps(body).encode()
+                    self.send_response(code)
+                    for name, value in headers.items():
+                        self.send_header(name, value)
+                    self.send_header("Content-Length", str(len(text)))
+                    self.end_headers()
+                    self.wfile.write(text)
+
+                def do_GET(self):
+                    sent = self.headers.get("Authorization") or ""
+                    received[who].append(f"{self.path} {sent}")
+                    if who == "own" and self.path == "/ui":
+                        self.answer(302, {}, Location=f"{other}ui")
+                    else:   # a registry that echoes what it was sent
+                        self.answer(403, {"error": f"refused: {sent}"})
+
+                def do_POST(self):
+                    self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                    received[who].append(f"{self.path} {self.headers.get('Authorization') or ''}")
+                    self.answer(200, {})
+
+                def log_message(self, *_args):
+                    pass
+
+            made = http.server.ThreadingHTTPServer((host, 0), Fake)
+            threading.Thread(target=made.serve_forever, daemon=True).start()
+            self.addCleanup(made.server_close)
+            self.addCleanup(made.shutdown)
+            return made
+        own = server("own", "127.0.0.1").server_port
+        other = f"http://localhost:{server('other', 'localhost').server_port}/"
+
+        self.git("rm", "-q", "uv.lock")
+        self.put("package-lock.json", AUDIT_LOCK)
+        self.commit("npm")
+        self.put(".npmrc", f"registry=http://127.0.0.1:{own}/\n"
+                           f"//127.0.0.1:{own}/:_authToken={TOKEN}\n")
+        home = self.root.parent / "home"
+        home.mkdir()
+        env = {name: value for name, value in os.environ.items()
+               if not name.lower().startswith("npm_config_") and not name.lower().endswith("_proxy")}
+        env |= {"HOME": str(home), "npm_config_userconfig": str(home / "none"),
+                "npm_config_globalconfig": str(home / "none-either"),
+                "npm_config_cache": str(home / "cache"), "npm_config_fetch_retries": "0"}
+        with mock.patch.object(sources, "run", REAL_RUN), mock.patch.dict(os.environ, env, clear=True):
+            code, payload = self.cli("--rev", "HEAD")
+            version = subprocess.run([npm, "--version"], capture_output=True, text=True).stdout.strip()
+        text = json.dumps(payload) + human(payload)
+        self.assertIn(f"/ui Bearer {TOKEN}", received["own"], payload)
+        self.assertIn(f"/echo Bearer {TOKEN}", received["own"], payload)
+        self.assertTrue(received["other"], "the redirect never reached the second host")
+        self.assertNotIn(TOKEN, "".join(received["other"]))
+        self.assertEqual(0, code, payload)
+        self.assertIn("refused: Bearer (hidden)", text)
+        self.assertNotIn(TOKEN, text)
+        self.assertNotIn("127.0.0.1", text)
+        warnings.warn(f"token test ran against npm {version}: the fake registry received the token "
+                      "and the second host did not", stacklevel=1)
 
 
 class Versions(unittest.TestCase):

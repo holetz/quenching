@@ -9,10 +9,12 @@ versions is a reason only.
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import http.client
 import json
 import os
+import posixpath
 import re
 import shutil
 import signal
@@ -30,7 +32,7 @@ from typing import Any, Callable, Iterable
 from urllib.parse import quote, urlsplit
 
 from quenching.common.ecosystems import action_uses, is_sha, read_json, read_toml
-from quenching.common.git import run_network
+from quenching.common.git import _git_run, run_network
 from quenching.common.remote import without_credentials
 from quenching.specs.selective import SEVERITIES
 
@@ -551,10 +553,93 @@ def _npm_place(url: str) -> str:
     return re.sub(r"^https?://(?:[^/@]*@)?", "", url, flags=re.IGNORECASE).rstrip("/") + "/"
 
 
-def _npm_registries(folder: str) -> tuple[str, dict[str, str]]:
+# A key of an `.npmrc` that lets its holder in. Untied to a host, npm may hand it to any.
+_CREDENTIALS = frozenset({"_authToken", "_auth", "_password", "username", "certfile", "keyfile",
+                          "tokenHelper"})
+_ENV_REFERENCE = re.compile(r"\$\{([^}?]+)\??\}")
+_HIDDEN = "(hidden)"
+
+
+def _npmrc(path: Path) -> list[tuple[str, str]]:
+    """The `(key, value)` lines of an `.npmrc`, quotes off and `${VARIABLE}` filled as npm does."""
+    pairs = []
+    for line in path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        key, sign, value = line.strip().partition("=")
+        if sign and not key.startswith(("#", ";")):
+            pairs.append(tuple(_ENV_REFERENCE.sub(lambda found: os.environ.get(found[1], ""),
+                                                  text.strip().strip("\"'")) for text in (key, value)))
+    return pairs
+
+
+def _decoded(text: str) -> str:
+    try:
+        return base64.b64decode(text + "=" * (-len(text) % 4), validate=True).decode("utf-8")
+    except ValueError:
+        return ""
+
+
+class _Quiet:
+    """What an `.npmrc` must not put in a text the run returns: its secrets, and, for one the commit
+    does not hold, the registries it names. Without one, every text is left as it is."""
+
+    def __init__(self, pairs: Iterable[tuple[str, str]] = (), *, registries: bool = False) -> None:
+        secrets: set[str] = set()
+        places: set[str] = set()
+        users, passwords = [], []
+        for key, value in pairs:
+            last = key.rpartition(":")[2]
+            if last == "username":
+                users.append(value)
+            elif last in _CREDENTIALS:
+                secrets.add(value)
+                if last in ("_auth", "_password"):   # base64: a registry may answer with it decoded
+                    decoded = _decoded(value)
+                    secrets |= {decoded, decoded.partition(":")[2]}
+                    if last == "_password":
+                        passwords.append(decoded)
+            if last == "registry" or key.startswith("//"):
+                try:
+                    url = urlsplit(value if last == "registry" else key)
+                    secrets |= {url.password} if url.password else set()
+                    if registries:
+                        places |= {url.netloc.rpartition("@")[2], url.hostname or ""}
+                except ValueError:
+                    continue
+        secrets |= {base64.b64encode(f"{user}:{password}".encode()).decode()
+                    for user in users for password in passwords}
+        self.secrets = sorted((item for item in secrets if len(item) >= 4), key=len, reverse=True)
+        public = NPMJS.rstrip("/")
+        self.places = sorted((item for item in places if len(item) >= 4 and item != public),
+                             key=len, reverse=True)
+
+    def secret(self, text: str) -> str:
+        for item in self.secrets:
+            text = text.replace(item, _HIDDEN)
+        return text
+
+    def __call__(self, value: Any) -> Any:
+        if isinstance(value, str):
+            value = self.secret(value)
+            for item in self.places:
+                value = re.sub(re.escape(item), _HIDDEN, value, flags=re.IGNORECASE)
+            return value
+        if isinstance(value, list):
+            return [self(item) for item in value]
+        if isinstance(value, dict):
+            return {key: self(item) for key, item in value.items()}
+        return value
+
+
+def _npm(argv: list[str], folder: str, quiet: _Quiet) -> tuple[int, str, str]:
+    """One npm call, its words cleaned before anything can cut a secret in half."""
+    code, out, err = run(argv, folder, env=_NPM_ENV)
+    return code, quiet.secret(out), quiet(err)
+
+
+def _npm_registries(folder: str, quiet: _Quiet) -> tuple[str, dict[str, str]]:
     """The registry npm asks by default and the one of each scope, as npm itself reads them: the
     person's own file and the environment count too."""
-    code, out, err = run(["npm", "config", "list", "--json"], folder, env=_NPM_ENV)
+    code, out, err = _npm(["npm", "config", "list", "--json"], folder, quiet)
     said = _json(out, "npm config") if code == 0 else None
     if not isinstance(said, dict) or not isinstance(said.get("registry"), str):
         raise Unanswered(f"npm does not tell its registry, so nothing was asked: {_said(err)}")
@@ -584,12 +669,12 @@ def _audit_lock(locked: dict[str, set[str]]) -> dict:
     return {"lockfileVersion": 3, "requires": True, "packages": places}
 
 
-def _npm_audit(folder: str, locked: dict[str, set[str]]) -> list[dict]:
-    _code, out, err = run(["npm", "audit", "--package-lock-only", "--json"], folder, env=_NPM_ENV)
+def _npm_audit(folder: str, locked: dict[str, set[str]], quiet: _Quiet) -> list[dict]:
+    _code, out, err = _npm(["npm", "audit", "--package-lock-only", "--json"], folder, quiet)
     report = _json(out, "npm audit") if out.strip() else {}
     if not isinstance(report, dict) or not isinstance(report.get("vulnerabilities"), dict):
         said = report.get("message") if isinstance(report, dict) else None
-        raise Unanswered(f"npm audit: {_said(str(said or err))}")
+        raise Unanswered(f"npm audit: {_said(quiet(str(said or err)))}")
     rows: dict[tuple[str, str, str], dict] = {}
     for name, item in report["vulnerabilities"].items():
         for advisory in item.get("via") or []:
@@ -607,9 +692,10 @@ def _npm_audit(folder: str, locked: dict[str, set[str]]) -> list[dict]:
     return list(rows.values())
 
 
-def _npm_updates(folder: str, name: str, versions: set[str], cutoff: str) -> list[dict]:
-    code, out, err = run(["npm", "view", name, "versions", "time", "dist-tags", "--json"], folder,
-                         env=_NPM_ENV)
+def _npm_updates(folder: str, name: str, versions: set[str], cutoff: str,
+                 quiet: _Quiet) -> list[dict]:
+    code, out, err = _npm(["npm", "view", name, "versions", "time", "dist-tags", "--json"], folder,
+                          quiet)
     if code != 0:
         raise Unanswered(f"npm view {name}: {_said(err)}")
     said = _json(out, "npm view")
@@ -646,16 +732,53 @@ def throwaway_folder():
                 signal.signal(signal.SIGTERM, signal.SIG_DFL)
 
 
-def _lend_settings(settings: Path, folder: str) -> None:
-    """Let npm read the target's `.npmrc` from `folder`: in place, through a link, so that no copy of
-    its token exists. Where a link cannot be made, a copy nobody else could read at any moment."""
+def _lend_settings(settings: Path, folder: str, *, may_copy: bool = True) -> bool:
+    """Let npm read an `.npmrc` from `folder`: in place, through a link, so that no copy of its token
+    exists. Where a link cannot be made, a copy nobody else could read at any moment, if `may_copy`;
+    else nothing, and False."""
     lent = Path(folder, ".npmrc")
     try:
         lent.symlink_to(settings.resolve())
     except OSError:
+        if not may_copy:
+            return False
         with open(os.open(lent, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as copy:
             copy.write(settings.read_bytes())
         shutil.copymode(settings, lent)
+    return True
+
+
+def _tracked(checkout: Path, name: str) -> bool:
+    """Whether git tracks `name`; True also when git cannot tell."""
+    code, out, _err = _git_run(str(checkout), "ls-files", "-z", "--", f":(literal){name}")
+    return code != 0 or bool(out)
+
+
+def _committed_settings(snapshot: Any, lock: str, folder: str) -> tuple[_Quiet, str]:
+    """Lend npm the `.npmrc` of a commit being judged: the commit's own at the lock's folder, else
+    the checkout's untracked one, used in place. Returns what to keep quiet, and why a file that is
+    there was not used."""
+    name = posixpath.join(posixpath.dirname(lock), ".npmrc")
+    own = name in snapshot.listed
+    settings = (snapshot.root if own else snapshot.checkout) / name
+    if own and not settings.is_file():
+        return _Quiet(), f"`{name}` cannot be read at that commit"
+    if not own and (not settings.is_file() or _tracked(snapshot.checkout, name)):
+        return _Quiet(), ""
+    which = "the commit's" if own else "the checkout's untracked"
+    try:
+        pairs = _npmrc(settings)
+    except OSError:
+        return _Quiet(), f"{which} `{name}` not used: it cannot be read"
+    quiet = _Quiet(pairs, registries=not own)
+    if any(key.rpartition(":")[2] in _CREDENTIALS and not key.startswith("//")
+           for key, _value in pairs):
+        return quiet, f"{which} `{name}` not used: it holds a credential tied to no registry host"
+    # The commit's file is a copy already; the checkout's may not be copied.
+    if not _lend_settings(settings, folder, may_copy=own):
+        return quiet, (f"{which} `{name}` not used: no symbolic link can be made here, and it may "
+                       "not be copied")
+    return quiet, ""
 
 
 def npm_answer(root: Path, lock: str, cutoff: str, snapshot: Any = None) -> Answer:
@@ -703,40 +826,58 @@ def npm_answer(root: Path, lock: str, cutoff: str, snapshot: Any = None) -> Answ
 
     with throwaway_folder() as folder:
         Path(folder, "package.json").write_text("{}\n", encoding="utf-8")
-        settings = (root / lock).parent / ".npmrc"   # the target's registry
-        if settings.is_file():
-            _lend_settings(settings, folder)
-        try:
-            default, scopes = _npm_registries(folder)
-        except Unanswered as failed:
-            answer.reasons.append(str(failed))
-            answer.skip(lock, locked, str(failed))
-            return answer
-        # npm rewrites its public host to the default registry, so that host ties nothing.
-        elsewhere = {name for name, urls in came.items()
-                     if scopes.get(name.partition("/")[0].lower(), default) != default
-                     or any(url and not _npm_place(url).startswith((default, NPMJS)) for url in urls)}
-        unplaced = {name for name, urls in came.items() if not any(urls)} - elsewhere
-        _not_asked(answer, lock, elsewhere, f"tied to a registry other than {default.rstrip('/')}")
-        _not_asked(answer, lock, unplaced, "the lock omits `resolved` "
-                   "(npm's `omit-lockfile-registry-resolved`)")
-        locked = {name: held for name, held in locked.items() if name not in elsewhere | unplaced}
-        if not locked:
-            return answer
-        Path(folder, "package-lock.json").write_text(json.dumps(_audit_lock(locked)),
-                                                     encoding="utf-8")
-        try:
-            answer.vulnerabilities += _npm_audit(folder, locked)
-        except Unanswered as failed:
-            answer.reasons.append(str(failed))
-            answer.skip(lock, locked, str(failed))
-        for rows in _each(sorted(direct.keys() & locked.keys()),
-                          lambda name: _npm_updates(folder, name, direct[name], cutoff),
-                          answer.reasons):
-            answer.updates += rows
+        quiet, unused = _Quiet(), ""
+        if snapshot is not None:
+            quiet, unused = _committed_settings(snapshot, lock, folder)
+        else:
+            settings = (root / lock).parent / ".npmrc"   # the target's registry
+            if settings.is_file():
+                _lend_settings(settings, folder)
+        if unused:
+            answer.reasons.append(unused)
+        _npm_questions(answer, folder, lock, locked, came, direct, cutoff, quiet)
+        if unused:
+            answer.unchecked = [{**entry, "reason": f"{entry['reason']}; {unused}"}
+                                for entry in answer.unchecked]
+    for name, value in vars(answer).items():
+        setattr(answer, name, quiet(value))
     for row in (*answer.updates, *answer.vulnerabilities):
         row["path"] = lock
     return answer
+
+
+def _npm_questions(answer: Answer, folder: str, lock: str, locked: dict[str, set[str]],
+                   came: dict[str, set[str]], direct: dict[str, set[str]], cutoff: str,
+                   quiet: _Quiet) -> None:
+    try:
+        default, scopes = _npm_registries(folder, quiet)
+    except Unanswered as failed:
+        answer.reasons.append(str(failed))
+        answer.skip(lock, locked, str(failed))
+        return
+    # npm rewrites its public host to the default registry, so that host ties nothing.
+    elsewhere = {name for name, urls in came.items()
+                 if scopes.get(name.partition("/")[0].lower(), default) != default
+                 or any(url and not _npm_place(url).startswith((default, NPMJS)) for url in urls)}
+    unplaced = {name for name, urls in came.items() if not any(urls)} - elsewhere
+    _not_asked(answer, lock, elsewhere,
+               f"tied to a registry other than {quiet(default.rstrip('/'))}")
+    _not_asked(answer, lock, unplaced, "the lock omits `resolved` "
+               "(npm's `omit-lockfile-registry-resolved`)")
+    locked = {name: held for name, held in locked.items() if name not in elsewhere | unplaced}
+    if not locked:
+        return
+    Path(folder, "package-lock.json").write_text(json.dumps(_audit_lock(locked)),
+                                                 encoding="utf-8")
+    try:
+        answer.vulnerabilities += _npm_audit(folder, locked, quiet)
+    except Unanswered as failed:
+        answer.reasons.append(str(failed))
+        answer.skip(lock, locked, str(failed))
+    for rows in _each(sorted(direct.keys() & locked.keys()),
+                      lambda name: _npm_updates(folder, name, direct[name], cutoff, quiet),
+                      answer.reasons):
+        answer.updates += rows
 
 
 # --- GitHub Actions -----------------------------------------------------------------------------
