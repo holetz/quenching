@@ -229,6 +229,27 @@ class ShippedHooks(Repository):
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertEqual(1, done.stderr.count("leaks were not judged"), done.stderr)
 
+    def test_a_broken_configuration_refuses_in_one_line_until_the_commit_that_repairs_it(self):
+        self.stage("a.txt", "clean\n")
+        self.assertEqual(0, self.git("commit", "-q", "-m", "one").returncode)
+        self.declare("<<<<<<< ours\n{}\n")
+        self.stage("a.txt", INVENTED)
+        for argv in (("commit", "-q", "-m", "two"), ("push", "-q", "origin", "main")):
+            with self.subTest(argv=argv):
+                done = self.git(*argv)
+                self.assertNotEqual(0, done.returncode)
+                said = [line for line in done.stderr.splitlines()
+                        if not line.startswith("error: failed to push")]     # git's own line
+                self.assertEqual(1, len(said), done.stderr)
+                self.assertIn(".agents/quenching.json cannot be checked", said[0])
+                self.assertNotIn("leak", done.stderr)
+        self.assertEqual("", self.git("ls-remote", "origin").stdout)
+        self.declare('{"shared": {"gitIdentity": {"allowedEmails": ["dev@example.org"]}}}')
+        self.stage("a.txt", "clean again\n")
+        self.git("add", ".agents/quenching.json")
+        done = self.git("commit", "-q", "-m", "repair")
+        self.assertEqual(0, done.returncode, done.stderr)
+
     def logged(self, first: str = "") -> pathlib.Path:
         """The real launcher, noting each call it gets; `first` runs before it answers."""
         log = self.root.parent / "calls"
