@@ -2,9 +2,9 @@
 type: standard
 title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
-resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
+resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, scripts/toolchain/windows_job.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [tests, performance, gate, temp, workers, ci]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as three different proofs; spec 628 — the dedicated runner's budget and the measured cell
@@ -282,6 +282,18 @@ gate is whole, on every machine.
   check counts as passed), and unless the parts' manifests agree on the commit, the seed and the
   selection, are disjoint and add up to it.
 - **A part's gate record has scope `part`**, which no merge accepts as proof.
+
+### The Windows job of a pull request
+
+The light gate runs the focused Windows tests when the diff selects one of them.
+`scripts/toolchain/windows_job.py` is the one place that says which tests are focused; `ci.yml` and
+`ci-develop.yml` run them through it.
+
+- **`windows-select` asks `scripts.toolchain.affected`** against the base of the suite, and answers yes
+  for a whole-suite selection or a base it cannot read. No list of source paths is kept.
+- **The job runs beside the suite**, so a run lasts the longer of the two.
+- **`Gate light` accepts** a successful selection with a successful job, or with a skipped job that
+  nothing selected. A red, cancelled or timed out job and a failed selection are red.
 
 ## The evidence
 
