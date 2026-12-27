@@ -216,7 +216,7 @@ def _length(intervals) -> float:
 def shares(merged: dict, local: dict, clock: dict) -> dict:
     """`merged` with each elapsed share computed over every session the record keeps. A session this
     machine reads whole takes the clock no earlier one covered; any other keeps its stored share,
-    what is left of its clock here counting as covered."""
+    what is left of its clock here counting as covered. No share passes its session's seconds."""
     spans = {key: active_time.merge([*local.get(key, []), *clock.get(key, [])]) for key in merged}
     whole = {key for key in merged if spans[key] and round(_length(spans[key])) >= merged[key][0]}
     covered = active_time.merge(pair for key in merged if key not in whole for pair in spans[key])
@@ -225,7 +225,8 @@ def shares(merged: dict, local: dict, clock: dict) -> dict:
         before = _length(covered)
         covered = active_time.merge([*covered, *intervals])
         found[key] = (merged[key][0], round(_length(covered) - before), *merged[key][2:])
-    return found
+    # A session no longer read as the spec's may have grown past what the record counts of it.
+    return {key: (entry[0], min(entry[1], entry[0]), *entry[2:]) for key, entry in found.items()}
 
 
 def entries(sessions: list) -> tuple[dict, set]:
@@ -388,7 +389,7 @@ def give_up(info: dict, text: str, keys: set) -> tuple[str, dict | None]:
     if not rest:
         return drop_frontmatter_record(text, "agentTime"), None
     sums = {"total": round(sum(e[0] for e in rest.values()) / 60, 1),
-            "elapsed": round(sum(e[1] for e in rest.values()) / 60, 1), "sessions": len(rest),
+            "elapsed": round(sum(min(e[1], e[0]) for e in rest.values()) / 60, 1), "sessions": len(rest),
             "runtime": "+".join(sorted({RUNTIMES[e[2]] for e in rest.values()})),
             "permissionWait": "not-discounted" if any(e[3] for e in rest.values()) else "none"}
     new = {**old, **{k: v for k, v in sums.items() if k in old},
