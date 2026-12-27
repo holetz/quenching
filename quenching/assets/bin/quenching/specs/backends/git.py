@@ -3274,12 +3274,14 @@ class GitBackend(SpecBackend):
               timeout: int | None = None) -> tuple[int, str]:
         argv = ["push", "--quiet", "--porcelain", "--no-verify",
                 *([lease] if lease else []), self.remote, f"{commit}:refs/heads/{self.branch}"]
-        code, out, err = self._git(*argv, timeout=timeout)
+        # What git says is matched against `_TRANSPORT_MARKERS`: never in the person's language.
+        env = {**os.environ, "LC_ALL": "C"}
+        code, out, err = self._git(*argv, timeout=timeout, env=env)
         said = out.decode("utf-8", "replace") + err
         if code != 0 and any(marker in said for marker in _TRANSPORT_MARKERS):
             # A large repository drops the single RPC post: retry once with a bigger buffer over
             # HTTP/1.1, so no agent has to invent the configuration.
-            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout)
+            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout, env=env)
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
