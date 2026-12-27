@@ -384,6 +384,42 @@ class OverMcp(RevokeFixture):
                                             "revoke": REASON, "by": "human-in-context"}, False)
         self.assertEqual((False, "human-in-context", []), (failed, payload["value"]["by"], asked))
 
+    def test_approving_again_is_asked_saying_when_by_whom_and_why(self):
+        for heading in READY:
+            body = "- [ ] 1.1 Fazer\n" if heading == "Tasks" else "Preenchida.\n"
+            with mock.patch("sys.stdin", io.StringIO(body)):
+                self.assertEqual(0, self.cli("section", self.one, heading, "--write")[0])
+        self.approve()
+        self.assertEqual(0, self.cli("push")[0])
+        other = str(pathlib.Path(self.path).parent / f"{pathlib.Path(self.path).name}-outro")
+        subprocess.run(["git", "clone", "--quiet", self.remote, other], check=True,
+                       capture_output=True)
+        self.addCleanup(shutil.rmtree, other, True)
+        self.assertEqual(0, self.cli("show", self.one, root=other)[0])   # a copy to outdate
+        args = {"spec": int(self.one), "name": "approved"}
+
+        def asked_from(root):
+            asked = []
+
+            def ask(message):
+                asked.append(message)
+                return {"action": "accept", "content": {"confirm": False}}
+
+            mcp.call_tool("specs_record", args, root, mcp.Session(ask=ask, elicitation=True))
+            return asked[0]
+
+        self.assertNotIn("revoked", asked_from(other))
+        self.assertEqual(0, self.revoke()[0])
+        today = datetime.date.today().isoformat()
+        said = asked_from(other)
+        self.assertIn(f"was revoked on {today} by human: {REASON}.", said)
+        self.assertIn("Stamp the `approved` record", said)
+        refused = BackendRefusal({"code": "sp-git-fetch-failed", "message": "sem resposta"})
+        with mock.patch.object(GitBackend, "read_spec_fetched", side_effect=refused):
+            said = asked_from(self.path)
+        self.assertIn("could not be read", said)
+        self.assertIn(REASON, said)
+
 
 class TheReaders(RevokeFixture):
     """What status, next and the waiting list answer for a spec that is ready and then revoked."""
