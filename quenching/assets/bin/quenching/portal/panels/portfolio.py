@@ -408,14 +408,19 @@ class Portfolio(Panel):
                             for ident, name, due, _ in self._declared(ctx)))
 
     def card(self, ctx: PortalContext) -> Card | None:
-        """The nearest dates of the milestones not delivered, the overdue ones first."""
+        """The nearest dates of the milestones not delivered, by a person or by their stories, the overdue ones first.
+        Scopes are read in date order, only until the card is full."""
         ahead = sorted((due, ident, name) for ident, name, due, delivered in self._declared(ctx)
                        if due and not delivered)
         today = marcos.today()
-        rows = tuple(CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
-                             tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due))
-                     for due, ident, name in ahead[:NEXT_MILESTONES])
-        return Card(tr("Próximos marcos"), rows) if rows else None
+        rows = []
+        for due, ident, name in ahead:
+            if len(rows) == NEXT_MILESTONES:
+                break
+            if not marcos.done_by_stories(self._verb, ctx, ident):
+                rows.append(CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
+                                    tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due)))
+        return Card(tr("Próximos marcos"), tuple(rows)) if rows else None
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):

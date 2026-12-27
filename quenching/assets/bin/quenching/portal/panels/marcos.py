@@ -111,6 +111,19 @@ def situation(meta: Mapping[str, Any], totals: Mapping[str, int], seen: Mapping[
     return "on-time" if seen and seen.get("risk") == "on-track" else None
 
 
+def done_by_stories(verb: Verb, ctx: PortalContext, ident: str) -> bool:
+    """Whether the milestone has stories and none left, as the Marcos screen counts them, from its own scope only; False
+    for one whose scope was not read."""
+    try:
+        view = verb(ctx, "milestones", ident)
+    except Refused:
+        return False
+    specs = view.get("specs") or ()
+    verdicts = archived_verdicts(partial(verb, ctx), [r["id"] for r in specs if r.get("phase") == "archive"],
+                                 lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
+    return situation({}, unproven(view.get("totals") or {}, specs, verdicts), None) == "delivered"
+
+
 class Milestones:
     """Every declared milestone with its scope, read once per request."""
 
