@@ -51,6 +51,14 @@ class WindowError(Exception):
     """git could not answer: never read as "no window is open"."""
 
 
+class UnreadableWindow(WindowError):
+    """The remote answered, and what the ref `sha` holds is no window. Only a named abandon drops it."""
+
+    def __init__(self, sha: str) -> None:
+        super().__init__(f"{REF} on {REMOTE} holds no readable {FILE}")
+        self.sha = sha
+
+
 def _run(repo: str, *argv: str, **kwargs) -> str:
     code, out, err = _git_run(repo, *argv, **kwargs)
     if code != 0:
@@ -74,22 +82,32 @@ def _names(value) -> bool:
     return isinstance(value, list) and all(isinstance(name, str) for name in value)
 
 
+def _content(repo: str, sha: str) -> tuple[str | None, str]:
+    """`(the raw document, "")`, or `(None, why)` when `sha` holds no such file. A git that did not
+    run or ran past its time is no answer, and raises."""
+    code, out, err = _git_run(repo, "cat-file", "blob", f"{sha}:{FILE}", raw=True)
+    if code in (124, 127):
+        raise WindowError(f"git cat-file failed: {err.strip()}")
+    return (out, "") if code == 0 else (None, err.strip() or f"git cat-file exited {code}")
+
+
 def read(repo: str) -> tuple[str | None, dict | None]:
     """`(sha, window)` as the remote holds it now; `(None, None)` when none is open. Raises
-    `WindowError` when git cannot answer or the document is not a window."""
+    `WindowError` when git cannot answer, `UnreadableWindow` when the document is not a window."""
     sha = _remote_sha(repo)
     if sha is None:
         return None, None
     if not _has(repo, sha):
         _run(repo, "fetch", "--quiet", "--no-tags", "--", REMOTE, REF)
     try:
-        window = json.loads(_run(repo, "cat-file", "blob", f"{sha}:{FILE}"))
-    except ValueError:
+        raw = _content(repo, sha)[0] or ""
+        window = json.loads(raw.encode("utf-8", "surrogateescape").decode("utf-8", "replace"))
+    except (ValueError, RecursionError):
         window = None
     if not (isinstance(window, dict) and isinstance(window.get("spec"), str)
             and _names(window.get("members"))
             and _names(window.get("files", window.get("dirs")))):
-        raise WindowError(f"{REF} on {REMOTE} holds no readable {FILE}")
+        raise UnreadableWindow(sha)
     return sha, window
 
 
@@ -214,6 +232,27 @@ def _malformed_flow(cfg: dict) -> str | None:
     return None
 
 
+def _missing_under_window(cwd: str, branch: str) -> bool:
+    """Whether a window is open on `origin` and `origin` has no such branch, in one read. Names are
+    compared whole: `ls-remote` takes patterns. Raises `WindowError` when git cannot answer."""
+    ref = f"refs/heads/{branch}"
+    refs = {line.partition("\t")[2]
+            for line in _run(cwd, "ls-remote", "--", REMOTE, REF, ref).splitlines()}
+    return REF in refs and ref not in refs
+
+
+def _unknown_integration(cwd: str, integration: str) -> dict | None:
+    """The refusal for a declared integration branch `origin` does not carry while a window is open:
+    under a wrong name, a PR into the real one reads as another base. The remote is always asked: a
+    stale tracking ref is what a renamed branch leaves."""
+    try:
+        missing = _missing_under_window(cwd, integration)
+    except WindowError as exc:
+        return _unreadable(exc)
+    return _unreadable(f"`shared.git.integrationBranch` is `{integration}`, and {REMOTE} has no "
+                       "such branch") if missing else None
+
+
 def proven_note(payload: dict) -> str:
     """The text line of a PR that passed the window as a proven back-merge, empty otherwise."""
     proof = payload.get("provenBackMerge")
@@ -235,10 +274,11 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
     integration flow, or for a PR into another base, no window is read. A configuration that does
     not parse or declares the flow with a wrong type, an integration flow with no PR base, and, with
     no integration branch declared, a directory outside any git repository cannot be judged and are
-    held. With one declared, another base reads no repository and is free. A PR that passes only as a
-    proven back-merge writes `provenBackMerge` into `note`."""
+    held. With one declared, the declared release branch reads no repository and is free, and any
+    other base is free unless a window is open and `origin` has no branch of the declared integration's
+    name. A PR that passes only as a proven back-merge writes `provenBackMerge` into `note`."""
     cfg = load_config(cwd, detect_provider_info=False)
-    integration, _ = declared_flow(cfg)
+    integration, declared_release = declared_flow(cfg)
     if cfg["unparseable"]:
         return _unreadable(f"{cfg['path']} does not parse: {cfg['unparseable']}")
     malformed = _malformed_flow(cfg)
@@ -250,7 +290,7 @@ def merge_refusal(cwd: str, base: str, source: str, head: str, fork: bool,
         code, _out, err = _git_run(cwd, "rev-parse", "--git-dir")
         return _unreadable(err.strip()) if code != 0 else None
     if base != integration:
-        return None
+        return None if base == declared_release else _unknown_integration(cwd, integration)
     if not head:   # `base...` would silently read the checkout's own HEAD
         return _unreadable("no head commit to compare")
     try:
@@ -393,13 +433,35 @@ def _record_abandon(repo: str, window: dict, reason: str) -> dict:
     return {"ok": True}
 
 
+def _dropped(repo: str, sha: str) -> tuple[dict, str | None]:
+    """What abandoning the unreadable window `sha` drops, as the person reads it, and the release it
+    still names. A byte that is no UTF-8 is shown as `\\xNN`; `content` None says why in `unread`."""
+    raw, why = _content(repo, sha)
+    shown = {"ref": REF, "sha": sha, "path": FILE, "content": None}
+    if raw is None:
+        return {**shown, "unread": why}, None
+    shown["content"] = raw.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
+    try:
+        named = json.loads(raw)["spec"]
+    except (ValueError, KeyError, TypeError, RecursionError):
+        named = None
+    return shown, named if isinstance(named, str) and claims.valid_id(named) else None
+
+
 def _close(args, repo: str) -> int:
     reason = " ".join((args.reason or "").split())
     if bool(args.spec) == args.abandon or args.abandon != bool(reason):
         return _refuse(args, "git-window-close-args",
                        "pass --spec <release>, or --abandon with --reason <why>")
-    sha, window = read(repo)
-    if window is None:
+    dropped, release = None, None
+    try:
+        sha, window = read(repo)
+    except UnreadableWindow as exc:
+        if not args.abandon:
+            raise
+        sha, window = exc.sha, None
+        dropped, release = _dropped(repo, sha)
+    if window is None and dropped is None:
         emit(args.json, {"ok": True, "closed": False, "reason": "absent"}, "no release window open")
         return OK
     if not args.abandon and str(args.spec) != window["spec"]:
@@ -412,9 +474,18 @@ def _close(args, repo: str) -> int:
     if not _swap(repo, None, sha):
         return _finding(args, "lost", "the window moved while closing it", window=read(repo)[1])
     payload = {"ok": True, "closed": True, "window": window}
-    human = f"release window of {window['spec']} closed"
+    if dropped:
+        payload["dropped"] = dropped
+        what = (f"content unread: {dropped['unread']}" if dropped["content"] is None
+                else f"content {json.dumps(dropped['content'])}")
+        human = f"unreadable release window closed; dropped {FILE} of {REF} at {sha}, {what}"
+        window = {"spec": release, "openedAt": "unreadable"}
+    else:
+        human = f"release window of {window['spec']} closed"
     if args.abandon:
-        payload["recorded"] = recorded = _record_abandon(repo, window, reason)
+        payload["recorded"] = recorded = (
+            _record_abandon(repo, window, reason) if window["spec"] else
+            {"ok": False, "message": "the window names no release, so the reason is recorded nowhere"})
         if not recorded["ok"]:
             payload.update(ok=False, reason="record-failed", message=recorded["message"])
             emit(args.json, payload, f"{human}; reason not recorded: {recorded['message']}")
@@ -464,19 +535,16 @@ def _unknown_base(cwd: str, base: str) -> dict | None:
     integration, release = declared_flow(load_config(cwd, detect_provider_info=False))
     if not integration or base in (integration, release):
         return None
-    tracked, branch = f"refs/remotes/{REMOTE}/{base}", f"refs/heads/{base}"
+    tracked = f"refs/remotes/{REMOTE}/{base}"
     try:
-        # Names are compared whole: both commands take patterns. A symref (`origin/HEAD`) is no branch.
+        # Names are compared whole: the command takes patterns. A symref (`origin/HEAD`) is no branch.
         if tracked in _run(cwd, "for-each-ref", "--format=%(refname)%(symref)",
                            tracked).splitlines():
             return None
-        listed = _run(cwd, "ls-remote", "--", REMOTE, REF, branch)
+        missing = _missing_under_window(cwd, base)
     except WindowError as exc:
         return _unreadable(exc)
-    refs = {line.partition("\t")[2] for line in listed.splitlines()}
-    if REF not in refs or branch in refs:
-        return None
-    return _unreadable(f"{REMOTE} has no branch `{base}` to be the base of this PR")
+    return _unreadable(f"{REMOTE} has no branch `{base}` to be the base of this PR") if missing else None
 
 
 def _check(args) -> int:

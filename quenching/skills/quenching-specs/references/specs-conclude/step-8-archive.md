@@ -1,7 +1,7 @@
 # /quenching-specs conclude — step 8: After the merge: archive and release the worktree
 
 **Resuming.** Already merged → run only this step. Archived → report it closed; nothing is left
-but the findings of a repair (below).
+but the findings of a repair and the closing of a hotfix with no `released` record (both below).
 **Under `autonomous`.** Nothing is asked in the post-merge close: `reconcile --write` and the worktree's release run as
 written; a `needs-human` row or a refusal is reported and never forced.
 
