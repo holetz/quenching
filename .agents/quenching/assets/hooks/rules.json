@@ -18,6 +18,16 @@
     ],
     "workBranch": "(?:plan|feat|fix|hotfix|refactor|perf|docs|test|ci|build|chore|style|revert)/(?!\\d{4}-\\d{2}-\\d{2})\\d+-.+"
   },
+  "dispatch": {
+    "PreToolUse": {
+      "scripts/hooks/guard-test-scope.py": {
+        "if": [
+          "Bash(*pytest*)",
+          "PowerShell(*pytest*)"
+        ]
+      }
+    }
+  },
   "edits": {
     "configs": [
       ".claude/quenching.json",

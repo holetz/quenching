@@ -333,40 +333,6 @@ class AzurePullRequests(Repository):
         update = run("az repos pr update --id 1 --bypass-policy true", self.root)
         self.assertIn("cq git pr merge", update["hookSpecificOutput"]["permissionDecisionReason"])
 
-    def test_the_declared_if_rule_matches_a_call_with_a_global_option(self):
-        import fnmatch
-        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())
-        rules_ = []
-        def walk(node):
-            if isinstance(node, dict):
-                for key, value in node.items():
-                    if key == "if" and isinstance(value, list):
-                        rules_.extend(value)
-                    else:
-                        walk(value)
-            elif isinstance(node, list):
-                for item in node:
-                    walk(item)
-        walk(modules)
-        bash = [r[5:-1] for r in rules_ if r.startswith("Bash(az")]
-        self.assertTrue(bash, rules_)
-        for call in ("az repos pr update --id 1", "az --only-show-errors repos pr update --id 1",
-                     "az -o json --subscription s repos pr create"):
-            self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
-
-    def test_a_guard_if_rule_names_every_spelling_of_the_three_programs(self):
-        import fnmatch
-        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())["modules"]
-        rules_, = (h["if"] for m in modules for h in m.get("owned", {}).get("hooks", [])
-                   if h["name"] == "guard-shell")
-        for tool in ("Bash", "PowerShell"):
-            patterns = [r[len(tool) + 1:-1] for r in rules_ if r.startswith(tool + "(")]
-            for call in ("gh --version", "gh -R o/r pr merge 1", "/usr/bin/gh pr merge 1",
-                         "/usr/bin/git commit -m x", "az login", "/usr/bin/az repos pr update --id 1"):
-                with self.subTest(tool=tool, call=call):
-                    # `fnmatch` stands in for the harness wildcard.
-                    self.assertTrue(any(fnmatch.fnmatchcase(call, p) for p in patterns), call)
-
     def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
         self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
                           "cq git pr merge")
@@ -1283,8 +1249,7 @@ class DeployedDispatcher(unittest.TestCase):
         root = PLUGIN_ROOT.parent
         settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
         handler = next(hook["command"] for group in settings["hooks"]["PreToolUse"]
-                       for hook in group["hooks"] if "guard-shell" in hook.get("command", "")
-                       and hook.get("if") == "Bash(git *)")
+                       for hook in group["hooks"] if "guard-shell" in hook.get("command", ""))
         self.assertIn("--deadline=25", handler)
         with tempfile.TemporaryDirectory() as holder:
             for name in ("rebase", "rebase-crlf", "chain"):

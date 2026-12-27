@@ -90,11 +90,16 @@ class TheCoauthorHook(unittest.TestCase):
         modules = {m["name"]: m for m in json.loads(MODULES.read_text())["modules"]}
         hooks = modules["quenching-specs"]["owned"]["hooks"]
         hook = next(h for h in hooks if h["name"] == "deny-claude-coauthor")
-        rules = [f"{tool}({command})" for tool in ("Bash", "PowerShell")
-                 for command in ("git *", "gh pr *", "*cq git *")]
         self.assertEqual({"name": "deny-claude-coauthor", "event": "PreToolUse",
-                          "matcher": "Bash|PowerShell|bash|powershell", "timeout": 30, "if": rules}, hook)
+                          "matcher": "Bash|PowerShell|bash|powershell", "timeout": 30}, hook)
         self.assertTrue((HANDLER.parent / (hook["name"] + ".py")).is_file())
+
+    def test_every_written_form_of_gh_pr_is_read(self):
+        body = 'pr create --body "Co-Authored-By: Claude <noreply@anthropic.com>"'
+        for program in ("gh", "gh.exe", "/usr/bin/gh", r"C:\tools\gh.exe", r"C:\tools\gh",
+                        r'"C:\Program Files\gh.exe"', "gh -R o/r", "gh --repo=o/r", "gh -Ro/r"):
+            with self.subTest(program=program):
+                self.assertTrue(denied(run(f"{program} {body}")), program)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from _hook_rules import rules
 
@@ -117,6 +118,95 @@ def answered(decision=None, reason="", notice=None):
     if notice:
         out["systemMessage"] = notice
     return out
+
+
+class TheSharedHandler(unittest.TestCase):
+    """The one handler of a shell pair (spec 3245): which bodies it loads and what a slow one costs."""
+
+    TRAILER = "Co-Authored" + "-By: Claude <noreply@anthropic" + ".com>"
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        for name in ("dispatch", "_rules", "guard-shell", *BODIES):
+            shutil.copy(HOOKS / f"{name}.py", self.dir)
+        self.dispatch = load_module(self.dir / "dispatch.py", "shared_dispatch")
+
+    def selected(self, command, names, tool="Bash", filters=None, merged="PreToolUse", claude=True):
+        (self.dir / "rules.json").write_text(json.dumps({"dispatch": {"PreToolUse": filters or {}}}))
+        raw = json.dumps({"tool_name": tool, "tool_input": {"command": command}})
+        env = {"CLAUDE_CODE_ENTRYPOINT": "cli"} if claude else {}
+        with mock.patch.dict(os.environ, env):
+            if not claude:
+                os.environ.pop("CLAUDE_CODE_ENTRYPOINT", None)
+            return self.dispatch.selected(raw, list(names), str(self.dir), merged)
+
+    def test_the_guard_s_precheck_is_its_own_fast(self):
+        guard = load_module(HOOKS / "guard-shell.py", "shared_guard")
+        self.assertEqual(guard.FAST.pattern, self.dispatch.PRECHECKS["guard-shell"])
+
+    def test_the_guard_is_loaded_only_for_a_command_its_fast_matches(self):
+        self.assertEqual([], self.selected("ls -la", ["guard-shell"]))
+        for command in ("git status", "gi\\\nt push -f", "gi\rt push -f", "echo a &", "cat .env"):
+            with self.subTest(command=command):
+                self.assertEqual(["guard-shell"], self.selected(command, ["guard-shell"]))
+        self.assertEqual(["guard-shell"], self.dispatch.selected("not json", ["guard-shell"], str(self.dir), None))
+
+    def test_a_repository_body_is_skipped_only_when_no_rule_of_it_can_match(self):
+        body, rule = "tools/x.py", {"if": ["Bash(pytest *)", "Bash(*cq git *)"]}
+        def loads(command, **kwargs):
+            return self.selected(command, [body], filters={body: rule}, **kwargs) == [body]
+        for command in ("pytest -q", "cd a && pytest", "py''test x", "py\\test", "FOO=1 pytest",
+                        "echo $(date)", "x=`cq git`", "cat <<E\nE", "echo 'unclosed", ".venv/bin/pytest"):
+            with self.subTest(command=command):
+                self.assertTrue(loads(command))
+        for command in ("ls -la", "git status"):
+            with self.subTest(command=command):
+                self.assertFalse(loads(command))
+        self.assertFalse(loads("pytest", tool="PowerShell"))  # a Bash rule never starts there
+        self.assertTrue(loads("ls", tool="bash"))             # another harness' tool name
+        self.assertTrue(loads("ls", claude=False))            # a harness that may ignore `if`
+        self.assertTrue(loads("ls", merged=None))
+
+    def test_a_program_rule_is_not_widened_by_a_substitution(self):
+        self.assertTrue(self.dispatch.surely_unmatched("Bash(pytest *)", "Bash", "echo $(date)"))
+        self.assertFalse(self.dispatch.surely_unmatched("Bash(*pytest*)", "Bash", "echo $(date)"))
+        self.assertFalse(self.dispatch.surely_unmatched("Bash(npm test:*)", "Bash", "npm test"))
+        self.assertFalse(self.dispatch.surely_unmatched("PowerShell(rm *)", "PowerShell", "Remove-Item x"))
+        self.assertFalse(self.dispatch.surely_unmatched("PowerShell(Remove-Item *)", "PowerShell", "rm x"))
+
+    def test_a_body_of_one_shell_is_skipped_on_the_other(self):
+        rule = {"tools": ["bash"]}
+        self.assertEqual([], self.selected("ls", ["tools/x.py"], tool="PowerShell", filters={"tools/x.py": rule}))
+        self.assertEqual(["tools/x.py"], self.selected("ls", ["tools/x.py"], filters={"tools/x.py": rule}))
+
+    def run_slow_first(self, *arguments):
+        (self.dir / "slow.py").write_text("import time\ndef decide(raw):\n    time.sleep(60)\n")
+        (self.dir / "rules.json").write_text(json.dumps({"constants": rules.CONSTANTS}))
+        raw = payload("git push --force origin main; git commit -m x -m \"" + self.TRAILER + "\"")
+        done = subprocess.run([sys.executable, "-I", str(self.dir / "dispatch.py"), "--deadline=3", *arguments],
+                              input=raw, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, done.returncode, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_a_slow_body_takes_no_denial_of_the_others(self):
+        out = self.run_slow_first("--merged=PreToolUse", "slow", "deny-claude-coauthor", "guard-shell")
+        inner = out["hookSpecificOutput"]
+        self.assertEqual("deny", inner["permissionDecision"])
+        self.assertIn("co-authorship", inner["permissionDecisionReason"])
+        self.assertIn("force", inner["permissionDecisionReason"])
+
+    def test_the_answers_in_before_the_deadline_are_printed(self):
+        out = self.run_slow_first("guard-shell", "slow", "deny-claude-coauthor")
+        self.assertEqual("deny", out["hookSpecificOutput"]["permissionDecision"])
+        self.assertNotIn("co-authorship", out["hookSpecificOutput"]["permissionDecisionReason"])
+
+
+def load_module(path, name):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class TheCombination(unittest.TestCase):

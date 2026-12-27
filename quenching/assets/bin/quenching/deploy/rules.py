@@ -160,9 +160,12 @@ def test_scopes(target: Path) -> dict:
     return {}
 
 
-def document(target: Path, generated: dict, seed: str | None = None) -> str:
-    """The text of `rules.json`; `generated` is the surface `guard-edits` refuses to edit."""
+def document(target: Path, generated: dict, seed: str | None = None,
+             dispatch: dict | None = None) -> str:
+    """The text of `rules.json`; `generated` is the surface `guard-edits` refuses to edit, and
+    `dispatch` the rules of the repository's hook bodies that share one handler."""
     return json.dumps({"version": VERSION, "constants": CONSTANTS, "edits": EDITS,
                        "git": git_settings(target, seed), "generated": generated,
-                       "tests": {"scopes": test_scopes(target)}},
+                       "tests": {"scopes": test_scopes(target)},
+                       **({"dispatch": dispatch} if dispatch else {})},
                       indent=2, sort_keys=True) + "\n"
