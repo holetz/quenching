@@ -25,6 +25,8 @@ from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.azure import AzureBoardsBackend
 from quenching.specs.backends.base import BackendRefusal, SpecBackend
 from quenching.specs.backends.github import GitHubBackend
+from quenching.specs.legacy import github as gh_read
+from quenching.specs.legacy.azure import AZ_WIQL_LIMIT
 from _tools import fake_sleep
 
 TIMEOUT_GH = subprocess.TimeoutExpired(["gh"], 30)
@@ -73,7 +75,7 @@ class GhRetriesOnlyReads(unittest.TestCase):
 
 class GhLeanListingIsHonest(unittest.TestCase):
     def setUp(self):
-        gh_mod._LISTING_SUSPECT_ANNOUNCED.clear()
+        gh_read._LISTING_SUSPECT_ANNOUNCED.clear()
 
     def _lean(self, open_issues):
         backend = GitHubBackend("owner/repo", os.getcwd(), open_issues=open_issues)
@@ -135,7 +137,7 @@ class AzureTransport(unittest.TestCase):
     def test_wiql_at_the_ceiling_is_refused(self):
         backend = self._backend()
         with self.assertRaises(BackendRefusal) as ctx:
-            backend._guard_wiql("querying", [{"id": 1}] * az_mod.AZ_WIQL_LIMIT)
+            backend._guard_wiql("querying", [{"id": 1}] * AZ_WIQL_LIMIT)
         self.assertEqual(ctx.exception.err["code"], "sp-az-wiql-truncated")
         self.assertEqual(len(backend._guard_wiql("querying", [{"id": 1}])), 1)
 

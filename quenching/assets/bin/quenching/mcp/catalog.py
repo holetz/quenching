@@ -155,6 +155,14 @@ CATALOG: dict[str, Row] = {
     # Human steps: work no agent builds and a spec waits for (spec 2889).
     **_rows("specs", "write", "step-set"),
     **_rows("specs", "read", "steps"),
+    # What a review or a build saw and nobody corrected on the spot (spec 3122).
+    **_rows("specs", "read", "findings"),
+    **_rows("specs", "write", "finding-new", "finding-set"),
+    # The old lines not yet in the registry (spec 3127).
+    **_rows("specs", "read", "findings-backlog"),
+    **_rows("specs", "write", "findings-mark", "findings-move"),
+    # The repair of one review (spec 3125).
+    **_rows("specs", "write", "repair-set"),
     # Several specs to milestones and projects in one commit (spec 2794).
     **_rows("specs", "write", "place"),
     **_rows("specs", "read", "projects"),
@@ -202,6 +210,8 @@ CATALOG: dict[str, Row] = {
     "security_leak": Row("security", ("leak",), "read", hidden=frozenset({"pre_push"})),
     # The verbs `references/**` cites beyond the skill and agent bodies.
     **_rows("specs", "read", "doctor", "schedule"),
+    # Whether the specs are still in a tracker (spec 3129): a read, though it may ask that tracker.
+    "specs_tracker_store": Row("specs", ("tracker-store",), "read", open_world=True),
     **_rows("specs", "write", "title", "depends"),
     **_rows("config", "read", "schema"),
     **_rows("config", "write", "set"),

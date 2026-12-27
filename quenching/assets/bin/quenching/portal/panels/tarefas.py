@@ -24,6 +24,7 @@ from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Event, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos, projetos
+from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, lines_unread, marked, membership, person_of,
@@ -37,7 +38,7 @@ STAGES = ("captured", "proposed", "designed", "ready", "approved", "executing", 
 #: The spec sections in the order the spec view shows them; any other heading follows.
 SECTIONS = (
     "Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design", "Alternatives Considered",
-    "Open Decisions", "Risks", "Tasks", "Handoff", "Discoveries", "Outcome",
+    "Open Decisions", "Risks", "Tasks", "Handoff", "Execution", "Discoveries", "Outcome",
 )
 CQ = "cq specs"
 MAX_TITLE = 200
@@ -86,8 +87,41 @@ def _places(rows: list[dict]) -> dict[str, int]:
     return {r["id"]: n for n, r in enumerate(ranked, 1)}
 
 
+_OPTIONS = {"repair": noted("reparar"), "spec": noted("criar uma spec"),
+            "resolve": noted("encerrar como resolvido"), "dismiss": noted("descartar"), "reopen": noted("reabrir")}
+_SEVERITY = {"high": noted("alta"), "medium": noted("média"), "low": noted("baixa")}
+
+
+def _finding_wait(item: Mapping[str, Any]) -> dict:
+    """A finding that waits, its texts between quotes: an agent wrote them about code it read."""
+    said, status, days = item["reported"], item["status"], item["ageDays"]
+    asks, ref = said["question"], status.get("ref")
+    if asks.get("computed"):
+        asked = tr("a spec {id} já foi arquivada: falta dizer o que houve", id=ref) if item["settle"] else \
+            tr("nenhuma spec assumiu o reparo {name} há {n} dias", name=_quoted(ref), n=days) if ref else \
+            tr("sem destino há {n} dias: o que fazer com ele?", n=days)
+        options = [tr(_OPTIONS[o]) for o in asks["options"]]
+    else:
+        asked = tr("pergunta sem resposta: {reason}", reason=_quoted(asks["text"]))
+        options = [tr("{option} (recomendada)", option=_quoted(o)) if n == asks["recommended"] else _quoted(o)
+                   for n, o in enumerate(asks["options"], 1)]
+    source = item["source"]["spec"]
+    return {"finding": str(item["finding"]), "source": None if source is None else str(source),
+            "id": f"finding-{item['finding']}", "title": _quoted(said["title"]), "kind": "finding",
+            "since": str(item.get("since") or ""), "minutes": None,
+            "reason": tr("severidade {severity}, {asked} — opções: {options} — recomendação: {advice}",
+                         severity=tr(_SEVERITY[item["severity"]]), asked=asked, options="; ".join(options),
+                         advice=_quoted(said["recommendation"]))}
+
+
+def _quoted(text: Any) -> str:
+    return json.dumps(str(text), ensure_ascii=False)
+
+
 def _wait(item: Mapping[str, Any]) -> dict:
     """One entry of `waiting` in the words of the portal."""
+    if item["kind"] == "finding":
+        return _finding_wait(item)
     if item["kind"] == "step":
         proposed, due = item["state"] == "proposed", item.get("due")
         if due:
@@ -160,6 +194,10 @@ def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
         return label if wait.get("holdsNothing") else tr("{name} espera", name=label), href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+    if wait.get("finding"):     # it has no screen: the spec it was seen in, else the list
+        source = wait.get("source")
+        return (tr("achado da #{id}", id=source), f"#/tarefas/spec:{source}") if source \
+            else (tr("achado"), "#/tarefas/decide")
     if wait.get("milestone"):
         return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
     return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
@@ -724,13 +762,14 @@ class Tarefas(Panel):
         bodies = {h: body.strip() for h, body in stored.items()}    # for the screen alone
         unread = {h: why for h, why in missed.items() if h != "Tasks"}      # the tasks come from `show`
         try:
-            tasks = self._verb(ctx, "show", spec_id).get("tasks") or ()
+            shown = self._verb(ctx, "show", spec_id)
         except Refused as error:
-            tasks, unread["Tasks"] = (), error.message
+            shown, unread["Tasks"] = {}, error.message
+        tasks = shown.get("tasks") or ()
         shas = {c["id"]: c["commit"] for c in (status.get("tasks") or {}).get("commits") or ()}
         order = [h for h in SECTIONS if h in states or h in bodies]
         order += [h for h in [*states, *bodies] if h not in order]
-        found = bodies.get("Discoveries", "")
+        held = {"sections": {h: {"body": bodies.get(h, "")} for h in ("Design", "Discoveries")}}
         records = {k: v for k, v in (status.get("records") or {}).items() if v}
         kind = self._verb(ctx, "type", spec_id).get("workItemType")
         labels = marcos.type_names(self._verb(ctx, "config")) if kind else {}
@@ -801,8 +840,9 @@ class Tarefas(Panel):
             "tasks": [{"id": str(t.get("id", "")), "checked": str(t.get("state", " ")).strip().lower() == "x",
                        "text": str(t.get("text", "")), **({"commit": shas[t["id"]]} if t.get("id") in shas else {}),
                        **({"blocked": True} if str(t.get("state", "")).strip() == "!" else {})} for t in tasks],
-            "discoveries": [d for d in _bullets(found) if not d.startswith("decision:")],
-            "decisions": [d.removeprefix("decision:").strip() for d in _bullets(found) if d.startswith("decision:")],
+            "discoveries": [text for line in execution.old_notes(held) if (text := line[2:].strip())],
+            "decisions": [line.split("decision:", 1)[1].strip() for line in execution.decision_lines(held)],
+            **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
@@ -1378,12 +1418,19 @@ class Tarefas(Panel):
         return {"spec": made[0]}
 
     def note(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Append one discovery line to `spec`."""
+        """A `decision:` text goes to the spec; any other one is a PO note on it, `subject` `risk` or
+        `decision`. A store without notes refuses it."""
         self._writable(ctx)
         text_fields(body, "text")
         spec_id = spec_ref(body.get("spec"), "spec")
         text = " ".join(_text(body, "text", MAX_TEXT).split())
-        self._verb(ctx, "discover", spec_id, "--", text)
+        if text.startswith("decision:"):
+            self._verb(ctx, "discover", spec_id, "--", text)
+        else:
+            subject = body.get("subject", "risk")
+            if subject not in ("risk", "decision"):
+                raise Refused(400, "sp-portal-bad-type", tr("`subject` é `risk` ou `decision`"))
+            self._verb(ctx, "note", f"--subject={subject}", "--", f"spec:{spec_id}", text)
         return {"spec": spec_id}
 
     def approve(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:

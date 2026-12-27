@@ -6,6 +6,7 @@ The branch (`quenching` by default) holds one canonical document per spec and no
     specs/archive/<id>.md  an archived spec (`archive`)
     specs/.next-id         the next ID to allocate when no tracker owns identity
     quenching.json         the specs-axis configuration, under the `specs` namespace
+    .migration.json        where the specs were moved from, with a hash per id (`migrate --to git`)
 
 Nothing is ever checked out. Reads are `git ls-tree` plus one `git cat-file --batch` over the
 remote-tracking ref, with the clone's unsent writes laid over it. A write builds ONE local pending
@@ -68,6 +69,7 @@ ARTIFACTS_DIR = "specs/artifacts"
 LOG_DIRS = {kind: f"{ARTIFACTS_DIR}/_{kind}" for kind in ("notes", "reads")}
 COUNTER_PATH = "specs/.next-id"
 CONFIG_PATH = "quenching.json"
+RECORD_PATH = ".migration.json"
 # In a pending commit only, never on the branch: what the last push of it sent, `+/<path>` with the
 # blob or `-/<path>` for a removal, kept until a sync learns whether that push landed.
 SENT_DIR = "specs/.sent"
@@ -627,9 +629,7 @@ class GitBackend(SpecBackend):
         while code not in (0, GIT_NO_ANSWER):
             # Only the exit code of `ls-remote --exit-code` is read, never git's sentence, which it
             # translates: 2 is a remote that answered without the branch.
-            probe = self._git("ls-remote", "--exit-code", "--heads", source,
-                              f"refs/heads/{self.branch}",
-                              **({"timeout": timeout} if timeout else {}))[0]
+            probe = self._ask_branch(source, timeout)[0]
             absent, answered = probe == 2, probe == 0
             if probe != 0:
                 break
@@ -693,6 +693,28 @@ class GitBackend(SpecBackend):
         if not self.read_only:
             self._seen_pending, self.pending_unread = (found.get(self.pending_ref),), None
         return found.get(self.tracking_ref)
+
+    def _ask_branch(self, source: str, timeout: int | None = None) -> tuple[int, bytes, str]:
+        """The one question to the remote about the store branch by name, fetching nothing."""
+        return self._git("ls-remote", "--exit-code", "--heads", source, f"refs/heads/{self.branch}",
+                         **({"timeout": timeout} if timeout else {}))
+
+    def tracked_tip(self) -> str | None:
+        """The commit of the branch this clone holds, as the last fetch or push left it."""
+        return self._local_tip()
+
+    def remote_tip(self) -> str | None:
+        """The commit the remote says the branch is at now, or None when it has no such branch.
+        Asked by name and never fetched, so it is not this clone's own copy answering."""
+        ref = f"refs/heads/{self.branch}"
+        code, out, err = self._ask_branch(self._fetch_source())
+        if code == 2:
+            return None
+        if code != 0:
+            raise _refusal("sp-git-fetch-failed", f"'{self.remote}' did not say where branch "
+                           f"'{self.branch}' is: {err.strip() or code}", remote=self.remote)
+        return next((line.split("\t")[0] for line in out.decode().splitlines()
+                     if line.endswith("\t" + ref)), None)
 
     def has_local_ref(self) -> bool:
         return self._local_tip() is not None or self._pending_for_read() is not None
@@ -1009,7 +1031,8 @@ class GitBackend(SpecBackend):
             if self.element_refusal:            # the person may have brought the object back
                 self._tip_memo = None
                 for kind in elements.KINDS:
-                    self.read_elements(kind)
+                    if kind in self.element_refusals:
+                        self.read_elements(kind)
         except BackendRefusal as refused:
             self.read_refusal = refused.err
 
@@ -1075,13 +1098,13 @@ class GitBackend(SpecBackend):
 
     # -- the read model -------------------------------------------------------- #
     def _snapshot(self, tip: str | None) -> "_Tree":
-        """Everything under `specs/`, and `quenching.json`, at `tip`: one `ls-tree`, texts loaded
-        on demand."""
+        """Everything under `specs/`, `quenching.json` and the migration record, at `tip`: one
+        `ls-tree`, texts loaded on demand."""
         if tip is None:
             return _Tree(self, {})
         if tip not in self._snapshots:
             code, listing, err = self._git("ls-tree", "-r", "-z", "--full-tree", tip, "--",
-                                           SPECS_DIR, CONFIG_PATH)
+                                           SPECS_DIR, CONFIG_PATH, RECORD_PATH)
             if code != 0:
                 what = f"git failed while listing the store tree: {err.strip() or code}"
                 if code == GIT_NO_ANSWER:
@@ -1211,6 +1234,9 @@ class GitBackend(SpecBackend):
             for path in sorted(paths):
                 if local.get(path) != remote.get(path):
                     changes[path] = _Blob(local[path]) if path in local else None
+        # Only the creation of a finding is ever unsent, so one the remote holds, open or closed,
+        # is this creation or what another clone made of it, and it stands.
+        touched = {p for p in touched if not elements.finding_held(p, remote)}
         # A standalone artifact belongs to no spec and cannot conflict; it still has to reach
         # the view, or a write of one is invisible until the next sync and then lost.
         for path in sorted(touched):
@@ -1636,14 +1662,16 @@ class GitBackend(SpecBackend):
         return self._taken(self._view(), items)
 
     def import_specs(self, items: list[tuple[int, str, str]],
-                     config: dict | None = None) -> list[str]:
+                     config: dict | None = None, record: dict | None = None) -> list[str]:
         """Write N documents under THEIR OWN IDs in ONE commit — the migration batch.
 
         `items` is `[(id, phase, text)]`. A document already on the branch with the same text
         and phase is left alone, so a re-run is a no-op; one that differs refuses the whole
         batch, because a migration must never overwrite what the branch already holds.
         `config`, when given, is the `specs` namespace written to the branch's
-        `quenching.json` in the SAME commit; the file's other keys stay. Returns the paths written."""
+        `quenching.json` in the SAME commit; the file's other keys stay. `record`, when given, is
+        what `migration_record` answers from then on, joined to the hashes already there; one that
+        adds nothing leaves the date it has. Returns the paths written."""
         items = [(spec_id, phase, guard_store_write(text, self.repo_root, None, BackendRefusal))
                  for spec_id, phase, text in items]
 
@@ -1670,10 +1698,17 @@ class GitBackend(SpecBackend):
                     counter = 0
                 top = max([int(i) for i, _, _ in items] + list(index) + [0])
                 changes[COUNTER_PATH] = f"{max(counter, top + 1)}\n"
+            if record is not None:
+                held = self._record(snapshot) or {}
+                hashes = {**held.get("specs", {}), **record["specs"]}
+                if any(held.get(k) != v for k, v in {**record, "specs": hashes}.items()
+                       if k != "date"):
+                    changes[RECORD_PATH] = json.dumps({**record, "specs": hashes}, indent=2,
+                                                      ensure_ascii=False) + "\n"
             return changes, None
 
         written = self._store(apply, f"import {len(items)} specs")
-        return sorted(path for path in written if path not in (COUNTER_PATH, CONFIG_PATH))
+        return sorted(path for path in written if _spec_id(path) is not None)
 
     def move_spec(self, info: dict, dest_phase: str) -> str:
         spec_id = int(info["id"])
@@ -1693,15 +1728,22 @@ class GitBackend(SpecBackend):
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
 
-    def store_files(self) -> dict[str, str]:
-        """`{path: text}` of everything the store holds beside the spec documents, the id
-        counter and the configuration: what a migration to a tracker has to account for. Bytes
-        that are not UTF-8 come as surrogates."""
-        snapshot = self._view()
-        paths = sorted(p for p in snapshot if _spec_id(p) is None
-                       and p not in (COUNTER_PATH, CONFIG_PATH))
-        texts = self._log_texts([snapshot.blobs[p] for p in paths])
-        return {path: texts[snapshot.blobs[path]] for path in paths}
+    def migration_record(self) -> dict | None:
+        """What `migrate --to git` left on the branch about the specs it moved: `{provider,
+        source, date, specs: {id: hash}}`. None: no migration was made here. A record that cannot
+        be read still says that one was, with no hash to compare."""
+        return self._record(self._view())
+
+    @staticmethod
+    def _record(snapshot: "_Tree") -> dict | None:
+        if RECORD_PATH not in snapshot:
+            return None
+        try:
+            held = json.loads(snapshot[RECORD_PATH][1])
+        except (ValueError, RecursionError):
+            held = {}
+        held = held if isinstance(held, dict) else {}
+        return {**held, "specs": held["specs"] if isinstance(held.get("specs"), dict) else {}}
 
     # -- the artifact capability ----------------------------------------------- #
     @staticmethod
@@ -1841,6 +1883,163 @@ class GitBackend(SpecBackend):
         else:
             self._store(apply, f"element {kind} {ident}", sync=False)
 
+    # -- findings (`quenching.specs.findings`) ---------------------------------- #
+    def _readable(self, blobs: list[str]) -> dict[str, str | None]:
+        """`blob -> text` in one batch; None for one that is not in this clone or is no UTF-8,
+        which costs a second pass and leaves the others."""
+        try:
+            return self._texts(blobs)
+        except UnicodeDecodeError:
+            pass
+        except BackendRefusal as refused:
+            if refused.err.get("code") != "sp-git-object-missing":
+                raise
+        out: dict[str, str | None] = {}
+        for blob in blobs:
+            try:
+                out[blob] = self._texts([blob])[blob]
+            except UnicodeDecodeError:
+                out[blob] = None
+            except BackendRefusal as refused:
+                if refused.err.get("code") != "sp-git-object-missing":
+                    raise
+                out[blob] = None
+        return out
+
+    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
+        """The open findings and, with `closed`, the closed ones, or the one named, in one batch:
+        `{open, closed, unreadable, ids, both, phases}`. `ids` names every finding and `both` those
+        with a file in each folder, off the paths alone; `phases` is the folder of each spec in the
+        same view."""
+        snapshot = self._view()
+        places = {kind: {i: path for path in snapshot if (i := elements.ident_of(kind, path))}
+                  for kind in ("finding", "finding-closed")}
+        both = sorted(places["finding"].keys() & places["finding-closed"].keys())
+        ids = sorted(places["finding"].keys() | places["finding-closed"].keys())
+        for one in both:
+            del places["finding"][one]
+        if not closed and ident is None:
+            places["finding-closed"] = {}
+        wanted = [(kind, i, snapshot.blobs[path]) for kind, held in places.items()
+                  for i, path in sorted(held.items()) if ident in (None, i)]
+        texts = self._readable([blob for _, _, blob in wanted])
+        rows = [(kind, i, elements.parse(texts[blob], i)) for kind, i, blob in wanted]
+        return {"open": [r for kind, _, r in rows if r is not None and kind == "finding"],
+                "closed": [r for kind, _, r in rows if r is not None and kind != "finding"],
+                "unreadable": [i for _, i, r in rows if r is None], "ids": ids, "both": both,
+                "phases": {i: phase for i, (phase, _) in self._read_index(snapshot).items()}}
+
+    def update_finding(self, ident: str, change, proof: int | None = None) -> None:
+        """Change one finding, and move it between the two folders, in ONE commit sent at once.
+
+        `change(finding, closed, phases, delivered)` gets the finding (None when there is none)
+        and whether it is closed, the folder of each spec, and the frontmatter of the spec `proof`
+        names when it is archived (None when it is not, or nobody can read it), all from the view
+        the write lands on. It returns `(finding, closed)`, or None to write nothing, and runs
+        again on a lost push, over the newer view. A write leaves one file. An answer that writes
+        nothing has no push to prove its view, so one judged on a cached view is judged again
+        after a fetch."""
+        written: list[bool] = []
+
+        def apply(snapshot):
+            paths = elements.finding_paths(ident)
+            path = next((p for p in reversed(paths) if p in snapshot), None) \
+                if elements.valid_id(ident) else None
+            index = self._index(snapshot)
+            phase, document = index.get(proof, (None, None))
+            read = [snapshot.blobs[p] for p in (path, document if phase == "archive" else None) if p]
+            texts = self._readable(read)
+            previous = texts[snapshot.blobs[path]] if path else None
+            current = elements.parse(previous, ident)
+            if path and current is None:
+                raise _refusal("sp-element-unreadable", f"{path} on branch '{self.branch}' is not "
+                               "in this clone or is no JSON object; nothing was written")
+            delivered = self._derive(snapshot, proof, phase, document)["frontmatter"] \
+                if phase == "archive" and texts[snapshot.blobs[document]] is not None else None
+            wrote = change(current, path == paths[1], {i: held[0] for i, held in index.items()},
+                           delivered)
+            if wrote is None:
+                return {}, None
+            finding, closed = wrote
+            written.append(True)
+            changes: dict[str, str | None] = {p: None for p in paths if p in snapshot}
+            changes.pop(paths[closed], None)
+            self._element_change(changes, paths[closed], ident, previous,
+                                 current if path == paths[closed] else None, finding)
+            return changes, None
+
+        self._judged_again(apply, f"element finding {ident}", "a change of a finding", written,
+                           ("sp-finding-", "sp-unknown-"))
+
+    def _judged_again(self, apply, message: str, what: str, written: list[bool],
+                      codes: tuple[str, ...]) -> None:
+        """`_send_at_once`, and once more after a fetch when a cached view was judged and nothing
+        was written, by a refusal of `codes` or by an answer that needs no write."""
+        def send() -> BackendRefusal | None:
+            try:
+                self._send_at_once(apply, message, what)
+            except BackendRefusal as exc:
+                if not str(exc.err.get("code")).startswith(codes):
+                    raise
+                return exc
+            return None
+
+        fetched = self._fetched_at
+        refused = send()
+        if (refused or not written) and self._fetched_at == fetched:
+            try:
+                self._fetch()
+            except BackendRefusal as exc:
+                raise refused or exc
+            self._tip_memo = None
+            refused = send()
+        if refused:
+            raise refused
+
+    def open_repair(self, spec_id: int, change) -> None:
+        """One spec's document and the findings its repair takes, in ONE commit sent at once.
+
+        `change(document, findings, phases, look)` gets the document, `{id: (finding, closed)}` with
+        None for one nobody can read, the folder of each spec and `look(spec)`, the `(folder,
+        frontmatter)` of another one or None. It returns `(document, {id: finding})`, or None to
+        write nothing, and runs again on a lost push, over the newer view."""
+        written: list[bool] = []
+
+        def apply(snapshot):
+            index = self._index(snapshot)
+            if spec_id not in index:
+                raise _refusal("sp-unknown-id", f"no spec with id '{spec_id}' on branch "
+                               f"'{self.branch}'", id=spec_id)
+            places = {i: (path, closed) for closed, kind in enumerate(("finding", "finding-closed"))
+                      for path in snapshot if (i := elements.ident_of(kind, path))}
+            texts = self._readable([snapshot.blobs[path] for path, _ in places.values()])
+            held = {i: (elements.parse(texts[snapshot.blobs[path]], i), bool(closed))
+                    for i, (path, closed) in places.items()}
+
+            def look(other: int):
+                return (index[other][0], self._derive(snapshot, other, *index[other])[
+                    "frontmatter"]) if other in index else None
+
+            doc_path = index[spec_id][1]
+            document = snapshot[doc_path][1]
+            wrote = change(document, held, {i: phase for i, (phase, _) in index.items()}, look)
+            if wrote is None:
+                return {}, None
+            text, moved = wrote
+            written.append(True)
+            changes: dict[str, str | None] = {}
+            if text != document:
+                changes[doc_path] = guard_store_write(text, self.repo_root, document,
+                                                      BackendRefusal)
+            for ident, finding in moved.items():
+                path = places[ident][0]
+                self._element_change(changes, path, ident, texts[snapshot.blobs[path]],
+                                     held[ident][0], finding)
+            return changes, None
+
+        self._judged_again(apply, f"repair {spec_id}", "a repair", written,
+                           ("sp-repair-", "sp-finding-", "sp-unknown-"))
+
     # -- one artifact across the specs ------------------------------------------ #
     def _spec_artifacts(self, snapshot, name: str) -> dict[int, str]:
         """`{spec id: text}` of the artifact `name` of every spec that has one."""
@@ -1864,15 +2063,18 @@ class GitBackend(SpecBackend):
         self._element_read(name, None)
         return rows
 
-    def update_spec_artifact(self, spec_id: int, name: str, change) -> None:
+    def update_spec_artifact(self, spec_id: int, name: str, change, what: str = "a contribution",
+                             judged: str | None = None) -> None:
         """One spec's document and one of its artifacts, in ONE commit sent at once.
 
         `change(document, artifact, held, specs)` gets the document, the artifact's text (None
         when there is none), the objectives the store holds as elements and the `specs`
         namespace of the branch, and returns `(document, artifact)`, or None to write nothing.
         It runs again on a lost push, over the newer view, so two writers of one artifact keep
-        both rows."""
+        both rows. With `judged`, a refusal whose code starts with it, or an answer that writes
+        nothing, is judged again after a fetch when the view was a cached one."""
         path = self._artifact_path(spec_id, name)
+        written: list[bool] = []
 
         def apply(snapshot):
             index = self._index(snapshot)
@@ -1890,6 +2092,7 @@ class GitBackend(SpecBackend):
             if wrote is None:
                 return {}, None
             text, artifact = wrote
+            written.append(True)
             changes: dict[str, str | None] = {}
             if text != document:
                 changes[doc_path] = guard_store_write(text, self.repo_root, document,
@@ -1900,7 +2103,11 @@ class GitBackend(SpecBackend):
                                                   BackendRefusal)
             return changes, None
 
-        self._send_at_once(apply, f"artifact {int(spec_id)} {name}", "a contribution")
+        message = f"artifact {int(spec_id)} {name}"
+        if judged:
+            self._judged_again(apply, message, what, written, (judged,))
+        else:
+            self._send_at_once(apply, message, what)
 
     def update_elements(self, kind: str, change, label: str) -> None:
         """Write any number of elements, and the `specs` configuration with them, in ONE commit
@@ -1992,6 +2199,13 @@ class GitBackend(SpecBackend):
         if element is None and previous is not None:
             changes[path] = None
         elif element is not None and element != current:
+            # Each text is judged as it was given: inside the JSON a line break is `\n`, whose
+            # letter hides the start of a token from the gate. What was held already stays.
+            held: set[str] = set()
+            elements.map_texts(current, held.add)
+            element = elements.map_texts(element, lambda said: said if said in held else
+                                         guard_store_write(said, self.repo_root, None,
+                                                           BackendRefusal))
             text = guard_store_write(elements.render(element), self.repo_root, previous,
                                      BackendRefusal)
             check_artifact(ident + ".json", text)
@@ -2081,17 +2295,6 @@ class GitBackend(SpecBackend):
                 return self._texts([held])[held]
         blob = self._snapshot(tip).blobs.get(CONFIG_PATH)
         return self._texts([blob])[blob] if blob else None
-
-    def config_document(self) -> dict | None:
-        """The whole `quenching.json` of the store, {} when absent, None when it is no JSON
-        object with an object `specs`."""
-        text = self._config_text()
-        try:
-            value = json.loads(text) if text and text.strip() else {}
-        except ValueError:
-            return None
-        ok = isinstance(value, dict) and isinstance(value.get("specs", {}), dict)
-        return value if ok else None
 
     def write_config(self, specs_namespace: dict) -> None:
         """Replace the branch's `quenching.json` with `{"specs": specs_namespace}`."""
@@ -3347,7 +3550,8 @@ class GitBackend(SpecBackend):
         # The new tree is the base's plus `changes`: its `specs/` listing and the texts hashed
         # here are known, so the next read of this commit spawns no `ls-tree` nor `cat-file`.
         self._snapshots[commit] = {path: entry[1] for path, entry in listing.items()
-                                   if (path.startswith(SPECS_DIR + "/") or path == CONFIG_PATH)
+                                   if (path.startswith(SPECS_DIR + "/")
+                                       or path in (CONFIG_PATH, RECORD_PATH))
                                    and entry[0] != "160000"}
         for path, sha in blobs.items():
             self._blob_text[sha] = changes[path]

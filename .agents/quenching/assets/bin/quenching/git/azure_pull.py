@@ -19,7 +19,7 @@ from quenching.common.config import origin_remote
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import azure_target
 from quenching.git.pull import (POLL_S, _az, _branch_moved, _foreign, _pr_key, _spec_vs_merge,
-                                _stale_message, bind_to_head, emit_checks)
+                                _stale_message, bind_to_head, emit_checks, unreviewed)
 from quenching.git.push import _specs_note
 from quenching.specs.commands.push import sync_store
 from quenching.specs.config import find_repo_root
@@ -255,6 +255,13 @@ def merge_azure(args, match: re.Match) -> int:
                       for key in ("sourceRefName", "targetRefName"))
         return _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")))
 
+    def uncovered(data: dict) -> dict | None:
+        """The refusal of a repair whose review does not cover the head `data` reports."""
+        head, base = (str(data[key]).removeprefix("refs/heads/")
+                      for key in ("sourceRefName", "targetRefName"))
+        return unreviewed(getattr(args, "spec", None),
+                          data["lastMergeSourceCommit"]["commitId"], base, head)
+
     def already_merged(data: dict) -> int:
         bad = other_spec(data)
         return refuse(bad, args.json) if bad else finish(alreadyMerged=True)
@@ -306,7 +313,7 @@ def merge_azure(args, match: re.Match) -> int:
         pr, tip = read, moved(read)
     if tip:
         return stale(pr, tip)
-    if bad := other_spec(pr):   # before the policies: another spec's PR spends no CI wait
+    if bad := other_spec(pr) or uncovered(pr):   # before the policies: another spec's PR spends no CI wait
         return refuse(bad, args.json)
     held = merge_refusal(os.getcwd(), pr["targetRefName"][len("refs/heads/"):],
                          pr["sourceRefName"][len("refs/heads/"):], head,
@@ -339,7 +346,7 @@ def merge_azure(args, match: re.Match) -> int:
         return finish("merge-state", "head, target, draft or merge status changed or is unclean")
     if tip := moved(now):   # pushed during the CI wait
         return stale(now, tip)
-    if bad := other_spec(now):   # again: the spec's records may have changed during the CI wait
+    if bad := other_spec(now) or uncovered(now):   # again: the spec's records may have changed during the CI wait
         return refuse(bad, args.json)
     held = merge_refusal(os.getcwd(), now["targetRefName"][len("refs/heads/"):],
                          now["sourceRefName"][len("refs/heads/"):],

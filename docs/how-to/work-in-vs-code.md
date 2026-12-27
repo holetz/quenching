@@ -61,7 +61,7 @@ are absent, and never rewrites an existing file: after it lands, the file is the
 
 Command Palette → **Tasks: Run Task**:
 
-- **quenching: gate** — `bash scripts/verify_repo.sh`
+- **quenching: gate** — `cq proof run ci`, the command declared in `proof.cost.scopes.ci`
 - **quenching: deploy check** — `cq deploy --target . --check`
 - **quenching: specs status** — asks for a spec id and prints its state
 - **quenching: worktree slots** — who holds each slot

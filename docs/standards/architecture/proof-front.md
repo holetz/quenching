@@ -4,7 +4,7 @@ title: Proof front
 description: The target repository's canonical verification surface — layered tests, explicit fixture reach, measured source roots, a coverage ratchet, order evidence and a CI gate
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/proof/**, quenching/references/proof-align/target-structure.md, quenching/references/proof-align/layer-contract.md, quenching/references/proof-align/gate-contract.md
 tags: [architecture, proof, tests, coverage, verification]
-timestamp: 2026-12-16
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: spec 1065 (task 3.3) — the `proof` namespace and its shared-loader refusal boundary are implemented by the shipped cq proof route
@@ -78,6 +78,7 @@ configuration home, `.agents/quenching.json` (or the legacy `.claude/quenching.j
     "measuredRoots": ["src"],
     "proofExclusions": [],
     "ratchetPath": null,
+    "orderProof": null,
     "cost": {
       "tempRoot": "isolated",
       "workers": "auto",
@@ -87,14 +88,15 @@ configuration home, `.agents/quenching.json` (or the legacy `.claude/quenching.j
 }
 ```
 
-`proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath` and `cost` are paths and
+`proofRoot`, `layers`, `measuredRoots`, `proofExclusions`, `ratchetPath`, `orderProof` and `cost` are paths and
 declarations owned by this front. The shared loader discovers and parses the envelope; the proof
 adapter resolves these values relative to the repository root and applies the defaults and shape
 rules defined below. No proof declaration is read from the `ops` or `specs` namespace.
 
 `cost` is the run's declared price: `tempRoot` is `isolated` or `system`, `workers` is `auto` or a
-positive integer, and `scopes` names the `task`, `close` and `ci` commands. Every key is optional,
-and an absent key is reported (`pf-cost-undeclared`) instead of being defaulted into a pass; a value
+positive integer, `scopes` names the `task`, `close` and `ci` commands, and `rerun` the command that
+repeats only what failed. Every key is optional,
+and an absent key other than `rerun` is reported (`pf-cost-undeclared`) instead of being defaulted into a pass; a value
 of the wrong shape is a `pf-config-invalid` refusal, so a typo cannot read back as an honest
 declaration. The standard that states the rules is
 [test-cost.md](../ci-cd/test-cost.md).
@@ -191,9 +193,22 @@ declaration describes what a build imports, while the proof front must also expo
 trees that coverage could silently omit. `measuredRoots` is the target's explicit declaration of
 which of those candidates the gate measures, and coverage configuration is checked against it.
 
-The implementation supports pytest only. A target whose proof root has no pytest configuration or
-whose declared runner is another framework receives an exit-2 refusal naming that constraint; it
-does not receive a partial report over rules written for pytest.
+A project that does not use pytest is read, not refused. The inventory names its `runner`:
+`pytest`, `unittest`, or `other` when there is no pytest configuration, no Python test under the
+proof root, a manifest of another language at the repository root and no pytest file elsewhere (a
+`conftest.py`, or a test module importing pytest). A check that reads something
+only Python or pytest has answers `not-applicable` once, under `conditional`, and raises no finding:
+`pf-unmarked` outside pytest, and `pf-empty-layer` and `pf-untested-entrypoint` for `other`, whose
+tests the front does not inventory.
+
+A CI line is the gate when it runs the declared `cost.scopes.ci` command or a known test runner of
+the project's language. Where the `runner` is `pytest` or `unittest`, only Python runners count, and
+only Python flags prove order: another language's runner is noted and is never the gate. Where it is
+`other`, every known runner and flag counts. With CI definitions and no such line, the front cannot tell: `conditional` says
+`undetermined` and no `pf-no-ci` is raised. `pf-no-ci` is an error when no CI definition exists.
+
+Order proof is read from a randomizing flag in a CI definition that runs the gate. Where no flag can
+be read, `proof.orderProof` declares in a sentence how order independence is proven.
 
 ## Gate rules
 
@@ -222,6 +237,36 @@ only for a layer whose declaration is complete and explicitly carries `required:
 minted layer defaults to `required: false`, so its intentional empty state is reported in the
 README and mint report but does not masquerade as a failed proof gate. The owner may promote it to
 required after its tests are in place; the next doctor run then enforces the promise.
+
+## The run of a declared scope
+
+`cq proof run <task|close|ci> [target]` is the one place where the front executes a target's command.
+The doctor, the inventory, the status and the align never do.
+
+- **The command is the project's own**, read from the repository's configuration file alone: a scope in
+  the user or the local layer does not run.
+- **It runs with no shell.** Leading `NAME=value` words become environment; an unquoted operator,
+  expansion or glob is refused, because an operator can hide a red step. A project that wants a shell
+  declares `bash -c '…'`. The `task` target fills the declared slot as one word;
+  a slot inside a script takes only a plain target, with nothing a shell would interpret.
+- **A record is written only by the run that made it**, for `close` and `ci`, in
+  `.quenching/gate/record.json`: the commit, the scope and the exit observed. No argument carries an
+  exit code. A tree that was not clean before or after, a commit that moved, a killed or interrupted
+  command: no record, and the older one is gone.
+- **What it proves.** `ci` is recorded as `full` and proves any merge. `close` is recorded as
+  `affected` and proves only a merge into the integration branch. `task` records nothing.
+- **A gate that writes its own record only narrows this one**: a scope it says was smaller stays
+  smaller, and its red stays red.
+- **The output** goes whole to `.quenching/gate/<scope>.log`; the verb prints its end, and after a red
+  run the declared `rerun` command, which it never runs.
+- **The temporary root** is a directory of the run, on a RAM disk that has room and allows execution,
+  else the system's; `tempRoot: system` leaves the environment alone, and `QUENCHING_TEST_TMPDIR`
+  names another place.
+- **It has no MCP tool**, and a generated grant holds it only where the source grant names it.
+
+The record prevents a mistake and not a forgery. It does not see a file git ignores, nor a gate
+hidden behind `npm test` or `make`: the audit of a branch compares the declared `close` and `ci`
+commands and the scripts they name with the base's, and not what those scripts call.
 
 ## Finding ownership
 

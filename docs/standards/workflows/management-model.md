@@ -380,8 +380,7 @@ of element. It is JSON because the store's frontmatter holds flat scalars only.
 - **The history of a dropped entry** joins the element's, without repeats and in date order; what in
   it is no row becomes a row with `field: history` and the value in `from`. It goes into the element
   and not only into `discarded`, which is the command's answer and is not stored.
-- **Changing store.** A move to a tracker, which holds no elements, prints them as
-  `specs.milestones` for the repository file; a move to git copies back no entry an element holds.
+- **Changing store.** A move to git copies back no entry an element holds.
 
 ## Objectives and key results
 
@@ -440,8 +439,7 @@ write no client, person or confidential goal in them.
 - **Only the git store writes.** The others refuse `okr-set` (`sp-element-unsupported`) and save
   nothing. `specs.okrs`, a list of objectives, is what they can carry: it is read together with the
   elements, the element winning by id, and the first `okr-set` of a listed objective moves it into
-  an element. A move from the git store to a tracker prints the objectives there, beside the
-  milestones; a move to git copies back no entry an element holds.
+  an element. A move to git copies back no entry an element holds.
 - **The doctor** reports `sp-okr-invalid`, `sp-okr-measure-without-how`, `sp-okr-both` (element and
   list entry), `sp-okr-duplicate-id`, `sp-okr-malformed` and `sp-element-unreadable`.
 
@@ -574,12 +572,17 @@ and no PR to close it, and a note has no date and holds nothing.
   result. The portal draws a step as a hollow diamond, never as a bar. MCP:
   `specs_write(verb="step_set")`, `specs_read(verb="steps")`.
 - **Nothing is dropped in silence.** The links are joined as sets between two writers; `doctor`
-  names an unreadable step and one linked to something gone; a move to a tracker counts the steps it
-  leaves (`steps`), since only the git store holds them.
+  names an unreadable step and one linked to something gone. Only the git store holds them.
+
+## Findings
+
+A **finding** is a store element too, with two folders in place of one: what a review or a build saw
+and nobody corrected on the spot. It enters no kind of `management/v1` and no count of specs. Its
+states, who decides each and what counts as proof are in [findings.md](findings.md).
 
 ## Notes
 
-A **note** carries what `## Discoveries` and the activity feed cannot: a short message between
+A **note** carries what a finding and the activity feed cannot: a short message between
 whoever creates or builds a spec and whoever manages the work, with an author, a subject and a
 read mark per person.
 
@@ -778,7 +781,7 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   conversation, the agent records it with `--by human-in-context`, as for `approved`.
 - **The verb.** `cq specs effort <id>` reads; `--agent`, `--decide`, `--review`, `--act` with
   `--why` fix; `--clear` withdraws both, `--clear --only agent|human` one. Withdrawing a value a
-  person fixed takes `--why` and appends one `effort:` line to the spec's `## Discoveries`: who, when,
+  person fixed takes `--why` and appends one `effort:` line to the spec's `## Execution`: who, when,
   why and the value removed (the activity feed carries names only). Writing takes the role
   action `assign`. `cq specs record` does not write these two records.
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
@@ -857,7 +860,8 @@ closed (`step`, §Human steps).
   (not only the part that is waiting); `noBasis` counts those with none. The agent's time is not in it.
 - **Public.** Names only: no e-mail is printed, in titles and note texts included.
 
-**The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` with no
+**The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` (where block lines
+stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Where the lines of a build go) with no
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
@@ -865,7 +869,8 @@ the member `blocked`; `next` does not offer it, and a composite's own block hold
 at any depth, in `next --epic` and `next --milestone`, inside the run's scope or not. It is never
 archived as `done`: `promote` refuses `sp-open-block` (`--force` does not waive it, `abandoned`
 stays free), `status` says it, and `reconcile` leaves a merged one `needs-human`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.
-`discover` refuses an `unblocked:` with no answer, and checking a task closes nothing: it says the
+`discover` refuses an `unblocked:` with no answer, and on the git store a line that is not a block, a
+`decision:` or a `claim:` (`sp-discover-finding`, exit 2: a finding is `finding-new`). Checking a task closes nothing: it says the
 block still holds the spec. A quoted or fenced citation, and an archived spec, hold nothing.
 
 Who was asked to review a PR is not read: `cq` does not have it.
@@ -1001,8 +1006,8 @@ stamping an approval.
   (the head, the `origin` tracking ref, the pending ref) and then with one `ls-remote` that prompts
   nobody, kept for 60 seconds. When the remote gives no answer, a missing file refuses, and a file
   that was read and names no backend does not. A repository that never had the branch keeps the
-  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git
-  --thin-open-cards` is the exception: it goes on writing to the items it read, on a rerun too.
+  inference; one that has it and uses the tracker declares `backend`. `cq specs migrate --to git`
+  only reads the tracker, so this stops neither the move nor its rerun.
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when

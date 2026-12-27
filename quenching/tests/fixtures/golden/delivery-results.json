@@ -25,7 +25,10 @@
       "delivery-provider-policy",
       "delivery-environment-policy",
       "delivery-publish-scope",
-      "delivery-permission-policy"
+      "delivery-permission-policy",
+      "delivery-run-not-cancelled",
+      "delivery-no-time-limit",
+      "delivery-sum-job-skippable"
     ]
   },
   "not-measured": {

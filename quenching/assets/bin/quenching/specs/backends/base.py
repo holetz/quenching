@@ -5,7 +5,6 @@ Moved verbatim out of the pre-refactor specs script. `BackendRefusal` travels wi
 other."""
 from __future__ import annotations
 
-import contextlib
 import os
 import re
 from collections.abc import Callable
@@ -126,6 +125,15 @@ class SpecBackend:
         """Write any number of elements and the configuration, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
+    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
+        """The open findings and, with `closed`, the closed ones, or the one named."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
+    def update_finding(self, ident: str, change, proof: int | None = None) -> None:
+        """Change one finding as `change` returns it, and move it between the two folders."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the append-only logs of notes and read marks (only the git store) ----- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""
@@ -208,18 +216,6 @@ def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
 
 #: Folder of a tracker opened by inference -> what judges a write there: a refusal, or None.
 WRITE_JUDGES: dict[str, Callable[[], dict | None]] = {}
-
-
-@contextlib.contextmanager
-def writes_admitted(cwd: str | None):
-    """Admit the writes to the tracker of `cwd` for the length of one command that a person ran to
-    change that tracker. The read-only guard still refuses them."""
-    judge = WRITE_JUDGES.pop(cwd, None) if cwd else None
-    try:
-        yield
-    finally:
-        if cwd and judge:
-            WRITE_JUDGES[cwd] = judge
 
 
 def refuse_write(tool: str, argv: tuple[str, ...], cwd: str) -> None:

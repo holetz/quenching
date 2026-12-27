@@ -25,7 +25,7 @@ merging.** Run it from the checkout that carries the work. **One closing gate pe
 §Pre-existing errors: reproduce it in the base worktree (`.quenching/red`, removed before returning).
 No reproduction → it is the branch's own and the paragraph above applies. Reproduced and contained (the four criteria together: cause diagnosed and reproduced on the base, few files without a contract change, an existing verification proves it, no human decision) → the fix is the one commit allowed here, declared as a `[fix-preexistente]` task (`files:` and `verify:`) so the verifier reads it as scope,
 and the gate runs again. Otherwise capture it now with `specs_write(verb="create")` (`## Problem` plus
-cause, reproduction, files), record `promoted: <id>` in `## Discoveries`, and stop `STATE: failed` (under
+cause, reproduction, files), register it (`finding-new`, `stage="build"`) and give it that spec (`finding-set --spec`), and stop `STATE: failed` (under
 `autonomous`, `needs-human:` naming that spec): the red stays a FAIL, the PR names it and the merge
 waits for the captured spec. Skipping, `xfail`, suppressing a test or editing a `verify:` is never the fix.
 
@@ -97,6 +97,8 @@ other than `false` stops too: the PR would take the integration branch's commits
 
 **An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
 preconditions a check must satisfy is where that distinction is defined for the command surface.
+
+**Where the target declares `proof.cost.scopes`, run the gate as `cq proof run close`** (`ci` for the full scope): it runs the declared command and leaves the record a merge with no CI needs. Its own refusal (exit 2) ran nothing: report it.
 
 **Run the scope the diff justifies.** A check with a `--only`-style selector gets the subset this branch can break, because a harness that spawns agent sessions bills for each. Follow the scope the target's harness declares for closing a spec, else `## Validation`'s; when neither names one, run what it says and report the cost as a finding worth a selector.
 

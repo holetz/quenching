@@ -17,14 +17,15 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.azure import open_azure_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import store_duplicates
-from quenching.specs.backends.github import (GH_LISTING_SUSPECT_REMEDY, listing_is_suspect,
-                                             listing_suspect_message, open_github_backend)
+from quenching.specs.backends.github import open_github_backend
 from quenching.specs.commands.output import Emitter, front_fields
 from quenching.specs.commands.validate import _finding
 from quenching.specs.config import (RESERVED_TYPES, BACKENDS, CONFIG_FILE, CONFIG_KEYS,
                                     LEGACY_CONFIG_FILE,
                                     UNPROVED_BACKENDS, azure_workitemtype_retirement,
                                     load_config)
+from quenching.specs.legacy.github import (GH_LISTING_SUSPECT_REMEDY, listing_is_suspect,
+                                           listing_suspect_message)
 from quenching.specs.parse import derive_info
 from quenching.specs.roles import unread_policy
 from quenching.specs.selective import load_release_calendar
@@ -235,6 +236,31 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
                      remedy=f"`{_element_command('step-set', issue['id'])}` changes the links or "
                             "closes it, or edit the file under `specs/artifacts/_steps/`")
             for issue in found]
+
+
+def _finding_findings(root: str, cfg: dict) -> list[dict]:
+    """The findings of the registry (`quenching.specs.findings`) nobody can read, and the ids held
+    open and closed at once. Of a closed one only the path is read."""
+    if cfg["backend"] != "git":
+        return []
+    backend, err = open_backend(root)
+    if err:
+        return []
+    held = backend.list_findings()
+    if not held["ids"]:
+        return []
+    from quenching.specs import findings
+    held = findings.sift(held)
+    return [_finding("sp-element-unreadable", "warn", f"the finding `{ident}` on the store branch "
+                     "is no JSON object or holds what no finding holds, so no list shows it", id=ident,
+                     remedy="edit or remove its file under `specs/artifacts/_findings/`")
+            for ident in held["unreadable"]] + [
+        _finding("sp-finding-both-folders", "warn", f"the finding `{ident}` is open and closed at "
+                 "once, and reads as closed", id=ident,
+                 remedy=f"`{_element_command('finding-set', ident)} --reopen \"<why>\"` leaves it "
+                        "open and one file; to keep it closed, remove the one under "
+                        "`specs/artifacts/_findings/`")
+        for ident in held["both"]]
 
 
 def cmd_config(args, root: str, out: Emitter) -> int:
@@ -548,6 +574,7 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
     findings.extend(_okr_findings(root, cfg))
     findings.extend(_project_findings(root, cfg))
     findings.extend(_step_findings(root, cfg))
+    findings.extend(_finding_findings(root, cfg))
     return _emit_doctor(args, root, findings)
 
 

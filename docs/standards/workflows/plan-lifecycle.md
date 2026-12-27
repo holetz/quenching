@@ -1,9 +1,9 @@
 ---
 type: standard
 title: Plan lifecycle contract
-description: The single-folder lifecycle — plans/ plus archive/ — the derived ready stage and the approved record, `conclude` archiving a `done` spec after its merge and what `## Outcome` asserts before it, the one way back from the archive (a reverted task), the rule that frontmatter records human judgments while the filesystem, git and section presence record everything else, `branch`/`pr`/`merge` split across `execute`-or-`git:branch`, `git:pr:create` and `git:merge` now that `conclude` writes neither of the last two, the append-only archive rule for facts that did not exist at the move, and the moment a follow-up becomes a spec — definition parks it as a Discoveries line, close-out mints it
+description: The single-folder lifecycle — plans/ plus archive/ — the derived ready stage and the approved record, `conclude` archiving a `done` spec after its merge and what `## Outcome` asserts before it, the one way back from the archive (a reverted task), the rule that frontmatter records human judgments while the filesystem, git and section presence record everything else, `branch`/`pr`/`merge` split across `execute`-or-`git:branch`, `git:pr:create` and `git:merge` now that `conclude` writes neither of the last two, the append-only archive rule for facts that did not exist at the move, and the moment a follow-up becomes a spec — definition parks it as a finding, close-out mints it
 resource: quenching/assets/specs/schema.json, quenching/assets/bin/quenching/specs/**, quenching/skills/quenching-specs/**, quenching/skills/quenching-git/references/branch.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md, quenching/references/specs-develop/questions.md
-tags: [workflows, specs, lifecycle, stages, frontmatter, records, discoveries]
+tags: [workflows, specs, lifecycle, stages, frontmatter, records, findings]
 timestamp: 2026-12-16
 audience: both
 authority: current
@@ -40,7 +40,7 @@ and that fact moved into frontmatter as `approved: {date, by}`.
 `promote` therefore has one hop, `plans/ → archive/`, and one way back: `/quenching-git revert` of a
 task of an archived spec reopens the task and runs `cq specs promote <id> --to plans`, because no
 queue lists a task still open in the archive. That return moves `outcome`, `branch`, `pr` and `merge`,
-with their values, to one line of `## Discoveries` (spec 2543): they prove the previous delivery, never
+with their values, to one line of `## Execution` (spec 2543): they prove the previous delivery, never
 the redone work, which is cut on a new branch and archives after its own merge. `branch` goes too because
 the tip of a merge commit stays in the base for good. With nothing to redo, the next step is
 `cq specs promote <id> --to archive --outcome done`, which names whatever is still missing (open tasks, the
@@ -142,7 +142,7 @@ record:
 | `approved: {date, by}` | `develop`, or `execute` inline | yes | that this spec may be built, and on whose authority — a human's word on a complex path — the go the session read in the conversation (`by: human-in-context`) or one the client confirmed (`by: human`) —, autonomy the human declared (`by: orchestrator-forced`), or the session's own stamp on a simple path, where evidence alone closed the trust criterion (`by: session`; historical `by: low-gear` stays readable) |
 | `branch: {base, work}` | `execute`, or `git:branch` when it hands off there | yes | after a merge, git cannot say what the base was |
 | `pr: {number, url, date}` | `git:pr:create` | no | which pull request carries this spec, before any merge decides its fate — restampable because a PR may be reopened or recreated |
-| `reviewed: {date}` | `conclude` | no | that a human read the whole branch diff |
+| `reviewed: {date, by, commit, fixed, open, repair, spec, question, dismissed}` | `conclude` | no | who read the whole branch diff, at which head, and how many findings came of it ([findings.md](findings.md)) — `date` alone is the old form and that of a store that keeps no findings |
 | `merge: {strategy, subject, pr}` | `git:merge` | yes | the strategy was a choice; the subject names the merge it produced; `pr` names the pull request when one came first, unwritable before it exists |
 | `outcome: done \| abandoned` | `conclude` | yes | the verdict on whether the work completed |
 
@@ -198,13 +198,13 @@ moment in the lifecycle, not about which command happens to be running:
 
 | Moment | What happens to an out-of-scope finding |
 | --- | --- |
-| definition — `/quenching-specs develop`, any stage | one line of `## Discoveries` on the spec being developed, written with `cq specs discover` inside the pass's one consolidated edit |
+| definition — `/quenching-specs develop`, any stage | one finding in the registry (`cq specs finding-new --stage session --spec <id>`), registered with the pass's one consolidated edit |
 | close-out — `/quenching-specs conclude` on a `done` outcome | the harvest turns it into a fresh spec, if it still deserves one |
 
 **One exception: a pre-existing error.** `/quenching-specs execute` and `conclude` may mint a spec at once for a
 pre-existing error they diagnosed and proved on the base but could not contain in the running spec
 (`task-execution.md` §Pre-existing errors): `cq specs new` with `## Problem` plus the diagnosis, and a
-`## Discoveries` line resolved `promoted: <id>` on the running spec. The exception covers only diagnosed
+finding of the running spec given to it (`finding-new`, then `finding-set --spec <id>`). The exception covers only diagnosed
 pre-existing errors; `develop` still only parks.
 
 The asymmetry is the whole rule. At definition time nobody knows whether the parent will ship, so
@@ -217,21 +217,20 @@ raised 4–6 follow-up candidates each — well over a hundred — and the same 
 surfaced independently in three or four agents that could not see one another. A definition-time
 offer scales with what the pass *imagines*, and the queue it fills is charged again to every
 `cq specs next --front` ranking, `/quenching-specs status` view and `/quenching-specs triage` read that has to walk
-past it. Duplicates arriving through that door are turned away at it: the discoveries stage's
-`promoted:` resolution reads the front first and resolves a line an open spec already covers as
-`dismissed: already covered by {slug}` — still three resolutions, never a fourth token.
+past it. Duplicates arriving through that door are turned away at it: the findings stage reads the front
+first and gives a finding an open spec already covers to that spec, never to a new one.
 
 Where the rule is written: `quenching/skills/quenching-specs/references/develop.md` carries it as an `## Invariants` entry, with
-the guard that `cq specs new` runs inside a develop pass **only** as that `promoted:` resolution;
-its step 5 shows the parked line in the consolidated plan and its step 6 makes the `cq specs
-discover` call part of that same edit, because nothing may be written mid-pass.
+the guard that `cq specs new` runs inside a develop pass **only** to give a finding to a spec;
+its step 5 shows the follow-up in the consolidated plan and its step 6 makes the `finding-new`
+call part of that same edit, because nothing may be written mid-pass.
 `references/specs-develop/questions.md` carries the dedup step on the stage's resolution
 table.
 
 **The dependency that makes parking free.** `assets/specs/schema.json` derives the stage ladder
-from `## Problem` through `## Risks` plus `## Tasks`; `## Discoveries` appears in no stage rule, so
-filling it moves nothing. Parking therefore costs one line and no derived state. A future change
-that made `## Discoveries` a stage trigger would silently turn every parked finding into a stage
+from `## Problem` through `## Risks` plus `## Tasks`; a finding lives outside the spec, so
+registering one moves nothing. Parking therefore costs one finding and no derived state. A future change
+that made a finding a stage trigger would silently turn every parked one into a stage
 regression — which is why the independence is recorded here rather than left to be rediscovered.
 
 **One route this does not touch.** A human who asks mid-pass for something that would rewrite an
@@ -243,7 +242,7 @@ the pass surfaced on its own.
 
 The workflow, a skill, a reference, the structure that holds them or an automation can be the
 constraint a spec's objective exposes. Without an ask it is a follow-up like any other, and the
-table above applies: one `## Discoveries` line carrying `path:line` and the consequence, minted or
+table above applies: one finding carrying `path:line` and the consequence, minted or
 not by the close-out harvest.
 
 **An explicit ask makes it the spec's own work instead.** The input asks for it — the human's own

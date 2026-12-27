@@ -52,6 +52,15 @@ ended stops the release.
 the JUnit report `ci.yml` keeps, so a run without one, or whose report expired, proves nothing for a
 skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
 
+Three cases that look green are not a proof:
+
+- the commit answers fewer check runs than it counts (`total_count`): could not tell, and a red one
+  among those read is still not proved. The same holds for the job list of a cancelled run;
+- a cancelled run of the same tree holds a job that had already failed, in any attempt: not proved;
+- the checkout holds an untracked `*.py`, `*.so`, `*.pyd` or pytest config file that no committed
+  ignore rule hides, loaded or not: the whole gate runs without asking the CI, and names the files,
+  to be moved before running again.
+
 **The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
 released version into every action of the source's `upgrades` folder that is still at `next`
 ([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file
@@ -170,6 +179,17 @@ annotates the tag with the release subject followed by the entry's body
 entry before the plan with `cq git release draft <version>` — the `## Unreleased` body, when the file
 keeps one, and one line per merge of `<last tag>..<tip>` on the tip's first-parent line, with its PR
 number and spec id — and the human corrects it before the bump.
+
+`cq git release push` run by an agent publishes only on a person's confirmation, or the person runs
+it in their own terminal. A repository may authorize its agents with
+`shared.git.agentRelease: true`, read only from `.agents/quenching.json`, a regular file, of the
+commit of the remote's default branch, never from a branch the checkout names, the working tree, the
+commit being pushed, a personal file or the environment. That document must also name the published
+branch as `shared.git.releaseBranch` (absent: the default branch itself); no default branch
+advertised, anything but one readable literal `true`, or another release branch asks. The key is a
+rule for a cooperating agent and not a wall against a process with the person's own rights. The
+payload says on whose authority it went (`authorized: "repository"` or `"person"`). This repository
+declares it.
 
 After the push, `cq git release publish <version>` turns the tag into the provider's release, reading
 the same entry back:

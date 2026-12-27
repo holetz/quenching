@@ -34,6 +34,11 @@ a secure value.
 | Who may touch the relevant security surface? | Access-ownership declarations such as CODEOWNERS or an equivalent provider artifact | The provider and target owner own access policy; the pillar does not grant or revoke access. |
 | Are the agent harness grants committed to the repository bounded? (`agent-grants`) | The shared `.claude/settings.json` and `.mcp.json` — never `settings.local.json`, which is one person's machine | The target owner decides which grants it means; the pillar names each risky one and edits nothing. |
 
+`leak-check` answers whether the git hooks of this clone look for leaked secrets: `missing` when the
+hooks git runs do not call the check (`details.remedy` turns them on), `relaxed` when they only warn,
+`present` when `shared.git.leakCheck: block` makes them refuse, `not-measured` where no hook is
+deployed. It reads `core.hooksPath` and the text of the two hooks, and runs neither.
+
 `agent-grants` names six findings, each with its file and value: `bypass-permissions-default`
 (`permissions.defaultMode: bypassPermissions`), `unbounded-shell-allow` (an allow rule of `Bash`,
 `Bash(*)` or the PowerShell equivalent), `all-project-mcp-enabled` (`enableAllProjectMcpServers`),
@@ -117,6 +122,16 @@ with `~` (`leak-denylist-invalid`), and inside the repository it is taken only w
 (`leak-denylist-versioned`), and the message does not repeat the path. No refusal prints a term: a bad
 line is named by its number. A leading byte order mark is ignored, so it never hides the first term.
 
+**The hooks a target receives warn, and refuse only where the repository says so.** The shipped
+`pre-commit` and `pre-push` call `cq git leak --staged` and `--pre-push`: the same scanner and the
+same patterns, in the `git` package because this module is optional in a target. `shared.git.leakCheck`
+([`plugin-configuration.md`](../workflows/plugin-configuration.md)) is `warn` by default, so an upgrade
+never stops a team on an old finding, and `block` refuses. The private denylist counts when it exists
+or is declared, and is never required. A check that is missing, fails or passes 60 seconds is one line
+on stderr and the operation goes on. Only exit 10 of `cq git leak` means "refuse": a Python that breaks
+exits 1. The scan runs in a process of its own, ended with its children at the limit. The verb serves only the hooks, so no
+generated grant names it (`HOOK_ONLY` in `mcp/coverage.py`).
+
 The generic patterns live alone in `quenching/common/leak_patterns.py` (`re` only), which
 `leak.py` imports and the `guard-edits` hook loads by path, so a write is judged **at write time**:
 the hook denies an Edit or Write that introduces a generic match, naming the label and never the
@@ -126,8 +141,8 @@ on its line; the value stops at whitespace, quotes and `= , : ; ? & / @ ( ) [ ] 
 neighbouring variable name, column or host does not count). The marks are the hook's only; `cq security leak --all` still scans every tracked file.
 
 The verb reads and never corrects: the hook refuses the commit, and a finding is fixed by removing
-the content, never by weakening a pattern or passing `--no-verify`. The repository publishes the two
-hooks under `scripts/githooks/`; pointing `core.hooksPath` at them is a per-machine choice.
+the content, never by weakening a pattern or passing `--no-verify`. This repository's own two hooks,
+under `scripts/githooks/`, refuse a finding without the key; pointing `core.hooksPath` at them is a per-machine choice.
 
 ### The identity allowlist
 
@@ -163,7 +178,7 @@ lease is untouched and no hook is skipped. Three callers apply it:
 
 `cq git identity` sits in the `git` package because every deployed target carries it, while this
 module is optional. `cq deploy` ships `pre-commit` and `pre-push` under
-`.agents/quenching/assets/githooks/`, each calling it. Activation stays the per-machine choice
+`.agents/quenching/assets/githooks/`, each calling it and then `cq git leak`. Activation stays the per-machine choice
 above: deploy writes no git configuration, and warns while a target declares the list and its
 `core.hooksPath` does not point at those hooks (`git config core.hooksPath
 .agents/quenching/assets/githooks`).

@@ -4,7 +4,7 @@ title: Task execution contract
 description: How a spec's task is executed — the verification policies, `verify:` scoped at authoring, the three causes of a check that can never pass (one of them invisible to the falsification run), `files:` naming the derived artifacts an edit invalidates, the failure budget, one commit per task retained across section boundaries, the two-level review split, the four-event Handoff refresh cadence, the decision-and-real-block contract after approval, and the delegation and [P] disjunction rules
 resource: quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/references/specs-execute/execution.md, quenching/references/specs-develop/artifacts.md, quenching/references/git/commit.md, quenching/assets/bin/quenching/specs/**, quenching/assets/specs/templates/spec.md
 tags: [workflows, specs, execution, verification, commits, delegation, handoff]
-timestamp: 2026-12-23
+timestamp: 2026-12-26
 audience: both
 authority: current
 source: refine-and-execute-specs-flow, cut-specs-execute-turns; history in ADR 0002; spec 2160 (install only by deploy); spec 2345 (the residual sheet); spec 2421 (delivery through the question tool)
@@ -549,7 +549,8 @@ independently shippable units.
 
 Once `approved` is stamped, the executor decides everything the evidence answers — the spec, the code,
 the standards declared under `## Impact`, the glossary — and everything the recorded intent covers by
-criterion. It does not ask. Each decision is **one line** in `## Discoveries`:
+criterion. It does not ask. Each decision is **one line** in `## Design`, under `### Decisions during the build`
+(an old `## Discoveries` line holds the decisions of an older spec):
 
 ```bash
 cq specs discover "<id>" "decision: <what> — <evidence or criterion>"
@@ -577,7 +578,7 @@ reach is what the declaration names: "up to the PR" does not authorise a merge.
 
 ### What reaches the human at the end is a sequence of questions
 
-Whatever a finished or stopped run leaves for the human — an open `tension:`, a scope-changing
+Whatever a finished or stopped run leaves for the human — a scope-changing
 `decision:` to ratify, a blocked task, a residual `## Open Decisions` entry, a missing `## Outcome`, a PR
 waiting for its merge, an owed post-merge step, a swept spec waiting for a go — reaches them on the
 **residual sheet**, never as a prose list: one `D<n>` per item, option A recommended with its reasoning,
@@ -588,6 +589,17 @@ question tool where it exists, the context in prose first, and in prose alone wh
 `report-mold.md` §The residual sheet. A sub-agent returns the items already in that shape
 (`NOTE: needs-human: D1 …`); under `autonomous` the final report carries the sheet ready and asks
 nothing (spec 2345, 2026-12-07).
+
+**A finding is counted, not listed** (spec 3124). It is not a residual: a run neither asks about it
+nor stops for it, and `conclude`, `autopilot` and `align` end with one line that counts the findings
+waiting and gives `/quenching-specs findings`, the one flow that asks
+([findings.md](findings.md) §Who is asked, and when).
+
+### The tasks of a repair
+
+A spec that carries the `repair` record has one task for each finding, with the finding's id in its
+title and `per-task` verification. Its RED proof is data, in `repair.json`, and its last task is
+followed by the reviewer, not by the conclude: [repair.md](repair.md).
 
 ### Pre-existing errors
 
@@ -610,7 +622,7 @@ No number fixes "few files": the qualitative criterion (no contract changes) is 
 
 **Any criterion failing → capture, never fix.** While the context is warm, `cq specs new` records a spec
 for the error, with `## Problem` plus the diagnosis (cause, reproduction, files). The current spec gets one
-`## Discoveries` line resolved `promoted: <id>`. This is the one exception to `plan-lifecycle.md`'s rule
+finding given to it (`finding-new --stage build`, then `finding-set --spec <id>`). This is the one exception to `plan-lifecycle.md`'s rule
 that only the conclude harvest creates specs, and it covers only diagnosed pre-existing errors.
 
 **The bar does not drop.** An uncorrected pre-existing red stays a FAIL of the gate: the PR declares the

@@ -192,10 +192,10 @@ _k("shared.ci.enforce", "enum", CI["enforce"], "git", "project",
    "cq git pr merge, /release, the autopilot and the orchestrator",
    ("Require green CI", "required: every check green; when-present: a PR with no check may merge; "
     "off: also with checks pending. A red check never merges, and a relaxed value needs the "
-    "gate record of the PR's head, green (written by verify_repo.sh)."),
+    "gate record of the PR's head, green (written by cq proof run)."),
    ("Exigir CI verde", "required: todo check verde; when-present: PR sem check pode mergear; "
     "off: também com checks pendentes. Check vermelho nunca mergeia, e um valor relaxado exige "
-    "o registro do gate da cabeça do PR, verde (gravado pelo verify_repo.sh)."), choices=list(CI_ENFORCE))
+    "o registro do gate da cabeça do PR, verde (gravado pelo cq proof run)."), choices=list(CI_ENFORCE))
 _k("shared.ci.integrationEnforce", "enum", None, "git", "project",
    "cq git pr merge, for a PR whose base is shared.git.integrationBranch",
    ("Require green CI into integration", "enforce for a PR into the integration branch, whose "
@@ -284,6 +284,13 @@ _k("shared.git.protectBranches", "boolean", False, "git", "project",
    ("Proteger branches longas", "Os hooks enviados recusam commit direto nas branches de "
     "integração, release e do store de specs, e push que atualize a integração ou a release; "
     "QUENCHING_RELEASE=1 libera o release na branch de release."))
+_k("shared.git.agentRelease", "boolean", False, "git", "project", "cq git release push",
+   ("Agents publish releases", "An agent's `cq git release push` publishes without asking a person. "
+    "Read only from the `.agents` configuration of the remote's default branch, which must name the "
+    "published branch as its release branch. Off: a person confirms."),
+   ("Agentes publicam releases", "O `cq git release push` de um agente publica sem perguntar a uma "
+    "pessoa. Lida só da configuração em `.agents` da branch padrão do remoto, que precisa nomear a "
+    "branch publicada como branch de release. Desligada: uma pessoa confirma."))
 _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg githook",
    ("Require a test beside the code", "Object with `code` and `tests` (glob lists) and `mode` "
     "(`warn`, the default, or `block`). On a plan/ branch, the shipped commit-msg hook judges a "
@@ -293,6 +300,13 @@ _k("shared.git.testRequired", "object", None, "git", "project", "the commit-msg 
     "(`warn`, o padrão, ou `block`). Num ramo plan/, o hook commit-msg enviado julga o commit de "
     "task cujo staged toca um glob de `code` e nenhum de `tests`: `warn` imprime a remediação, "
     "`block` recusa. Ausente: nada é julgado."))
+_k("shared.git.leakCheck", "enum", "warn", "git", "project",
+   "the pre-commit and pre-push githooks",
+   ("Leaked secrets in a commit or a push", "What the shipped hooks do when what is being committed "
+    "or pushed looks like a leaked secret: warn (the default) says it and goes on, block refuses."),
+   ("Segredo vazado num commit ou push", "O que os hooks enviados fazem quando o que está sendo "
+    "commitado ou enviado parece um segredo vazado: warn (o padrão) avisa e segue, block recusa."),
+   choices=["warn", "block"])
 # — Skills and components —
 _k("shared.components.usageWindowDays", "integer", 60, "components", "either",
    "cq components status",
@@ -501,6 +515,9 @@ _k("proof.ratchetPath", "string", None, "proof", "project", "cq proof",
 _k("proof.layers", "object", None, "proof", "project", "cq proof",
    ("Proof layers", "The declared test layers; edit in the file."),
    ("Camadas de prova", "As camadas de teste declaradas; edite no arquivo."))
+_k("proof.orderProof", "string", None, "proof", "project", "cq proof",
+   ("Order proof", "How test order independence is proven where no CI flag can be read."),
+   ("Prova de ordem", "Como a independência de ordem dos testes é provada quando não há flag legível no CI."))
 _k("proof.cost", "object", None, "proof", "project", "cq proof",
    ("Test cost contract", "The test suite's cost budget; edit in the file."),
    ("Contrato de custo dos testes", "O orçamento de custo da suíte; edite no arquivo."))
