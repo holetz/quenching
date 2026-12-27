@@ -18,7 +18,7 @@ from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
 from quenching.proof.ci import runs_declared
-from quenching.proof.inventory import _toml, manifest_languages, python_free
+from quenching.proof.inventory import _toml, manifest_languages
 from quenching.proof.model import Finding, ProofInventory, References
 from quenching.proof.ratchet import _coverage_candidates
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
@@ -100,7 +100,7 @@ def _floor_out_of_reach(inventory: ProofInventory) -> bool:
     candidates = _coverage_candidates({"repoRoot": inventory.repo_root,
                                        "proofRoot": inventory.proof_root})
     return (not any(os.path.lexists(path) for path in candidates)
-            and python_free(inventory.repo_root))
+            and inventory.python_free)
 
 
 def check_no_floor(inventory: ProofInventory) -> list[Finding]:

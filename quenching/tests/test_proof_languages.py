@@ -6,8 +6,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # noqa: F401 — must precede the `quenching` import
+from quenching.proof import inventory as proof_inventory
 from quenching.proof.checks import conditional_status, run_checks
 from quenching.proof.ci import discover_ci
 from quenching.proof.cli import main
@@ -123,6 +125,24 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
                         with contextlib.redirect_stdout(output):
                             code = main(["--root", directory, verb])
                         self.assertEqual(expected, code, output.getvalue())
+
+    def test_one_command_scans_once_and_the_next_one_scans_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _tree(Path(directory), "go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                  {"src/a.go": "package a\n"})
+
+            def doctor() -> str:
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    main(["--root", directory, "doctor"])
+                return output.getvalue()
+
+            with mock.patch.object(proof_inventory, "python_free",
+                                   wraps=proof_inventory.python_free) as scan:
+                self.assertNotIn("(pf-no-floor)", doctor())
+                self.assertEqual(1, scan.call_count)
+                Path(directory, "gen.py").write_text("", encoding="utf-8")
+                self.assertIn("(pf-no-floor)", doctor())
+                self.assertEqual(2, scan.call_count)
 
     def test_the_gate_of_a_mixed_repository_is_undetermined(self):
         files = {"go.mod": "module a\n"}

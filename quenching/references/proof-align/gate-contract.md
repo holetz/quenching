@@ -66,8 +66,9 @@ In a project of another language `conditional` also says what the front cannot m
 measured. The finding is dropped, and the note says how to declare that file, only when all of this
 holds: the project reads as another language; no Python source, script or manifest exists outside
 environments and the deployed quenching payload; every file and folder could be read, with no linked
-folder; and there is no floor and no coverage artifact the ratchet would read. Python anywhere, a
-declared floor or artifact, or an unreadable tree keeps the finding. Under `pf-no-ci`, `undetermined`: the root holds
+folder; and there is no floor and no coverage artifact the ratchet would read. A declared floor means
+no finding at all. Without one, Python anywhere, a coverage artifact or an unreadable tree keeps the
+finding. Under `pf-no-ci`, `undetermined`: the root holds
 manifests of several languages and CI does not run the declared `ci` scope. The text output of the
 status verb prints these notes there.
 
