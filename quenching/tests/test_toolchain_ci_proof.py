@@ -25,7 +25,7 @@ REPO = "holetz/quenching"
 PARTS = 4
 SUITE = [f"Full suite 3.13 (part {part} of {PARTS})" for part in range(1, PARTS + 1)]
 FLOOR = [f"Full suite 3.11 (part {part} of {PARTS})" for part in range(1, PARTS + 1)]
-JOBS = [*SUITE, *FLOOR, "Gate (Python 3.13)", "Gate (Python 3.11)",
+JOBS = ["Probe whole 3.13", "Probe compare", *SUITE, *FLOOR, "Gate (Python 3.13)", "Gate (Python 3.11)",
         "Windows (focused tests, no administrator rights)",
         "Functional checks (static guards only; the surface-load measurement runs in the opt-in "
         "gate and t...", "Ruff"]

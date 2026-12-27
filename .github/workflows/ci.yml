@@ -127,6 +127,13 @@ jobs:
           uv run coverage combine "$RUNNER_TEMP"/coverage/coverage.part-*
           uv run coverage json -o .quenching/coverage/coverage.json
           uv run python quenching/assets/bin/cq proof ratchet --check --artifact .quenching/coverage/coverage.json
+      - name: Probe, keep the combined report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-parts
+          path: .quenching/coverage/coverage.json
+          include-hidden-files: true
+          if-no-files-found: error
 
   suite-floor:
     name: Full suite 3.11 (part ${{ matrix.part }} of ${{ strategy.job-total }})
@@ -201,6 +208,83 @@ jobs:
           PART_4: ${{ needs.suite-floor.outputs.part_4 }}
         run: python3 -m scripts.toolchain.shard check --full "$PART_1" "$PART_2" "$PART_3" "$PART_4"
 
+  probe-whole:
+    name: Probe whole 3.13
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen --all-groups
+      - name: The whole gate in one job
+        env:
+          PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/whole.xml
+        run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash ./scripts/verify_repo.sh
+      - run: cp .quenching/coverage/coverage.json "$RUNNER_TEMP/whole.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-whole
+          path: |
+            ${{ runner.temp }}/whole.xml
+            ${{ runner.temp }}/whole.json
+          if-no-files-found: error
+
+  probe-compare:
+    name: Probe compare
+    needs: [gate, gate-floor, probe-whole]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: got
+      - name: Same tests, same skips, same floor
+        run: |
+          cat > "$RUNNER_TEMP/compare.py" <<'PY'
+          import collections, json, pathlib, sys
+          import xml.etree.ElementTree as E
+          def cases(paths):
+              ids, skips = collections.Counter(), collections.Counter()
+              for path in paths:
+                  for case in E.parse(path).getroot().iter("testcase"):
+                      name = (case.get("classname"), case.get("name"))
+                      ids[name] += 1
+                      if case.find("skipped") is not None:
+                          skips[name] += 1
+              return ids, skips
+          got = pathlib.Path("got")
+          whole = cases([got / "probe-whole" / "whole.xml"])
+          bad = 0
+          for python in ("3.13", "3.11"):
+              files = sorted(got.glob(f"junit-{python}-part-*/junit.xml"))
+              each = [cases([path])[0] for path in files]
+              parts = cases(files)
+              shared = sum(len(set(a) & set(b)) for i, a in enumerate(each) for b in each[i + 1:])
+              print(python, "parts", len(files), "cases", [sum(e.values()) for e in each], "=",
+                    sum(parts[0].values()), "whole", sum(whole[0].values()), "ids", len(parts[0]),
+                    len(whole[0]), "in two parts", shared, "skipped", sum(parts[1].values()), sum(whole[1].values()))
+              for label, a, b in (("only whole", whole[0], parts[0]), ("only parts", parts[0], whole[0])):
+                  for name in list((a - b).elements())[:20]:
+                      print("  ", label, name)
+              wrong = len(files) != 4 or shared or parts[0] != whole[0] or not sum(whole[0].values())
+              if python == "3.13":
+                  bad += bool(wrong or parts[1] != whole[1])
+          one = json.loads((got / "probe-whole" / "whole.json").read_text())["totals"]
+          sums = json.loads((got / "probe-parts" / "coverage.json").read_text())["totals"]
+          print("whole", one, "parts", sums)
+          bad += abs(one["percent_covered"] - sums["percent_covered"]) > 0.1
+          bad += one["num_statements"] != sums["num_statements"]
+          sys.exit(bool(bad))
+          PY
+          python3 "$RUNNER_TEMP/compare.py"
+
   windows:
     name: Windows (focused tests, no administrator rights)
     runs-on: windows-latest
@@ -249,7 +333,7 @@ jobs:
   # schedule and a manual run on develop report: a run of another branch says nothing about develop.
   notice:
     name: Nightly notice
-    needs: [suite, gate, suite-floor, gate-floor, windows, lint, functional]
+    needs: [suite, gate, suite-floor, gate-floor, probe-whole, probe-compare, windows, lint, functional]
     if: >-
       always() && github.ref == 'refs/heads/develop'
       && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
