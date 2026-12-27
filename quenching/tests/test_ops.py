@@ -646,7 +646,8 @@ class UnarmedWrite(unittest.TestCase):
 
     def test_a_write_through_a_remote_receiver_is_one_error_per_file(self):
         for source in ("volume.write_bytes(b'x')\n", "c = WorkspaceClient()\nc.delete('x')\n",
-                       "with open('/Volumes/a/b', 'w') as handle:\n    handle.write('x')\n"):
+                       "with open('/Volumes/a/b', 'w') as handle:\n    handle.write('x')\n",
+                       "with open(volume_path, 'w') as handle:\n    handle.write('x')\n"):
             with self.subTest(source):
                 self.assertEqual([("error", "run0.py")], self._found(source))
 

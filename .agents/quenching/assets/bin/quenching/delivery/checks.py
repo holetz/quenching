@@ -203,7 +203,7 @@ def _script(words: list[str], assigned: dict[str, str], modules: _Modules) -> Pa
     variable = bool(_VARIABLE.match(target))
     while (head := _VARIABLE.match(target)) and target[head.end():head.end() + 1] == "/":
         target = target[head.end() + 1:]
-    if "$" in target or not target.endswith(".py"):
+    if "$" in target or not target.endswith(".py") or target.startswith("/") or ".." in target.split("/"):
         return None
     if not variable:
         return modules.find(target)
@@ -245,14 +245,14 @@ def _imports_only_stdlib(script: Path, modules: _Modules) -> bool:
             return False
         for node in _module_level(tree.body):
             if isinstance(node, ast.Import):
-                wanted = [(alias.name, path.parent, []) for alias in node.names]
+                wanted = [(alias.name, path.parent, [], 0) for alias in node.names]
             elif isinstance(node, ast.ImportFrom):
                 base = path.parents[node.level - 1] if node.level else path.parent
-                wanted = [(node.module or "", base, [alias.name for alias in node.names])]
+                wanted = [(node.module or "", base, [alias.name for alias in node.names], node.level)]
             else:
                 continue
-            for name, near, members in wanted:
-                if name.split(".")[0] in sys.stdlib_module_names:
+            for name, near, members, level in wanted:
+                if not level and name.split(".")[0] in sys.stdlib_module_names:
                     continue
                 found = [modules.module(name, near)] if name else []
                 found += [modules.module(f"{name}.{member}".lstrip("."), near) for member in members]

@@ -441,7 +441,9 @@ def _destination(call: ast.Call, bound: dict[str, list[ast.expr]]) -> str:
         return "local"
     values = bound.get(text) or ([receiver] if isinstance(receiver, ast.Call) else [])
     sources = [ast.unparse(value) for value in values]
-    if values and all(map(_is_local_value, values)) and not any(map(_REMOTE_PATH.search, sources)):
+    if values and all(map(_is_local_value, values)) and not any(
+            _REMOTE_PATH.search(source) or source.startswith("open(") and _EXTERNAL.search(source)
+            for source in sources):
         return "local"
     return "external" if any(map(_EXTERNAL.search, (text, *sources))) else "unknown"
 

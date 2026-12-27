@@ -245,6 +245,11 @@ class DeliveryResults(unittest.TestCase):
         self.assertEqual("error", self._setup_missing("python3 -m pkg.run", **files))
         self.assertEqual("error", self._setup_missing("python3 -m unittest", **files))
 
+    def test_a_relative_import_or_a_path_outside_the_repository_is_not_taken_on_trust(self):
+        files = {"pkg__run": "from .types import x\n", "pkg__types": "import yaml\n"}
+        self.assertEqual("warning", self._setup_missing("python3 pkg/run.py", **files))
+        self.assertEqual("warning", self._setup_missing("python3 ../run.py"))
+
     def test_a_command_in_a_substitution_is_read_by_its_own_first_word(self):
         self.assertIsNone(self._setup_missing("state=$(databricks bundle validate -o json)"))
         for command in ("x=$(npm view a)", "x=$(npm view a | head -1)", "x=$(pwd) npm ci",
