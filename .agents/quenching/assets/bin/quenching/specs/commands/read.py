@@ -586,6 +586,21 @@ def _revoked(info: dict) -> dict:
     return {"revoked": fm["revoked"]} if is_revoked(fm) else {}
 
 
+def _events_of(backend, spec: str, since: str) -> list[dict]:
+    """The feed events of `spec` from the day `since` on. A reader that lives on (the portal) takes
+    them from the one parse of the whole feed per content (`forecast.feed_events`); a single run
+    parses the asked days only, which costs less than the whole feed."""
+    if getattr(backend, "keep_derived", False):
+        from quenching.specs import forecast
+        try:
+            held = forecast.feed_events(backend).get(spec, ())
+        except BackendRefusal:
+            pass        # an older day that cannot be read is not one of the asked days
+        else:
+            return [e for e in held if e["at"][:10] >= since]
+    return [e for e in backend.list_events(since)[0] if str(e.get("spec")) == spec]
+
+
 def _after_approval(backend, info: dict, approved) -> dict:
     """`{afterApproval: {count, decisions}}`, or `{}`. The feed is read only for an approved spec
     that holds decision lines; a store with no feed leaves the dates alone to say."""
@@ -597,11 +612,10 @@ def _after_approval(backend, info: dict, approved) -> dict:
     try:
         # From the day before: the feed's days are UTC, the approval's is the writer's own.
         since = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
-        events = backend.list_events(since)[0]
+        events = _events_of(backend, str(info["id"]), since)
     except (ValueError, BackendRefusal):
         events = []
-    rows = execution.added_after(
-        lines, [e for e in events if str(e.get("spec")) == str(info["id"])], day)
+    rows = execution.added_after(lines, events, day)
     return {"afterApproval": {"count": len(rows), "decisions": rows}} if rows else {}
 
 
