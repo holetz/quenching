@@ -51,6 +51,22 @@ class Table(unittest.TestCase):
         run("portfolio.js", TABLE + body, STUBS, OWN)
 
 
+class GoneOption(Table):
+    def test_a_team_or_type_that_is_no_longer_offered_stops_filtering(self):
+        self.table("""
+const typed = (id, team, kind) => epic(id, {team, types: [{id: kind, name: kind.toUpperCase(), count: 1}]});
+for (const [label, chosen] of [["Time", "B"], ["Tipo", "bug"]]) {
+  draw([typed("1", "A", "feat"), typed("2", "B", "bug")]);
+  pick(label, chosen);
+  assert.deepEqual(ids(), ["2"]);
+  draw([typed("1", "A", "feat"), typed("3", "C", "docs")]);
+  assert.deepEqual(ids(), ["1", "3"]);
+  assert.equal(attr(label, "value"), "");
+  pick(label, "");
+}
+""")
+
+
 class ByPerson(Table):
     def test_the_filter_is_offered_only_with_two_named_people(self):
         self.table("""
