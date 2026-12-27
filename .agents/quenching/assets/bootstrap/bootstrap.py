@@ -115,10 +115,11 @@ def launcher_fallback(text: str) -> str | None:
 
 def jsonc_loads(text: str):
     """JSON with `//` and `/* */` comments and trailing commas."""
-    out, index, size = [], 0, len(text)
+    out, index, size, comma = [], 0, len(text), None  # `comma`: the last token, when it is one
     while index < size:
         char = text[index]
         if char == '"':
+            comma = None
             end = index + 1
             while end < size and text[end] != '"':
                 end += 2 if text[end] == "\\" else 1
@@ -130,10 +131,15 @@ def jsonc_loads(text: str):
         elif text.startswith("/*", index):
             close = text.find("*/", index + 2)
             index = size if close < 0 else close + 2
+            out.append(" ")
         else:
+            if char in "}]" and comma is not None:
+                out[comma] = " "
+            if not char.isspace():
+                comma = len(out) if char == "," else None
             out.append(char)
             index += 1
-    return json.loads(re.sub(r",(\s*[}\]])", r"\1", "".join(out)))
+    return json.loads("".join(out))
 
 
 def read_document(path: Path):

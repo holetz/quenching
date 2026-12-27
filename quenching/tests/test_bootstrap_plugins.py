@@ -314,6 +314,23 @@ class Comments(Case):
         self.assertIn("nothing to write", machine.run("--write").stdout)
         self.assertEqual(1, len(self.backups(machine, "")))
 
+    def test_a_text_that_looks_like_a_trailing_comma_is_kept(self):
+        machine = self.machine()
+        text = '{\n  // mine\n  "command": "[a, ] {b,}",\n  "plugins": ["mine", /* x */ ],\n}\n'
+        self.write(machine, text, "opencode.jsonc")
+        done = machine.run("--write")
+        self.assertEqual(0, done.returncode, done.stdout + done.stderr)
+        self.assertIn('"command": "[a, ] {b,}",', machine.config.read_text(encoding="utf-8"))
+
+    def test_two_values_with_no_comma_between_them_are_not_joined(self):
+        for body in ("1 2", "1/* x */2", "1,, "):
+            machine = self.machine()
+            text = f'{{\n  // mine\n  "a": [{body}]\n}}\n'
+            self.write(machine, text, "opencode.jsonc")
+            with self.subTest(body=body):
+                self.assertEqual(1, machine.run("--write").returncode)
+                self.assertEqual(text, machine.config.read_text(encoding="utf-8"))
+
     def test_each_change_has_its_own_dated_backup(self):
         machine = self.machine()
         self.write(machine, self.TEXT, "opencode.jsonc")
