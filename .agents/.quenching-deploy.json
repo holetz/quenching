@@ -598,6 +598,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/verify_ran.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/completeness.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/config.py": "source",
@@ -663,6 +665,8 @@
     ".agents/quenching/assets/bin/quenching/specs/parse/records.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/refs.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/parse/run_counts.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/sections.py": "source",
 
