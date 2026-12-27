@@ -7,7 +7,7 @@ tags: [agents, files, ephemeral, scratchpad, harness]
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: spec 1058 — declare where an agent's ephemeral writes live and put the contract in session context; the plugin's fixed `.quenching/*` paths named by spec 1912; the work area (`shared.workArea`) by spec 2351; its guard exemption by spec 2538; its retention rule by spec 3142
+source: spec 1058 — where an agent's ephemeral writes live; the fixed `.quenching/*` paths by spec 1912; the work area by spec 2351; its guard exemption by spec 2538; its retention rule by spec 3142
 maintainer: quenching
 ---
 
