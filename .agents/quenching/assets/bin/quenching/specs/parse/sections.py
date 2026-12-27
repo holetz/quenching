@@ -145,16 +145,21 @@ def approval_version(spec_id: object, title: object, bodies: dict[str, str], roo
     """What an approval covers: the spec, the title and the version of each filled section.
     `## Execution` and `## Discoveries` record the build, not what a person approves. `bodies` are the STORED ones
     (`filled_bodies`, or what `section` answers), never a text trimmed to be shown: the reader
-    and the write both come here, so one text has one version."""
+    and the write both come here, so one text has one version. A revocation is the one line of
+    `## Execution` that counts (`revoked`, how many): a person who read the spec before it has
+    not read that the approval was taken back."""
     filled = {h: {"body": body} for h, body in bodies.items()}
-    return {"spec": str(spec_id), "title": str(title or ""),
+    taken = sum(line.startswith("- approval revoked:")
+                for line in bodies.get("Execution", "").splitlines())
+    return {"spec": str(spec_id), "title": str(title or ""), **({"revoked": str(taken)} if taken else {}),
             "sections": {h: section_version(filled, h, root)
                          for h in canonical_headings() if h in filled and h not in ("Execution", "Discoveries")}}
 
 
 def approval_changes(read: dict, now: dict) -> list[str]:
-    """What differs between two `approval_version`s: `spec`, `title` and section headings."""
-    changed = [k for k in ("spec", "title") if read.get(k) != now[k]]
+    """What differs between two `approval_version`s: `spec`, `title`, `revoked` and section
+    headings."""
+    changed = [k for k in ("spec", "title", "revoked") if read.get(k) != now.get(k)]
     held = read.get("sections") or {}
     return changed + [h for h in canonical_headings() if held.get(h) != now["sections"].get(h)]
 

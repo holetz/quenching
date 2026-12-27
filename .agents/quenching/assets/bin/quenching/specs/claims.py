@@ -29,6 +29,10 @@ from quenching.specs.backends.base import require_store_writes
 CLAIMS = CLAIM_REFS
 REMOTE_CLAIMS = "refs/quenching/remote-claims/"
 LEASE_FILE = "lease.json"
+# The stage of the lease a revocation holds while it writes, and how long it outlives a process
+# that died holding it: longer than any one git call of the revocation may take.
+REVOKE_STAGE = "revoke"
+REVOKE_MINUTES = 5
 SKEW = datetime.timedelta(minutes=2)
 # How long a snapshot is reused: one command reads several times in milliseconds, while a
 # long-lived process (the MCP server) must not freeze the leases and their `at` for its lifetime.
@@ -280,9 +284,16 @@ def view(lease: dict, me: str, at: datetime.datetime, terminal: bool = False) ->
             "live": not expired and not terminal}
 
 
+def revoking(current: dict | None) -> bool:
+    """Whether a `view` is the lease of a revocation under way, which no build takes over, renews
+    or releases, this machine's included."""
+    return bool(current) and current["live"] and current["stage"] == REVOKE_STAGE
+
+
 def new_lease(spec_id: str, holder: str, label: str | None, minutes: int,
-              at: datetime.datetime, acquired: str | None = None) -> dict:
-    lease = {"spec": str(spec_id), "holder": holder, "stage": "execute",
+              at: datetime.datetime, acquired: str | None = None,
+              stage: str = "execute") -> dict:
+    lease = {"spec": str(spec_id), "holder": holder, "stage": stage,
              "acquired": acquired or _stamp(at), "renewed": _stamp(at),
              "expires": _stamp(at + datetime.timedelta(minutes=minutes))}
     if label:

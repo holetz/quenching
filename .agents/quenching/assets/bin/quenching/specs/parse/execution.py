@@ -24,7 +24,7 @@ _BLOCK = re.compile(r"^- (un)?blocked:")
 _DECISION = re.compile(r"^- (?:\d{4}-\d{2}-\d{2} — )?decision:")
 _DATE = re.compile(r"^- (\d{4}-\d{2}-\d{2}) — ")
 _RECORD = re.compile(r"^- (?:files-added:|task \S+ unchecked:|reopened from the archive|effort:|"
-                     r"claim:|release window abandoned)")
+                     r"claim:|release window abandoned|approval revoked:)")
 
 
 def route(text: str) -> str | None:
