@@ -568,8 +568,8 @@ _k("shared.machineGuard.minRamDiskMb", "number", MACHINE_GUARD["minRamDiskMb"], 
    ('Mínimo livre no disco em RAM (MB)', 'Sem valor: o menor entre 1,5 GB e 15% do tamanho.'), minimum=0)
 _k("shared.machineGuard.maxTemperatureC", "number", MACHINE_GUARD["maxTemperatureC"], "ops", "private",
    "cq config machine",
-   ('Temperature limit (°C)', "Unset: 74 on NVMe, 10 under each other sensor's critical value."),
-   ('Limite de temperatura (°C)', 'Sem valor: 74 no NVMe e 10 abaixo do crítico dos demais sensores.'), minimum=0)
+   ('Temperature limit (°C)', 'Unset: only NVMe holds, at 74; other sensors are shown.'),
+   ('Limite de temperatura (°C)', 'Sem valor: só o NVMe segura, em 74; os demais sensores só são mostrados.'), minimum=0)
 _k("shared.machineGuard.maxGpuPercent", "number", MACHINE_GUARD["maxGpuPercent"], "ops", "private",
    "cq config machine",
    ('GPU limit (%)', 'Use or memory of the GPU, read only with `--gpu`.'),

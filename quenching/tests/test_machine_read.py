@@ -149,11 +149,35 @@ class TheRead(Fixture):
         self.assertEqual(reading.state, "unknown")
         self.assertEqual(self.states(reading)["temperature"], "unknown")
 
-    def test_a_sensor_without_a_limit_is_left_out(self):
+    def sensors(self, cpu_c, nvme_c):
+        self.write("sys/class/hwmon/hwmon0/temp1_input", f"{nvme_c * 1000}\n")
+        self.write("sys/class/hwmon/hwmon1/name", "coretemp\n")
+        self.write("sys/class/hwmon/hwmon1/temp1_input", f"{cpu_c * 1000}\n")
+        self.write("sys/class/hwmon/hwmon1/temp1_crit", "100000\n")
+
+    def test_only_the_nvme_sensor_holds_by_default_and_neither_hides_the_other(self):
+        self.sensors(99, 50)
+        reading = self.read()
+        self.assertEqual(reading.state, "ok")
+        self.assertEqual((reading.signals["temperature"]["value"], reading.signals["temperature"]["limit"]),
+                         (50, 74))
+        self.assertEqual((reading.signals["otherTemperature"]["value"],
+                          reading.signals["otherTemperature"]["limit"]), (99, None))
+        self.sensors(99, 75)
+        self.assertEqual(self.read().reasons, ("temperature 75 C at 74 C",))
+
+    def test_a_limit_the_person_set_makes_every_sensor_hold(self):
+        self.user.write_text(json.dumps({"shared": {"machineGuard": {"maxTemperatureC": 90}}}))
+        self.sensors(95, 50)
+        reading = self.read()
+        self.assertEqual((reading.state, reading.reasons), ("hold", ("temperature 95 C at 90 C",)))
+
+    def test_with_no_limited_sensor_the_hottest_is_shown(self):
         self.write("sys/class/hwmon/hwmon0/name", "acpitz\n")
-        self.assertEqual(self.states(self.read())["temperature"], "unknown")
-        self.write("sys/class/hwmon/hwmon0/temp1_crit", "100000\n")
-        self.assertEqual(self.read().signals["temperature"]["limit"], 90)
+        reading = self.read()
+        self.assertEqual(reading.signals["temperature"],
+                         {"state": "ok", "value": 40.0, "limit": None, "unit": "C"})
+        self.assertNotIn("otherTemperature", reading.signals)
 
     def test_other_platforms_report_what_they_do_not_read_as_unknown(self):
         self.write("proc/sys/kernel/osrelease", "5.15.0-microsoft-standard-WSL2\n")

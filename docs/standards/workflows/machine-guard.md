@@ -46,6 +46,8 @@ re-prioritizes work that is already running**.
 The overall state is `hold` if any signal is over its limit, else `unknown` if any cannot be read,
 else `ok`. A reading that fails marks its own signal `unknown`; the others keep theirs and can
 still hold. A signal whose limit is `null` is shown only.
+`temperature` is the sensor closest to its limit and `otherTemperature` the hottest sensor with
+none, so neither hides the other; with no limited sensor, `temperature` shows the hottest.
 
 | Signal | Linux | WSL | macOS | Windows |
 | --- | --- | --- | --- | --- |
@@ -58,8 +60,8 @@ still hold. A signal whose limit is `null` is shown only.
 
 A GPU counts only for who uses it, so `execute` and the conductors never pass `--gpu`.
 
-On Linux a read opens files and starts no process (`nvidia-smi` only with `--gpu`). Temperature
-opens only the sensors that have a limit, and on an NVMe drive only the composite one, because each
+On Linux a read opens files and starts no process (`nvidia-smi` only with `--gpu`). On an NVMe
+drive temperature opens only the composite sensor, unless `maxTemperatureC` is set, because each
 of those reads costs milliseconds.
 
 ## Default limits
@@ -71,12 +73,13 @@ of those reads costs milliseconds.
 | free memory | under the smaller of 4096 MB and 15% of the total |
 | room on the disk | under 2048 MB |
 | room on the RAM disk | under the smaller of 1536 MB and 15% of its size |
-| temperature | NVMe at 74 °C or more, any other sensor 10 °C under its own critical value; a sensor with none is left out |
+| temperature | NVMe at 74 °C or more; any other sensor never: shown only |
 | GPU use or memory | at 90% or more |
 
 CPU and memory pressure have no default because neither has a measured point where work starts to
 suffer. No artificial load is made to find one. A person who has measured their machine sets
-`memoryPressurePercent` or `cpuPressurePercent`, and only then it holds.
+`memoryPressurePercent` or `cpuPressurePercent`, and only then it holds. The same goes for
+`maxTemperatureC`: set, every sensor holds at it, the NVMe one included.
 
 ## Configuration
 
@@ -103,6 +106,13 @@ for the purpose. All read `ok`.
 | temperature, sensor closest to its limit | 76 °C | 78 °C | 80 °C |
 
 One read took 13 ms at the median and 30 ms at the most over 30 reads in one process.
+Reading the sensors with no limit too, to show them, it took 34 ms at the median and 85 ms at the
+most over 30 reads.
+
+Another 24 readings, about 4 s apart, of the earlier default (any sensor 10 °C under its critical
+value): 2 said `hold`, at 99 and 93 °C against 90, with CPU pressure at 0.1% and disk pressure under
+1%. A CPU sensor peaks like that with nothing waiting on the machine, so only the NVMe limit is a
+default.
 
 **Not measured:** a second physical machine, the CI runners' readings, macOS, Windows, WSL, a
 machine with a GPU, and the point where any limit starts to protect. A second machine is added

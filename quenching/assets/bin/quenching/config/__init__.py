@@ -113,7 +113,7 @@ def cmd_machine(args) -> int:
                     "free": list(reading.free), "signals": reading.signals}, "")
     elif args.wait is None:
         lines = [f"machine: {reading.state}", *(f"  {reason}" for reason in reading.reasons)]
-        lines += [f"  {name:<15} {s['state']:<8}"
+        lines += [f"  {name:<16} {s['state']:<8}"
                   + ("" if s["value"] is None else f"{s['value']:g} {s['unit']}")
                   + ("  (shown only)" if s["limit"] is None and s["value"] is not None else
                      "" if s["limit"] is None else f"  (limit {s['limit']:g})")

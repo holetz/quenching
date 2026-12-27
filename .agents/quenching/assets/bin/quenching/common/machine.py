@@ -5,7 +5,7 @@
 On Linux a read opens files only: no process per value (`nvidia-smi` runs only with `gpu=True`).
 
 A signal whose `limit` is `None` is shown and never holds: CPU and memory pressure have no default
-limit until one is measured. A reading that fails marks its own signal `unknown`, no other.
+limit until one is measured, and only the NVMe temperature has one. A reading that fails marks its own signal `unknown`, no other.
 Limits come from `shared.machineGuard` in the user and local layers, never from the versioned file.
 """
 from __future__ import annotations
@@ -28,10 +28,9 @@ PLATFORM = sys.platform
 CLEAR_SECONDS = 20
 POLL_SECONDS = 5
 NVME_LIMIT_C = 74
-CRIT_MARGIN_C = 10
 
-# `None` is a limit derived from the machine (free memory, RAM disk, temperature) or no limit at all
-# (memory and CPU pressure).
+# `None` is a limit derived from the machine (free memory, RAM disk) or no default limit at all
+# (memory and CPU pressure, and the temperature of every sensor but the NVMe one).
 DEFAULTS = {
     "enabled": True,
     "waitSeconds": 300,
@@ -168,12 +167,13 @@ def _ram_disk(configured) -> dict:
     return _signal(usage.free / 2**20, limit, "MB", usage.free / 2**20 < limit)
 
 
-def _temperature(configured) -> dict:
-    """The sensor closest to its limit; a sensor with none, or that fails, is left out."""
+def _temperature(configured) -> dict[str, dict]:
+    """`temperature`, the sensor closest to its limit, and `otherTemperature`, the hottest of those
+    with none. With no limited sensor, `temperature` shows the hottest. A failed sensor is left out."""
     if not _linux() or _wsl():
         raise OSError("temperature is not read on this platform")
     hwmon = os.path.join(SYS, "class/hwmon")
-    worst = None
+    worst = hottest = None
     for chip in os.listdir(hwmon):
         folder = os.path.join(hwmon, chip)
         try:
@@ -183,24 +183,24 @@ def _temperature(configured) -> dict:
             continue
         if name == "nvme" and configured is None:      # the composite; each NVMe read costs ms
             inputs = [sensor for sensor in inputs if sensor == "temp1_input"]
+        limit = NVME_LIMIT_C if configured is None and name == "nvme" else configured
         for sensor in inputs:
             try:
-                limit = configured
-                if limit is None and name == "nvme":
-                    limit = NVME_LIMIT_C
-                if limit is None:
-                    crit = int(_text(folder, sensor.replace("_input", "_crit"))) / 1000
-                    if not 0 < crit < 200:      # some chips report a placeholder
-                        continue
-                    limit = crit - CRIT_MARGIN_C
-                value = int(_text(folder, sensor)) / 1000      # only once it has a limit: slow
+                value = int(_text(folder, sensor)) / 1000
             except (OSError, ValueError):
                 continue
-            if worst is None or value - limit > worst[0] - worst[1]:
+            if limit is None:
+                hottest = value if hottest is None else max(hottest, value)
+            elif worst is None or value - limit > worst[0] - worst[1]:
                 worst = (value, limit)
-    if worst is None:
-        raise OSError("no temperature sensor with a limit")
-    return _signal(*worst, "C", worst[0] >= worst[1])
+    found = {}
+    if worst is not None:
+        found["temperature"] = _signal(*worst, "C", worst[0] >= worst[1])
+    if hottest is not None:
+        found["otherTemperature" if found else "temperature"] = _signal(hottest, None, "C")
+    if not found:
+        raise OSError("no temperature sensor can be read")
+    return found
 
 
 def _gpu_percents() -> list[float]:
@@ -236,7 +236,8 @@ def _gpu(limit) -> dict:
 
 _NAMES = {"ioPressure": "disk pressure", "memoryPressure": "memory pressure",
           "cpuPressure": "CPU pressure", "freeMemory": "free memory", "diskRoom": "disk room",
-          "ramDiskRoom": "RAM disk room", "temperature": "temperature", "gpu": "GPU"}
+          "ramDiskRoom": "RAM disk room", "temperature": "temperature",
+          "otherTemperature": "other temperature", "gpu": "GPU"}
 
 
 def _reason(name: str, signal: dict) -> str:
@@ -265,7 +266,8 @@ def read(root: str | None = None, gpu: bool = False) -> Reading:
     signals = {}
     for name, probe in probes.items():
         try:
-            signals[name] = probe()
+            found = probe()
+            signals.update(found if name == "temperature" else {name: found})
         except Exception:  # this signal only; the others keep theirs and can still hold
             signals[name] = {"state": "unknown", "value": None, "limit": None, "unit": None}
     held = [name for name, signal in signals.items() if signal["state"] == "hold"]
