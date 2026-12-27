@@ -94,7 +94,8 @@ def plain_layout(tmp: pathlib.Path, branch: str, shape: dict) -> pathlib.Path:
     """A checkout `primary`. `shape`: `gitStore` (`.git` is a symlink to a directory of another name),
     `gitPointer` (`.git` is a file naming a git directory with no `commondir`, as `--separate-git-dir`
     leaves it), `submodule` (the same, in the `modules/` of the git directory above), `bare`
-    (no `.git`) and `alias` (the checkout is reached, and `$ROOT` is, through a symlink of that name)."""
+    (no `.git`), `alias` (the checkout is reached, and `$ROOT` is, through a symlink of that name) and
+    `registered` (the worktrees `.git/worktrees/` lists, by path from the checkout; no folder is made)."""
     root = tmp / "primary"
     root.mkdir()
     head = f"ref: refs/heads/{branch}\n"
@@ -116,6 +117,10 @@ def plain_layout(tmp: pathlib.Path, branch: str, shape: dict) -> pathlib.Path:
     else:
         (root / ".git").mkdir()
         (root / ".git" / "HEAD").write_text(head)
+    for name in shape.get("registered", []):
+        entry = root / ".git" / "worktrees" / pathlib.PurePath(name).name
+        entry.mkdir(parents=True)
+        (entry / "gitdir").write_text(f"{os.path.normpath(root / name / '.git')}\n", encoding="utf-8")
     if "alias" in shape:
         (tmp / shape["alias"]).symlink_to(root, target_is_directory=True)
         return tmp / shape["alias"]

@@ -156,6 +156,58 @@ class WhatIsOn(Release):
         self.assertEqual("git-release-remote-unknown", self.cq("release", "status", "--remote", "no")[1]["code"])
 
 
+class VulnerabilityCheck(Release):
+    """With `select` off, the status says when the release owes `cq toolchain outdated`."""
+
+    BLOCK = {"blockVulnerabilityFrom": "high"}
+
+    def due(self, spec: str | None = None) -> tuple:
+        payload = self.status(spec)
+        return payload["next"], payload["vulnerabilityCheck"]
+
+    def test_due_before_the_promotion_and_not_after_it(self):
+        self.flow.direct({"CHANGELOG.md": "# Changelog\n", ".gitignore": ".agents/\n"}, "log")
+        self.configure(INTEGRATION)
+        self.assertEqual(("promote", False), self.due())
+        self.configure(INTEGRATION, self.BLOCK)
+        self.assertEqual(("promote", True), self.due())
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "merge", "-q", "--no-ff", "-m", "Promote", "develop")
+        self.flow.push()
+        self.assertEqual(("publish", False), self.due())
+        pathlib.Path(self.repo, "CHANGELOG.md").write_text("# Changelog\n\n## 1.0.0\n\nx\n",
+                                                           encoding="utf-8")
+        self.assertEqual(0, self.cq("release", "tag", "1.0.0")[0])
+        git(self.repo, "push", "-q", "origin", "main", "1.0.0")
+        self.assertEqual(("return", False), self.due())
+        self.flow.back_merge()
+        self.assertEqual((None, False), self.due())
+
+    def test_due_before_the_test(self):
+        self.member(11)
+        self.configure(INTEGRATION, {"testCost": COST, **self.BLOCK})
+        self.flow.direct({"new.txt": "1\n"}, "new")
+        self.assertEqual(("test", True), self.due())
+
+    def test_due_before_the_publication_of_the_trunk_flow(self):
+        self.flow.hotfix({"CHANGELOG.md": "# Changelog\n"})
+        self.configure({"releaseBranch": "main"}, self.BLOCK)
+        self.assertEqual(("publish", True), self.due())
+
+    def test_not_due_with_select_on(self):
+        self.configure({**INTEGRATION, "promotion": "selective"}, {"testCost": COST, **self.BLOCK})
+        self.assertEqual(("select", False), self.due())
+        self.member(11)
+        self.assertFalse(self.status("11")["vulnerabilityCheck"])
+
+    def test_an_invalid_policy_refuses_with_select_on_or_off(self):
+        for shared in (INTEGRATION, {**INTEGRATION, "promotion": "selective"}):
+            for wrong in ({"blockVulnerabilityFrom": "severe"}, {"blockVulnerabilityfrom": "high"}):
+                with self.subTest(git=shared, release=wrong):
+                    self.configure(shared, wrong)
+                    self.assertEqual("sp-selective-config-invalid", self.status(code=2)["code"])
+
+
 class ReleaseOfTwo(Release):
     """Release 90 carries 11 and 12; 13 stays on the integration branch."""
 
