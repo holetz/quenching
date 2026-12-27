@@ -89,9 +89,17 @@ class GuardEdits(unittest.TestCase):
         (self.root / rules.PATH).unlink()
         self.assertEqual({}, self.edit(".claude/skills/quenching-git/SKILL.md"))
 
-    def test_specs_is_denied_only_under_the_git_backend(self):
-        self.assertIn("backend: git", self.reason(self.edit(".specs/plans/a.md")))
-        self.put(".agents/quenching.json", '{"backend": "files"}')
+    def test_specs_is_denied_where_a_configuration_file_names_no_other_store(self):
+        for document in ('{"backend": "git"}', "{}", '{"backend": null}'):
+            with self.subTest(document):
+                self.put(".agents/quenching.json", document)
+                self.assertIn("the spec store is the `quenching` branch",
+                              self.reason(self.edit(".specs/plans/a.md")))
+        for document in ('{"backend": "github"}', "[]", "{"):
+            with self.subTest(document):
+                self.put(".agents/quenching.json", document)
+                self.assertEqual({}, self.edit(".specs/plans/a.md"))
+        (self.root / ".agents/quenching.json").unlink()
         self.assertEqual({}, self.edit(".specs/plans/a.md"))
 
     def test_context_fork_is_denied_in_a_skill_source_outside_the_allowlist(self):

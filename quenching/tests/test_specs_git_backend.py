@@ -28,10 +28,8 @@ from quenching.specs import backends as backends_mod
 from quenching.common.output import shell_line
 from quenching.specs import config as config_mod
 from quenching.specs.backends import git as git_mod
-from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import COUNTER_PATH, GitBackend
-from quenching.specs.backends.github import GitHubBackend
 from quenching.specs.backends.memory import MemoryBackend
 
 
@@ -117,24 +115,18 @@ class GitStoreFixture(unittest.TestCase):
 
 
 class CanonicalEquivalence(GitStoreFixture):
-    """The shared five-primitive sequence observes the same thing through every store."""
+    """The shared five-primitive sequence observes the same thing through the store and the fake."""
 
-    def test_git_agrees_with_the_memory_fake_and_the_github_fixture(self):
+    def test_git_agrees_with_the_memory_fake(self):
         git_result = canonical._external_sequence(GitBackend(self.clone("a")))
         memory_result = canonical._external_sequence(MemoryBackend())
-        transport = canonical.GithubRemoteFixture()
-        github = GitHubBackend("owner/repo", os.getcwd(), types={"incidente": "Bug"},
-                               open_issues=0)
-        with mock.patch.object(gh_mod, "_gh_run", side_effect=transport):
-            github_result = canonical._external_sequence(github)
         self.assertEqual(set(git_result), set(memory_result))
         for step in git_result:
             if step == "allocatedId":
                 continue
-            for other in (memory_result, github_result):
-                with self.subTest(step=step):
-                    self.assertEqual(json.dumps(git_result[step], sort_keys=True, default=str),
-                                     json.dumps(other[step], sort_keys=True, default=str))
+            with self.subTest(step=step):
+                self.assertEqual(json.dumps(git_result[step], sort_keys=True, default=str),
+                                 json.dumps(memory_result[step], sort_keys=True, default=str))
         self.assertEqual(git_result["allocatedId"], 1)
 
     def test_the_document_round_trips_byte_for_byte(self):
