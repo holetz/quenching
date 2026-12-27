@@ -375,7 +375,16 @@ const kept = (node, text, at = 3) => {
   assert.ok(document.activeElement === node, "the focus left the field");
   assert.equal(node.selectionStart, at);
 };
-const submit = async (form) => { const [type, run] = form.on.submit; await run.call(form, { type, preventDefault() {} }); await rest(); };
+// A send first awaits a digest made off the event loop, so on a loaded machine no fixed wait covers it.
+let digesting = 0;
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = async (...args) => { digesting++; try { return await digest(...args); } finally { digesting--; } };
+const submit = async (form) => {
+  const [type, run] = form.on.submit;
+  await run.call(form, { type, preventDefault() {} });
+  while (digesting) await rest(10);
+  await rest();
+};
 const DOWN = [500, { message: "o store quebrou" }];
 """
 
