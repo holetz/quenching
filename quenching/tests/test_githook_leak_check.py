@@ -142,13 +142,32 @@ class LeakVerb(Repository):
     def test_a_declaration_that_cannot_judge_is_said_and_only_warns(self):
         self.stage("a.txt", INVENTED)
         for text in ('{"shared": {"git": {"leakCheck": "off"}}}',
-                     '{"shared": {"git": {"leakCheck": ["block"]}}}', "{"):
+                     '{"shared": {"git": {"leakCheck": ["block"]}}}'):
             with self.subTest(text=text):
                 self.declare(text)
                 done = self.leak("--staged")
                 self.assertEqual(0, done.returncode)
                 self.assertIn("shared.git.leakCheck", done.stderr.splitlines()[0])
                 self.assertIn("a.txt:1:", done.stderr)
+
+    def test_a_file_that_cannot_be_read_counts_as_block_and_is_named_as_the_cause(self):
+        for text in ("{", '{"shared": []}', '{"shared": {"git": null}}', None):
+            with self.subTest(text=text):
+                path = self.root / ".agents" / "quenching.json"
+                if text is None:        # a directory where the file goes
+                    path.unlink()
+                    path.mkdir()
+                else:
+                    self.declare(text)
+                self.stage("a.txt", "clean\n")
+                done = self.leak("--staged")
+                self.assertEqual((0, 1), (done.returncode, len(done.stderr.splitlines())), done.stderr)
+                self.assertIn(".agents/quenching.json cannot be read", done.stderr)
+                self.stage("a.txt", INVENTED)
+                done = self.leak("--staged")
+                self.assertEqual(REFUSED, done.returncode, done.stderr)
+                [refusal] = [line for line in done.stderr.splitlines() if "refused:" in line]
+                self.assertIn(".agents/quenching.json cannot be read", refusal)
 
     def test_a_repeated_declaration_is_said(self):
         self.stage("a.txt", "clean\n")
