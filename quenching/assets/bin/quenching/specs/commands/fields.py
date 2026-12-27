@@ -27,7 +27,7 @@ from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, sc
                                           set_heading_title, strip_frontmatter_keys)
 from quenching.specs.parse.records import is_revoked, record_keys, unreadable_reason
 from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
-                                            is_approval_version, ready_report)
+                                            is_approval_version, ready_report, approval_not_ready)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
@@ -777,6 +777,11 @@ def cmd_record(args, root: str, out: Emitter) -> int:
             out.emit(args.json,
                      {"ok": False, "code": "sp-approved-agent-human", "id": info["id"],
                       "record": args.name, "message": message}, f"refused: {message}")
+            return 2
+        # Last of the refusals, so each of the others keeps its own code.
+        if refusal := approval_not_ready(info["phase"], ready_report(info)):
+            out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
+                     f"refused: {refusal['message']}")
             return 2
         merged.setdefault("date", datetime.date.today().isoformat())
     # The schema's field order, so a record reads the same however it was assembled and a

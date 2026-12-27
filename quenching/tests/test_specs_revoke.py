@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, contract, mcp
@@ -31,6 +32,9 @@ class RevokeFixture(steps_test.VerbFixture):
     def setUp(self):
         super().setUp()
         self.one = self.spec("um")
+        with mock.patch("sys.stdin", io.StringIO(_ready.markdown())):
+            code, said = self.cli("section", self.one, ",".join(_ready.headings()), "--write")
+        self.assertEqual(0, code, said)
 
     def approve(self, by: str = "human", root=None) -> None:
         code, said = self.cli("record", self.one, "approved", "--set", f"by={by}", root=root)
@@ -164,8 +168,6 @@ class TheBuildStarted(RevokeFixture):
         self.assert_started("merge:")
 
     def test_a_ticked_task_and_a_blocked_one(self):
-        with mock.patch("sys.stdin", io.StringIO("### 1. A\n\n- [ ] 1.1 Fazer\n      files: a.txt\n")):
-            self.assertEqual(0, self.cli("section", self.one, "Tasks", "--write")[0])
         self.assertEqual(0, self.cli("task", "--spec", self.one, "--block", "1.1",
                                      "--reason", "espera")[0])
         self.assert_started("ticked or blocked")
