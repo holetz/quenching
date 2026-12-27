@@ -54,38 +54,26 @@ MODULES = HOOKS.parent / "modules.json"
 PROBES = ("ls -la", "echo hello", "python3 -V", "cat README.md")
 
 
-def hooks_with_if() -> dict:
-    """name -> its `if` rules, for every hook `modules.json` declares with one."""
-    found = {}
-    for module in json.loads(MODULES.read_text(encoding="utf-8"))["modules"]:
-        for hook in module.get("owned", {}).get("hooks", []):
-            if hook.get("if"):
-                found[hook["name"]] = hook["if"]
-    return found
+def shell_hooks() -> list[str]:
+    """The `PreToolUse` shell bodies `modules.json` declares for every target."""
+    return [hook["name"] for module in json.loads(MODULES.read_text(encoding="utf-8"))["modules"]
+            for hook in module.get("owned", {}).get("hooks", [])
+            if hook["event"] == "PreToolUse" and "Bash" in hook["matcher"].split("|")
+            and not hook.get("when")]
 
 
-def rule_matches(rule: str, command: str) -> bool:
-    import fnmatch
-    pattern = rule.split("(", 1)[1].rstrip(")") if "(" in rule else "*"
-    return fnmatch.fnmatchcase(command, pattern)
+class EveryBodyRefilters(unittest.TestCase):
+    """One entry runs on every shell call (spec 3245), so each body refilters on its own: a call
+    that concerns none gets `{}` with no file read and no process."""
 
+    def test_every_shell_hook_is_covered_by_the_no_match_proof(self):
+        self.assertTrue(shell_hooks())
+        self.assertEqual(set(), set(shell_hooks()) - set(NO_MATCH))
 
-class IfIsRefilteredInTheBody(unittest.TestCase):
-    """A runtime that ignores `if` (spec 2316: Copilot was never measured) only pays cost: every hook
-    that declares one refilters in its own body, so a call its rules do not name gets `{}`."""
-
-    def test_every_hook_with_if_is_covered_by_the_no_match_proof(self):
-        declared = set(hooks_with_if())
-        self.assertTrue(declared, "modules.json declares no hook with `if`")
-        self.assertEqual(set(), declared - set(NO_MATCH),
-                         "a hook with `if` in modules.json has no refilter proof in NO_MATCH")
-
-    def test_a_call_no_if_rule_names_gets_nothing_from_the_body_and_no_io(self):
-        for name, rules in hooks_with_if().items():
+    def test_an_unrelated_call_gets_nothing_from_the_body_and_no_io(self):
+        for name in shell_hooks():
+            body = load(name)
             for command in PROBES:
-                self.assertFalse(any(rule_matches(rule, command) for rule in rules),
-                                 f"probe {command!r} is named by an `if` rule of {name}")
-                body = load(name)
                 with self.subTest(body=name, command=command):
                     with mock.patch.object(builtins, "open", side_effect=AssertionError("open")), \
                             mock.patch.object(subprocess, "run", side_effect=AssertionError("run")), \

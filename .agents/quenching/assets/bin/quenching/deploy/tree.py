@@ -518,30 +518,9 @@ def mcp_argv(mcp: dict) -> list[str]:
 
 def _declared_hooks(selected: list[dict], scopes: dict) -> list[dict]:
     """The hooks of the selected modules; one declared `"when": "testScopes"` is wired only where
-    the repository declares a test scope, so a target without one starts no process for it."""
-    hooks = []
-    for module in selected:
-        for hook in module.get("owned", {}).get("hooks", []):
-            if hook.get("when") != "testScopes":
-                hooks.append(hook)
-            elif scopes:
-                narrowed = hook["event"] == "PreToolUse" and _test_run_rules(scopes)
-                hooks.append({**hook, "if": narrowed} if narrowed else hook)
-    return hooks
-
-
-def _test_run_rules(scopes: dict) -> list[str]:
-    """The `if` rules of the shell handler: the last plain word of each scope, and `cq proof run`.
-    Empty (no `if`, every shell call) when a scope has no word a rule can name."""
-    found = ["*cq*proof*run*"]
-    for command in scopes.values():
-        words = [word for word in command.split()
-                 if re.fullmatch(r"[\w./:-]+", word) and not word.startswith("-")
-                 and re.search(r"[A-Za-z]", word)]
-        if not words:
-            return []
-        found.append(f"*{words[-1].rpartition('/')[2]}*")
-    return [f"{tool}({pattern})" for tool in ("Bash", "PowerShell") for pattern in dict.fromkeys(found)]
+    the repository declares a test scope."""
+    return [hook for module in selected for hook in module.get("owned", {}).get("hooks", [])
+            if hook.get("when") != "testScopes" or scopes]
 
 
 def _python_file(target: Path) -> str | None:
@@ -910,7 +889,8 @@ def build_tree(source: Path, target: Path, modules: list[str], harnesses: list[s
     # keys and the generated surface `guard-edits` protects.
     _add(tree, deploy_rules.PATH,
          deploy_rules.document(target, generated_surface(tree),
-                               seeds[".agents/quenching.json"]).encode("utf-8"))
+                               seeds[".agents/quenching.json"],
+                               claude_settings.body_filters([*hooks, *project])).encode("utf-8"))
     hosted = self_hosted(target)
     document = {
         "generator": "cq deploy",
