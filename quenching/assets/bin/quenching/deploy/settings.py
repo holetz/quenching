@@ -59,8 +59,15 @@ class Merged:
     warnings: list[str] = field(default_factory=list)
 
 
+_DRIVE = re.compile(r"[A-Za-z]:\\")
+
+
 def _word(part: str) -> str:
-    return f'"{part}"' if any(c.isspace() for c in part) else part
+    if any(c.isspace() for c in part):
+        return f'"{part}"'
+    # Bash drops the backslashes of an unquoted drive path, and PowerShell reads a quoted first word
+    # as text: forward slashes run unquoted in bash, PowerShell and cmd.
+    return part.replace("\\", "/") if _DRIVE.match(part) else part
 
 
 def dispatch_command(names: list[str], prefix: list[str] | tuple[str, ...] = PYTHON,

@@ -63,12 +63,14 @@ def parse_frontmatter_hooks(text: str) -> tuple[dict, bool]:
     understood = True
     event = entry = None
     handlers_indent = None
+    entry_indent = 0
 
     for ln in run:
         if not ln.strip():
             continue
         indent, s = len(ln) - len(ln.lstrip()), ln.strip()
-        if indent == base:                                    # an event key
+        # An event key; a list item at its indent is that event's list, which YAML allows.
+        if indent == base and not (event is not None and s.startswith("- ")):
             if s.startswith("-") or not s.endswith(":"):
                 understood = False
                 continue
@@ -81,10 +83,10 @@ def parse_frontmatter_hooks(text: str) -> tuple[dict, bool]:
         key, _, val = (s[2:] if s.startswith("- ") else s).partition(":")
         key = key.strip()
         if s.startswith("- "):
-            if handlers_indent is not None and indent > handlers_indent:
+            if handlers_indent is not None and indent >= handlers_indent and indent > entry_indent:
                 entry["hooks"].append({key: _unquote(val)})   # a handler mapping
                 continue
-            entry, handlers_indent = {"matcher": "", "hooks": []}, None
+            entry, handlers_indent, entry_indent = {"matcher": "", "hooks": []}, None, indent
             events[event].append(entry)
         if entry is None:
             understood = False

@@ -44,7 +44,19 @@ def _flat_description(lines: list[str], start: int) -> tuple[str, int]:
     return " ".join(piece for piece in pieces if piece), index
 
 
-def split_frontmatter(raw: str) -> tuple[dict[str, str], str]:
+# The keys a projection reads. Each is read from its own line (or a `>`/`|` block).
+READ_FRONTMATTER = KEEP_FRONTMATTER | {"tools", "model", "effort"}
+
+
+def _opens_list(lines: list[str]) -> bool:
+    """Whether the first line of `lines` that is neither blank nor a comment is a list item."""
+    for line in lines:
+        if line.strip() and not line.lstrip().startswith("#"):
+            return is_list_item(line.strip())
+    return False
+
+
+def split_frontmatter(raw: str, name: str = "") -> tuple[dict[str, str], str]:
     if not raw.startswith("---\n"):
         return {}, raw
     end = raw.find("\n---\n", 4)
@@ -67,6 +79,12 @@ def split_frontmatter(raw: str) -> tuple[dict[str, str], str]:
             value, index = _flat_description(lines, index + 1)
         else:
             index += 1
+            # Reading it would widen a grant that is empty today, so it is refused, never lost.
+            if (key in READ_FRONTMATTER and not _split_comment(value)[0]
+                    and _opens_list(lines[index:])):
+                raise ValueError(f"{name}: frontmatter `{key}:` is a block list, which the deploy "
+                                 "translation does not read; write it on the key's line, comma "
+                                 "separated")
         fields[key] = value
     return fields, raw[end + len("\n---\n"):]
 
@@ -217,7 +235,7 @@ def _with_launcher_note(body: str) -> str:
 
 def skill_document(raw: str, name: str, narrow: bool = False,
                    mount: frozenset[str] | None = None) -> str:
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"skill has no description: {name}")
@@ -441,7 +459,7 @@ def opencode_agent_document(raw: str, name: str, narrow: bool = False,
                             models: dict[str, str] | None = None) -> str:
     """An OpenCode subagent: `mode: subagent`, deny-first permissions and the translated body.
     A band the `models` map resolves becomes `model:`, so the worker never inherits the caller's."""
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"agent has no description: {name}")
@@ -542,7 +560,7 @@ def _flow_list(items: list[str]) -> str:
 def copilot_agent_document(raw: str, name: str, narrow: bool = False,
                            mount: frozenset[str] | None = None) -> str:
     """The same agent in the Copilot custom-agent format (`.github/agents/<name>.agent.md`)."""
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"agent has no description: {name}")
@@ -589,7 +607,7 @@ def _shell_note(value: str, narrow: bool, mount: frozenset[str] | None) -> str:
 
 def agent_document(raw: str, name: str, narrow: bool = False,
                    mount: frozenset[str] | None = None) -> str:
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"agent has no description: {name}")
