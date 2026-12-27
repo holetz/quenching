@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 import test_specs_steps as steps_test
 from quenching.specs import contract
 from quenching.specs.backends.git import GitBackend
@@ -23,7 +24,9 @@ class AfterApproval(steps_test.VerbFixture):
     def setUp(self):
         super().setUp()
         self.one = self.spec("um")
-        self.write("Design", "The design.\n")
+        with mock.patch("sys.stdin", io.StringIO(_ready.markdown(Design="The design."))):
+            self.assertEqual(0, self.cli("section", self.one, ",".join(_ready.headings()),
+                                         "--write")[0])
         self.cli("discover", self.one, "decision: settled before the approval")
 
     def write(self, heading: str, body: str) -> None:

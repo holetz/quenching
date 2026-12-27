@@ -426,7 +426,8 @@ changes. The server writes `approved`'s `date` and `by=human` after the accept (
 repeat `by` or today's `date`), and only on a spec that met the ready gate (`mcp-not-ready`
 otherwise, before the question). `by=human-in-context`
 is the go the human already gave in the conversation (develop's closing sheet, execute's inline yes):
-it writes without asking, so the same go is never asked twice, still only on a ready spec.
+it writes without asking, so the same go is never asked twice, still only on a ready spec. `cq specs record <id> approved` refuses
+an unready spec with the same `mcp-not-ready`.
 
 What the flow concludes after that approval writes without asking: the `reviewed`, `merge` and
 `outcome` records and the `promote` verb run as the CLI verbs do. The archive is refused (exit 2) only
