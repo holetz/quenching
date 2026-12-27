@@ -589,11 +589,8 @@ def frontmatter_anomalies(text: str) -> list[dict]:
             [("unterminated-quote", val)] if _quote_end(val) is None else []
         got, end = _read_value(body, j, at, [] if key in ANOMALY_EXEMPT_KEYS else notes)
         if key not in ANOMALY_EXEMPT_KEYS and not any(kind.startswith("unterminated") for kind, _ in notes):
-            # A plain scalar wrapped onto indented lines is read only up to its first line, unnamed
-            # here; under an empty key those lines are `indented-continuation`.
-            wrapped = (isinstance(got, str) and not got.endswith(",")
-                       and val[:1] not in tuple("\"'[{") and not BLOCK_SCALAR_RE.match(value))
-            if stray := _unread_line(body, max(k, end) if wrapped else end):
+            # Under an empty key the indented lines are `indented-continuation`.
+            if stray := _unread_line(body, max(k, end) if value == got == "" else end):
                 notes.append(("unread-text", stray))
         out += [_anomaly(key, kind, LOSS_DETAILS[kind].format(key=key, text=lost))
                 for kind, lost in notes]

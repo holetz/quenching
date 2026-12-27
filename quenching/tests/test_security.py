@@ -392,10 +392,14 @@ class SecurityQuestions(unittest.TestCase):
     def test_agent_grants_reads_an_env_and_flag_values_as_one_interpreter(self):
         whole = ["Bash(env --unset HOME python3:*)", "Bash(env -C /tmp python3:*)",
                  "Bash(env FOO=1 python3 -c:*)", "Bash(env -S python3 -c:*)", "Bash(node -e:*)",
-                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)"]
+                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)",
+                 "Bash(env:*)", "Bash(env *)", "Bash(/usr/bin/env -i:*)", "Bash(env FOO=1:*)",
+                 "Bash(env -u HOME *)", "Bash(FOO=1 python3:*)", "Bash(A=1 B=2 bash -c:*)",
+                 "Bash(FOO=1 env:*)", "Bash(FOO=1 env python3:*)", "Bash(FOO=1 *)"]
         bounded = ["Bash(python3 -W ignore scripts/x.py:*)", "Bash(perl -W scripts/x.pl:*)",
                    "Bash(python3 -m pytest:*)", "Bash(env | sort)", "Bash(environment:*)",
-                   "Bash(env:*)", "Bash(python3 :*)"]
+                   "Bash(python3 :*)", "Bash(FOO=1 make:*)", "Bash(FOO=1 env BAR=2 make:*)",
+                   "Bash(FOO=1 python3 scripts/x.py:*)", "Bash(env)", "Bash(FOO=1)"]
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()
