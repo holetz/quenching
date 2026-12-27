@@ -280,6 +280,22 @@ class TheRace(RevokeFixture):
         self.assertEqual((2, "sp-claim-git"), (code, said["code"]), said)
         self.assertEqual(held, store.read(self.one)[0])
 
+    def test_a_stamp_unsent_when_the_lease_lapsed_is_refused_at_the_push_after_it(self):
+        self.assertEqual(0, self.claim(root=self.other)[0])
+        code, said = self.stamp_branch(self.other)          # held in that clone, never sent
+        self.assertEqual(0, code, said)
+        later = claims.now() + datetime.timedelta(hours=2)
+        with mock.patch.object(claims, "now", return_value=later):
+            code, said = self.revoke()
+        self.assertEqual(0, code, said)
+        code, said = self.cli("push", root=self.other)
+        self.assertNotEqual(0, code, said)
+        document = subprocess.run(["git", "-C", self.remote, "show",
+                                   f"quenching:specs/{self.one}.md"],
+                                  capture_output=True, text=True, check=True).stdout
+        self.assertIn("revoked:", document)
+        self.assertNotIn("\nbranch:", document)
+
     def test_after_it_landed_nothing_starts_on_either_machine(self):
         self.assertEqual(0, self.cli("show", self.one, root=self.other)[0])   # a cache to outdate
         self.assertEqual(0, self.revoke()[0])
