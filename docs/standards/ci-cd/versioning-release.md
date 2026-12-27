@@ -55,8 +55,15 @@ skip it only counts. The tree may differ from `HEAD` in `CHANGELOG.md` alone.
 Three cases that look green are not a proof:
 
 - the commit answers fewer check runs than it counts (`total_count`): could not tell, and a red one
-  among those read is still not proved. The same holds for the job list of a cancelled run;
-- a cancelled run of the same tree holds a job that had already failed, in any attempt: not proved;
+  among those read is still not proved. The same holds for the job list of a cancelled or unfinished
+  run;
+- a cancelled or unfinished run of the same tree holds a job whose last attempt that ended it ended it
+  red: not proved. A repeat cancelled before the job, or still running, answers nothing about an
+  earlier red; an unfinished run with no red changes nothing, and only a completed green run proves.
+  In a cancelled run, a red job that started after a cancelled job of the same attempt ended only told
+  of the cancellation and is not counted; with a time missing, or equal times, it is. A job stopped by
+  its own timeout also ends `cancelled`, so a later dependent job's real failure may be excused:
+  accepted, because the green run is still needed;
 - the checkout holds an untracked `*.py`, `*.so`, `*.pyd` or pytest config file that no committed
   ignore rule hides, loaded or not: the whole gate runs without asking the CI, and names the files,
   to be moved before running again.

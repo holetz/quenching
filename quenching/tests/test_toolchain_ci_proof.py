@@ -28,6 +28,14 @@ JOBS = ["Gate (Python 3.11)", "Gate (Python 3.13)",
 SKIPPED = "quenching/tests/test_design.py::DesignFront::test_compiles"
 MERGE = "5c580db6441e76440e11a21bdb263bcbcf15591d"
 STAMP = "2026-12-25T22:19:11.0000000Z "
+CUT = "2026-12-25T22:20:00Z"  # when a part of a cancelled run ended
+BEFORE, AFTER = "2026-12-25T22:19:00Z", "2026-12-25T22:20:05Z"
+
+
+def job(name: str, conclusion: str | None, started: str | None = BEFORE, ended: str | None = CUT,
+        attempt: int = 1) -> dict:
+    return {"name": name, "conclusion": conclusion, "started_at": started, "completed_at": ended,
+            "run_attempt": attempt}
 
 
 def log(head: str, base: str | None, *, skipped: int = 1, extra: str = "") -> str:
@@ -57,7 +65,7 @@ class TheProof(unittest.TestCase):
         self.target = self.git("commit-tree", f"{self.head}^{{tree}}", "-p", self.base, "-p",
                                self.head, "-m", "promote")
         self.run = {"id": RUN, "path": ".github/workflows/ci.yml", "event": "pull_request",
-                    "conclusion": "success", "run_attempt": 1, "head_sha": self.head,
+                    "status": "completed", "conclusion": "success", "run_attempt": 1, "head_sha": self.head,
                     "head_repository": {"full_name": REPO},
                     "run_started_at": "2026-12-25T22:18:49Z"}
         self.runs = [self.run]
@@ -105,10 +113,13 @@ class TheProof(unittest.TestCase):
                 total = len(rows) + self.unread[key]
                 return 0, json.dumps({"total_count": total, key: rows}), ""
         for part, answer in (("/jobs?", {"jobs": self.jobs}),
-                             ("/artifacts?", {"artifacts": self.artifacts}),
-                             ("/runs?status=completed", {"workflow_runs": self.runs})):
+                             ("/artifacts?", {"artifacts": self.artifacts})):
             if part in path:
                 return 0, json.dumps(answer), ""
+        if "/runs?" in path:
+            listed = [r for r in self.runs
+                      if "status=completed" not in path or r["status"] == "completed"]
+            return 0, json.dumps({"workflow_runs": listed}), ""
         return 0, json.dumps({"full_name": REPO}), ""
 
     def prove(self, revision: str | None = None) -> dict:
@@ -200,6 +211,87 @@ class TheProof(unittest.TestCase):
         self.cancelled_jobs[0]["conclusion"] = "failure"
         self.assertVerdict(1, f"red in cancelled run {RUN + 1} of the same tree: Ruff")
 
+    def cancelled_run(self, *jobs: dict) -> None:
+        self.runs = [self.run, dict(self.run, id=RUN + 1, conclusion="cancelled")]
+        self.cancelled_jobs = list(jobs)
+
+    def assertRed(self, names: str) -> None:
+        proof = self.assertVerdict(1, f"of the same tree: {names}")
+        self.assertEqual([f"red in cancelled run {RUN + 1} of the same tree: {names}"],
+                         proof["reasons"])
+
+    def test_a_part_that_failed_before_the_run_was_cancelled_stays_red(self):
+        self.cancelled_run(job("Part 1", "failure", ended=BEFORE), job("Part 2", "cancelled"))
+        self.assertRed("Part 1")
+
+    def test_a_summary_that_only_told_of_the_cancellation_is_not_red(self):
+        self.cancelled_run(job("Part 1", "cancelled"), job("Part 2", "cancelled", ended=AFTER),
+                           job("Summary", "failure", started=AFTER))
+        self.assertVerdict(0, "proved")
+
+    def test_a_failed_part_beside_a_red_summary_names_the_part_alone(self):
+        self.cancelled_run(job("Part 1", "failure", ended=BEFORE), job("Part 2", "cancelled"),
+                           job("Summary", "failure", started=AFTER))
+        self.assertRed("Part 1")
+
+    def test_a_red_stays_when_the_times_do_not_show_it_started_later(self):
+        for started, ended in ((None, CUT), (AFTER, None), (CUT, CUT)):
+            with self.subTest(started=started, ended=ended):
+                self.cancelled_run(job("Part 1", "cancelled", ended=ended),
+                                   job("Summary", "failure", started=started))
+                self.assertRed("Summary")
+
+    def test_a_later_attempt_is_not_excused_by_an_earlier_cancellation(self):
+        self.cancelled_run(job("Part 1", "cancelled"),
+                           job("Summary", "failure", started=AFTER, attempt=2))
+        self.assertRed("Summary")
+
+    def unfinished_run(self, *jobs: dict, status: str = "in_progress") -> None:
+        self.runs = [self.run, dict(self.run, id=RUN + 1, status=status, conclusion=None,
+                                    run_attempt=2)]
+        self.cancelled_jobs = list(jobs)
+
+    def test_a_red_run_being_repeated_is_not_hidden_by_an_older_green_one(self):
+        self.unfinished_run(job("Part 1", "failure"),
+                            job("Part 1", None, ended=None, attempt=2))
+        self.assertVerdict(1, f"red in unfinished run {RUN + 1} of the same tree: Part 1")
+
+    def test_an_unfinished_run_without_a_red_changes_nothing(self):
+        for status in ("queued", "in_progress"):
+            with self.subTest(status=status):
+                self.unfinished_run(job("Part 1", None, ended=None), status=status)
+                self.assertVerdict(0, "proved")
+        self.runs.pop(0)
+        self.assertVerdict(1, "no completed green run")
+
+    def test_a_red_stands_until_a_repeat_of_it_ends_green(self):
+        for conclusion in ("cancelled", "skipped"):
+            with self.subTest(conclusion=conclusion):
+                self.unfinished_run(job("Part 1", "failure"), job("Part 1", conclusion, attempt=2))
+                self.assertVerdict(1, f"red in unfinished run {RUN + 1} of the same tree: Part 1")
+        self.unfinished_run(job("Part 1", "success", attempt=2), job("Part 1", "failure"))
+        self.assertVerdict(0, "proved")
+
+    def test_an_unfinished_run_reads_its_red_summary_as_today(self):
+        self.unfinished_run(job("Part 1", "cancelled"), job("Summary", "failure", started=AFTER))
+        self.assertVerdict(1, f"red in unfinished run {RUN + 1} of the same tree: Summary")
+
+    def test_a_red_repeated_green_then_cancelled_is_not_red(self):
+        self.cancelled_run(job("Part 1", "failure"), job("Part 1", "success", attempt=2),
+                           job("Part 2", "cancelled", attempt=2))
+        self.assertVerdict(0, "proved")
+
+    def test_an_unfinished_run_with_jobs_beyond_the_page_read(self):
+        self.unfinished_run(job("Part 1", None, ended=None))
+        self.unread["jobs"] = 1
+        self.assertVerdict(2, f"1 of 2 jobs read in unfinished run {RUN + 1}")
+
+    def test_an_excused_red_answers_no_earlier_one(self):
+        self.cancelled_run(job("Summary", "failure", ended=BEFORE),
+                           job("Part 2", "cancelled", attempt=2),
+                           job("Summary", "failure", started=AFTER, attempt=2))
+        self.assertRed("Summary")
+
     def test_a_gate_that_was_not_whole(self):
         self.log = log(self.head, self.base).replace("parallel, measured", "parallel, affected scope")
         self.assertVerdict(1, "no job of the run is a whole, measured gate")
@@ -216,7 +308,7 @@ class TheProof(unittest.TestCase):
         self.assertVerdict(2, "the log counts 2 skipped test(s), the report 1")
 
     def test_an_unanswered_ci(self):
-        for part in ("check-runs", "/runs?status", "/jobs?", "/logs", "run download"):
+        for part in ("check-runs", "/runs?", "/jobs?", "/logs", "run download"):
             self.refuse = part
             self.assertEqual(2, self.prove()["code"], part)
 
