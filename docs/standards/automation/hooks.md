@@ -453,10 +453,9 @@ with no `if` denying every call, so no command ran; nothing was run on Windows):
 | `"C:\Program Files\GitHub CLI\gh" --version` | `Bash(*\gh *)` |
 | `gh.exe` with no argument | none |
 
-Git Bash on Windows with these forms is read on paper only: the
-[hooks reference](https://code.claude.com/docs/en/hooks) gives `if` the permission-rule syntax, and
-neither it nor the [permissions page](https://code.claude.com/docs/en/permissions) mentions `.exe` or
-backslashes. **The limits.** A rule that starts a hook does not make the guard read the command:
+Git Bash on Windows with these forms is not proved: the search excerpts read of the
+[permissions page](https://code.claude.com/docs/en/permissions) say nothing of `.exe` or of
+backslashes in a `Bash(…)` pattern. **The limits.** A rule that starts a hook does not make the guard read the command:
 `guard-shell` reads none of the `gh.exe` or `az.exe` forms, and `deny-claude-coauthor` reads neither
 `gh.exe pr` nor `gh -R o/r pr`. No `PowerShell(…)` rule names a backslash path (on `pwsh`, Linux,
 `C:\tools\gh.exe pr view 1` started none of `gh *` or `*/gh *`). **Cost:** on a line the CLI cannot
