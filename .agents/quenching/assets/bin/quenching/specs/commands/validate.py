@@ -42,7 +42,7 @@ DESCOPED_RE = re.compile(r"—\s*descoped\s*:", re.IGNORECASE)
 
 # A task whose title or `verify:` runs a generator writes files; with `files:` empty the
 # verifier fails the scope of what it wrote. Heuristic by design: a warning, never an error.
-_GENERATOR_RE = re.compile(r"generate_|regenera|espelho", re.IGNORECASE)
+_GENERATOR_RE = re.compile(r"generate_|regenera|espelho|components\s+bridge(?![^;&|]*--check)", re.IGNORECASE)
 
 
 # The copies `cq deploy --target . --write` rewrites from this repository's own source. A copy
@@ -624,7 +624,7 @@ def validate_spec(backend: SpecBackend, s: dict,
         # single entry `[]`, and that too is the explicit empty declaration.
         if any(f.strip() != "[]" for f in t["files"]) or t["checked"]:
             continue
-        if _GENERATOR_RE.search(f"{t['text']} {t['verify'] or ''}"):
+        if any(_GENERATOR_RE.search(part) for part in (t["text"], t["verify"] or "")):
             out.append(_finding("sp-generator-no-files", "warn",
                                 f"{where}: task {t['id'] or t['index']} runs a generator but "
                                 f"declares no `files:` — the verifier fails the scope of what "

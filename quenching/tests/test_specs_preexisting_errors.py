@@ -49,6 +49,13 @@ class PreexistingErrorsTests(unittest.TestCase):
         ):
             self.assertIn(phrase, text, phrase)
 
+    def test_shipped_texts_cite_no_standard_a_target_lacks(self):
+        # `cq` installs no task-execution standard: a shipped text states the rule itself.
+        cited = [str(p.relative_to(ROOT)) for home in ("skills", "references", "agents")
+                 for p in (ROOT / "quenching" / home).rglob("*.md")
+                 if "task-execution.md" in p.read_text(encoding="utf-8")]
+        self.assertEqual(cited, [])
+
     def test_lifecycle_names_the_exception(self):
         text = read(LIFECYCLE)
         self.assertIn("pre-existing error", text)

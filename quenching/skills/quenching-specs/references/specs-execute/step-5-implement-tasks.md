@@ -54,9 +54,8 @@ task contradicts a `/docs/standards/` contract (surface it and let the human pic
 standard via `/quenching-knowledge add`, or the spec via `/quenching-specs develop`); attempts stop converging; or the user
 interrupts.
 
-**Under `autonomous`, the pause is the real block**, the closed list of
-`/docs/standards/workflows/task-execution.md` §After approval, the executor decides, records and stops
-only on a real block: attempts stop converging; a standard contradiction the evidence does not
+**Under `autonomous`, the pause is the real block**, this closed list:
+attempts stop converging; a standard contradiction the evidence does not
 settle; a new grant, a changed frontmatter key or a lowered bar; an undeclared irreversible, merge, push or deploy
 action; a required proof that cannot run; `approved` absent. A proof the spec requires that cannot
 run for a missing environment variable, credential or service is a real block — never skipped in silence,

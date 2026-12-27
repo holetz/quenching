@@ -124,8 +124,7 @@ worktree and any ref that does not resolve to a commit. Your grants are this too
    conductor, and the FAIL stands. `severity: warn` entries (`suppression-added`: a new
    `noqa`, `type: ignore`, `skip`, `skipIf`, `skipUnless`, `xfail`; `discover-unrecognized`: the gate's test-discovery command was not recognised, so a moved
    test was judged by folder name) are listed in the evidence and block nothing,
-   except inside a task tagged `[fix-preexistente]` (a pre-existing error's declared fix,
-   `docs/standards/workflows/task-execution.md` §Pre-existing errors): a suppression, skip or `xfail`
+   except inside a task tagged `[fix-preexistente]` (a pre-existing error's declared fix): a suppression, skip or `xfail`
    added by that task's diff is FAIL, quoting the path, because the fix makes the check pass.
    When a worker reports a `BASE-RED:` line, the evidence names the base command and the spec that captures
    or fixes it; the red stays a gate FAIL (checks 3 and 4 unchanged). Empty is ok. A `severity: info` entry (`strengthened`) blocks nothing; which rewritten or removed gate line the audit absolves is its rule. A weakened task `verify:` is read elsewhere: the spec store is not in the diff.
