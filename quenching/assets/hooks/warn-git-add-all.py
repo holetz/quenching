@@ -18,6 +18,7 @@ Runs under Claude Code and the GitHub Copilot harness, from bash, PowerShell or 
 launches it through one polyglot `python -c` line. Fails open: any crash prints `{}`.
 """
 import bisect
+import io
 import json
 import re
 import shlex
@@ -127,44 +128,49 @@ PLAIN_TOKEN = re.compile(r"[();<>|&]+|[^ \t\r\n();<>|&]+")
 NOT_PLAIN = re.compile(r"""['"\\#]""")
 
 
-def _tokens(text: str) -> list[str]:
-    if not NOT_PLAIN.search(text):
-        return [*PLAIN_TOKEN.findall(text), ";"]
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+def _reader():
+    """`text -> its tokens`, over one `shlex` lexer: building one costs more than a short line."""
+    lexer = shlex.shlex("", posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
-    return list(lexer) + [";"]
+
+    def tokens(text: str) -> list[str]:
+        if not NOT_PLAIN.search(text):
+            return [*PLAIN_TOKEN.findall(text), ";"]
+        lexer.instream, lexer.state = io.StringIO(text), " "
+        return [*lexer, ";"]
+
+    return tokens
 
 
 def _streams(command: str) -> list[list[str]]:
+    tokens = _reader()
     try:
-        return [_tokens(line) for line in command.splitlines()]
+        return [tokens(line) for line in command.splitlines()]
     except ValueError:
-        return [_tokens(command)]
+        return [_reader()(command)]  # a new lexer: the failed one holds half a token
 
 
 def _git_words(words: list[str]) -> tuple[list[str], list[str]] | None:
     """The config settings (`-c`, `--config-env`) and the subcommand words of one `git`
     invocation, else None. Any global option before the subcommand is skipped."""
-    while words and ASSIGNMENT.match(words[0]):
-        words = words[1:]
-    if not words or words[0] != "git":
+    at = 0  # an index, not a slice per word: thousands of them would be quadratic
+    while at < len(words) and ASSIGNMENT.match(words[at]):
+        at += 1
+    if at == len(words) or words[at] != "git":
         return None
-    rest, configs = words[1:], []
-    while rest and rest[0].startswith("-"):
-        option = rest[0]
+    at, configs = at + 1, []
+    while at < len(words) and words[at].startswith("-"):
+        option = words[at]
+        at += 1
         if option in GLOBAL_VALUE_OPTIONS:
-            if option in ("-c", "--config-env") and len(rest) > 1:
-                configs.append(rest[1])
-            rest = rest[2:]
+            if option in ("-c", "--config-env") and at < len(words):
+                configs.append(words[at])
+            at += 1
         elif option.startswith("-c") and not option.startswith("--"):
             configs.append(option[2:])
-            rest = rest[1:]
         elif option.startswith("--config-env="):
             configs.append(option.split("=", 1)[1])
-            rest = rest[1:]
-        else:
-            rest = rest[1:]
-    return configs, rest
+    return configs, words[at:]
 
 
 def _blanket(words: list[str]) -> bool:
