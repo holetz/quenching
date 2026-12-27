@@ -258,6 +258,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/builds.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/carried.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",

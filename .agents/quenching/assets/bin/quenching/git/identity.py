@@ -109,10 +109,10 @@ def _unjudged(args, mode: str, why: str) -> tuple[int, str, str]:
 
 def scan_leaks(mode: str, remote: str, as_json: bool) -> int:
     root, push = os.getcwd(), mode == "pre-push"
-    action, found, warnings, judged = "warn", [], [], True
+    action, found, warnings, judged, unreadable = "warn", [], [], True, None
     try:
         from quenching.common.governance import LEAK_KEY, leak_mode
-        action, warnings = leak_mode(root)
+        action, warnings, unreadable = leak_mode(root)
         pats = leak.patterns(root, require_denylist=False)
         found = (leak.scan_push(root, sys.stdin.read(), pats, remote or None) if push
                  else leak.scan_staged(root, pats))
@@ -125,7 +125,8 @@ def scan_leaks(mode: str, remote: str, as_json: bool) -> int:
         carrier = "push" if push else "commit"
         lines.append(f"leak check: {'refused' if refused else 'warning'}: {len(found)} possible "
                      f"leak(s) in this {carrier}"
-                     + ("" if refused else f"; it goes on, because {LEAK_KEY} is not `block`"))
+                     + (f"; {unreadable}, so the leak check counts as `block`" if unreadable
+                        else "" if refused else f"; it goes on, because {LEAK_KEY} is not `block`"))
         lines += [f"  {finding.render()}" for finding in found[:LEAKS_SHOWN]]
         if len(found) > LEAKS_SHOWN:
             lines.append(f"  … and {len(found) - LEAKS_SHOWN} more")
