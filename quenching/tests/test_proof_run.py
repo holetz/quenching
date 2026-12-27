@@ -217,8 +217,25 @@ class TheDeclaration(Target):
         env, argv = proof_run.split("run --only=<path>", "a b; $(id) 'c")
         self.assertEqual(({}, ["run", "--only=a b; $(id) 'c"]), (env, argv))
 
-    # A script with white space, one without, and one that is the target alone.
-    SCRIPTS = ("bash -c 'echo <path>'", "bash -c 'echo;<path>'", "bash -c <path>", "bash -lc <path>")
+    # A script with white space, one without, and one behind a joined option.
+    SCRIPTS = ("bash -c 'echo <path>'", "bash -c 'echo;<path>'", "bash -ce 'echo;<path>'", "bash -c -- 'echo <path>'")
+
+    def test_a_target_that_would_be_the_whole_script_of_a_shell_is_refused(self):
+        for command in ("bash -c <path>", "bash -lc <path>", "bash -ce <path>", "bash -c -e <path>", "sh -c -- <path>",
+                        "bash -c - <path>", "zsh -ec <path>", "dash -cx <path>", "ksh -c +e <path>", "ash -c <path>",
+                        "bash -euo pipefail -c <path>", "bash -co pipefail <path>", "bash --norc -c <path>",
+                        "/bin/bash -ce <path>", "env A=1 bash -ce <path>", "A=1 bash -ce <path>",
+                        "bash -ce ' <path>; '"):
+            with self.subTest(command=command):
+                with self.assertRaises(proof_run.RunRefusal) as caught:
+                    proof_run.split(command, "tests")
+                self.assertEqual("pf-run-target", caught.exception.payload["code"])
+
+    def test_a_script_file_or_no_shell_takes_the_target_as_before(self):
+        for command in ("bash <path>", "bash -e <path>", "bash gate.sh <path>", "bash gate.sh -c <path>",
+                        "bash -- -c <path>", "bash -c 'run \"$0\"' <path>", "run -ce <path>", "run -c -- <path>"):
+            with self.subTest(command=command):
+                self.assertEqual("tests", proof_run.split(command, "tests")[1][-1])
 
     def test_a_target_never_adds_a_command_to_the_script_it_enters(self):
         for command in self.SCRIPTS:
