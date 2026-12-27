@@ -1,4 +1,5 @@
-"""The files the dependency check reads, as one commit holds them (spec 3189).
+"""The files the dependency check reads, as one commit holds them (spec 3189). It sits in `common`
+because `cq git release status` reads a commit too, and a deploy may ship it without `toolchain`.
 
 A release is of a commit, not of the checkout. The files are copied out of that commit's tree into a
 temporary folder that is its own repository top, and the readers of the checkout run on it. Nothing
@@ -8,14 +9,12 @@ from __future__ import annotations
 
 import os
 import posixpath
-import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from quenching.common.config import CONFIG_FILES, DEFAULT_PROVIDER, active_provider
 from quenching.common.ecosystems import is_read
 from quenching.common.git import _git_run, path_text
-from quenching.specs.selective import load_vulnerability_policy
 
 # No replace ref stands in for what the host holds, and a partial clone is never filled in here.
 _ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_NO_LAZY_FETCH": "1"}
@@ -130,7 +129,7 @@ def _linked_home(repo: str, sha: str, oid: str, path: str, prefix: str) -> None:
                          "cannot be read")
 
 
-def _is_configuration(path: str) -> bool:
+def is_configuration(path: str) -> bool:
     return any(path == name or path.endswith(f"/{name}") for name in CONFIG_FILES)
 
 
@@ -138,7 +137,7 @@ def hidden(snapshot: Snapshot) -> str:
     """Why a configuration file the commit lists could not be read, "" when each could: read as
     undeclared, it would turn a block off in silence."""
     return "; ".join(f"at {snapshot.sha[:12]}, {path}: {why}"
-                     for path, why in snapshot.unreadable.items() if _is_configuration(path))
+                     for path, why in snapshot.unreadable.items() if is_configuration(path))
 
 
 def policy_root(snapshot: Snapshot, repo: str) -> str:
@@ -154,16 +153,3 @@ def named(refusal: dict, snapshot: Snapshot) -> dict:
         return refusal
     return {**refusal, "message": refusal["message"].replace(str(snapshot.top) + os.sep,
                                                              f"{snapshot.sha[:12]}:")}
-
-
-def policy_at(repo: str, sha: str) -> tuple[str | None, dict]:
-    """The vulnerability policy `sha` declares, or a refusal."""
-    with tempfile.TemporaryDirectory(prefix="cq-policy-") as folder:
-        try:
-            snapshot = materialize(repo, sha, folder, only=_is_configuration)
-        except Unreadable as failed:
-            return None, {"code": "tc-revision-unreadable", "message": str(failed)}
-        if why := hidden(snapshot):
-            return None, {"code": "tc-revision-unreadable", "message": why}
-        policy, refusal = load_vulnerability_policy(policy_root(snapshot, repo))
-        return policy, named(refusal, snapshot)

@@ -110,6 +110,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/revision.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/scopes.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/slot_paths.py": "source",
@@ -731,8 +733,6 @@
     ".agents/quenching/assets/bin/quenching/toolchain/outdated.py": "source",
 
     ".agents/quenching/assets/bin/quenching/toolchain/probe.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/toolchain/revision.py": "source",
 
     ".agents/quenching/assets/bin/quenching/toolchain/sources.py": "source",
 

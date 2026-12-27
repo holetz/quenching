@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from quenching.common import revision
 from quenching.common.ecosystems import (ACTIONS, NPM, UV, Declared, declared, ecosystem_of)
 from quenching.specs.selective import (SEVERITIES, load_unchecked_exceptions,
                                        load_vulnerability_policy)
-from quenching.toolchain import revision
 from quenching.toolchain.sources import (UNKNOWN, Answer, actions_answer, npm_answer,
                                          throwaway_folder, uv_answer)
 

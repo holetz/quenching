@@ -42,7 +42,9 @@ Exit 0 ok Â· 1 the configuration asks for a stage that cannot run (`findings`) Â
 from __future__ import annotations
 
 import os
+import tempfile
 
+from quenching.common import revision
 from quenching.common.config import (GitFlowRefusal, check_flow_branches, load_config,
                                      resolve_promotion)
 from quenching.common.git import _git, _git_run
@@ -58,8 +60,8 @@ from quenching.specs.commands.testcost import ARTIFACT
 from quenching.specs.members import read_members
 from quenching.specs.parse.epics import RELEASE_TITLE, parse_items
 from quenching.specs.parse.records import record_of
-from quenching.specs.selective import load_release_stages, release_commands
-from quenching.toolchain.revision import policy_at
+from quenching.specs.selective import (load_release_stages, load_vulnerability_policy,
+                                     release_commands)
 
 
 class StatusRefusal(Exception):
@@ -378,6 +380,19 @@ def _checked_commit(repo: str, remote: str, flow: dict, enabled: dict, signals: 
     return _ask(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")[1].strip()
 
 
+def _policy_at(repo: str, sha: str) -> tuple[str | None, dict]:
+    """The vulnerability policy `sha` declares, or a refusal."""
+    with tempfile.TemporaryDirectory(prefix="cq-policy-") as folder:
+        try:
+            snapshot = revision.materialize(repo, sha, folder, only=revision.is_configuration)
+        except revision.Unreadable as failed:
+            return None, {"code": "tc-revision-unreadable", "message": str(failed)}
+        if why := revision.hidden(snapshot):
+            return None, {"code": "tc-revision-unreadable", "message": why}
+        policy, refusal = load_vulnerability_policy(revision.policy_root(snapshot, repo))
+        return policy, revision.named(refusal, snapshot)
+
+
 def release_status(repo: str, remote: str, spec: str | None) -> dict:
     """The payload; raises `StatusRefusal`, or the refusal of what it reads."""
     config, error = load_release_stages(repo)
@@ -423,7 +438,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
               and not signals["return"][1]["contained"]):
             pending = "return"
     commit = _checked_commit(repo, remote, flow, enabled, signals, pending)
-    policy, error = policy_at(repo, commit) if commit else (None, {})
+    policy, error = _policy_at(repo, commit) if commit else (None, {})
     if error:
         raise StatusRefusal(**{k: v for k, v in error.items() if k != "exit"})
     check = policy is not None
