@@ -4,7 +4,7 @@
  *   node --experimental-strip-types integrations/opencode-cache/tests/track.check.mjs
  */
 import { readFileSync } from "node:fs"
-import { DEFAULTS, hostPrice, priceOf } from "../src/core/logic.ts"
+import { DEFAULTS, priceOf } from "../src/core/logic.ts"
 import { LONG_PROMPT, MULTIPLIERS, PRICES, PRICES_DATE } from "../src/core/prices.ts"
 import { WORDS } from "../src/core/i18n.ts"
 import { applyStep, clearReset, ephemeralOf, expiresIn, explicitCache, normModel, pillText, reset, view } from "../src/track.ts"
@@ -70,10 +70,9 @@ const pt = view(first, 500 * MIN, DEFAULTS, WORDS.pt, priceOf, true)
 ok(pt.text.startsWith("ℹ️") && !/expir|restantes/i.test(pt.text), "implicit in pt-BR: still no countdown")
 ok(view(null, 0, DEFAULTS, W, priceOf, true).light === "none", "implicit with no reply yet: the waiting line")
 
-// a model the table does not know is priced by the host
+// a model the table does not know gets no price
 const odd = { ...first, model: "gpt-x" }
 ok(view(odd, 1 * MIN, DEFAULTS, W).text.includes("$") === false, "no price: no dollars")
-ok(view(odd, 1 * MIN, DEFAULTS, W, hostPrice([{ input: 3, cacheRead: 0.3, cacheWrite: 3.75 }])).text.includes("$"), "host price: dollars")
 ok(normModel("anthropic/claude-opus-4.5") === "anthropic/claude-opus-4-5", "dots between digits become hyphens")
 
 // the Desktop pill: the host truncates its label at a fixed width, so it fits without emoji or advice
