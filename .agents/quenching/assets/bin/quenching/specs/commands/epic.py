@@ -15,8 +15,10 @@ import time
 from queue import Queue
 
 from quenching.common.output import say as print, stdin
-from quenching.common.config import (azure_detect, declared_alias_provider, detect_provider,
+from quenching.common.config import (azure_detect, azure_repository, declared_alias_provider, detect_provider,
                                       origin_remote)
+from quenching.common.git import run_network
+from quenching.common.remote import alias_provider, azure_target, normalize_remote, remote_host
 from quenching.common.tools import spawn_argv
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.output import Emitter, front_fields
@@ -232,6 +234,11 @@ def _pr_view(member: dict, provider: str | None, root: str | None,
         got = json.loads(r.stdout) if r.returncode == 0 else {}
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
+    return _read_view(got, provider)
+
+
+def _read_view(got: object, provider: str | None) -> tuple[str, str, str] | None:
+    """`(state, head branch, head commit)` of one PR as its provider answered it, or None."""
     if not isinstance(got, dict):
         return None
     if provider == "azure-boards":
@@ -245,6 +252,84 @@ def _pr_view(member: dict, provider: str | None, root: str | None,
     return (state, head, str(commit or "")) if state else None
 
 
+# A PR's web page on GitHub and on Azure DevOps, with whatever a person copied after the number.
+_PR_WEB = re.compile(r"https?://([^/?#]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)(?:[/?#].*)?")
+_AZURE_WEB = re.compile(r"(https?://[^?#]+/_git/[^/?#]+)/pullrequest/\d+(?:[/?#].*)?", re.IGNORECASE)
+
+
+def _github_host(host: str) -> str:
+    return "github.com" if host == "github.com" or host.endswith(".github.com") else host
+
+
+def pr_url_of_origin(url: str, origin: str, declared: str | None = None) -> bool:
+    """Whether the PR address `url` is in the repository `origin` names: the same provider, host, organisation or
+    owner, project and repository. Only then is its number this repository's to look up. `declared` is the provider
+    the repository declares for an origin behind an SSH alias, whose own host says nothing."""
+    web = _PR_WEB.fullmatch(url)
+    if web:
+        here = normalize_remote(origin)
+        host, _, path = here.removeprefix("https://").partition("/")
+        there = _github_host(remote_host(url))
+        return path == f"{web[2]}/{web[3]}".lower() and (
+            there == _github_host(host)
+            or there == "github.com" and declared == "github" and alias_provider(origin) == "github")
+    azure = _AZURE_WEB.fullmatch(url)
+    named = [azure_target(azure[1]), azure_target(origin)] if azure else [None]
+    return all(named) and len({tuple(part.casefold() for part in found) for found in named}) == 1
+
+
+def _asked(argv: list[str], root: str | None, timeout: float) -> object:
+    """The JSON `argv` printed, or None. Past `timeout` the command and all it started are killed."""
+    try:
+        r = run_network(spawn_argv(argv), timeout=timeout, cwd=root, input=b"")
+        return json.loads(r.stdout.decode("utf-8", "replace"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _one_call(wanted: list, provider: str | None, root: str | None, timeout: float) -> list:
+    """The views of the PRs of `wanted` from ONE provider call, None where it gave none.
+
+    GitHub: one GraphQL query with an alias for each PR; a PR with no URL is read in the repository of `root`, and
+    only the PRs of one host fit. Azure DevOps: `az repos pr list` takes no ids, so one call reads the newest 1000
+    PRs of the repository and one older than those gets none."""
+    if provider == "azure-boards":
+        rows = _asked(["az", "repos", "pr", "list", "--status=all", "--top=1000",
+                       *azure_repository(root or os.getcwd()), "--output=json"], root, timeout)
+        held = {str(r.get("pullRequestId")): r for r in rows if isinstance(r, dict)} if isinstance(rows, list) else {}
+        return [_read_view(held.get(pr_number(m)), provider) for _, m, _ in wanted]
+    aliases, host, local = {}, None, False
+    for n, (_, member, repo) in enumerate(wanted):
+        web = _PR_WEB.fullmatch(_pr_target(member))
+        if web:
+            if web[1].lower() != (host := host or web[1].lower()):
+                continue
+            owner, name, number = json.dumps(web[2]), json.dumps(web[3]), web[4]
+        else:
+            number = pr_number(member)
+            if not number.isdigit():
+                continue
+            if repo:
+                owner, name = map(json.dumps, repo.split("/", 1))
+            else:
+                owner, name, local = "$owner", "$name", True
+        aliases[n] = (f"p{n}: repository(owner: {owner}, name: {name}) "
+                      f"{{ pullRequest(number: {number}) {{ state headRefName headRefOid }} }}")
+    if not aliases:
+        return [None] * len(wanted)
+    declared = "query($owner: String!, $name: String!) " if local else "query "
+    argv = ["gh", "api", "graphql", "-f", f"query={declared}{{ {' '.join(aliases.values())} }}"]
+    if local:
+        argv += ["-F", "owner={owner}", "-F", "name={repo}"]
+    if host and host != "github.com":
+        argv += ["--hostname", host]
+    # `gh` exits 1 when one PR of the query is not found, and still prints the others.
+    got = _asked(argv, root, timeout)
+    data = got.get("data") if isinstance(got, dict) else None
+    data = data if isinstance(data, dict) else {}
+    return [_read_view((data.get(f"p{n}") or {}).get("pullRequest"), provider) for n in range(len(wanted))]
+
+
 def _merge_record_explains_the_head(member: dict, state: str) -> bool:
     """Whether a `branch.work` that no longer matches the PR's head is explained by the member's own
     `merge:` record: the PR is the one the record names and it is merged. `branch:` is write-once, so
@@ -256,7 +341,8 @@ def _merge_record_explains_the_head(member: dict, state: str) -> bool:
     return bool(pr) and state == "MERGED" and named == pr
 
 
-def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict[str, str]:
+def pr_states(members: dict, root: str | None = None, timeout: int = 15, *,
+              one_call: bool = False) -> dict[str, str]:
     """`member id -> PR state` for every archived member carrying a `pr:` record, read from `root`
     (the repository `--root` names, not the process cwd) with `gh pr view`, or `az repos pr show`
     when the origin is Azure DevOps. A lookup that fails, or whose head is not the member's
@@ -267,7 +353,8 @@ def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict
     pays the slowest of them rather than their sum; the answer keeps the members' order.
 
     Under `defer_lookups` nothing waits: a member whose `merge:` record names its PR is `MERGED`
-    with no lookup, and the rest answer from memory, unverified until the background answers."""
+    with no lookup, and the rest answer from memory, unverified until the background answers. With `one_call`, a
+    process that does not defer asks the provider once for all of them, `timeout` bounding that call."""
     wanted = [(str(sid), m, split_ref(sid)[0]) for sid, m in members.items()
               if m and m["phase"] == "archive" and pr_number(m)]
     deferred = _DEFERRED
@@ -289,7 +376,9 @@ def pr_states(members: dict, root: str | None = None, timeout: int = 15) -> dict
             return _MERGED[key(w)]
         return _pr_view(w[1], key(w)[0], root, timeout, w[2])
 
-    if deferred is None and len(wanted) > 1:
+    if deferred is None and one_call:
+        views = _one_call(wanted, provider, root, timeout) if wanted else []
+    elif deferred is None and len(wanted) > 1:
         from concurrent.futures import ThreadPoolExecutor   # lazy: a leaf status never pays it
         with ThreadPoolExecutor(max_workers=min(PR_LOOKUPS, len(wanted))) as pool:
             views = list(pool.map(view, wanted))
