@@ -305,8 +305,70 @@ class SmallTierProjection(unittest.TestCase):
     info = DeclaredReading.info
     VERIFY = "      verify: python3 -m unittest discover -s tests -p test_a.py\n"
 
-    def project(self, tasks, task_id="1.1"):
-        return estimate_task(self.info(tasks), task_id, self.root)
+    def project(self, tasks, task_id="1.1", **kwargs):
+        return estimate_task(self.info(tasks), task_id, self.root, **kwargs)
+
+    def mirror(self, size):
+        path = self.root / "integrations/quenching-specs/big.py"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"x" * size)
+        (path.parent / ".generated-from.json").write_text("{}")
+        return "integrations/quenching-specs/big.py"
+
+    def command(self, tasks, write_only, json_output=True):
+        backend = MemoryBackend()
+        backend.create_spec("plans", "---\ntitle: Estimate\ndate: 2026-10-14\n---\n"
+                            f"\n## Tasks\n{tasks}\n")
+        config = self.root / ".agents/quenching.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"specs": {"estimate": {"writeOnly": write_only}}}))
+        args = argparse.Namespace(spec="1", json=json_output, worker_budget=100000, task="1.1")
+        stream = io.StringIO()
+        with patch("quenching.specs.commands.estimate.open_backend",
+                   return_value=(backend, None)), contextlib.redirect_stdout(stream):
+            self.assertEqual(0, cmd_estimate(args, str(self.root), Emitter()))
+        return json.loads(stream.getvalue()) if json_output else stream.getvalue()
+
+    def test_a_generated_mirror_adds_nothing_and_is_named_as_left_out(self):
+        mirror = self.mirror(400000)
+        row = self.project(f"- [ ] 1.1 Task\n      files: {mirror}\n" + self.VERIFY)
+        self.assertEqual(EXECUTOR_FIXED_TOKENS, row["projectedTokens"])
+        self.assertTrue(row["smallTierEligible"])
+        self.assertEqual([{"path": mirror, "bytes": 400000, "writeOnly": "generated mirror"}],
+                         row["files"])
+        self.assertEqual([{"path": mirror, "reason": "generated mirror"}], row["leftOut"])
+
+    def test_the_command_reads_the_declaration_and_names_the_glob_in_json_and_text(self):
+        (self.root / "big.json").write_bytes(b"b" * 400000)
+        task = "- [ ] 1.1 Task\n      files: a.py, big.json, out/gone.json\n" + self.VERIFY
+        payload = self.command(task, ["*.json"])
+        self.assertEqual(130 + EXECUTOR_FIXED_TOKENS, payload["projectedTokens"])
+        self.assertTrue(payload["smallTierEligible"])
+        self.assertEqual([], payload["unresolved"])
+        self.assertEqual([{"path": "big.json", "reason": "specs.estimate.writeOnly: *.json"},
+                          {"path": "out/gone.json", "reason": "specs.estimate.writeOnly: *.json"}],
+                         payload["leftOut"])
+        text = self.command(task, ["*.json"], json_output=False)
+        self.assertIn("left out: big.json — specs.estimate.writeOnly: *.json", text)
+        self.assertIn("left out: out/gone.json — specs.estimate.writeOnly: *.json", text)
+
+    def test_the_pattern_counts_even_when_declared_mirrored_or_also_in_files(self):
+        mirror = self.mirror(400)
+        for files, write_only in ((mirror, []), ("a.py", ["a.py", "integrations/*"]),
+                                  (mirror, ["integrations/*"])):
+            with self.subTest(files=files, write_only=write_only):
+                row = self.project(f"- [ ] 1.1 Task\n      files: {files}\n"
+                                   f"      pattern: {mirror}\n" + self.VERIFY,
+                                   write_only=write_only)
+                self.assertEqual(400, row["bytes"])
+                self.assertNotIn(mirror, [f["path"] for f in row.get("leftOut", [])])
+
+    def test_nothing_is_reported_left_out_without_a_mirror_or_a_matching_declaration(self):
+        task = "- [ ] 1.1 Task\n      files: a.py\n" + self.VERIFY
+        row = self.project(task, write_only=["out/*"])
+        self.assertEqual(self.project(task), row)
+        self.assertNotIn("leftOut", row)
+        self.assertNotIn("left out", self.command(task, ["out/*"], json_output=False))
 
     def test_projects_files_and_pattern_with_tokenizer_factor_and_fixed_prompt(self):
         (self.root / "b.py").write_bytes(b"b" * 400)

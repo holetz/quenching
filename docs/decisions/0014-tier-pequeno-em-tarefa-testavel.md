@@ -55,7 +55,9 @@ Claude, `gpt-6-luna` in Codex — may execute ONE task when **all** of these hol
 3. **Projected context ≤ 80,000 tokens.** Computed by `cq specs estimate --task` as
    `ceil(bytes / 4) × 1.3` over the task's `files:` and `pattern:` plus `EXECUTOR_FIXED_TOKENS`.
    The 1.3 factor is Haiku 5.5's tokenizer; 80k is a **margin under** the 100k cut, which is the
-   measured worker budget (`BUDGETS worker: 100000`) reused, not a new number.
+   measured worker budget (`BUDGETS worker: 100000`) reused, not a new number. A write-only entry of
+   `files:` (a generated mirror or a `specs.estimate.writeOnly` match) is not read by the executor
+   and is left out of the sum, the `pattern:` file never (spec 3045).
 4. **A short ladder.** One attempt on the small tier. A failed `verify:` → the session model
    **corrects on the diff** (the same rule as spec 1879's Codex executor); a second failure → the
    human.
