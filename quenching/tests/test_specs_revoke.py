@@ -401,3 +401,21 @@ class TheReaders(RevokeFixture):
         self.assertEqual(0, self.cli("discover", self.one, "decision: depois da nova")[0])
         self.assertEqual(["depois da nova"],
                          [d["text"] for d in self.status()["afterApproval"]["decisions"]])
+
+
+class TheFlows(unittest.TestCase):
+    def said(self, name: str) -> str:
+        path = ROOT / "quenching/skills/quenching-specs/references" / name
+        return " ".join(path.read_text(encoding="utf-8").split())
+
+    def test_execute_stops_on_a_revoked_spec(self):
+        text = self.said("specs-execute/step-2-tree-isolation-state.md")
+        for words in ("A `revoked` key in that `status`", "**Stop**", "`revoked` or `revoking`",
+                      "needs-human: the approval was revoked"):
+            self.assertIn(words, text)
+
+    def test_orchestrate_asks_a_person_whatever_the_complexity(self):
+        text = self.said("orchestrate.md")
+        for words in ("`revoked` needs a person", "whatever its `complexity`",
+                      "`--autonomous` does not cover it"):
+            self.assertIn(words, text)
