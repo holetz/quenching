@@ -18,8 +18,8 @@ from urllib.parse import quote, unquote
 from quenching.common.config import origin_remote
 from quenching.common.output import FINDINGS, OK, emit, refuse
 from quenching.common.remote import azure_target
-from quenching.git.pull import (POLL_S, UNSTAMPED, _az, _branch_moved, _foreign, _pr_key,
-                                _remote_ends, _spec_vs_merge, _stale_message, bind_to_head,
+from quenching.git.pull import (POLL_S, UNSTAMPED, _az, _azure_ends, _branch_moved, _foreign,
+                                _pr_key, _spec_vs_merge, _stale_message, bind_to_head,
                                 emit_checks, unreviewed)
 from quenching.git.push import _specs_note
 from quenching.specs.commands.push import sync_store
@@ -262,15 +262,8 @@ def merge_azure(args, match: re.Match) -> int:
         # and refusing then would deny a merge that already happened.
         if owns.get("carried") == (base, head):
             return None
-        source, target = ((data.get(key) or {}).get("commitId") for key in
-                          ("lastMergeSourceCommit", "lastMergeTargetCommit"))
-        if data.get("status") != "completed":
-            ends = _remote_ends(base, head, source)
-        elif source and target:   # the range it was completed over
-            ends = lambda: (str(target), str(source))  # noqa: E731
-        else:
-            ends = lambda: "the provider names no merge range"  # noqa: E731
-        bad = _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")), ends, owns)
+        bad = _spec_vs_merge(spec, number, base, head, bool(data.get("forkSource")),
+                             _azure_ends(data, base, head), owns)
         if owns:
             owns["carried"] = (base, head)
         return bad

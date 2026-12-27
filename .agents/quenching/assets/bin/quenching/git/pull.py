@@ -493,19 +493,38 @@ def _merged_ends(url: str):
     return read
 
 
-def _pr_ends(number: int, url: str) -> tuple[str, str | None, bool]:
-    """The `(base branch, head sha, is a fork's)` of a PR; a fork when the provider cannot say."""
+def _azure_ends(data: dict, base: str, head: str):
+    """The range of an Azure PR as `data` reports it: the one it was completed over, else the tips
+    the remote holds."""
+    source, target = ((data.get(key) or {}).get("commitId")
+                      for key in ("lastMergeSourceCommit", "lastMergeTargetCommit"))
+    if data.get("status") != "completed":
+        return _remote_ends(base, head, source)
+    if source and target:
+        return lambda: (str(target), str(source))
+    return lambda: "the provider names no merge range"
+
+
+def _pr_ends(number: int, url: str, head: str) -> tuple:
+    """The `(base branch, head sha, is a fork's, range reader)` of a PR of `head`; a fork when the
+    provider cannot say. A merged PR is read over what it merged: today's tips no longer tell."""
     if _provider() != "azure-boards":
         sha, _, base, _, fork = _view(url)
-        return base, sha or None, fork
+        state = _state(url)
+        if state == "MERGED":
+            return base, sha or None, fork, _merged_ends(url)
+        ends = (_remote_ends(base, head, sha or None) if state
+                else lambda: "the provider does not say whether the pull request is merged")
+        return base, sha or None, fork, ends
     _, out, _ = _az("repos", "pr", "show", f"--id={number}", *azure_detect(os.getcwd()),
                     "--output=json")
     try:
         data = json.loads(out)
-        return (str(data["targetRefName"]).removeprefix("refs/heads/"),
-                str(data["lastMergeSourceCommit"]["commitId"]), bool(data.get("forkSource")))
-    except (json.JSONDecodeError, KeyError, TypeError):
-        return "", None, True
+        base = str(data["targetRefName"]).removeprefix("refs/heads/")
+        return (base, str(data["lastMergeSourceCommit"]["commitId"]),
+                bool(data.get("forkSource")), _azure_ends(data, base, head))
+    except (json.JSONDecodeError, AttributeError, KeyError, TypeError):
+        return "", None, True, None
 
 
 def unreviewed(spec: str | None, head: str | None, base: str, branch: str,
@@ -984,11 +1003,10 @@ def _record(args) -> int:
     owns: dict = {}
     bad = _spec_vs_head(args.spec, args.head)
     if bad and bad["code"] == "git-pr-spec-head-mismatch":   # only then are the PR's ends read
-        base, sha, fork = _pr_ends(number, url)
+        base, sha, fork, ends = _pr_ends(number, url, args.head)
         if fork:
             bad = {**bad, "message": bad["message"] + carried.how(args.spec)}
         else:
-            ends = _remote_ends(base, args.head, sha)
             bad = (_spec_vs_head(args.spec, args.head,
                                  other=_long_branch(base, args.head, ends, owns))
                    or unreviewed(args.spec, sha, base, args.head, owns) if base else bad)
