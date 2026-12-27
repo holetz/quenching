@@ -136,8 +136,12 @@ class TheSummingSteps(unittest.TestCase):
         shutil.copytree(self.kept / "coverage", self.tmp / "coverage")
 
     def bash(self, script: str, cwd: pathlib.Path = REPO_ROOT, **env: str):
+        # The gate exports a `python3` function; a step of the workflow starts without it, and it
+        # would win over a stub on the PATH.
+        clean = {name: value for name, value in os.environ.items()
+                 if not name.startswith("BASH_FUNC_")}
         return subprocess.run([BASH, "-e", "-c", script], cwd=cwd, capture_output=True, text=True,
-                              env={**os.environ, "RUNNER_TEMP": str(self.tmp), **env}, check=False)
+                              env={**clean, "RUNNER_TEMP": str(self.tmp), **env}, check=False)
 
     def test_any_result_of_the_parts_but_success_is_red(self):
         for _, gate, _ in GATES:
