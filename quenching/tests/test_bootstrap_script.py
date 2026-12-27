@@ -468,6 +468,14 @@ class TheAccessItems(unittest.TestCase):
         self.assertIn("ok     opencode-access", again.stdout)
         self.assertIn("`*`: ask prevail", again.stdout)
 
+    def test_an_allow_for_everything_needs_no_rule_of_ours(self):
+        machine = self.machine(["opencode"])
+        config = machine.home / ".config" / "opencode" / "opencode.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"permissions": [
+            {"action": "*", "resource": "*", "effect": "allow"}]}), encoding="utf-8")
+        self.assertIn("ok     opencode-access", machine.run("--check").stdout)
+
     def test_no_global_opencode_config_gets_the_v1_object(self):
         machine = self.machine(["opencode"])
         done = machine.run("--write")
