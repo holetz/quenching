@@ -3,7 +3,7 @@
 A repair is a spec that carries the `repair` record. It closes the reproduced findings of one review
 together, proves each with tests written before the fix, and is read again by the reviewer before
 its one gate and one PR. Every flow recognises it by that record, which `status` shows as `repair`.
-Without the record nothing here applies. Why it is so: `/docs/standards/workflows/repair.md`.
+Without the record nothing here applies.
 
 Only `specs_write(verb="repair_set")` writes the record and its artifact `repair.json`, in one commit
 sent at once. It exists on the git store alone. The states:
@@ -43,7 +43,8 @@ together, in one repair. Findings of no review enter only when a person names th
 
 **A named one with no reproduction becomes a spec.** Create, or reuse, one titled
 `Reproduce and fix <name>` for those of that name, and give them to it:
-`specs_write(verb="finding_set", finding=<id>, spec=<new id>, from_state="repair:<name>")`. An `open`
+`specs_write(verb="finding_set", finding="<id>,<id>", spec=<new id>, from_state="repair:<name>")`, one
+call for all of them. An `open`
 one with no reproduction is left as it is.
 
 **The plan is short.** Each section in a few lines; `verification: per-task`; no refine. One task for
@@ -217,7 +218,8 @@ The branch stays, unmerged. In this order:
    `## Design` names the approach that failed, the defect of each round and an approach of another
    shape; the cases of `repair.json` stay valid for it. Its develop runs the refine, with the lenses
    alternatives and critique, under `autonomous` too;
-2. move each finding: `specs_write(verb="finding_set", finding=<id>, spec=<new id>, from_state="repair:<repair id>")`;
+2. move the findings in one call:
+   `specs_write(verb="finding_set", finding="<id>,<id>", spec=<new id>, from_state="repair:<repair id>")`;
 3. write the reason in `## Outcome` and close the repair:
    `specs_write(verb="promote", spec=<id>, outcome="abandoned")`.
 
@@ -226,13 +228,15 @@ When nobody can do it now, write a `blocked:` line on the repair (`discover`) th
 ## The closing
 
 A finding closes after the merge, once its repair is archived as `done`: read `phase: archive` and
-`outcome: done` first. Whoever finds the row closes it, whichever session archived the repair. For
-each row of `specs_read(verb="findings")` with `settle: true` whose `from` is `repair:<repair id>`:
+`outcome: done` first. Whoever finds the row closes it, whichever session archived the repair. The
+rows of `specs_read(verb="findings")` with `settle: true` whose `from` is `repair:<repair id>` go in
+one call, `finding="<id>,<id>"`:
 
 - **archived as `done`** →
-  `specs_write(verb="finding_set", finding=<id>, resolve="<what changed>, PR <n>", proof="spec:<repair id>", from_state="repair:<repair id>")`,
+  `specs_write(verb="finding_set", finding="<id>,<id>", resolve="<what changed>, PR <n>", proof="spec:<repair id>", from_state="repair:<repair id>")`,
   for every severity. The proof is the spec, since a squash can drop a commit of the branch;
 - **archived as `abandoned`** → `spec=<id>` when a `Redesign after repair <repair id>` exists, else
   `reopen=<why>`, with the same `from_state`.
 
-`sp-finding-moved` is reported, never forced: somebody else changed the finding.
+A row of `results` refused `sp-finding-moved` is reported, never forced: somebody else changed the
+finding.

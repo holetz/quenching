@@ -208,8 +208,9 @@ The report states the **cost** — a fresh checkout carries only what git tracks
 dependencies, no `.env`, no venv, no build output — and the `worktreeSetup` command that closes it
 where the target declares one.
 
-**A plain branch** is taken only on the human's explicit request: `git checkout -b` in the current
-checkout, the same `branch:` record, no setup.
+**A plain branch** is taken only on the human's explicit request: `QUENCHING_PRIMARY_BRANCH=1 git
+checkout -b` in the current checkout (the prefix passes `shared.git.worktreeGuard`, for that request
+only), the same `branch:` record, no setup.
 
 ### A worktree the harness cut is adopted, never cut again
 

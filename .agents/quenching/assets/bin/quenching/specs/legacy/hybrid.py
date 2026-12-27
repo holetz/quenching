@@ -25,7 +25,7 @@ from quenching.common.frontmatter import key_name, parse_frontmatter
 # sub-issues, a listing of 8 pages and 4.4 MB taking 8.4s that EVERY specs command pays, and a
 # `write_spec` on a ten-task spec spending twelve round trips where one would do.
 #
-# What the collapse buys, beyond the calls: the round-trip obligation `spec-backend.md` puts on
+# What the collapse buys, beyond the calls: the round-trip obligation of
 # an external backend stops being a property to check and becomes the thing that is stored. No
 # anchors, no positional keys, no two-part retirement of a removed task's marker — the three
 # mechanisms that produced this backend's only two measured defects (every `### N.` group
@@ -126,6 +126,13 @@ def marker_displaced(body: str, by_tool: bool) -> bool:
     if hybrid_unwrap(body)[1] or _CARD_MARKER.match(body) or not _MARKER_ANYWHERE.search(body):
         return False
     return by_tool or bool(_MARKER_ANYWHERE.search(_CODE.sub(" ", body)))
+
+
+def marker_quoted(body: str, by_tool: bool) -> bool:
+    """Whether a text that is no spec and no card holds the marker only as a quotation."""
+    body = (body or "").replace("\r\n", "\n")
+    return not (hybrid_unwrap(body)[1] or _CARD_MARKER.match(body) or marker_displaced(body, by_tool)
+                ) and bool(_MARKER_ANYWHERE.search(body))
 
 
 HYBRID_PART_MARKER_RE = re.compile(r"\A<!--\s*quenching-spec-part:\s*(\d+)/(\d+)"

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import os
 
-from quenching.common.config import load_config, namespace, repeated_key, repository_document
+from quenching.common.config import (UNREADABLE, config_name, find_repo_root, hidden_config,
+                                     load_config, namespace, repeated_key, repository_document)
 from quenching.common.opencode_guard import (GITHOOKS, _hooks_path, _hooks_text, guard_report,
                                              hooks_call)
 
@@ -25,46 +26,65 @@ HOOK_CONTROLS = (
 )
 
 
-def leak_mode(root: str) -> tuple[str, list[str]]:
-    """`(mode, warnings)` of `shared.git.leakCheck`, read raw from the repository's own file so no
-    user or local layer relaxes a declared block. What cannot be read is `warn`, and said."""
+def leak_mode(root: str) -> tuple[str, list[str], str | None]:
+    """`(mode, warnings, unreadable)` of `shared.git.leakCheck`, read raw from the repository's own
+    file so no user or local layer relaxes a declared block. A file that is there and cannot be read
+    may declare `block`, so it counts as `block`, and `unreadable` names it as the cause."""
     document, info, refusal = repository_document(root)
-    if refusal or info.get("unparseable"):
-        return "warn", [f"the configuration cannot be read, so {LEAK_KEY} is unknown"]
+    if refusal:
+        return "warn", [f"the configuration cannot be read, so {LEAK_KEY} is unknown"], None
+    path, reason = info.get("path"), info.get("unparseable")
+    if not reason and info.get("name") == "file" and not info.get("present"):
+        if hidden := hidden_config(find_repo_root(root)):
+            path, reason = hidden, UNREADABLE
+    document = document or {}
+    if not reason and "shared" in document:
+        if not isinstance(document["shared"], dict):
+            reason = "`shared` is not an object"
+        elif not isinstance(document["shared"].get("git", {}), dict):
+            reason = "`shared.git` is not an object"
+    if reason:
+        cause = f"{config_name(path)} cannot be read ({reason})"
+        return "block", [f"{cause}, so the leak check counts as `block`"], cause
     warnings = []
     if twice := repeated_key(info.get("duplicateKeys"), LEAK_KEY):
         warnings.append(f"`{twice}` is declared more than once, so {LEAK_KEY} may not be the one "
                         "meant; join the declarations")
-    shared = (document or {}).get("shared")
-    git = shared.get("git") if isinstance(shared, dict) else None
-    value = git.get("leakCheck", "warn") if isinstance(git, dict) else "warn"
+    value = document.get("shared", {}).get("git", {}).get("leakCheck", "warn")
     if value not in LEAK_MODES:
         warnings.append(f"{LEAK_KEY} is not one of {', '.join(LEAK_MODES)}; it only warns")
         value = "warn"
-    return value, warnings
+    return value, warnings, None
 
 
 def leak_hooks(root: str) -> dict:
-    """What the leak check does in this clone: `{deployed, hooksPath, active, mode, warnings,
-    command}`; `active` when the hooks git runs call it, `None` when git could not answer."""
+    """What the leak check does in this clone: `{deployed, hooksPath, active, mode, declared,
+    warnings, command}`; `active` when the hooks git runs call it, `None` when git could not answer."""
     readable, hooks_path = _hooks_path(root)
     active = None if readable is None else bool(hooks_path) and hooks_call(
         root, hooks_path, "git leak", "security leak", "assets/githooks/{name}")
-    mode, warnings = leak_mode(root)
+    mode, warnings, _ = leak_mode(root)
+    try:    # an explicit value is the project's answer; the mode alone does not say it was given
+        declared = repository_document(root)[0]["shared"]["git"]["leakCheck"] in LEAK_MODES
+    except (KeyError, TypeError):
+        declared = False
     return {"deployed": os.path.isdir(os.path.join(root, GITHOOKS)), "hooksPath": hooks_path,
-            "active": active, "mode": mode, "warnings": warnings,
+            "active": active, "mode": mode, "declared": declared, "warnings": warnings,
             "command": None if active else HOOKS_COMMAND if not hooks_path
             else f"the hooks in core.hooksPath {hooks_path} must call {GITHOOKS}"}
 
 
-def declared_controls(root: str) -> dict:
+def declared_controls(root: str) -> tuple[dict, str | None]:
+    """`(declared, unreadable)`: each control, `None` (unknown) while the file cannot be read."""
     shared = namespace(load_config(root, detect_provider_info=False), "shared")
     git = shared.get("git") if isinstance(shared.get("git"), dict) else {}
     identity = shared.get("gitIdentity")
-    return {"protectBranches": git.get("protectBranches") is True,
-            "subjectPatterns": bool(git.get("subjectPatterns")),
-            "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,
-            "leakCheck": leak_mode(root)[0] == "block"}
+    mode, _, unreadable = leak_mode(root)
+    declared = {"protectBranches": git.get("protectBranches") is True,
+                "subjectPatterns": bool(git.get("subjectPatterns")),
+                "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,
+                "leakCheck": mode == "block"}
+    return (dict.fromkeys(declared) if unreadable else declared), unreadable
 
 
 def _hooks_command(githooks_report: dict) -> str:
@@ -76,8 +96,9 @@ def _hooks_command(githooks_report: dict) -> str:
 
 
 def report(root: str, env: dict | None = None, *, harnesses: list[str] | None = None) -> dict:
-    """`{declared, active, findings}`: what the repository declares, what runs, what does not."""
-    declared = declared_controls(root)
+    """`{declared, active, findings}`: what the repository declares, what runs, what does not;
+    plus `unreadable`, the cause, while the declared controls are unknown."""
+    declared, unreadable = declared_controls(root)
     guard = guard_report(root, env, harnesses=harnesses)
     githooks, hooks_path = _hooks_path(root)
     declared["opencode"] = guard is not None
@@ -94,9 +115,13 @@ def report(root: str, env: dict | None = None, *, harnesses: list[str] | None = 
                          "message": "the opencode harness is deployed without the "
                                     "quenching-guard plugin; " + _hooks_text(guard),
                          "command": PLUGIN_COMMAND})
-    return {"declared": declared, "active": active, "findings": findings}
+    return {"declared": declared, "active": active, "findings": findings,
+            **({"unreadable": unreadable} if unreadable else {})}
 
 
 def lines(governance: dict) -> list[str]:
-    return [f"governance: {item['control']} inert — {item['message']}; run: {item['command']}"
+    unknown = governance.get("unreadable")
+    head = [f"governance: declared controls unknown — {unknown}; repair it and run cq doctor "
+            "again"] if unknown else []
+    return head + [f"governance: {item['control']} inert — {item['message']}; run: {item['command']}"
             for item in governance["findings"]]

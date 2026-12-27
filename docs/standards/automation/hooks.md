@@ -4,10 +4,10 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
+source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -212,11 +212,24 @@ counts as a run.
 <!-- rules -->
 
 **What is being committed or pushed is searched for leaked secrets.** The shipped `pre-commit` and
-`pre-push` call `cq git leak` after the identity check. It judges the staged version of each staged
+`pre-push` look for leaks after the identity check. It judges the staged version of each staged
 file, or the added lines, messages and emails of the commits the push publishes, and never the whole
 tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed and the operation goes
 on; at `block` it is refused. The hook refuses on exit 10 alone: a check that is missing, fails or
-passes 60 seconds is one line on stderr, under `block` too. What counts as a leak is owned by
+passes 60 seconds is one line on stderr, under `block` too.
+
+**A configuration that cannot be read counts as `block`**, because it may declare it: the file is
+there and unreadable, or `shared` or `shared.git` is not an object. The warning and the refusal name
+that file as the cause, and `cq doctor` reports no `leakCheck` control for it. The scan still refuses
+on a finding alone. In the shipped hooks the identity check reads the same file first and stops the
+hook with its own one line, so the leak check says nothing there; `cq git leak` called by a
+repository's own hooks is where the `block` shows.
+
+**`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
+first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
+10 the leak one. Any other code is no answer (a `cq` without the flag, a killed process), and the hook
+makes the two calls one at a time: the identity refuses when it cannot run, the leak check does not.
+`pre-push` keeps the two calls. What counts as a leak is owned by
 [security-pillar.md](../architecture/security-pillar.md) §The leak gate.
 
 ## The branch protection githooks
@@ -227,7 +240,7 @@ passes 60 seconds is one line on stderr, under `block` too. What counts as a lea
 but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
 `assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
 identity and leak checks. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
-the leak scan and then the shipped ones.
+the shipped ones, `pre-push` after its own leak scan.
 
 It judges only where `shared.git.protectBranches` is `true`
 ([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:
@@ -378,10 +391,56 @@ every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a doubl
 break is refused, and so is `if` on any event but `PreToolUse` and `PostToolUse`, the two where the
 skip was measured (below): on `SessionStart` a handler carrying it never runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
 subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
-form no rule names (`/usr/bin/git commit`, `bash -c "git commit …"`) reaches no body. A command that
+form no rule names (`bash -c "git commit …"`) reaches no body. A command that
 matches two rules starts two processes, whose identical denies the harness combines. A body whose
 check cannot be written as such rules declares no `if`. A harness that ignored the field would run
 every handler on every call.
+
+**A command behind `env`.** The [hooks reference](https://code.claude.com/docs/en/hooks) says
+"Leading `VAR=value` assignments are stripped before matching", and the
+[permissions page](https://code.claude.com/docs/en/permissions) lists the wrappers it strips
+(`timeout`, `time`, `nice`, `nohup`, `stdbuf`, `command`, `builtin`, `noglob`) without `env`. So
+`guard-shell` names `Bash(env *)` itself. Measured on 2026-12-27 (CLI 2.1.358, Linux, `claude -p` in
+a throwaway project whose hooks wrote a marker and denied the call):
+
+| Command | `Bash(env *)` | The program's own rule |
+| --- | --- | --- |
+| `env -i gh pr merge 1`, also after `ls &&` | runs | `Bash(gh pr *)` runs too |
+| `env FOO=1 git push` | runs | `Bash(git *)` runs too |
+| `env -i gh -R o/r pr merge 1`, `env -i /usr/bin/gh pr merge 1` | runs | `Bash(gh pr *)` does not |
+| `/usr/bin/env -i gh pr merge 1` | does not | `Bash(gh pr *)` runs |
+| `FOO=1 git push` | does not | `Bash(git *)` runs |
+
+That CLI looks past `env` in fact, which neither page promises: the rule covers what the program's own
+rule misses, and every `env …` command if that reading changes. Cost: one more hook start, median 36 ms (30
+runs, `env FOO=1 ls`), only on a command that has an `env …` part.
+
+**`guard-shell` names `git`, `gh` and `az` by name and by path** (`Bash(gh *)`, `Bash(*/gh *)`, the
+same for the other two, and the `PowerShell(…)` twins). Measured on 2026-12-27 (CLI 2.1.358, Linux,
+`claude -p` in a throwaway project: one handler per rule wrote a marker, and one with no `if` denied
+every call, so no command ran):
+
+| Command | Rule that starts, of the two |
+| --- | --- |
+| `gh --version`, `gh`, `gh -R o/r pr view 1 --help`, `"gh" --version` | `Bash(gh *)` |
+| `/usr/bin/gh …`, `./gh …`, `"/usr/bin/gh" …`, also after `FOO=1` or `ls &&` | `Bash(*/gh *)` |
+| `git …`, `az …` by name; `/usr/bin/git …`, `/usr/bin/az …` | the same pair of each program |
+| `gh.exe --version` in the Bash tool | neither |
+
+A rule that names more than the program (`gh pr *`, `*/gh *`, `*/az *`, `az *repos pr *`) also started
+on a line with `$(…)` or backticks where `gh *` and `az *` did not. On every probed line where
+`Bash(gh pr *)` or `Bash(az *repos pr *)` started, `Bash(*/gh *)` or `Bash(*/az *)` started too, so
+`guard-shell` dropped the two narrow rules; `deny-claude-coauthor` keeps its `gh pr *`, so a `gh pr`
+call starts two processes. In the PowerShell tool (`pwsh` on Linux; Windows was not run) `gh *` and
+`az *` started on every line the narrow rules did, case was ignored, `gh.exe` started
+`PowerShell(gh *)`, and `& $gh pr merge 1` started no rule, the narrow ones included. No rule names a
+backslash path: not measured. Sources, read
+as search excerpts: the [permissions page](https://code.claude.com/docs/en/permissions) gives
+`PowerShell(…)` rules the shape of the Bash ones, resolves common aliases and ignores case; the
+[hooks reference](https://code.claude.com/docs/en/hooks) says a rule naming more than the program
+runs the hook on `$(…)`, backticks or `$VAR`. Neither excerpt mentions `.exe`: what is said of
+`gh.exe` here is measured only, and nothing was run on Windows. Cost: a call that started nothing before, as `gh --version`, pays one
+guard start, median 44 ms (30 runs), beside 30 ms for the command.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
@@ -532,7 +591,9 @@ both guards replace the rules above by one: they deny `gh pr create`, `gh pr new
 `origin/HEAD` points at (`main` and `master` when the clone does not say), except the declared `integrationBranch`,
 and the declared `releaseBranch` (`main` when that is not a name), compared without `refs/heads/` on either side; a new PR naming no base goes into the default
 branch and is denied too. A PR into any other branch, a commit and a push pass, and the denial lifts once the key is
-corrected and `cq deploy --write` rewrites `rules.json`. The denial names the configuration file the deploy reads,
+corrected and `cq deploy --write` rewrites `rules.json`. **A padded name.** An `integrationBranch`, `releaseBranch`
+or `promotion` with blanks around it is judged twice by the PR rules, as written and trimmed (as `cq` reads it), and one
+refusal is enough: until the key is corrected, a PR only one of the two readings refuses is refused. The denial names the configuration file the deploy reads,
 the legacy `.claude/quenching.json` while it exists. In the hook, a brace expansion among the words of a new PR is
 also denied while the flow cannot be read. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
@@ -544,11 +605,11 @@ with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (als
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. An option before the program (`env -i`) still hides it from every rule but the push, the branch deletion, the clean one and, when the option is `-C` or `--chdir`, the branch-switch one. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
+destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. In Claude Code the hook starts only for a command one of its `if` rules matches; `Bash(env *)` starts it for `env …`, as measured above. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
-plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
+copy by variable, alias or script goes unseen. Its `if` names `git`, `gh` and `az`, by name and by path, for both shells, the wrapped push and branch
+rules, plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*`, `*.env*` and `env *` for `Bash` and `*worktree add*` for
 `PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
 inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
@@ -558,8 +619,7 @@ reads the command text, so an alias or a variable goes unseen: a guard, not a bo
 common one, `cd`, `git -C` and `env -C`/`--chdir` followed; a directory `env` is given or a `cd` goes to that the text does not fix, as a variable, a substitution or a glob, counts as the primary; so does a call given `--git-dir`, `--work-tree`, `GIT_DIR` or `GIT_WORK_TREE`, whatever directory it runs in) off what it has checked out, because every session working
 there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
-`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
-`--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a
+`master` when neither `origin/HEAD` nor `releaseBranch` says the default), every file restore and everything in a linked worktree or a
 submodule. `-B`, `-C`
 and `--force-create` over an existing local branch other than the free ones are denied, since they
 switch to it and rewrite it; `--force` creates nothing. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
@@ -567,15 +627,36 @@ denied only when the files name a commit (a local or remote branch, a tag, a sha
 ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
 reftable format included, and so do `gh pr checkout`, `git bisect` and `git stash branch`.
 
+**Creating and entering a branch.** Under the same key, the same primary checkout is also refused a
+call that creates a branch and moves onto it: `checkout -b`/`--orphan`/`-t`/`--track`, `switch
+-c`/`--create`/`--orphan`/`-t`/`--track`, and `-B`, `-C`, `--force-create` with a name no local
+branch has. It applies only where the repository uses slots: a `<repo>-slot-N` worktree is registered
+in `<git directory>/worktrees/*/gitdir`, read from the files; no slot, or a list that cannot be read,
+passes. `git branch <name>` moves nothing and stays free, as do the free branches above. Two passes:
+a name starting with `back-merge/` (the recipe `cq git back-merge` prints on a conflict), and a call
+prefixed `QUENCHING_PRIMARY_BRANCH=1`, the person's request for a plain branch, which lifts this
+refusal alone, never the switch to an existing branch. The prefix is written by the flow text
+([isolation.md](../../../quenching/references/git/isolation.md)) and never by the refusal; anything
+that writes a command can write it, and PowerShell has no such prefix form.
+
+**A creation is refused only where the folder is read.** Unlike the switch to an existing branch,
+which takes an unreadable folder for the primary checkout, a creation passes when the folder of the
+call cannot be read: a `cd`, `git -C` or `env -C` to a variable, a substitution or a directory that
+does not exist yet, or a `GIT_DIR`/`--git-dir` that cannot be read. It guards against accidents, not
+intent, so `eval`, `xargs`, `find -exec`, `sudo -u`, `git symbolic-ref` and a folder hidden in a
+variable pass. A slot deleted but not pruned still counts as registered.
+
 **Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
 quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is
 judged too). After a `cd` to a directory that does not exist, a switch joined by anything but `&&`
-is also judged where the shell stayed. A constant text given to `sh -c` or `bash -c` is judged as a
+is also judged where the shell stayed. A `~user` is that user's home; the OpenCode guard finds it in
+`/etc/passwd` and also judges the text with the name left as written, so it may refuse a switch the
+hook lets pass. A constant text given to `sh -c` or `bash -c` is judged as a
 command, from the directory of its segment, its denials only. The body of a here-document whose
 group is piped to a shell is that shell's input. Known limits, both bodies: a script written and run
 in the same call; a `"$( )"` or a backtick is read where the call starts, not after its `cd`; a
 branch named by a substitution (`git checkout $(…)`); `eval`, `xargs`, `coproc`, `find -exec`,
-`env -i`/`-u`/`-S`, a process substitution. A guard against accidents, not against a way around.
+`env -S`, a process substitution. A guard against accidents, not against a way around.
 
 **Text bodies.** The search for substitutions inside double quotes skips the body of a closed
 here-document with a quoted delimiter only where its reader is known not to run it: it is written to a

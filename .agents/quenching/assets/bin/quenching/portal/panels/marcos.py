@@ -12,11 +12,13 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
+from functools import partial
 from typing import Any, Callable, Mapping
 
 from quenching.common.dates import today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
+from quenching.portal.panels.reading import archived_verdicts, unproven
 from quenching.portal.words import noted, tr, trn
 
 Verb = Callable[..., dict]
@@ -24,6 +26,11 @@ Verb = Callable[..., dict]
 #: The words of a milestone's situation, with the tone of the seal.
 SITUATION = {"delivered": (noted("Entregue"), "ok"), "late": (noted("Atrasado"), "critical"),
              "risk": (noted("Em risco"), "attention"), "on-time": (noted("No prazo"), "ok")}
+#: Why a milestone shows no forecast, by the verdicts its stories carry.
+NO_FORECAST = {("unmerged",): noted("Sem previsão: há story com pull request sem merge."),
+               ("unread",): noted("Sem previsão: há story ainda não lida."),
+               ("unmerged", "unread"): noted("Sem previsão: há story com pull request sem merge e story ainda não "
+                                             "lida.")}
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -104,6 +111,26 @@ def situation(meta: Mapping[str, Any], totals: Mapping[str, int], seen: Mapping[
     return "on-time" if seen and seen.get("risk") == "on-track" else None
 
 
+def done_by_stories(verb: Verb, ctx: PortalContext, idents: list[str]) -> set[str]:
+    """Which of the milestones `idents` have stories and none left, as the Marcos screen counts them, from their scopes
+    in one read; none when that read is refused."""
+    try:
+        scopes = verb(ctx, "scopes", *idents)["scopes"]
+    except Refused:
+        return set()
+    verdicts = archived_verdicts(partial(verb, ctx),
+                                 [r["id"] for rows in scopes.values() for r in rows if r["phase"] == "archive"],
+                                 lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
+    found = set()
+    for ident, rows in scopes.items():
+        stories = [r for r in rows if r["story"]]
+        done = sum(1 for r in stories if r["done"])
+        totals = {"total": len(stories), "done": done, "remaining": len(stories) - done, "blocked": 0}
+        if situation({}, unproven(totals, rows, verdicts), None) == "delivered":
+            found.add(ident)
+    return found
+
+
 class Milestones:
     """Every declared milestone with its scope, read once per request."""
 
@@ -112,15 +139,23 @@ class Milestones:
         declared = verb(ctx, "milestones").get("milestones") or []
         self.list: list[dict[str, Any]] = []
         self.by_spec: dict[str, list[str]] = {}
-        for meta in declared:
+        views = [(meta, verb(ctx, "milestones", str(meta["id"]))) for meta in declared]
+        archived = [r["id"] for _, view in views for r in view.get("specs") or () if r.get("phase") == "archive"]
+        verdicts = archived_verdicts(       # one read for every milestone
+            partial(verb, ctx), archived,
+            lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
+        for meta, view in views:
             ident = str(meta["id"])
-            view = verb(ctx, "milestones", ident)
-            totals = {k: int((view.get("totals") or {}).get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
+            totals = unproven(view.get("totals") or {}, view.get("specs") or (), verdicts)
+            doubts = tuple(sorted({r["verdict"] for r in view.get("specs") or ()
+                                   if r.get("story") and r.get("verdict")}))
+            off = tr(NO_FORECAST[doubts]) if doubts and not meta.get("delivered") else None
             open_due = not meta.get("delivered") and totals["remaining"] and meta.get("due")
-            seen = forecast(verb, ctx, ident) if open_due else None
+            seen = forecast(verb, ctx, ident) if open_due and not off else None
             word = situation(meta, totals, seen)
             rows = {str(r["id"]): r for r in view.get("specs") or ()}
             self.list.append({
+                "forecast_off": off,
                 "id": ident, "name": str(meta.get("name") or ident), "due": meta.get("due") or None,
                 "delivered": meta.get("delivered") or None, "totals": totals, "forecast": seen,
                 "situation": None if word is None else {"key": word, "word": tr(SITUATION[word][0]),

@@ -67,6 +67,7 @@ EDITS = {
     # The minimal building cycle, the one command whose review lives in the PR.
     "forkAllowed": [_SKILLS + "quenching-specs-cycle/SKILL.md"],
     "fork": _expression(re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)),
+    "forkKeyed": _expression(re.compile(r"""^[ \t]*(?:"context"|'context'|context(?=[ \t]))[ \t]*:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)),
     "haiku": _expression(re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)),
     "leak": {"patterns": {label: _expression(pattern, "u")
                           for label, pattern in leak_patterns.GENERIC_PATTERNS.items()},

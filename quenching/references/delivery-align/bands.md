@@ -15,7 +15,7 @@ bounded shape repair. They do not authorize a deployment or a release.
 | `delivery-trigger-unreachable` | Connect the declared trigger to an intended job or stage, then rerun the verifier. |
 | `delivery-stage-unreachable` | Repair the stage dependency or remove the stale declared stage under the target owner's review, then rerun the verifier. |
 | `delivery-checkout-missing` | Add the checkout provenance required by the job's commands, then rerun the verifier. |
-| `delivery-setup-missing` | Add the declared runtime or dependency setup required by the job, then rerun the verifier. |
+| `delivery-setup-missing` | Add the declared runtime or dependency setup required by the job, then rerun the verifier. A setup in a local steps template or the `uv` install script counts, and a `python` job whose repository scripts import only the standard library needs none. |
 | `delivery-runtime-drift` | Align the workflow runtime with the toolchain declaration, or hand the version choice to the toolchain owner when none is declared. |
 | `delivery-release-unreachable` | Repair the release path's reachability from the pipeline without choosing its promotion policy, then rerun the verifier. |
 

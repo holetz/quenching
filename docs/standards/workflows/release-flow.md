@@ -2,12 +2,12 @@
 type: standard
 title: Release flow — the conductor and the specs side
 description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
-resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
+resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/git/release_files.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063 and 3149; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
+source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063, 3149 and 3173; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
 maintainer: quenching
 ---
 
@@ -70,6 +70,19 @@ with members `unstamped` is still pending.
   is still running after one of its jobs ended red and no later attempt ended that job green. Where the
   host does not say how the jobs of such a run ended, the answer is `unknown`. With no red job, a cancelled
   or unfinished run decides nothing.
+- **A job that only told of a cancellation is not red.** In a cancelled run, a red job that started after
+  a cancelled job of the same attempt ended, as a summary job that always runs does, does not stop the
+  tag. With a time missing, or equal times, it does. A job stopped by its own timeout also ends
+  `cancelled`, so the real failure of a later job that depends on it may be excused: accepted, because
+  every required check still has to end green.
+- **What did not come whole, or was not understood, proves nothing.** A run or build list that was cut,
+  or a list of required checks or build policies that may miss one, answers `unknown` where it would
+  have answered `proved`; what was listed as red or missing keeps its answer. On GitHub the answers
+  about the branch protection are understood only in the shapes the code lists, ruleset and classic
+  alike: each required check with a non-empty text name, the required-checks block with its `contexts`
+  and no unknown key. Anything else is `unknown`, "the protection of <branch> was not understood", with
+  or without other checks. A protection or a block that is absent or null is understood. The other
+  readers of those lists, such as `cq git preflight`, keep theirs.
 - **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
   nothing is skipped.
 
@@ -107,20 +120,58 @@ A cost verdict of `stop` or `unknown` is always the human's.
 This repository's own `/release` is the same flow under its configuration (promote everything, version
 lockstep, publish, return), kept as a skill of its own.
 
+**What a target's files say about its releases** is read by `cq git release files`
+(`git_read(verb="release_files")`), from the remote's commits, for `/quenching-align flows`:
+
+- **Version files** (`package.json`, `pyproject.toml`, `Cargo.toml`, `VERSION`, root only, at the
+  primary's tip) against the version tag nearest to it, by `X.Y.Z`. `behind` needs a lower file that
+  carried a tag's own version at one of the last 5 tags.
+- **The changelog:** of the last 30 pull requests of the base, how many edited the root
+  `CHANGELOG.md`. `shared` is at least half, over 10 or more. It is a count of edits and never a claim
+  that pull requests conflicted. A fragment folder, or no changelog, says nothing.
+- **It cannot tell** (`unknown`, with the reason) over a shallow clone, fewer than 10 pull requests, a
+  file that does not parse, a computed or inherited version, `0.0.0`, a workspace root and a lower
+  file that never followed the tags.
+- **It adds no fetch after `release status`:** one `ls-remote`, and a fetch only when the clone lags.
+
 ## The dependency check
 
 The `select` stage runs `cq toolchain outdated`
 ([toolchain-front.md](../architecture/toolchain-front.md) §The dependency check) and shows its answer
 on the decision sheet, before the tests. It is no stage of its own.
 
+- **The check reads the commit being released, not the checkout**: `cq toolchain outdated --rev <commit>`
+  reads the manifests, the locks, `blockVulnerabilityFrom` and `uncheckedExceptions` from it. A block
+  or an exception counts only once it is in that commit: one that is only in the checkout, or under
+  `selective` only on the integration branch, does not apply. The other keys of `specs.release` are
+  read from the checkout.
+- **With `blockVulnerabilityFrom` declared, every release runs the check.** `select` off skips the
+  choice of upgrades, never the reading of the dependencies. `release_status` answers
+  `vulnerabilityCheck: true`, with the sha in `vulnerabilityCommit`, when `next` is `test` or `promote`
+  (`<remote>/<base>`), or `publish` where nothing is promoted (the local primary when it holds the
+  remote's, else the remote's); step 1 then runs the verb and stops on exit 1 or 2. It asks again at
+  each due stage, so a resumed release checks again. After a promotion a new advisory does not hold the
+  tag of code already on the primary.
+- **Under `selective`, the promotion branch is checked before its PR**, only when its commit declares
+  the block: step 2 reads the integration branch for the sheet, and step 4 asks `release_status` again
+  once the branch is pushed. A revision that names no commit (`tc-revision-unknown`, exit 2) stops the
+  release. An invalid or misspelled policy in the commit due refuses `release_status` itself (exit 2).
 - **What the human approves becomes one maintenance spec and one PR** into the integration branch:
   patch and minor updates together, each major decided on its own. The spec owns the commits, so
   `selective` promotes them; an update merged without one stays `unowned`.
 - **Nothing blocks by default.** `specs.release.blockVulnerabilityFrom` declares from which severity a
-  known vulnerability stops the release; one of unknown severity stops it too. An ecosystem that is
-  `not-measured` is reported and does not stop it.
-- **Where `select` is off** no sheet exists, and the target runs the verb on demand. So does one that
-  releases rarely: nothing schedules it.
+  known vulnerability stops the release; one of unknown severity stops it too.
+- **With that key declared, a dependency that was not checked stops the release too**, offline
+  included: "not checked" never passes as "none found". The verb names each one, the reason and the
+  command to run again (`cq toolchain outdated`). A failed lookup of newer versions only stops
+  nothing, and without the key a `not-measured` ecosystem is only reported.
+- **What cannot be checked is let through only by name.** `specs.release.uncheckedExceptions` lists
+  `{dependency, reason}` in the versioned file, never the local or user one, so the exception is
+  reviewed like any change. An entry without a reason is refused. The verb names each exception used and
+  each that matches nothing. It covers "could not be checked" alone, never a vulnerability that was
+  found.
+- **Where `select` is off** no sheet exists and no upgrade is proposed: without the key, the target
+  runs the verb on demand. So does one that releases rarely: nothing schedules it.
 
 ## The test index
 

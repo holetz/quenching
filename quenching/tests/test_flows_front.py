@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 FRONT = ROOT / "quenching" / "references" / "flows-align"
 BIN = ROOT / "quenching" / "assets" / "bin" / "quenching"
 
-READS = {"git_read": ("preflight", "release_status", "release_proof", "conventions"),
+READS = {"git_read": ("preflight", "release_status", "release_proof", "release_files", "conventions"),
          "config_read": ("check",), "specs_read": ("doctor",)}
 # code → (payload fields its row reads, the module that emits them)
 FIELDS = {
@@ -33,13 +33,19 @@ FIELDS = {
     "flow-release-config": (("findings",), "git/release_status.py"),
     "flow-release-stuck": (("unpushed", "pending", "undone", "undoneDoubtful"), "git/release_status.py"),
     "flow-proof-repeated": (("repeated",), "git/release_proof.py"),
-    "flow-guard-off": ((), None),
+    "flow-changelog-shared": (("shared",), "git/release_files.py"),
+    "flow-version-behind": (("behind",), "git/release_files.py"),
+    "flow-guard-off": (("review",), "config/__init__.py"),
     "flow-githooks-inactive": ((), None),
     "flow-conventions-unread": (("configUnknown", "configBad", "namingRefusedBy"), "git/conventions.py"),
     "flow-key-dead": (("unknown", "malformed"), "config/__init__.py"),
+    **{code: (("review",), "config/__init__.py") for code in
+       ("flow-config-redundant", "flow-catalog-unused", "flow-rights-autonomy", "flow-rights-people")},
 }
+RIGHTS = ("flow-rights-autonomy", "flow-rights-people")
 NEVER_UNDER_THE_RUN = ("flow-push", "flow-store", "flow-host-auth", "flow-ci-idle", "flow-checks-optional",
                        "flow-gate-unnamed", "flow-release-stuck", "flow-proof-repeated", "flow-guard-off",
+                       "flow-changelog-shared", "flow-version-behind",
                        "flow-githooks-inactive")
 
 
@@ -47,12 +53,19 @@ class FlowsFront(unittest.TestCase):
     def setUp(self):
         self.align = (FRONT / "align.md").read_text(encoding="utf-8")
         self.status = (FRONT / "status.md").read_text(encoding="utf-8")
-        table = self.align.split("## The checks", 1)[1].split("### ", 1)[0]
-        self.rows = {}
-        for line in table.splitlines():
+        self.rows, remedies = self.table("The checks"), self.table("The remedies")
+        self.assertEqual(set(self.rows), set(remedies))
+        for code, cells in remedies.items():
+            self.rows[code] = [*self.rows[code], *cells[1:]]
+
+    def table(self, title: str) -> dict:
+        section = self.align.split(f"## {title}", 1)[1].split("\n## ", 1)[0].split("### ", 1)[0]
+        found = {}
+        for line in section.splitlines():
             cells = [cell.strip() for cell in line.strip("|").split(" | ")]
             if code := re.match(r"`(flow-[a-z-]+)`$", cells[0]):
-                self.rows[code.group(1)] = cells
+                found[code.group(1)] = cells
+        return found
 
     def test_each_code_reads_a_field_its_verb_emits(self):
         self.assertEqual(set(FIELDS), set(self.rows))
@@ -69,6 +82,11 @@ class FlowsFront(unittest.TestCase):
                 assert_tool_call(self, probe, tool, verb=verb)
                 self.assertEqual("read", CATALOG[f"{tool.removesuffix('_read')}_{verb}"].cls)
 
+    def test_the_files_are_read_after_the_status_fetched(self):
+        probe = self.align.split("## The probe", 1)[1].split("## The checks", 1)[0]
+        self.assertLess(probe.index('verb="release_status"'), probe.index('verb="release_files"'))
+        self.assertIn("after `release_status`", " ".join(probe.split()))
+
     def test_the_guard_keys_exist(self):
         for key in re.findall(r"`(shared\.git\.\w+)`", self.rows["flow-guard-off"][1]):
             self.assertIn(key, REGISTRY)
@@ -77,13 +95,41 @@ class FlowsFront(unittest.TestCase):
         for code in NEVER_UNDER_THE_RUN:
             with self.subTest(code=code):
                 self.assertTrue(self.rows[code][3].startswith("own"), self.rows[code][3])
-        self.assertEqual({"flow-release-config", "flow-conventions-unread"},
+        self.assertEqual({"flow-release-config", "flow-conventions-unread", "flow-config-redundant"},
                          {code for code, cells in self.rows.items() if cells[3] == "run"})
+
+    def test_a_key_of_rights_has_no_remedy_and_no_ok(self):
+        for code in RIGHTS:
+            with self.subTest(code=code):
+                self.assertEqual("never", self.rows[code][3])
+                self.assertNotIn("config_write", self.rows[code][2])
+                self.assertNotIn("cq config", self.rows[code][2])
+
+    def test_each_review_code_and_part_is_one_the_rows_carry(self):
+        source = (BIN / "config" / "review.py").read_text(encoding="utf-8")
+        rule = self.align.split("### The review rows", 1)[1].split("### ", 1)[0]
+        for code in (*RIGHTS, "flow-guard-off", "flow-config-redundant", "flow-catalog-unused"):
+            self.assertIn(f'"{code}"', source)
+        for field in ("run", "own", "rights", "told", "notAnswered", "declineAs", "more"):
+            with self.subTest(field=field):
+                self.assertIn(f"`{field}`", rule)
+                self.assertIn(f'"{field}"', source)
+        self.assertIn("`shared.align.declined`", rule)
+        self.assertIn("shared.align.declined", REGISTRY)
 
     def test_a_close_key_has_its_own_rule_and_reads_near(self):
         rule = self.align.split("### A key nothing reads", 1)[1].split("### ", 1)[0]
         self.assertIn("`near`", rule)
         self.assertIn('named["near"]', (BIN / "config" / "__init__.py").read_text(encoding="utf-8"))
+
+    def test_a_row_without_a_proposal_is_information_and_that_is_said_once(self):
+        text = " ".join(self.align.split())
+        self.assertEqual(1, text.count("without one it is information"))
+        self.assertNotIn("a row without `proposal`", text)
+
+    def test_the_local_gate_refusal_and_the_declined_changelog_answer_their_rows(self):
+        self.assertIn("local gate closes the specs", self.rows["flow-gate-unnamed"][1])
+        self.assertIn("`changelog.declined` false", self.rows["flow-changelog-shared"][1])
 
     def test_status_reads_the_one_table_and_never_writes(self):
         titles = {title for _, title in headings(self.align)}

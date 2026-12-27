@@ -9,9 +9,11 @@ so nothing does string surgery on a spec from the caller's side."""
 from __future__ import annotations
 
 import os
+import re
 
 from quenching.specs import activity, iterations
 from quenching.specs.backends import open_backend
+from quenching.specs.commands.fields import revoked_refusal
 from quenching.specs.commands.output import Emitter, read_one, refuse_omitted
 from quenching.specs.config import load_config
 from quenching.specs.notehint import hint_line, note_hint
@@ -24,7 +26,7 @@ from quenching.specs.parse.epics import open_block, parse_items, unblock_command
 from quenching.specs.parse.fields import SCALAR_LINE_BREAKS, has_email, scalar_break
 from quenching.specs.parse.sections import versions_answer
 from quenching.specs.parse.text import section_text, split_lines
-from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
+from quenching.specs.parse.tasks import (BLOCKED_REASON_RE, DESCOPED_RE, DROPPED_RE, INLINE_META_RE, CHECKBOX_RE, COMMIT_SHA_RE,
                                          FILES_ANNOTATION_RE, SUBJECT_RE, TASK_META_RE,
                                          verify_pipe_masked,
                                          PIPE_FORM)
@@ -276,8 +278,12 @@ def _record_descope(info: dict, lines: list[str], ident: str, reason: str) -> li
     return edited.splitlines(keepends=True)
 
 
+_DESCOPED_SUFFIX_RE = re.compile(rf"(?:\s*{DROPPED_RE.pattern})?\s*{DESCOPED_RE.pattern}.*$", re.IGNORECASE)
+
+
 def _retick_line(m, args) -> str:
     body = BLOCKED_REASON_RE.sub("", m.group(3).rstrip()).rstrip()   # drop any stale blocked suffix
+    body = _DESCOPED_SUFFIX_RE.sub("", body)   # and the descoped one, with its drop marker
     if args.block:
         body = f"{body} — blocked: {args.reason.strip()}"
     elif args.descope:
@@ -339,6 +345,10 @@ def cmd_task(args, root: str, out: Emitter) -> int:
     if not t:
         return _refuse(args, out, "sp-unknown-task", f"no task '{ident}' in {info['id']}",
                        f"error: no task '{ident}' in {info['id']}", task=ident)
+    # A tick is progress of a build: judged on the document already read.
+    if (args.check or args.descope) and (refusal := revoked_refusal(info)):
+        return _refuse(args, out, refusal["code"], refusal["message"],
+                       f"refused: {refusal['message']}", status=2, task=ident)
     if add:
         return _add_files(args, out, backend, info, t, ident, root)
 

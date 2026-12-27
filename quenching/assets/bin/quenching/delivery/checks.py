@@ -1,12 +1,17 @@
 """Static C3 findings over the delivery workflow inventory."""
 from __future__ import annotations
 
+import ast
+import os
 import posixpath
 import re
 import shlex
+import sys
+from pathlib import Path
 
 from quenching.common.config import CONFIG_FILE
 from quenching.common.front import register_checks
+from quenching.common.shell_words import script_position
 from quenching.delivery.model import DeliveryInventory, Finding, Job, Workflow
 
 
@@ -81,20 +86,8 @@ def _parts(commands: tuple[str, ...]) -> list[str]:
     return [part for command in _logical(commands) for part in _split(command)]
 
 
-# The long names bash also accepts behind one dash, before any letter group; read letter by letter,
-# `-login` would take a value.
-_SHELL_LONG = frozenset({
-    "debug", "debugger", "dump-po-strings", "dump-strings", "help", "init-file", "login", "noediting",
-    "noprofile", "norc", "posix", "pretty-print", "protected", "rcfile", "restricted", "verbose", "version",
-})
-
-
 def _shell_c_parts(part: str) -> list[str]:
-    """The command parts inside the argument of ``bash -c`` / ``sh -c``, in any option grouping.
-
-    As in bash, ``c`` only announces the command: it is the first word after every option and its
-    value (``-euo pipefail -c``, ``-euoc pipefail``, ``-c -e``).
-    """
+    """The command parts inside the argument of ``bash -c`` / ``sh -c``, in any option grouping."""
     try:
         words = shlex.split(part)
     except ValueError:
@@ -104,27 +97,23 @@ def _shell_c_parts(part: str) -> list[str]:
     if not words or words[0].rsplit("/", 1)[-1] not in ("bash", "sh", "zsh"):
         return []
     rest = words[1:]
-    command = letters = False
-    while rest and rest[0].startswith(("-", "+")):
-        word = rest.pop(0)
-        if word in ("-", "--"):
-            break
-        name = word.lstrip("-")
-        if word.startswith("--") or (name in _SHELL_LONG and not letters):
-            # bash takes the file only before any letter group; BusyBox `sh` ignores the long name, so
-            # the `-c` right after it still counts. Only `-` and `--` are dash words bash takes there.
-            if (name in ("rcfile", "init-file") and not letters
-                    and rest and (rest[0] in ("-", "--") or not rest[0].startswith(("-", "+")))):
-                rest.pop(0)
-            continue
-        letters = True
-        command = command or "c" in word
-        # An option name has no dash or space, and the last word after `c` stays the command: a line
-        # the shell would reject keeps its finding.
-        for _ in range(word.count("o") + word.count("O")):
-            if len(rest) > command and re.fullmatch(r"[^\s+-]\S*", rest[0]):
-                rest.pop(0)
-    return _split(rest[0]) if command and rest else []
+    at = script_position(rest)
+    return [] if at is None else _split(rest[at])
+
+
+# `x=$(tool …)`: the command is inside, and `x=$(a) tool` runs `tool` too.
+_SUBSTITUTION = re.compile(r"""\s*(?:(?:export|local|readonly)\s+)?\w+="?\$\((?!\()""")
+
+
+def _substituted(text: str) -> list[str]:
+    """The command inside an open `$(` and whatever follows its closing parenthesis."""
+    depth = 1
+    for index, char in enumerate(text):
+        depth += (char == "(") - (char == ")")
+        if not depth:
+            rest = text[index + 1:].lstrip('"').strip()
+            return [text[:index], rest]
+    return [text]
 
 
 def _runtime_words(commands: tuple[str, ...]) -> list[list[str]]:
@@ -133,6 +122,10 @@ def _runtime_words(commands: tuple[str, ...]) -> list[list[str]]:
     pending = _parts(commands)
     while pending:
         part = pending.pop()
+        substitution = _SUBSTITUTION.match(part)
+        if substitution:
+            pending.extend(_substituted(part[substitution.end():]))
+            continue
         words = [word for word in part.split() if not re.match(r"^\w+=", word)]
         if words and words[0].rsplit("/", 1)[-1] in _RUNTIME_COMMANDS:
             found.append(words)
@@ -150,6 +143,134 @@ def _only_python_scripts(commands: tuple[str, ...]) -> bool:
     return bool(runtime) and all(
         words[0].rsplit("/", 1)[-1] in ("python", "python3") and len(words) > 1
         and words[1].strip("'\"").endswith(".py") for words in runtime)
+
+
+# The options of `python` that take no value: anything else before the script leaves it unread.
+_PYTHON_FLAGS = re.compile(r"-[bBdEhiIOPqsSuvx]+")
+_VARIABLE = re.compile(r"\$(?:\{(\w+)\}|\((\w[\w.]*)\)|(\w+))")
+_SKIPPED_DIRS = frozenset({".git", ".venv", "venv", "node_modules", "__pycache__", ".worktrees"})
+
+
+class _Modules:
+    """The Python files of a repository, found by the end of their path."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self._files: list[str] | None = None
+
+    def find(self, suffix: str) -> Path | None:
+        """The one file whose path is `suffix` or ends with `/suffix`; None when none or several."""
+        if (self.root / suffix).is_file():
+            return self.root / suffix
+        if self._files is None:
+            self._files = []
+            for folder, folders, files in os.walk(self.root):
+                folders[:] = [name for name in folders if name not in _SKIPPED_DIRS]
+                self._files += [(Path(folder) / name).relative_to(self.root).as_posix()
+                                for name in files if name.endswith(".py")]
+        found = [name for name in self._files if name.endswith("/" + suffix)]
+        return self.root / found[0] if len(found) == 1 else None
+
+    def module(self, name: str, near: Path | None = None) -> Path | None:
+        path = name.replace(".", "/")
+        for suffix in (f"{path}.py", f"{path}/__init__.py"):
+            if near is not None and (near / suffix).is_file():
+                return near / suffix
+            found = self.find(suffix)
+            if found:
+                return found
+        return None
+
+
+def _script(words: list[str], assigned: dict[str, str], modules: _Modules) -> Path | None:
+    """The repository file one `python` command runs, or None when that cannot be told."""
+    if words[0].rsplit("/", 1)[-1] not in ("python", "python3"):
+        return None
+    rest = [word.strip("'\")") for word in words[1:]]
+    while rest and _PYTHON_FLAGS.fullmatch(rest[0]):
+        rest.pop(0)
+    if not rest:
+        return None
+    if rest[0] == "-m":
+        if len(rest) < 2 or rest[1].split(".")[0] in sys.stdlib_module_names:
+            return None          # `-m unittest` runs whatever the repository's tests import
+        main = modules.find(rest[1].replace(".", "/") + "/__main__.py")
+        return main or modules.module(rest[1])
+    target = rest[0]
+    whole = _VARIABLE.fullmatch(target)
+    if whole:
+        target = assigned.get(next(name for name in whole.groups() if name), target)
+    variable = bool(_VARIABLE.match(target))
+    while (head := _VARIABLE.match(target)) and target[head.end():head.end() + 1] == "/":
+        target = target[head.end() + 1:]
+    if "$" in target or not target.endswith(".py") or target.startswith("/") or ".." in target.split("/"):
+        return None
+    if not variable:
+        return modules.find(target)
+    parts = target.split("/")
+    # Behind a variable the first folders may be anywhere: the longest end of two parts or more.
+    return next((found for start in range(len(parts) - 1)
+                 if (found := modules.find("/".join(parts[start:])))), None)
+
+
+def _module_level(body: list[ast.stmt]):
+    """The statements that run on import, `if TYPE_CHECKING` aside."""
+    for node in body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, ast.If) and "TYPE_CHECKING" in ast.dump(node.test):
+            yield from _module_level(node.orelse)
+            continue
+        yield node
+        for field in ("body", "orelse", "finalbody", "handlers"):
+            inner = getattr(node, field, [])
+            yield from _module_level([item for item in inner if isinstance(item, ast.stmt)])
+            for handler in (item for item in inner if isinstance(item, ast.excepthandler)):
+                yield from _module_level(handler.body)
+
+
+def _imports_only_stdlib(script: Path, modules: _Modules) -> bool:
+    """Whether `script` and every repository module it imports at module level need only the
+    standard library. An import that is neither is taken for a third party's."""
+    seen: set[Path] = set()
+    pending = [script]
+    while pending:
+        path = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+            return False
+        for node in _module_level(tree.body):
+            if isinstance(node, ast.Import):
+                wanted = [(alias.name, path.parent, [], 0) for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = path.parents[node.level - 1] if node.level else path.parent
+                wanted = [(node.module or "", base, [alias.name for alias in node.names], node.level)]
+            else:
+                continue
+            for name, near, members, level in wanted:
+                if not level and name.split(".")[0] in sys.stdlib_module_names:
+                    continue
+                found = [modules.module(name, near)] if name else []
+                found += [modules.module(f"{name}.{member}".lstrip("."), near) for member in members]
+                if not any(found):
+                    return False
+                pending += [item for item in found if item]
+    return True
+
+
+def _runs_only_stdlib(commands: tuple[str, ...], modules: _Modules) -> bool:
+    """True when every runtime command runs a repository script that needs no installed package."""
+    assigned = {match.group(1): match.group(2)
+                for command in _parts(commands)
+                if (match := re.match(r"""\s*(?:export\s+)?(\w+)=["']?([^"'\s]+\.py)["']?\s*$""", command))}
+    runtime = _runtime_words(commands)
+    return bool(runtime) and all(
+        (script := _script(words, assigned, modules)) and _imports_only_stdlib(script, modules)
+        for words in runtime)
 
 
 _GH_REDIRECTS = re.compile(r"\d*>\s*/dev/null|\d*>&\d")
@@ -248,7 +369,7 @@ def _reachable(workflow: Workflow) -> set[str]:
     return reachable
 
 
-def _workflow_findings(workflow: Workflow) -> list[Finding]:
+def _workflow_findings(workflow: Workflow, modules: _Modules) -> list[Finding]:
     findings: list[Finding] = []
     jobs = {job.name: job for job in workflow.job_details}
     reachable = _reachable(workflow)
@@ -267,10 +388,11 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
             workflow.path,
             severity=soft,
         ))
-    elif not jobs and unread:
+    elif not jobs and workflow.missing_templates:
         findings.append(_finding(
             "delivery-trigger-unreachable",
-            f"the jobs come from template(s) that could not be read: {unread}",
+            "the jobs come from template(s) that could not be read: "
+            + ", ".join(workflow.missing_templates),
             workflow.path,
             severity="warning",
         ))
@@ -310,7 +432,8 @@ def _workflow_findings(workflow: Workflow) -> list[Finding]:
                 workflow.path,
                 severity="warning" if job.checkout_unknown else soft,
             ))
-        if job.active and _needs_runtime(job.commands) and not job.setup:
+        if (job.active and _needs_runtime(job.commands) and not job.setup and not job.setup_unknown
+                and not _runs_only_stdlib(job.commands, modules)):
             findings.append(_finding(
                 "delivery-setup-missing",
                 f"job `{job.name}` runs commands without setup provenance",
@@ -483,8 +606,9 @@ def run_checks(inventory: DeliveryInventory) -> list[Finding]:
 
 
 def check_workflows(inventory: DeliveryInventory) -> list[Finding]:
+    modules = _Modules(Path(inventory.repo_root))
     return [finding for workflow in inventory.workflows
-            for finding in _workflow_findings(workflow)]
+            for finding in _workflow_findings(workflow, modules)]
 
 
 CHECK_REGISTRY = register_checks(

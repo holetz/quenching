@@ -1,5 +1,5 @@
 ---
-type: documentation
+type: project
 title: Automation registry
 description: The repo's local the host automation surface — every command, derived from .agents/skills/
 resource: .agents/skills/

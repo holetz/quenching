@@ -9,7 +9,7 @@ tags:
 timestamp: 2026-12-26
 audience: both
 authority: current
-source: quenching/README.md §The seven fronts, the non-converging axes, and the one align per front, §The 58 commands; docs/standards/architecture/align-surface.md §Conductor order and dependency edges
+source: quenching/README.md §The eight fronts, the non-converging axes, and the one align per front, §The 5 skills; docs/standards/architecture/align-surface.md §Conductor order and dependency edges
 maintainer: Israel Holetz
 ---
 
@@ -38,7 +38,7 @@ flowchart TD
     T -->|dependency| V["delivery front<br/>workflow · release reachability"]
     V -->|dependency| L["opensource front<br/>license · community"]
     L -->|dependency| W["flows check<br/>git · release · specs"]
-    S["specs axis<br/>GitHub issues · Azure Boards"]
+    S["specs axis<br/>quenching branch · optional tracker cards"]
     K -.->|"distillation → glossary work"| S
     C -.->|"registry → bundle listing"| K
     O -.->|"inventory → proof coverage"| P

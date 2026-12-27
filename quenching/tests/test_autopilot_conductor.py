@@ -26,16 +26,13 @@ from _surface import (
     assert_step_order,
     assert_step_title,
     assert_tool_call,
-    heading_titles,
     workflow_steps,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
 AUTOPILOT = ROOT / "quenching/skills/quenching-specs/references/autopilot.md"
-CONTEXT_DISCIPLINE = ROOT / "docs/standards/automation/context-discipline.md"
 TEXT = AUTOPILOT.read_text(encoding="utf-8")
 STEPS = workflow_steps(AUTOPILOT)
-CACHE_SECTION = "The prompt cache is a per-harness measurement"
 ROUND_READER = "the next round's step 1, resuming from the round record"
 
 
@@ -87,11 +84,9 @@ class ResumeInsteadOfRelaunch(unittest.TestCase):
         self.assertIn("SendMessage", frontmatter_list("allowed-tools"))
         self.assertIn("SendMessage", STEPS[5]["body"])
 
-    def test_the_window_is_read_from_the_cache_verb_and_the_cited_section(self):
+    def test_the_window_is_read_from_the_cache_verb(self):
         body = invariants()
         assert_tool_call(self, body, "components_read", verb="session_cache")
-        self.assertIn(f"§{CACHE_SECTION}", body)
-        self.assertIn(CACHE_SECTION, heading_titles(CONTEXT_DISCIPLINE.read_text(encoding="utf-8")))
 
     def test_the_round_record_counts_resumes_apart_from_launches(self):
         body = invariants()
@@ -100,10 +95,9 @@ class ResumeInsteadOfRelaunch(unittest.TestCase):
 
 
 class BriefWithAStablePrefix(unittest.TestCase):
-    def test_step_5_cites_the_cache_measurement(self):
+    def test_step_5_reads_the_cache_verb(self):
         body = STEPS[5]["body"]
         assert_tool_call(self, body, "components_read", verb="session_cache")
-        self.assertIn(CACHE_SECTION.split(" is ")[0], body)
 
     def test_the_orchestrator_brief_carries_its_ceiling(self):
         # Contract: the spec-orchestrator reads `maxWorkers=` from its prompt (its step 1).

@@ -213,7 +213,7 @@ class UnreadSection(store.StoreCase, Screens):
         whole = self.panel.spec(self.ctx, {"id": self.beta})
         self.assertNotIn("unread", whole)
         data = self.read("Design", "Discoveries")
-        self.assertEqual({"Design": "o blob não abre", "Discoveries": "o blob não abre"}, data["unread"])
+        self.assertEqual({"Design": "o store recusou o pedido; o detalhe está no terminal do portal", "Discoveries": "o store recusou o pedido; o detalhe está no terminal do portal"}, data["unread"])
         self.assertEqual([{**s, "state": "unread", "body": ""} if s["heading"] == "Design" else s
                           for s in whole["sections"]], data["sections"])
         self.assertEqual(whole["tasks"], data["tasks"])
@@ -239,7 +239,7 @@ routes["/api/panels/tarefas/spec"] = [data];
 await show(html`<${SpecView} id=${data.id} tick=${0} />`);
 assert.equal(by("spec-title")[0].text, "Beta");
 assert.match(words(), /Problem text\\./);
-assert.match(words(), /Resultado esperado Não foi lido\\. Motivo: o blob não abre/);
+assert.match(words(), /Resultado esperado Não foi lido\\. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.match(words(), /Tasks \\(\\?\\)/);
 assert.match(words(), /Decisões \\(\\?\\)/);
 assert.doesNotMatch(words(), /Nenhuma task ainda|Nenhuma registrada|0\\/0/);
@@ -267,7 +267,7 @@ class UnreadEpic(store.StoreCase, Screens):
         whole = self.board()
         self.assertEqual(([], False), (whole["epics_unread"], whole["partial"]))
         data = self.unread()
-        self.assertEqual([{"id": self.epic, "title": "Programa", "reason": "o blob não abre"}], data["epics_unread"])
+        self.assertEqual([{"id": self.epic, "title": "Programa", "reason": "o store recusou o pedido; o detalhe está no terminal do portal"}], data["epics_unread"])
         self.assertFalse(data["partial"], "without the filter every open spec is counted")
         self.assertEqual({"id": self.epic, "title": "Programa", "wave": 0}, self.cards(data)[self.alfa]["epic"])
         spec = self.panel.spec(self.ctx, {"id": self.alfa})
@@ -294,7 +294,7 @@ routes["/api/panels/tarefas/board"] = [data];
 const draw = () => show(html`<${Tarefas} view="board" tick=${0} project="p" />`);
 assert.match(await draw(), /1 épico não pôde ser lido/);
 const notice = by("epics-unread")[0];
-assert.match(notice.text, /Programa.*o blob não abre/);
+assert.match(notice.text, /Programa.*o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.equal(notice.all((n) => n.localName === "a")[0].attrs.href || notice.all((n) => n.localName === "a")[0].href, "#/tarefas/spec%3A" + data.epics[0].id);
 assert.match(words(), /ao menos 3 de 3 specs abertas/);
 assert.match(words(), /ao menos 1 spec bloqueada/);

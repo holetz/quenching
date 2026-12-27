@@ -124,7 +124,7 @@ local gate proves this checkout, not what origin's CI saw:
 ```bash
 git -C <primary checkout from step 1> fetch origin <primary-branch>
 git -C <primary checkout from step 1> rev-parse HEAD origin/<primary-branch>
-gh api "repos/{owner}/{repo}/commits/<that sha>/check-runs" --jq '[.check_runs[] | {name, status, conclusion}]'
+gh api "repos/{owner}/{repo}/commits/<that sha>/check-runs?per_page=100" --jq '{total_count, check_runs: [.check_runs[] | {name, status, conclusion}]}'
 ( cd <primary checkout from step 1> && python3 -m scripts.toolchain.ci_proof --commit HEAD )
 ```
 
@@ -141,7 +141,9 @@ ended stops the release.
 The last command is that reading: exit **0** proved, **1** not proved, **2** could not tell. Its
 lines name the run, the commit and the tree, and what the run skipped.
 The two shas must be equal: a local tip ahead of or behind origin is not the commit CI judged, so
-stop and name the difference. Then the release proceeds only when the list is non-empty and every
+stop and name the difference. The rows of `check_runs` must number `total_count`: with fewer, a run
+went unread, so stop and report it as **not verified**, with both numbers, whatever
+`shared.ci.enforce` says. Then the release proceeds only when the list is non-empty and every
 run is `completed` with a `success`, `skipped` or `neutral` conclusion. A run still `queued` or
 `in_progress`, a `failure`/`cancelled`/`timed_out` conclusion, an empty list, or `gh` missing or
 refusing → stop without bumping and report it as **not verified**, naming each run that is not

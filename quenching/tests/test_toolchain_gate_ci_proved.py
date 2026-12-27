@@ -137,6 +137,15 @@ class TheReleaseRunsWhatTheCiDoesNot(unittest.TestCase):
             self.assertIn(f"{name}=1", local[0])
             self.assertNotIn(name + ":", workflow)
 
+    def test_the_release_reads_the_check_runs_against_their_total(self):
+        for root in (".agents", ".claude"):
+            skill = (REPO_ROOT / root / "skills/release/SKILL.md").read_text(encoding="utf-8")
+            reading = re.findall(r"(?m)^gh api .*/check-runs.*$", skill)
+            self.assertEqual(1, len(reading), root)
+            self.assertIn("/check-runs?per_page=100", reading[0])
+            self.assertIn("{total_count,", reading[0])
+            self.assertIn("must number `total_count`", skill)
+
     def test_the_skill_and_the_standard_say_the_rule_in_the_same_words(self):
         rules = []
         for path in (".agents/skills/release/SKILL.md",

@@ -17,8 +17,8 @@ An agent has three honest destinations for a file it creates. The destination is
 moment of writing, because that is when its reproducibility and audience are known. The test is
 one question: **can I make it again?**
 
-This standard governs the choice of destination, not the target's retention policy, backup, or
-filesystem layout. A target that adopts it declares its durable-ignored path on the root harness so
+This standard governs the choice of destination, not the target's backup or filesystem layout, nor its
+retention policy outside the work area (§What can be removed, and when). A target that adopts it declares its durable-ignored path on the root harness so
 the pointer is present in session context before the first write.
 
 ## The three destinations
@@ -42,7 +42,7 @@ own top and refuses its store there (`sp-store-nested-repository`); other tools 
 
 ## Declaring the durable-ignored area
 
-The root harness (`AGENTS.md`; `CLAUDE.md` is legacy) may carry one line:
+The root harness (`AGENTS.md`; `CLAUDE.md` is legacy for hosts before Claude Code 2.1.277) may carry one line:
 
 ```
 Ephemeral writes: <path> — the contract is /docs/standards/agents/ephemeral-writes.md
@@ -59,6 +59,13 @@ history and backup. A worktree carries only tracked files, so the ignored destin
 unless the target also declares it as the work area (§The work area) or another target-owned
 mechanism makes it shared. The policy for the path (retention, backup, sensitivity) stays the
 target's.
+
+## The plugin's own fixed paths
+
+The plugin writes a few fixed paths under `.quenching/` on its own account, such as `.quenching/red/`
+(the base worktree of a regression proof) and `.quenching/gate/` (the record of a gate run). They are the plugin's, not a choice of destination by an agent and
+not the durable-ignored area a target declares; the routing test above does not apply to them. A
+target whose declared durable-ignored area is `.quenching/` shares the directory, never the meaning.
 
 ## The work area
 
@@ -96,6 +103,44 @@ Undeclared, the plugin keeps its legacy destinations in the current checkout's `
 (`.quenching/handoff/` for the handoffs), and `cq git workarea` answers with that root and
 `declared: false`.
 
+### What declaring the key does to existing files
+
+Nothing is moved, renamed or removed. From the moment a checkout has the declaration:
+
+- `cq git workarea <subject>` answers the new folder, and `legacy` names the folders the same subject
+  left in `.quenching/`, in this checkout and in the primary. The files there stay readable, and an
+  old handoff locator stays valid.
+- The link is ignored in the common `info/exclude` too, so a checkout of a branch cut before the
+  declaration, which has no ignore rule, stays clean.
+- A running session keeps the `Ephemeral writes:` line it read at its start, until it is reopened.
+- The primary-checkout guard lets a worktree session write the declared area of the primary, and no
+  longer its `.quenching/`.
+
+These paths stay in each checkout's `.quenching/`, declared key or not, because the plugin fixes
+them: `bootstrap/`, `gate/`, `red/`, the
+`git-*-cache.json` caches and the `deploy-*.json` state. `.quenching/` itself is not a value for the
+key: linked into every checkout, it would hold a link to itself through `slots/`.
+
+Reverting the declaration is the way back: `cq git workarea` answers `.quenching/` again, and the
+link and its files stay where they are.
+
+### What can be removed, and when
+
+The rule covers the declared area only, never `.quenching/`. Nothing goes by age alone: an entry past
+its window is **offered**, and a person picks it.
+
+| Entry | Offered when |
+| --- | --- |
+| each child of `specs/` | its spec is archived and nothing changed in it for 7 days |
+| each child of `etc/`, `handoffs/`, `improve/`, `autopilot/` and `slots/` | nothing changed in it for 30 days |
+| any other subject | never: the target that named it owns it |
+
+An entry with a process working inside it, or holding git work that would be lost, is kept whatever
+its age. `cq git builds` lists the entries with their size and what keeps each one;
+`/quenching-git cleanup` offers the free ones. `cq git builds --delete <path>` removes only the paths
+named, prints their size first, stays in the shared store and follows no link. A file held open by a
+process whose working directory is elsewhere is not seen: say so before confirming.
+
 ## Loops that outlive their command
 
 A loop started with `&` has no owner: the command that spawned it returns, the session ends, and the
@@ -113,7 +158,8 @@ owns its lifecycle, not to a shell that happened to start it.
 This standard owns the routing test and the declaration's shape. It does not own:
 
 - the mechanism that makes an ignored area shared across worktrees, beyond the work area's link;
-- the path, retention, backup, or sensitivity policy of a target's ignored area;
+- the path, backup, or sensitivity policy of a target's ignored area, nor its retention beyond the
+  work area's rule;
 - the scratchpad behaviour of the agent runtime; or
 - the command that aligns a harness and preserves this line.
 

@@ -21794,6 +21794,2032 @@
       "expect": {
         "decision": "allow"
       }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git checkout -b x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout -b x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git switch --create=x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch --create=x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git checkout --orphan x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout --orphan x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git checkout -t origin/x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout -t origin/x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git switch --track origin/x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch --track origin/x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git checkout -B fresh",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout -B fresh"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git switch -C fresh",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -C fresh"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: bash -c \"git checkout -b x\"",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "bash -c \"git checkout -b x\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: env -C . git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C . git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: git switch -c \"$NAME\"",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c \"$NAME\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, denied over a slot: cd . && git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd . && git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "cq git worktree acquire"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: git switch --no-track -c back-merge/2026-01-01",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch --no-track -c back-merge/2026-01-01"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: git checkout -b back-merge/x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout -b back-merge/x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: QUENCHING_PRIMARY_BRANCH=1 git checkout -b x --no-track origin/develop",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "QUENCHING_PRIMARY_BRANCH=1 git checkout -b x --no-track origin/develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: git branch x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git branch x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: git switch -c main origin/main",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c main origin/main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: git checkout --track origin/develop",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout --track origin/develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes over a slot: git checkout -B \"$NAME\"",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout -B \"$NAME\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes with the key off",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes with a registered worktree that is no slot",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../scratch"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, passes in a slot itself",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "worktree": {
+        "dir": "primary-slot-1"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: cd \"$TMP\" && git checkout -b x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$TMP\" && git checkout -b x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: cd \"$(mktemp -d)\" && git init && git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$(mktemp -d)\" && git init && git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: git init $ROOT-new && git -C $ROOT-new checkout -b y",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git init $ROOT-new && git -C $ROOT-new checkout -b y"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: git init nx && git -C nx checkout -b y",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git init nx && git -C nx checkout -b y"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: git init nx && cd nx && git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git init nx && cd nx && git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: git -C \"$D\" switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git -C \"$D\" switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: cd \"$D\"; git switch -C x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\"; git switch -C x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: env -C \"$D\" git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C \"$D\" git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: GIT_DIR=\"$D/.git\" git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "GIT_DIR=\"$D/.git\" git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: git --git-dir=\"$D/.git\" switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git --git-dir=\"$D/.git\" switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: sh -c 'cd \"$T\" && git switch -c x'",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "sh -c 'cd \"$T\" && git switch -c x'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: cd \"$D\" && sh -c 'git switch -c x'",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\" && sh -c 'git switch -c x'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: cat > setup.sh <<'EOF'\\ncd \"$(mktemp -d)\"\\ngit init\\ngit switch -c x\\nEOF",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cat > setup.sh <<'EOF'\ncd \"$(mktemp -d)\"\ngit init\ngit switch -c x\nEOF"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: bash <<'EOF'\\ncd \"$(mktemp -d)\"\\ngit init\\ngit switch -c x\\nEOF",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "bash <<'EOF'\ncd \"$(mktemp -d)\"\ngit init\ngit switch -c x\nEOF"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: echo \"cd $D && git switch -c x\"",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "echo \"cd $D && git switch -c x\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, unreadable folder or plain text passes: bash -c \"cd \\\"\\$D\\\" && git switch -c x\"",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "bash -c \"cd \\\"\\$D\\\" && git switch -c x\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: git checkout -b x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git checkout -b x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: cd $ROOT && git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd $ROOT && git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: git -C $ROOT switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git -C $ROOT switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: git -C . switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git -C . switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: cd \"$D\"; cd $ROOT && git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\"; cd $ROOT && git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: cd \"$D\" && git -C $ROOT switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\" && git -C $ROOT switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: cd \"$D\" && sh -c 'cd $ROOT && git switch -c x'",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\" && sh -c 'cd $ROOT && git switch -c x'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: sh -c 'git switch -c x'",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "sh -c 'git switch -c x'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: new branch, a folder the guard reads is refused: cd nope; git switch -c x",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd nope; git switch -c x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: branch switch, an unreadable folder still reads as the primary: cd \"$D\" && git switch -",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\" && git switch -"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: branch switch, an unreadable folder still reads as the primary: sh -c 'cd \"$T\" && git switch -'",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "sh -c 'cd \"$T\" && git switch -'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: branch switch, an unreadable folder still reads as the primary: cd \"$D\" && git switch --detach",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {
+        "registered": [
+          "../primary-slot-1"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd \"$D\" && git switch --detach"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: env options, a raw merge behind env -i warns",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i gh pr merge 1"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "shared.ci.enforce"
+      }
+    },
+    {
+      "name": "shell: env options, an admin merge behind env -u is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -u GH_TOKEN gh pr merge 1 --admin"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "--admin"
+      }
+    },
+    {
+      "name": "shell: env options, a PR into the release branch behind env -i is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i PATH=/bin gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: env options, an az PR into the release branch behind env - is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env - az repos pr create --target-branch main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: env options, a commit subject behind env -- warns",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "subjectPatterns": [
+          "^plan/\\d+-[a-z0-9-]+: .+"
+        ]
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -- git commit -m bad"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": "subjectPatterns"
+      }
+    },
+    {
+      "name": "shell: env options, a secret copied behind /usr/bin/env -i warns",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "/usr/bin/env -i cp .env ../x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "warn",
+        "contains": ".env"
+      }
+    },
+    {
+      "name": "shell: env options, a worktree outside the slots behind env -i is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i git worktree add ../x"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "slot"
+      }
+    },
+    {
+      "name": "shell: env options, a switch of the primary checkout behind env -i is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i git switch feature"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: env options, a commit behind env -C is judged in the directory it moves to",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "subjectPatterns": [
+          "^plan/\\d+-[a-z0-9-]+: .+"
+        ]
+      },
+      "layout": {},
+      "files": {
+        "../other/.git/HEAD": "ref: refs/heads/z\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C ../other git commit -m bad"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env options, a program whose path has an equals sign stays denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env ./a=b/git push --force"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "--force"
+      }
+    },
+    {
+      "name": "shell: env options, a plain command behind env -i is allowed",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -i git status"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: padded names, a PR into the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: padded names, a retarget to the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr edit 5 --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "retargets"
+      }
+    },
+    {
+      "name": "shell: padded names, an az PR into the release branch declared with spaces is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "\tmain",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "az repos pr create --target-branch main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "only `/quenching-git promote`"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded selective promotion judges the declared head",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "promotion": " selective "
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main --head develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "a PR from `develop`"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded selective promotion still refuses a clean head",
+      "body": "guard-shell",
+      "branch": "hotfix/9-z",
+      "history": "clean",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "promotion": " selective "
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "main"
+      }
+    },
+    {
+      "name": "shell: padded names, a padded integration branch still refuses its own PR",
+      "body": "guard-shell",
+      "branch": "develop",
+      "git": {
+        "integrationBranch": " develop ",
+        "releaseBranch": "main",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "main"
+      }
+    },
+    {
+      "name": "shell: padded names, a PR into the integration branch is allowed",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": " develop ",
+        "releaseBranch": " main ",
+        "promotion": "merge"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr create --base develop"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: named home, a switch after cd ~user from outside the repository is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd ~root/../../..$ROOT && git switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: named home, a switch by git -C ~user is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "git -C ~root/../../..$ROOT switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "primary checkout"
+      }
+    },
+    {
+      "name": "shell: named home, an unknown user names no home",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main",
+        "worktreeGuard": true
+      },
+      "layout": {},
+      "files": {
+        ".git/refs/heads/feature": "0000000000000000000000000000000000000000\n"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd ~no-such-user-3221/../../..$ROOT && git switch feature"
+        },
+        "cwd": "$ROOT/../a/b/c/d"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a double-quoted key is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n\"context\": fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a single-quoted key is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n'context': \"fork\"\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a fork setting with a space before the colon is denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\ncontext : fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a quoted fork key rewritten as a plain one stays denied",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "files": {
+        "quenching/skills/quenching-git/SKILL.md": "---\nname: a\n\"context\": fork\n---\nbody\n"
+      },
+      "event": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "old_string": "\"context\": fork",
+          "new_string": "context: fork"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "context: fork"
+      }
+    },
+    {
+      "name": "edits: a quoted fork key already there is allowed",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "files": {
+        "quenching/skills/quenching-git/SKILL.md": "---\nname: a\n\"context\": fork\n---\nbody\n"
+      },
+      "event": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "old_string": "\"context\": fork",
+          "new_string": "name: b\n\"context\": fork"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "edits: another quoted key is allowed",
+      "body": "guard-edits",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Write",
+        "tool_input": {
+          "file_path": "$ROOT/quenching/skills/quenching-git/SKILL.md",
+          "content": "---\nname: a\n\"contexts\": fork\n---\nbody\n"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: named home, a PR behind env -C ~user is judged only in that home",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -C ~root gh pr create --base main"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env, a lone surrogate after `~` in an option keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; env -u grep -C \"~\ud800\" true"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env, a NUL after `~` in an option keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; env -u grep -C \"~\u0000\" true"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env -S, a push written as words is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S git push -f"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: env -S, a push in one quoted word goes unread",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S \"git push -f\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "allow"
+      }
+    },
+    {
+      "name": "shell: env -S, a clean in one quoted word is denied",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "env -S \"git clean -ff\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: a lone surrogate in a secret copy destination keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; cp .env \"/tmp/\ud800\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: a NUL in a secret copy destination keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; cp .env /tmp/\u0000"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: an amend in a folder named with a NUL keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; git -C \"sub\u0000\" commit --amend"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
+    },
+    {
+      "name": "shell: an amend in a folder named with a lone surrogate keeps the denial",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "gh pr merge 1 --admin; git -C \"sub\ud800\" commit --amend"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny"
+      }
     }
   ]
 }

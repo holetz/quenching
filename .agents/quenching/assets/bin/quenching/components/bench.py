@@ -348,8 +348,10 @@ def measure(root: Path, harnesses: tuple[str, ...], budget: dict | None = None) 
                 f"{harness}: fixed prefix is {row['total']} tokens, budget {limit}",
                 harness=harness, tokens=row["total"], budget=limit,
                 remedy="cut the instructions, skills, agents or MCP catalog, or raise the budget with the reason"))
+        row["agentBudget"] = {name: ceiling for name, ceiling in (budget.get("agent") or {}).items()
+                              if name in row["agentTokens"]}
         for name, size in row["agentTokens"].items():
-            ceiling = (budget.get("agent") or {}).get(name)
+            ceiling = row["agentBudget"].get(name)
             if ceiling is not None and size > ceiling:
                 findings.append(finding(
                     "ct-bench-agent-over", "error",

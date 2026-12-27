@@ -1,11 +1,19 @@
 """A screen that is open survives a read that fails (spec 3069): it stays with what was read and with the text being typed,
 the shell says what failed and since when, and one retry reads it all again. The shipped shell runs in node over the DOM of
 `test_portal_extension_shell`, each case with a panel of the core and with one of an extension."""
+import json
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_honest_read as honest
+import test_portal_other_screens as other
 import test_portal_narrow as narrow
+import test_portal_portfolio as portfolio_tests
+from _portal_words import SHELL
+from quenching.portal import words
+from quenching.portal.panels import tarefas
+from quenching.specs import store_loan
 from test_portal_extension_shell import HOST
 
 #: The core's board and an extension's screen with a field of its own, both open in the shipped shell. `BOTH` names, for
@@ -201,6 +209,120 @@ assert.equal(bar["aria-label"], "1 concluídas, 2 por concluir");
 """)
 
 
+class TodayNotRead(Open):
+    def test_the_home_never_says_there_is_no_record_when_the_feed_was_refused_or_cut(self):
+        self.node("""
+const { default: Inicio } = await import(ROOT + "/screens/inicio.mjs");
+const draw = async (more) => {
+  render(null, page);
+  routes["/api/shell"] = [{ inbox: [], today: [], read_only: true, panels: [], ...more }];
+  await show(html`<${Inicio} tick=${0} />`);
+  return by("today")[0].text;
+};
+let card = await draw({ today_unread: [{ panel: "Specs", reason: "fetch refused" }] });
+assert.match(card, /Não foi lido\\..*fetch refused.*Ler de novo/s);
+assert.doesNotMatch(card, /Nenhum registro/);
+card = await draw({ today_since: "2026-01-01T08:00:00Z" });
+assert.match(card, /Cobre os registros desde as \\d\\d:\\d\\d\\./);
+assert.doesNotMatch(card, /Nenhum registro/);
+assert.match(await draw({}), /Nenhum registro do store hoje\\./);
+""")
+
+
+class FeatureLineNotRead(portfolio_tests.FeatureLineStore, Open):
+    """What the Portfólio answers over a feature with an unread task line, on the bell, the home and the epic's row."""
+
+    def test_the_bell_names_the_portfolio_and_does_not_say_that_nothing_waits(self):
+        self.node(narrow.FRAME + HOST + OPEN + """
+await open(portal());
+const all = portal();
+routes["/api/shell"] = [{ ...all, panels: all.panels.map((p) => (p.id === "tarefas" ? { ...p, title: "Portfólio", summary: SUMMARY } : p)) }];
+await refresh();
+assert.equal(one("notices").attrs["aria-label"], "Avisos: Não foi lido: Portfólio.");
+process.exit(0);
+""", SUMMARY=self.panel.summary(self.ctx).payload())
+
+    def test_the_home_names_the_portfolio_and_does_not_say_that_nothing_waits(self):
+        self.node("""
+const { default: Inicio } = await import(ROOT + "/screens/inicio.mjs");
+routes["/api/shell"] = [{ inbox: [], today: [], read_only: true,
+  panels: [{ id: "portfolio", title: "Portfólio", order: 1, summary: SUMMARY }] }];
+await show(html`<${Inicio} tick=${0} />`);
+assert.match(words(), /não foi lido: Portfólio/);
+assert.doesNotMatch(words(), /nada espera/i);
+""", SUMMARY=self.panel.summary(self.ctx).payload())
+
+    def test_the_row_of_the_epic_says_at_least_in_both_languages(self):
+        read = self.panel.portfolio(self.ctx, {})
+        catalogue = json.loads((SHELL / "lang" / "en.json").read_text("utf-8"))
+        for language, floored, whole in (("pt-BR", r"\? de ao menos 2 concluídas", r"de \d concluídas"),
+                                         ("en", r"\? of at least 2 done", r"of \d done")):
+            english = f"""document.documentElement = {{ lang: "{language}" }};
+const asked = globalThis.fetch;
+globalThis.fetch = async (path, more = {{}}) => (path === "/static/lang/en.json"
+  ? {{ ok: true, json: async () => ({json.dumps(catalogue)}) }} : asked(path, more));
+const {{ html, render"""
+            with self.subTest(language=language), mock.patch.object(
+                    honest, "DOM", honest.DOM.replace("const { html, render", english, 1)):
+                self.node("""
+const { default: Portfolio } = await import(ROOT + "/screens/portfolio.mjs");
+routes["/api/panels/portfolio/portfolio"] = [DATA];
+await show(html`<${Portfolio} view="" tick=${0} />`);
+const said = (id) => by("epic-progress", page.all((n) => n.attrs["data-epic"] === id)[0])[0].text.replace(/\\s+/g, " ");
+assert.match(said(FLOORED), new RegExp(FLOOR));
+assert.match(said(WHOLE), new RegExp(PLAIN));
+assert.doesNotMatch(said(WHOLE), /ao menos|at least/);
+process.exit(0);
+""", DATA=read, FLOORED=self.of_feature, WHOLE=self.epic, FLOOR=floored, PLAIN=whole)
+
+
+class OtherScreensSayTheSame(other.Archived, honest.Screens):
+    """The pending notice on the five screens, and why a milestone shows no forecast, as drawn in both languages."""
+
+    def test_the_notice_and_the_reason_in_both_languages(self):
+        catalogue = json.loads((SHELL / "lang" / "en.json").read_text("utf-8"))
+        for language, notice, reason, word in (
+                ("pt-BR", "Consultando 2 PRs no provedor: as specs sem resposta aparecem como não lidas",
+                 "Sem previsão: há story com pull request sem merge.", "Sem merge"),
+                ("en", "Checking 2 PRs with the provider: specs with no answer show as not read",
+                 "No forecast: a story's pull request is not merged.", "Not merged")):
+            with self.subTest(language=language):
+                with words.speaking(language), mock.patch.object(store_loan, "pending_lookups", return_value=2):
+                    tasks = tarefas.Tarefas(loan=store_loan)
+                    routes = {
+                        "/api/panels/portfolio/gantt": self.panel.gantt(self.ctx, {}),
+                        "/api/panels/portfolio/marcos": self.panel.marcos(self.ctx, {"id": "unmerged"}),
+                        "/api/panels/portfolio/projeto": self.panel.projeto(self.ctx, {"id": "p"}),
+                        "/api/panels/tarefas/board": tasks.board(self.ctx, {}),
+                        "/api/panels/tarefas/spec": tasks.spec(self.ctx, {"id": self.spec["unmerged"]}),
+                    }
+                english = f"""document.documentElement = {{ lang: "{language}" }};
+const asked = globalThis.fetch;
+globalThis.fetch = async (path, more = {{}}) => (path === "/static/lang/en.json"
+  ? {{ ok: true, json: async () => ({json.dumps(catalogue)}) }} : asked(path, more));
+const {{ html, render"""
+                with mock.patch.object(honest, "DOM", honest.DOM.replace("const { html, render", english, 1)):
+                    self.node("""
+for (const [path, body] of Object.entries(ROUTES)) routes[path] = [body];
+const { GanttView } = await import(ROOT + "/screens/portfolio/gantt.mjs");
+const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
+const { ProjetoView } = await import(ROOT + "/screens/portfolio/projeto.mjs");
+const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
+const screens = { gantt: html`<${GanttView} tick=${0} />`, marcos: html`<${MarcosView} tick=${0} item="unmerged" />`,
+  projeto: html`<${ProjetoView} tick=${0} item="p" />`, board: html`<${Tarefas} view="board" tick=${0} />`,
+  spec: html`<${Tarefas} view=${"spec:" + SPEC} tick=${0} />` };
+for (const [name, tree] of Object.entries(screens)) {
+  render(null, page);
+  const said = await show(tree);
+  assert.ok(by("checking").length === 1 && said.includes(NOTICE), name + ": " + said.slice(0, 600));
+  if (name === "marcos" || name === "spec") assert.ok(by("forecast-off").some((n) => n.text.includes(REASON)), name);
+  if (name === "marcos") assert.equal(by("forecast").length, 0);
+  if (name === "spec") assert.ok(said.includes(WORD), said.slice(0, 600));
+}
+process.exit(0);
+""", ROUTES=routes, SPEC=self.spec["unmerged"], NOTICE=notice, REASON=reason, WORD=word)
+
+
 class OneRetry(Open):
     """Every part that failed is read again by one press, whichever part holds the button."""
 
@@ -304,7 +426,16 @@ const kept = (node, text, at = 3) => {
   assert.ok(document.activeElement === node, "the focus left the field");
   assert.equal(node.selectionStart, at);
 };
-const submit = async (form) => { const [type, run] = form.on.submit; await run.call(form, { type, preventDefault() {} }); await rest(); };
+// A send first awaits a digest made off the event loop, so on a loaded machine no fixed wait covers it.
+let digesting = 0;
+const digest = crypto.subtle.digest.bind(crypto.subtle);
+crypto.subtle.digest = async (...args) => { digesting++; try { return await digest(...args); } finally { digesting--; } };
+const submit = async (form) => {
+  const [type, run] = form.on.submit;
+  await run.call(form, { type, preventDefault() {} });
+  while (digesting) await rest(10);
+  await rest();
+};
 const DOWN = [500, { message: "o store quebrou" }];
 """
 
@@ -318,7 +449,7 @@ class Typing(Open):
     QUEUE = """
 const { DecideView } = await import(ROOT + "/screens/tarefas/detail.mjs");
 const wait = (n) => ({ id: "approval-" + n, spec: String(n), title: "Spec " + n, kind: "approval", version: "v", where: "#" + n, reason: "pronta",
-  href: "#", since: "2026-01-01", minutes: 5, actions: ["approve", "note"] });
+  href: "#", since: "2026-01-01", minutes: 5, actions: ["note"] });
 const group = (person, ...ids) => ({ person, name: person || "Qualquer pessoa", specs: ids.length, minutes: 5, noBasis: 0, ids: ids.map((n) => "approval-" + n) });
 const queue = (people, items, groups) => ({ ...day, people, items: items.map(wait), groups });
 const P = "/api/panels/tarefas/decide";
@@ -345,7 +476,7 @@ await draw(DecideView, {{}}, 2);
 kept(box, "meio escrito");
 const row = root.all((n) => n.attrs["data-spec"] === "1" && n.all((x) => x === box).length)[0];
 assert.equal(by("decide-gone", row).length, {0 if '1]' in left else 1});
-assert.equal(by("decide-approve", row).length, {1 if '1]' in left else 0});
+assert.equal(by("decide-read", row).length, {1 if '1]' in left else 0});
 await hit("decide-note", by("decide-note", root).findIndex((n) => row.all((x) => x === n).length));
 assert.ok(!field(), "closing it lets the row go");
 assert.equal(by("decide-gone", root).length, 0);
@@ -455,6 +586,22 @@ kept(box, "meio escrito");
 assert.ok(one("note-closed"));
 await type(box, "");
 assert.ok(!one("note-text"), "an empty field has nothing to keep");
+""")
+
+    def test_the_form_and_its_notice_name_what_is_written(self):
+        self.typing(self.SPEC + """
+routes[P] = [spec({ waiting: null })];
+await draw(SpecView, { id: "1" }, 0);
+assert.match(said(), /Nota sobre a #1/);
+assert.match(said(), /começa com .*decision:.* é registrado como decisão/);
+assert.equal(one("note-save").text.trim(), "Registrar nota");
+for (const [text, notice] of [["o prazo é curto", /Nota registrada na #1/], ["decision: fica sexta", /Decisão registrada na #1/]]) {
+  routes["/api/panels/tarefas/note"] = [{ ok: true }];
+  await type(one("note-text"), text);
+  await submit(by("note-form", root)[0]);
+  await rest();
+  assert.match(said(), notice);
+}
 """)
 
     def test_a_reason_typed_for_a_milestone_is_not_sent_for_another(self):

@@ -1,6 +1,7 @@
 """The `config` pillar's own entry point — views over the configuration layers, and the seed.
 
-`export` prints the repository layer through the active provider, `init` seeds the file and `check` lists what it lacks.
+`export` prints the repository layer through the active provider, `init` seeds the file and `check` lists what it lacks
+and, in `review`, what does not fit how the repository is used.
 `schema` prints the key registry; `set` and `unset` are the only writers of one key in one layer. `show --effective` prints every key with
 its effective value and the layer that supplied it (`default`, `user`, `repository`, `branch`)."""
 from __future__ import annotations
@@ -28,8 +29,9 @@ from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit
 from quenching.common.version import VERSION
 from quenching.config.effective import effective
 from quenching.config.host import build_plan, load_settings
-from quenching.config.schema import REGISTRY, near_keys, schema as key_schema, unknown_leaves, validate
-from quenching.config.seed import (blocked_node, missing_keys, seed_document, set_leaf,
+from quenching.config.schema import (REGISTRY, near_keys, registry_leaves, schema as key_schema,
+                                     unknown_leaves, validate)
+from quenching.config.seed import (blocked_node, declares, missing_keys, seed_document, set_leaf,
                                    unset_leaf)
 
 
@@ -193,6 +195,15 @@ def cmd_init(args) -> int:
     return OK
 
 
+def _declared_answer(args, key: str, path: str, document: dict, named: dict) -> int:
+    """`check <key>`: exit 0 when the repository file declares it, 1 when it does not. Nothing
+    else in the file changes the answer, so an upgrade action can ask about one key."""
+    found = declares(document, key)
+    emit(args.json, {"ok": found, "path": posix_path(path), "key": key, "declared": found, **named},
+         f"{key}: {'declared' if found else 'not declared'} in {config_name(path)}")
+    return OK if found else FINDINGS
+
+
 def cmd_check(args) -> int:
     if (refused := _file_only("check", args)) is not None:
         return refused
@@ -209,6 +220,9 @@ def cmd_check(args) -> int:
             "message": f"{config_name(hidden)}: {UNREADABLE}",
             "remedy": "fix or remove what is there; `cq config init --write` seeds the file", **named,
         }, args.json)
+    key = getattr(args, "key", None)
+    if key and not os.path.isfile(path):
+        return _declared_answer(args, key, path, {}, named)
     if not os.path.isfile(path):
         return refuse({
             "code": "cq-config-absent", "config": path,
@@ -229,6 +243,8 @@ def cmd_check(args) -> int:
             "message": f"{config_name(path)} is not a JSON object{why}",
             "remedy": "fix the file by hand; check reads only a valid object", **named,
         }, args.json)
+    if key:
+        return _declared_answer(args, key, path, document, named)
     declared = denylist_declaration(root)
     if declared and declared["layer"] == "repository":
         return refuse({
@@ -258,8 +274,13 @@ def cmd_check(args) -> int:
         named["ignored"] = ["backend"]
         human += "\n" + STORE_KEY_IGNORED
     found = bool(missing or unknown or malformed)
+    from quenching.config.review import review_rows    # deferred: it loads the store and git
+    rows = review_rows(root, document)     # advice with its numbers, never part of the exit code
+    if rows:
+        human += "\nreview:\n" + "\n".join(f"  {_terminal_safe(json.dumps(r, ensure_ascii=False))}"
+                                            for r in rows)
     emit(args.json, {"ok": not found, "path": posix_path(path), "missing": missing,
-                     "unknown": unknown, **named}, human)
+                     "unknown": unknown, "review": rows, **named}, human)
     return FINDINGS if found else OK
 
 
@@ -269,18 +290,18 @@ def _exclude_local(repo: str) -> str | None:
     if not common:
         return None
     path = os.path.join(real_git_path(repo, common), "info", "exclude")
-    line = "/" + LOCAL_CONFIG_FILE.replace(os.sep, "/")
+    line = ("/" + LOCAL_CONFIG_FILE.replace(os.sep, "/")).encode()
     try:
-        with open(path, encoding="utf-8") as fh:
+        with open(path, "rb") as fh:     # bytes: the person's own lines may not be UTF-8
             current = fh.read()
     except FileNotFoundError:
-        current = ""
+        current = b""
     if line in current.splitlines():
         return None
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(("\n" if current and not current.endswith("\n") else "")
-                 + f"# quenching: this checkout's local configuration layer\n{line}\n")
+    with open(path, "ab") as fh:
+        fh.write((b"\n" if current and not current.endswith(b"\n") else b"")
+                 + b"# quenching: this checkout's local configuration layer\n" + line + b"\n")
     return path
 
 
@@ -296,6 +317,16 @@ def _layer_document(path: str) -> tuple[dict | None, str | None, list[str]]:
     if not isinstance(document, dict):
         return None, "not a JSON object", []
     return document, None, duplicates
+
+
+def _reported_unknown(document: dict, key: str) -> bool:
+    """Whether `check` reports `key`, or every leaf declared under it, as unknown. What it does not
+    report some code reads, named by the registry or not, and `unset` leaves it."""
+    reported = set(unknown_leaves(document))
+    under = [leaf for leaf, _ in registry_leaves(document)
+             if leaf == key or leaf.startswith(key + ".")]
+    return printable(key) in reported or bool(under) and all(printable(leaf) in reported
+                                                            for leaf in under)
 
 
 def _parse_value(raw: str):
@@ -314,19 +345,22 @@ def cmd_set(args) -> int:
     unset = args.cmd == "unset"
     dry_run = bool(getattr(args, "dry_run", False))
     spec = REGISTRY.get(args.key)
-    if spec is None:
-        return refuse({"code": "cq-config-key-unknown", "key": args.key,
-                       "message": f"{args.key} is not a configuration key",
-                       "remedy": "`cq config schema` lists every key"}, args.json)
+    unknown = {"code": "cq-config-key-unknown", "key": args.key,
+               "message": f"{args.key} is not a configuration key",
+               "remedy": "`cq config schema` lists every key"}
+    if spec is None and not unset:
+        return refuse(unknown, args.json)
     if args.layer == "project" and (refused := _file_only(args.cmd, args)) is not None:
         return refused
-    if args.layer == "local" and spec["scope"] == "project":
+    # a mistyped private key keeps its value unsaid
+    scope = spec["scope"] if spec else REGISTRY.get(near_keys([args.key]).get(args.key), {}).get("scope")
+    if args.layer == "local" and spec and scope == "project":
         return refuse({"code": "cq-config-scope-project", "key": args.key,
                        "message": f"{args.key} is a project key: the team's contract, which the "
                                   "local layer cannot set",
                        "remedy": "write it with --layer project"}, args.json)
     # `unset` stays open: it is how a versioned declaration is removed.
-    private = args.layer == "project" and spec["scope"] == "private"
+    private = args.layer == "project" and scope == "private"
     if private and not unset:
         return refuse({"code": "cq-config-scope-private", "key": args.key,
                        "message": f"{args.key} is a private key: the versioned file would publish "
@@ -352,6 +386,8 @@ def cmd_set(args) -> int:
                        + "; rewriting the file would delete the earlier one",
                        "remedy": "join the declarations of each key into one, then run it again"},
                       args.json, [])
+    if spec is None and not _reported_unknown(document, args.key):
+        return refuse(unknown, args.json)
     # names the node and never its value, which may be private
     node = blocked_node(document, args.key)
     if node is not None:
@@ -508,7 +544,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="project: .agents/quenching.json (the team's contract); local: "
                              ".agents/quenching.local.json (this checkout, kept out of git)")
         vp.add_argument("--json", action="store_true", help="machine-readable output")
-    kp = sub.add_parser("check", help="list the seeded keys the file lacks")
+    kp = sub.add_parser("check", help="list the seeded keys the file lacks; with a key, say only "
+                                      "whether the file declares it")
+    kp.add_argument("key", nargs="?", help="a dotted key: exit 0 declared, 1 not declared")
     kp.add_argument("--json", action="store_true", help="machine-readable output")
     return p
 

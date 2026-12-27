@@ -64,6 +64,15 @@ assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "blocked");
 """)
 
+    def test_the_epic_bar_of_the_gantt_counts_the_stories_of_a_feature(self):
+        run("portfolio/gantt.js", """
+const item = (id, state) => ({id, level: "story", state, features: ["1"], epics: [], start: "2026-01-05", end: "2026-01-09"});
+const items = {1: {id: "1", level: "feature", state: "build", features: [], epics: ["7"]},
+               2: item("2", "done"), 3: item("3", "build")};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.equal(group.bar.share, 0.5);
+""")
+
     def test_the_blocked_chip_of_the_board_keeps_a_blocked_release(self):
         run("tarefas.js", """
 const [, say, test] = COUNTS.find(([id]) => id === "blocked");
@@ -236,6 +245,7 @@ for (const late of [changed, (p) => p.reject({message: "não"})]) {
 NOTE = """
 let tree, stale = 0;
 const dones = [];
+const useSendKey = () => (send, body) => send(body);      // the key itself is `test_portal_resend`'s
 const render = () => { at = 0; tree = NoteForm({spec: "7", onDone: (n) => dones.push(n), onStale: () => stale++}); };
 const found = (node, name) => {
   if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, name), null);
@@ -263,7 +273,7 @@ class RefusedNote(unittest.TestCase):
     """A refused note keeps what was typed and says why inside the form (spec 2973)."""
 
     def form(self, body: str) -> None:
-        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef"))
+        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef", "useSendKey"))
 
     def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
         self.form("""

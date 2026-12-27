@@ -44,6 +44,7 @@ def launcher(path) -> list[str]:
     `bin/cq` runs under this interpreter, as a POSIX shebang would run it.
     """
     return [sys.executable, str(path)] if os.name == "nt" else [str(path)]
+from test_deploy_opencode_permission import decide  # noqa: E402
 
 
 class Deploy(unittest.TestCase):
@@ -1349,17 +1350,72 @@ class Deploy(unittest.TestCase):
             self.assertFalse((self.target / rel).exists(), rel)
         self.assertTrue(any("MCP" in w for w in payload["warnings"]))
 
+    def test_the_opencode_agent_that_runs_every_command_denies_the_send(self):
+        code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
+        self.assertEqual(0, code, payload)
+        agents = self.target / ".opencode/agents"
+        runner = (agents / "quenching-spec-runner.md").read_text(encoding="utf-8")
+        denied = "".join(f'    "{pattern}": deny\n' for pattern in access.RETURN_PATTERNS)
+        self.assertIn('  bash:\n    "*": allow\n' + denied, runner)
+        for path in agents.glob("*.md"):
+            if path.name != "quenching-spec-runner.md":
+                self.assertNotIn("finding-return", path.read_text(encoding="utf-8").split("---")[1])
+
+    def test_the_runners_deny_refuses_the_send_and_no_usual_command(self):
+        """The generated patterns matched against the whole command text, the last rule winning.
+
+        It does not prove how the client splits or analyses a command before it matches: which
+        parts of a compound line it asks about, or what it refuses as impossible to analyse."""
+        code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
+        self.assertEqual(0, code, payload)
+        project = json.loads((self.target / "opencode.json").read_text(encoding="utf-8"))
+        front = (self.target / ".opencode/agents/quenching-spec-runner.md").read_text(
+            encoding="utf-8").split("---")[1]
+        rules = re.findall(r'^    "(.*)": (allow|ask|deny)$', front.split("\n  bash:\n")[1], re.M)
+        runner = {**project, "permissions": [
+            {"action": "shell", "resource": resource, "effect": effect}
+            for resource, effect in rules]}
+        cq = ".agents/quenching/bin/cq"
+        for call in (cq, f"./{cq}", f"python3 {cq}", f"python {cq}"):
+            for tail in ("specs finding-return --write --plan x",
+                         "specs --root . finding-return --write",
+                         "--root . specs finding-return --write",
+                         "specs --root=. finding-return --plan x --write",
+                         "specs  finding-return --write",
+                         # Accepted cost: the send is only quoted in an argument.
+                         "specs finding-new --title 'specs finding-return --write'",
+                         "specs finding-new --title 'finding-return with --write'"):
+                send = f"{call} {tail}"
+                self.assertEqual("ask", decide(project, send), send)
+                self.assertEqual("deny", decide(runner, send), send)
+            for tail in ("specs finding-return", "specs findings",
+                         "specs finding-new --title 'about finding-return'"):
+                free = f"{call} {tail}"
+                self.assertEqual("allow", decide(project, free), free)
+                self.assertEqual("allow", decide(runner, free), free)
+        for usual in ("python3 - <<'E'\nprint(1)\nE",
+                      'echo "$(git rev-parse HEAD)"',
+                      "for f in a b; do cat $f | head -1; done",
+                      'eval "$SETUP"',
+                      "cd x && cmd | tail -5",
+                      "f() { case $1 in a) echo a ;; esac; }; f a",
+                      "sleep 1 & wait",
+                      "echo " + "x" * 3072):
+            self.assertEqual("allow", decide(runner, usual), usual)
+
     def test_opencode_gets_the_depth_and_the_cq_rules_but_no_sibling_path(self):
         code, payload = self.run_deploy("--modules", "specs", "--harness", "opencode", "--write")
         self.assertEqual(0, code, payload)
         opencode = json.loads((self.target / "opencode.json").read_text())
         self.assertEqual(4, opencode["experimental"]["subagent_depth"])
         self.assertNotIn("external_directory", opencode["permission"])
-        self.assertEqual({p: "allow" for p in access.OPENCODE_BASH},
+        self.assertEqual({**dict.fromkeys(access.OPENCODE_BASH, "allow"),
+                          **dict.fromkeys(access.RETURN_PATTERNS, "ask")},
                          opencode["permission"]["bash"])
         manifest = json.loads((self.target / ".agents/.quenching-deploy.json").read_text())
         self.assertEqual({"subagentDepth": 4, "denyTools": [], "externalDirectory": [],
-                          "bash": list(access.OPENCODE_BASH)}, manifest["opencodeConfig"])
+                          "bash": list(access.OPENCODE_BASH),
+                          "ask": list(access.RETURN_PATTERNS)}, manifest["opencodeConfig"])
         self.assertEqual([], self.run_deploy("--check")[1]["changes"])
 
     def test_write_records_again_the_extras_a_merge_dropped_from_the_manifest(self):
@@ -1567,16 +1623,21 @@ class Deploy(unittest.TestCase):
                     for g in self.settings()["hooks"]["PreToolUse"] for h in g["hooks"] if "if" in h}
         self.assertEqual(len(own), len(handlers) + 1)  # + the `guard-edits` handler with no `if`
         every = "deny-claude-coauthor warn-git-add-all guard-shell"
-        pull, deny, guard = "deny-claude-coauthor guard-shell", "deny-claude-coauthor", "guard-shell"
+        deny, guard = "deny-claude-coauthor", "guard-shell"
         self.assertEqual({"Bash(git *)": every, "PowerShell(git *)": every,
                           "Bash(*git *push*)": guard, "Bash(*git *branch*)": guard,
                           "PowerShell(*git *push*)": guard, "PowerShell(*git *branch*)": guard,
-                          "Bash(gh pr *)": pull, "PowerShell(gh pr *)": pull,
+                          "Bash(gh pr *)": deny, "PowerShell(gh pr *)": deny,
+                          "Bash(gh *)": guard, "PowerShell(gh *)": guard,
+                          "Bash(*/gh *)": guard, "PowerShell(*/gh *)": guard,
+                          "Bash(*/git *)": guard, "PowerShell(*/git *)": guard,
                           "Bash(*cq git *)": deny, "PowerShell(*cq git *)": deny,
                           "Bash(*nohup *)": guard, "Bash(*sleep *)": guard,
                           "Bash(*&)": guard, "Bash(*worktree add*)": guard,
-                          "Bash(*.env*)": guard, "PowerShell(*worktree add*)": guard,
-                          "Bash(az *repos pr *)": guard, "PowerShell(az *repos pr *)": guard}, handlers)
+                          "Bash(*.env*)": guard, "Bash(env *)": guard,
+                          "PowerShell(*worktree add*)": guard,
+                          "Bash(az *)": guard, "PowerShell(az *)": guard,
+                          "Bash(*/az *)": guard, "PowerShell(*/az *)": guard}, handlers)
         self.assertEqual({"commit": "", "pr": ""}, self.settings()["attribution"])
         self.assertEqual({"context7": True}, self.settings()["enabledPlugins"])
         for name in ("dispatch", "adopt-worktree", "warn-hooks-inactive", "deny-claude-coauthor",
@@ -1614,8 +1675,9 @@ class Deploy(unittest.TestCase):
         self.write(".claude/settings.json", json.dumps({"model": "x"}))
         self.run_deploy("--modules", "specs,git", "--write")
         # 9 shell rules (6 + 3 of guard-shell), the 3 worktree and secret rules of guard-shell,
-        # the 2 `az repos pr` rules and the 4 wrapped push and branch rules of guard-shell, one editing handler
-        self.assertEqual(19, len(self.hook_commands()))
+        # the `env` rule, the 2 `az` rules and the 4 wrapped push and branch rules of guard-shell,
+        # the 8 of guard-shell for `gh` by name and `git`, `gh` and `az` by path, one editing handler
+        self.assertEqual(28, len(self.hook_commands()))
         self.assertEqual(2, sum("warn-git-add-all" in c for c in self.hook_commands()))
         self.run_deploy("--modules", "specs", "--write")
         self.assertEqual(7, len(self.hook_commands()))

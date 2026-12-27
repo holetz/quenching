@@ -131,6 +131,11 @@ class SpecBackend:
         """Change one finding as `change` returns it, and move it between the two folders."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    def update_findings(self, idents: list[str], change, proof: int | None = None,
+                        refused=None, label: str | None = None) -> None:
+        """`update_finding` over several findings in one write."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the append-only logs of notes and read marks (only the git store) ----- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""
@@ -146,6 +151,10 @@ class SpecBackend:
         keeps what a long-lived reader derives from it. `key` is the content it was made from
         (None: nothing names it, so it is made every time), and who gets it never edits it.
         `always`: plain values that hold no document, kept by every reader that lives on."""
+        return make()
+
+    def kept_by_heads(self, name: str, make):
+        """`kept` for what the whole store, as it stands now, decides."""
         return make()
 
     def archive_key(self):
@@ -167,8 +176,7 @@ class SpecBackend:
     # briefly — a no-op on the base class, meant for an external backend to override — and
     # nothing ever called it or overrode it, because the reconciliation belongs INSIDE
     # `write_spec`: it has to ride the store call's own request to satisfy the "costs zero
-    # calls beyond the write already being made" condition
-    # (/docs/standards/architecture/spec-backend.md §Rendering derived state). A hook that
+    # calls beyond the write already being made" condition. A hook that
     # every implementer must fold into `write_spec` anyway is a sixth primitive that does
     # nothing, and this interface stays five.
 

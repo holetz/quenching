@@ -8,12 +8,13 @@ No panel of its own: the `portfolio` and `tarefas` panels use it. Every function
 (`verb(ctx, *argv)`)."""
 from __future__ import annotations
 
+from functools import partial
 from typing import Any, Mapping
 
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels import marcos
-from quenching.portal.panels.reading import lane, marked, person_of, progress
+from quenching.portal.panels.reading import lane, marked, person_of, pr_verdicts, progress, unproven
 from quenching.portal.words import order, tr
 
 
@@ -69,6 +70,8 @@ def effort_totals(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict[str
 def _state(row: Mapping[str, Any], full: Mapping[str, Any]) -> str:
     if row.get("done"):
         return "done"
+    if row.get("verdict"):
+        return row["verdict"]
     if row.get("blocked"):
         return "blocked"
     return "build" if lane(row.get("stage"), marked(full.get("records"))) in ("build", "review") else "design"
@@ -94,22 +97,27 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
                 "start": span.get("start"), "end": span.get("end")}
 
     rows = detail.get("specs") or []
-    missing = [r for r in rows if r.get("story") and not r.get("done")]
     declared = {str(m["id"]): m for m in verb(ctx, "milestones").get("milestones") or ()}
     wanted = {str(i) for i in item.get("milestones") or ()}
     wanted |= {str(i) for r in rows for i in r.get("otherMilestones") or ()}
+    names = sorted(wanted & set(declared), key=lambda i: (declared[i].get("due") or "9999-12-31", i))
+    views = {name: verb(ctx, "milestones", name) for name in names}
+    # One read for the project's specs and those of its milestones, which may reach further.
+    verdicts = pr_verdicts(partial(verb, ctx), everything,
+                           (r["id"] for held in (rows, *(v.get("specs") or () for v in views.values())) for r in held))
+    totals = unproven(detail.get("totals") or {}, rows, verdicts)
+    missing = [r for r in rows if r.get("story") and not r.get("done")]
     found = []
-    for name in sorted(wanted & set(declared), key=lambda i: (declared[i].get("due") or "9999-12-31", i)):
+    for name in names:
         meta = declared[name]
-        totals = verb(ctx, "milestones", name).get("totals") or {}
-        totals = {k: int(totals.get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
-        word = marcos.situation(meta, totals, None)
+        counts = unproven(views[name].get("totals") or {}, views[name].get("specs") or (), verdicts)
+        word = marcos.situation(meta, counts, None)
         own = [spec(r) for r in missing if name in (r.get("otherMilestones") or ())]
         # A delivered milestone is in no `otherMilestones`: nothing of it is missing here.
         found.append({
             "id": name, "name": str(meta.get("name") or name), "due": meta.get("due") or None,
-            "delivered": meta.get("delivered") or None, "totals": totals, "specs": own,
-            "outside": 0 if meta.get("delivered") else max(totals["remaining"] - len(own), 0),
+            "delivered": meta.get("delivered") or None, "totals": counts, "specs": own,
+            "outside": 0 if meta.get("delivered") else max(counts["remaining"] - len(own), 0),
             "situation": {"key": word, "word": tr(marcos.SITUATION[word][0]), "tone": marcos.SITUATION[word][1]}
             if word in ("delivered", "late") else None,
         })
@@ -126,11 +134,10 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
                            "progress": {k: int(counts.get(k, 0)) for k in ("done", "total")}})
     composites.sort(key=lambda c: (c["level"] != "epic", order(c["title"])))
     owner = item.get("owner")
-    totals = detail.get("totals") or {}
     return {
         "id": str(item["id"]), "name": str(item.get("name") or item["id"]), "goal": item.get("goal") or None,
         "owner": people.get(str(owner), owner) if owner else None, "state": item.get("state") or "active",
-        "totals": {k: int(totals.get(k, 0)) for k in ("total", "done", "remaining", "blocked")},
+        "totals": totals,
         "milestones": found, "loose": loose, "composites": composites,
         "steps": step_rows(detail.get("steps"), people),
         "unresolved": [str(i) for i in detail.get("unresolved") or ()],

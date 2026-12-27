@@ -91,6 +91,23 @@ class Governance(unittest.TestCase):
         self.declare(git={"leakCheck": "warn"})
         self.assertEqual(0, self.doctor()[0])
 
+    def test_a_file_that_cannot_be_read_declares_no_leak_check(self):
+        self.declare()
+        (self.root / ".agents" / "quenching.json").write_text("{", encoding="utf-8")
+        code, payload = self.doctor()
+        self.assertFalse(payload["governance"]["declared"]["leakCheck"])
+        self.assertEqual([], payload["governance"]["findings"])
+        self.assertEqual("block", governance.leak_mode(str(self.root))[0])
+
+    def test_an_unreadable_file_leaves_the_controls_unknown_and_is_named(self):
+        self.declare(gitIdentity={"allowedEmails": ["a@b.c"]})
+        (self.root / ".agents" / "quenching.json").write_text("{", encoding="utf-8")
+        report = governance.report(str(self.root))
+        self.assertEqual([None] * 4, [report["declared"][key] for key, _ in governance.HOOK_CONTROLS])
+        line = governance.lines(report)[0]
+        self.assertIn(".agents/quenching.json cannot be read", line)
+        self.assertIn("declared controls unknown", line)
+
     def test_nothing_declared_exits_0_with_no_finding(self):
         code, payload = self.doctor()
         self.assertEqual(0, code)

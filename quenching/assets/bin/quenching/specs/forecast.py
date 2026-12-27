@@ -3,7 +3,7 @@ Monte Carlo of "when" and "how many", the forecast against a due date, the servi
 expectation (SLE) and the aging of the work in progress. The capacity of an iteration left with
 the iterations (spec 2613).
 
-No hours anywhere: the unit is the item (a spec) and the day (UTC). A **departure** is a spec
+No hours anywhere: the unit is the item (a spec) and the local day. A **departure** is a spec
 archived with `outcome: done`, dated by its last `archive` event in the activity feed (spec 755)
 or, for the history before the feed, by its `reviewed`/`pr` record. A spec archived `abandoned`
 is never throughput. The policy lives in `specs.flow` (`read_flow`), completed with the defaults.
@@ -18,6 +18,7 @@ from __future__ import annotations
 import datetime as _dt
 import random
 
+from quenching.common.dates import local_day
 from quenching.specs.iterations import _day
 from quenching.specs.schema import is_done
 
@@ -111,7 +112,7 @@ def departure_of(info: dict, evs: list[dict]) -> tuple[str | None, str | None]:
     `reviewed.date` (`reviewed`), else its `pr.date` (`pr`), else `(None, None)`."""
     archived = [e for e in evs if e["kind"] == "archive"]
     if archived:
-        return archived[-1]["at"][:10], "event"
+        return local_day(archived[-1]["at"]), "event"
     fm = info.get("frontmatter") or {}
     for name in ("reviewed", "pr"):
         day = _record_day(fm, name)
@@ -127,24 +128,28 @@ def _earliest(candidates: list[tuple[str | None, str]]) -> tuple[str | None, str
 
 def cycle_start(info: dict, evs: list[dict], mode: str) -> tuple[str | None, str | None]:
     """`(day, startVia)`: the earliest start signal of the mode. `captured` is the spec's date;
-    `commitment` the earliest of an `approved` record event and `approved.date`; `execute` the
+    `commitment` the earliest of an `approved` record event and `approved.date`, of the approval in
+    force alone (the events up to the last revocation are left out); `execute` the
     earliest of a `branch`/`run` record event, a `## Tasks` write after the approval event and
     `run.date`, falling back to `commitment` when none exists."""
     fm = info.get("frontmatter") or {}
     if mode == "captured":
         day = _day(info.get("date") or fm.get("date"))
         return (day, "captured") if day else (None, None)
-    approvals = [e for e in evs if e["kind"] == "record" and "approved" in (e.get("fields") or [])]
-    commitment = _earliest([(approvals[0]["at"][:10] if approvals else None, "approved-event"),
+    records = [e for e in evs if e["kind"] == "record"]
+    taken = [n for n, e in enumerate(records) if "revoked" in (e.get("fields") or [])]
+    approvals = [e for e in records[taken[-1] + 1 if taken else 0:]
+                 if "approved" in (e.get("fields") or [])]
+    commitment = _earliest([(local_day(approvals[0]["at"]) if approvals else None, "approved-event"),
                             (_record_day(fm, "approved"), "approved")])
     if mode != "execute":
         return commitment
     approved_at = approvals[0]["at"] if approvals else None
-    starts = [(e["at"][:10], "branch-event" if "branch" in e["fields"] else "run-event")
+    starts = [(local_day(e["at"]), "branch-event" if "branch" in e["fields"] else "run-event")
               for e in evs if e["kind"] == "record"
               and {"branch", "run"} & set(e.get("fields") or [])]
     if approved_at:
-        starts += [(e["at"][:10], "tasks-event") for e in evs
+        starts += [(local_day(e["at"]), "tasks-event") for e in evs
                    if e["kind"] == "section" and "Tasks" in (e.get("fields") or [])
                    and e["at"] > approved_at]
     starts.append((_record_day(fm, "run"), "run"))
@@ -551,6 +556,32 @@ def integration_alert(calendar: dict, archived: list[dict], store: dict, policy:
 
 
 # -- reading the store once -------------------------------------------------------- #
+class _Moved(Exception):
+    """A read the feed changed under: it answers this call and `kept` stores nothing."""
+
+    def __init__(self, events: dict) -> None:
+        super().__init__()
+        self.events = events
+
+
+def feed_events(backend) -> dict[str, list[dict]]:
+    """`events_by_spec` of the whole activity feed: the one read of it, made once per content of
+    the feed (`SpecBackend.kept`), for every forecast and every history. A refused read raises
+    and keeps nothing."""
+    key = backend.events_key()
+
+    def make():
+        events = events_by_spec(backend.list_events(None, None)[0])
+        if key is not None and backend.events_key() != key:
+            raise _Moved(events)
+        return events
+
+    try:
+        return backend.kept("events", key, make, always=True)
+    except _Moved as moved:
+        return moved.events
+
+
 def read_store(backend) -> dict:
     """`{open, archived, events, feed}`: every spec document of both phases in one batch each
     and the whole activity feed; a store with no feed reads `feed: "unsupported"` and only the
@@ -563,8 +594,7 @@ def read_store(backend) -> dict:
         batch = backend.read_specs([s["id"] for s in listed])
         phases[phase] = [batch.get(str(s["id"])) or derive_info(s, "") for s in listed]
     try:
-        events = backend.kept("events", backend.events_key(),
-                              lambda: events_by_spec(backend.list_events(None, None)[0]))
+        events = feed_events(backend)
         feed = "events"
     except BackendRefusal:
         events, feed = {}, "unsupported"

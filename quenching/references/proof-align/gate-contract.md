@@ -14,7 +14,8 @@ Coverage belongs to its own source root.
 
 `pf-unmeasured-surface` is raised when the suite claims coverage without naming the source root, or
 when a tracked product surface is outside the declared measurement without an explicit reason.
-`pf-no-floor` is raised when a measured root has no floor or ratchet record.
+`pf-no-floor` is raised when a measured root has no floor or ratchet record, except in a repository
+with no Python at all and no coverage artifact, where `conditional` carries it as a note.
 
 The floor is a coverage ratchet: a successful gate may raise it to the measured value, and the
 contract sets no universal percentage.
@@ -59,6 +60,18 @@ declaring `cost.scopes.ci` with the command CI runs settles it. `pf-untested-ent
 conditional: it is raised only when an operations front is declared and an active entry point has
 neither a test nor an explicit not-applicable record. Without an operations front, the code does not
 apply.
+
+In a project of another language `conditional` also says what the front cannot measure. Under
+`pf-no-floor`, only while there is no coverage artifact the ratchet would read: the ratchet reads only
+coverage.py output, so no run there measures the floor, and a floor file is taken as declared, not as
+met. The finding is dropped, and the note says how to declare that file, only when all of this
+holds: the project reads as another language, from a manifest that is a file; no Python source, script or manifest exists outside
+environments and the deployed quenching payload; every file and folder could be read, with no linked
+folder; and there is no floor and no coverage artifact the ratchet would read. A declared floor means
+no finding at all. Without one, Python anywhere, a coverage artifact or an unreadable tree keeps the
+finding. Under `pf-no-ci`, `undetermined`: the root holds
+manifests of several languages and CI does not run the declared `ci` scope. The text output of the
+status verb prints these notes there.
 
 ### 6. The gate is cheap without being narrower
 
@@ -124,7 +137,7 @@ pipeline.
 Report every `undetermined` entry of the doctor's `conditional` beside this answer, so a clean probe
 does not read as a gate that was seen.
 
-The align edits neither `AGENTS.md` nor the CI: the owner decides.
+For this the align edits neither `AGENTS.md` nor the CI: the owner decides.
 
 ## The batch run
 
@@ -173,6 +186,50 @@ not by exact words: a translated or renamed section is there. Name the missing o
 a yes, add those sections in the copy's language, leaving what the owner wrote as it is. No copy, or
 no shipped file in this install, is nothing to report.
 
+## The machine guard
+
+A fourth question, with findings or without and with no `pf-*` code: does the test command that
+`AGENTS.md` names ask the machine first? The offer is pending when a line there runs the target's
+tests without `config machine`, `shared.machineGuard.enabled` is not `false` and
+`shared.align.declined` lacks `proof-machine-guard`. With no test command there, there is nothing to
+offer.
+
+Ask **once**, as a question of its own that no batch OK covers, showing the line as it would read:
+
+`.agents/quenching/bin/cq config machine --wait && <test command>` <!-- cli: the exit code is the answer -->
+
+Say what it does: the command waits while the machine is busy and exits 75 when the wait ends still
+held, nothing running is stopped, and with `CI` set it never waits. On a yes, edit that line alone.
+On an explicit no, keep the list already in `shared.align.declined`, add `proof-machine-guard`, and
+write it with
+`config_write(verb="set", key="shared.align.declined", value=<JSON list>, layer="project")`; no
+answer writes nothing. An unattended run or a sub-agent says the pending offer in one line of its
+report, asks nothing and records nothing.
+
+## A test that skips on an absent tool
+
+`pf-skip-tool` is a warning, one line per tool with the number of tests: a test of a required layer
+skips, by `skipif` (on the test, its class, `pytestmark` or a module name) or by a `pytest.skip`
+guard that opens the test or the module, when `shutil.which` of a literal name finds nothing, and no
+CI file names that tool outside a comment. Only a certain skip is reported: a tool that the module or
+a `conftest.py` also asks for in any other way is left alone. Tools every hosted runner carries are never reported, and a
+repository with no CI definition is left to `pf-no-ci`. It says what the tree shows, never that the
+test did not run.
+
+What surrounds the skip may change it, so the check is silent when:
+
+- a module guard has anything above it besides the docstring and plain imports;
+- a `skipif` has no `reason=`;
+- a `conftest.py` above the test file, at any level, or a module the file imports from inside the
+  tests root, names the tool or uses `skip`, `skipif`, `importorskip`, `xfail`, `collect_ignore`,
+  `collect_ignore_glob` or `pytest_ignore_collect`.
+
+Known limits, not read, where a report can be wrong: a hook that deselects tests
+(`pytest_collection_modifyitems`), the code under test, a helper outside the tests root or imported
+only by another helper, a `skip` in the `__init__.py` of a parent package of an imported helper (with
+`from tests.kit.need import a`, `tests/kit/__init__.py` is not read), a plugin or a runner setting, a runner image that already has the tool, and a
+package that installs the tool under another name.
+
 ## Finding codes
 
 The gate contract defines these codes:
@@ -180,7 +237,7 @@ The gate contract defines these codes:
 | Code | Meaning | Severity | Band |
 | --- | --- | --- | --- |
 | `pf-unmeasured-surface` | A claimed product surface is outside the declared measurement without a reason. | `error` | judgement |
-| `pf-no-floor` | A measured source root has no coverage floor or ratchet record. | `error` | structural |
+| `pf-no-floor` | A measured source root has no coverage floor or ratchet record; a note instead with no Python at all and no coverage artifact. | `error` | structural |
 | `pf-stop-first` | The authoritative gate stops after the first failure. | `error` | structural |
 | `pf-order-unproven` | Test order independence has not been exercised with observable evidence. | `error` | structural* |
 | `pf-no-ci` | The repository holds no CI definition. | `error` | judgement |
@@ -189,6 +246,7 @@ The gate contract defines these codes:
 | `pf-temp-shared` | The declared temp root is the machine's directory, so each run writes the disk. | `error` | judgement |
 | `pf-scope-wide` | The close scope equals the CI scope, so every local run pays the whole suite. | `error` | judgement |
 | `pf-task-wide` | The task scope equals the close scope or has no slot for the target, so every task pays more than what it touched. | `error` | judgement |
+| `pf-skip-tool` | A required-layer test skips when a tool is absent, and no CI file names the tool. | `warning` | judgement |
 | `pf-coverage-missing` | `proof_write(verb="ratchet")` found no coverage artifact; the target's gate has not produced one. | refusal (exit 2) | refusal |
 | `pf-coverage-invalid` | The coverage artifact exists but cannot be read, or is a binary `.coverage` with branch data; `coverage json` is the way out there. | refusal (exit 2) | refusal |
 | `pf-coverage-no-measured-root` | The coverage artifact measures none of the declared measured roots. | refusal (exit 2) | refusal |
@@ -203,7 +261,14 @@ the closing command is the target's own gate producing a valid artifact or the o
 file. Either blocking finding or any refusal leaves the floor file unwritten, so `--raise` raised nothing.
 
 `pf-untested-entrypoint` applies where the operations-front declaration establishes it, and the
-not-applicable record stays visible to the proof README and gate report.
+not-applicable record stays visible to the proof README and gate report. A Python file under the
+proof root is evidence when it imports the module (under any package root the project declares,
+`from <package> import <module>` included), spells its dotted name, path, unique file name or console
+script, or gives its name to a loader such as `import_module`. An entry point whose name is only
+mentioned in a string is not told apart, nor is any entry point left when a test loads a module by a
+name no literal spells: all of them are one `warning` with the count. A load from a temporary place
+(`tmp_path`, `tempfile`) is not one, and a load over a literal list is evidence for the modules it
+names.
 
 The `pf-order-unproven` band is conditional: `bands.md` makes it structural only when an existing
 gate can take a bounded, non-blocking order experiment; otherwise it is judgement and the align

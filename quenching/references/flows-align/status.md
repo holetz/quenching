@@ -5,8 +5,8 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, Bash(python3:*)
 # /quenching-align status flows — read the git, release and specs flows
 
 The read-only view of the front. Read
-[flows-align/align.md](.agents/quenching/references/flows-align/align.md) §The probe §The checks: they
-are the one list of reads and codes.
+[flows-align/align.md](.agents/quenching/references/flows-align/align.md) §The probe §The checks §The remedies:
+they are the one list of reads and codes.
 
 ## Workflow
 
@@ -22,7 +22,8 @@ front is `not applicable`: say so and stop.
 One table, one row per code of §The checks: state (finding, conformant, not applicable, not
 answered), evidence and remedy. A finding names `/quenching-align flows`, or the person or command
 its row names. For `flow-proof-repeated` give the minutes of each run; for `flow-key-dead`, the
-`near` name when there is one.
+`near` name when there is one. Give each `review` row its numbers, the keys of rights in a part of
+their own and with no value (align.md §The review rows).
 
 **Done when:** no unanswered read is shown as healthy.
 

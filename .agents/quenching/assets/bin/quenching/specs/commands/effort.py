@@ -79,11 +79,12 @@ def _with_trail(info: dict, lines: list[str]) -> str:
 
 
 class _Unkept(Exception):
-    """Rows that answer this call and are not to be kept: `kept` stores nothing when `make` raises."""
+    """A history that answers this call and is not to be kept: `kept` stores nothing when `make`
+    raises."""
 
-    def __init__(self, rows: list[dict]) -> None:
+    def __init__(self, made: tuple[list[dict], dict]) -> None:
         super().__init__()
-        self.rows = rows
+        self.made = made
 
 
 def _history_key(backend):
@@ -91,34 +92,51 @@ def _history_key(backend):
     return None if archive is None else (archive, backend.events_key())
 
 
-def _history(backend) -> list[dict]:
-    """The measured specs, parsing only the archived documents that carry a measure. A long-lived
+def _events(backend) -> tuple[dict, bool]:
+    """`(events by spec, read)`: a refused feed is an empty one, and `read` is False."""
+    try:
+        return forecast.feed_events(backend), True
+    except BackendRefusal:
+        return {}, False
+
+
+def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]:
+    """`(rows, replay memo)`: the measured specs and what their backtest answered. A long-lived
     reader makes them once per content of the archive and of the feed, and keeps only a complete
-    read of one content."""
+    read of one content. `infos` are documents already read, the whole archive among them; with
+    none, only the archived documents that carry a measure are parsed."""
     key = _history_key(backend)
 
     def make():
-        complete = True
-        try:
-            events, _ = backend.list_events(None, None)
-        except BackendRefusal:
-            events, complete = [], False
-        rows = effort.measured(backend.read_archived_marked("agentTime"),
-                               forecast.events_by_spec(events))
+        events, complete = _events(backend)
+        if infos is None:
+            archived = backend.read_archived_marked("agentTime")
+        else:
+            archived = [i for i in infos.values() if i.get("phase") == "archive"]
+        made = effort.measured(archived, events), {}
         if key is None:
-            return rows
+            return made
+        # Documents handed in were read before the key: kept only if they are what it names.
+        if complete and infos is not None:
+            complete = {(str(i["id"]), i.get("_git_blob")) for i in archived} \
+                == {(str(spec_id), blob) for spec_id, blob in key[0]}
         try:
             complete = complete and _history_key(backend) == key
         except BackendRefusal:
             complete = False
         if not complete:
-            raise _Unkept(rows)
-        return rows
+            raise _Unkept(made)
+        return made
 
     try:
         return backend.kept("history", key, make, always=True)
     except _Unkept as unkept:
-        return unkept.rows
+        return unkept.made
+
+
+def _history(backend) -> list[dict]:
+    """The measured specs of the store."""
+    return _held_history(backend)[0]
 
 
 def agent_history(backend):
@@ -134,16 +152,15 @@ def store_history(store: dict):
 
 def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
     """`(total, {id: spec_minutes})` of the stories of one scope, over the documents already read:
-    the history is the archived ones among them, replayed only if an open spec needs it."""
-    def history_rows():
-        try:
-            events, _ = backend.list_events(None, None)
-        except BackendRefusal:
-            events = []
-        return effort.measured([i for i in infos.values() if i.get("phase") == "archive"],
-                               forecast.events_by_spec(events))
+    the history is the archived ones among them, made only if an open spec needs it and shared by
+    every scope of the same content."""
+    made: list = []
 
-    history = effort.estimator(history_rows)
+    def history(info: dict) -> dict:
+        if not made:
+            made.append(effort.estimator(*_held_history(backend, infos)))
+        return made[0](info)
+
     held = {key: effort.spec_minutes(infos[key], history) for key in stories}
     return effort.totals(list(held.items())), held
 
@@ -155,11 +172,7 @@ def _read(backend, info: dict) -> tuple[dict, dict | None]:
                                    "human": effort.default_attention(info)})
     if info.get("phase") != "archive" or not is_done(info.get("frontmatter") or {}):
         return held, None
-    try:
-        events, _ = backend.list_events(None, None)
-    except BackendRefusal:
-        events = []
-    mine = forecast.events_by_spec(events).get(str(info["id"]), [])
+    mine = _events(backend)[0].get(str(info["id"]), [])
     return held, effort.concluded(rows, info, mine)
 
 
@@ -373,6 +386,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
         notes = notes_model.parse_notes(backend.read_log("notes"))
     except BackendRefusal:
         notes = []      # only the git store holds notes
+    from quenching.specs.members import open_blocks
     listed = backend.list_specs("plans")
     held = {str(s["id"]): s for s in listed}
     # A question may sit on a spec already archived.
@@ -384,7 +398,8 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
     batch = backend.read_specs([s["id"] for s in held.values()])
     infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
     found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend),
-                                           _open_findings(backend)), cfg, person)
+                                           _open_findings(backend), open_blocks(backend)),
+                           cfg, person)
     if getattr(args, "versions", False):
         for item in (i for group in found for i in group["items"] if i["kind"] == "approval"):
             info = infos[str(item["spec"])]

@@ -13,23 +13,27 @@ import re
 from quenching.common.output import say as print
 from quenching.common.config import GitFlowRefusal
 from quenching.common.workspace import CQ
+from quenching.specs import claims
 from quenching.specs.backends import open_backend
-from quenching.specs.commands.output import Emitter, read_one
+from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.commands.output import Emitter, read_one, stderr
 from quenching.specs.config import load_config, resolve_type_key
-from quenching.specs.parse import derive_info
+from quenching.specs.parse import derive_info, execution
 from quenching.specs.parse.epics import (DECLARED_LEVELS, declared_level, is_declared_epic,
                                          presentation_level)
-from quenching.specs.parse.fields import (drop_frontmatter_record, scalar_break,
+from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, scalar_break,
                                           set_frontmatter_key,
                                           set_frontmatter_record, set_frontmatter_title,
                                           set_heading_title, strip_frontmatter_keys)
-from quenching.specs.parse.records import record_keys, unreadable_reason
+from quenching.specs.parse.records import is_revoked, record_keys, unreadable_reason
 from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
-                                            is_approval_version, ready_report)
+                                            is_approval_version, ready_report, approval_not_ready)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
 RUN_VERDICTS = ("pass", "fail")
+# Whose word takes an approval back, and whose approves again after that: a person's alone.
+PERSON_BY = ("human", "human-in-context")
 
 
 def cmd_verification(args, root: str, out: Emitter) -> int:
@@ -369,6 +373,203 @@ def _reviewed_refusal(given: dict, fields: list[str]) -> dict | None:
     return None
 
 
+def _agent_says_human(by: str) -> bool:
+    """`by=human` from an agent's shell, which has nothing that asks the person."""
+    from quenching.mcp.server import in_tool_call
+    from quenching.specs.roles import env_agent
+    return by == "human" and env_agent() and not in_tool_call()
+
+
+def _revoke_refusal(args, info: dict, reason: str, by: str) -> dict | None:
+    """Why the approval of `info` cannot be revoked as asked, judged on the document alone."""
+    def no(code: str, message: str) -> dict:
+        return {"code": code, "message": message}
+
+    if args.name != "approved":
+        return no("sp-revoke-not-approval", f"--revoke takes back only `approved:`, not `{args.name}:`")
+    if args.supersede is not None or args.expect is not None:
+        return no("sp-revoke-flags", "--revoke goes with no --supersede and no --expect")
+    if any(pair.partition("=")[0].strip() != "by" for pair in args.set or []) or by not in PERSON_BY:
+        return no("sp-revoke-by", f"a revocation is a person's: --set takes only `by`, one of "
+                                  f"{', '.join(PERSON_BY)}")
+    from quenching.specs.roles import MAX_REASON
+    if not reason or scalar_break(reason) or len(reason) > MAX_REASON or has_email(reason):
+        return no("sp-revoke-reason", f"a revocation needs its reason: one line of at most "
+                                      f"{MAX_REASON} characters, with no e-mail")
+    if _agent_says_human(by):
+        return no("sp-approved-agent-human",
+                  f"an agent does not revoke as a person: they run `{CQ} specs record {info['id']} "
+                  "approved --revoke \"<reason>\"` in their own terminal; use "
+                  "`--set by=human-in-context` only if they already said so in this conversation")
+    if not info["frontmatter"].get("approved"):
+        return no("sp-revoke-not-approved", f"spec {info['id']} has no approval to revoke")
+    return None
+
+
+def _actor_id(root: str) -> str:
+    """The directory id of who runs this, or `""`."""
+    cfg = load_config(root)
+    if not cfg.get("people"):
+        return ""
+    from quenching.specs.directory import resolve_actor
+    return str((resolve_actor(root, cfg).get("actor") or {}).get("id") or "")
+
+
+def revoked_document(info: dict, reason: str, by: str, person: str, day: str) -> tuple[str, dict]:
+    """`(text, record)` of `info` with its approval revoked: `approved:` gone, `revoked:` holding
+    this revocation and one more line in `## Execution`."""
+    held = info["frontmatter"]["approved"]
+    held = held if isinstance(held, dict) else {"date": held}
+    record = {"date": day, "by": by, **({"person": person} if person else {}), "reason": reason,
+              "approvedDate": str(held.get("date") or ""), "approvedBy": str(held.get("by") or "human")}
+    text = set_frontmatter_record(info["text"], "revoked", record)
+    text = strip_frontmatter_keys(text, ("approved",))
+    line = (f"approval revoked: {day} by {person or by} — {reason} (the approval of "
+            f"{record['approvedDate'] or 'no date'} by {record['approvedBy']})")
+    return execution.append(derive_info(info, text), "Execution", line), record
+
+
+def _started_refusal(info: dict) -> dict | None:
+    """Why the document of `info` says its build started, or cannot say it did not."""
+    unreadable = unreadable_reason(info, "approved", "branch", "pr", "merge")
+    if unreadable:
+        return {"code": "sp-record-unreadable", "message": unreadable}
+    if info["phase"] == "archive":
+        sign = "the spec is archived"
+    elif held := [n for n in ("branch", "pr", "merge") if info["frontmatter"].get(n)]:
+        sign = f"it carries a `{held[0]}:` record"
+    elif any(t["checked"] or t["blocked"] for t in info["tasks"]):
+        sign = "a task is ticked or blocked"
+    else:
+        return None
+    return _started(sign)
+
+
+def _started(sign: str) -> dict:
+    return {"code": "sp-revoke-started", "sign": sign,
+            "message": f"the build started ({sign}), so the approval stays: stop the build, then "
+                       "abandon the spec or replan it"}
+
+
+def _unreachable(why: str) -> dict:
+    return {"code": "sp-revoke-remote",
+            "message": "the remote could not be reached, and without it no lease keeps a build "
+                       f"from starting meanwhile, so nothing was revoked: {why}"}
+
+
+def _revoke_under_lease(args, root: str, backend, info: dict, reason: str, by: str) -> dict:
+    """The record written, with the spec's lease held from before the read to after the push;
+    raises `BackendRefusal`."""
+    try:
+        store = claims.Store(root)
+        if store.scope != "remote":
+            raise BackendRefusal(_unreachable("there is no `origin`"))
+        me = claims.holder_of(claims.machine_id(root), claims.session_id())
+        sha, lease = store.read(info["id"])
+        at = claims.now()
+        current = claims.view(lease, me, at) if sha else None
+        if current and current["live"]:
+            raise BackendRefusal(_started(f"{current['holder']} holds a live lease until "
+                                          f"{current['expires']}"))
+        mine = store.make(claims.new_lease(info["id"], me, None, claims.REVOKE_MINUTES, at,
+                                           stage=claims.REVOKE_STAGE))
+        if not store.swap(info["id"], mine, sha):
+            raise BackendRefusal(_started("another writer just took the lease"))
+    except claims.ClaimError as refused:
+        raise BackendRefusal(_unreachable(str(refused))) from None
+    person, day, seen = _actor_id(root), datetime.date.today().isoformat(), {}
+
+    def judge(fresh: dict) -> str:
+        # A second attempt follows a push refused as stale: the spec itself must not have moved.
+        if seen.setdefault("text", fresh["text"]) != fresh["text"]:
+            raise BackendRefusal({"code": "sp-revoke-changed",
+                                  "message": "the spec changed while the revocation was being "
+                                             "sent, so nothing was revoked; read it again"})
+        refusal = _revoke_refusal(args, fresh, reason, by) or _started_refusal(fresh)
+        if refusal:
+            raise BackendRefusal(refusal)
+        text, seen["record"] = revoked_document(fresh, reason, by, person, day)
+        return text
+
+    try:
+        backend.write_spec_now(int(info["id"]), judge)
+    finally:
+        try:
+            store.swap(info["id"], None, mine)
+        except claims.ClaimError as refused:
+            print(f"warning: the revocation's lease stays until it expires: {refused}",
+                  file=stderr())
+    return seen["record"]
+
+
+def _cmd_revoke(args, root: str, out: Emitter, backend, info: dict) -> int:
+    reason = args.revoke.strip()
+    given = [pair.partition("=")[2].strip() for pair in args.set or []]
+    by = given[-1] if given else "human"
+    try:
+        # Judged on what the remote holds: an approval or a build of another machine counts.
+        try:
+            info = backend.read_spec_fetched(int(info["id"])) or info
+        except BackendRefusal as refused:
+            raise BackendRefusal(_unreachable(str(refused.err.get("message")))) from None
+        refusal = _revoke_refusal(args, info, reason, by) or _started_refusal(info)
+        if refusal:
+            raise BackendRefusal(refusal)
+        record = _revoke_under_lease(args, root, backend, info, reason, by)
+    except BackendRefusal as refused:
+        out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refused.err},
+                 f"refused: {refused.err.get('message')}")
+        return 2
+    out.emit(args.json, {"ok": True, "id": info["id"], "record": "revoked", "value": record},
+             f"{info['id']} — approval revoked: {reason}")
+    return 0
+
+
+def _reapproval_refusal(backend, info: dict, by: str) -> dict | None:
+    """After a revocation only a person approves, so no autonomous run undoes it. A stamp that
+    claims none is judged on the fetched spec too: this clone may not know the revocation."""
+    if by in PERSON_BY:
+        return None
+    if not info["frontmatter"].get("revoked") and str(info["id"]).isdigit():
+        try:
+            info = backend.read_spec_fetched(int(info["id"])) or info
+        except (AttributeError, BackendRefusal):
+            pass
+    if not info["frontmatter"].get("revoked"):
+        return None
+    return {"code": "sp-approved-revoked",
+            "message": f"the approval of spec {info['id']} was revoked once, so only a person "
+                       f"approves it: by={' or by='.join(PERSON_BY)}, not by={by}"}
+
+
+def _branch_after_revocation(root: str, backend, info: dict) -> dict | None:
+    """Why `branch:` is not stamped: a revocation under way, or one that stands. A remote that
+    does not answer leaves what the clone holds to judge, as an unreserved build goes on."""
+    if str(info["id"]).isdigit():
+        try:
+            store = claims.Store(root)
+            sha, lease = store.read(info["id"])
+            if sha and claims.revoking(claims.view(lease, "", claims.now())):
+                return {"code": "sp-record-revoking",
+                        "message": "the approval is being revoked now; read the spec again"}
+        except claims.ClaimError:
+            pass
+        try:
+            info = backend.read_spec_fetched(int(info["id"])) or info
+        except (AttributeError, BackendRefusal):
+            pass
+    return revoked_refusal(info)
+
+
+def revoked_refusal(info: dict) -> dict | None:
+    """Why nothing of a build is written on `info`: its approval stands taken back."""
+    if not is_revoked(info["frontmatter"]):
+        return None
+    return {"code": "sp-record-revoked",
+            "message": f"the approval of spec {info['id']} was revoked, so no build starts on "
+                       "it: a person approves it again first"}
+
+
 def cmd_record(args, root: str, out: Emitter) -> int:
     """Read or merge ONE frontmatter record, through the backend.
 
@@ -395,7 +596,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     fields = list(rspec.get("fields", []))
 
     verb = rspec.get("verb")
-    if verb and (args.set or getattr(args, "supersede", None) is not None):
+    revoke = getattr(args, "revoke", None)
+    if verb and (args.set or getattr(args, "supersede", None) is not None or revoke is not None):
         message = f"`{args.name}:` is written only by `cq specs {verb}`"
         out.emit(args.json, {"ok": False, "code": "sp-record-not-writable", "record": args.name,
                              "writtenBy": verb, "message": message}, f"refused: {message}")
@@ -409,7 +611,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, err)
     # Judged on the `info` written below, so the store's compare-and-swap covers whatever
     # changes after it.
-    expect = getattr(args, "expect", None)
+    expect = None if revoke is not None else getattr(args, "expect", None)
     if expect is not None and (refusal := _unapprovable(args, info, expect, root)):
         out.emit(args.json, {"ok": False, **refusal}, f"refused: {refusal['message']}")
         return 2
@@ -425,6 +627,8 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                              "record": args.name, "message": unreadable},
                  f"refused: {unreadable}")
         return 2
+    if revoke is not None:
+        return _cmd_revoke(args, root, out, backend, info)
     current = info["frontmatter"].get(args.name) or None
 
     supersede = getattr(args, "supersede", None)
@@ -549,14 +753,23 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                       "given": merged.get("until"), "message": message},
                      f"refused: {message}")
             return 2
+    if args.name == "approved" and (refusal := _reapproval_refusal(backend, info,
+                                                                   merged.get("by", "human"))):
+        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
+        return 2
+    # A `pr` is judged on the document read above, with no fetch of its own.
+    if ((args.name == "branch" and (refusal := _branch_after_revocation(root, backend, info)))
+            or (args.name == "pr" and (refusal := revoked_refusal(info)))):
+        out.emit(args.json, {"ok": False, "record": args.name, **refusal},
+                 f"refused: {refusal['message']}")
+        return 2
     if supersede is not None:
         merged["supersedes"] = str(current.get("work", "")).strip()
         merged["reason"] = supersede.strip()
     if args.name == "approved":
-        from quenching.mcp.server import in_tool_call
-        from quenching.specs.roles import env_agent
         # The MCP asks the client before `human`; an agent's shell has nothing that asks.
-        if merged.get("by", "human") == "human" and env_agent() and not in_tool_call():
+        if _agent_says_human(merged.get("by", "human")):
             message = (f"an agent does not approve as a person: they run `{CQ} specs record "
                        f"{info['id']} approved --set=by=human` in their own terminal or use their "
                        "portal; use `by=human-in-context` only if they already said yes in this "
@@ -564,6 +777,11 @@ def cmd_record(args, root: str, out: Emitter) -> int:
             out.emit(args.json,
                      {"ok": False, "code": "sp-approved-agent-human", "id": info["id"],
                       "record": args.name, "message": message}, f"refused: {message}")
+            return 2
+        # Last of the refusals, so each of the others keeps its own code.
+        if refusal := approval_not_ready(info["phase"], ready_report(info)):
+            out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
+                     f"refused: {refusal['message']}")
             return 2
         merged.setdefault("date", datetime.date.today().isoformat())
     # The schema's field order, so a record reads the same however it was assembled and a

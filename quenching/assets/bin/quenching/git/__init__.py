@@ -4,10 +4,9 @@ questions git (and, where declared, a host CLI) already has answers for — `## 
 `pilar-git-e-specs-agnosticas-ao-git` spec says why the column stays 1x5 with this row
 undoctored.
 
-`base` is minted first (task 3.1). `specs`, `stale` and `conventions` (tasks 3.2-3.4) each add
-one import and one `DISPATCH` row — the same shape `specs.commands.cli` and `knowledge.cli`
-already use for their own pillars, kept flat here because five leaf subcommands need no
-`commands/` package of their own."""
+A verb is one `@_verb` block, which imports its module only when that verb runs, and its lines in
+`build_parser`. Nothing else of the pillar is imported at the top: a git hook pays for every module
+a call loads."""
 from __future__ import annotations
 
 import argparse
@@ -18,42 +17,171 @@ from quenching.common.config import GitFlowRefusal
 from quenching.common.output import (REFUSAL, CliHelp, NoAbbrevParser, emit_err, fold_option,
                                      fold_positional)
 from quenching.common.version import VERSION
-from quenching.git.audit import cmd_audit
-from quenching.git.backmerge import cmd_back_merge
-from quenching.git.base import cmd_base
-from quenching.git.builds import cmd_builds
-from quenching.git.commit import cmd_commit
-from quenching.git.conventions import cmd_conventions
-from quenching.git.history import cmd_history
-from quenching.git.hooks import cmd_hooks
-from quenching.git.hotfix import cmd_hotfix_checks
-from quenching.git.identity import cmd_identity, cmd_leak
-from quenching.git.inventory import cmd_inventory
-from quenching.git.preflight import cmd_preflight
-from quenching.git.promotion import cmd_promotion_branch
-from quenching.git.prune import cmd_prune
-from quenching.git.pull import cmd_pr
-from quenching.git.push import cmd_push
-from quenching.git.refresh import cmd_refresh
-from quenching.git.release import add_parser as add_release_parser, cmd_release
-from quenching.git.slugs import cmd_specs
-from quenching.git.stale import cmd_stale
-from quenching.git.state import cmd_state
-from quenching.git.window import cmd_window
-from quenching.git.workarea import cmd_workarea
-from quenching.git.worktree import cmd_worktree
+from quenching.git.release_parser import add_parser as add_release_parser
 
-DISPATCH = {"base": cmd_base, "specs": cmd_specs, "stale": cmd_stale,
-            "conventions": cmd_conventions, "worktree": cmd_worktree,
-            "commit": cmd_commit, "audit": cmd_audit, "state": cmd_state,
-            "push": cmd_push, "prune": cmd_prune, "pr": cmd_pr,
-            "history": cmd_history, "preflight": cmd_preflight, "identity": cmd_identity,
-            "leak": cmd_leak,
-            "hooks": cmd_hooks, "refresh": cmd_refresh, "workarea": cmd_workarea,
-            "release": cmd_release, "inventory": cmd_inventory,
-            "promotion-branch": cmd_promotion_branch, "window": cmd_window,
-            "hotfix-checks": cmd_hotfix_checks, "back-merge": cmd_back_merge,
-            "builds": cmd_builds}
+DISPATCH: dict = {}
+
+
+def _verb(name: str):
+    """Register the `DISPATCH` row of `name`: the loader imports the verb's module, when it runs. The
+    import stays a statement, so the static import graph of the test selector still has its edge."""
+    def register(load):
+        def run(args) -> int:
+            return load()(args)
+        run.load = load
+        DISPATCH[name] = run
+        return load
+    return register
+
+
+@_verb("base")
+def _base():
+    from quenching.git.base import cmd_base
+    return cmd_base
+
+
+@_verb("specs")
+def _specs():
+    from quenching.git.slugs import cmd_specs
+    return cmd_specs
+
+
+@_verb("stale")
+def _stale():
+    from quenching.git.stale import cmd_stale
+    return cmd_stale
+
+
+@_verb("conventions")
+def _conventions():
+    from quenching.git.conventions import cmd_conventions
+    return cmd_conventions
+
+
+@_verb("worktree")
+def _worktree():
+    from quenching.git.worktree import cmd_worktree
+    return cmd_worktree
+
+
+@_verb("commit")
+def _commit():
+    from quenching.git.commit import cmd_commit
+    return cmd_commit
+
+
+@_verb("audit")
+def _audit():
+    from quenching.git.audit import cmd_audit
+    return cmd_audit
+
+
+@_verb("state")
+def _state():
+    from quenching.git.state import cmd_state
+    return cmd_state
+
+
+@_verb("push")
+def _push():
+    from quenching.git.push import cmd_push
+    return cmd_push
+
+
+@_verb("prune")
+def _prune():
+    from quenching.git.prune import cmd_prune
+    return cmd_prune
+
+
+@_verb("pr")
+def _pr():
+    from quenching.git.pull import cmd_pr
+    return cmd_pr
+
+
+@_verb("history")
+def _history():
+    from quenching.git.history import cmd_history
+    return cmd_history
+
+
+@_verb("preflight")
+def _preflight():
+    from quenching.git.preflight import cmd_preflight
+    return cmd_preflight
+
+
+@_verb("identity")
+def _identity():
+    from quenching.git.identity import cmd_identity
+    return cmd_identity
+
+
+@_verb("leak")
+def _leak():
+    from quenching.git.identity import cmd_leak
+    return cmd_leak
+
+
+@_verb("hooks")
+def _hooks():
+    from quenching.git.hooks import cmd_hooks
+    return cmd_hooks
+
+
+@_verb("refresh")
+def _refresh():
+    from quenching.git.refresh import cmd_refresh
+    return cmd_refresh
+
+
+@_verb("workarea")
+def _workarea():
+    from quenching.git.workarea import cmd_workarea
+    return cmd_workarea
+
+
+@_verb("release")
+def _release():
+    from quenching.git.release import cmd_release
+    return cmd_release
+
+
+@_verb("inventory")
+def _inventory():
+    from quenching.git.inventory import cmd_inventory
+    return cmd_inventory
+
+
+@_verb("promotion-branch")
+def _promotion_branch():
+    from quenching.git.promotion import cmd_promotion_branch
+    return cmd_promotion_branch
+
+
+@_verb("window")
+def _window():
+    from quenching.git.window import cmd_window
+    return cmd_window
+
+
+@_verb("hotfix-checks")
+def _hotfix_checks():
+    from quenching.git.hotfix import cmd_hotfix_checks
+    return cmd_hotfix_checks
+
+
+@_verb("back-merge")
+def _back_merge():
+    from quenching.git.backmerge import cmd_back_merge
+    return cmd_back_merge
+
+
+@_verb("builds")
+def _builds():
+    from quenching.git.builds import cmd_builds
+    return cmd_builds
 
 
 READ_VERBS = ("base", "stale", "conventions", "state", "history", "preflight", "audit",
@@ -126,9 +254,10 @@ def build_parser() -> argparse.ArgumentParser:
                          "(the default JSON: the result and their counts)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
-    sp = sub.add_parser("builds", help="the build folders `shared.buildDirs` declares: list each "
-                                        "one's children with sizes; remove only the listed "
-                                        "paths named by --delete")
+    sp = sub.add_parser("builds", help="the build folders `shared.buildDirs` declares and the "
+                                        "entries of the shared work area: list each one's "
+                                        "children with sizes; remove only the listed paths "
+                                        "named by --delete")
     sp.add_argument("--delete", action="append", metavar="PATH",
                     help="remove this listed path, after the human confirmed it; repeat for each")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
@@ -372,6 +501,7 @@ def build_parser() -> argparse.ArgumentParser:
     wp.add_argument("--spec", metavar="ID", help="the release that opened it")
     wp.add_argument("--abandon", action="store_true", help="close any window; needs reason")
     wp.add_argument("--reason", metavar="TEXT", help="why it is abandoned")
+    wp.add_argument("--sha", metavar="SHA", help="unreadable window: the sha the refusal showed")
     wp.add_argument("--json", action="store_true", help="machine-readable output")
     wp = window.add_parser("show", help="the open window and the commands the target declares")
     wp.add_argument("--json", action="store_true", help="machine-readable output")
@@ -412,6 +542,8 @@ def build_parser() -> argparse.ArgumentParser:
                       help="every commit named on stdin by the pre-push hook")
     sp.add_argument("--remote", metavar="NAME",
                     help="--pre-push: the destination remote (the hook's first argument)")
+    sp.add_argument("--leak", action="store_true",
+                    help="--staged: then look for leaks, as `cq git leak --staged` does (not with --json)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("leak", help="read-only: look for leaked secrets in what a commit or a push "

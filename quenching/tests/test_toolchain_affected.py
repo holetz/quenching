@@ -566,6 +566,17 @@ class MeasuredHoles(unittest.TestCase):
         self.assert_reaches(f"{self.PKG}/mcp/cli.py", "test_config_file_named", "test_deploy_advice",
                             "test_toolchain_affected_tree")
 
+    def test_a_python_change_in_the_package_reaches_the_import_budget(self):
+        self.assert_reaches(f"{self.PKG}/git/audit.py", "test_cq_import_budget")
+        shared = affected.select(REPO_ROOT, files=[f"{self.PKG}/common/output.py"])
+        self.assertTrue(shared.complete, shared.reasons)    # the whole suite holds the budget
+        budget = f"{TESTS}/test_cq_import_budget.py"
+        for path in (f"{self.PKG}/session/pricing.json", "quenching/assets/hooks/test-required.py"):
+            with self.subTest(path=path):
+                got = affected.select(REPO_ROOT, files=[path])
+                self.assertFalse(got.complete, got.reasons)
+                self.assertNotIn(budget, got.tests)
+
     def test_the_repository_declaration_runs_the_whole_suite(self):
         got = affected.select(REPO_ROOT, files=[".agents/quenching.json"])
         self.assertTrue(got.complete)

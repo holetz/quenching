@@ -20,6 +20,7 @@ from quenching.deploy import cli, mcpfiles  # noqa: E402
 
 ARGV = ["python3", ".agents/quenching/assets/bin/cq", "mcp"]
 OURS = list(access.OPENCODE_BASH)
+ASKS = list(access.RETURN_PATTERNS)
 CQ = ".agents/quenching/bin/cq"
 COMMANDS = [CQ, f"{CQ} specs list", f"{CQ} git push origin main", f"./{CQ} git push",
             f"python3 {CQ} git push", f"python {CQ} doctor", f"{CQ} rm -rf x",
@@ -216,7 +217,7 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         target.recorded = {**target.recorded, "bash": [*target.recorded["bash"], "old-cq *"]}
         self.assertTrue(target.plan(check=True)["files"])
         target.deploy()
-        self.assertEqual([*OURS, "mine *"], list(target.doc["permission"]["bash"]))
+        self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
         self.assertEqual(OURS, target.recorded["bash"])
 
     def test_an_ask_on_an_installed_allow_is_the_users(self):
@@ -228,6 +229,77 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         self.assertEqual("ask", target.doc["permission"]["bash"][f"{CQ} *"])
         self.assertNotIn(f"{CQ} *", target.recorded["bash"])
 
+    def test_the_send_asks_after_the_allows_and_the_dry_run_stays_free(self):
+        target = Target(self)
+        target.deploy()
+        self.assertEqual([*OURS, *ASKS], list(target.doc["permission"]["bash"]))
+        for command in (f"{CQ} specs finding-return --write --plan ab",
+                        f"python3 {CQ} specs finding-return --plan ab --write"):
+            self.assertEqual("ask", decide(target.doc, command))
+        self.assertEqual("allow", decide(target.doc, f"{CQ} specs finding-return --json"))
+        self.assertEqual(ASKS, target.recorded["ask"])
+        before = target.text
+        self.assertEqual([], target.plan(check=True)["files"])
+        target.deploy()
+        self.assertEqual(before, target.text)
+
+    def test_an_installed_file_gains_the_ask_and_keeps_the_users_order(self):
+        target = Target(self, json.dumps({"permission": {"edit": "ask", "bash": {
+            **dict.fromkeys(OURS, "allow"), "mine *": "allow"}}}))
+        target.recorded = {"subagentDepth": None, "denyTools": [], "externalDirectory": [],
+                           "bash": OURS}
+        target.deploy()
+        self.assertEqual(["edit", "bash"], list(target.doc["permission"]))
+        self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
+
+    def test_a_rule_of_the_users_for_the_verb_stays_alone(self):
+        own = f"{CQ} specs finding-return*"
+        for effect in ("allow", "ask", "deny"):
+            target = Target(self, json.dumps({"permission": {"bash": {own: effect}}}))
+            target.deploy()
+            self.assertEqual([*OURS, own], list(target.doc["permission"]["bash"]), effect)
+            self.assertNotIn("ask", target.recorded)
+
+    def test_an_earlier_deny_never_becomes_an_ask(self):
+        target = Target(self, json.dumps({"permission": {"*": "deny", "bash": {}}}))
+        target.deploy()
+        self.assertEqual("deny", decide(target.doc, f"{CQ} specs finding-return --write"))
+
+    def test_leaving_opencode_takes_the_recorded_ask_out(self):
+        target = Target(self)
+        target.deploy()
+        left = mcpfiles.opencode_strip(target.text, target.recorded)
+        self.assertNotIn("finding-return", left)
+
+    def test_an_empty_file_records_every_ask_it_got(self):
+        extras = {"bash": OURS, "ask": ASKS}
+        self.assertEqual(ASKS, mcpfiles.written_extras(None, extras)["ask"])
+
+    def test_a_record_without_ask_reads_and_removal_takes_only_what_was_written(self):
+        older = {"subagentDepth": None, "denyTools": [], "externalDirectory": [], "bash": OURS}
+        held = json.dumps({"permission": {"bash": {**dict.fromkeys(OURS, "allow"), ASKS[0]: "ask",
+                                                   "mine *": "ask"}}})
+        left = json.loads(mcpfiles.opencode_strip(held, older))["permission"]["bash"]
+        self.assertEqual([ASKS[0], "mine *"], list(left))
+        target = Target(self, json.dumps({"permission": {"bash": {
+            **dict.fromkeys(OURS, "allow"), "mine *": "ask"}}}))
+        target.recorded = older
+        target.deploy()
+        self.assertEqual(ASKS, target.recorded["ask"])
+        left = json.loads(mcpfiles.opencode_strip(target.text, target.recorded))
+        self.assertEqual({"mine *": "ask"}, left["permission"]["bash"])
+
+    def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
+        older = [pattern.replace("*specs *", "*specs ") for pattern in ASKS]
+        self.assertNotEqual(older, ASKS)
+        target = Target(self, json.dumps({"permission": {"bash": {
+            **dict.fromkeys(OURS, "allow"), **dict.fromkeys(older, "ask"), "mine *": "allow"}}}))
+        target.recorded = {"subagentDepth": None, "denyTools": [], "externalDirectory": [],
+                           "bash": OURS, "ask": older}
+        target.deploy()
+        self.assertEqual([*OURS, *ASKS, "mine *"], list(target.doc["permission"]["bash"]))
+        self.assertEqual(ASKS, target.recorded["ask"])
+
     def test_the_output_names_the_rule_and_the_allows_without_effect(self):
         target = Target(self, json.dumps({"permission": {"bash": {f"{CQ} git push*": "deny"}}}))
         warnings = [line for line in target.deploy()["warnings"] if "prevail" in line]
@@ -237,6 +309,24 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         self.assertNotIn(f"`python3 {CQ} *`", warnings[0])
         clean = Target(self)
         self.assertEqual([], [line for line in clean.deploy()["warnings"] if "prevail" in line])
+
+    def test_the_output_names_the_global_refusals_an_allow_prevails_over(self):
+        def warned(permission):
+            target = Target(self)
+            path = target.root / "xdg" / "opencode" / "opencode.jsonc"
+            path.parent.mkdir(parents=True)
+            path.write_text("// mine\n" + json.dumps({"permission": permission}), encoding="utf-8")
+            out = target.deploy()
+            self.assertNotIn("git push*", target.text)
+            return str(path), [line for line in out["warnings"] if "prevail" in line]
+
+        path, (line,) = warned({"bash": {f"{CQ} git push*": "deny"}})
+        self.assertIn(f"`bash` `{CQ} git push*`: deny", line)
+        self.assertIn(path, line)
+        self.assertIn(f"`{CQ} *`", line)
+        self.assertIn("`*` `*`: ask", warned("ask")[1][0])
+        self.assertEqual([], warned({"bash": {"git push*": "deny"}})[1])
+        self.assertEqual([], warned({"bash": {"*": "ask", **dict.fromkeys(OURS, "allow")}})[1])
 
 
 if __name__ == "__main__":

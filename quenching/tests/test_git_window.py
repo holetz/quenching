@@ -7,6 +7,8 @@ import io
 import json
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import tempfile
 import time
@@ -18,6 +20,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching import git as git_pillar
 from quenching.common import identity
 from quenching.git import azure_pull, pull, window
+from quenching.mcp import cli as mcp_cli
 from quenching.specs.commands.cli import main as specs_main
 from test_git_azure_merge import BUILD, ORIGIN, PR as AZURE_PR, URL as AZURE_URL
 from test_git_inventory import Flow, git
@@ -483,6 +486,177 @@ class TheMerge(WindowRepo):
                 self.assertEqual((1, True, "release-window-unreadable"),
                                  (code, result["held"], result["reason"]))
 
+    def raw_window(self, text: bytes | None) -> str:
+        """Put a window whose `window.json` is `text` on the remote, or one with no such file."""
+        entry = b""
+        if text is not None:
+            blob = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.repo, check=True,
+                                  input=text, capture_output=True).stdout.strip()
+            entry = b"100644 blob " + blob + b"\twindow.json\n"
+        tree = subprocess.run(["git", "mktree"], cwd=self.repo, check=True, input=entry,
+                              capture_output=True).stdout.decode().strip()
+        sha = git(self.repo, "commit-tree", tree, "-m", "w").strip()
+        self.assertTrue(window._swap(self.repo, sha, window._remote_sha(self.repo)))
+        return sha
+
+    def test_an_unreadable_window_holds_every_merge_until_it_is_abandoned_by_name(self):
+        head = self.branch("topic", {"notes/x.txt": "x\n"})
+        for text in (b"{not json", None):
+            sha = self.raw_window(text)
+            for merge in (self.github, self.azure):
+                self.assert_unreadable(merge("topic", head), "no readable window.json")
+            for argv in (["close", "--spec", "90"], ["close", "--abandon"],
+                         ["open", "--spec", "91", "--specs", "11"], ["show"]):
+                self.assertEqual(2, self.cq("window", *argv)[0], argv)
+            self.assertIn(sha, self.remote_ref())
+            for merge in (self.github, self.azure):   # nothing above let a merge through
+                self.assert_unreadable(merge("topic", head), "no readable window.json")
+            self.assertTrue(self.abandon(sha)[1]["closed"])
+            self.assertEqual("", self.remote_ref())
+            self.assertEqual(0, self.github("topic", head)[0])
+
+    def abandon(self, sha: str | None = None, reason: str = "x") -> tuple[int, dict]:
+        return self.cq("window", "close", "--abandon", "--reason", reason,
+                       *(["--sha", sha] if sha else []))
+
+    def test_an_unreadable_window_is_shown_before_it_is_dropped(self):
+        """Without the sha of what it shows, or with another one, the abandon deletes nothing."""
+        for text, content in ((b"{not \xff json", "{not \\xff json"), (None, None)):
+            sha = self.raw_window(text)
+            for given in (None, "f" * 40, sha[:12]):
+                with self.subTest(text=text, given=given):
+                    code, result = self.abandon(given, "it's broken")
+                    self.assertEqual((2, "git-window-abandon-unseen", sha, content),
+                                     (code, result["code"], result["found"]["sha"],
+                                      result["found"]["content"]))
+                    self.assertEqual(["cq", "git", "window", "close", "--abandon", "--reason",
+                                      "it's broken", "--sha", sha], shlex.split(result["remedy"]))
+                    self.assertIn(sha, self.remote_ref())
+            self.assertTrue(self.cq(*shlex.split(result["remedy"])[2:])[1]["closed"])
+            self.assertEqual("", self.remote_ref())
+
+    def test_the_sha_shown_drops_no_other_window(self):
+        shown = self.raw_window(b"{not json")
+        moved = self.raw_window(b"{other")
+        code, result = self.abandon(shown)
+        self.assertEqual((2, moved), (code, result["found"]["sha"]))
+        self.write_window()   # repaired since: a readable one answers to its own sha too
+        self.assertEqual((1, "lost"), (lambda c, r: (c, r["reason"]))(*self.abandon(moved)))
+        self.assertTrue(self.remote_ref())
+        self.assertEqual("git-window-close-args", self.cq("window", "close", "--spec", "90",
+                                                          "--sha", moved)[1]["code"])
+        self.assertTrue(self.abandon()[1]["closed"])   # a readable window keeps the one call
+
+    def test_the_mcp_tool_takes_the_same_two_steps(self):
+        sha = self.raw_window(b"{not json")
+        surface = mcp_cli.surface()
+
+        def close(**more):
+            return surface.call_tool("git_external", {"verb": "window_close", "abandon": True,
+                                                      "reason": "x", **more}, self.repo, None)[0]
+
+        self.assertEqual(("git-window-abandon-unseen", sha), (
+            lambda r: (r["code"], r["found"]["sha"]))(close()))
+        self.assertIn(sha, self.remote_ref())
+        self.assertTrue(close(sha=sha)["closed"])
+        self.assertEqual("", self.remote_ref())
+
+    def test_abandoning_an_unreadable_window_shows_what_it_drops(self):
+        for text, content in ((b"{not \xff json", "{not \\xff json"), (b"", ""),
+                              (b'{"spec": 90}', '{"spec": 90}')):
+            sha = self.raw_window(text)
+            code, result = self.abandon(sha, "broken")
+            self.assertEqual((1, True, "record-failed", {"ref": window.REF, "sha": sha,
+                                                         "path": "window.json", "content": content}),
+                             (code, result["closed"], result["reason"], result["dropped"]))
+            self.assertIn("recorded nowhere", result["message"])
+        dropped = self.abandon(self.raw_window(None), "broken")[1]["dropped"]
+        self.assertIsNone(dropped["content"])
+        self.assertIn("window.json", dropped["unread"])
+
+    def test_the_text_answers_of_an_abandon_show_the_content(self):
+        sha = self.raw_window(b"{not\x1b[2J json")
+        argv = ["window", "close", "--abandon", "--reason", "broken"]
+        before = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            for more in ([], ["--sha", sha]):
+                with contextlib.redirect_stdout(io.StringIO()) as out, \
+                        contextlib.redirect_stderr(io.StringIO()) as err:
+                    git_pillar.main([*argv, *more])
+                said = out.getvalue() + err.getvalue()
+                self.assertIn("window.json", said)
+                self.assertIn('"{not\\u001b[2J json"', said)
+                self.assertIn(sha, said)
+                self.assertEqual(not more, f"cq git {' '.join(argv)} --sha {sha}" in said)
+        finally:
+            os.chdir(before)
+
+    def test_the_reason_goes_to_the_release_an_unreadable_window_still_names(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, \
+                mock.patch("sys.stdin", io.StringIO("")):
+            self.assertEqual(0, specs_main(["--root", self.repo, "new", "A release", "--json"]))
+        release = str(json.loads(out.getvalue())["id"])
+        sha = self.raw_window(json.dumps({"spec": release, "members": "11"}).encode())
+        code, result = self.abandon(sha, "broken members")
+        self.assertEqual((0, {"ok": True}), (code, result["recorded"]))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            specs_main(["--root", self.repo, "section", release, "Execution"])
+        self.assertIn("broken members", out.getvalue())
+
+    def test_a_remote_or_a_git_that_does_not_answer_is_never_abandoned(self):
+        """Valid or not, a window git failed to read is not an unreadable one."""
+        real = window._git_run
+        for text in (b"{not json", json.dumps({"spec": "90", "members": ["11"],
+                                               "files": []}).encode()):
+            sha = self.raw_window(text)
+            for verb, code in (("ls-remote", 128), ("ls-tree", 128), ("ls-tree", -9),
+                               ("cat-file", 128), ("cat-file", -9), ("cat-file", 124),
+                               ("cat-file", 127)):
+                def failing(repo, *argv, verb=verb, code=code, **kw):
+                    if argv[0] == verb and argv[1] != "-e":
+                        return code, "", "no answer"
+                    return real(repo, *argv, **kw)
+                for given in (None, sha):
+                    with self.subTest(text=text, verb=verb, code=code, given=given), \
+                            mock.patch.object(window, "_git_run", side_effect=failing):
+                        got, result = self.abandon(given)
+                        self.assertEqual((2, "git-window-git"), (got, result.get("code")))
+                    self.assertIn(sha, self.remote_ref())
+
+    def test_a_corrupt_document_is_never_abandoned(self):
+        sha = self.raw_window(b'{"spec": "90", "members": ["11"], "files": []}')
+        blob = git(self.repo, "rev-parse", f"{sha}:window.json").strip()
+        path = pathlib.Path(self.repo, ".git", "objects", blob[:2], blob[2:])
+        path.chmod(0o644)
+        path.write_bytes(b"garbage")
+        for given in (None, sha):
+            code, result = self.abandon(given)
+            self.assertEqual((2, "git-window-git"), (code, result.get("code")))
+            self.assertIn(sha, self.remote_ref())
+
+    def test_an_abandon_that_loses_the_race_drops_nothing(self):
+        sha = self.raw_window(b"{not json")
+        real = window._dropped
+
+        def raced(*args):
+            self.write_window()
+            return real(*args)
+
+        with mock.patch.object(window, "_dropped", side_effect=raced):
+            code, result = self.abandon(sha)
+        self.assertEqual((1, "lost", "90"), (code, result["reason"], result["window"]["spec"]))
+        self.assertTrue(self.remote_ref())
+
+    def test_no_flow_hook_or_other_verb_abandons_a_window(self):
+        root = pathlib.Path(__file__).resolve().parents[2]
+        told = re.compile(r"window[ _]close[^\n]*abandon|abandon[^\n]*window[ _]close")
+        found = [str(path.relative_to(root)) for folder in ("agents", "skills", "references", "assets")
+                 for path in (root / "quenching" / folder).rglob("*")
+                 if path.suffix in {".md", ".py", ".sh", ".json", ".ts", ".js", ".yml"}
+                 and told.search(path.read_text(encoding="utf-8", errors="replace"))]
+        self.assertEqual([], found)
+
     def test_a_flow_declared_with_a_wrong_type_never_merges(self):
         self.open()
         head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
@@ -525,6 +699,34 @@ class TheMerge(WindowRepo):
                     "quenching.json does not parse")
             with self.subTest(provider=merge.__name__, read="first"):
                 self.assert_unreadable(merge("plan/20-x", head), "quenching.json does not parse")
+
+    def test_a_wrong_integration_branch_holds_while_a_window_is_open(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        git(self.repo, "update-ref", "refs/remotes/origin/old", "develop")   # renamed on the remote
+        for wrong in ("origin/develop", "refs/heads/develop", "no-such", "dev*", "old"):
+            self.cq("window", "close", "--spec", "90")
+            self.declare(DOC)
+            self.open()
+            self.declare({**DOC, "shared": {"git": {**GIT, "integrationBranch": wrong}}})
+            for merge in (self.github, self.azure):
+                with self.subTest(wrong=wrong, provider=merge.__name__):
+                    self.assert_unreadable(merge("plan/20-x", head), "integrationBranch")
+            with self.subTest(wrong=wrong, verb="check"):
+                code, result = self.cq("window", "check", "--base", "develop", "--head", head)
+                self.assertEqual((1, True, "release-window-unreadable"),
+                                 (code, result["held"], result["reason"]))
+            self.assertEqual(0, self.github("plan/20-x", head, base="main")[0])   # the release branch
+            self.declare(DOC)
+            self.cq("window", "close", "--spec", "90")
+            self.declare({**DOC, "shared": {"git": {**GIT, "integrationBranch": wrong}}})
+            self.assertEqual(0, self.github("plan/20-x", head)[0], wrong)   # nothing to hold
+
+    def test_another_base_is_held_when_the_remote_does_not_answer(self):
+        head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
+        self.branch("feature/z", {"z.txt": "1\n"})
+        self.assertEqual(0, self.github("plan/20-x", head, base="feature/z")[0])
+        git(self.repo, "remote", "set-url", "origin", os.path.join(self.flow.root, "gone.git"))
+        self.assert_unreadable(self.github("plan/20-x", head, base="feature/z"), "ls-remote")
 
     def test_an_empty_base_under_an_integration_branch_never_merges(self):
         head = self.branch("plan/20-x", {"tables/a/model.sql": "2\n"})
@@ -627,9 +829,15 @@ class TheCheck(WindowRepo):
         with mock.patch.object(window, "_git_run", side_effect=real) as run:
             for base in ("feature/z", "origin/feature/z"):
                 self.assertEqual(0, self.check(head, base=base)[0])
-        self.assertNotIn("ls-remote", [c.args[1] for c in run.call_args_list])
+        # only the declared integration is asked of the remote, whatever form the base is written in
+        self.assertEqual([("--", "origin", window.REF, "refs/heads/develop")] * 2,
+                         [c.args[2:] for c in run.call_args_list if c.args[1] == "ls-remote"])
         git(self.repo, "update-ref", "-d", "refs/remotes/origin/feature/z")   # a narrow CI clone
-        self.assertEqual(0, self.check(head, base="feature/z")[0])
+        for base in ("feature/z", "origin/feature/z"):
+            with mock.patch.object(window, "_git_run", side_effect=real) as run:
+                self.assertEqual(0, self.check(head, base=base)[0], base)
+            self.assertIn(("--", "origin", window.REF, "refs/heads/feature/z"),
+                          [c.args[2:] for c in run.call_args_list if c.args[1] == "ls-remote"])
         self.assertEqual("release-window-unreadable", self.check(head, base="feature")[1]["reason"])
 
     def test_outside_a_git_repository_is_held(self):

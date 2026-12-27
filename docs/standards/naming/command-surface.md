@@ -1,7 +1,7 @@
 ---
 type: standard
 title: Command surface naming
-description: How the plugin's commands are named and namespaced — one file per entry point, where the path is the identity; the module prefix each front publishes under and the full command and agent mapping; the design namespace for DTCG source and projections; the proof namespace for the verification surface rather than its test artifact; the seventh namespace (`git`, a pillar rather than a front) and its coexistence with a target's own `git` category; the components front's four sibling contexts, each named for the artifact it mints, and the rule that keeps a front-level verb off an artifact-level context; and the one-segment skill name of a target repository
+description: How the plugin's commands are named and namespaced — one file per entry point, where the path is the identity; the module prefix each front publishes under and the full command and agent mapping; the design namespace for DTCG source and projections; the proof namespace for the verification surface rather than its test artifact; the `git` namespace (a pillar rather than a front) and its coexistence with a target's own `git` category; the components front's four sibling contexts, each named for the artifact it mints, and the rule that keeps a front-level verb off an artifact-level context; and the one-segment skill name of a target repository
 resource: quenching/skills/**, quenching/agents/**, quenching/assets/modules.json
 tags: [naming, commands, taxonomy]
 timestamp: 2026-12-26
@@ -112,31 +112,31 @@ The surface is partitioned by the artifact each front's commands touch:
 
 - **`/quenching-knowledge`** — the OKF `/docs/` bundle.
 - **`/quenching-specs`** — provider-owned spec documents and their lifecycle.
-- **`/quenching-design-`** — the `/.design/` DTCG source, projections, and editorial genres.
+- **`/quenching-align design`** — the `/.design/` DTCG source, projections, and editorial genres.
 - **`/quenching-components`** — the rule book for building every piece of the repository, and the
   minting of each: the target repo's `.claude/` automation surface (`command-new`, `agent-new`,
   `hook-new`), and the entry point, test layer and genre of the ops, proof and design fronts
   (`entrypoint-new`, `layer-new`, `genre-new`), with `rules <piece>` as the read-only doctrine.
   The name stays; the converging half (`align`, `status`) is `/quenching-align components`.
-- **`/quenching-ops-`** — the target repository's canonical operations surface. It is the fifth
-  local aligned-front namespace; its contract and command bodies are now published.
-- **`/quenching-proof-`** — the target repository's verification surface: its layers, fixtures,
-  gates, and CI. It is the sixth plugin namespace and the fifth local aligned-front namespace. The front is named `proof`, not `tests`, because
-  `tests` would name an artifact inside the surface rather than what the surface produces; the
-  same front-versus-artifact distinction is why `components` replaced `skill`.
-- **`/quenching-git`** — the seventh namespace, and the odd one out: it names a **pillar**, not a
-  front. The other six namespaces name fronts or the provider-owned specs flow; only the five
-  local fronts converge a tree toward a canonical shape. `git` answers questions about the target
-  repository's own live git state instead, which is why it carries no `align` verb of its own —
-  see [../architecture/align-surface.md](../architecture/align-surface.md) §The git pillar has no
-  align, and the reason is structural.
-- **root `/align`** — deliberately outside the front namespaces, because it is the one command
-  that spans the five local aligned fronts. Under the old rule it was an exception the linter had to be
+- **`/quenching-align ops`** — the target repository's canonical operations surface.
+- **`/quenching-align proof`** — the target repository's verification surface: its layers, fixtures,
+  gates, and CI. The front is named `proof`, not `tests`, because `tests` would name an artifact
+  inside the surface rather than what the surface produces; the same front-versus-artifact
+  distinction is why `components` replaced `skill`.
+- **`/quenching-align toolchain`**, **`delivery`** and **`opensource`** — the declared toolchain
+  surface, the declared delivery surface, and the license and community artifacts.
+- **`/quenching-git`** — the odd one out: it names a **pillar**, not a front. A front converges a
+  tree toward a canonical shape; `git` answers questions about the target repository's own live git
+  state instead, which is why it carries no `align` verb of its own — see
+  [../architecture/align-surface.md](../architecture/align-surface.md) §The git pillar has no
+  align, and the reason is structural. `security` is a pillar with no align too.
+- **root `/quenching-align`** — deliberately outside the front namespaces, because it is the one
+  command that spans the aligned fronts. Under the old rule it was an exception the linter had to be
   told about; now it is simply a command at the top of the tree.
 
-The namespace list has seven entries in total: six front or provider-flow namespaces and the
-alignless `git` pillar. Exactly five of those namespaces are local aligned fronts and are conducted
-by `/align`; `specs` remains provider-owned and `git` remains a pillar without an align.
+Eight local aligned fronts are conducted by `/quenching-align`: `knowledge`, `design`, `components`,
+`ops`, `proof`, `toolchain`, `delivery` and `opensource`. `specs` remains provider-owned, and `git`
+and `security` remain pillars without an align.
 
 **A target repo's own `git` category coexists with this namespace, and never collides with it.**
 A target may mint its own `/git:commit` or `/git:cleanup` under its own `.claude/commands/git/` —

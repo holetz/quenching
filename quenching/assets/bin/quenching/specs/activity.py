@@ -10,7 +10,9 @@ one JSON object per line. `writer` is a token per clone, the unit that serialise
 writers never append to the same file; the day comes from the event's UTC `at`, so a read over a
 period loads only the days it asks for.
 
-An event is `{id, at, kind, spec, actor, via, fields, team?, area?, override?}`. `kind` is the verb (`VERBS`);
+An event is `{id, at, kind, spec, actor, via, fields, team?, area?, override?, decisions?, agent?}`;
+the last two are on a `section` write that added `decision:` lines: their hashes, and whether an
+agent wrote them; `host` is on a write made for a person through a host (`via: host`). `kind` is the verb (`VERBS`);
 `fields` names the frontmatter keys or headings that changed, never their values or bodies;
 `actor` is a directory person id or null. No event carries an e-mail or a section body.
 
@@ -29,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 EVENTS_DIR = "specs/events"
 VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "remove")
 # Frontmatter keys stamped as records (the schema's `records`, plus the verification policy).
-RECORD_KEYS = frozenset({"priority", "refined", "approved", "branch", "pr", "reviewed", "merge",
+RECORD_KEYS = frozenset({"priority", "refined", "approved", "revoked", "branch", "pr", "reviewed", "merge",
                          "buildCost", "run", "swept", "released", "outcome", "verification",
                          "costOfDelay", "testCost", "integrationDecision", "okr", "repair",
                          "agentTime", "agentEffort", "humanEffort"})
@@ -85,6 +87,12 @@ def _sections(text: str | None) -> dict[str, str]:
             parse_sections(body_after_frontmatter(text), compute_filled=False).items()}
 
 
+def _decision_keys(sections: dict[str, str]) -> set[str]:
+    from quenching.specs.parse.execution import decision_key, decision_lines
+    info = {"sections": {h: {"body": body} for h, body in sections.items()}}
+    return {decision_key(line) for line in decision_lines(info)}
+
+
 def _scalar(value) -> str | None:
     text = str(value).strip() if isinstance(value, (str, int)) else ""
     return text or None
@@ -94,7 +102,8 @@ def diff_events(before: str | None, after: str | None, before_phase: str | None,
                 after_phase: str | None) -> list[tuple[str, list[str], dict]]:
     """`[(kind, fields, scope)]` for one spec document going from `before` to `after` — None is
     "absent" — and between the two phases. `scope` carries `team`/`area` when the document
-    declares them. Only names leave this function, never a value or a body."""
+    declares them, and on a `section` event `decisions`, the hashes of the decision lines the
+    write added. Only names and hashes leave this function, never a value or a body."""
     fm_before, fm_after = _frontmatter(before), _frontmatter(after)
     held = fm_after or fm_before
     scope = {k: v for k in ("team", "area") if (v := _scalar(held.get(k)))}
@@ -119,7 +128,8 @@ def diff_events(before: str | None, after: str | None, before_phase: str | None,
     headings = sorted(h for h in set(sec_before) | set(sec_after)
                       if sec_before.get(h) != sec_after.get(h))
     if headings:
-        out.append(("section", headings, scope))
+        added = _decision_keys(sec_after) - _decision_keys(sec_before)
+        out.append(("section", headings, {**scope, "decisions": sorted(added)} if added else scope))
     return out
 
 
@@ -135,15 +145,19 @@ def trace(event_id: str, at: str, spec: int) -> dict:
 
 
 def make_event(*, event_id: str, at: str, kind: str, spec: int, actor: dict,
-               fields: list[str], scope: dict, override: dict | None = None) -> dict:
+               fields: list[str], scope: dict, override: dict | None = None,
+               host: str | None = None) -> dict:
     """One event row: `actor` is the `match_actor` result, of which only the id and `via` stay.
-    `override` is the `{role, reason}` a write declared with `--as-role` (spec 756)."""
+    `override` is the `{role, reason}` a write declared with `--as-role` (spec 756); `host` names the
+    host whose request wrote (spec 3080)."""
     person = actor.get("actor") or {}
     event = {"id": event_id, "at": at, "kind": kind, "spec": int(spec),
              "actor": person.get("id"), "via": actor.get("via") if person else None,
              "fields": list(fields), **scope}
     if override:
         event["override"] = {"role": override["role"], "reason": override["reason"]}
+    if host:
+        event["host"] = host
     return event
 
 

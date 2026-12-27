@@ -43,6 +43,17 @@ def spec_records(fm: dict, schema: dict | None = None) -> dict:
     return {k: (fm.get(k) or None) for k in record_keys(schema)}
 
 
+def revoked_line(fm: dict) -> str:
+    """`revoked on <date>: <reason>`, as status and the waiting list say it."""
+    held = fm["revoked"] if isinstance(fm["revoked"], dict) else {}
+    return f"revoked on {held.get('date') or 'no date'}: {held.get('reason') or 'no reason recorded'}"
+
+
+def is_revoked(fm: dict) -> bool:
+    """Whether the spec's approval stands taken back: `revoked:` with no `approved:` after it."""
+    return bool(fm.get("revoked")) and not fm.get("approved")
+
+
 # `parse_frontmatter` answers with its last copy of a key and skips a line it cannot place, so a
 # filled dict is not proof that the document's record was read. The functions down to
 # `record_defect` read the lines themselves (spec 2519).
@@ -155,9 +166,13 @@ def _misread(value: str, run: list[str]) -> bool:
 def record_defect(text: str, name: str) -> str | None:
     """The raw lines of a record the document holds and the reader did not return whole, or None
     when it was read, or there is none. Kept per document: every scope a spec is in asks again."""
-    if name.casefold() not in text.casefold():
+    wanted = name.casefold()
+    if wanted not in text.casefold():
         return None
     body, outside = _block(text)
+    # Only these lines can answer, and "pr" is in "## Problem": a document that names it below them is not scanned.
+    if wanted not in "\n".join([*body, *outside]).casefold():
+        return None
     for line, value, run in _entries(outside)[1:]:
         if _head(line) == name and _shaped(value, run[0] if run else "", name):
             return " ".join([line.strip(), *(ln.strip() for ln in run)])
@@ -298,11 +313,10 @@ def derive_labels(info: dict, schema: dict | None = None) -> list[str]:
     One label per present record (`record_keys(schema)` order, skipping any without a
     `label:`), plus `spec:built` when the already-derived `info["stage"]` matches the
     labelled stage rule. A unidirectional projection: recomputed here on every write, never
-    read back — see /docs/standards/architecture/spec-backend.md §Granular reading is about
-    context, not I/O for the sibling rule this one extends.
+    read back.
 
     MEASURED on 2026-08-05, against this repository's own `github` backend, per
-    spec-backend.md's own rule that a backend is proved by the documents it will actually be
+    the rule that a backend is proved by the documents it will actually be
     given: all 96 real specs run through this calculation, each cross-checked — independently
     of this function, straight off its frontmatter and its own already-derived stage — against
     the records it actually carries. 0 disagreed."""
@@ -329,9 +343,8 @@ def derive_labels(info: dict, schema: dict | None = None) -> list[str]:
 # The prefix `derive_labels` renders under, RESERVED so that storage and rendering can share
 # one native surface. `tags` is stored in the very field the `spec:` labels render onto —
 # issue `labels`, `System.Tags` on a work item — so without a reserved half the two mechanisms
-# would each read the other's writes as the spec's own content. See
-# docs/standards/architecture/spec-backend.md §Stored is not projected, §The `spec:` prefix
-# is reserved.
+# would each read the other's writes as the spec's own content. The `spec:`
+# prefix is reserved: it is rendered, never read back as a declared tag.
 SPEC_LABEL_PREFIX = "spec:"
 
 

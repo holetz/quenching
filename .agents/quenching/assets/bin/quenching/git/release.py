@@ -1,4 +1,4 @@
-"""`cq git release draft|tag|publish|status|proof` — the changelog entry travels with the tag, and the tag
+"""`cq git release draft|tag|publish|status|proof|files` — the changelog entry travels with the tag, and the tag
 reaches the provider's own release surface (spec 2630).
 
 * `draft` builds the `## <version>` entry from what accumulated since the previous tag: the body of
@@ -18,6 +18,7 @@ reaches the provider's own release surface (spec 2630).
 * `status` says which stages of the release are on, which are done and what comes next
   (`release_status.py`, spec 2701).
 * `proof` says whether the CI already judged the content of a commit (`release_proof.py`, spec 3149).
+* `files` compares the version files with the last tag (`release_files.py`, spec 3173).
 * The push command handed to a person runs from any directory: it enters the checkout that holds the
   primary branch and calls that checkout's own `cq` (spec 2891).
 * `publish` reads the entry back and publishes it where the provider has a surface: a GitHub
@@ -54,7 +55,7 @@ _FRAGMENT_RE = re.compile(rf"^{re.escape(FRAGMENTS)}/(\d+)(?:-[\w-]+)?\.md$")
 _PR_RES = (re.compile(r"^Merge pull request #(\d+)"), re.compile(r"^Merged PR (\d+):"),
            re.compile(r"\(#(\d+)\)\s*$"))
 _SPEC_RE = re.compile(r"(?:^|[\s/:])plan/(\d+)[-:]")
-_SYNC_RE = re.compile(r"^Merge (?:remote-tracking )?branch ")
+SYNC_RE = re.compile(r"^Merge (?:remote-tracking )?branch ")
 
 
 def _repo(cwd: str) -> str:
@@ -94,7 +95,7 @@ def merges(repo: str, start: str | None, end: str) -> list[dict]:
     rows = []
     for record in out.split("\x1e"):
         fields = record.strip("\n").split("\x1f")
-        if len(fields) < 3 or not fields[0] or _SYNC_RE.match(fields[1]):
+        if len(fields) < 3 or not fields[0] or SYNC_RE.match(fields[1]):
             continue
         rows.append({"sha": fields[0], **merge_line(fields[1], fields[2])})
     return rows
@@ -326,7 +327,7 @@ def _repository_authorizes(repo: str, url: str, default: str | None, commit: str
     `default` branch, holds a literal `true` at `AGENT_RELEASE` and names `published` as its release
     branch (`default` when it names none), each declared once. The anchor is the remote's, never a
     branch name, file or layer of the checkout, and no `refs/replace`: an agent could write any of
-    those for itself. A rule for a cooperating agent, not a wall (`versioning-release.md`)."""
+    those for itself. A rule for a cooperating agent, not a wall."""
     if not default or not commit:
         return False
     if _git_run(repo, "cat-file", "-e", f"{commit}^{{commit}}")[0] != 0:
@@ -553,49 +554,14 @@ def _proof(args) -> int:
     return cmd_proof(args)
 
 
+def _files(args) -> int:
+    from quenching.git.release_files import cmd_files
+    return cmd_files(args)
+
+
 ACTIONS = {"draft": cmd_draft, "tag": cmd_tag, "push": cmd_push, "publish": cmd_publish, "status": _status,
-           "proof": _proof}
+           "proof": _proof, "files": _files}
 
 
 def cmd_release(args) -> int:
     return ACTIONS[args.action](args)
-
-
-def add_parser(sub) -> None:
-    sp = sub.add_parser("release", help="the stages of a release: where it stands, the changelog entry, the "
-                                          "annotated tag and the provider's release")
-    rel = sp.add_subparsers(dest="action", required=True)
-    pp = rel.add_parser("draft", help="the ## <version> entry from ## Unreleased, the changelog.d fragments and the "
-                                      "merges since the previous tag; --write puts it in CHANGELOG.md")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the version the entry is for")
-    pp.add_argument("--since", metavar="REF", help="the previous release (default: the last version tag before --to)")
-    pp.add_argument("--to", metavar="REF", help="the tip to tag (default: HEAD)")
-    pp.add_argument("--write", action="store_true", help="write the entry into CHANGELOG.md")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("tag", help="on the primary branch: commit CHANGELOG.md alone and create the "
-                                    "annotated tag whose message is the entry; never pushes")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the tag to create")
-    pp.add_argument("--allow-missing-fragments", action="store_true",
-                    help="tag although the entry carries neither a new changelog.d fragment nor its id")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("push", help="from the clean primary branch: push it and the version's annotated "
-                                     "tag in one atomic push; a second run has nothing to push")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the tag on HEAD")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("publish", help="after the tag is pushed: a GitHub Release with the entry, or "
-                                        "on Azure DevOps the tag's link")
-    pp.add_argument("release_version", metavar="X.Y.Z", help="the pushed tag")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--draft", action="store_true", help="GitHub only: a draft release")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("status", help="the release's stages: which are on and why, the signal of each "
-                                       "and the next one; writes nothing")
-    pp.add_argument("--spec", metavar="ID", help="the conducting spec")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")
-    pp = rel.add_parser("proof", help="whether the CI already judged the content of a commit, and which "
-                                      "workflow judged it more than once; writes nothing")
-    pp.add_argument("--commit", metavar="REV", help="default: the last merge into the remote's primary")
-    pp.add_argument("--remote", default="origin", metavar="NAME", help="default: origin")
-    pp.add_argument("--json", action="store_true", help="machine-readable output")

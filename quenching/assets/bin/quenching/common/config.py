@@ -10,13 +10,13 @@ import json
 import os
 import re
 import stat
-from typing import Protocol
 
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
-from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, read_text, write_text
+from quenching.common.io import (NotUtf8, duplicate_keys_message, loads_noting_duplicates, read_text,
+                                 read_utf8, write_text)
 from quenching.common.paths import native_path
 
 
@@ -26,6 +26,8 @@ CONFIG_FILE = os.path.join(".agents", "quenching.json")
 # `migrate` is what moves it, and a home beside it is reported as shadowed.
 CLAUDE_CONFIG_FILE = os.path.join(".claude", "quenching.json")
 CONFIG_FILES = (CONFIG_FILE, CLAUDE_CONFIG_FILE)
+# The same two as git names them, on every system.
+CONFIG_FILES_IN_GIT = tuple(name.replace(os.sep, "/") for name in CONFIG_FILES)
 LEGACY_CONFIG_FILE = "config.json"
 USER_CONFIG_ENV = "QUENCHING_USER_CONFIG"
 LOCAL_CONFIG_FILE = os.path.join(".agents", "quenching.local.json")
@@ -128,6 +130,27 @@ def hidden_config(repo_root: str) -> str | None:
     return next(filter(something_at, paths), None)
 
 
+def passed_over_config(root: str) -> tuple[str, str | None] | None:
+    """`(path, name)` of a configuration that cannot be read and that the file read hides: a
+    checkout's own under the one it belongs to, named by its path, or the legacy one beside the
+    current file. A `.claude` that is itself a dangling link is passed over: its target may not
+    exist on this machine."""
+    home, top, _ = _config_home(root)
+    own = bool(home and top and home != top)
+    folder = top if own else find_repo_root(root)
+    legacy = os.path.join(folder, CLAUDE_CONFIG_FILE)
+    if not own and config_path(folder) == legacy:
+        return None
+    for name in CONFIG_FILES if own else (CLAUDE_CONFIG_FILE,):
+        path = os.path.join(folder, name)
+        parent = os.path.dirname(path)
+        if name == CLAUDE_CONFIG_FILE and os.path.islink(parent) and not os.path.exists(parent):
+            continue
+        if something_at(path):
+            return path, path if own else None
+    return None
+
+
 def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
     """The repetition that leaves one of `keys` unknown: of the key itself, of one below it, or of
     one above it when some declaration, a dropped one included, holds the key. A provider that
@@ -141,7 +164,7 @@ def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
     return None
 
 
-class ConfigProvider(Protocol):
+class ConfigProvider:
     """Where the repository layer of the configuration comes from.
 
     `read` returns `(document, info)`: the parsed repository envelope, or `None` when there is
@@ -169,9 +192,11 @@ class FileProvider:
         if not info["present"]:
             return None, info
         try:
-            obj, info["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
-        except json.JSONDecodeError as exc:
-            info["unparseable"] = str(exc)
+            obj, info["duplicateKeys"] = loads_noting_duplicates(read_utf8(path))
+        except (OSError, NotUtf8, json.JSONDecodeError) as exc:
+            # The system's own reason, without the path: every message already names the file.
+            info["unparseable"] = ("it is not UTF-8" if isinstance(exc, NotUtf8)
+                                   else exc.strerror if isinstance(exc, OSError) else str(exc))
             return None, info
         if not isinstance(obj, dict):
             info["unparseable"] = f"top level is {type(obj).__name__}, not an object"

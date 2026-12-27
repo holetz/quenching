@@ -168,6 +168,7 @@ _WHY = {
          "cq specs status {status['id']} --json",
          "cq specs show {status['id']} --json",
          'cq specs record {spec_id} approved --set=by=human',
+         'cq specs record {status[\'id\']} approved --revoke "<motivo>"',
         ],
         'specs/commands/delegate.py': [
          '.agents/quenching/bin/cq specs show {spec_id} --full',
@@ -281,6 +282,9 @@ _WHY = {
         'git/promotion.py': [
          "git cannot tell whether applying {', '.join(unsure)} would change the primary "
          '(',
+        ],
+        'git/carried.py': [
+         'git log exited {code}',
         ],
         'git/pull.py': [
          'az reads a {at} value starting with ',

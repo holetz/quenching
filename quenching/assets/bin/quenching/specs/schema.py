@@ -66,7 +66,7 @@ DEFAULT_SCHEMA: dict = {
     },
     "frontmatter": {
         "required": ["title", "date"],
-        "optional": ["verification", "card", "priority", "refined", "approved", "branch", "pr", "reviewed",
+        "optional": ["verification", "card", "priority", "refined", "approved", "revoked", "branch", "pr", "reviewed",
                      "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
@@ -84,6 +84,10 @@ DEFAULT_SCHEMA: dict = {
                                            "orchestrator-forced"]},
                          "writtenBy": "develop, or execute inline", "writeOnce": True,
                          "label": "spec:approved"},
+            "revoked": {"fields": ["date", "by", "person", "reason", "approvedDate", "approvedBy"],
+                        "by": {"levels": ["human", "human-in-context"]},
+                        "verb": "record <id> approved --revoke", "writtenBy": "record --revoke",
+                        "writeOnce": False},
             "branch": {"fields": ["base", "work", "supersedes", "reason"],
                        "writtenBy": "execute, or git:branch", "writeOnce": True},
             "pr": {"fields": ["number", "url", "date"],
@@ -313,7 +317,7 @@ verification: <VERIFICATION>
      anchor.
 
      Example of a parsed bullet:
-       - `/docs/standards/naming/command-surface.md` — the bijection rule for wrappers
+       - `/docs/standards/<area>/<concept>.md` — the rule it will write
 
      The sibling sub-headings are prose for the reader and are deliberately NOT parsed: they
      name paths the spec never promised to write. A spec with no such sub-heading declares

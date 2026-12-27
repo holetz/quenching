@@ -10,7 +10,8 @@ globs (spec 2739) are the shared files `git/window.py` leaves out of the compari
 `executorRoot`, `run`, `publish` and `workItemType` (`load_release_stages`) feed
 `cq git release status`, which turns the stages of `/quenching-git release` on.
 `blockVulnerabilityFrom` (spec 3063) is the severity from which `cq toolchain outdated` stops a
-release. All are
+release, and `uncheckedExceptions` (spec 3160) names the dependencies that could not be checked
+and are let through, each with its reason. All are
 `project` keys, read from the repository document alone and never from the user or local layer: the
 commands run code of the target, and the calendar is the target's delivery process. Each reader
 judges its own keys only.
@@ -42,6 +43,8 @@ DEFAULT_TIMEOUT_SECONDS = 600
 # From the least to the most serious, in the words of the GitHub advisories.
 SEVERITIES = ("low", "moderate", "high", "critical")
 _POLICY = "blockVulnerabilityFrom"
+_EXCEPTIONS = "uncheckedExceptions"
+EXCEPTION_KEYS = ("dependency", "reason")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
 # `{id}` alone: `${id}` is the shell's and `{{id}}` another template's
 _PLACEHOLDER = re.compile(r"(?<!\$)(?!(?<=\{)\{id\}\})\{id\}")
@@ -285,6 +288,25 @@ def load_vulnerability_policy(root: str) -> tuple[str | None, dict]:
     if block[_POLICY] not in SEVERITIES:
         return _refusal(f"`specs.release.{_POLICY}` must be one of {', '.join(SEVERITIES)}")
     return block[_POLICY], {}
+
+
+def load_unchecked_exceptions(root: str) -> tuple[list[dict] | None, dict]:
+    """`specs.release.uncheckedExceptions` of the repository document, `[]` when undeclared, or a
+    refusal."""
+    block, error = _release_block(root)
+    if block is None:
+        return None, error
+    raw = block.get(_EXCEPTIONS, [])
+    if not isinstance(raw, list):
+        return _refusal(f"`specs.release.{_EXCEPTIONS}` must be a list when declared")
+    for index, entry in enumerate(raw):
+        where = f"`specs.release.{_EXCEPTIONS}[{index}]`"
+        if not isinstance(entry, dict) or set(entry) - set(EXCEPTION_KEYS):
+            return _refusal(f"{where} must be an object with `dependency` and `reason` alone")
+        for key in EXCEPTION_KEYS:
+            if not _command(entry.get(key)):
+                return _refusal(f"{where} needs a non-empty `{key}`")
+    return [{key: entry[key].strip() for key in EXCEPTION_KEYS} for entry in raw], {}
 
 
 def load_release_calendar(root: str) -> tuple[dict | None, dict]:

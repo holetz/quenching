@@ -4,9 +4,8 @@ The format of the spec document: identity, frontmatter, canonical sections, gate
 the executor contract and the boundary with the OKF bundle.
 
 A spec is a document on the `quenching` branch (the git store), with an optional tracker card as its
-human-facing projection. The `github` and `azure-boards` backends, which keep the document in the
-tracker item, are deprecated but work. Every command reads and writes it through
-`.agents/quenching/bin/cq specs`, whatever the backend.
+human-facing projection. Every command reads and writes it through
+`.agents/quenching/bin/cq specs`.
 
 ## Contents
 
@@ -152,7 +151,7 @@ Computed from the sections and records on every read; the most advanced match wi
 | `approved` | an `approved` record in frontmatter |
 | `executing` | any `[x]` or `[!]` box |
 
-A human may approve before every section is filled, so `approved` sorts after `ready`. A filled
+`record <id> approved` refuses a spec below `ready`, whoever approves; `approved` sorts after it. A filled
 `## Handoff` changes no stage: a spec may declare post-merge validation there before it is built.
 
 ## `## Impact` — the one parsed declaration

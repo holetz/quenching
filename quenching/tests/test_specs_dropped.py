@@ -198,6 +198,18 @@ class DescopeReplacedBy(Workspace):
         self.assertEqual(shown["tasks"][0]["dropped"], "1.2")
         self.assertNotIn("sp-dropped-target", self.codes(ident))
 
+    def test_reopening_removes_the_descoped_suffix_and_its_drop_marker(self):
+        for replaced_by in ("1.2", None):
+            with self.subTest(replaced_by=replaced_by):
+                ident = self.write(self.TWO)
+                self.descope(ident, replaced_by=replaced_by)
+                code, payload = self.dispatch(
+                    "task", task_module, spec=str(ident), check=None, uncheck="1.1", block=None,
+                    descope=None, reason="needed after all", subject=None, commit=None)
+                self.assertEqual(code, 0, payload)
+                self.assertEqual(payload["text"], "1.1 Old")
+                self.assertIn("task 1.1 descoped: rebuilt as 1.2", self.backend.docs[ident][1])
+
     def test_without_replaced_by_the_line_carries_no_marker(self):
         ident = self.write(self.TWO)
         code, _ = self.descope(ident, replaced_by=None)

@@ -1,6 +1,6 @@
 {
   "generator": "cq deploy",
-  "version": "12.3.0",
+  "version": "13.1.0",
   "source": "quenching",
   "modules": [
     "quenching-specs",
@@ -110,7 +110,11 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/revision.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/scopes.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/shell_words.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/slot_paths.py": "source",
 
@@ -177,6 +181,8 @@
     ".agents/quenching/assets/bin/quenching/config/effective.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/review.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/schema.py": "source",
 
@@ -254,6 +260,8 @@
 
     ".agents/quenching/assets/bin/quenching/git/builds.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/carried.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/conventions.py": "source",
@@ -293,6 +301,10 @@
     ".agents/quenching/assets/bin/quenching/git/refresh.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/release_files.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/release_parser.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/release_proof.py": "source",
 
@@ -832,6 +844,48 @@
 
     ".agents/quenching/assets/modules.json": "source",
 
+    ".agents/quenching/assets/opencode-cache/LICENSE": "source",
+
+    ".agents/quenching/assets/opencode-cache/NOTICE.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/README.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/gui/init.js": "source",
+
+    ".agents/quenching/assets/opencode-cache/gui/plugin.toml": "source",
+
+    ".agents/quenching/assets/opencode-cache/package.json": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/autocompact.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff-brief.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff-template.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/i18n.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/logic.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/message.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/prices.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/types.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/cq.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/handoff.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/rpc.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/track.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/tui.tsx": "source",
+
     ".agents/quenching/assets/opencode-guard/README.md": "source",
 
     ".agents/quenching/assets/opencode-guard/package.json": "source",
@@ -847,6 +901,32 @@
     ".agents/quenching/assets/opencode-guard/src/rules.ts": "source",
 
     ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/LICENSE": "source",
+
+    ".agents/quenching/assets/opencode-quota/NOTICE.md": "source",
+
+    ".agents/quenching/assets/opencode-quota/README.md": "source",
+
+    ".agents/quenching/assets/opencode-quota/gui/init.js": "source",
+
+    ".agents/quenching/assets/opencode-quota/gui/plugin.toml": "source",
+
+    ".agents/quenching/assets/opencode-quota/package.json": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/core/usage.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/cq.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/fetch.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/rpc.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/token.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/tui.tsx": "source",
 
     ".agents/quenching/assets/opensource/controls.json": "source",
 
@@ -952,13 +1032,19 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
+    ".agents/quenching/assets/upgrades/3119-specs-to-git.json": "source",
+
     ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
 
     ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
 
+    ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
+
+    ".agents/quenching/references/align/conduct.md": "source",
 
     ".agents/quenching/references/align/convergence.md": "source",
 
@@ -1256,6 +1342,8 @@
 
     ".agents/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-findings/group.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".agents/skills/quenching-specs/references/status.md": "source",
@@ -1482,6 +1570,8 @@
 
     ".claude/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
 
+    ".claude/skills/quenching-specs/references/specs-findings/group.md": "source",
+
     ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".claude/skills/quenching-specs/references/status.md": "source",
@@ -1586,6 +1676,12 @@
       "Bash(.agents/quenching/bin/cq:*)",
       "Bash(python .agents/quenching/bin/cq:*)",
       "Bash(python3 .agents/quenching/bin/cq:*)"
+    ],
+    "ask": [
+      "Bash(./.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python .agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python3 .agents/quenching/bin/cq *specs *finding-return*--write*)"
     ]
   },
   "opencodeConfig": {
@@ -1598,6 +1694,12 @@
       "./.agents/quenching/bin/cq *",
       "python3 .agents/quenching/bin/cq *",
       "python .agents/quenching/bin/cq *"
+    ],
+    "ask": [
+      ".agents/quenching/bin/cq *specs *finding-return*--write*",
+      "./.agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python3 .agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python .agents/quenching/bin/cq *specs *finding-return*--write*"
     ]
   }
 }

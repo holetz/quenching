@@ -16,8 +16,9 @@ from pathlib import Path, PurePosixPath
 
 from quenching.common import access
 from quenching.common import upgrade
-from quenching.common.git import real_git_path
-from quenching.common.links import (_git_folders, _in_git_dir, _is_link, _linked_part, _outside,
+from quenching.common import workarea
+from quenching.common.git import _git_run, real_git_path
+from quenching.common.links import (_exclude_link, _git_folders, _in_git_dir, _is_link, _linked_part, _outside,
                                     _safe_relative)
 from quenching.common.deploy import (COMPILED, DEPLOYING, MANIFEST, drop_bytecode, dumps_hash_manifest,
                                      is_bytecode, read_manifest)
@@ -457,7 +458,8 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
     deny: list[str] = []
     if recorded is not None:
         return {"subagentDepth": recorded.get("subagentDepth"), "externalDirectory": [],
-                "bash": list(access.OPENCODE_BASH), "denyTools": deny}, []
+                "bash": list(access.OPENCODE_BASH), "ask": list(access.RETURN_PATTERNS),
+                "denyTools": deny}, []
     warnings: list[str] = []
     depth: int | None = mcpfiles.SUBAGENT_DEPTH
     try:
@@ -486,7 +488,8 @@ def _opencode_wanted(target: Path, current: str | None, env: dict,
                         "written without checking which global keys it hides"
                         for path in unreadable if depth is not None)
     return {"subagentDepth": depth, "externalDirectory": [],
-            "bash": list(access.OPENCODE_BASH), "denyTools": deny}, warnings
+            "bash": list(access.OPENCODE_BASH), "ask": list(access.RETURN_PATTERNS),
+            "denyTools": deny}, warnings
 
 
 def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None,
@@ -544,6 +547,8 @@ def _mcp_merge(target: Path, wanted: dict[str, list[str]], previous: dict | None
                 v not in (None, []) for v in written.values()) else None
             if new is not None:
                 warnings.extend(mcpfiles.overridden_warnings(new, extras))
+                warnings.extend(mcpfiles.shadowed_warnings(
+                    new, extras, os.environ if env is None else env))
         elif rel in wanted:
             new = mcpfiles.merged(rel, current, wanted[rel])
         elif current is not None and mcpfiles.NAME in current:
@@ -961,19 +966,26 @@ def _settings_merge(target: Path, built: dict, previous: dict | None,
     keys = keys if isinstance(keys, list) else []
     rules = recorded.get("permissions") if recorded else []
     rules = rules if isinstance(rules, list) else []
-    wanted_rules = list(access.CLAUDE_BASH) if _primary_checkout(target) else []
+    in_git = bool(_primary_checkout(target))
+    wanted_rules = list(access.CLAUDE_BASH) if in_git else []
+    asked = recorded.get("ask") if recorded else []
+    asked = asked if isinstance(asked, list) else []
     merged = claude_settings.merge(current, wanted["hooks"] if wanted else [],
                                    wanted["attribution"] if wanted else None, keys,
                                    mcpjson=bool(wanted and wanted.get("mcpjson")),
                                    mcpjson_recorded=bool(recorded and recorded.get("mcpjson")),
                                    permissions=wanted_rules if wanted is not None else None,
-                                   permissions_recorded=rules)
+                                   permissions_recorded=rules,
+                                   ask=list(access.CLAUDE_ASK) if in_git and wanted is not None
+                                   else None,
+                                   ask_recorded=asked)
     if current is not None and merged.text is not None:
         merged.text = keep_json(current, merged.text)
     if wanted is not None:
         built["manifest"]["claudeSettings"]["attribution"] = sorted(merged.attribution)
         built["manifest"]["claudeSettings"]["mcpjson"] = merged.mcpjson
         built["manifest"]["claudeSettings"]["permissions"] = sorted(merged.permissions)
+        built["manifest"]["claudeSettings"]["ask"] = sorted(merged.ask)
     delete = (wanted is None and current is not None and recorded is not None
               and json.loads(merged.text if merged.text is not None else current) == {})
     return {"text": merged.text, "delete": delete, "warnings": merged.warnings,
@@ -1048,7 +1060,7 @@ def _link_refusal(target: Path, rels: set[str]) -> dict | None:
     if found:
         return {"code": "ct-deploy-git-folder",
                 "conflicts": [{"path": path, "why": why} for path, why in found.items()],
-                "message": "the deploy never touches git's own folder, where a file can run as a "
+                "message": "the deploy puts no file in git's own folder, where a file can run as a "
                            "hook, so nothing was written or deleted: "
                            + "; ".join(f"{path} ({why})" for path, why in found.items()),
                 "remedy": ("after review, delete each path named from the record that lists it "
@@ -1215,7 +1227,17 @@ def _write_upgrade(target: Path, keep: list[str] | None) -> None:
         _replace(path, upgrade.pending_text(keep).encode("utf-8"))
 
 
-def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
+def _ignore_work_area(target: Path) -> str | None:
+    """Ignore `.quenching` in the target's `info/exclude` once, never its `.gitignore`: the deploy
+    and the tool write there. None when git ignores it now or there is no repository, else why not."""
+    code, prefix, _stderr = _git_run(str(target), "rev-parse", "--show-prefix")
+    if code != 0 or _git_run(str(target), "check-ignore", "--quiet", "--", workarea.LEGACY)[0] == 0:
+        return None
+    failed = _exclude_link(str(target), prefix.strip() + workarea.LEGACY, "the tool's own files")
+    return failed and f"`{workarea.LEGACY}` could not be added to info/exclude: {failed}"
+
+
+def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> str | None:
     tree, seeds = built["tree"], built["seeds"]
     previous = read_manifest(str(target)) or {}
     owned = set(_owned_hashes(target, previous))
@@ -1282,6 +1304,7 @@ def write(target: Path, built: dict, result: dict, prune_legacy: bool) -> None:
     _unlink_owned(target, PENDING)
     if _contained(target, marker):
         marker.unlink(missing_ok=True)
+    return _ignore_work_area(target)
 
 
 def _reopen_warning(changes: list[dict]) -> str | None:
@@ -1446,6 +1469,16 @@ def _guard_missing(harnesses: list[str], built: dict, previous: dict | None) -> 
                       "deploy`) or a wheel that carries the plugin"}
 
 
+def _absent_bootstrap(target: Path, previous: dict | None) -> list[str]:
+    """The warning for bootstrap files the manifest lists and this checkout lacks. Git ignores them,
+    so a clone never has them: no drift, and the person who wants to run them needs the command."""
+    listed = (previous or {}).get("bootstrap")
+    absent = [rel for rel in listed if rel in deploy_bootstrap.FILES and not (target / rel).exists()] \
+        if isinstance(listed, list) else []
+    return [f"{', '.join(absent)}: absent here (git-ignored, so a clone has none); "
+            "`cq deploy --write` generates the per-user bootstrap"] if absent else []
+
+
 def _upgrade_actions() -> tuple[dict | None, dict | None]:
     """The actions of the running payload, `(refusal, None)` or `(None, actions)`."""
     from quenching.deploy import upgrade as deploy_upgrade   # reads the MCP catalog
@@ -1605,6 +1638,7 @@ def _evaluate(args, target: Path, previous: dict | None) -> tuple[dict | None, d
                           *_emptied_rules_warnings(target),
                           *built.get("warnings", []),
                           *_identity_hooks_warnings(target),
+                          *([] if args.write else _absent_bootstrap(target, previous)),
                           *upgrades["warnings"],
                           # The plugin this very deploy writes is no absence to warn about.
                           *([] if f"{deploy_tree.OPENCODE_PLUGIN}/package.json" in built["tree"]
@@ -1733,8 +1767,10 @@ def main(argv: list[str], before_write=None) -> int:
     if refusal:
         return refuse(refusal, args.json, [])
     if args.write:
-        write(target, built, result, args.prune_legacy)
+        unignored = write(target, built, result, args.prune_legacy)
         written = True
+        if unignored:
+            result["warnings"] = [*result["warnings"], unignored]
         reopen = _reopen_warning(result["changes"]) if previous else None
         if reopen:
             result["warnings"] = [*result["warnings"], reopen]

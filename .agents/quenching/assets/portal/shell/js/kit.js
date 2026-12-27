@@ -15,7 +15,7 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
-export const CONTRACT = "1.1";
+export const CONTRACT = "1.2";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -93,7 +93,9 @@ export const REFUSALS = {
   "sp-portal-no-caller": tr("A sua sessão terminou: abra o portal de novo pelo endereço de onde ele é servido."),
   "sp-portal-not-allowed": tr("Quem serve este portal não autorizou você a fazer isto."),
 };
-export const refusalText = (code, message) => (Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
+// A de papel vem do servidor quando ele a escreveu: é a frase que diz quem pode.
+export const refusalText = (code, message) => (code === "sp-role-forbidden" && message ? message
+  : Object.hasOwn(REFUSALS, code || "") ? REFUSALS[code] : message || "");
 
 // O último ETag e o dado de cada GET: uma tela já vista aparece na hora com ele, e um 304 do servidor o confirma sem
 // transferir nada.
@@ -155,7 +157,7 @@ async function request(path, method, body, quiet) {
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
     const message = reply.status === 401 && !(data && data.code === "sp-portal-no-caller") ? tr("A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu.")
-      : (data && data.created ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
+      : (data && (data.created || data.partial) ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
         || tr("O servidor respondeu {status}.", { status: reply.status });
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }
@@ -281,7 +283,13 @@ export function Card({ title, note, flush, tone, children, ...rest }) {
 
 // Um número com o seu rótulo e a linha que o explica. `barLabel` é o que a barra diz quando as partes são só o que foi
 // lido; sem ele, ela diz as quantidades como exatas.
-export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href }) {
+export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href, unread, retry }) {
+  // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
+  if (unread) {
+    return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
+      <span class="kpi-line"><span class="kpi-value">${value}</span></span><${NotRead} reason=${unread} retry=${retry} />
+      ${source ? html`<span class="kpi-text">${tr("fonte: {source}", { source })}</span>` : null}</div>`;
+  }
   const body = html`<span class="kpi-label">${label}</span>
     <span class="kpi-line"><span class="kpi-value">${value}</span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
@@ -293,7 +301,7 @@ export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, hr
 
 export const SEGMENT_WORD = {
   done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
-  todo: tr("por concluir"),
+  unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
@@ -437,10 +445,10 @@ export function SearchField({ label, value, onInput, test }) {
 }
 
 export const STEP_WORD = {
-  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"),
+  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
   dropped: tr("Abandonada"),
 };
-const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention" };
+const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention", unmerged: "attention" };
 export function StepPill({ step, prefix = "" }) {
   return html`<${Pill} tone=${STEP_TONE[step] || "neutral"} data-step=${step}>${prefix}${STEP_WORD[step] || tr("Sem spec")}<//>`;
 }
@@ -467,8 +475,10 @@ export function RoleNote({ data, writes }) {
   const who = new Map();
   writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
   if (!who.size) return null;
-  return html`<p class="note role-note" data-test="role-note">${tr("O seu papel não permite {what}.", { what: [...who]
-    .map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ") })}</p>`;
+  const what = [...who].map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ");
+  // under a host that writes, a write can be closed for a reason that is no role
+  return html`<p class="note role-note" data-test="role-note">${data.hosted ? tr("Por este portal você não pode {what}.", { what })
+    : tr("O seu papel não permite {what}.", { what })}</p>`;
 }
 
 // ---- estados -------------------------------------------------------------------------------------------------
@@ -521,6 +531,10 @@ export function NotRead({ reason, retry }) {
   return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>${tr("Não foi lido.")}</strong> ${tr("Motivo: {reason}", { reason })}</p>
     <button type="button" class="btn btn-small" onClick=${retry}>${tr("Ler de novo")}</button></div>`;
 }
+
+// PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.
+export const Checking = ({ n }) => (n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.",
+  "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.", n)}</p>` : null);
 
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 
@@ -633,15 +647,48 @@ function Cited({ item, tick }) {
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
 // falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
+// Uma escrita que soma texto e cuja resposta se perdeu (`error.offline`): o portal não sabe se ela foi feita.
+export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto nesta aba não grava outra vez.");
+
+// A chave de um envio sem resposta dura mais que o formulário: fica na aba, sob o SHA-256 do corpo, sem o texto. Sem
+// `sessionStorage` (janela privada), fica na página.
+const unanswered = new Map();
+const keyOf = (name) => { try { return unanswered.get(name) || sessionStorage.getItem(name); } catch { return unanswered.get(name); } };
+const keepKey = (name, key) => { unanswered.set(name, key); try { sessionStorage.setItem(name, key); } catch { /* só na página */ } };
+const dropKey = (name) => { unanswered.delete(name); try { sessionStorage.removeItem(name); } catch { /* só na página */ } };
+
+// `once(send, body)` manda o corpo com um `form_key`: o mesmo corpo leva a mesma chave, e o servidor responde o que o
+// primeiro envio gravou. Um sucesso ou uma recusa do texto a esquecem, e o mesmo texto escrito de novo de propósito é
+// gravado; a sessão que terminou (401, 403) não julga o texto, então a chave fica.
+export function useSendKey() {
+  return async (send, body) => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
+    const name = "quenching:send:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const key = keyOf(name) || crypto.randomUUID();
+    keepKey(name, key);
+    try {
+      const answer = await send({ ...body, form_key: key });
+      dropKey(name);
+      return answer;
+    } catch (error) {
+      // sem resposta, 5xx ou sessão encerrada: o primeiro envio pode ter gravado
+      if (error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 403) dropKey(name);
+      throw error;
+    }
+  };
+}
+
 // A resposta a uma nota, desenhada por quem mostra a lista e fora dela: uma releitura que tira a nota da lista (respondida
 // ou lida em outro lugar) não leva o que se escreve.
 export function NoteReply({ note, agent, listed, onClose, onDone }) {
+  const once = useSendKey();
   if (!note) return null;
   return html`<${FormDialog} title=${tr("Responder")} action=${tr("Enviar")} onClose=${onClose}
     note=${(listed ? "" : tr("Esta nota saiu da lista enquanto você escrevia. ")) + (agent ? AGENT_WARNING : tr("Até 600 caracteres, sem e-mail. A resposta é pública onde o store é."))}
     fields=${[{ name: "text", label: tr("Resposta"), type: "textarea" }]}
     onSubmit=${async (v) => {
-      const sent = await writeNote("message", { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id });
+      const sent = await once((body) => writeNote("message", body), { kind: note.target.kind, id: note.target.id, subject: note.subject, text: v.text, reply: note.id })
+        .catch((error) => { throw error.offline ? new Error(UNSURE) : error; });
       onDone(sent.agent ? tr("Resposta gravada como nota de agente: nada foi encerrado.") : tr("Resposta gravada."));
     }} />`;
 }

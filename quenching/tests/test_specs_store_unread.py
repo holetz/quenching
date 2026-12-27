@@ -18,6 +18,7 @@ try:
 except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
+import _ready
 from test_specs_git_backend import GitStoreFixture, _sh
 from test_specs_roles import DOC, PEOPLE
 from quenching.common import git as common_git
@@ -55,7 +56,7 @@ class Unread(GitStoreFixture):
         with open(os.path.join(self.path, ".agents", "quenching.json"), "w") as fh:
             json.dump({"backend": "git"}, fh)
         store = GitBackend(self.path)
-        store.create_spec("plans", DOC)
+        store.create_spec("plans", DOC + "\n" + _ready.markdown("Problem"))
         store.write_config({"people": PEOPLE, "rolePolicy": {"mode": "enforce"}})
         store.push()
         self.addCleanup(mock.patch.stopall)

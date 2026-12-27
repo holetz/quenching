@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-24
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -348,6 +348,14 @@ merge also writes:
 - `permission.bash` set to `allow` for exactly the `cq` entry point: `.agents/quenching/bin/cq`
   and its argument form, the `./` form and the `python3`/`python` forms. The list is the same on
   every machine, so it is written on every deploy and recorded.
+- `permission.bash` set to `ask` for `cq specs finding-return` with `--write`, which publishes
+  outside the repository: one pattern per spelling above, `<spelling> *specs
+  *finding-return*--write*`, written right after the last of those allows, so it beats them and a
+  rule of the user's that follows beats it. The `*` before the verb covers an option between
+  `specs` and it, and a second space. The dry run matches no pattern. The accepted cost: a command
+  that only quotes the send in an argument matches too, as in
+  `specs finding-new --title 'finding-return with --write'`. It is recorded in
+  `opencodeConfig.ask`, and a recorded pattern the source no longer ships leaves.
 
 No `permission.external_directory` pattern is written: the slot and store patterns name one
 machine's checkout, so a committed copy grants nothing on a clone at another path. The per-user
@@ -379,11 +387,21 @@ rule whose action and resource match decides (v2.4.5). So **a deploy never turns
   warning.
 - The output names the user's rules that prevail over an allow of the deploy, and those allows.
 
+The `ask` follows the same care: none is written when a rule of the user's file names
+`finding-return`, and a pattern that an earlier `deny` matches is left out.
+
+**A generated agent whose `tools:` hold an unscoped `Bash` denies the same four patterns**
+(`quenching-spec-runner`): `"*": allow`, then `deny`. An agent's rules are read after the
+project's, so the project `ask` would not reach it, and `opencode run --auto` approves an `ask`.
+OpenCode's documentation says that an agent with any `shell` deny also refuses a command it cannot
+analyse (`eval`, malformed syntax).
+
 The guarantee is about the project's own file. OpenCode reads it after the global config, so a
-project allow prevails over a global rule whatever the order here. A file an earlier deploy already
+project allow prevails over a global rule whatever the order here. The deploy names, in its output
+only, each global `deny` or `ask` its allows prevail over and the file that holds it. A file an earlier deploy already
 reordered is not detectable and is not repaired.
 
-Nothing else is granted. The permission uses the V1 object form, which OpenCode still reads and
+Nothing else is granted or asked. The permission uses the V1 object form, which OpenCode still reads and
 which the generated agents use.
 
 A project `experimental` block replaces the user's global one instead of merging with it
@@ -412,11 +430,16 @@ merged, never owned, so it is not in the manifest's `files`.
 - **`permissions.allow`.** Deploy appends the `Bash(…cq:*)` rules for the entry point — the same
   on every machine — only when the rule is absent, and records the ones it added in
   `claudeSettings.permissions`. A rule the user already wrote is theirs and is not recorded; `deny`
-  and `ask` are never touched. The `Read/Edit/Write` rules for the slots and the stores name one
+  is never touched. The `Read/Edit/Write` rules for the slots and the stores name one
   machine's checkout, so they are the per-user bootstrap's (§Access to the slots and the sibling
   stores); a recorded rule this deploy no longer wants leaves while it is still in the list.
   `--check` and `--write` want the same rules, so a committed file is not drift on another
   machine. A target outside git gets no rule.
+- **`permissions.ask`.** Beside the allows, one `Bash(… *specs *finding-return*--write*)` rule per
+  spelling of the entry point, recorded in `claudeSettings.ask`: Claude Code reads `ask` before
+  `allow`, so the send asks and the dry run does not. When a rule of the user's in `allow`, `ask`
+  or `deny` names `finding-return`, none is added. Their other `ask` entries stay, and only a
+  recorded one ever leaves. A `permissions.ask` that is not a list is `ct-deploy-settings`.
 - **`--check`.** The merge result differing from the file is `settings` drift (exit 1).
 - **Removal.** Selecting fewer modules drops the hooks of the module that left; a harness list
   without `claude` (`opencode`, `none`) wants nothing, so only deploy's own entries leave,
@@ -479,7 +502,8 @@ refuses only part of it, and any doubt, leaves the pattern missing, with the rul
 is to repair the file first. Both read the one decision of `deploy/opencode_rules.py`. A held pattern whose directory before the first glob no
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
-block — `chat.tools.terminal.autoApprove` with the three `cq` forms and
+block — `chat.tools.terminal.autoApprove` with the three `cq` forms, a `false` rule for
+`specs finding-return --write` (a safeguard, not a barrier: a flag split with quotes passes it) and
 `chat.tools.terminal.blockDetectedFileWrites: "never"`, the only value that stops the
 outside-workspace write block — and the Copilot CLI invocation, one `--add-dir` per existing slot or
 store. The file stays the user's: the deploy never writes or rewrites `.vscode/settings.json`, and
@@ -549,20 +573,34 @@ them. The user runs the script by hand:
   exits 0 when nothing is pending, 1 when something is, 2 on an error.
 - `--write` is explicit. It first prints every write outside the repository, backs up each existing
   file it will change into `.quenching/bootstrap/backups/<date-time>/`, then applies. A second run
-  with everything done writes nothing.
+  with everything done writes nothing. Each run that changes a file gets a folder of its own
+  (`<date-time>-2` when the name is taken): a backup never reuses or overwrites one, and a backup
+  that fails stops the run before any change.
+- One `--write` plans and applies at a time for the person, across repositories: it holds
+  `~/.local/share/quenching/bootstrap.lock`, waits up to 60 s for another one, then exits 2 with
+  nothing written. The system releases the lock when the process ends, even killed; the empty file
+  stays. The dry run and `--check` take no lock.
 - The items follow the declared harnesses: the `cq` launcher always; `claude-access` (the family's
   `Read/Edit/Write` rules in the user's Claude Code settings) for `claude`; the global
   `subagent_depth` and `opencode-access` (the family's `external_directory` allows in the global
   OpenCode config) for `opencode`, both `n/a` outside git (§Access to the slots and the sibling
   stores); the user's `chat.agent.maxRequests` and the Copilot
   extensions when the repository declares `shared.workspace.vscode` or the `github` projection.
-  The script installs no plugin. The opt-in `--cleanup-plugins` adds, for what it finds, the
+  With `opencode` it also installs the two OpenCode plugins (§The OpenCode plugins of the
+  bootstrap). The opt-in `--cleanup-plugins` adds, for what it finds, the
   `claude-cleanup` item (`claude plugin uninstall` of the retired accessory Claude Code plugins)
   and the `opencode-cleanup` item (the retired accessory OpenCode entries unlisted from the global
   `plugins` array); without the flag a
   run that sees one prints a hint and keeps its exit code.
-- A JSON file carrying comments is never rewritten: the item is `manual` and prints the exact
-  snippet. Nothing edits a shell profile.
+- An OpenCode configuration with comments is edited in place: every comment, trailing comma and
+  untouched line stays. An edit that would lose a comment, or a file that does not parse, is not
+  written: the item is `manual` and prints the exact snippet, and the snippets of one file print
+  together. Any other JSON file with comments is always `manual`. Nothing edits a shell profile.
+- The `cq` launcher falls back to one checkout. A launcher whose checkout still has a `cq` is `ok`
+  in every repository, and a rewrite keeps that fallback, so two repositories never take turns.
+- `opencode-access` is `ok` for a pattern a broader `allow` covers (`{"action": "*", "resource":
+  "*"}` included), unless a `deny` or `ask` read after it, or held by another global file, refuses
+  part of the pattern.
 
 Nothing calls the script: no hook, no CI step, no grant and no `allowed-tools` entry. The three
 files are not in the manifest's `files`, because `.quenching/` is not versioned and a clone would
@@ -571,10 +609,36 @@ present copy that differs only as a warning, never as a change (the copy is loca
 regenerable, so a release never turns the gate red; `--write` refreshes it), and `--remove` deletes them and keeps the backups. The
 Claude Code approval of the `quenching` MCP server needs no item: the settings merge already writes it.
 
+### The OpenCode plugins of the bootstrap
+
+<!-- rules -->
+With `opencode` among the harnesses, the payload carries `assets/opencode-cache` and
+`assets/opencode-quota` (their sources in `integrations/`), and the item `opencode-plugins` installs
+them as `quenching-cache` and `quenching-quota`. The deploy turns neither on: running `--write` is the
+person's opt-in, and each plugin has its own line saying what it reads and does. The quota plugin
+reads the Claude subscription token and sends it only to its provider; a test holds the line to the code.
+
+- **Where.** Each is copied to `${XDG_DATA_HOME:-~/.local/share}/quenching/plugins/<name>/` and that
+  path is listed in the global `plugins`, so it outlives the repository. A marker holds the version:
+  a newer repository updates the copy, an older one leaves it. A folder the script did not write is
+  never replaced.
+- **Leaving one out.** `--without-plugin <name>` with `--write` is remembered in `state.json` beside
+  the copies, and so is an entry the person removes later: neither comes back until
+  `--with-plugin <name>`. An entry with a leading `-` always counts as turned off.
+- **What the person already has stays.** A plugin listed another way (a checkout, a package, the
+  `plugin` key, options) is `ok` and not touched. A path that no longer exists is pointed to the copy,
+  its options kept; beside a live entry it is `manual`. So is a plugin listed more than once: the
+  line names every entry, and the person removes the extra ones.
+- **The guard.** `quenching-guard` travels in the project. A global entry of it that names no
+  folder, or loads it a second time beside the project's, is reported as `opencode-guard` and
+  removed by the person.
+
 ## What deploy does not do
 
 - It does not run the per-user bootstrap or edit anything outside the target, the bootstrap
-  included: it only writes the script.
+  included: it only writes the script. The one exception is a `/.quenching` line in the repository's
+  `info/exclude` (the common git directory, which a linked worktree keeps elsewhere), added by a
+  `--write` when git does not ignore that folder yet; the target's `.gitignore` is never edited.
 - It does not install `/docs/` or call an align; the target runs its own
   `quenching-knowledge` skill (flow `align`) after the surface exists. `AGENTS.md` names that next step when the bundle is absent.
 - It does not touch `.claude/settings.local.json` or the user's `~/.claude`, and edits
@@ -806,7 +870,8 @@ the steps that make a cloud session usable — checkout, the Python the target d
 the deploy runtime is `uvx` (its launcher needs it) or the declared setup calls `uv` or `uvx` (the
 runner carries neither), and the declared `shared.worktreeSetup` verbatim. A setup that calls `uv`
 gets the action pinned by commit SHA, the one this repository's CI runs; the call is read in command
-position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of
+position, past keywords and assignments and never inside a comment or a quoted string, so
+`pip install uv` adds no step; a `uv` inside `bash -c '…'` or a script is not read. The step changes no `permissions:`. It is a projection of
 declarations, not a harness: the path and the job name are dated client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
 deletes it on the next `--write`. The client only runs it from the default branch.
 

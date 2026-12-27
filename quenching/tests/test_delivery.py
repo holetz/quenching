@@ -221,6 +221,59 @@ class DeliveryResults(unittest.TestCase):
             with self.subTest(steps):
                 self.assertEqual("error", self._job_findings(checkout + steps)["delivery-setup-missing"])
 
+    def _setup_missing(self, command: str, **files: str) -> str | None:
+        workflow = ("on: push\njobs:\n  job:\n    steps:\n      - uses: actions/checkout@v4\n"
+                    "      - run: " + command + "\n")
+        payload, _ = self._run({".github/workflows/ci.yml": workflow,
+                                **{name.replace("__", "/") + ".py": text for name, text in files.items()}})
+        return next((item["severity"] for item in payload["findings"]
+                     if item["code"] == "delivery-setup-missing"), None)
+
+    def test_a_python_job_on_the_standard_library_needs_no_setup(self):
+        files = {"tools__pkg__run": "import json\nfrom pkg import other\n\ndef f():\n    import yaml\n",
+                 "tools__pkg__other": "import sys\n"}
+        for command in ('python3 -I tools/pkg/run.py', 'python3 -m pkg.run --x',
+                        'python3 "${DIR}/copy/tools/pkg/run.py"', 'x=$(python3 -m pkg.run)',
+                        '|\n          tool="${DIR}/tools/pkg/run.py"\n          python3 "${tool}" go'):
+            with self.subTest(command):
+                self.assertIsNone(self._setup_missing(command, **files))
+
+    def test_a_python_job_that_may_need_a_package_still_reports(self):
+        files = {"pkg__run": "from pkg import other\n", "pkg__other": "import yaml\n"}
+        self.assertEqual("warning", self._setup_missing("python3 pkg/run.py", **files))
+        self.assertEqual("error", self._setup_missing('python3 "${unknown}"', **files))
+        self.assertEqual("error", self._setup_missing("python3 -m pkg.run", **files))
+        self.assertEqual("error", self._setup_missing("python3 -m unittest", **files))
+
+    def test_a_relative_import_or_a_path_outside_the_repository_is_not_taken_on_trust(self):
+        files = {"pkg__run": "from .types import x\n", "pkg__types": "import yaml\n"}
+        self.assertEqual("warning", self._setup_missing("python3 pkg/run.py", **files))
+        self.assertEqual("warning", self._setup_missing("python3 ../run.py"))
+
+    def test_a_command_in_a_substitution_is_read_by_its_own_first_word(self):
+        self.assertIsNone(self._setup_missing("state=$(databricks bundle validate -o json)"))
+        for command in ("x=$(npm view a)", "x=$(npm view a | head -1)", "x=$(pwd) npm ci",
+                        'x="$(date)" && npm ci'):
+            with self.subTest(command):
+                self.assertEqual("error", self._setup_missing(command))
+
+    def test_a_steps_template_or_the_uv_installer_sets_the_runtime_up(self):
+        job = "jobs:\n- job: a\n  steps:\n  - template: env.yml\n  - script: uv run x\n"
+        install = "steps:\n- bash: curl -LsSf https://astral.sh/uv/0.1.2/install.sh | sh\n"
+        for templates, expected in (({"env": install}, []), ({}, []),
+                                    ({"env": "steps:\n- bash: echo\n"}, ["delivery-setup-missing"])):
+            with self.subTest(templates=templates):
+                _workflow, findings = self._azure(job, **templates)
+                self.assertEqual(expected, [code for code, *_ in findings
+                                            if code == "delivery-setup-missing"])
+
+    def test_a_read_template_with_expression_names_is_not_an_unreachable_trigger(self):
+        body = "extends:\n  template: a.yml\n"
+        _workflow, findings = self._azure(body, a="stages:\n- stage: s_${{ parameters.n }}\n")
+        self.assertEqual([], findings)
+        _workflow, findings = self._azure(body)
+        self.assertEqual(["delivery-trigger-unreachable"], [code for code, *_ in findings])
+
     def test_a_runtime_inside_a_quoted_command_still_needs_setup(self):
         checkout = "      - uses: actions/checkout@v4\n"
         flagged = (

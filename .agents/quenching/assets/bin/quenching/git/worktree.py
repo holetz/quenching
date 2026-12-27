@@ -23,7 +23,7 @@ from quenching.common.workarea import declared as declared_area
 from quenching.git.audit import SAFE, _branch_ok, _commit, _run, _strip_remote
 from quenching.git.base import never_deleted
 from quenching.git.ignored import declared_regenerable, ignored_entries, undeclared
-from quenching.common.links import (_ignore_warning, _is_link, _link_path, _linked_part, _make_link,  # noqa: F401
+from quenching.common.links import (_area_warning, _ignore_warning, _is_link, _link_path, _linked_part, _make_link,  # noqa: F401
                                  _materialise, _remove_link, _store_names)
 from quenching.git.push import remote_probe
 from quenching.git.pull import _Quiet, _spec_vs_head, stamp_blocked
@@ -81,6 +81,7 @@ def _link(repo: str) -> tuple[list[dict] | None, dict | None]:
     if config.get("migrationRefusal"):
         return None, config["migrationRefusal"]
     results = []
+    area = declared_area(namespace(config, "shared"))
     for relative in _declared_paths(config):
         names = _store_names(repo, relative)
         if names is None:
@@ -120,7 +121,7 @@ def _link(repo: str) -> tuple[list[dict] | None, dict | None]:
                           "message": f"could not link '{relative}' to '{store}': {exc}"}
         if migrated:
             item["migratedFrom"] = migrated
-        warning = _ignore_warning(repo, relative)
+        warning = (_area_warning if relative == area else _ignore_warning)(repo, relative)
         if warning:
             item["warning"] = warning
         results.append(item)

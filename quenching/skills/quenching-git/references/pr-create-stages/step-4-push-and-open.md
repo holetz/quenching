@@ -16,6 +16,13 @@ git_external(verb="pr_create", base=<base>, head=<branch>, title="<title>", body
 # azure-boards only, added to the same call:
 #   work_item=<n>, transition_work_items=true, delete_source_branch=true
 ```
+`spec=` names the spec's own branch. It also takes a composite's release PR, and, under
+`flow: integration`, a promotion or a back-merge (the integration branch into the primary, the
+primary or `back-merge/<date>` into the integration branch) that brings a commit naming the spec:
+that one writes no `pr` and no `merge` record (`reason: carried`). `git-pr-spec-carry-unread` means
+the range could not be read; a delivered repair spec opens such a PR without `spec=`, as its refusal
+says.
+
 The verb selects the host from the configured provider and refuses the Azure-only flags on GitHub.
 Its payload carries `number`, `url` (the `webUrl`) and, on Azure, `apiUrl`: show `webUrl` as **Link para revisão** and
 `apiUrl` as **API URL**. For Azure, `webUrl` is
@@ -32,7 +39,7 @@ Exit 2 `git-pr-head-not-on-remote` carries the call that solves it in `remedy`: 
 local branch) is reported as it came. GitHub's "Head sha can't be blank" refusal of a head the remote
 holds is retried once by the verb itself; `adopted: true` means an open PR of that head was taken.
 
-Where the specs or their cards live on Azure Boards, both verbs first read those Boards through
+Where the cards live on Azure Boards, both verbs first read those Boards through
 `az` (one GET on the resolved project), because git authenticates apart from `az` and a push that
 lands before a 401 leaves a branch with no record and no PR. Exit 2 `sp-az-unauthenticated` means
 nothing was published: stop and tell the person to run `az login --allow-no-subscriptions` in
@@ -41,6 +48,4 @@ then retry the same call. A payload with `boards`
 (`sp-az-destination-conflict`) means the code was published and no card was touched: show its message
 and let the person choose which `specs.store.azure` to declare.
 
-The PR's number and URL are a git fact no derivation reproduces, which is why step 5 stamps them. A
-target that carries `standards/workflows/plan-git-record.md` states it there, under §Three
-frontmatter records.
+The PR's number and URL are a git fact no derivation reproduces, which is why step 5 stamps them.

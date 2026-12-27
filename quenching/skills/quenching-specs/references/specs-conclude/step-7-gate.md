@@ -21,8 +21,8 @@ merging.** Run it from the checkout that carries the work. **One closing gate pe
 
 **A failing check stops the handoff.** Report which check failed and what it printed, leave the branch unmerged, and let the human fix it there; then this command is re-run.
 
-**A red that is not this spec's has its own route**, per `/docs/standards/workflows/task-execution.md`
-§Pre-existing errors: reproduce it in the base worktree (`.quenching/red`, removed before returning).
+**A red that is not this spec's has its own route**:
+reproduce it in the base worktree (`.quenching/red`, removed before returning).
 No reproduction → it is the branch's own and the paragraph above applies. Reproduced and contained (the four criteria together: cause diagnosed and reproduced on the base, few files without a contract change, an existing verification proves it, no human decision) → the fix is the one commit allowed here, declared as a `[fix-preexistente]` task (`files:` and `verify:`) so the verifier reads it as scope,
 and the gate runs again. Otherwise capture it now with `specs_write(verb="create")` (`## Problem` plus
 cause, reproduction, files), register it (`finding-new`, `stage="build"`) and give it that spec (`finding-set --spec`), and stop `STATE: failed` (under
@@ -95,8 +95,7 @@ command that fails, or that this session may not run, stops the handoff like a f
 command named (`autonomous`: `needs-human`). `malformed` entries are reported. `carriesIntegration`
 other than `false` stops too: the PR would take the integration branch's commits to the primary.
 
-**An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`). Where the repo keeps `/docs/standards/quality/surface-verification.md`, its §The five
-preconditions a check must satisfy is where that distinction is defined for the command surface.
+**An inconclusive result is not a green one.** A check that cannot tell "failed" from "could not be measured" has returned no verdict: say which it was and ask (`autonomous`: `needs-human`).
 
 **Where the target declares `proof.cost.scopes`, run the gate as `cq proof run close`** (`ci` for the full scope): it runs the declared command and leaves the record a merge with no CI needs. Its own refusal (exit 2) ran nothing: report it.
 

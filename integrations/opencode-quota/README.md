@@ -76,7 +76,12 @@ current directory, so a `cq.cmd` in the open project is not picked up.
 
 ## Install
 
-Run `npm ci` in the package directory, then add it to the `plugins` array of the OpenCode
+In a repository with the quenching deploy, `.quenching/bootstrap/bootstrap.sh --write` copies it to
+`~/.local/share/quenching/plugins/quenching-quota` and lists it in your global configuration; add
+`--without-plugin quenching-quota` to leave it out for good. It needs no `npm ci`: OpenCode supplies
+what it imports.
+
+To load it from a checkout instead, add its folder to the `plugins` array of the OpenCode
 configuration:
 
 ```json
@@ -86,8 +91,8 @@ configuration:
 }
 ```
 
-Restart the session after adding or removing the entry; removing it is the uninstall. `cq deploy`
-never installs it.
+Restart the session after adding or removing the entry; removing it is the uninstall, and
+the bootstrap does not add it back. `cq deploy` carries the files and never turns it on.
 
 ## Build and checks
 

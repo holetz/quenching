@@ -1,5 +1,5 @@
 {
-  "version": "next",
+  "version": "13.0.0",
   "title": "Extract the findings of old specs into the registry",
   "runner": "agent",
   "applies": {"cq": ["specs", "findings-backlog"], "yes": 1},

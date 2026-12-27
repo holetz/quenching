@@ -780,6 +780,52 @@ class Apart(Case):
         self.assertEqual(["bia"], self.jobs.renewed)
 
 
+class SearchAndCardApart(Case):
+    """What an extension's panel lists for the search and draws on Home is answered for the person who asked."""
+
+    class Listed(Jobs):
+        def search(self, ctx):
+            return pm.Search((pm.SearchItem("jobs", "1", ctx.caller.id),))
+
+        def card(self, ctx):
+            return pm.Card("Runs", (pm.CardRow(ctx.caller.id),))
+
+    def answered(self, portal, who):
+        search = self.ask(portal, "/api/search", who)[1]
+        cards = self.ask(portal, "/api/shell", who)[1]["cards"]
+        return [i["title"] for i in search["items"]], [r["text"] for c in cards for r in c["rows"]]
+
+    def test_each_request_gets_its_own_persons_search_and_card(self):
+        portal = self.embedded(self.Listed())
+        for who in ("ana", "bia", "ana"):
+            self.assertEqual(([who], [who]), self.answered(portal, who))
+
+    def test_nobody_is_a_401_on_the_search(self):
+        status, said = self.ask(self.embedded(self.Listed()), "/api/search", "stranger")
+        self.assertEqual((401, "sp-portal-no-caller"), (status, said["code"]))
+
+    def test_one_login_with_another_credential_waits_for_no_answer_of_the_first(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        class Held(Jobs):
+            def search(self, ctx):
+                if ctx.caller.credential == "first":
+                    release.wait(20)
+                return pm.Search((pm.SearchItem("jobs", "1", ctx.caller.credential),))
+
+            def card(self, ctx):
+                if ctx.caller.credential == "first":
+                    release.wait(20)
+                return pm.Card("Runs", (pm.CardRow(ctx.caller.credential),))
+        portal = self.embedded(Held())
+        self.people = {"x": pm.Caller("x", credential="first")}
+        with mock.patch.object(srv, "GUEST_WAIT", 0.05):
+            self.assertEqual(([], []), self.answered(portal, "x"))
+        self.people = {"x": pm.Caller("x", credential="second")}
+        self.assertEqual((["second"], ["second"]), self.answered(portal, "x"))
+
+
 class Contained(Case):
     def test_a_panel_that_does_not_mount_or_answer_leaves_the_portal_standing(self):
         def missing():
@@ -951,6 +997,123 @@ class Contained(Case):
     def test_another_contract_refuses_the_portal(self):
         with self.assertRaises(ex.HostRefused):
             self.make(token="t", extensions=[ex.Extension("acme", "99.0")])
+
+
+class Ordered(pm.Panel):
+    """A core panel with a write a host may be granted, one it may not, and a read."""
+
+    id, title, section, order = "board", "Board", "work", 1
+
+    def reads(self):
+        return {"cards": lambda ctx, query: {"writable": not ctx.read_only}}
+
+    def writes(self):
+        return {"rank": pm.Action(lambda ctx, body: {}, "prioritize", hosted="rank"),
+                "capture": pm.Action(lambda ctx, body: {}, "capture")}
+
+
+class Writer(Lender):
+    """A lender that can write for a host, and judges every person as admitted."""
+
+    def __init__(self):
+        super().__init__()
+        self.remote, self.refusal = [], None
+
+    @contextlib.contextmanager
+    def acting(self, caller, person="", remote_of=None):
+        self.remote.append(remote_of)
+        with super().acting(caller, person):
+            yield
+
+    def writing(self, root, write, host):
+        raise AssertionError("not reached by these tests")
+
+    def host_refusal(self, root, write):
+        return self.refusal
+
+
+class Grants(Case):
+    """What `embed` and `Caller` take to write, deny by default."""
+
+    ORIGIN = "https://portal.example.com"
+    people = {"ana": pm.Caller("ana", person="ana", writes={"rank"}), "bia": pm.Caller("bia", person="bia")}
+
+    def hosted(self, **over):
+        given = {"writes": ("rank",), "origin": self.ORIGIN, "name": "Portal"}
+        self.lender = Writer()
+        return self.embedded(panels=[Ordered()], extensions=(), **{**given, **over})
+
+    def post(self, portal, who="ana", origin=ORIGIN, target="/api/panels/board/rank"):
+        return self.ask(portal, target, who, body={"spec": "1"}, **({"Origin": origin} if origin else {}))
+
+    def read(self, portal, who):
+        return self.ask(portal, "/api/panels/board/cards", who)[1]
+
+    def test_a_host_grants_only_the_rank_and_declares_where_and_who_it_is(self):
+        for code, given in (("sp-portal-writes", {"writes": ("approve",)}), ("sp-portal-writes", {"writes": "note"}),
+                            ("sp-portal-writes", {"lender": Lender()}), ("sp-portal-origin", {"origin": ""}),
+                            ("sp-portal-origin", {"origin": "portal.example.com"}),
+                            ("sp-portal-origin", {"origin": "https://a@portal.example.com"}),
+                            ("sp-portal-origin", {"origin": "https://portal.example.com/app"}),
+                            ("sp-portal-name", {"name": ""}), ("sp-portal-name", {"name": "ana@x.com"})):
+            with self.subTest(given=given), self.assertRaises(ex.HostRefused) as refused:
+                self.hosted(**given)
+            self.assertEqual(code, refused.exception.code)
+        self.assertEqual(self.ORIGIN, self.hosted(origin="HTTPS://Portal.Example.com:443/").origin)
+
+    def test_a_caller_names_no_other_write(self):
+        for writes in (("approve",), ("rank", "note")):
+            with self.subTest(writes=writes), self.assertRaises(pm.Refused) as refused:
+                pm.Caller("a", writes=writes)
+            self.assertEqual("sp-portal-core-write", refused.exception.code)
+        with self.assertRaises(ValueError):
+            pm.Caller("a", writes="rank")
+        self.assertEqual(frozenset(), pm.Caller("a").writes)
+
+    def test_a_host_that_declares_nothing_answers_as_before(self):
+        portal = self.hosted(writes=(), origin="", name="")
+        for origin in ("", "https://elsewhere.example"):
+            status, body = self.post(portal, origin=origin)
+            self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+        self.assertEqual({"writable": False}, self.read(portal, "ana"))
+        self.assertEqual([None], sorted(set(self.lender.remote), key=str))
+
+    def test_every_post_of_a_host_with_writes_carries_its_origin(self):
+        portal = self.hosted()
+        for origin in ("", "null", "https://elsewhere.example", "http://portal.example.com",
+                       "https://portal.example.com.evil.example", f"{self.ORIGIN}, {self.ORIGIN}"):
+            for target in ("/api/panels/board/rank", "/api/refresh", "/api/send"):
+                with self.subTest(origin=origin, target=target):
+                    status, body = self.post(portal, origin=origin, target=target)
+                    self.assertEqual((403, "sp-portal-bad-origin"), (status, body["code"]))
+        self.assertIn("person=ana action=rank spec=1 result=sp-portal-bad-origin", self.said.getvalue())
+
+    def test_a_caller_with_no_grant_is_refused_and_offered_nothing(self):
+        portal = self.hosted()
+        status, body = self.post(portal, who="bia")
+        self.assertEqual((403, "sp-portal-not-allowed"), (status, body["code"]))
+        self.assertIn("person=bia action=rank spec=1 result=sp-portal-not-allowed", self.said.getvalue())
+        self.assertFalse(self.read(portal, "bia")["writable"])
+
+    def test_a_person_with_the_grant_is_offered_the_rank_and_told_no_other_write(self):
+        portal = self.hosted()
+        shown = self.read(portal, "ana")
+        self.assertTrue(shown["writable"])
+        self.assertEqual(["board/capture"], sorted(shown["denied"]))
+        self.assertEqual([portal.root], sorted(set(self.lender.remote)))
+
+    def test_every_other_write_of_the_core_stays_refused(self):
+        portal = self.hosted()
+        for target in ("/api/panels/board/capture", "/api/send", "/api/panels/board/nothing"):
+            with self.subTest(target=target):
+                status, body = self.post(portal, target=target)
+                self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+
+    def test_a_portal_opened_to_read_only_takes_no_write(self):
+        portal = self.hosted(read_only=True)
+        status, body = self.post(portal)
+        self.assertEqual((403, "sp-read-only"), (status, body["code"]))
+        self.assertFalse(self.read(portal, "ana")["writable"])
 
 
 class RealStore(Store):

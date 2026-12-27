@@ -136,10 +136,9 @@ answer; the human answers when they read it.
 
 ### The findings line
 
-A finding is not a residual: it is counted, never a `D<n>`, never the `→` line and never asked here.
-`/quenching-specs findings` asks it. `conclude` step 9, `autopilot` step 8 and the report of `align`
-print exactly one of these lines, the words in the conversation language, the number and the command
-unchanged:
+A finding is no residual: counted, never a `D<n>`, the `→` line or a question here
+(`/quenching-specs findings` asks it). `conclude` step 9, `autopilot` step 8 and the `align` report
+print exactly one of these lines, in the conversation language, number and command unchanged:
 
 - `Findings waiting for you: <n> — answer them with /quenching-specs findings`
 - `Findings waiting for you: 0`
@@ -337,7 +336,7 @@ what it would change in this spec. A claim without the three source facts is dro
 chooses the alternative and cites the row in `## Alternatives Considered` or `## Design`. A web
 source supports an alternative or a rationale; a binding rule needs more than that
 (`.agents/quenching/references/align/evidence-doctrine.md` §3). A target with its own profile under
-`docs/standards/automation/agents.md` §The research profile uses that grant.
+`docs/standards/automation/agents.md` uses that grant.
 
 **Stop when** every declared surface path is named by a task carrying `files:` and `verify:`,
 `specs_read(verb="parallel", spec=<id>)` exits 0, and nothing outside the spec was

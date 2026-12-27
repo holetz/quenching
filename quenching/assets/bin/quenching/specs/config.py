@@ -5,9 +5,11 @@ functions that read it: it belongs to `quenching.specs.backends.azure`, which
 imports this module at its top, so a module-level edge would close a cycle."""
 from __future__ import annotations
 
+import json
 import os
 
-from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, artifact_language, config_name,
+from quenching.common.config import (CONFIG_FILE, CONFIG_FILES_IN_GIT, LEGACY_CONFIG_FILE,
+                                     artifact_language, config_name,
                                      detect_provider as _common_detect_provider,
                                      find_repo_root as _common_find_repo_root,
                                      infer_base_branch,
@@ -15,13 +17,15 @@ from quenching.common.config import (CONFIG_FILE, LEGACY_CONFIG_FILE, artifact_l
                                      hidden_config, keeps_git_store, language_in,
                                      posix_path, repeated_key, store_declaration)
 from quenching.common.git import _git
+from quenching.common.output import shell_line
 from quenching.common.remote import declared_provider, host_provider, remote_host as _remote_host
 from quenching.specs.areas import read_areas
 from quenching.specs.iterations import iterations_leftover, read_milestones, with_elements
 from quenching.specs.forecast import read_flow
 from quenching.specs.roles import read_role_policy, restricts
 from quenching.specs.service import read_policy
-from quenching.specs.directory import handles_all_mail, read_directory, unmatched_person
+from quenching.specs.directory import (handles_all_mail, read_directory, repeated_people,
+                                       unmatched_person)
 from quenching.specs.parse.spec import PHASE_DIRS, PHASES
 
 
@@ -79,7 +83,7 @@ CONFIG_KEYS = ("backend", "worktreeSetup", "sharedPaths", "azureStates",
                "hooks", "profiles",
                "azurePlacement", "azureColumns", "subjects", "tagCatalog",
                "workItemTypes", "people", "teams", "areas", "milestones",
-               "classesOfService", "flow", "rolePolicy", "okrs", "projects")
+               "classesOfService", "flow", "rolePolicy", "okrs", "projects", "hostWrites")
 BACKENDS = ("github", "azure-boards", "git")
 # The specs-axis keys the `git` store's branch `quenching.json` may declare. With `"backend":
 # "git"`, each one present on the branch replaces the same key from `.agents/quenching.json`;
@@ -87,7 +91,7 @@ BACKENDS = ("github", "azure-boards", "git")
 BRANCH_CONFIG_KEYS = ("subjects", "tagCatalog", "workItemTypes", "azurePlacement",
                       "azureColumns", "azureStates", "artifactLanguage", "card", "cardAt",
                       "people", "teams", "areas", "milestones", "classesOfService",
-                      "flow", "rolePolicy", "okrs", "projects")
+                      "flow", "rolePolicy", "okrs", "projects", "hostWrites")
 # The two that make the role policy: who holds which role, and what each role may do.
 ROLE_KEYS = ("people", "rolePolicy")
 STORE_CONFIG = "quenching:quenching.json"
@@ -120,12 +124,12 @@ DEFAULT_BACKEND = None
 # `hooks` defaults to {} — an absent key declares no events, and that is the normal case.
 # The shape is checked at the read: an event must map to a list of hook objects each
 # carrying a non-empty string `command`; anything else is left out of the read. One filter
-# rides on that shape check — `enabled: false` never leaves here, per extension-points.md —
+# rides on that shape check — `enabled: false` never leaves here —
 # and `condition` is carried along untouched for the owning executor, never evaluated by the
 # parser. `optional` is normalised to a boolean so a hook runner can report its failure policy
 # without guessing what an absent field means.
 
-# `profiles` has NO default — an absent key declares nothing, which install-profiles.md reads
+# `profiles` has NO default — an absent key declares nothing, which reads
 # as all seven local fronts eligible for the root align, the ordinary case. Like `hooks`, its
 # shape is checked at the read (`installed` must be a list of non-empty strings) and its content is
 # carried as data: the align conductor owns the scope decision, not this loader.
@@ -221,7 +225,7 @@ def _read_hooks(out: dict, values: dict) -> None:
                 if not (isinstance(command, str) and command.strip()):
                     continue
                 if hook.get("enabled") is False:
-                    # extension-points.md: filtered at the read, never announced.
+                    # Filtered at the read, never announced.
                     continue
                 row: dict = {"command": command.strip(), "optional": hook.get("optional") is True}
                 for field, kind in (("optional", bool), ("condition", str), ("prompt", str)):
@@ -241,6 +245,16 @@ def _read_profiles(out: dict, values: dict) -> None:
         if (isinstance(installed, list)
                 and all(isinstance(front, str) and front.strip() for front in installed)):
             out["profiles"] = {"installed": [front.strip() for front in installed]}
+
+
+def _read_guidance(out: dict, values: dict) -> None:
+    """`shared.guidance`, absent from the answer unless declared, so it costs nothing unused."""
+    declared = values.get("guidance")
+    if isinstance(declared, dict):
+        kept = {flow: text.strip() for flow, text in declared.items()
+                if isinstance(text, str) and text.strip()}
+        if kept:
+            out["guidance"] = kept
 
 
 def _read_placement(out: dict, values: dict) -> None:
@@ -467,6 +481,30 @@ def _mistyped_role_key(values: dict) -> str | None:
                  if roles is not None and not _strings_only(roles)), None)
 
 
+def _lost_restriction(root: str) -> dict | None:
+    """The refusal when the configuration file is gone while `HEAD` tracks it with a `rolePolicy`
+    that restricts. Asked only with no file to read: it costs git processes."""
+    repo = find_repo_root(root)
+    held = _git(repo, "ls-tree", "--name-only", "HEAD", "--", *CONFIG_FILES_IN_GIT).split()
+    name = next((n for n in reversed(CONFIG_FILES_IN_GIT) if n in held), None)   # legacy first
+    if not name:
+        return None
+    try:
+        document = json.loads(_git(repo, "cat-file", "blob", f"HEAD:./{name}"))
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(document, dict) or not restricts(repository_values(document).get("rolePolicy")):
+        return None
+    # `:/` is the git top: right from any folder, with no path of this machine; `--source=HEAD`
+    # brings back a deletion that is already staged.
+    pathspec = f":/{_git(repo, 'rev-parse', '--show-prefix').strip()}{name}"
+    restore = shell_line(["git", "restore", "--source=HEAD", "--staged", "--worktree", "--", pathspec])
+    return {"code": "sp-role-policy-unread", "exit": 2, "config": name,
+            "message": f"{name} is gone from the working tree and its version in HEAD restricts "
+                       "these writes; nothing was written — run "
+                       f"`{restore}`, or commit the deletion if it was meant"}
+
+
 def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict | None = None) -> dict:
     """`.agents/quenching.json` — the plugin's declared parameters, read as data and never
     as a refusal.
@@ -520,6 +558,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
            "classesOfService": read_policy({})[0], "serviceIssues": [],
            "flow": read_flow({})[0], "flowIssues": [],
            "rolePolicy": read_role_policy({})[0], "roleIssues": [],
+           "hostWrites": [], "repeatedPeople": [],
            "legacyPath": envelope["legacyPath"], "card": {}}
     name = config_name(path)
     if envelope["unparseable"]:
@@ -528,6 +567,7 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
                                            f"({envelope['unparseable']})")
         return out
     opened = _held_store(root)
+    gone = None
     if not out["present"]:
         hidden = None
         if envelope["source"] == "file":
@@ -540,6 +580,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
             if language:
                 out["artifactLanguage"] = language
             return out
+        if envelope["source"] == "file":
+            gone = _lost_restriction(root)
         # The specs are on the store branch all the same: its configuration, the role policy with
         # it, is in effect.
         raw = {}
@@ -605,8 +647,8 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     else:
         _FILE_UNREAD.pop(root, None)
         refusal = _unread_policy(*unread) if unread else None
-    if refusal:
-        out["policyUnread"] = refusal
+    if refusal or gone:
+        out["policyUnread"] = gone or refusal
     if out["unknownProvider"] and out["backend"] == "git":
         # The git store names no code host; a GitHub card is an issue of `origin`'s repository.
         card = (out.get("card") or {}).get("provider")
@@ -617,11 +659,17 @@ def load_config(root: str, *, detect_provider_info: bool = True, envelope: dict 
     _read_azure_states(out, values)
     _read_hooks(out, values)
     _read_profiles(out, values)
+    _read_guidance(out, values)
     _read_placement(out, values)
     _read_subjects(out, values)
     _read_tag_catalog(out, values)
     _read_work_item_types(out, values)
     out["people"], out["teams"], out["directoryIssues"] = read_directory(values)
+    out["repeatedPeople"] = repeated_people(values.get("people"))
+    # The repository alone grants a host's writes: its file and the store branch, never a person's
+    # own layer, and nothing while the file that named the store is gone.
+    granted = None if lost else declared.get("hostWrites")
+    out["hostWrites"] = [w for w in granted if isinstance(w, str)] if isinstance(granted, list) else []
     out["areas"], out["areaIssues"] = read_areas(values, out["teams"])
     # Iterations left with spec 2613: a leftover list is read for nothing but `doctor`'s
     # `sp-iterations-removed`, and every other command ignores it.

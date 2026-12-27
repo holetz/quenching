@@ -42,7 +42,7 @@ def sync_store(root: str) -> dict:
         result = backend.push(collapse=False)
     except BackendRefusal as exc:
         return {"ok": False, "code": exc.err.get("code"), "message": exc.err.get("message", "")}
-    return {"ok": True, "sent": pending["specs"], "artifacts": pending.get("artifacts") or [],
+    return {"ok": True, "sent": pending["specs"], "artifacts": len(pending.get("artifacts") or []),
             **result}
 
 
@@ -59,6 +59,17 @@ def card_warnings(failures: list[dict]) -> str:
     return "".join(f"\n  warning: {failure.get('message', '')}" for failure in failures)
 
 
+def _after_push(backend, result: dict) -> tuple[bool, str]:
+    """Whether every write is on the remote, read AFTER the push since another session may have
+    written while it was in flight; else the words for what is true."""
+    left = backend.pending_state()
+    if left is None:
+        return not result.get("unclosed"), "nothing new to send"
+    named = [f"spec {s}" for s in left["specs"]] + left["artifacts"]
+    return False, (f"still pending: {', '.join(named) or 'the configuration'}; "
+                   "another `cq specs push` sends it")
+
+
 def cmd_push(args, root: str, out: Emitter) -> int:
     """Send every pending write of the clone in one push that leaves the store branch a single
     parentless commit; `--drop <id>` discards that spec's local writes first."""
@@ -70,23 +81,34 @@ def cmd_push(args, root: str, out: Emitter) -> int:
     result = backend.push(drop=drop)
     sent = [s for s in (pending["specs"] if pending else []) if s not in drop]
     artifacts = list((pending or {}).get("artifacts") or [])
-    obj = {"ok": True, "sent": sent, "artifacts": artifacts, "dropped": list(drop), **result}
+    obj = {"ok": True, "sent": sent, "artifacts": len(artifacts), "dropped": list(drop), **result}
     if result.get("commit"):
         counted = f"{len(sent)} spec(s)" + (f" and {len(artifacts)} artifact(s)"
                                            if artifacts else "")
         human = (f"pushed {counted} in {result['commit'][:12]} "
                  f"(history {result['history']})")
     elif result.get("collapseRefused"):
-        human = ("nothing pending; the remote refuses to rewrite the store branch, so it keeps "
+        on_remote, said = _after_push(backend, result)
+        if on_remote:
+            obj["onRemote"] = True
+            said = "nothing pending, every write is already on the remote"
+        human = (f"{said}; the remote refuses to rewrite the store branch, so it keeps "
                  "its history until a writer allowed to force-push syncs")
     elif drop:
         human = "nothing else to send"
     elif result.get("unclosed"):       # the warning itself is on stderr
         human = "nothing new to send"
     else:
-        human = "nothing pending; the store branch is already one commit"
+        on_remote, human = _after_push(backend, result)
+        if on_remote:
+            obj["onRemote"] = True
+            human = ("nothing pending: every write is already on the remote; the store branch is "
+                     "already one commit")
     if gone := result.get("discarded"):
         human += ("\ndiscarded (save the texts now, git prunes them later):"
                   + discard_lines((e["spec"], e) for e in gone))
+    if held := result.get("kept"):
+        human += ("\nthe store branch still holds (a drop does not undo these):"
+                  + discard_lines((e["spec"], e) for e in held))
     out.emit(args.json, obj, human + card_warnings(result.get("cardFailures") or []))
     return OK

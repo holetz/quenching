@@ -5,9 +5,13 @@ Denies:
 * `git push --force`/`-f` without `--force-with-lease`;
 * `gh pr merge --admin`, and `az repos pr update|create --bypass-policy true`;
 * under `shared.git.worktreeGuard`, a `git switch` or `git checkout` that moves the primary
-  checkout off its branch (`judge_switch`): the default, integration and release branches, a new
-  branch (`-b`, `-c`, `--orphan`, `--track`), a file restore and any linked worktree pass; `-B`, `-C`
-  and `--force-create` over a branch that already exists are denied, and `--force` creates nothing;
+  checkout off its branch (`judge_switch`): the default, integration and release branches, a file
+  restore and any linked worktree pass; `-B`, `-C` and `--force-create` over a branch that already
+  exists are denied, and `--force` creates nothing;
+* under the same key, a call that creates a branch and enters it there (`created_branch`; `-B`, `-C`
+  and `--force-create` with a name no local branch has included), when a slot is registered
+  (`holds_slots`); a `back-merge/` name, the call prefixed `QUENCHING_PRIMARY_BRANCH=1` and a
+  creation whose folder cannot be read (`readable_places`) pass;
 * `git clean` with `-f` twice in a primary checkout that holds slots in `.worktrees/`, also run by
   `env`, `sudo`, `xargs`, `sh -c`, `eval` and their like (`judge_wrapped`);
 * in the integration flow (`shared.git.integrationBranch` declared), `gh pr edit --base <release>`,
@@ -884,7 +888,10 @@ def moved(directory, target: str):
     """The directory after `cd target`, or None when the target cannot be known from the text."""
     if "$" in target or "`" in target or target == "-":
         return None
-    target = os.path.expanduser(target)
+    try:
+        target = os.path.expanduser(target)
+    except ValueError:  # a NUL or a lone surrogate in `~user` names no home
+        return None
     if os.path.isabs(target):
         return target
     return None if directory is None else os.path.join(directory, target)
@@ -1018,7 +1025,7 @@ def published(directory) -> bool:
     try:
         done = subprocess.run(["git", "-C", directory, *PUBLISHED], capture_output=True, timeout=5)
         answer = done.returncode == 0
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a NUL in the folder
         answer = False
     try:
         remember(key, answer)
@@ -1282,7 +1289,10 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
     where = moved(directory, destination)
     remote = ":" in destination and not destination.startswith(("/", ".", "~"))
     if where is not None and not remote:
-        root, where = os.path.realpath(root), os.path.realpath(where)
+        try:
+            root, where = os.path.realpath(root), os.path.realpath(where)
+        except ValueError:  # a NUL or a lone surrogate: compared as written
+            pass
         if os.path.commonpath([root, where]) == root:
             return
     elif where is None and not remote:
@@ -1293,6 +1303,10 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
 
 
 SHA = re.compile(r"[0-9a-f]{7,40}")
+# The assignment before a `git` call that lets the person's plain branch through (`judge_creation`).
+PRIMARY_BRANCH = "QUENCHING_PRIMARY_BRANCH"
+# What tells the refusal of a creation apart from the others (`judge_shell_text`).
+CREATION = "would create a branch and move the primary checkout onto it"
 
 
 def switch_target(subcommand: str, args: list[str]) -> tuple[str, bool, str | None] | None:
@@ -1395,27 +1409,123 @@ def moves_head(subcommand: str, name: str, directory: str, root: str) -> bool:
     return ref_exists(git_folder(root), base)
 
 
-def judge_switch(subcommand: str, args: list[str], directory, found: dict) -> None:
-    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch."""
+def created_branch(subcommand: str, args: list[str]) -> str | None:
+    """The name a `git switch`/`checkout` creates and enters with `-b`, `-c`, `--create`, `--orphan`,
+    `-t` or `--track` (the tracked ref without its remote), else None. `-B`, `-C` and
+    `--force-create` are read by `switch_target`, which knows nothing of the other forms."""
+    words, track, skip = [], False, False
+    create, force = ("c", "C") if subcommand == "switch" else ("b", "B")
+    longs = ("--create", "--orphan") if subcommand == "switch" else ("--orphan",)
+    for index, arg in enumerate(args):
+        following = args[index + 1] if index + 1 < len(args) else ""
+        if skip:
+            skip = False
+        elif arg == "--":
+            break
+        elif arg.startswith("--"):
+            option, equals, value = arg.partition("=")
+            if len(option) >= 4 and any(long.startswith(option) for long in longs):
+                return (value if equals else following) or None
+            if len(option) >= 4 and "--track".startswith(option):
+                track = True
+            elif option == "--conflict" or (option.startswith("--force-")
+                                            and "--force-create".startswith(option)):
+                skip = not equals
+            elif len(option) >= 4 and any(long.startswith(option)
+                                          for long in ("--patch", "--pathspec-from-file")):
+                return None
+        elif len(arg) > 1 and arg.startswith("-"):
+            for position, letter in enumerate(arg[1:], 1):
+                attached = arg[position + 1:]
+                if letter == create:
+                    return (attached or following) or None
+                if letter == force:
+                    return None
+                if letter == "p" and subcommand == "checkout":
+                    return None
+                if letter == "t":
+                    track = True
+                    if attached in ("direct", "inherit"):
+                        break
+        else:
+            words.append(arg)
+    if not (track and words):
+        return None
+    ref = words[0].removeprefix("refs/").removeprefix("remotes/")
+    return ref.partition("/")[2] or ref
+
+
+def holds_slots(root: str, homes: list[str]) -> bool:
+    """Whether a slot of the primary checkout `root` is registered, read from
+    `worktrees/*/gitdir` of its git directory; a list that cannot be read holds none."""
+    try:
+        registry = os.path.join(git_folder(root), "worktrees")
+        names = os.listdir(registry)
+    except (OSError, ValueError):
+        return False
+    for name in names:
+        try:
+            with open(os.path.join(registry, name, "gitdir"), encoding="utf-8") as handle:
+                pointer = os.path.join(registry, name, handle.read().strip())
+        except (OSError, ValueError):
+            continue
+        linked = os.path.dirname(os.path.normpath(pointer))
+        if any(is_slot_path(home, linked) for home in homes):
+            return True
+    return False
+
+
+def free_branches(directory, root: str) -> set:
+    """The branches the primary checkout may move to: the checked-out, default, integration and
+    release ones."""
+    settings = git_settings(directory)
+    declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
+    default = remote_default(directory)
+    free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
+    if default is None and not (isinstance(declared[1], str) and declared[1]):
+        free |= {"main", "master"}
+    return free
+
+
+def judge_creation(subcommand: str, name: str, directory, root: str, homes: list[str],
+                   found: dict) -> None:
+    """Denies creating `name` and moving the primary checkout onto it, where slots are in use."""
+    if name.startswith("back-merge/") or name in free_branches(directory, root) \
+            or not holds_slots(root, homes):
+        return
+    found["deny"].append(
+        f"`git {subcommand}` here {CREATION}, under "
+        "every session working in it: cut it in a slot with `/quenching-git branch` (`cq git "
+        "worktree acquire`) and work there; `git branch <name>` creates it without moving "
+        "(`shared.git.worktreeGuard`).")
+
+
+def judge_switch(subcommand: str, args: list[str], directory, found: dict,
+                 overridden: bool = False) -> None:
+    """Denies, under `shared.git.worktreeGuard`, moving the primary checkout off its branch.
+    `overridden`, the `QUENCHING_PRIMARY_BRANCH=1` prefix or a `directory` the guard only guessed
+    (`readable_places`), lifts only the refusal of a creation."""
     target = switch_target(subcommand, args)
+    created = created_branch(subcommand, args) if target is None else None
     root = repository(directory)
-    if target is None or root is None or git_settings(directory).get("worktreeGuard") is not True:
+    if (target is None and created is None) or root is None \
+            or git_settings(directory).get("worktreeGuard") is not True:
         return
     homes = [os.path.realpath(home) for home in primaries_of(directory) if home]
     if os.path.realpath(root) not in homes:
         return
+    if target is None:
+        if not overridden:
+            judge_creation(subcommand, created, directory, root, homes, found)
+        return
     name, detach, reset = target
     if not detach:
-        settings = git_settings(directory)
-        declared = [settings.get(key) for key in ("integrationBranch", "releaseBranch")]
-        default = remote_default(directory)
-        free = {current_branch(directory), default, *(b for b in declared if isinstance(b, str))}
-        if default is None and not (isinstance(declared[1], str) and declared[1]):
-            free |= {"main", "master"}
-        if name in free:
+        if name in free_branches(directory, root):
             return
         if reset is not None:  # a new name only creates; an existing branch is also rewritten
             if not ref_exists(git_folder(root), f"refs/heads/{name}"):
+                if not (overridden or "$" in name or "`" in name):
+                    judge_creation(subcommand, name, directory, root, homes, found)
                 return
         elif not moves_head(subcommand, name, directory, root):
             return
@@ -1749,10 +1859,11 @@ def env_options(args: list[str]) -> tuple[list[str], str | None] | None:
     return args[index:], target
 
 
-def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None:
-    """`(command, directory)` of a segment that `env -C` or `--chdir` runs from another directory, the
-    directory None where the text does not fix it; else None."""
-    moves = False
+def env_call(words: list[str], directory) -> tuple[list[str], str | None, bool] | None:
+    """`(command, directory, moves)` of a segment run by an `env` with options, at which `command_words`
+    stops; else None. `moves`: a `-C` or `--chdir` runs it from another directory, None where the text
+    does not fix it."""
+    optioned = moves = False
     while True:
         at = next((index for index, word in enumerate(words)
                    if program(word) == "env" and not ASSIGNMENT.match(word)), None)
@@ -1761,6 +1872,7 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
         options = env_options(words[at + 1:])
         if options is None:
             return None
+        optioned = optioned or any(word.startswith("-") for word in words[at + 1:at + 2])
         words, target = options
         if target is None:
             continue
@@ -1770,7 +1882,7 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
                                 if os.path.basename(word) == "git"), len(words)):]
         unread = set(target) & set("*?[{" + CR_MARK) or target.startswith(("~+", "~-"))
         directory = None if unread else moved(directory, target)
-    return (command_words(words), directory) if moves else None
+    return (command_words(words), directory, moves) if optioned else None
 
 
 # --- where a branch switch runs -------------------------------------------------------------------
@@ -1859,6 +1971,22 @@ def git_places(before: list[str], words: list[str], rest: int) -> list[tuple[str
     return given
 
 
+def is_folder(path) -> bool:
+    return path is not None and os.path.isdir(path)
+
+
+def readable_places(cwd, stores: list[str], places: list) -> set:
+    """The `places` a creation is judged in: the ones the guard read, never a guess. `cwd` is the
+    directory of the call, None when a `cd`, `-C` or `env -C` hides it; `stores` the `GIT_DIR` and
+    `--git-dir` values, which name the repository: one that cannot be read leaves none."""
+    if not stores:
+        return set(places) if is_folder(cwd) else set()
+    paths = [moved(cwd, value) for value in stores]
+    if not all(map(is_folder, paths)):
+        return set()
+    return {*map(checkout_of, paths), *([cwd] if is_folder(cwd) else [])}
+
+
 def judge_moving(before: list[str], words: list[str], directory, known, found: dict) -> None:
     """Judges a `git switch`/`checkout` run from `directory`. None is a directory a `cd` made
     unreadable: the main checkout, as for one given `--git-dir` or `GIT_DIR` and their like."""
@@ -1867,7 +1995,8 @@ def judge_moving(before: list[str], words: list[str], directory, known, found: d
     if not call or call[0] not in ("switch", "checkout"):
         return
     subcommand, args, where = call
-    places = [where]
+    cwd = git_call(words, directory)[2]
+    places, stores = [where], []
     given = git_places(before, words, len(args))
     if given:
         at = where if where is not None else here
@@ -1881,12 +2010,17 @@ def judge_moving(before: list[str], words: list[str], directory, known, found: d
         if not stores:
             places += [main_checkout(at)]
             places += [main_checkout(path) for path in (moved(at, value) for _, value in given) if path]
+    assigned = [word for word in before if word.startswith(PRIMARY_BRANCH + "=")]
+    overridden = assigned[-1:] == [PRIMARY_BRANCH + "=1"]
+    readable = readable_places(cwd, stores, places)
     for place in dict.fromkeys(places):
-        judge_switch(subcommand, args, place, found)
+        judge_switch(subcommand, args, place, found, overridden or place not in readable)
 
 
 def judge_shell_text(words: list[str], directory, known, found: dict, given: list) -> None:
-    """The constant text given to `sh -c` and its like, judged as a command run from `directory`."""
+    """The constant text given to `sh -c` and its like, judged as a command run from `directory`.
+    An unreadable one is read from the primary checkout, and once more from nowhere for the
+    creations, which only a directory the text itself names refuses."""
     global _depth, _inherited, _tidy
     if not words or program(words[0]) not in SHELLS or _depth >= NESTING:
         return
@@ -1900,11 +2034,16 @@ def judge_shell_text(words: list[str], directory, known, found: dict, given: lis
     previous = _depth, _inherited, _tidy
     _depth, _inherited, _tidy = _depth + 1, (*_inherited, *given), tidy_parens(text)
     inner: dict = {"deny": [], "warn": []}
+    blind: dict = {"deny": [], "warn": []}
     try:
         judge_reading(tokens, directory if directory is not None else main_checkout(known), inner)
+        if directory is None:
+            inner["deny"] = [reason for reason in inner["deny"] if CREATION not in reason]
+            judge_reading(tokens, None, blind)
     finally:
         _depth, _inherited, _tidy = previous
-        found["deny"] += inner["deny"]  # what only warns or asks is left to the rules of the outer line
+        # what only warns or asks is left to the rules of the outer line
+        found["deny"] += inner["deny"] + [reason for reason in blind["deny"] if CREATION in reason]
 
 
 def judge_places(tokens: list[str], directory, found: dict, scoped: bool) -> None:
@@ -1990,11 +2129,13 @@ def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | No
     """Judges one segment for `judge_env` and returns the directory after it."""
     stripped = without_redirects(raw)
     follows, directory = followed_cd(stripped, directory)
-    run = None if follows else env_call(stripped, directory)
+    optioned = None if follows else env_call(stripped, directory)
+    run = optioned[:2] if optioned and optioned[2] else None
     if not (run or follows):  # `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
         at = next((index for index, word in enumerate(stripped) if os.path.basename(word) == "git"), 0)
         if any(GIT_PLACE.match(word) and word.endswith("$") for word in stripped[:at]):
             run = stripped[at:], directory
+    run = run or optioned and optioned[:2]
     if run:
         words, where = run
         before = stripped[:len(stripped) - len(words)]
@@ -2186,6 +2327,49 @@ def tracks(directory, branch: str, integration: str) -> bool:
         f"refs/heads/{integration}"]
 
 
+FLOW_KEYS = ("integrationBranch", "releaseBranch", "promotion")
+_trimmed = False  # whether the PR rules read `FLOW_KEYS` trimmed, as `cq` does
+_padded = False  # whether they read one that trimming changes
+
+
+def flow_settings(directory) -> dict:
+    """The settings the PR rules read."""
+    global _padded
+    settings = git_settings(directory)
+    trimmed = {key: settings[key].strip() for key in FLOW_KEYS if isinstance(settings.get(key), str)}
+    _padded = _padded or any(settings[key] != value for key, value in trimmed.items())
+    return {**settings, **trimmed} if _trimmed else settings
+
+
+def judge_pr(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The rules of a `gh` or `az` call."""
+    judge_braces(words, directory, found)
+    args, az = gh_call(words), az_call(words)
+    if args:
+        judge_gh(args, directory, found, settled, words)
+    if az:
+        judge_az(az, directory, found, settled)
+
+
+def judge_pr_twice(words: list[str], directory, found: dict, settled: bool) -> None:
+    """`judge_pr`, once more with the flow names trimmed when it read a padded one. The second only
+    adds: trimmed alone, a padded name would let pass what the name as written refuses."""
+    global _trimmed, _padded
+    _padded = False
+    judge_pr(words, directory, found, settled)
+    if not _padded:
+        return
+    _trimmed = True
+    try:
+        judge_pr(words, directory, found, settled)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
+    finally:
+        _trimmed = False
+
+
 def unreadable_keys(settings: dict) -> list[str]:
     """What is wrong with each flow key `cq` refuses to read (`git-config-value-invalid`): a branch
     key that is not text, or a `promotion` other than `merge` and `selective`. `null` and blank text
@@ -2249,7 +2433,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     default is left out when it is the declared integration branch, so the correction can reach it.
     `implicit` says the call may name no base, and so go into the default branch. False, and nothing judged,
     when the flow can be read."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     wrong = unreadable_keys(settings)
     if not wrong:
         return False
@@ -2272,7 +2456,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
 
 
 def selective(directory) -> bool:
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     return bool(settings.get("integrationBranch")) and settings.get("promotion") == "selective"
 
 
@@ -2285,7 +2469,7 @@ def judge_release_pr(bases, directory, found: dict) -> None:
     """A PR into the release branch in the integration flow, under `promotion: merge`: only the
     promote reaches it, from the integration branch. `bases` is what each reading of the options
     declares; one that names the release is enough."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     branch = current_branch(directory)
@@ -2305,7 +2489,7 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
     The integration branch is never the head, declared or checked out, even when the local refs say
     the release already has it (they may be stale), and the PR passes only when it is `settled` and
     nothing in the command `expands`: what was judged here is then what runs."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if release not in bases:
@@ -2355,7 +2539,7 @@ def judge_braces(words: list[str], directory, found: dict) -> None:
                 wrong, "a PR with a brace expansion, which hides its base,", config_file(directory)))
             return
         branch = current_branch(directory) or "HEAD"
-        release = git_settings(directory).get("releaseBranch") or "main"
+        release = flow_settings(directory).get("releaseBranch") or "main"
         found["deny"].append(f"a PR from `{branch}` into `{release}` {OWN_COMMAND}")
 
 
@@ -2426,7 +2610,7 @@ def judge_retarget(bases, directory, found: dict) -> None:
     open PR has, so it is denied from every checkout and under every `promotion`."""
     if judge_unreadable(bases, directory, found, implicit=False):
         return
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if integration and release in bases:
@@ -2752,19 +2936,11 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         follows, directory = followed_cd(stripped, directory)
         if follows:
             continue
-        copies_secret(words, directory, found)
-        call = git_call(words, directory)
-        if call:
-            judge_git(call, found)
+        judge_command(words, directory, found, settled)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
-        judge_braces(words, directory, found)
-        args = gh_call(words)
-        if args:
-            judge_gh(args, directory, found, settled, words)
-        az = az_call(words)
-        if az:
-            judge_az(az, directory, found, settled)
+        if words and words[0].startswith("-"):
+            judge_behind_env(stripped, directory, found)
     try:
         judge_places(tokens, start, found, scoped=True)
         if not _tidy:
@@ -2779,6 +2955,27 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         pass
     try:
         judge_optioned(tokens, start, found)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
+
+
+def judge_command(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The rules that read the command of one segment."""
+    copies_secret(words, directory, found)
+    call = git_call(words, directory)
+    if call:
+        judge_git(call, found)
+    judge_pr_twice(words, directory, found, settled)
+
+
+def judge_behind_env(words: list[str], directory, found: dict) -> None:
+    """`judge_command` for the command behind an `env` with options. It only adds denials."""
+    try:
+        run = env_call(words, directory)
+        if run:
+            judge_command(run[0], run[1], found, False)
     except (Overrun, RecursionError):
         raise
     except Exception:  # raised, it would drop the denials this reading already has

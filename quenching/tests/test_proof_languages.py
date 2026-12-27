@@ -1,16 +1,21 @@
 """The proof front in projects of other languages: what it recognises, and what it leaves alone."""
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # noqa: F401 — must precede the `quenching` import
+from quenching.proof import inventory as proof_inventory
 from quenching.proof.checks import conditional_status, run_checks
 from quenching.proof.ci import discover_ci
+from quenching.proof.cli import main
 from quenching.proof.inventory import build_inventory
 
-PYTHON_ONLY = {"pf-unmarked", "pf-empty-layer", "pf-untested-entrypoint"}
+PYTHON_ONLY = {"pf-unmarked", "pf-empty-layer", "pf-skip-tool", "pf-untested-entrypoint"}
 
 
 def _tree(root: Path, manifest: str, ci: str | None, proof: dict | None = None,
@@ -67,6 +72,119 @@ class ProjectsOfOtherLanguages(unittest.TestCase):
         self.assertIn("pf-order-unproven", _read("package.json", "npm test")[1])
         self.assertNotIn("pf-order-unproven", _read(
             "package.json", "npm test", {"orderProof": "jest runs files in isolation"})[1])
+
+    def test_an_unmeasured_floor_is_a_note_with_or_without_the_file(self):
+        for files in ({"src/a.go": "package a\n"},
+                      {"src/a.go": "package a\n", ".coverage-floor.json": "{}"},
+                      {"src/a.go": "package a\n", ".agents/quenching/assets/bin/cq.py": ""}):
+            with self.subTest(files=files):
+                _, codes, conditional = _read("go.mod", "go test ./...",
+                                              {"measuredRoots": ["src"]}, files)
+                self.assertNotIn("pf-no-floor", codes)
+                self.assertTrue(conditional["pf-no-floor"].startswith("undetermined"))
+
+    def test_any_python_or_a_coverage_artifact_keeps_the_floor_an_error(self):
+        for name, text in (("tools/gen.py", ""), ("web/notebook.ipynb", "{}"),
+                           ("svc/pyproject.toml", ""), ("requirements-dev.txt", ""),
+                           (".github/scripts/release.py", ""), ("vendor/lib.py", ""),
+                           ("bin/tool", "#!/usr/bin/env python3\n"),
+                           ("coverage.json", "{}"), ("coverage/coverage.json", "{}"),
+                           ("SConstruct", ""), ("lib/SConscript", ""),
+                           ("requirements/base.txt", ""),
+                           ("environment.yml", "dependencies:\n  - python=3.12\n"),
+                           ("env/environment.yaml", "dependencies: [Python]\n"),
+                           ("bin/run", "#!/usr/bin/env pypy3\n")):
+            with self.subTest(name=name):
+                codes = _read("package.json", "npm test", {"measuredRoots": ["src"]},
+                              {"src/a.js": "", name: text})[1]
+                self.assertIn("pf-no-floor", codes)
+
+    def test_a_tree_that_cannot_be_read_keeps_the_floor_an_error(self):
+        for make in (lambda root: (root / "gone").symlink_to(root / "nowhere"),
+                     lambda root: (root / "linked").symlink_to(root / "src")):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                _tree(root, "go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                      {"src/a.go": "package a\n"})
+                make(root)
+                self.assertIn("pf-no-floor", {item.code for item in
+                                              run_checks(build_inventory(directory)[0])})
+
+    def test_a_directory_named_like_a_manifest_keeps_the_floor_an_error(self):
+        codes = _read("README.md", "make test", {"measuredRoots": ["src"]},
+                      {"src/a.go": "", "go.mod/.keep": ""})[1]
+        self.assertIn("pf-no-floor", codes)
+
+    def test_a_floor_the_ratchet_measured_is_not_called_unmeasured(self):
+        report = {"files": {"src/b.py": {"summary": {"covered_lines": 1, "num_statements": 2}}},
+                  "totals": {"percent_covered": 50}}
+        with tempfile.TemporaryDirectory() as directory:
+            _tree(Path(directory), "go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                  {"src/b.py": "a = 1\nb = 2\n", "coverage.json": json.dumps(report),
+                   ".coverage-floor.json": json.dumps({"floors": {"src": 90}})})
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(1, main(["--root", directory, "ratchet"]))
+            self.assertIn("pf-floor-regressed", output.getvalue())
+            conditional = conditional_status(build_inventory(directory)[0])
+            self.assertNotIn("pf-no-floor", conditional)
+
+    def test_without_a_manifest_the_floor_stays_an_error(self):
+        codes = _read("README.md", "make test", {"measuredRoots": ["src"]}, {"src/a.go": ""})[1]
+        self.assertIn("pf-no-floor", codes)
+
+    def test_doctor_and_status_pass_without_python_and_fail_with_it(self):
+        proof = {"measuredRoots": ["src"], "layers": {}, "orderProof": "the runner isolates files",
+                 "cost": {"tempRoot": "isolated", "workers": "auto", "rerun": "go test -run x",
+                          "scopes": {"task": "go test <path>", "close": "go test -short ./...",
+                                     "ci": "go test ./..."}}}
+        for extra, expected in (({}, 0), ({"tools/gen.py": ""}, 1)):
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as directory:
+                _tree(Path(directory), "go.mod", "go test ./...", proof,
+                      {"src/a.go": "package a\n", **extra})
+                with contextlib.redirect_stdout(io.StringIO()):
+                    main(["--root", directory, "readme", "--write"])
+                    for verb in ("doctor", "status"):
+                        output = io.StringIO()
+                        with contextlib.redirect_stdout(output):
+                            code = main(["--root", directory, verb])
+                        self.assertEqual(expected, code, output.getvalue())
+
+    def test_one_command_scans_once_and_the_next_one_scans_again(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _tree(Path(directory), "go.mod", "go test ./...", {"measuredRoots": ["src"]},
+                  {"src/a.go": "package a\n"})
+
+            def doctor() -> str:
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    main(["--root", directory, "doctor"])
+                return output.getvalue()
+
+            with mock.patch.object(proof_inventory, "python_free",
+                                   wraps=proof_inventory.python_free) as scan:
+                self.assertNotIn("(pf-no-floor)", doctor())
+                self.assertEqual(1, scan.call_count)
+                Path(directory, "gen.py").write_text("", encoding="utf-8")
+                self.assertIn("(pf-no-floor)", doctor())
+                self.assertEqual(2, scan.call_count)
+
+    def test_the_gate_of_a_mixed_repository_is_undetermined(self):
+        files = {"go.mod": "module a\n"}
+        inventory, _, conditional = _read("package.json", "npm test", files=files)
+        self.assertTrue(inventory.ci[0].runs_gate)
+        self.assertIn("Go, Node", conditional["pf-no-ci"])
+        declared = {"cost": {"scopes": {"ci": "npm test"}}}
+        self.assertNotIn("pf-no-ci", _read("package.json", "npm test", declared, files)[2])
+
+    def test_text_status_prints_the_notes_of_another_language_only(self):
+        for manifest, command, printed in (("go.mod", "go test ./...", True),
+                                           ("pyproject.toml", "pytest", False)):
+            with self.subTest(manifest=manifest), tempfile.TemporaryDirectory() as directory:
+                _tree(Path(directory), manifest, command)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    main(["--root", directory, "status"])
+                self.assertIn("proof status", output.getvalue())
+                self.assertEqual(printed, "[note ]" in output.getvalue())
 
     def test_an_unrecognised_ci_is_could_not_tell_and_not_an_error(self):
         for command in ("./build/verify.sh", "npm install jest", "mvn package -DskipTests",

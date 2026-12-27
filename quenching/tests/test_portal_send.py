@@ -12,6 +12,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from test_specs_git_backend import _sh
 from test_portal_revisao import Portal
 from test_specs_notes import PEOPLE
+from quenching.portal.panel import shown_reason
 from quenching.specs import store_loan
 from quenching.specs.backends.git import GitBackend
 
@@ -153,6 +154,7 @@ class Sending(SendCase):
         unsent = self.shell()["unsent"]
         self.assertEqual((False, "sp-portal-refused"), (unsent["sending"], unsent["code"]))
         self.assertNotIn("\n", unsent["message"])
+        self.assertTrue(unsent["message"].startswith("gravado neste clone e ainda não enviado ao remoto: "), unsent)
         self.assertEqual(["kept here"], self.texts(self.a))
         self.assertEqual([], self.remote_texts())
         store_loan._SENDERS.clear()     # a restarted server reads what is pending from the store
@@ -163,6 +165,15 @@ class Sending(SendCase):
         self.assertEqual(200, status, data)
         self.settle(["kept here"])
         self.assertNotIn("unsent", self.shell())
+
+    def test_a_remote_that_does_not_answer_is_not_said_to_have_lost_the_write(self):
+        for code in ("sp-git-fetch-failed", "sp-role-policy-unread"):
+            with self.subTest(code=code), mock.patch.object(store_loan, "_send", return_value=(code, "gone")):
+                self.say(f"kept {code}")
+                self.settle()
+                for said in (self.shell()["unsent"], self.call("GET", "/api/send")[1]["unsent"]):
+                    self.assertIn("ainda não enviado ao remoto", said["message"])
+                    self.assertNotIn("nada foi gravado", said["message"])
 
     def test_a_ref_the_push_could_not_close_says_why_until_it_is_cleared(self):
         lock = os.path.join(self.a, ".git", *GitBackend(self.a).pending_ref.split("/")) + ".lock"
@@ -178,7 +189,7 @@ class Sending(SendCase):
         self.assertEqual(["sent, not closed"], self.remote_texts())
         unsent = self.shell()["unsent"]
         self.assertEqual((False, "sp-git-pending-unclosed"), (unsent["sending"], unsent["code"]))
-        self.assertIn("quenching.lock", unsent["message"])
+        self.assertEqual(shown_reason(""), unsent["message"])    # the file is named in the terminal only
         os.remove(lock)
         status, data = self.call("POST", "/api/send", {})
         self.assertEqual(200, status, data)

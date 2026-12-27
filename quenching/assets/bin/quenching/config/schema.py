@@ -444,13 +444,29 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
    ("Release spec type", "The work item type of the release spec; absent, the target's default."),
    ("Tipo da spec de release", "O tipo de item de trabalho da spec de release; ausente, o padrão "
                                "do alvo."))
+_k("specs.release.uncheckedExceptions", "object", None, "specs", "project",
+   "cq toolchain outdated",
+   ("Dependencies let through unchecked", "A list of `{dependency, reason}` for what cannot be checked "
+                                          "for vulnerabilities; it never covers one that was found. "
+                                          "Edit in the file."),
+   ("Dependências aceitas sem verificação", "Uma lista de `{dependency, reason}` para o que não pode ser "
+                                            "verificado quanto a vulnerabilidades; nunca cobre uma "
+                                            "encontrada. Edite no arquivo."))
 _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    "cq toolchain outdated",
    ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
-                                          "stops the release; absent, it is only reported."),
+                                          "stops the release, and so does a dependency that could not be "
+                                          "checked; absent, both are only reported."),
    ("Vulnerabilidade que para o release", "A partir desta severidade, uma vulnerabilidade conhecida "
-                                          "de uma dependência para o release; ausente, só é relatada."),
+                                          "de uma dependência para o release, e uma dependência que não pôde "
+                                          "ser verificada também; ausente, as duas são só relatadas."),
    choices=["low", "moderate", "high", "critical"])
+_k("specs.hostWrites", "strings", [], "specs", "project",
+   "the portal, under a host that answers for people",
+   ("Writes a host may make", "What a host of the portal may write for a person: `rank` is the only one; absent, "
+                              "none."),
+   ("Escritas de um anfitrião", "O que um anfitrião do portal pode gravar por uma pessoa: `rank` é a única; "
+                                "ausente, nenhuma."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
@@ -481,9 +497,11 @@ for _name, _en, _pt in (
     _k(f"shared.gitConventions.{_name}", "prose", None, "git", "project", "cq git conventions",
        (_en, "A prose directive the git pillar follows, never a template."),
        (_pt, "Uma diretiva em prosa que o pilar git segue, nunca um template."))
-for _name in ("autopilot", "improve", "develop", "execute", "review"):
-    _k(f"shared.guidance.{_name}", "prose", None, "specs", "project",
-       "/quenching-specs autopilot" if _name == "autopilot" else "declared, not yet read",
+for _name, _reader in (("autopilot", "/quenching-specs autopilot"),
+                       ("improve", "/quenching-specs improve"),
+                       ("execute", "/quenching-specs execute"),
+                       ("review", "/quenching-git pr-review only")):
+    _k(f"shared.guidance.{_name}", "prose", None, "specs", "project", _reader,
        (f"Guidance: {_name}", "The project's focus and cautions for this flow, in prose; never widens a grant."),
        (f"Contexto: {_name}", "O foco e os cuidados do projeto para este fluxo, em prosa; nunca amplia grant."))
 _k("shared.gitIdentity.allowedEmails", "strings", None, "git", "project",
@@ -591,6 +609,10 @@ _k("shared.opencodeModels", "object", None, "ops", "project", "cq deploy",
 _k("shared.projections", "strings", [], "ops", "project", "cq deploy",
    ("Client projections", "The client file families cq deploy writes from the same source; `github` writes `.github/agents/`, `.github/instructions/` and `.github/workflows/copilot-setup-steps.yml`, and seeds `REVIEW.md`."),
    ("Projeções por cliente", "As famílias de arquivos por cliente que o cq deploy escreve da mesma fonte; `github` escreve `.github/agents/`, `.github/instructions/` e `.github/workflows/copilot-setup-steps.yml`, e semeia o `REVIEW.md`."))
+
+_k("shared.align.declined", "strings", [], "ops", "project", "cq config check",
+   ("Declined configuration advice", "Advice the align gave about the configuration and a person refused; each stays out until its evidence changes. The align writes it."),
+   ("Conselhos de configuração recusados", "Conselhos que o align deu sobre a configuração e uma pessoa recusou; cada um fica de fora até a evidência mudar. O align o escreve."))
 
 _k("shared.evalGrader.harness", "string", "gateway", "proof", "either", "scripts/run_evals.py, command-eval",
    ("Eval grader harness", "The harness that grades evaluation runs: a profile name such as `claude`, `opencode` or `gateway`."),

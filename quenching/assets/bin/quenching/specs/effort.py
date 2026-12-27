@@ -343,10 +343,11 @@ def concluded(rows: list[dict], info: dict, events: list) -> dict:
             "times": round(minutes / p50, 1) if minutes is not None and p50 else None}
 
 
-def estimator(rows):
+def estimator(rows, memo: dict | None = None):
     """`info → estimate` over one history. `rows` may be a function: it is called, once, on the
-    first spec asked about."""
-    memo: dict = {}
+    first spec asked about. A `memo` kept beside the same rows replays the history once for every
+    estimator over them."""
+    memo = {} if memo is None else memo
     held: list = []
 
     def one(info: dict) -> dict:

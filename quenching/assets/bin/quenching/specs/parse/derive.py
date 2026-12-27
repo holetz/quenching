@@ -84,8 +84,8 @@ def derive_info(spec: dict, text: str) -> dict:
 
 def board_state_of(info: dict, member_states: list[dict] | None = None) -> str:
     """The `azureColumns` de-para's KEY, computed in the core and merely CONSULTED by the
-    backend — `spec-backend.md` §The interface is the document, not the verbs already
-    forbids a backend deriving anything of its own, and a board-state precedence is exactly
+    backend — the interface is the document, not the verbs, so
+    a backend derives nothing of its own, and a board-state precedence is exactly
     that kind of derivation.
 
     PRECEDENCE: `archived` (the `archive` phase) > `reviewed` (the record `/quenching-specs conclude`

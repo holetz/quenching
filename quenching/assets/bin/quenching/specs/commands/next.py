@@ -30,14 +30,13 @@ from quenching.specs.commands.output import Emitter, display_locator, front_fiel
 from quenching.specs.commands import promote
 from quenching.specs.commands.steps import (holding_waits, unheld, unread_note, waits_by_spec,
                                             waits_of)
-from quenching.specs.members import read_members
+from quenching.specs.members import open_blocks, read_members
 from quenching.specs.completeness import derive
 from quenching.specs.parse import derive_info, spec_handle
 from quenching.specs.parse.derive import derive_stage
-from quenching.specs.parse.epics import (given_up, has_links, is_declared_epic,
-                                         open_block, parse_items, task_after_problems,
-                                         still_open, unblock_command)
+from quenching.specs.parse.epics import (block_of, block_said, given_up, has_links, is_declared_epic, parse_items, task_after_problems, still_open, unblock_command, hold_blocked)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
+from quenching.specs.parse.records import is_revoked
 from quenching.specs.parse.sections import ready_report
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
                                          operational_entries, spec_progress)
@@ -219,8 +218,7 @@ def _rank_reason(c: dict) -> str:
 def _dominant(c: dict) -> str:
     t = c["tasks"]
     if c.get("openBlock"):
-        return (f"blocked: {c['openBlock']} — once answered: "
-                f"`{unblock_command(c['id'])}`")
+        return block_said(c.get("_holder") or c["id"], c["openBlock"])
     if c.get("waitsFor"):
         return f"waits for {'; '.join(map(said, c['waitsFor']))}"
     if c["branch"]["current"]:
@@ -263,8 +261,8 @@ def _table_row(c: dict, recommended: bool) -> dict:
     specs and the column already fell back to the title on the other 91%; the title is
     native, comes free in every listing, and is the one string a human already reads the
     spec by. There is no fallback left to report, which is why this returns the cells alone
-    where it used to return `(cells, fellback)` — `optional-payload-fields.md` §Retired
-    fields stay retired owns the rule that keeps `summary` out of the payload beside it."""
+    where it used to return `(cells, fellback)` — a retired field
+    stays retired, so `summary` stays out of the payload beside it."""
     t, p = c["tasks"], (c["priority"] or {})
     tasks = f"{t['checked']}/{t['total']}" if t["total"] else ""
     if t["blocked"]:
@@ -371,9 +369,11 @@ def _next_front(args, root: str, out: Emitter) -> int:
     cands = [c for c in cands if not is_declared_epic(c["_info"])]
     cands.sort(key=_order_key(getattr(args, "order", "rank")))
     # What waits for a person stays in the list, named, after everything that can start.
+    inherited = open_blocks(backend, {str(s["id"]): batch[str(s["id"])] for s in listed
+                                      if batch.get(str(s["id"]))})
     for c in cands:
-        if (why := open_block(c["_info"])) is not None:
-            c.update(openBlock=why, state=c["state"] or "blocked")
+        if held := block_of(c["_info"], inherited):
+            c.update(openBlock=held[1], _holder=held[0], state=c["state"] or "blocked")
     if waits := waits_by_spec(backend, {str(c["id"]): c["_info"] for c in cands}):
         for c in cands:
             if held := waits.get(str(c["id"])):
@@ -407,8 +407,8 @@ def _next_front(args, root: str, out: Emitter) -> int:
                 merged_not_archived.append({"id": c["id"], "title": c["title"],
                                             "reason": reason})
         c["reason"] = _rank_reason(c)
-        for k in ("_key", "_why", "_executing"):
-            c.pop(k)
+        for k in ("_key", "_why", "_executing", "_holder"):
+            c.pop(k, None)
         ranked.append(c)
 
     # When nothing carries a priority record and nothing is in flight, the order is age
@@ -505,10 +505,13 @@ def cmd_next(args, root: str, out: Emitter) -> int:
     base = {"id": info["id"], "phase": info["phase"], "folder": info["folder"],
             "stage": info["stage"], "verification": info["verification"],
             "approved": info["frontmatter"].get("approved") or None,
+            **({"revoked": info["frontmatter"]["revoked"]}
+               if is_revoked(info["frontmatter"]) else {}),
             "blocked": [{"id": t["id"], "text": t["text"], "reason": t["reason"]}
                         for t in info["tasks"] if t["blocked"]]}
-    if (why := open_block(info)) is not None:
-        base["openBlock"] = why
+    inherited = open_blocks(backend)
+    if held := block_of(info, inherited):
+        base["openBlock"] = held[1]
 
     if info["phase"] == "plans":
         epic = is_declared_epic(info)
@@ -529,7 +532,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
         if "openBlock" in base:
             obj = {"ok": True, "action": "blocked", **base,
                    "message": f"blocked: {base['openBlock']} — once a person answers: "
-                              f"`{unblock_command(info['id'])}`"}
+                              f"`{unblock_command(held[0])}`"}
             out.emit(args.json, obj, obj["message"])
             return 0
         # A composite needs its member states before deciding which tasks are ready: a task
@@ -539,6 +542,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
             ids = [i["spec"] for i in parse_items(info) if i["spec"]]
             members, unreadable = read_members(backend, ids, root)
             derived = derive(backend, info, members, unreadable, root, pr_states(members, root))
+            derived = hold_blocked(info, derived, inherited)
         done = {t["id"] for t in info["tasks"] if t["checked"]}
         done |= {i["label"] for i in (derived["items"] if derived else [])
                  if i["status"] == "done"}

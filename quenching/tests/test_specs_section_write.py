@@ -507,6 +507,7 @@ class NoWriteCarriesALostAccent(_Workspace):
         self.assertEqual((code, obj["code"]), (2, "sp-write-mojibake"), obj)
         self.assertEqual(obj["count"], 3)
         self.assertIn("OutputEncoding", obj["message"])
+        self.assertIn("[Console]::OutputEncoding", obj["message"])  # reading cq's output too
         self.assertEqual(self.state("Proposal"), "absent")
 
     def test_a_singular_body_is_refused_and_writes_nothing(self):

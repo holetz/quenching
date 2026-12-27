@@ -4,7 +4,7 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
@@ -63,7 +63,8 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
-`openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`).
+`openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
+with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -251,7 +252,7 @@ repeated in another.
   is no day) and `sp-milestone-bad-order` (an `order` that is no positive integer, ignored). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
   `[x] text` a done one.
 - **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
-  the UTC day of the read, `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
+  the local day of the read (the machine's, `common/dates.py`), `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
   delivered keeps charging its due, a past one included. The system never delivers a milestone: a
   person confirms the ready-when list and stamps `delivered`.
 - **Creating, moving and delivering.** `cq specs milestone-set <id> [--name] [--due] [--owner]
@@ -291,7 +292,10 @@ repeated in another.
   an abandoned feature through an epic or another composite still goes into its stories, and its
   `dependsOn` keeps holding them in a run; a milestone linked on that feature itself brings none. A story
   that a live composite also lists follows that one: the abandoned feature neither brings nor holds it. A
-  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. An id the store does not hold
+  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. The walk does not pass an
+  abandoned epic as it passes a feature: a story listed only under an abandoned sub-epic is outside
+  the milestone and project scope, so nothing that reads the scope offers it, while the completion of
+  the composite above still counts through that sub-epic. An id the store does not hold
   is reported in `unresolved`, and a cycle never stops the read.
 - **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
   the one that defines the due, the earliest milestone not delivered among all the spec serves,
@@ -656,7 +660,7 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
 - **The effective due.** `due` is the committed date (`target` stays the schedule's planned date).
   The effective due is the declared `due` (`dueVia: declared`), else the earliest due among the
   milestones not delivered in whose scope the spec is (`dueVia: milestone`, `dueMilestone`, with
-  `dueReason` `direct`, `feature`, `epic` or `dependency`), else none. On the UTC day of the read it is `late` (past),
+  `dueReason` `direct`, `feature`, `epic` or `dependency`), else none. On the local day of the read it is `late` (past),
   `near` (within the fixed-date `leadDays`, inclusive) or `open`, with `daysToDue`. `cq specs due
   <id> [YYYY-MM-DD] [--clear]` writes it and refuses `sp-bad-due`.
 - **The cost of delay** is the `costOfDelay` record, written by `cq specs record <id> costOfDelay
@@ -859,8 +863,10 @@ stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Wher
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
-the member `blocked`; `next` does not offer it, and a composite's own block holds all it reaches,
-at any depth, in `next --epic` and `next --milestone`, inside the run's scope or not. It is never
+the member `blocked`; `next` does not offer it. An open composite's block holds all it reaches, at any
+depth, inside the run's scope or not, and every reading says so through one rule
+(`parse.epics.inherited_blocks`): `next` in its four forms, `status`, `status --epic`, the listed rows and
+`waiting`, each naming the composite's `unblocked:` command. It is never
 archived as `done`: `promote` refuses `sp-open-block` (`--force` does not waive it, `abandoned`
 stays free), `status` says it, and `reconcile` leaves a merged one `needs-human`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.
 `discover` refuses an `unblocked:` with no answer, and on the git store a line that is not a block, a
@@ -872,7 +878,8 @@ Who was asked to review a PR is not read: `cq` does not have it.
 ## Forecast and flow
 
 The forecast answers **when, with what confidence** from the store's own history, never from an
-estimate: the unit is the item (a spec) and the day (UTC). The minutes of §Effort exist and the date
+estimate: the unit is the item (a spec) and the local day of the machine that reads (the day of an
+event is the local day of its UTC stamp). The minutes of §Effort exist and the date
 forecast does not read them.
 
 - **A departure** is a spec archived with `outcome: done`, dated by its last `archive` event in the
@@ -921,7 +928,8 @@ forecast does not read them.
     p85). `forecast.worse` lists the losers. A side with nothing to do is null. Below `minSamples`
     the answer is `insufficient-history` with no number.
 - **The cycle start** is `specs.flow.cycleStart`: `commitment` (default — the earliest of an
-  `approved` record event and `approved.date`), `execute` (the earliest of a `branch` or `run`
+  `approved` record event and `approved.date`, of the approval in force: the events up to the last
+  revocation are left out), `execute` (the earliest of a `branch` or `run`
   record event, a `## Tasks` write after the approval event and `run.date`, else the
   commitment) or `captured` (the spec's date: lead time). Each sample names its `startVia`. A
   cycle is inclusive days (`end − start + 1`); a departure with no start is `unstarted`.
@@ -999,6 +1007,11 @@ stamping an approval.
   on them declares both on the branch. While the branch does not exist and nobody could say whether a
   tracker still holds specs, every write refuses `sp-store-tracker-unknown`
   ([spec-backend.md](../architecture/spec-backend.md)).
+- **A lost file that `HEAD` tracks.** With no configuration file in the working tree, a `rolePolicy`
+  in the version at `HEAD` that restricts (below, in mode `enforce` and refusing something the default
+  admits) refuses every guarded write with `sp-role-policy-unread`, until the file is back
+  (`git restore --source=HEAD --staged --worktree -- :/<file>`, which also undoes a staged deletion)
+  or the deletion is committed.
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when
@@ -1189,6 +1202,49 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   written, a deadline with no history and no invented date, a reorder routed to triage, a review
   grouped in one table, silence writing and marking nothing, a second review with nothing new).
 
+## Decisions added after the approval
+
+The approval stays valid when a decision lands after it, so whoever builds can record one; `status`
+says which ones did. `afterApproval` is `{count, decisions: [{date, by?, text}]}`, present only when
+`count` is above 0, and no verb refuses or asks because of it.
+
+- **The order** is the feed's `(at, id)`: a line is added after when the last write that added its
+  hash comes after the last `record` event naming `approved`. A line no event names counts only when
+  its own date is a later day than the approval's; an undated one never does.
+- **`by`** is `{agent, person?}`, present only for a line the feed names. `agent: true` says an agent
+  wrote it, so no person confirmed it; `person` is the directory id of the clone that wrote.
+- **Not counted:** text added or rewritten without a `decision:` line, and a line written before the
+  feed kept hashes, on the day of the approval.
+
+## A revoked approval
+
+Who may approve takes an approval back with `cq specs record <id> approved --revoke "<reason>"`, or
+`specs_write(verb="record", spec=<id>, name="approved", revoke=<reason>)`, which asks the person
+through the client. It is judged by the role action `approve`.
+
+- **The record.** `approved` is removed, so every reader that asks for it answers not approved and
+  `## Tasks` is editable again. `revoked: {date, by, person?, reason, approvedDate, approvedBy}`
+  holds the last revocation, and `## Execution` gains one `approval revoked:` line each time. The
+  activity feed keeps the approval and the revocation with their actors. No verb writes `revoked`
+  by itself. The reason is one line of at most 200 characters, with no e-mail.
+- **Whose word.** `by` is `human`, or `human-in-context` when the person said it in the
+  conversation; an agent's shell never revokes as `human`.
+- **Only before the build starts.** A `branch`, `pr` or `merge` record, a task ticked or blocked, a
+  live lease or an archived spec refuses (`sp-revoke-started`): stop the build, then abandon the
+  spec or replan it. A `run` record alone is no sign. The race with a build is
+  [spec-claims.md](spec-claims.md) §A revocation takes the lease, and a revoked spec is not claimed.
+- **Sent when answered.** The revocation is pushed before it answers; a change to the spec between
+  the read and the push fails it, and nothing of it stays in the clone.
+- **A read from before it approves nothing.** The version `--expect` compares counts the
+  revocations, so a page or a sheet read earlier is refused (`sp-approve-changed`, `revoked`).
+- **Approving again** is a person's alone: after a revocation, `by=session`,
+  `orchestrator-forced` and `low-gear` are refused (`sp-approved-revoked`). `revoked` stays as
+  history.
+- **Readers.** While there is no `approved`, `status` answers `revoked` and the stage is the derived
+  one, `next` answers `revoked`, the waiting list waits for an approval and says why, the spec page
+  shows date, person and reason, and `/quenching-specs orchestrate` asks a person whatever the
+  `complexity`. No portal button revokes.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -1200,7 +1256,7 @@ in the same commit, so no command logs anything and no new verb can forget to.
   12-hex token per clone (the host and the clone's object directory, hashed) — a clone is the unit
   that serialises writes, so two writers never append to the same file; the day is the event's UTC
   `at`, so a read over a period loads only the days it asks for.
-- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?, override?}` (`override`: the `{role, reason}` of a write made with `--as-role`). `kind` is the verb —
+- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?, override?, decisions?, agent?}` (`override`: the `{role, reason}` of a write made with `--as-role`). `kind` is the verb —
   `create`, `archive`, `restore`, `remove`; from the text diff, `record` (the schema's record keys
   and `verification`), `link` (`epic`, `dependsOn`), `field` (every other frontmatter key) and
   `section` (each level-2 heading whose body changed, appeared or went). One write touching
@@ -1209,6 +1265,11 @@ in the same commit, so no command logs anything and no new verb can forget to.
   the step that matched; `team`/`area` are the spec's declared frontmatter values.
 - **Never** a value, a section body or an e-mail: `fields` carries names only. Whoever needs a value
   reads the spec.
+- **Added decision lines.** A `section` event carries `decisions` when the write added `decision:`
+  lines to `## Design` or an old `## Discoveries`: the first 12 hex digits of the SHA-256 of each
+  added line's text after `decision:`, spacing collapsed, never the text. The two sections are
+  compared together, so a line moved or re-dated records nothing. `agent` then says whether an agent
+  wrote them ([`is_agent_run`](../../../quenching/assets/bin/quenching/specs/roles.py)).
 - **The trace.** The first line of each write to a spec also carries `wrote`: for each path the write
   changed, the first 16 hex digits of the SHA-256 of the path, and the blob it left there or null.
   A write with no event of its own (an artifact, a change no key or heading shows) gets a line of

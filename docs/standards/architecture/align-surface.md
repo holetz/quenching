@@ -4,10 +4,10 @@ title: Align surface — one align per front, probe first
 description: The aligned-front column — one align per local front carrying its content stages, the `security` and `git` pillars declared outside the conductor, the probe-before-inventory rule that makes a no-op align cost a couple of tool calls, the rule that no sweep records itself, and the conductor categories sharing the cycle-authorization contract — `/align` conducts the eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`) and the `flows` check over the pillars; none reimplements what it conducts
 resource: quenching/skills/quenching-align/SKILL.md, quenching/references/knowledge-align/align.md, quenching/references/design-align/align.md, quenching/references/components-align/align.md, quenching/references/ops-align/align.md, quenching/references/proof-align/align.md, quenching/references/toolchain-align/align.md, quenching/references/delivery-align/align.md, quenching/references/opensource-align/align.md, quenching/references/flows-align/align.md, quenching/references/security-align/status.md, quenching/assets/bin/quenching/design/**, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/toolchain/**, quenching/assets/bin/quenching/delivery/**, quenching/assets/bin/quenching/security/**, quenching/references/align/**, quenching/references/proof-align/**
 tags: [architecture, aligns, commands, probe, convergence]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149; lineage in ADR 0004
+source: specs-flow-consolidation, notice-installed-tool-version-drift, 2026-07-28, modularizar-specs-knowledge-components, no-sweep-records-itself, retire-docs-log, spec 3149, spec 3165; lineage in ADR 0004; spec 3219, spec 3216
 maintainer: quenching
 ---
 
@@ -41,6 +41,15 @@ front then runs as `Front: knowledge`, `Front: design`, `Front: components`, `Fr
 `Front: proof`, `Front: toolchain`, `Front: delivery`, `Front: opensource` and `Front: flows`; absent fronts are `not applicable`, scoped exclusions are `skipped`, and a present
 front with no findings is `conformant`. This standard explains the membership and edges; it does not
 create a second executable order list.
+
+A clean run reads the skill up to its conformant stop and no further: the authorization, the fronts'
+turns, the re-probe, the report and the status flow are in `align/conduct.md`, read only by a run with
+work or a `status` run. In the flows front, `§The checks` says what is a finding and `§The remedies`
+what is done about one.
+
+**A one-time offer is not drift, and a conformant run still hears it.** The conductor asks a pending
+one before it stops, a refusal is kept in `shared.align.declined` as a bare code (`docs-work-area`,
+`proof-machine-guard`), and an unattended run says it in one line of its report and records nothing.
 
 ## The axis contract
 
@@ -197,6 +206,24 @@ The provider-owned specs front has no conductor row: its commands handle individ
 stages and retain their own authorization and verification boundaries. The same
 conduct-never-reimplement rule binds `/align`, which invokes only the rows listed
 above.
+
+## Advice about a target's configuration
+
+A valid configuration can still not fit the project. `cq config check` returns the advice as `review`
+rows, and the `flows` check shows them. The rule binds every row added there:
+
+- **Evidence or nothing.** A row carries local numbers and, only where its sample reaches the minimum
+  written for it, a proposal. A default never becomes advice by itself, and what was not read is not
+  answered.
+- **A removal changes no behaviour.** A key is proposed for removal only when its effective value is
+  the same without it. Seeded keys, `backend`, machine and private keys, guards, keys of rights and a
+  name close to a known one are never proposed for removal.
+- **Keys of rights are listed, never proposed.** A key that widens a permission or changes who may do
+  what appears apart, with its evidence and no value. No run writes it and no OK of a run covers it.
+- **A refusal is remembered** in the versioned key `shared.align.declined`, written only in a run that
+  got its OK. It reopens when the proposal differs, when the sample is at least twice the stored one,
+  or, for a guard, on the first case it exists for that is newer than any there was then.
+- **The read writes nothing**: no fetch, no optional git lock, no cache.
 
 ## Probe before the inventory
 

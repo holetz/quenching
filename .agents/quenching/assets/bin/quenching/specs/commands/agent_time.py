@@ -13,9 +13,10 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 
+from quenching.common.dates import today
+from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import FINDINGS, OK
 from quenching.session import active_time, spec_sessions
 from quenching.session.commands import cache
@@ -25,7 +26,7 @@ from quenching.session.worktrees import removed_slot, same_repository
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
-from quenching.specs.parse.fields import set_frontmatter_record
+from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record
 from quenching.specs.parse.records import record_of
 
 MEASURED = ("total", "elapsed", "sessions", "runtime")
@@ -79,12 +80,14 @@ def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline) -> list:
         parents = {sid: row[0] for sid, row in cache._sessions(db, tables).items()}
         here = spec_sessions.opencode_repository(db, tables, root)
         trees = seen["trees"] = spec_sessions.session_trees(parents, here)
-        specs = spec_sessions.opencode_specs(db, tables, parents, root, trees)
+        proven: dict = {}
+        specs = spec_sessions.opencode_specs(db, tables, parents, root, trees, proven=proven)
         found = []
         seen["skipped"] = malformed_rows(db, tables, here)
         for sid in here:
             deadline.check()
             seen["sessions"][session_key("opencode", sid)] = [("opencode", sid)]
+            seen["proven"].setdefault(session_key("opencode", sid), set()).update(proven.get(sid, ()))
             if specs.get(sid):
                 messages, tools = opencode_timeline(db, tables, sid)
                 before = [call for call in tools if call[0] != active_time.ABORTED]
@@ -139,6 +142,8 @@ def _claude(root: Path, seen: dict, deadline: _Deadline) -> list:
             continue
         name = path.stem if role == "main" else f"{session_folder(path).name}/{path.stem}"
         seen["sessions"].setdefault(session_key("claude", name), []).append(("claude", path))
+        seen["proven"].setdefault(session_key("claude", name), set()).update(
+            spec_sessions.claude_evidence(path, root))
         # A verifier is not a builder, whatever spec its transcript names.
         if not spec_sessions.is_verifier(agent) and (spec := spec_sessions.claude_spec(path, root)):
             asked: list = []
@@ -149,12 +154,12 @@ def _claude(root: Path, seen: dict, deadline: _Deadline) -> list:
 
 def measure(root: Path, database: Path, seen: dict | None = None, limit: float = 0) -> tuple[dict, dict]:
     """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
-    `seen` is filled for `clock_of`, and with the count of rows passed over. Past `limit` seconds
-    nothing is measured, and the source is `time-limit`.
+    `seen` is filled for `clock_of`, with the specs each session's own calls work and with the count of
+    rows passed over. Past `limit` seconds nothing is measured, and the source is `time-limit`.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     seen = {} if seen is None else seen
-    seen.update(sessions={}, skipped=0, database=database)
+    seen.update(sessions={}, proven={}, skipped=0, database=database)
     deadline = _Deadline(limit)
     try:
         return _measure(root, database, seen, deadline)
@@ -211,7 +216,7 @@ def _length(intervals) -> float:
 def shares(merged: dict, local: dict, clock: dict) -> dict:
     """`merged` with each elapsed share computed over every session the record keeps. A session this
     machine reads whole takes the clock no earlier one covered; any other keeps its stored share,
-    what is left of its clock here counting as covered."""
+    what is left of its clock here counting as covered. No share passes its session's seconds."""
     spans = {key: active_time.merge([*local.get(key, []), *clock.get(key, [])]) for key in merged}
     whole = {key for key in merged if spans[key] and round(_length(spans[key])) >= merged[key][0]}
     covered = active_time.merge(pair for key in merged if key not in whole for pair in spans[key])
@@ -220,7 +225,8 @@ def shares(merged: dict, local: dict, clock: dict) -> dict:
         before = _length(covered)
         covered = active_time.merge([*covered, *intervals])
         found[key] = (merged[key][0], round(_length(covered) - before), *merged[key][2:])
-    return found
+    # A session no longer read as the spec's may have grown past what the record counts of it.
+    return {key: (entry[0], min(entry[1], entry[0]), *entry[2:]) for key, entry in found.items()}
 
 
 def entries(sessions: list) -> tuple[dict, set]:
@@ -271,7 +277,7 @@ def record(found: dict) -> dict | None:
     return {"total": total, "elapsed": round(sum(e[1] for e in found.values()) / 60, 1),
             "sessions": len(found),
             "runtime": "+".join(sorted({RUNTIMES[e[2]] for e in found.values()})), "scope": "build",
-            "date": datetime.now(timezone.utc).date().isoformat(),
+            "date": today(),
             "permissionWait": "not-discounted" if any(e[3] for e in found.values()) else "none",
             "bySession": " ".join(f"{key}:{s}:{w}:{r}{u}"
                                   for key, (s, w, r, u) in sorted(found.items()))}
@@ -354,14 +360,55 @@ def _was(was: dict) -> str:
     return f"  ({text})"
 
 
-def held_elsewhere(backend) -> dict:
-    """session key -> the specs whose stored record already counts it."""
+def held_elsewhere(backend) -> tuple[dict, dict]:
+    """`(session key -> the specs whose stored record already counts it, spec -> its document)`."""
     ids = [str(row["id"]) for row in backend.list_specs()]
     held: dict = {}
-    for sid, info in backend.read_specs(ids).items():
+    infos = backend.read_specs(ids)
+    for sid, info in infos.items():
         for key in (stored_entries(record_of(info, "agentTime") if info else {}) or {}):
             held.setdefault(key, set()).add(sid)
-    return held
+    return held, infos
+
+
+def taken_back(sid: str, others: dict, local: dict, proven: dict, documents: dict) -> set:
+    """The sessions another record holds that go to `sid`: its own calls work that spec and no other,
+    and this machine reads them no shorter than each holder stored them."""
+    return {key for key, holders in others.items()
+            if proven.get(key) == {sid} and key in local
+            and all(local[key][0] >= stored_entries(record_of(documents[h], "agentTime"))[key][0]
+                    for h in holders)}
+
+
+def give_up(info: dict, text: str, keys: set) -> tuple[str, dict | None]:
+    """`(text, record)`: the record in `text` without `keys`, and with no session left there is no
+    record. A kept entry, `date` and `scope` stay as stored, and no clock is read: only what sums or
+    names the kept entries changes."""
+    old = record_of({**info, "frontmatter": parse_frontmatter(text)}, "agentTime")
+    rest = {key: entry for key, entry in stored_entries(old).items() if key not in keys}
+    if not rest:
+        return drop_frontmatter_record(text, "agentTime"), None
+    sums = {"total": round(sum(e[0] for e in rest.values()) / 60, 1),
+            "elapsed": round(sum(min(e[1], e[0]) for e in rest.values()) / 60, 1), "sessions": len(rest),
+            "runtime": "+".join(sorted({RUNTIMES[e[2]] for e in rest.values()})),
+            "permissionWait": "not-discounted" if any(e[3] for e in rest.values()) else "none"}
+    new = {**old, **{k: v for k, v in sums.items() if k in old},
+           "bySession": " ".join(item for item in old["bySession"].split()
+                                 if item.split(":")[0] in rest)}
+    return set_frontmatter_record(text, "agentTime", new), new
+
+
+def field_changes(pending: list) -> list:
+    """Every record field each pending write changes: what a dry run lists and a write does."""
+    rows = []
+    for info, text in pending:
+        old = record_of(info, "agentTime")
+        new = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime")
+        fields = {k: {"was": old.get(k), "now": new.get(k)} for k in {**old, **new}
+                  if old.get(k) != new.get(k)}
+        if fields:
+            rows.append({"id": str(info["id"]), "fields": fields})
+    return rows
 
 
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
@@ -387,8 +434,9 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                     args.time_limit)
     unread = "time-limit" if "time-limit" in unavailable else "unreadable-source"
     measured, kept, pending, overwritten = [], [], [], []
-    held_by = held_elsewhere(backend) if sessions else {}
+    held_by, documents = held_elsewhere(backend) if sessions else ({}, {})
     elsewhere: list = []
+    moves: dict = {}            # (holder, spec that takes) -> session keys
     unmeasured: dict = {}
     for sid in ids:
         info = infos.get(sid)
@@ -396,17 +444,34 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         own = sessions.get(sid, [])
         # One session is counted once: a record of another spec that already holds it keeps it.
         mine = stored_entries(old) or {} if old else {}
-        others = {key: held_by.get(key, set()) - {sid} for key in entries(own)[1] if key not in mine}
+        local, read = entries(own)
+        others = {key: held_by.get(key, set()) - {sid} for key in read if key not in mine}
         others = {key: specs for key, specs in others.items() if specs}
-        if others:
-            own = [row for row in own if session_key(row[0], row[1]) not in others]
+        taken = taken_back(sid, others, local, seen.get("proven", {}), documents)
+        left = {key: specs for key, specs in others.items() if key not in taken}
+        # Already counted here and still elsewhere (a take-back whose other write was dropped): the
+        # other record loses it, whether or not this one changes.
+        twice = {key: specs for key in read if key in mine and (specs := held_by.get(key, set()) - {sid})}
+        if info and not unavailable:
+            for key in taken_back(sid, twice, local, seen.get("proven", {}), documents):
+                for holder in twice[key]:
+                    moves.setdefault((holder, sid), set()).add(key)
+        if left:
+            own = [row for row in own if session_key(row[0], row[1]) not in left]
             sessions[sid] = own
-            elsewhere.append({"id": sid, "sessions": len(others),
-                              "in": sorted(set().union(*others.values()))})
         new, why, held = ((None, unread if unavailable else None, 0)
                           if unavailable or not info
                           else combine(old, own, args.replace, sid in overwrite,
                                        lambda keys: clock_of(keys, seen)))
+        if new:
+            for key in taken:
+                for holder in others[key]:
+                    moves.setdefault((holder, sid), set()).add(key)
+        else:
+            left = others           # nothing is taken by a record that is not written
+        if left:
+            elsewhere.append({"id": sid, "sessions": len(left),
+                              "in": sorted(set().union(*left.values()))})
         if sid in overwrite:
             if new and old and "bySession" not in old:
                 overwritten.append({"id": sid, "discarded": changes(old, new)})
@@ -429,9 +494,37 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             pending.append((info, set_frontmatter_record(info["text"], "agentTime", new)))
         elif not old:
             reason = ("unreadable-spec" if not info else unread if unavailable
-                      else "held-elsewhere" if others and not sessions.get(sid)
+                      else "held-elsewhere" if left and len(left) == len(read)
                       else "no-time" if sessions.get(sid) else "no-session")
             unmeasured.setdefault(reason, []).append(sid)
+    moved: list = []
+    texts = {str(info["id"]): (info, text) for info, text in pending}
+    gone: dict = {}             # holder -> session keys it loses
+    for (holder, _), keys in moves.items():
+        gone.setdefault(holder, set()).update(keys)
+    for holder, keys in gone.items():
+        measured_here = holder in texts
+        info = texts[holder][0] if measured_here else documents[holder]
+        text, rest = give_up(info, info["text"], keys)
+        if measured_here:
+            # Its own measure runs over what is left, as if the take-back had come first.
+            left_over = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime")
+            new = combine(left_over, sessions.get(holder, []), args.replace, False,
+                          lambda keys: clock_of(keys, seen))[0]
+            if new:
+                text, rest = set_frontmatter_record(text, "agentTime", new), new
+            measured = [m for m in measured if m["id"] != holder]
+            if rest:
+                measured.append({"id": holder, **{k: rest.get(k) for k in (*MEASURED, "permissionWait")},
+                                 "was": changes(record_of(info, "agentTime"), rest)})
+        texts[holder] = (info, text)
+    for (holder, taker), keys in moves.items():
+        info, text = texts[holder]
+        now = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime").get("total")
+        moved.append({"from": holder, "to": taker, "sessions": len(keys),
+                      "was": record_of(info, "agentTime")["total"],
+                      "total": float(now) if now else None})
+    pending = list(texts.values())
     written = 0
     if args.write and pending:
         try:
@@ -452,11 +545,12 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                             "message": str(exc)})
     payload = {"ok": True, "write": bool(args.write), "written": written, "measured": measured,
                "kept": kept, "unmeasured": unmeasured, "unavailable": unavailable,
-               "overwrite": overwritten, "elsewhere": elsewhere, "skipped": seen["skipped"]}
+               "overwrite": overwritten, "elsewhere": elsewhere, "moved": moved,
+               "skipped": seen["skipped"], "changes": field_changes(pending)}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
              + (_was(m["was"]) if "was" in m else "")
-             + ("  (permission wait not discounted)" if m["permissionWait"] != "none" else "")
+             + ("  (permission wait not discounted)" if m["permissionWait"] == "not-discounted" else "")
              for m in measured]
     lines += [f"  {k['id']:<8}kept, {KEPT[k['why']]}: stored {k['total']} min / {k['sessions']} "
               f"session(s), here {k['here']['total']} min / {k['here']['sessions']}"
@@ -469,7 +563,12 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
               for o in overwritten]
     lines += [f"  {e['id']:<8}{e['sessions']} session(s) left out, already in the record of "
               + ", ".join(e["in"]) for e in elsewhere]
-    lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(measured)}; "
+    lines += [f"  {m['from']:<8}{m['sessions']} session(s) {'moved' if args.write else 'would move'} "
+              f"to {m['to']}, whose calls name it: was {m['was']} min total, now {m['total'] or 0} min"
+              for m in moved]
+    lines += [f"  {c['id']:<8}agentTime.{name}: {f['was'] or '-'} -> {f['now'] or '-'}"
+              for c in payload["changes"] for name, f in c["fields"].items()]
+    lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(pending)}; "
                  f"kept: {len(kept)}; unmeasured: "
                  + (", ".join(f"{why} {len(found)}" for why, found in unmeasured.items()) or "0"))
     if seen["skipped"]:

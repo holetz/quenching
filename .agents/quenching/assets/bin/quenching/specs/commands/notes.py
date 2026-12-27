@@ -17,7 +17,7 @@ from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, refuse_omitted
 from quenching.specs.commands.plan import _emit_json, _ids, unknown
 from quenching.specs.config import load_config
-from quenching.specs.directory import resolve_actor
+from quenching.specs.directory import ACTING, resolve_actor
 from quenching.specs.okrs import printable, writable
 from quenching.specs.parse.fields import has_email
 from quenching.specs.roles import is_agent_run
@@ -37,7 +37,11 @@ def _store(root: str):
 
 def _reader(root: str, cfg: dict) -> tuple[str | None, bool]:
     """`(reader, single)`: the current person, or the store's one reader when the directory is
-    empty. None: a directory that does not know who is asking."""
+    empty. None: a directory that does not know who is asking. Where a host answers for the person
+    of the request, a directory that is empty or could not be read makes nobody a reader."""
+    if ACTING.get() is not None:
+        if cfg.get("configUnread") or cfg.get("policyUnread") or not cfg["people"]:
+            return None, False
     if not cfg["people"]:
         return model.STORE_READER, True
     person = resolve_actor(root, cfg)["actor"]

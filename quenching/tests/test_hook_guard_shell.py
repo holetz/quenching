@@ -128,6 +128,25 @@ class EachPartFailsAlone(Repository):
                                            "cwd": str(self.root)}))
         return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
 
+    def test_an_added_reading_that_raises_keeps_the_denials_found(self):
+        admin = "gh pr merge 1 --admin; "
+        with mock.patch.object(self.body, "env_call", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i true"))
+        with mock.patch.object(self.body, "judge_release_pr", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i gh pr create --base main"))
+
+    def test_the_trimmed_pass_that_raises_keeps_the_denials_found(self):
+        self.declare({**FLOW, "releaseBranch": " main "})
+        plain = self.body.judge_pr
+
+        def judge_pr(*args):
+            if self.body._trimmed:
+                raise RuntimeError("boom")
+            plain(*args)
+
+        with mock.patch.object(self.body, "judge_pr", judge_pr):
+            self.assertEqual("deny", self.decision("gh pr merge 1 --admin; gh pr create --base main"))
+
     def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
         for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
             with self.subTest(command=command):
@@ -334,6 +353,19 @@ class AzurePullRequests(Repository):
         for call in ("az repos pr update --id 1", "az --only-show-errors repos pr update --id 1",
                      "az -o json --subscription s repos pr create"):
             self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
+
+    def test_a_guard_if_rule_names_every_spelling_of_the_three_programs(self):
+        import fnmatch
+        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())["modules"]
+        rules_, = (h["if"] for m in modules for h in m.get("owned", {}).get("hooks", [])
+                   if h["name"] == "guard-shell")
+        for tool in ("Bash", "PowerShell"):
+            patterns = [r[len(tool) + 1:-1] for r in rules_ if r.startswith(tool + "(")]
+            for call in ("gh --version", "gh -R o/r pr merge 1", "/usr/bin/gh pr merge 1",
+                         "/usr/bin/git commit -m x", "az login", "/usr/bin/az repos pr update --id 1"):
+                with self.subTest(tool=tool, call=call):
+                    # `fnmatch` stands in for the harness wildcard.
+                    self.assertTrue(any(fnmatch.fnmatchcase(call, p) for p in patterns), call)
 
     def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
         self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
@@ -885,6 +917,105 @@ class WorktreePool(Repository):
         self.assertWarned("git worktree add /tmp/x", "shared.git.worktreeGuard")
         self.assertWarned(f"git worktree add --detach {self.slot()}", "--detach")
         self.assertSilent(f"git worktree add {self.slot()}")
+
+
+class BranchCreation(Repository):
+    """Creating and entering a branch in a primary checkout that holds slots."""
+
+    settings = {**FLOW, "worktreeGuard": True}
+    REFUSAL = "cq git worktree acquire"
+    CREATIONS = ("git checkout -b x", "git checkout -bx", "git checkout --orphan x",
+                 "git checkout -t origin/x", "git checkout --track origin/x", "git switch -c x",
+                 "git switch --create x", "git switch --create=x", "git switch --orphan x",
+                 "git switch -t origin/x", "git switch --track origin/x", "git checkout -B x",
+                 "git switch -C x", "git switch --force-create x", "git switch -qc x",
+                 'git switch -c "$NAME"', "git checkout -b x origin/develop",
+                 "env -C . git switch -c x", 'sh -c "git checkout -b x"', "git -C . switch -c x",
+                 "QUENCHING_PRIMARY_BRANCH=0 git switch -c x",
+                 "QUENCHING_PRIMARY_BRANCH=1 true; git switch -c x")
+    PASSES = ("git switch -c back-merge/2026-01-01", "git switch --no-track -c back-merge/$(date +%F)",
+              "git checkout -b back-merge/x", "git checkout -B back-merge/x",
+              "QUENCHING_PRIMARY_BRANCH=1 git checkout -b x --no-track origin/develop",
+              "QUENCHING_PRIMARY_BRANCH=1 git switch -C x",
+              "cd . && QUENCHING_PRIMARY_BRANCH=1 git switch -c x", "git branch x",
+              "git switch -c develop", "git checkout -b main origin/main",
+              "git checkout --track origin/develop", 'git checkout -B "$NAME"',
+              "git checkout -- file", "git checkout -p", 'echo "git switch -c x"')
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+
+    def slot(self, where=None):
+        path = where or self.root.parent / f"{self.root.name}-slot-1"
+        git(self.root, "worktree", "add", "-q", "-b", "plan/8-y", str(path))
+        install(path, git=self.settings)
+        return path
+
+    def test_a_folder_the_guard_cannot_read_passes_a_creation_only(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ('cd "$TMP" && git checkout -b x',
+                        'cd "$(mktemp -d)" && git init && git switch -c x',
+                        f"git init {self.root}-new && git -C {self.root}-new checkout -b y",
+                        'git -C "$D" switch -c x',
+                        "cat > s.sh <<'EOF'\ngit switch -c x\nEOF", 'echo "git switch -c x"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        self.assertDenied('cd "$TMP" && git switch other', "switch there")
+        for command in (f"cd {self.root} && git switch -c x", f"git -C {self.root} switch -c x"):
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
+    def test_creating_and_entering_is_denied_over_a_slot(self):
+        self.slot()
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
+    def test_the_refusal_never_names_the_override(self):
+        self.slot()
+        reason = run("git switch -c x", self.root)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertNotIn("QUENCHING_PRIMARY_BRANCH", reason)
+
+    def test_a_slot_inside_the_checkout_counts(self):
+        self.slot(self.root / ".worktrees" / "repo-slot-2")
+        self.assertDenied("git switch -c x", self.REFUSAL)
+
+    def test_the_passes_over_a_slot(self):
+        self.slot()
+        for command in self.PASSES:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_override_does_not_lift_the_switch_to_an_existing_branch(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ("QUENCHING_PRIMARY_BRANCH=1 git switch other",
+                        "QUENCHING_PRIMARY_BRANCH=1 git checkout -B other"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "switch there")
+
+    def test_no_slot_registered_passes(self):
+        for worktree in (None, self.root.parent / "scratch"):
+            if worktree:
+                git(self.root, "worktree", "add", "-q", "-b", "plan/9-z", str(worktree))
+            for command in self.CREATIONS:
+                with self.subTest(command=command, worktree=worktree):
+                    self.assertSilent(command)
+
+    def test_the_key_off_passes(self):
+        self.slot()
+        self.declare(FLOW)
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_linked_worktree_passes(self):
+        linked = self.slot()
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertSilent(command, cwd=linked)
 
 
 class SecretCopies(Repository):

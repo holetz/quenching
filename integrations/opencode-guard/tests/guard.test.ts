@@ -983,6 +983,20 @@ describe("a chamada de shell pela entrada do plugin", () => {
     expect((await shell(`cd ${linked} && git switch feature`, { resources: ["git switch feature"] })).decision).toBe("allow")
   })
 
+  it("recusa criar e assumir uma branch no principal com vaga registrada, salvo o prefixo da pessoa", async () => {
+    const { root } = checkout("raw-creation")
+    const { shell } = await entry(environment(), root)
+    const create = "git switch -c novo"
+    expect((await shell(create)).decision).toBe("allow") // a worktree `-linked` não é vaga
+    execFileSync("git", ["-C", root, "worktree", "add", "-q", "-b", "slotted", `${root}-slot-1`], { stdio: "pipe" })
+    const refused = await shell(create)
+    expect(refused).toMatchObject({ decision: "deny", by: "execute.before" })
+    expect(refused.text).toContain("cq git worktree acquire")
+    expect(refused.text).not.toContain("QUENCHING_PRIMARY_BRANCH")
+    expect((await shell(`QUENCHING_PRIMARY_BRANCH=1 ${create}`)).decision).toBe("allow")
+    expect((await shell("QUENCHING_PRIMARY_BRANCH=1 git switch feature")).decision).toBe("deny")
+  })
+
   it("julga no `workdir` da chamada", async () => {
     const { root, linked } = checkout("raw-workdir")
     mkdirSync(join(root, "sub"))
@@ -1181,6 +1195,16 @@ describe("cada parte que aperta falha sozinha", () => {
     throw new Error("boom")
   }
   afterEach(() => vi.restoreAllMocks())
+
+  it("an added reading that raises keeps the denials found", () => {
+    const probe: Probe = {
+      ...disk,
+      exists: (path) => (path.includes("boomdir") ? boom() : disk.exists(path)),
+      read: (path) => (path.includes("boomdir") ? boom() : disk.read(path)),
+    }
+    const command = "gh pr merge 1 --admin; env -C boomdir gh pr create --base main"
+    expect(verdict(judgeShell(environment(probe), command, root)).decision).toBe("deny")
+  })
 
   it("a leitura extra que não tokeniza deixa a principal de pé", () => {
     for (const command of [Z1, Z2, Z2B, Z3, Y1]) expect(decision(command), command).toBe("deny")

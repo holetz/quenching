@@ -20,7 +20,7 @@ from quenching.git.ignored import is_regenerable, literal
 
 
 # --------------------------------------------------------------------------- #
-# release — the mechanical half of /docs/standards/ci-cd/versioning-release.md
+# release — the mechanical half of a versioned release
 # --------------------------------------------------------------------------- #
 # Compatibility export for readers of the bundled contract. Real releases derive the
 # target repository's manifest instead, so an installed tool cannot miss a new consumer.

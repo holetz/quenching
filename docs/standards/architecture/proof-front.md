@@ -248,7 +248,8 @@ The doctor, the inventory, the status and the align never do.
 - **It runs with no shell.** Leading `NAME=value` words become environment; an unquoted operator,
   expansion or glob is refused, because an operator can hide a red step. A project that wants a shell
   declares `bash -c '…'`. The `task` target fills the declared slot as one word;
-  a slot inside a script takes only a plain target, with nothing a shell would interpret.
+  a slot inside a script takes only a plain target, with nothing a shell would interpret. A slot that
+  is the whole script a shell takes by `-c`, however the option is written, is refused for any target.
 - **A record is written only by the run that made it**, for `close` and `ci`, in
   `.quenching/gate/record.json`: the commit, the scope and the exit observed. No argument carries an
   exit code. A tree that was not clean before or after, a commit that moved, a killed or interrupted
@@ -282,6 +283,15 @@ the standard remains a map rather than a second checker specification:
 The gate treats `pf-untested-entrypoint` as conditional on the target declaring an operations
 front. A repository without that front records the condition as not applicable; it does not create
 a synthetic operations test to make the proof count look complete.
+
+**What counts as evidence** is read from the Python files under the proof root, and from nothing that
+runs: an import of the module under a package root the project declares (setuptools `package-dir` and
+`where`, pytest `pythonpath`); a string with its dotted name, its path, its file name when unique
+among the entry points, or its console script; its name given to a loader or to a function of the
+tests that calls one. A name only mentioned in a string is doubt: those entry points are one warning
+with the count, never one error each. So are all the entry points left without evidence when a test
+loads a module by a name no literal spells, since it may reach any of them. A load from a temporary place the test fills is not one, and a load
+over a literal list is evidence for the modules it names.
 
 ## Why the name is `proof` and not `tests`
 

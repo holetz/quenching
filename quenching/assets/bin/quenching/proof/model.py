@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from quenching.common.front import Finding
@@ -46,6 +47,8 @@ class TestModule:
     marker: str | None
     imports: tuple[str, ...] = ()
     test_count: int = 0
+    #: `(tool, test)` for each test that skips when the tool is absent; not in the payload.
+    tool_skips: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "imports", _sorted_strings(self.imports))
@@ -53,6 +56,19 @@ class TestModule:
     def as_dict(self) -> dict[str, Any]:
         return {"path": self.path, "layer": self.layer, "marker": self.marker,
                 "imports": list(self.imports), "testCount": self.test_count}
+
+
+@dataclass(frozen=True)
+class References:
+    """What the Python files under the proof root name, as evidence that a test reaches a module."""
+
+    #: Absolute imports, `from a import b` as `a` and `a.b`.
+    names: frozenset[str] = frozenset()
+    strings: frozenset[str] = frozenset()
+    #: Strings given to a loader, such as `import_module`, or to a function that calls one.
+    loaded: frozenset[str] = frozenset()
+    #: A test loads a module by a name no literal spells.
+    computed: bool = False
 
 
 @dataclass(frozen=True)
@@ -75,6 +91,8 @@ class Conftest:
     library: bool
     fixture_names: tuple[str, ...] = ()
     imports: tuple[str, ...] = ()
+    #: The tools it asks `shutil.which` for; not in the payload.
+    probes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "fixture_names", _sorted_strings(self.fixture_names))
@@ -119,6 +137,8 @@ class CIInvocation:
     runs_gate: bool
     randomizes_order: bool
     other_language: bool = False
+    #: The file and what it includes, comments dropped; not in the payload.
+    text: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {"path": self.path, "provider": self.provider, "command": self.command,
@@ -159,6 +179,8 @@ class ProofInventory:
     source_surfaces: tuple[str, ...] = ()
     runner: str = "pytest"
     order_proof: str | None = None
+    #: Not in the payload.
+    references: References = field(default_factory=References)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "layers", tuple(sorted(self.layers, key=lambda item: item.name)))
@@ -172,6 +194,12 @@ class ProofInventory:
         object.__setattr__(self, "measured_roots", _sorted_strings(self.measured_roots))
         object.__setattr__(self, "exclusions", _sorted_strings(self.exclusions))
         object.__setattr__(self, "source_surfaces", _sorted_strings(self.source_surfaces))
+
+    @cached_property
+    def python_free(self) -> bool:
+        """`inventory.python_free` of this tree, walked once per inventory and only if asked."""
+        from quenching.proof import inventory  # it imports this module
+        return inventory.python_free(self.repo_root)
 
     def as_dict(self) -> dict[str, Any]:
         return {

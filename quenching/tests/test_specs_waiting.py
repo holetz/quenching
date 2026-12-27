@@ -131,6 +131,16 @@ class TheVerb(okrs.VerbFixture):
         self.assertEqual((1, 1, 1), (listed, opened, counted))
 
 
+class Revoked(unittest.TestCase):
+    def test_a_revoked_spec_waits_for_approval_and_says_why(self):
+        info = {"id": 1, "stage": "ready", "text": "", "tasks": [],
+                "frontmatter": {"revoked": {"date": "2027-01-10", "reason": "o desenho mudou"}}}
+        self.assertEqual([("approval", "ready and not approved: the approval was revoked on "
+                                       "2027-01-10: o desenho mudou", {})], waiting.spec_waits(info))
+        info["frontmatter"]["approved"] = {"date": "2027-01-11", "by": "human"}
+        self.assertEqual([], waiting.spec_waits(info))
+
+
 class TheDirectory(okrs.VerbFixture):
     """The verb against a store that declares people."""
 
@@ -168,7 +178,7 @@ class Contract(unittest.TestCase):
                              / "assets" / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
         effort = schema["$defs"]["specRow"]["properties"]["effort"]
         self.assertEqual({"agent", "human"}, set(effort["properties"]))
-        self.assertEqual("1.28.0", schema["x-version"])
+        self.assertEqual("1.30.0", schema["x-version"])
 
 
 if __name__ == "__main__":

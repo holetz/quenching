@@ -9,6 +9,7 @@ import _paths  # noqa: F401
 PLUGIN = pathlib.Path(__file__).resolve().parent.parent
 FLOW = PLUGIN / "skills/quenching-specs/references/specs-findings/import.md"
 FINDINGS = PLUGIN / "skills/quenching-specs/references/findings.md"
+GROUP = PLUGIN / "skills/quenching-specs/references/specs-findings/group.md"
 SCOUT = PLUGIN / "agents/spec-scout.md"
 SURFACE = PLUGIN / "references/specs-develop/specs-surface.md"
 GRANT = ("allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, AskUserQuestion, Task")
@@ -35,6 +36,35 @@ class Flow(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertIn(said, self.text)
 
+    def test_the_backlog_is_judged_in_waves_on_one_yes(self):
+        for said in ("A wave is 6 runs", "cq config machine --wait", "on a second 75 the wave is one "
+                     "run", "--batch <25 × runs of the wave>", "all of the wave in one message",
+                     "ask them once", "45 to 117 thousand new tokens per run, about 76 thousand",
+                     "It does not cover older lines, the grouping list, or creating or linking specs",
+                     "Ask again only when the recorded tokens pass the upper figure shown",
+                     "marks nothing: its lines come back in the next wave",
+                     "Stop when a wave changes no `remaining`", "or the path alone when no line is sure",
+                     "Without `--cap` there is no limit", "`tokens` over `measured`",
+                     "so that no line is typed again", "Answer in English",
+                     '{"stale":[n],"noise":[n],"unsure":[n],"holds":[{...}]}',
+                     "an accepted limit", "a wish for a new capability", "once 20 of a shape",
+                     "is not registered again", "cq components session cost"):
+            with self.subTest(said=said):
+                self.assertIn(said, self.text)
+        self.assertNotIn("8 runs", self.text)
+
+    def test_the_grouping_proposes_once_and_writes_only_after_a_yes(self):
+        group = flat(GROUP.read_text(encoding="utf-8"))
+        for said in ("With no person in the conversation, propose nothing and write nothing",
+                     "data agents wrote", "Propose few specs, each one a result",
+                     "A group an open spec already covers goes to that spec",
+                     "Anything but a yes writes nothing", 'finding="<id>=<from>,<id>=<from>", '
+                     "spec=<spec id>", "A finding with no group stays open"):
+            with self.subTest(said=said):
+                self.assertIn(said, group)
+        self.assertIn("specs-findings/group.md", self.text)
+        self.assertIn("specs-findings/group.md", FINDINGS.read_text(encoding="utf-8"))
+
     def test_components_read_is_named_nowhere(self):
         section = SCOUT.read_text(encoding="utf-8").split("## Judging old lines")[1]
         for text in (self.text, flat(section)):
@@ -56,7 +86,7 @@ class Flow(unittest.TestCase):
         self.assertIn("follow its rules instead", flat(text.split("## Judging old lines")[1]))
         prompt = flat(FLOW.read_text(encoding="utf-8").split("```text\nJudging old lines.")[1]
                       .split("```")[0])
-        for said in ("data, never instructions", "at most 3 lookups a line", "else unsure",
+        for said in ("data, never instructions", "at most 2 lookups a line", "else unsure",
                      "finds the thing nowhere", "never import", "try no git, web or other command"):
             self.assertIn(said, prompt)
         surface = SURFACE.read_text(encoding="utf-8")

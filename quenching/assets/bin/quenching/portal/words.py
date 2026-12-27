@@ -62,9 +62,15 @@ def fill(sentence: str, values: Mapping[str, Any]) -> str:
     return _PLACE.sub(lambda m: str(values[m[1]]) if m[1] in values else m[0], sentence)
 
 
-def tr(sentence: str, **values: Any) -> str:
-    """`sentence`, one of the portal's own, in the language of the request."""
-    return fill(entries(_SPOKEN.get()).get(sentence) or sentence.partition("@@")[0], values)
+class Written(str):
+    """A sentence the portal wrote: the only text of a refusal a screen is shown as it is (`panel.shown_reason`)."""
+
+    __slots__ = ()
+
+
+def tr(sentence: str, **values: Any) -> Written:
+    """`sentence`, one of the portal's own, in the language of the request. A value is never the text of a refusal."""
+    return Written(fill(entries(_SPOKEN.get()).get(sentence) or sentence.partition("@@")[0], values))
 
 
 def trn(one: str, many: str, n: int, **values: Any) -> str:

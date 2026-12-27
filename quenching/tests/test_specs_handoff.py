@@ -6,9 +6,12 @@ import contextlib
 import io
 import json
 import os
+import shlex
 import sqlite3
 import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timezone
 from unittest import mock
@@ -20,6 +23,7 @@ from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.commands import cli
+from quenching.common.paths import claude_project_name
 from quenching.specs.commands.handoff import (direction, inflight, language, missing_sections,
                                               slug, transcript_facts)
 
@@ -206,6 +210,163 @@ class OpenCodeFacts(unittest.TestCase):
         code, got = self.facts("--session", "ses_missing")
         self.assertEqual(2, code)
         self.assertIn("ses_missing", got["message"])
+
+
+class LiveSessions(unittest.TestCase):
+    """`handoff facts` with no id: one live session is read, two are refused and listed."""
+
+    CQ = Path(__file__).resolve().parent.parent / "assets" / "bin" / "cq"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(os.path.realpath(tmp.name))
+        self.root, self.config = home / "repo", home / "config"
+        self.projects = self.config / "projects" / claude_project_name(self.root)
+        self.projects.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.root)], check=True)
+        env = {"CLAUDE_CONFIG_DIR": str(self.config), "QUENCHING_OPENCODE_DB": str(home / "no.db"),
+               "QUENCHING_TRANSCRIPTS_ROOT": str(self.config / "projects")}
+        patcher = mock.patch.dict(os.environ, env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for var in ("CLAUDE_CODE_SESSION_ID", "OPENCODE_SESSION_ID"):
+            os.environ.pop(var, None)
+
+    def session(self, sid: str, pid: int | None = None) -> None:
+        """A transcript of this repository, listed as running when `pid` is given."""
+        (self.projects / f"{sid}.jsonl").write_text(
+            _line(type="user", cwd=str(self.root), message={"content": f"ask of {sid}"}), encoding="utf-8")
+        if pid is not None:
+            (self.config / "sessions").mkdir(exist_ok=True)
+            (self.config / "sessions" / f"{sid}.json").write_text(
+                json.dumps({"pid": pid, "sessionId": sid, "cwd": str(self.root)}), encoding="utf-8")
+
+    def facts(self, *argv: str) -> tuple[int, dict]:
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = cli.main(["--root", str(self.root), "handoff", "facts", *argv, "--json"])
+        return code, json.loads(buf.getvalue())
+
+    def printed(self, line: str) -> dict:
+        """The refusal's line, run as an argv; its launcher is the deployed copy of `self.CQ`."""
+        words = shlex.split(line)
+        self.assertEqual(".agents/quenching/bin/cq", words[0])
+        run = subprocess.run([sys.executable, str(self.CQ), *words[1:]], cwd=self.root,
+                             capture_output=True, text=True, check=False)
+        self.assertEqual(0, run.returncode, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_two_listed_sessions_are_refused_with_a_line_that_reads_each(self):
+        self.session("one", os.getpid())
+        self.session("two", os.getpid())
+        code, got = self.facts()
+        self.assertEqual((2, "sp-handoff-ambiguous-session"), (code, got["code"]), got)
+        self.assertNotIn("cli", got)            # a plain shell names no session
+        self.assertEqual(["one", "two"], sorted(c["session"] for c in got["candidates"]))
+        for row in got["candidates"]:
+            self.assertEqual(f"ask of {row['session']}", self.printed(row["cli"])["lastUserMessage"])
+
+    def test_over_mcp_the_line_for_the_own_shell_keeps_the_root_and_runs(self):
+        from quenching.mcp import server
+        self.session("one", os.getpid())
+        self.session("two", os.getpid())
+        held = server._TOOL_CALL.set(True), server.CALLER_ROOT.set(str(self.root))
+        try:
+            got = self.facts()[1]
+        finally:
+            server._TOOL_CALL.reset(held[0])
+            server.CALLER_ROOT.reset(held[1])
+        self.assertIn("--root=", got["cli"])
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "two"}):  # what the shell exports
+            self.assertEqual("ask of two", self.printed(got["cli"])["lastUserMessage"])
+
+    def opencode(self, *sids: str) -> None:
+        """The fixture database: each of `sids` a session of this repository, written just now."""
+        db = sqlite3.connect(os.environ["QUENCHING_OPENCODE_DB"])
+        db.executescript("CREATE TABLE session_v2 (id TEXT, parent_id TEXT, agent TEXT, directory TEXT, time_updated INT);"
+                         "CREATE TABLE session_message (id TEXT, session_id TEXT, type TEXT, seq INT, data TEXT);"
+                         "CREATE TABLE session_part (message_id TEXT, session_id TEXT, ordinal INT, data TEXT);")
+        for sid in sids:
+            db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'build', ?, ?)",
+                       (sid, str(self.root), int(time.time() * 1000)))
+            db.execute("INSERT INTO session_message VALUES ('m1', ?, 'user', 1, ?)",
+                       (sid, json.dumps({"text": f"ask of {sid}"})))
+        db.commit()
+        db.close()
+
+    def newer_ended(self, sid: str) -> None:
+        """A transcript the registry does not list, written after every other one."""
+        self.session(sid)
+        later = time.time() + 60
+        os.utime(self.projects / f"{sid}.jsonl", (later, later))
+
+    def test_the_only_live_opencode_session_is_read_not_an_ended_claude_one(self):
+        (self.config / "sessions").mkdir()
+        self.newer_ended("gone")
+        self.opencode("ses_a")
+        code, got = self.facts()
+        self.assertEqual((0, "ask of ses_a"), (code, got.get("lastUserMessage")), got)
+        self.assertEqual("the only live session", got["resolvedBy"])
+        self.assertNotIn("ended", got)
+
+    def test_over_the_mcp_route_the_only_live_opencode_session_is_read(self):
+        from quenching.mcp import catalog, server
+        (self.config / "sessions").mkdir()
+        self.newer_ended("gone")
+        self.opencode("ses_a")
+        reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                               "params": {"name": "specs_handoff_facts", "arguments": {}}},
+                              str(self.root), None, catalog.surface())
+        got = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual("ask of ses_a", got.get("lastUserMessage"), got)
+
+    def test_the_only_live_claude_session_is_read_not_the_newest_file(self):
+        self.session("one", os.getpid())
+        self.newer_ended("gone")                # the registry does not list it
+        code, got = self.facts()
+        self.assertEqual((0, "ask of one"), (code, got.get("lastUserMessage")), got)
+        self.assertNotIn("ended", got)
+
+    def test_with_no_live_session_what_is_read_is_named_as_ended(self):
+        (self.config / "sessions").mkdir()
+        self.session("gone")
+        code, got = self.facts()
+        self.assertEqual((0, "ask of gone", True), (code, got["lastUserMessage"], got.get("ended")), got)
+        self.assertIn("ended session", got["resolvedBy"])
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            cli.main(["--root", str(self.root), "handoff", "facts"])
+        self.assertIn("warning: no session of this repository is live", buf.getvalue())
+
+    def test_without_a_registry_two_recent_transcripts_are_refused(self):
+        self.session("one")
+        self.session("two")
+        self.assertEqual("sp-handoff-ambiguous-session", self.facts()[1]["code"])
+        os.utime(self.projects / "one.jsonl", (1_000_000_000, 1_000_000_000))
+        self.assertEqual(0, self.facts()[0])
+
+    def test_a_named_session_is_never_ambiguous(self):
+        self.session("one", os.getpid())
+        self.session("two", os.getpid())
+        self.assertEqual(0, self.facts("--session", "one")[0])
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "two"}):
+            self.assertEqual("ask of two", self.facts()[1]["lastUserMessage"])
+
+    def test_a_live_opencode_session_counts_beside_a_claude_one(self):
+        self.session("one", os.getpid())
+        db = sqlite3.connect(os.environ["QUENCHING_OPENCODE_DB"])
+        db.executescript("CREATE TABLE session_v2 (id TEXT, parent_id TEXT, directory TEXT, time_updated INT);"
+                         "CREATE TABLE session_message (session_id TEXT, time_updated INT);")
+        now = int(time.time() * 1000)
+        db.executemany("INSERT INTO session_v2 VALUES (?, ?, ?, ?)",
+                       [("ses_a", None, str(self.root), now), ("ses_child", "ses_a", str(self.root), now),
+                        ("ses_old", None, str(self.root), 1), ("ses_else", None, str(self.config), now)])
+        db.commit()
+        db.close()
+        code, got = self.facts()
+        self.assertEqual(2, code, got)
+        self.assertEqual(["one", "ses_a"], [c["session"] for c in got["candidates"]])
 
 
 class Write(GitStoreFixture):

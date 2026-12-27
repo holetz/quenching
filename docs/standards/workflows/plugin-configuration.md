@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
 maintainer: quenching
 ---
 
@@ -68,7 +68,7 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 A third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
-`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
+`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow`, `rolePolicy` and `hostWrites`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
 where `backend` still names a tracker the branch is not read at all. `iterations` left with the sprints (spec
 2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
@@ -84,6 +84,15 @@ exception is a key whose default lives in code as data (`shared.autonomy`,
 with `default` where no layer declares the leaf. A key absent from every layer and without a
 default in code does not appear. The verb only reads: an unreadable layer is reported on its row of
 `layers` and never fatal.
+
+## The key that allows a host to write
+
+`specs.hostWrites` lists what a host of the portal may write for a person
+([specs-portal.md](../architecture/specs-portal.md) §A host that answers for other people). `rank`
+is the only write that exists. Absent, empty or not a list means none. Only the repository grants it:
+its file or the store branch, the branch winning, and never a person's own or local layer. A
+configuration that cannot be read grants nothing, and neither does a process whose file went missing
+after it named the store.
 
 ## The local layer and the key scopes
 
@@ -193,7 +202,12 @@ edited. `cq config check` flattens the file to dotted leaves and lists the seede
 (`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
 `malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
 — exit 1 when one of these lists is non-empty (`ignored`, which names a `backend: git`, does not count), exit 2 when the file is absent or not an object — and reads only the
-repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
+repository file. With a key, `cq config check <key>` answers about that key alone: exit 0 the file
+declares it, 1 it does not (an absent file declares nothing), 2 the file cannot be read; it is the
+check an upgrade action about one key uses. `cq config unset` removes a registered key, and also
+what `check` reports as `unknown` in the chosen layer, or a block whose every declared leaf it
+reports so; anything else unregistered is read by some code and stays. `set` refuses every
+unregistered key. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
 yielding the default. `cq doctor` prints the same list as a `config` block and a line in its
@@ -292,6 +306,12 @@ The shared loader discovers the home, parses JSON, derives provider metadata, an
 envelope. It does not interpret a front's values. Each adapter validates and resolves only its own
 namespace. `ops`, `proof`, and `git` consume the common boundary directly; they do not import the
 specs adapter to obtain shared configuration.
+
+**A registered key is read by code or by a flow body.** A key nothing reads lets a project believe it
+declared something, so `test_config_schema.py` refuses one; it leaves the registry with an upgrade
+action instead of staying declared. `shared.guidance.<flow>` is prose, so only a flow body that names
+the key counts as its reader. How a flow weighs that prose against its own rules is stated once, in
+[the shipped table](../../../quenching/references/specs-align/plugin-configuration.md).
 
 ## The `specs.workItemTypes` catalogue
 
@@ -491,7 +511,8 @@ repository without the key already gets the signal without being blocked. For th
 the plugin refuses: no OpenCode permission key does (OpenCode v2.4.4), so the deploy writes none,
 and in a target without the plugin the path is to detect and collect that worktree (spec 2308),
 never to refuse it. The same `true` also makes `guard-shell` and the plugin **deny** a `git switch`
-or `git checkout` that moves the primary checkout off its branch (the free forms are listed in
+or `git checkout` that moves the primary checkout off its branch, a new branch it enters included
+once the repository has a registered slot (the free forms and the passes are listed in
 [hooks.md](../automation/hooks.md), `guard-shell`); without the key nothing is said. A worktree cut that way has
 no slot lock, no `branch:` record and no `worktreeSetup`, which is why the message points at
 `/quenching-git branch`. A `.env*` copied out of the checkout is warned either way. What the hook
@@ -647,7 +668,8 @@ repeats it or cannot be read.
 | `specs.release.run` | a command; accepts `{id}` (below) | absent — nothing is announced | `cq git release status`; turns the test stage on; announced, never run by `cq` |
 | `specs.release.publish` | `true` or `false` | absent — on when `CHANGELOG.md` is on the base or the primary | `cq git release status`; the publish stage |
 | `specs.release.workItemType` | a type name | absent — the target's default type | `cq git release status` (`settings`); the type of the release spec. See [release-flow.md](release-flow.md) §The conductor |
-| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, it exits 1 and the release stops; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.blockVulnerabilityFrom` | `low`, `moderate`, `high` or `critical`; another value refuses `sp-selective-config-invalid` (exit 2) | absent — a vulnerability is only reported | `cq toolchain outdated`: from this severity, or with an unknown one, or with a dependency it could not check, it exits 1 and the release stops, with `select` on or off; a release reads it, and the exceptions, from the commit being released (`cq toolchain outdated --rev`); `cq git release status` says when the check is due and on which commit (`vulnerabilityCheck`, `vulnerabilityCommit`) and refuses an invalid value in that commit; see [release-flow.md](release-flow.md) §The dependency check |
+| `specs.release.uncheckedExceptions` | a list of `{dependency, reason}`, both non-empty and no other key — anything else refuses `sp-selective-config-invalid` (exit 2) | absent — nothing is let through | `cq toolchain outdated`, only with `blockVulnerabilityFrom` declared; see [release-flow.md](release-flow.md) §The dependency check |
 
 **Where `{id}` is accepted.** `testIndex` and `executorRoot` require it. `run`, `window.open` and
 `window.close` accept it: a bare `{id}`, and nothing else, becomes the release's id, only when

@@ -4,7 +4,8 @@
  * `git`/`gh`. Puro: não lê disco nem inicia processo.
  */
 import { basename, isAbsolute, join } from "node:path"
-import { homedir } from "node:os"
+import { homedir, userInfo } from "node:os"
+import { readFileSync } from "node:fs"
 
 export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
 const HEREDOC = /<<-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/y // o fallback de `heredocAt`
@@ -644,10 +645,31 @@ export interface GitCall {
   directory: string | null
 }
 
+/** Whether `~user` is read as that user's home: only in the pass that adds its denials (`judgeNamed`). */
+export const tilde = { named: false }
+
+/** The home a leading `~` or `~user` names, and what follows it; null when it names none known here. */
+export function homeOf(target: string): { home: string; rest: string } | null {
+  if (target === "~" || target.startsWith("~/")) return { home: homedir(), rest: target.slice(1) }
+  const name = tilde.named ? /^~([^/]+)/.exec(target)?.[1] : undefined
+  if (name === undefined) return null
+  const rest = target.slice(name.length + 1)
+  try {
+    const own = userInfo()
+    if (own.username === name) return { home: own.homedir, rest }
+    const line = readFileSync("/etc/passwd", "utf-8").split("\n").find((entry) => entry.startsWith(`${name}:`))
+    const home = line?.split(":")[5]
+    return home ? { home, rest } : null
+  } catch {
+    return null
+  }
+}
+
 /** O diretório depois de `cd target`, ou null quando o texto não o revela. */
 export function moved(directory: string | null, target: string): string | null {
   if (target.includes("$") || target.includes("`") || target === "-") return null
-  const expanded = target === "~" || target.startsWith("~/") ? join(homedir(), target.slice(1)) : target
+  const named = homeOf(target)
+  const expanded = named ? join(named.home, named.rest) : target
   if (isAbsolute(expanded)) return expanded
   return directory === null ? null : join(directory, expanded)
 }

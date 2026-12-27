@@ -172,9 +172,10 @@ def _readme_media(root: str, paths: list[str]) -> dict[str, Any] | None:
     if any(not _BADGE.search(match.group(0)) for match in _MEDIA.finditer(text)):
         return None
     return {"code": "os-readme-media-missing", "severity": "info", "path": readmes[0],
-            "owner": "knowledge", "command": "/quenching-align knowledge", "guide": GUIDE,
+            "owner": "knowledge", "guide": GUIDE,
             "action": ("ask the owner for a screenshot or GIF of the interface made with synthetic data, "
-                       "store it under .design/assets/ and reference it from the README")}
+                       "store it under .design/assets/ and reference it from the README by hand: "
+                       "no align writes it")}
 
 
 def _readme_visual(root: str, paths: list[str]) -> dict[str, Any] | None:
@@ -191,9 +192,10 @@ def _readme_visual(root: str, paths: list[str]) -> dict[str, Any] | None:
     if _MERMAID.search(text) or any(not _BADGE.search(match.group(0)) for match in _MEDIA.finditer(text)):
         return None
     return {"code": "os-readme-visual-missing", "severity": "info", "path": readmes[0],
-            "owner": "knowledge", "command": "/quenching-align knowledge", "guide": GUIDE,
+            "owner": "knowledge", "guide": GUIDE,
             "action": ("hand the owner the README story guide: tell the story in its order and add a "
-                       "diagram of the main flow (a mermaid block) or an image that shows what the project does")}
+                       "diagram of the main flow (a mermaid block) or an image that shows what the project "
+                       "does, by hand: no align writes it")}
 
 
 def showcase_advisories(root: str) -> list[dict[str, Any]]:
