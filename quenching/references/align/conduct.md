@@ -92,7 +92,7 @@ Authorization OK never covers it, and an unattended run sends nothing.
 
 ### Report
 
-The report ends with the skill's §The findings line.
+The report ends with the findings line, as the skill says.
 
 Report the upgrade actions settled and pending, passes, each front's ending verifier state, validator/doctor findings, registry-vs-disk state,
 cross-front edges that fired, and every deferred decision with its owning command — each
