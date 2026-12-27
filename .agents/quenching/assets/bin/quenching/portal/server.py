@@ -17,7 +17,8 @@ Routes: `GET /` (the shell page), `GET /static/<file>` (the shell's assets), `GE
 (a panel's screen), `GET /brand/logo` and `GET /brand/brand.css` (what `shared.portal.brand` declares,
 `quenching/common/brand.py`), `GET /api/frame` (the project, the sections and the panels, read without the
 store), `GET /api/shell` (the same, every panel with its summary, and the inbox),
-`GET /api/panels/<id>/<read>` and `POST /api/panels/<id>/<write>`.
+`GET /api/panels/<id>/<read>` and `POST /api/panels/<id>/<write>`. `GET /api/search` is what the panels list for the
+search, asked when the palette opens: `{items, unread}`.
 
 The frame, the shell and every panel read carry `denied` while the role policy refuses this person a write:
 `{"<panel>/<write>": "<who may>"}`, asked of the same guard the write asks, so a screen offers no button the server
@@ -99,7 +100,8 @@ MAX_DEPTH = 32                  # no write sends a body nested deeper
 MAX_DRAIN = 4_000_000           # read off a refused body before the connection closes
 #: How long the shell waits for what the extensions' panels say of themselves, all together (seconds).
 GUEST_WAIT = 5.0
-#: The threads one panel of an extension may hold, for one person (whatever their credential) and for all of them.
+#: The threads one question to a panel of an extension may hold, for one person (whatever their credential) and for all
+#: of them: a search that hangs takes none from the summary.
 MAX_THREADS_EACH, MAX_THREADS_ALL = 8, 64
 #: The core panels that change the installation: never served by a host that answers for other people.
 INSTALLS = ("configuracao", "deploy")
@@ -517,6 +519,8 @@ class Portal:
             return _json(200, self.frame())
         if method == "GET" and route == ["shell"]:
             return _validated(headers, self.shell())
+        if method == "GET" and route == ["search"]:
+            return _validated(headers, self.search())
         if method == "GET" and route == ["send"]:
             return _json(200, {"unsent": self._unsent(self.context()).get("unsent")})
         if method == "POST" and route == ["refresh"]:
@@ -600,24 +604,23 @@ class Portal:
         for each: while a panel does not answer, who asks again waits for the same one. Callers that differ never
         share one, so a login whose credential is new on each request is held by the number of threads."""
         key, caller = (guest.id, question, self._who(), spoken()), _CALLER.get()
-        held_by = (guest.id, caller and caller.id)
+        held_by, whole = (guest.id, question, caller and caller.id), (guest.id, question)
         with self._keeping:
             if (asked := self._asking.get(key)) is not None:
                 return asked
             asked = Future()
-            if self._threads[held_by] >= MAX_THREADS_EACH or self._threads[guest.id] >= MAX_THREADS_ALL:
-                asked.set_result((guest.unknown(text=tr("ainda não respondeu a pedidos anteriores"), partial=True), [],
-                                  []))
+            if self._threads[held_by] >= MAX_THREADS_EACH or self._threads[whole] >= MAX_THREADS_ALL:
+                asked.set_result(guest.lost(question, text=tr("ainda não respondeu a pedidos anteriores"), partial=True))
                 return asked
             self._asking[key] = asked
-            self._threads.update((held_by, guest.id))
+            self._threads.update((held_by, whole))
         ctx, held = self.context(guest=True), copy_context()
 
         def ended() -> None:
             with self._keeping:
                 del self._asking[key]
-                self._threads.subtract((held_by, guest.id))
-                for name in (held_by, guest.id):
+                self._threads.subtract((held_by, whole))
+                for name in (held_by, whole):
                     if not self._threads[name]:
                         del self._threads[name]
 
@@ -626,7 +629,9 @@ class Portal:
                 with unattended():
                     said = held.run(getattr(guest, question), ctx)
             except BaseException as exc:  # noqa: BLE001 — a panel that ends its thread is one that failed
-                said = guest.unknown(held.run(tr, "o resumo falhou: {kind}", kind=type(exc).__name__)), [], []
+                failed = {"found": "a busca falhou: {kind}", "carded": "o cartão falhou: {kind}"}.get(
+                    question, "o resumo falhou: {kind}")
+                said = held.run(guest.lost, question, held.run(tr, failed, kind=type(exc).__name__))
             ended()
             asked.set_result(said)
         thread = threading.Thread(target=work, daemon=True, name=f"quenching-panel-{guest.id}")
@@ -634,15 +639,15 @@ class Portal:
             thread.start()
         except RuntimeError:        # no thread left: say so now, and ask again next time
             ended()
-            asked.set_result((guest.unknown(partial=True), [], []))
+            asked.set_result(guest.lost(question, partial=True))
         return asked
 
-    def _answer_of(self, guest: Guest, asked: Future, until: float) -> tuple[dict, list[dict], list[dict]]:
+    def _answer_of(self, guest: Guest, asked: Future, until: float, question: str = "answers") -> tuple:
         """What `guest` answered by `until`. One that did not still opens: its screen says how its own reads go."""
         try:
             return asked.result(max(0.0, until - time.monotonic()))
         except Late:
-            return guest.unknown(text=tr("não respondeu em {n} s", n=f"{GUEST_WAIT:g}"), partial=True), [], []
+            return guest.lost(question, text=tr("não respondeu em {n} s", n=f"{GUEST_WAIT:g}"), partial=True)
 
     @staticmethod
     def _described(panel: Panel) -> dict:
@@ -660,7 +665,7 @@ class Portal:
         rows = [{**self._described(panel), "summary": {"state": "unknown", "waiting": 0, "text": "",
                                                        "source": tr(panel.source), "reason": ""}}
                 for panel in self.panels]
-        return {**self._frame(ctx, rows), "inbox": [], "today": [], **self._denied()}
+        return {**self._frame(ctx, rows), "inbox": [], "today": [], "cards": [], **self._denied()}
 
     def _frame(self, ctx: PortalContext, rows: list[dict]) -> dict:
         found = brand.read(self.root)
@@ -681,6 +686,8 @@ class Portal:
         rows, inbox, today = [], [], []
         until = time.monotonic() + GUEST_WAIT
         asked = [(guest, self._ask(guest)) for guest in self.mounted.panels]
+        carded = [(guest, self._ask(guest, "carded")) for guest in self.mounted.panels if guest.offers("card")]
+        cards = []
         with self.lock, self._one_read():
             for panel in self.panels:
                 if isinstance(panel, Guest):
@@ -693,20 +700,65 @@ class Portal:
                             kept.extend(item.payload() for item in answer(ctx))
                         except Exception:  # noqa: BLE001 — a failing list drops that panel's items only
                             pass
+                    if any(item["unread"] for item in inbox if item["panel"] == panel.id):
+                        summary["partial"] = True
+                    if type(panel).card is not Panel.card:
+                        cards.extend(self._card(panel, ctx))
         for guest, question in asked:
             summary, items, events = self._answer_of(guest, question, until)
             rows.append({**guest.describe(), "summary": summary})
             inbox.extend(items)
             today.extend(events)
-        # the single queue: heaviest state first, then oldest
-        inbox.sort(key=lambda i: (-weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
+        for guest, question in carded:
+            if (card := self._answer_of(guest, question, until, "carded")) is not None:
+                cards.append(card)
+        # the single queue: heaviest state first, then oldest; what was not read comes after what waits
+        inbox.sort(key=lambda i: (i["unread"], -weight(i["state"]), i.get("since") or "", i["panel"], i["id"]))
         today.sort(key=lambda e: e["at"], reverse=True)
         denied = self._denied()
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
-        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], **self._store_read(),
-                **self._unsent(ctx), **denied}
+        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
+                **self._store_read(), **self._unsent(ctx), **denied}
+
+    @staticmethod
+    def _card(panel: Panel, ctx: PortalContext) -> list[dict]:
+        """The card of a core panel, none or one; one that fails says why."""
+        blank = {"panel": panel.id, "title": tr(panel.title), "rows": [], "unread": "", "note": ""}
+        try:
+            card = panel.card(ctx)
+            if card is None:
+                return []
+            return [{**blank, "title": card.title, "rows": [row.payload() for row in card.rows], "unread": card.unread}]
+        except Exception as exc:  # noqa: BLE001 — one panel's failure costs its own card
+            return [{**blank, "unread": tr("o cartão falhou: {kind}", kind=type(exc).__name__)}]
+
+    def search(self) -> dict:
+        """The items the panels list for the search, the core's first, and in `unread` what was not searched."""
+        ctx = self.context()
+        until = time.monotonic() + GUEST_WAIT
+        asked = [(guest, self._ask(guest, "found")) for guest in self.mounted.panels if guest.offers("search")]
+        items, unread = [], []
+        with self.lock, self._one_read():
+            for panel in self.panels:
+                if isinstance(panel, Guest) or type(panel).search is Panel.search:
+                    continue
+                try:
+                    if why := panel.available(ctx):
+                        unread.append({"panel": panel.id, "what": tr(panel.title), "why": str(why)})
+                        continue
+                    said = panel.search(ctx)
+                    items.extend(item.payload() for item in said.items)
+                    unread.extend({"panel": panel.id, "what": what, "why": ""} for what in said.unread)
+                except Exception as exc:  # noqa: BLE001 — one panel's failure costs its own items
+                    unread.append({"panel": panel.id, "what": tr(panel.title),
+                                   "why": tr("a busca falhou: {kind}", kind=type(exc).__name__)})
+        for guest, question in asked:
+            listed, lost = self._answer_of(guest, question, until, "found")
+            items.extend(listed)
+            unread.extend(lost)
+        return {"items": items, "unread": unread}
 
     def _denied(self) -> dict:
         """`{"denied": …}` while the person is refused one of the panels' writes, else {}. The answer is the write's own

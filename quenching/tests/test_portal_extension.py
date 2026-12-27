@@ -3,16 +3,19 @@ files, and a panel that breaks contained to its own place."""
 import asyncio
 import contextlib
 import io
+import json
 import pathlib
 import re
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.portal import extension as ex
 from quenching.portal import panel as pm
+from quenching.portal import server
 
 KIT = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "js" / "kit.js"
 MAJOR, MINOR = map(int, ex.CONTRACT.split("."))
@@ -87,10 +90,12 @@ class Contract(Case):
             "dayMonth", "longDate", "clock", "ago", "daysSince", "plural", "formatNumber", "parseNumber",
             "LANGUAGE", "words"}, names)
         self.assertLessEqual({"id", "title", "section", "order", "screen", "style", "source", "cli", "icon", "links",
-                              "available", "summary", "inbox", "today", "renew", "reads", "writes"}, set(dir(pm.Panel)))
+                              "available", "summary", "inbox", "today", "renew", "reads", "writes", "search", "card"}, set(dir(pm.Panel)))
         for kind, fields in ((pm.Summary, "state waiting text source reason metrics overlap partial unset"),
-                             (pm.InboxItem, "panel id title state href since kind text action"),
+                             (pm.InboxItem, "panel id title state href since kind text action unread"),
                              (pm.PortalContext, "root project read_only caller language"), (pm.Action, "run action also"),
+                             (pm.CardRow, "text state href detail"), (pm.Card, "title rows unread"),
+                             (pm.SearchItem, "panel id title href text kind"), (pm.Search, "items unread"),
                              (pm.Caller, "id actions person credential"), (pm.Request, "method target headers"),
                              (ex.Extension, "name contract panels sections files"), (ex.Section, "id title order")):
             self.assertLessEqual(set(fields.split()), set(kind.__dataclass_fields__), kind.__name__)
@@ -283,6 +288,192 @@ class Broken(Case):
         for why, unset in ((pm.NotSetUp("no profile"), True), ("the profile is wrong", False)):
             summary = self.one(type("Off", (Jobs,), {"available": lambda self, ctx, w=why: w})()).answers(CTX)[0]
             self.assertEqual((str(why), unset), (summary["reason"], summary["unset"]))
+
+
+class Core(pm.Panel):
+    """A panel of the core beside the extension's, whose answer no panel of an extension may take away."""
+
+    id, title, section = "core", "Core", "work"
+
+    def summary(self, ctx):
+        return pm.Summary("attention", 1)
+
+    def inbox(self, ctx):
+        return [pm.InboxItem("core", "1", "waits")]
+
+
+class Served(Case):
+    def get(self, path, panel, core=None, **over):
+        portal = server.Portal(str(self.dir), "t", extensions=(acme(panel, **over),), panels=[core or Core()])
+        status, _, body = portal.handle("GET", path, {"host": "127.0.0.1:0", "x-quenching-token": "t"})
+        self.assertEqual(200, status, body)
+        return json.loads(body)
+
+    def test_an_unread_item_comes_last_without_action_and_leaves_its_count_a_floor(self):
+        items = [pm.InboxItem("jobs", "lost", "not read", state="critical", unread=True,
+                              action={"label": "Go", "write": "repair"}),
+                 pm.InboxItem("jobs", "1", "waits")]
+        said = self.get("/api/shell", type("Lost", (Jobs,), {"inbox": lambda self, ctx: items})())
+        self.assertEqual([("core", "1"), ("jobs", "1"), ("jobs", "lost")], [(i["panel"], i["id"]) for i in said["inbox"]])
+        self.assertEqual(({}, True), (said["inbox"][-1]["action"], said["inbox"][-1]["unread"]))
+        self.assertEqual({"core": False, "jobs": True}, {p["id"]: p["summary"]["partial"] for p in said["panels"]})
+
+    def test_an_unread_item_of_the_core_leaves_its_own_summary_partial(self):
+        core = type("Partly", (Core,), {"inbox": lambda self, ctx: [pm.InboxItem("core", "x", "lost", unread=True)]})()
+        said = self.get("/api/shell", Jobs(), core)
+        self.assertEqual({"core": True, "jobs": False}, {p["id"]: p["summary"]["partial"] for p in said["panels"]})
+
+    def test_a_mark_that_is_not_true_or_false_is_a_list_that_failed(self):
+        odd = type("Odd", (Jobs,), {"inbox": lambda self, ctx: [pm.InboxItem("jobs", "1", "t", unread="yes")]})()
+        summary, items, _ = self.one(odd).answers(CTX)
+        self.assertEqual((True, []), (summary["partial"], items))
+
+
+class Older(Served):
+    def test_an_extension_written_for_1_1_works_unchanged(self):
+        """Only what 1.1 had: a summary, an inbox item and an event, with no search, card or unread mark."""
+        older = type("Older", (Jobs,), {
+            "summary": lambda self, ctx: pm.Summary("attention", 1, "one waits"),
+            "inbox": lambda self, ctx: [pm.InboxItem("jobs", "1", "waits", action={"label": "Go", "write": "repair"})],
+            "today": lambda self, ctx: [pm.Event("2026-01-01T00:00:00Z", "ran")]})()
+        said = self.get("/api/shell", older, contract="1.1")
+        summary = said["panels"][-1]["summary"]
+        self.assertEqual(("attention", 1, "one waits", False, ""),
+                         tuple(summary[k] for k in ("state", "waiting", "text", "partial", "reason")))
+        item = next(i for i in said["inbox"] if i["panel"] == "jobs")
+        self.assertEqual(({"label": "Go", "write": "repair"}, False), (item["action"], item["unread"]))
+        self.assertEqual((["ran"], []), ([e["title"] for e in said["today"]], said["cards"]))
+        self.assertEqual({"items": [], "unread": []}, self.get("/api/search", older, contract="1.1"))
+
+
+def listing(search):
+    """A panel of the extension whose search is `search()`."""
+    return type("Listed", (Jobs,), {"search": lambda self, ctx: search()})()
+
+
+class Listing(pm.Panel):
+    id, title, section = "core", "Core", "work"
+
+    def search(self, ctx):
+        return pm.Search((pm.SearchItem("core", "1", "Of the core", "#/core"),))
+
+
+class Searched(Served):
+    def search(self, panel, core=None):
+        return self.get("/api/search", panel, core or Listing())
+
+    def of_the_core_and(self, said):
+        """The core's item is there whatever the extension did; the rest of the answer."""
+        self.assertEqual("Of the core", said["items"][0]["title"])
+        return said["items"][1:], [(u["panel"], u["what"], u["why"]) for u in said["unread"]]
+
+    def test_items_and_kinds_not_read_of_both(self):
+        found = pm.Search((pm.SearchItem("jobs", "7", "Nightly", "#/jobs", "daily", "Job"),), ("Datasets",))
+        items, unread = self.of_the_core_and(self.search(listing(lambda: found)))
+        self.assertEqual(([found.items[0].payload()], [("jobs", "Datasets", "")]), (items, unread))
+
+    def test_a_search_that_raises_is_named_and_takes_nothing_else(self):
+        def boom():
+            raise RuntimeError("secret")
+        for search in (boom, lambda: None, lambda: pm.Search((pm.SearchItem("core", "1", "not mine"),)),
+                       lambda: pm.Search(unread="Datasets")):
+            with self.subTest(search=search):
+                items, unread = self.of_the_core_and(self.search(listing(search)))
+                self.assertEqual(([], [("jobs", "Jobs")]), (items, [u[:2] for u in unread]))
+                self.assertIn("a busca falhou", unread[0][2])
+                self.assertNotIn("secret", unread[0][2])
+
+    def test_a_search_that_hangs_is_left_behind(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(server, "GUEST_WAIT", 0.05):
+            items, unread = self.of_the_core_and(self.search(listing(lambda: release.wait(30) and None)))
+        self.assertEqual(([], [("jobs", "Jobs", "não respondeu em 0.05 s")]), (items, unread))
+
+    def test_a_search_that_returns_too_much_is_cut_and_says_so(self):
+        def endless():
+            return pm.Search(pm.SearchItem("jobs", str(n), "t") for n in range(50 * ex.MAX_ITEMS))
+        items, unread = self.of_the_core_and(self.search(listing(endless)))
+        self.assertEqual(ex.MAX_ITEMS, len(items))
+        self.assertEqual([("jobs", "Jobs", f"uma lista foi cortada em {ex.MAX_ITEMS} itens")], unread)
+
+    def test_a_core_search_that_fails_is_named_too(self):
+        def boom(self, ctx):
+            raise ValueError
+        said = self.search(Jobs(), type("Broken", (Listing,), {"search": boom})())
+        self.assertEqual(([], [("core", "Core")]), (said["items"], [(u["panel"], u["what"]) for u in said["unread"]]))
+
+
+def carding(card):
+    """A panel of the extension whose card is `card()`."""
+    return type("Carded", (Jobs,), {"card": lambda self, ctx: card()})()
+
+
+class Shown(Core):
+    def card(self, ctx):
+        return pm.Card("Of the core", (pm.CardRow("row", href="#/core"),))
+
+
+class Carded(Served):
+    def shell(self, panel, core=None):
+        return self.get("/api/shell", panel, core or Shown())
+
+    def of_the_core_and(self, said):
+        """The core's summary, queue and card are whole whatever the extension did; the rest of the cards."""
+        self.assertEqual(1, said["panels"][0]["summary"]["waiting"])
+        self.assertIn("core", [item["panel"] for item in said["inbox"]])
+        self.assertEqual(("Of the core", "row"), (said["cards"][0]["title"], said["cards"][0]["rows"][0]["text"]))
+        return said["cards"][1:]
+
+    def test_a_card_of_each_and_none_where_none_is_given(self):
+        row = pm.CardRow("Nightly", "attention", "#/jobs", "02:00")
+        cards = self.of_the_core_and(self.shell(carding(lambda: pm.Card("Next runs", (row,)))))
+        self.assertEqual([{"panel": "jobs", "title": "Next runs", "rows": [row.payload()], "unread": "", "note": ""}],
+                         cards)
+        self.assertEqual([], self.of_the_core_and(self.shell(carding(lambda: None))))
+        self.assertEqual([], self.of_the_core_and(self.shell(Jobs())))
+
+    def test_a_search_or_a_card_set_on_the_panel_itself_is_asked_too(self):
+        panel = Jobs()
+        panel.card = lambda ctx: pm.Card("Set", (pm.CardRow("t"),))
+        panel.search = lambda ctx: pm.Search((pm.SearchItem("jobs", "1", "set"),))
+        self.assertEqual(["Set"], [c["title"] for c in self.of_the_core_and(self.shell(panel))])
+        self.assertEqual(["set"], [i["title"] for i in self.get("/api/search", panel, Core())["items"]])
+
+    def test_a_card_that_raises_is_named_and_takes_nothing_else(self):
+        def boom():
+            raise RuntimeError("secret")
+        for card in (boom, lambda: {"title": "x"}, lambda: pm.Card("x", (pm.InboxItem("jobs", "1", "t"),)),
+                     lambda: pm.Card("x", (pm.CardRow("t", "odd"),))):
+            with self.subTest(card=card):
+                said = self.shell(carding(card))
+                [drawn] = self.of_the_core_and(said)
+                self.assertEqual(("jobs", []), (drawn["panel"], drawn["rows"]))
+                self.assertIn("o cartão falhou", drawn["unread"])
+                self.assertNotIn("secret", drawn["unread"])
+                self.assertEqual("ok", said["panels"][-1]["summary"]["state"], "its summary stands")
+
+    def test_a_card_that_hangs_leaves_the_summary_of_its_panel(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        with mock.patch.object(server, "GUEST_WAIT", 0.5):
+            said = self.shell(carding(lambda: release.wait(30) and None))
+        [drawn] = self.of_the_core_and(said)
+        self.assertEqual("não respondeu em 0.5 s", drawn["unread"])
+        self.assertEqual("ok", said["panels"][-1]["summary"]["state"])
+
+    def test_a_card_that_returns_too_much_is_cut_and_says_so(self):
+        def endless():
+            return pm.Card("x", (pm.CardRow(str(n)) for n in range(50 * ex.MAX_ROWS)))
+        [drawn] = self.of_the_core_and(self.shell(carding(endless)))
+        self.assertEqual(ex.MAX_ROWS, len(drawn["rows"]))
+        self.assertEqual(f"o cartão foi cortado em {ex.MAX_ROWS} linhas", drawn["note"])
+
+    def test_a_core_card_that_fails_is_named_too(self):
+        def boom(self, ctx):
+            raise ValueError
+        said = self.shell(Jobs(), type("Broken", (Core,), {"card": boom})())
+        self.assertEqual([("core", "o cartão falhou: ValueError")], [(c["panel"], c["unread"]) for c in said["cards"]])
 
 
 class Person(unittest.TestCase):
