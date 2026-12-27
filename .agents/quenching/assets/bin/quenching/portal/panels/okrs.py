@@ -14,7 +14,7 @@ from typing import Any, Mapping
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, Link, Panel, PortalContext, Refused, Summary
 from quenching.portal.panels import marcos
-from quenching.portal.panels.reading import abandoned, lane, marked, spec_ref
+from quenching.portal.panels.reading import abandoned, lane, marked, shown_reason, spec_ref
 from quenching.portal.panels.tarefas import CONFLICT_MARKERS
 from quenching.portal.words import language, noted, order, tr, trn
 
@@ -118,7 +118,7 @@ class Okrs(Panel):
         code, payload = self.loan().verb(ctx.root, list(argv), None)
         if code != 0 or payload.get("ok") is False:
             name = str(payload.get("code") or "sp-portal-verb")
-            message = str(payload.get("message") or payload.get("error") or name)
+            message = shown_reason(payload.get("message") or payload.get("error") or name, name)
             if any(m in name for m in CONFLICT_MARKERS) and name != "sp-scope-conflict":
                 raise _lost_race(name)
             if "read-only" in name or "role" in name:

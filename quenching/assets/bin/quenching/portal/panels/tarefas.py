@@ -419,7 +419,7 @@ class Tarefas(Panel):
     @staticmethod
     def _refuse(payload: Mapping[str, Any]):
         code = str(payload.get("code") or "sp-portal-verb")
-        message = str(payload.get("message") or payload.get("error") or code)
+        message = shown_reason(payload.get("message") or payload.get("error") or code, code)
         if any(m in code for m in CONFLICT_MARKERS):
             raise Refused(409, code, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
                                         message=message))
@@ -539,7 +539,7 @@ class Tarefas(Panel):
         try:
             feed = self._verb(ctx, "activity", "--kind", "archive", "--since", since, "--limit", str(MAX_EVENTS))
         except Refused as error:
-            return None, "" if error.code == "sp-activity-unsupported" else shown_reason(error.message)
+            return None, "" if error.code == "sp-activity-unsupported" else error.message
         rows = self._everything(ctx)
         found: dict[str, tuple[dict, str]] = {}
         for event in reversed(feed.get("events") or ()):
@@ -1071,9 +1071,11 @@ class Tarefas(Panel):
         code, payload = self.loan().verb(ctx.root, ["schedule", "--all"], None)
         why = ""
         if code or payload.get("ok") is False:
-            why = tr("dependências em ciclo, {list}",
-                     list=" → ".join("#" + str(i) for i in payload["cycle"])) if payload.get("cycle") else \
-                shown_reason(payload.get("message") or payload.get("error") or tr("o cronograma não respondeu"))
+            said = payload.get("message") or payload.get("error")
+            if payload.get("cycle"):
+                why = tr("dependências em ciclo, {list}", list=" → ".join("#" + str(i) for i in payload["cycle"]))
+            else:
+                why = shown_reason(said, str(payload.get("code") or "")) if said else tr("o cronograma não respondeu")
         return {str(n["id"]): n for n in payload.get("nodes") or ()}, why
 
     def _dates(self, ctx: PortalContext) -> tuple[dict[str, dict], list[str]]:

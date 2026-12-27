@@ -590,7 +590,10 @@ class Portal:
     def _store_read(self) -> dict:
         """`{"storeRead": …}` while the store's last fetch stands refused, else {}."""
         notice = getattr(self.store, "read_notice", lambda: None)()
-        return {"storeRead": notice} if notice else {}
+        if not notice:
+            return {}
+        return {"storeRead": {"code": notice["code"], "refusal": notice["refusal"],
+                              "message": shown_reason(notice["message"], str(notice["refusal"]))}}
 
     def _place(self, before: str = "") -> str:
         """Where the project is on disk, for the person at this machine only."""
@@ -757,7 +760,10 @@ class Portal:
         """`{"unsent": …}` while writes of this clone are not on the remote and this portal may send them."""
         read = getattr(self.lender, "send_state", None)
         state = read(self.root) if read and not ctx.read_only else None
-        return {"unsent": state} if state else {}
+        if not state:
+            return {}
+        why = state.get("message")
+        return {"unsent": {**state, "message": shown_reason(why, str(state.get("code"))) if why else ""}}
 
     def _read(self, panel_id: str, name: str, query: dict, headers: dict):
         panel = self.panel(panel_id)

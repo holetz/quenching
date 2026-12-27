@@ -19,6 +19,8 @@ from test_specs_git_backend import _sh
 from test_portal_send import SendCase
 from test_portal_revisao import PORT, TOKEN
 from quenching.portal import server as srv
+from quenching.portal import words
+from quenching.portal.panels.reading import shown_reason
 from quenching.portal.panels import portfolio
 from quenching.common import git as common_git
 from quenching.common.remote import without_credentials
@@ -190,8 +192,30 @@ class Unattended(SendCase):
         store_loan.send_soon(self.a, 0)
         self.settle()
         shown = self.shell()
-        self.assertIn("access_token=***", shown["unsent"]["message"])
+        self.assertNotIn("127.0.0.1", shown["unsent"]["message"])
         self.assertNotIn("abc123", json.dumps(shown))
+
+    def test_a_refused_ssh_key_is_said_by_its_cause_and_never_with_the_remote_address(self):
+        ssh = os.path.join(self.a, ".git", "refusing-ssh")
+        with open(ssh, "w") as handle:
+            handle.write("#!/bin/sh\necho 'git@forge.example: Permission denied (publickey).' >&2\nexit 255\n")
+        os.chmod(ssh, 0o755)
+        with mock.patch.object(store_loan, "send_soon"):
+            self.say("kept")
+        _sh(self.a, "remote", "set-url", "origin", "git@forge.example:acme/specs.git")
+        with mock.patch.dict(os.environ, {"GIT_SSH_COMMAND": ssh, "GIT_SSH_VARIANT": "simple"}):
+            refused = store_loan.verb(self.a, ["push"], None)[1]["message"]
+            self.assertIn("forge.example", refused)     # `cq specs` itself names the remote
+            for language, said in (("pt-BR", "sem permissão; o detalhe está no terminal do portal"),
+                                   ("en", "no permission; the details are in the portal's terminal")):
+                with words.speaking(language):
+                    self.assertEqual(said, shown_reason(refused))
+            store_loan.send_soon(self.a, 0)
+            self.settle()
+            shown = self.shell()
+        self.assertEqual(("sp-portal-auth", shown_reason(refused)),
+                         (shown["unsent"]["code"], shown["unsent"]["message"]))
+        self.assertNotIn("forge.example", json.dumps(shown))
 
 
 if __name__ == "__main__":

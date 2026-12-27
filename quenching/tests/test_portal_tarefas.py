@@ -23,6 +23,7 @@ from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal import words
 from quenching.portal.panels import all_panels, tarefas
+from quenching.portal.panels.reading import shown_reason
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
@@ -663,7 +664,7 @@ class Reads(StoreCase):
 
         panel = tarefas.Tarefas(loan=Feed())
         metric, = (m for m in panel.summary(self.ctx).metrics if m.label == "Concluídas")
-        self.assertEqual(("—", "fetch of <url> into <path> and <path> was refused"), (metric.value, metric.unread))
+        self.assertEqual(("—", shown_reason("")), (metric.value, metric.unread))
         lane, = (lane for lane in panel.board(self.ctx, {})["lanes"] if lane["lane"] == "done")
         self.assertEqual((metric.unread, []), (lane["unread"], lane["cards"]))
         self.assertNotIn("count", lane)
@@ -683,7 +684,7 @@ class Reads(StoreCase):
                            "message": "git@forge.example:acme/specs.git could not be fetched into /opt/mirror"}
 
         shown = tarefas.Tarefas(loan=Cut()).spec(self.ctx, {"id": self.alfa})
-        self.assertEqual("<url> could not be fetched into <path>", shown["schedule_unread"])
+        self.assertEqual(shown_reason(""), shown["schedule_unread"])
         self.assertNotIn("schedule_unread", self.panel.spec(self.ctx, {"id": self.alfa}))
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):

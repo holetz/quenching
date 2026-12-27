@@ -18,6 +18,8 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common import lent
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
+from quenching.portal import words
+from quenching.portal.panels.reading import shown_reason
 from quenching.specs.backends.memory import MemoryBackend
 
 TOKEN = "t0ken"
@@ -131,6 +133,44 @@ class Case(unittest.TestCase):
         return json.loads(answer[2]).get("code")
 
 
+class ShownReason(unittest.TestCase):
+    """A screen gets the sentence of a cause and none of the refusal's words; the terminal gets the words."""
+
+    def said(self, message, code="", language="en"):
+        out = io.StringIO()
+        with words.speaking(language), contextlib.redirect_stderr(out):
+            reason = shown_reason(message, code)
+        return reason.partition(";")[0], out.getvalue()
+
+    def test_each_cause_has_one_sentence_and_no_piece_of_the_refusal(self):
+        for message, code, cause in (
+                ("git@host.example: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+                 "sp-git-fetch-failed", "no permission"),
+                ("ssh: connect to 'host.example:acme/specs.git': Could not resolve host", "", "no network to the "
+                 "remote repository"),
+                ("fatal: '/srv/my repos/acme specs.git' does not appear to be a git repository", "", "not found"),
+                ("ssh: connect to host host.example port 22: Connection timed out", "", "the answer timed out"),
+                ("! [rejected] quenching -> quenching (non-fast-forward)", "", "conflict with another write"),
+                ("unexpected /srv/my repos of host.example", "", "the store refused the request"),
+                ("anything at all", "sp-git-stale-write", "conflict with another write")):
+            with self.subTest(message=message):
+                reason, told = self.said(message, code)
+                self.assertEqual(cause, reason)
+                self.assertIn(" ".join(message.split()), told)
+
+    def test_the_sentence_is_in_the_language_of_the_page_and_is_not_judged_twice(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            first = shown_reason("Permission denied")
+        self.assertEqual("sem permissão; o detalhe está no terminal do portal", first)
+        with contextlib.redirect_stderr(io.StringIO()) as out:
+            self.assertEqual((first, ""), (shown_reason(first), out.getvalue()))
+
+    def test_a_long_refusal_is_read_only_from_its_two_ends(self):
+        reason, told = self.said("@/a. " * 8000 + "Connection refused")
+        self.assertEqual("no network to the remote repository", reason)
+        self.assertLess(len(told), 2200)
+
+
 class Shell(Case):
     def test_the_shell_lists_panels_in_section_order_with_summaries_and_the_inbox(self):
         self.post("/api/panels/notes/add", {"text": "um"})
@@ -161,7 +201,7 @@ class Shell(Case):
         self.notes.inbox = self.notes.today = refuse
         shell = json.loads(self.get("/api/shell")[2])
         self.assertTrue(shell["panels"][0]["summary"]["partial"])
-        self.assertEqual([{"panel": "Notas", "reason": "<url> and <path> were refused"}], shell["today_unread"])
+        self.assertEqual([{"panel": "Notas", "reason": shown_reason("")}], shell["today_unread"])
         self.assertNotIn("today_since", shell)
 
     def test_a_today_that_left_events_out_says_from_what_time_it_covers(self):
@@ -260,7 +300,7 @@ class Refresh(Case):
     def test_a_store_that_did_not_answer_is_said(self):
         notice = {"code": "sp-store-read-refused", "refusal": "sp-git-fetch-failed", "message": "no"}
         self.portal.store.read_notice = lambda: notice
-        self.assertEqual(notice, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
+        self.assertEqual({**notice, "message": shown_reason("no")}, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
 
     def test_the_gates_of_a_post_hold(self):
         for headers, status in ((HOST, 403), ({**HOST, **ORIGIN}, 401), ({**AUTH, **ORIGIN}, 415)):

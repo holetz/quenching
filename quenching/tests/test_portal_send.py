@@ -12,6 +12,7 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from test_specs_git_backend import _sh
 from test_portal_revisao import Portal
 from test_specs_notes import PEOPLE
+from quenching.portal.panels.reading import shown_reason
 from quenching.specs import store_loan
 from quenching.specs.backends.git import GitBackend
 
@@ -178,7 +179,7 @@ class Sending(SendCase):
         self.assertEqual(["sent, not closed"], self.remote_texts())
         unsent = self.shell()["unsent"]
         self.assertEqual((False, "sp-git-pending-unclosed"), (unsent["sending"], unsent["code"]))
-        self.assertIn("quenching.lock", unsent["message"])
+        self.assertEqual(shown_reason(""), unsent["message"])    # the file is named in the terminal only
         os.remove(lock)
         status, data = self.call("POST", "/api/send", {})
         self.assertEqual(200, status, data)

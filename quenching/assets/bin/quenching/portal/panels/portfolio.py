@@ -191,7 +191,7 @@ class Portfolio(Panel):
         code, payload = self.loan().verb(ctx.root, list(argv), None)
         if code != 0 or payload.get("ok") is False:
             name = str(payload.get("code") or "sp-portal-verb")
-            message = str(payload.get("message") or payload.get("error") or name)
+            message = shown_reason(payload.get("message") or payload.get("error") or name, name)
             # `sp-scope-conflict` and friends are bad requests, not a lost race.
             if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
                 raise Refused(409, name, tr("o store mudou depois da leitura ({message}); recarregue e tente de novo",
@@ -623,7 +623,7 @@ class Portfolio(Panel):
             try:
                 held = (time.monotonic(), self._verb(ctx, "flow"))
             except Refused as error:
-                return {}, shown_reason(error.message)
+                return {}, error.message
             self._history[ctx.root] = held
         return held[1], ""
 

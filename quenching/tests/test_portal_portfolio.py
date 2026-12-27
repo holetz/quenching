@@ -256,7 +256,7 @@ class HistoryNotRead(StoreCase):
         shown = panel.portfolio(self.ctx, {})["indicators"]
         self.assertEqual(["Entregas em 4 semanas", "Lead time mediano", "Espera por decisão", "Acima do prazo habitual"],
                          [i["label"] for i in shown])
-        self.assertEqual({("—", "<url> was refused at <path>")},
+        self.assertEqual({("—", reading.shown_reason(""))},
                          {(i["value"], i["unread"]) for i in shown if "unread" in i})
         loan.refused = False
         self.assertEqual(["Espera por decisão"], [i["label"] for i in panel.portfolio(self.ctx, {})["indicators"]])
