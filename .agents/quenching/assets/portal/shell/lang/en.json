@@ -1005,6 +1005,8 @@
  "ninguém": "nobody",
  "ninguém enquanto a configuração não é lida": "nobody while the configuration is not read",
  "ninguém enquanto a política de papéis de {file} não puder ser lida": "nobody while the role policy in {file} cannot be read",
+ "o anfitrião deste portal não permite que você faça isto": "the host of this portal does not allow you to do this",
+ "ninguém enquanto a gravação pelo portal não for permitida": "nobody until writing through the portal is allowed",
  "ninguém: este portal só lê": "nobody: this portal only reads",
  "no caminho crítico": "on the critical path",
  "no limite": "at the limit",
