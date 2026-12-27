@@ -28,6 +28,7 @@ from quenching.common.config import config_name_for, find_repo_root, repository_
 from quenching.common.git import _git_run, _kill_tree
 from quenching.common.output import stderr
 from quenching.common.scopes import RECORDED_AS, SCOPES
+from quenching.common.shell_words import script_position
 from quenching.config.ci import GATE_RECORD, GATE_RECORD_SCHEMA
 from quenching.proof.checks import _TARGET_SLOT
 from quenching.proof.config import _cost
@@ -41,6 +42,7 @@ _TAIL_BYTES = 64 * 1024
 _SLOT = "\ue000"
 # The option after which a shell reads one word as its script.
 _SCRIPT_OPTION = re.compile(r"-\w*c")
+_SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "ash")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 # What a wrapper answers for a child ended by SIGINT, SIGKILL or SIGTERM.
 _KILLED = (130, 137, 143)
@@ -82,6 +84,18 @@ def _reads_as_shell(text: str) -> bool:
     return any(char.isspace() or char in "'\"\\" for char in text) or _shell_character(text) is not None
 
 
+def _shell_scripts(words: list[str]) -> set[int]:
+    """The positions of the words a shell of `words` runs as its script, the shell called by name
+    or by path, whatever runs it (`env`, `timeout`)."""
+    found = set()
+    for start, word in enumerate(words, 1):
+        if re.split(r"[/\\]", word)[-1].removesuffix(".exe") in _SHELLS:
+            at = script_position(words[start:])
+            if at is not None:
+                found.add(start + at)
+    return found
+
+
 def split(command: str, target: str | None = None) -> tuple[dict[str, str], list[str]]:
     """`(environment, argv)` of a declared command, its slot filled by `target` as part of one word."""
     text = _TARGET_SLOT.sub(_SLOT, command) if target is not None else command
@@ -94,8 +108,12 @@ def split(command: str, target: str | None = None) -> tuple[dict[str, str], list
     except ValueError as exc:
         raise RunRefusal("pf-run-shell", f"`{command}` cannot be read: {exc}") from exc
     if target is not None:
-        for before, word in zip(["", *words], words):
-            script = _SCRIPT_OPTION.fullmatch(before) or _reads_as_shell(word.replace(_SLOT, ""))
+        scripts = _shell_scripts(words)
+        if any(words[at].strip(" \t\r\n;'\"") == _SLOT for at in scripts):
+            raise RunRefusal("pf-run-target", f"`{command}` makes the target the whole script of a shell, which "
+                             "would run it as a command: to run a script file, give it to the shell without `-c`")
+        for at, (before, word) in enumerate(zip(["", *words], words)):
+            script = at in scripts or _SCRIPT_OPTION.fullmatch(before) or _reads_as_shell(word.replace(_SLOT, ""))
             if _SLOT in word and script and _reads_as_shell(target):
                 raise RunRefusal("pf-run-target", f"`{command}` puts the target inside a script, where a shell would "
                                  f"interpret {target!r}: give a plain path, or declare the slot as a word of its own")
