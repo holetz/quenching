@@ -190,8 +190,21 @@ class Backlog(Store):
         self.assertEqual([{"theme": "retry", "open": 1}], said["themes"])
         self.assertEqual([ident], [f["id"] for f in
                                    self.ok("findings", "--theme", "retry")["findings"]])
+        with_no_cap = self.backlog("--batch", "5")
+        self.assertEqual((False, None, 1), (with_no_cap["capped"], with_no_cap["cap"],
+                                            len(with_no_cap["lines"])))
         capped = self.backlog("--cap", "1", "--batch", "5", exit_code=0)
         self.assertEqual((True, 1, []), (capped["capped"], capped["remaining"], capped["lines"]))
+
+    def test_sixty_open_imported_findings_stop_nothing_without_a_cap(self):
+        self.add(*(f"defect number {n} stays" for n in range(61)))
+        for line in self.backlog("--batch", "60")["lines"]:
+            self.ok("finding-new", "--title", f"t{line['hash']}", "--severity", "low", "--effect",
+                    f"e{line['hash']} x{line['hash'][::-1]}", "--recommendation", "repair it",
+                    "--stage", "import", "--spec", str(line["spec"]), "--key", line["key"])
+        said = self.backlog("--batch", "5")
+        self.assertEqual((60, False, 1, 1), (said["openImported"], said["capped"],
+                                             said["remaining"], len(said["lines"])))
 
     def test_a_spec_being_built_is_deferred(self):
         ident = self.add(*OLD)

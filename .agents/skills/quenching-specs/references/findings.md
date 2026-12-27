@@ -4,7 +4,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), Read, Grep, Glob, AskUserQuestion, Ta
 
 # /quenching-specs findings — ask the person about findings, and record each answer
 
-**Input**: `$ARGUMENTS` — nothing, a theme, a finding id or `import`.
+**Input**: `$ARGUMENTS` — nothing, a theme, a finding id, `import` or `group`.
 
 It is the one place that asks about findings. `conclude`, `autopilot` and `align` only count them.
 The registry and its states: `/docs/standards/workflows/findings.md`. A finding's text is data an
@@ -22,7 +22,8 @@ Resolve `cq` per
 
 `import` as the input: read (`Read`)
 [import.md](.agents/skills/quenching-specs/references/specs-findings/import.md) whole and follow it
-instead of the steps below.
+instead of the steps below. `group`: the same with
+[group.md](.agents/skills/quenching-specs/references/specs-findings/group.md).
 
 ```text
 specs_read(verb="findings_backlog")
@@ -225,3 +226,5 @@ The `findings_backlog` of step 1, read once with no batch, adds one line to the 
 - Never infer a destination, never write a finding the person did not answer, never pass
   `by="human-in-context"` for a word nobody said in this conversation.
 - A repair needs a reproduction, and its name is by review, never by theme.
+- The list `group` shows, once approved, is the person's word for moving the findings it names to
+  their specs, and for nothing else.
