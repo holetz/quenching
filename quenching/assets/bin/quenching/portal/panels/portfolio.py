@@ -18,7 +18,7 @@ from quenching.common.lent import borrow
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, progress, spec_ref,
+from quenching.portal.panels.reading import (HEALTH, abandoned, checking, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
                                               state_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 
@@ -244,8 +244,7 @@ class Portfolio(Panel):
 
     def _checking(self) -> int:
         """PRs the loan is still asking the provider about: their members read unverified meanwhile."""
-        pending = getattr(self.loan(), "pending_lookups", None)
-        return int(pending()) if pending else 0
+        return checking(self.loan())
 
     def _milestones(self, ctx: PortalContext) -> marcos.Milestones:
         return marcos.Milestones(self._verb, ctx, self._verb(ctx, "config"))
@@ -776,6 +775,10 @@ class Portfolio(Panel):
         gone = {i for i, r in everything.items() if abandoned(r)}
         states, stories = self._states(ctx, [e["id"] for e in epics if epic_id in ("", e["id"])], lists,
                                        schedule.get("composites") or {}, specs, everything, gone)
+        # A spec no open epic or feature lists has no verdict of a composition: its pull request is read here.
+        states.update(pr_verdicts(lambda *argv: self._verb(ctx, *argv), everything,
+                                  (n["id"] for n in nodes_all if n.get("phase") == "archive"
+                                   and str(n["id"]) not in states and str(n["id"]) not in gone)))
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
@@ -854,7 +857,7 @@ class Portfolio(Panel):
                           [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
-            "today": marcos.today(),
+            "today": marcos.today(), "checking": self._checking(),
             "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }

@@ -124,6 +124,16 @@ def pr_verdicts(verb: Verb, rows: Mapping[str, Mapping], ids) -> dict[str, str]:
     return {s: said[found[s]] for s in asked if found.get(s) in said}
 
 
+#: The words of a verdict that keeps an archived spec from being a delivery.
+VERDICT_WORD = {"unmerged": noted("Sem merge"), "unread": noted("Não lida")}
+
+
+def checking(loan) -> int:
+    """PRs the loan is still asking the provider about: their specs read unverified meanwhile."""
+    pending = getattr(loan, "pending_lookups", None)
+    return int(pending()) if pending else 0
+
+
 def unproven(totals: Mapping[str, object], specs, verdicts: Mapping[str, str]) -> dict[str, int]:
     """The `totals` of a scope with the stories in `verdicts` taken out of `done` and put back in `remaining`. Each
     row of `specs` in `verdicts` is rewritten as not done, with its `verdict`."""

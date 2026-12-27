@@ -108,5 +108,70 @@ class MarcosAndProjeto(Archived):
         self.assertEqual(0, found["checking"])
 
 
+class BoardSpecPageAndGantt(Archived):
+    def board(self, refuse=False):
+        events = [{"at": f"{tarefas.today()}T12:00:00Z", "spec": int(s), "kind": "archive"} for s in self.spec.values()]
+
+        class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+            pending_lookups = staticmethod(lambda: 2)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] == "activity":
+                    return 0, {"count": len(events), "omitted": 0, "events": events}
+                if refuse and argv[0] == "verdicts":
+                    return 2, {"ok": False, "code": "sp-git-fetch", "message": "no"}
+                return store_loan.verb(root, argv, stdin)
+
+        return tarefas.Tarefas(loan=Feed())
+
+    def done(self, panel):
+        data = panel.board(self.ctx, {})
+        lane, = (one for one in data["lanes"] if one["lane"] == "done")
+        return data, lane, {c["id"]: c.get("verdict") for c in data["done"]}
+
+    def test_the_board_keeps_the_card_with_its_word_and_out_of_the_done_counts(self):
+        panel = self.board()
+        data, lane, cards = self.done(panel)
+        self.assertEqual({self.spec["merged"]: None, self.spec["unmerged"]: "unmerged",
+                          self.spec["unread"]: "unread", self.spec["bare"]: None}, cards)
+        self.assertEqual((2, True, 2), (lane["count"], lane["floor"], data["checking"]))
+        metric, = (m for m in panel.summary(self.ctx).metrics if m.label == "Concluídas")
+        self.assertEqual(("ao menos 2", "nos últimos 7 dias · consultando 2 PRs"), (metric.value, metric.text))
+
+    def test_a_refused_read_leaves_every_looked_up_card_unread(self):
+        _, lane, cards = self.done(self.board(refuse=True))
+        self.assertEqual((1, ["unread"] * 3), (lane["count"], sorted(v for v in cards.values() if v)))
+
+    def test_the_spec_page_ends_its_trail_on_the_verdict(self):
+        panel = tarefas.Tarefas(loan=store_loan)
+        for kind, step, state, title in (("merged", "done", "done", "Concluída"),
+                                         ("unmerged", "unmerged", "current", "Sem merge"),
+                                         ("unread", "unread", "current", "Não lida"),
+                                         ("bare", "done", "done", "Concluída")):
+            with self.subTest(kind=kind):
+                page = panel.spec(self.ctx, {"id": self.spec[kind]})
+                self.assertEqual((step, state, title),
+                                 (page["lane"], page["trail"][-1]["state"], page["trail"][-1]["title"]))
+                (milestone,) = (m for m in page["milestones"] if m["id"] == kind)
+                self.assertEqual(step not in ("done",), bool(milestone["forecast_off"]))
+
+    def test_a_dependency_row_says_the_verdict(self):
+        for kind in ("merged", "unmerged", "unread"):
+            self.cli("depends", "--spec", self.alfa, "--add", self.spec[kind])
+        page = tarefas.Tarefas(loan=store_loan).spec(self.ctx, {"id": self.alfa})
+        self.assertEqual({self.spec["merged"]: "done", self.spec["unmerged"]: "unmerged",
+                          self.spec["unread"]: "unread"}, {r["id"]: r["lane"] for r in page["depends_on"]})
+
+    def test_a_loose_gantt_bar_says_the_verdict(self):
+        found = self.panel.gantt(self.ctx, {})
+        states = {b["id"]: b["state"] for b in found["bars"]}
+        for kind, state in (("merged", "done"), ("unmerged", "unmerged"), ("unread", "unread"), ("bare", "done")):
+            with self.subTest(kind=kind):
+                self.assertEqual((state, state), (states[self.spec[kind]], found["items"][self.spec[kind]]["state"]))
+        self.assertEqual(0, found["checking"])
+
+
 if __name__ == "__main__":
     unittest.main()
