@@ -302,7 +302,13 @@ class Portfolio(Panel):
                                          for spec in {m["spec"] for m in members}
                                          if level_of(specs.get(spec) or {}) == "feature")
         found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
-        return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
+        over = ("done", "dropped")
+        unfinished = [m["spec"] for m in members if m["spec"] and m["state"] not in over
+                      # a feature with every story over is over for the milestones it serves, as on the epic page
+                      and not (m["stories"] and all(state in over for state, _ in m["stories"].values()))]
+        unfinished += [s for m in members for s, (state, _) in (m["stories"] or {}).items() if state not in over]
+        unfinished += [s for s, state in carried.items() if s and state not in over]
+        return {**base, "unfinished": unfinished, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step([*({**m, "state": "unsure"} if m["label"] in unsure and m["state"] == "design" else m
                                       for m in members), *inside], specs),
@@ -408,14 +414,19 @@ class Portfolio(Panel):
                             for ident, name, due, _ in self._declared(ctx)))
 
     def card(self, ctx: PortalContext) -> Card | None:
-        """The nearest dates of the milestones not delivered, the overdue ones first."""
+        """The nearest dates of the milestones not delivered, by a person or by their stories, the overdue ones first.
+        Scopes are read in date order, only until the card is full."""
         ahead = sorted((due, ident, name) for ident, name, due, delivered in self._declared(ctx)
                        if due and not delivered)
         today = marcos.today()
-        rows = tuple(CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
+        rows: list[CardRow] = []
+        while ahead and len(rows) < NEXT_MILESTONES:      # as many scopes as the card still misses, never every one
+            nearest, ahead = ahead[:NEXT_MILESTONES - len(rows)], ahead[NEXT_MILESTONES - len(rows):]
+            over = marcos.done_by_stories(self._verb, ctx, [ident for _, ident, _ in nearest])
+            rows += [CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
                              tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due))
-                     for due, ident, name in ahead[:NEXT_MILESTONES])
-        return Card(tr("Próximos marcos"), rows) if rows else None
+                     for due, ident, name in nearest if ident not in over]
+        return Card(tr("Próximos marcos"), tuple(rows)) if rows else None
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
@@ -454,12 +465,11 @@ class Portfolio(Panel):
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
             kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
-            stories = {*below, *(s for s in own if level_of(specs.get(s) or {}) != "feature")} - releases
             row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
-                           "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
+                           "stories": sum(row["segments"].values()), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
-            row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
+            row["next_milestone"] = milestones.next_of([row["id"], *row.pop("unfinished", ())])
             row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
         # A story of a feature that is itself outside every epic is counted inside its feature.
         outside = [s for s in specs.values() if s.get("level") != "epic" and s["id"] not in inside]

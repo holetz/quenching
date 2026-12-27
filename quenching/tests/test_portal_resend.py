@@ -129,6 +129,28 @@ assert.match(said(), /o store quebrou/);
 assert.doesNotMatch(said(), /{UNSURE}/);""")
 
 
+    def test_a_session_that_ended_keeps_the_key(self):
+        for name, fixture in FORMS.items():
+            for status in (401, 403):
+                with self.subTest(form=name, status=status):
+                    lost, refused, again = [body for _, body in self.sent(fixture, f"""
+routes[W] = ["cut", [{status}, {{ message: "a sessão terminou" }}], {{ ok: true }}];
+await type(field(), "um texto");
+await sendForm();
+await sendForm();
+await sendForm();""")]
+                    self.assertEqual(lost["form_key"], again["form_key"])
+
+    def test_a_write_done_in_part_is_said_with_what_was_written(self):
+        self.shell("""
+const partly = "O remoto não respondeu — já gravado: o time de #1.";
+routes["/w"] = [[409, { code: "sp-git-fetch-failed", message: partly, partial: true }]];
+await assert.rejects(api("/w", { method: "POST", body: {} }), (e) => e.message === partly);
+routes["/w"] = [[409, { code: "sp-git-fetch-failed", message: "do servidor" }]];
+await assert.rejects(api("/w", { method: "POST", body: {} }), (e) => e.message === "O remoto não respondeu.");
+""")
+
+
 class WrittenOnce(revisao_tests.Portal, Screens):
     def setUp(self):
         super().setUp()
