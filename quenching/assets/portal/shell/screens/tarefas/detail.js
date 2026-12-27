@@ -521,32 +521,22 @@ function withNoted(groups, noting) {
 
 export function DecideView({ tick }) {
   const [notice, setNotice] = useState(null);
-  const [asking, setAsking] = useState(null);
   const [noting, setNoting] = useState(null);   // a nota aberta: o item, e a pessoa e o lugar da linha dele
-  // Recusadas por terem mudado: a fila não mostra o texto, então a linha passa a levar à spec em vez de aprovar.
-  const [changed, setChanged] = useState([]);
   const decide = useResource(read("decide"), tick);
   const done = (n) => { setNotice(n); setNoting(null); decide.reload(); };
-  const approve = async () => {
-    try { await write("approve", { spec: asking.spec, version: asking.version }); done({ kind: "ok", text: tr("#{id} aprovada.", { id: asking.spec }) }); } catch (e) {
-      if (e.status === 409) setChanged((was) => [...was, asking.spec]);
-      done({ ...toNotice(e), ...(e.status === 409 ? { href: asking.href } : {}) });
-    }
-  };
   // Um item que espera duas pessoas aparece nas duas: a nota aberta é a daquele grupo.
   const row = (d, item, group) => {
     const open = Boolean(noting && noting.id === item.id && noting.person === (group.person || "-"));
+    const notable = d.writable && item.actions.includes("note") && may(d, noteWrite(item));
+    const readable = item.kind === "approval" && !item.gone;   // só a tela da spec, que mostra o texto, aprova
     return html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
       <${Tag} tone=${item.kind === "approval" ? "accent" : item.kind === "step" ? "neutral" : "critical"}>${item.kind === "approval" ? tr("Aprovar") : item.kind === "step" ? tr("Etapa humana") : tr("Decidir")}<//>
       <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note" data-test=${item.gone ? "decide-gone" : undefined}>${item.where} · ${item.gone ? tr("saiu da fila enquanto você escrevia") : item.reason}</span></div>
       ${item.spec ? html`<span class="note" data-test="minutes">${tr("atenção: {minutes}", { minutes: minutesText(item.minutes) })}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
-      ${d.writable && item.actions.includes("note") && (may(d, noteWrite(item)) || may(d, "tarefas/approve")) ? html`<span class="page-actions">
-        ${may(d, noteWrite(item)) ? html`<button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? null : { id: item.id, item, at: group.ids.indexOf(item.id), person: group.person || "-", name: group.name })}>${item.note ? tr("Nota") : tr("Descoberta")}</button>` : null}
-        ${d.can_approve && may(d, "tarefas/approve") && item.actions.includes("approve") && !item.gone ? changed.includes(item.spec)
-          ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>${tr("Ler a spec")}</a>`
-          : html`<button type="button" class="btn btn-small btn-accent" data-test="decide-approve"
-          onClick=${() => setAsking(item)}>${tr("Aprovar")}</button>` : null}</span>` : null}
+      ${notable || readable ? html`<span class="page-actions">
+        ${notable ? html`<button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? null : { id: item.id, item, at: group.ids.indexOf(item.id), person: group.person || "-", name: group.name })}>${item.note ? tr("Nota") : tr("Descoberta")}</button>` : null}
+        ${readable ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>${tr("Ler e aprovar")}</a>` : null}</span>` : null}
       ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} onStale=${decide.reload} /></div>` : null}
     </li>`;
   };
@@ -561,7 +551,6 @@ export function DecideView({ tick }) {
       const asks = [...(d.items.some((i) => i.kind === "approval") ? [["tarefas/approve", tr("aprovar")]] : []),
         ...d.items.filter((i) => i.actions.includes("note")).map((i) => [noteWrite(i), i.note ? tr("responder notas") : tr("registrar descoberta")])];
       return html`${d.writable ? html`<${RoleNote} data=${d} writes=${asks} />` : null}${d.approve_how && may(d, "tarefas/approve") && d.items.some((i) => i.kind === "approval") ? html`<div class="notice" data-test="approve-how"><p>${inline(d.approve_how)}</p></div>` : null}${groups.map((g) => html`<${Card} flush title=${g.name} note=${g.kept ? "" : askedText(g)} key=${g.person || "-"} data-test="decide-view" data-person=${d.people ? g.person || "" : undefined}>
-          <ul class="queue">${g.ids.map((id) => row(d, item(id), g))}</ul><//>`)}
-      ${asking ? html`<${Confirm} text=${approveText(asking.spec, asking.title)} action=${tr("Aprovar")} onClose=${() => setAsking(null)} onConfirm=${approve} />` : null}`;
+          <ul class="queue">${g.ids.map((id) => row(d, item(id), g))}</ul><//>`)}`;
     }}<//><//>`;
 }

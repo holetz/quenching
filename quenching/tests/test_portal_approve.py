@@ -132,10 +132,10 @@ class Approval(fixtures.StoreCase):
         self.rewrite(lambda t: edited(t, "Proposal"))
         self.assertTrue(self.cli("record", self.beta, "approved", "--set=by=human-in-context")["ok"])
 
-    def test_every_screen_that_approves_sends_a_version(self):
+    def test_the_screen_that_approves_sends_a_version(self):
         detail = (SCREENS / "tarefas" / "detail.js").read_text(encoding="utf-8")
         calls = re.findall(r'write\("approve", (\{[^}]*\})', detail)
-        self.assertEqual(2, len(calls))
+        self.assertEqual(1, len(calls))
         self.assertEqual([], [c for c in calls if "version:" not in c])
 
 
