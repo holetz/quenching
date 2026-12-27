@@ -10,7 +10,8 @@ answer is read from git and from the run itself, through `gh`:
 - its log is a whole, measured gate that passed, and every step and test it skipped is named.
 
 No red may stand: a failed check on the commit, a failed run of the same tree, or a failed job of a
-cancelled or unfinished one. There each job is judged by the last attempt that ended it, because a
+cancelled or unfinished one. The runs of a tree are asked by each commit of the clone that has it,
+however old; a run on a commit the clone lacks is not seen. There each job is judged by the last attempt that ended it, because a
 repeat cancelled before the job, or still running, answered nothing about an earlier red. A list the
 API cuts short of its `total_count` proves nothing.
 
@@ -55,9 +56,9 @@ class Refused(Exception):
         self.code = code
 
 
-def run(argv: list[str], cwd: pathlib.Path) -> tuple[int, str, str]:
+def run(argv: list[str], cwd: pathlib.Path, stdin: str | None = None) -> tuple[int, str, str]:
     try:
-        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+        done = subprocess.run(argv, cwd=cwd, input=stdin, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", check=False, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 127, "", str(exc)
@@ -72,6 +73,18 @@ class Reader:
     def git(self, *args: str) -> str | None:
         code, out, _ = run(["git", *args], self.root)
         return out.strip() if code == 0 else None
+
+    def commits_of(self, tree: str) -> list[str]:
+        """Every commit of the clone with this tree, reached by a ref or not."""
+        code, out, _ = run(["git", "cat-file", "--batch-all-objects",
+                            "--batch-check=%(objecttype) %(objectname)"], self.root)
+        commits = [line.split()[1] for line in out.splitlines() if line.startswith("commit ")]
+        if code == 0 and commits:
+            code, out, _ = run(["git", "log", "--no-walk=unsorted", "--stdin", "--format=%H %T"],
+                               self.root, "".join(f"{sha}\n" for sha in commits))
+        if code != 0 or not commits:
+            raise Refused(UNKNOWN, "git cannot list the commits of the tree")
+        return [sha for sha, of in (line.split() for line in out.splitlines()) if of == tree]
 
     def is_ancestor(self, older: str, newer: str) -> bool:
         return run(["git", "merge-base", "--is-ancestor", older, newer], self.root)[0] == 0
@@ -110,6 +123,21 @@ def refuse_red(reader: Reader, path: str, key: str, reds, where: str) -> None:
         raise Refused(NOT_PROVED, f"red {where}: {', '.join(names)}")
     if len(rows) < document["total_count"]:
         raise Refused(UNKNOWN, f"{len(rows)} of {document['total_count']} {key} read {where}")
+
+
+def runs_of(reader: Reader, tree: str) -> list[dict]:
+    """Every run of the full gate on a head with this tree, asked head by head: the newest runs of
+    the workflow would leave an older red one of the same content unread."""
+    found: list[dict] = []
+    for head in reader.commits_of(tree):
+        document = reader.api(f"/actions/workflows/{pathlib.PurePosixPath(WORKFLOW).name}"
+                              f"/runs?head_sha={head}&per_page=100")
+        rows = document["workflow_runs"]
+        if len(rows) < document["total_count"]:
+            raise Refused(UNKNOWN, f"{len(rows)} of {document['total_count']} runs read "
+                                   f"of {head[:10]}")
+        found.extend(r for r in rows if r["head_sha"] == head)
+    return found
 
 
 def told_of_the_cancellation(job: dict, jobs: list[dict]) -> bool:
@@ -290,13 +318,9 @@ def prove(reader: Reader, revision: str) -> dict:
                                    if c["status"] == "completed" and c["conclusion"] not in GREEN],
                    "on the commit")
         repository = reader.api("")["full_name"]
-        listed = reader.api(f"/actions/workflows/{pathlib.PurePosixPath(WORKFLOW).name}"
-                            "/runs?per_page=100", "workflow_runs")
-        same = [r for r in listed
+        same = [r for r in runs_of(reader, proof["tree"])
                 if r["path"].split("@")[0] == WORKFLOW
-                and (r.get("head_repository") or {}).get("full_name") == repository
-                and reader.git("rev-parse", "--verify", "--quiet",
-                               f"{r['head_sha']}^{{tree}}") == proof["tree"]]
+                and (r.get("head_repository") or {}).get("full_name") == repository]
         for r in same:
             if r["conclusion"] in RED:
                 raise Refused(NOT_PROVED, f"run {r['id']} of the same tree ended {r['conclusion']}")
