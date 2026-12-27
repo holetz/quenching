@@ -354,6 +354,19 @@ class AzurePullRequests(Repository):
                      "az -o json --subscription s repos pr create"):
             self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
 
+    def test_a_guard_if_rule_names_every_spelling_of_the_three_programs(self):
+        import fnmatch
+        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())["modules"]
+        rules_, = (h["if"] for m in modules for h in m.get("owned", {}).get("hooks", [])
+                   if h["name"] == "guard-shell")
+        for tool in ("Bash", "PowerShell"):
+            patterns = [r[len(tool) + 1:-1] for r in rules_ if r.startswith(tool + "(")]
+            for call in ("gh --version", "gh -R o/r pr merge 1", "/usr/bin/gh pr merge 1",
+                         "/usr/bin/git commit -m x", "az login", "/usr/bin/az repos pr update --id 1"):
+                with self.subTest(tool=tool, call=call):
+                    # `fnmatch` stands in for the harness wildcard.
+                    self.assertTrue(any(fnmatch.fnmatchcase(call, p) for p in patterns), call)
+
     def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
         self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
                           "cq git pr merge")
