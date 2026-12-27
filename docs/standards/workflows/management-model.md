@@ -63,7 +63,8 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `specRow`; `1.24.0` with the `effort` of `specRow`; `1.25.0` with the `default` origin of
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
-`openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`).
+`openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
+with the `afterApproval` of `specStatus`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -1189,6 +1190,20 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   written, a deadline with no history and no invented date, a reorder routed to triage, a review
   grouped in one table, silence writing and marking nothing, a second review with nothing new).
 
+## Decisions added after the approval
+
+The approval stays valid when a decision lands after it, so whoever builds can record one; `status`
+says which ones did. `afterApproval` is `{count, decisions: [{date, by?, text}]}`, present only when
+`count` is above 0, and no verb refuses or asks because of it.
+
+- **The order** is the feed's `(at, id)`: a line is added after when the last write that added its
+  hash comes after the last `record` event naming `approved`. A line no event names counts only when
+  its own date is a later day than the approval's; an undated one never does.
+- **`by`** is `{agent, person?}`, present only for a line the feed names. `agent: true` says an agent
+  wrote it, so no person confirmed it; `person` is the directory id of the clone that wrote.
+- **Not counted:** text added or rewritten without a `decision:` line, and a line written before the
+  feed kept hashes, on the day of the approval.
+
 ## The activity feed
 
 `cq specs push` collapses the `quenching` branch into one parentless commit, so the branch's git
@@ -1200,7 +1215,7 @@ in the same commit, so no command logs anything and no new verb can forget to.
   12-hex token per clone (the host and the clone's object directory, hashed) — a clone is the unit
   that serialises writes, so two writers never append to the same file; the day is the event's UTC
   `at`, so a read over a period loads only the days it asks for.
-- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?, override?}` (`override`: the `{role, reason}` of a write made with `--as-role`). `kind` is the verb —
+- **What.** `{id, at, kind, spec, actor, via, fields, team?, area?, override?, decisions?, agent?}` (`override`: the `{role, reason}` of a write made with `--as-role`). `kind` is the verb —
   `create`, `archive`, `restore`, `remove`; from the text diff, `record` (the schema's record keys
   and `verification`), `link` (`epic`, `dependsOn`), `field` (every other frontmatter key) and
   `section` (each level-2 heading whose body changed, appeared or went). One write touching
@@ -1209,6 +1224,11 @@ in the same commit, so no command logs anything and no new verb can forget to.
   the step that matched; `team`/`area` are the spec's declared frontmatter values.
 - **Never** a value, a section body or an e-mail: `fields` carries names only. Whoever needs a value
   reads the spec.
+- **Added decision lines.** A `section` event carries `decisions` when the write added `decision:`
+  lines to `## Design` or an old `## Discoveries`: the first 12 hex digits of the SHA-256 of each
+  added line's text after `decision:`, spacing collapsed, never the text. The two sections are
+  compared together, so a line moved or re-dated records nothing. `agent` then says whether an agent
+  wrote them ([`is_agent_run`](../../../quenching/assets/bin/quenching/specs/roles.py)).
 - **The trace.** The first line of each write to a spec also carries `wrote`: for each path the write
   changed, the first 16 hex digits of the SHA-256 of the path, and the blob it left there or null.
   A write with no event of its own (an artifact, a change no key or heading shows) gets a line of
