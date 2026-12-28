@@ -592,14 +592,6 @@ export function ResourceView({ resource, isEmpty, empty, children }) {
   return html`<${Stale} resource=${resource} />${body}`;
 }
 
-// De onde vem o dado de uma tela e o comando que responde a mesma pergunta; o shell põe isso em toda tela.
-export function ScreenFooter({ panel }) {
-  return html`<footer class="screen-footer" data-test="screen-footer">
-    <span>${tr("Fonte: {source}", { source: html`<strong data-test="source">${panel.source || tr("não declarada")}</strong>` })}</span>
-    ${panel.cli ? html`<span>${"CLI: "}<code data-test="cli">${panel.cli}</code></span>` : null}
-  </footer>`;
-}
-
 // ---- seleção múltipla -----------------------------------------------------------------------------------------
 
 // Uma seleção que sobrevive a recargas: `picked` é `{id: rótulo}`, até `limit` itens.

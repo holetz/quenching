@@ -43,7 +43,7 @@ exit 2) when nothing is lent. A new cross-pillar capability takes the same route
 No page waits on the network (spec 2753). `cq portal serve` turns three things on through the loan's
 `serve_in_background`; the CLI and the MCP server keep asking inline.
 
-- **Fetch.** Only a person brings the store up to date: "Atualizar", at the foot of the navigation, posts
+- **Fetch.** Only a person brings the store up to date: "Atualizar", at the right of the top bar, posts
   `/api/refresh`, which fetches the store branch, the reservations and the foreign stores in use
   (`store_loan.refresh`) and waits for them; the page reads its screen again when it answers. No timer, in the
   server or in the page, fetches or reads anything. One refresh runs at a time and who asks meanwhile waits
@@ -138,7 +138,8 @@ down (spec 3069).
   holds each to the code of the refusal it must reach.
 - **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
   of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
-  `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.
+  `Stale` itself. A notice of the page says the same of the counts of the shell, and a refresh that failed keeps its
+  reason in another (`role="alert"`). A first read that fails is still an error.
 - **An open screen outlives the frame.** Once the shell drew the screen of a panel, a summary that comes back failed, or
   a panel that stopped being set up, is a notice above it: what failed, since when, why and "Tentar de novo". The panel
   that was not open yet says "indisponível" in its place. A first `/api/shell` that fails keeps the navigation and the
@@ -280,7 +281,8 @@ verb that writes, on the document it writes, never on an earlier read.
   extension contract); asked when the palette opens.
 - `GET /api/shell` — `project`, `root`, `sections`, `refreshing`, `refreshedAt` (ms, null before the first), `read_only`, every panel's
   declaration with its `summary`, `inbox`, the items of every available panel, `cards`, `today`, the 7 newest
-  events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
+  events of the day, `brand` (`name`, and `logo`, a path or empty), `store`, the backend's name, and `user` (§The
+  user; `GET /api/frame` carries it too, without the person of the directory).
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
@@ -835,8 +837,8 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | Piece | Rule |
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
-| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme; up to 720 px, the menu button first |
-| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
+| Top bar | 48 px at every width: brand, search that opens the palette and, at the right, the read-only mark (only when so), the age of the last refresh, "Atualizar", notices (the `inbox`), theme and the user; up to 720 px, the menu button first, the search and the refresh as icons, the refresh state as a dot (its text stays for a screen reader) and the user as initials |
+| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits; it ends with its screens |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
 | State | a word or a number always comes with the color |
@@ -855,8 +857,20 @@ who shows the list draws `NoteReply` outside it.
 **A narrow screen folds the menu.** Up to 720 px, where the navigation no longer fits beside the content, it is
 closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and opens in the flow, above the content.
 Choosing a screen closes it and moves the focus to `main`; `Escape` closes it and gives the focus back to the button,
-unless the key belongs to an open dialog. "Atualizar" lives inside it, so a refresh that failed, or counts that may
-be old, mark the closed menu's button.
+unless the key belongs to an open dialog.
+
+**No screen ends in a footer.** A panel's `source` and `cli` stay in its declaration and in `/api/shell`; the frame
+draws neither. A command to copy inside a screen, and the source of one number of a card, stay with their question.
+
+### The user
+
+`user` is `{name, person}`, whom the portal is open as. On loopback `name` is `GIT_AUTHOR_NAME`, else
+`git config user.name` as git resolves it for the repository (includes and `GIT_CONFIG_*`), never a name git would
+guess from the system account: empty, the page says there is no identity and how to set one. It is read as the
+server starts and again after a refresh, not on each request. `person` is the directory's, matched as
+`cq specs whoami` does. Under a host `name` is the caller's `person`, by the directory's name when it has one; a
+caller with no person has no `user`, and git is never asked. No e-mail reaches the page: a name that holds one keeps
+what comes before the `@`.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`
