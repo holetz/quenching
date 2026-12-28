@@ -206,8 +206,9 @@ branch as it stands. A conflict on a source file stops with `git-promotion-confl
 the original diff: **the primary prevails**, so a hotfix already there is kept, and the person
 promoting resolves, stages and reruns with `--resume`. Each commit is handled once: the branch's
 trailers say what was copied, and a record in the git directory (`quenching-promotion/<branch>`) which
-copies came out empty. A run that leaves the branch with no commit over the primary exits 2
-(`git-promotion-nothing-to-apply`): there is no PR to open. With something left to copy and no record (another clone), specs that do not
+copies came out empty. The run declares each of those itself, with an empty commit that carries the
+source's message and trailer, so a branch always has something to open a PR from. With something
+left to copy and no record (another clone), specs that do not
 match what the branch carries, or a missing commit the integration has before one already copied,
 `--resume` changes nothing and refuses `git-promotion-state-unknown`: the promotion is built again
 under another name. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`

@@ -30,8 +30,9 @@ brought only part of the commit) refuses
 (`git-promotion-doubtful-spec`) before anything is cut; a spec with only some commits in doubt goes
 on only when each of those changes nothing on the primary, and the payload's `doubts` says so.
 
-A run that leaves the branch with no commit over the primary is refused by the command
-(`git-promotion-nothing-to-apply`): there is no PR to open.
+A copy that came out empty is declared by the run itself, once every pick is done (spec 3257): an
+empty commit with the source's message and its trailer, the proof that the primary has it. So the
+branch always carries something to open a PR from.
 
 Exit 0 ok · 2 refusal or a stop the caller resolves."""
 from __future__ import annotations
@@ -315,6 +316,20 @@ def _complete(repo: str, source: str, spec: str, globs: list[str],
     return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
 
 
+def _declare_empty(repo: str, base: str, sources: list[str], todo: dict[str, str]) -> dict[str, str]:
+    """`{source: declaring commit}`: an empty commit for each of `sources` the branch has no trailer
+    for yet, under the source's own message, which the target's hooks have already taken."""
+    there = _applied_sources(repo, base)
+    declared = {}
+    for source in sources:
+        if source in todo and source not in there:
+            body = _out(repo, "log", "-1", "--format=%B", source).strip()
+            _commit(repo, ["--allow-empty", "--cleanup=verbatim", "-F", "-"], source, todo[source],
+                    input_text=f"{body}\n\n(cherry picked from commit {source})\n")
+            declared[source] = _out(repo, "rev-parse", "HEAD").strip()
+    return declared
+
+
 def _changes_primary(repo: str, release: str, sha: str) -> bool | None:
     """Whether applying `sha` alone on the tip of `release` would change it, a conflict included.
     Below git 2.40 there is no `merge-tree --merge-base`: then only a primary that already holds
@@ -439,14 +454,16 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         if completed:
             applied.append(completed)
     applied += [_pick(repo, sha, todo[sha], globs, command) for sha in left]
+    declared = _declare_empty(repo, base, (_record(repo, name) or {}).get("empty", []), todo)
     skipped = [{"spec": spec, "source": sha, "reason": handled[sha]} for sha, spec in todo.items()
                if sha in handled and all(a["source"] != sha for a in applied)]
     return {"branch": name, "base": base, "specs": [row["spec"] for row in rows],
             "resumed": bool(resume and exists),
             "doubts": [{"spec": row["spec"], **d} for row in rows for d in row["doubts"]],
             "applied": [a for a in applied if a.get("sha")],
-            "skipped": skipped + [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
-                                  for a in applied if not a.get("sha")]}
+            "skipped": [{**s, "declared": declared[s["source"]]} if s["source"] in declared else s
+                        for s in skipped + [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
+                                            for a in applied if not a.get("sha")]]}
 
 
 def cmd_promotion_branch(args) -> int:
@@ -461,13 +478,6 @@ def cmd_promotion_branch(args) -> int:
     try:
         flow = branch_flow(top, cfg, remote=args.remote)
         payload = promote(top, cfg, flow, specs, args.name, args.remote, args.resume)
-        if not _out(top, "rev-list", "--max-count=1", f"{payload['base']}..{payload['branch']}").strip():
-            raise _stop("git-promotion-nothing-to-apply",
-                        "every copy came out empty: the primary already has what these specs write, "
-                        "and the branch has no commit to open a PR from", branch=payload["branch"],
-                        skipped=payload["skipped"],
-                        remedy="open no PR and stamp nothing; compare the specs with the primary and "
-                               "delete the branch")
     except PromotionStop as exc:
         return refuse({k: v for k, v in exc.err.items() if k != "exit"}, args.json, [])   # with the remedy
     except (GitFlowRefusal, InventoryRefusal) as exc:
@@ -475,7 +485,9 @@ def cmd_promotion_branch(args) -> int:
     lines = [f"branch: {payload['branch']} (from {payload['base']})"]
     lines += [f"applied {a['source'][:7]} -> {a['sha'][:7]} spec {a['spec']}"
               + (" (regenerated)" if a["regenerated"] else "") for a in payload["applied"]]
-    lines += [f"skipped {s['source'][:7]} spec {s['spec']} ({s['reason']})" for s in payload["skipped"]]
+    lines += [f"skipped {s['source'][:7]} spec {s['spec']} ({s['reason']})"
+              + (f", declared by {s['declared'][:7]}" if "declared" in s else "")
+              for s in payload["skipped"]]
     lines += [f"in doubt {d['sha'][:7]} spec {d['spec']}: same patch as "
               f"{', '.join(p[:7] for p in d['primary'])}, and it changes nothing on the primary"
               for d in payload["doubts"]]
