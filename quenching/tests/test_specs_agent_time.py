@@ -132,6 +132,15 @@ class AgentTimeTests(unittest.TestCase):
         self.assertEqual({k: rec[k] for k in old}, old)
         self.assertEqual(rec["background"], "15.0")
 
+    def test_active_time_that_comes_in_later_takes_its_overlap_out_of_the_background(self):
+        self.jobs(("s0", "a", 5, 45))
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["background"], "30.0")
+        self.store([(0, 10), (5, 15), (20, 30)])
+        self.jobs(("s0", "a", 5, 45))
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["background"], "20.0")
+
     def test_a_second_run_changes_nothing(self):
         self.run_verb("--all", "--write")
         before = dict(self.backend.docs)

@@ -462,10 +462,11 @@ def combine(old: dict, sessions: list, replace: bool, overwrite: bool, clock=lam
             merged = {key: (*stored[key][:3], merged[key][3]) for key in merged}
         elif local:
             merged = shares(merged, mine, clock(set(merged)))
-        # A background entry grows like a session, and only `--replace` lowers it.
+        # An entry follows this reading of a session read whole: active time that came in since may
+        # cover a job, which counts once. A session read shorter keeps what is stored.
         kept = stored_background(old)
         for key, now in background.items():
-            if replace or key not in kept or now[0] >= kept[key][0]:
+            if replace or key not in kept or (key in stored and local[key][0] >= stored[key][0]):
                 kept[key] = now
         # An older record is not rewritten only to say that no job ran.
         if "backgroundBySession" not in old and not any(map(any, kept.values())):

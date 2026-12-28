@@ -321,9 +321,11 @@ while its command still ran is a job, from the call to the message that delivers
 OpenCode a `shell` call left `running` and the synthetic `shell` message; on Claude Code a result
 with `backgroundTaskId` and the `<task-notification>` that carries a `<status>`. `background` is the
 minutes of the jobs outside the active time of the spec's sessions, each instant once, so
-`elapsed + background` is the clock they cover together. `backgroundOpen` counts the jobs with no
-result. `backgroundBySession` is `<key>:<seconds>:<open>` per session: a reading with as many
-seconds or more replaces an entry, and only `--replace` lowers one. `background` is absent, never
+`elapsed + background` is the clock the sessions read together cover; a job and another machine's
+active time at the same minutes can count in both. `backgroundOpen` counts the jobs with no
+result. `backgroundBySession` is `<key>:<seconds>:<open>` per session: a session
+read no shorter than stored takes the new entry, and one read shorter keeps it unless `--replace`.
+`background` is absent, never
 zero, while a session of the record was not read for it or only open jobs stand behind a zero. A
 record from before gains these fields only when a session read now holds a job. A
 wait for a background subagent is not a job: the child session counts it. No job is split by kind.
