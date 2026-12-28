@@ -426,6 +426,14 @@ def held_by(frontmatter: dict) -> dict | None:
     return {**held, "findings": str(held.get("findings") or "").split()}
 
 
+def untasked(frontmatter: dict, tasks: list[dict]) -> list[str]:
+    """The findings of a repair whose id is in no task title: the build would have no task for
+    them. The id is matched as `places` matches it."""
+    held = held_by(frontmatter)
+    return [one for one in (held or {}).get("findings", ())
+            if not any(one in task["text"] for task in tasks)]
+
+
 def problems(held: dict, doc: dict | None) -> list[str]:
     """What is wrong between the record and the artifact, for who judges the repair."""
     if doc is None:

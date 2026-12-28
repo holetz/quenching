@@ -6,8 +6,15 @@ import _paths  # noqa: F401
 import contextlib
 import http.client
 import io
+import os
 import pathlib
+import select
+import shutil
+import signal
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 from urllib.parse import urlsplit
@@ -42,6 +49,145 @@ class PortalRound(unittest.TestCase):
             portal_round._configure(project, "en")
             self.assertIn(b'<html lang="en">', _get(url, "/", cookie)[2])
         self.assertFalse(project.exists())
+
+    def signalled(self, signum: int, ignored: bool = False, group: bool = False,
+                  again: int | None = None) -> tuple[int | None, bool]:
+        """`(exit code or None while it runs, the store is still there)` after `signum` reaches `serve`,
+        alone or with its `group`; with `again`, that signal follows every 5 ms until it exits."""
+        before = (lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignored else None
+        served = subprocess.Popen([sys.executable, portal_round.__file__, "serve"], stdout=subprocess.PIPE,
+                                  text=True, encoding="utf-8", start_new_session=True, preexec_fn=before)
+        try:
+            project = None
+            for line in served.stdout:
+                if line.startswith("project: "):
+                    project = pathlib.Path(line.split(": ", 1)[1].strip())
+                if line.startswith("Ctrl-C"):
+                    break
+            self.assertIsNotNone(project)
+            if group:
+                os.killpg(served.pid, signum)
+            else:
+                served.send_signal(signum)
+            deadline = time.monotonic() + 30
+            while again is not None and served.poll() is None and time.monotonic() < deadline:
+                served.send_signal(again)
+                time.sleep(0.005)
+            try:
+                code = served.wait(timeout=3 if ignored else 30)
+            except subprocess.TimeoutExpired:
+                code = None
+            there = project.exists()
+            if code is None:
+                served.terminate()
+                served.wait(timeout=30)
+            return code, there
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(served.pid, signal.SIGKILL)   # what is left of this test's own group
+            served.wait()
+            served.stdout.close()
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_hangup_stops_the_server_and_drops_the_store(self):
+        self.assertEqual((0, False), self.signalled(signal.SIGHUP))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_closed_terminal_drops_the_store(self):
+        self.assertEqual((0, False), self.signalled(signal.SIGHUP, group=True))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_kill_still_drops_the_store(self):
+        self.assertEqual((0, False), self.signalled(signal.SIGTERM))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_hangup_somebody_chose_to_ignore_keeps_serving(self):
+        self.assertEqual((None, True), self.signalled(signal.SIGHUP, ignored=True))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_hangup_repeated_until_it_exits_does_not_interrupt_the_cleanup(self):
+        for _ in range(3):
+            self.assertEqual((0, False), self.signalled(signal.SIGHUP, again=signal.SIGHUP))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_another_stop_signal_does_not_interrupt_the_cleanup(self):
+        for first, then in ((signal.SIGHUP, signal.SIGTERM), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(first=first, then=then):
+                self.assertEqual((0, False), self.signalled(first, again=then))
+
+    @unittest.skipUnless(os.name == "posix", "signals a process of its own")
+    def test_a_signal_during_the_cleanup_of_a_run_that_ended_by_itself_waits(self):
+        real = tempfile.TemporaryDirectory.cleanup
+        before = signal.signal(signal.SIGTERM, signal.default_int_handler)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+
+        def signalled_cleanup(folder):
+            os.kill(os.getpid(), signal.SIGTERM)
+            real(folder)
+
+        with mock.patch.object(tempfile.TemporaryDirectory, "cleanup", signalled_cleanup):
+            try:
+                with portal_round.served() as (project, _):
+                    pass
+            except KeyboardInterrupt:  # caught here: it would end the whole test session
+                self.fail("the cleanup was interrupted")
+        self.assertFalse(project.exists())
+        self.assertIs(signal.getsignal(signal.SIGTERM), signal.default_int_handler, "the handler is given back")
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_hangup_while_the_store_is_seeded_drops_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            served = subprocess.Popen([sys.executable, portal_round.__file__, "serve"], stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, env={**os.environ, "TMPDIR": tmp},
+                                      start_new_session=True)
+            try:
+                deadline = time.monotonic() + 30
+                while not list(pathlib.Path(tmp).glob("portal-round-*")) and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                served.send_signal(signal.SIGHUP)
+                served.wait(timeout=30)
+                self.assertEqual([], list(pathlib.Path(tmp).glob("portal-round-*")))
+            finally:
+                with contextlib.suppress(ProcessLookupError):
+                    os.killpg(served.pid, signal.SIGKILL)
+                served.wait()
+
+    @unittest.skipUnless(os.path.isdir("/proc") and shutil.which("bash"), "needs bash and /proc")
+    def test_a_closed_pseudo_terminal_leaves_no_folder_and_no_process(self):
+        import pty
+
+        def inside(folder: str) -> list[int]:
+            """The processes working under `folder`."""
+            found = []
+            for entry in pathlib.Path("/proc").iterdir():
+                with contextlib.suppress(OSError, ValueError):
+                    if os.readlink(entry / "cwd").startswith(folder):
+                        found.append(int(entry.name))
+            return found
+
+        with tempfile.TemporaryDirectory() as made:
+            tmp = os.path.realpath(made)
+            env = {**os.environ, "TMPDIR": tmp, "HOME": tmp}
+            shell, terminal = pty.fork()
+            if shell == 0:
+                os.execvpe("bash", ["bash", "--norc", "-i"], env)
+            try:
+                os.write(terminal, f"'{sys.executable}' '{portal_round.__file__}' serve\n".encode())
+                said, deadline = b"", time.monotonic() + 60
+                while b"Ctrl-C to stop" not in said and time.monotonic() < deadline:
+                    if select.select([terminal], [], [], 1)[0]:
+                        said += os.read(terminal, 4096)
+                self.assertIn(b"Ctrl-C to stop", said)
+                os.close(terminal)
+                deadline = time.monotonic() + 30
+                while (list(pathlib.Path(tmp).glob("portal-round-*")) or inside(tmp)) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertEqual(([], []), (list(pathlib.Path(tmp).glob("portal-round-*")), inside(tmp)))
+            finally:
+                for pid in (shell, *inside(tmp)):
+                    with contextlib.suppress(ProcessLookupError):
+                        os.kill(pid, signal.SIGKILL)
+                os.waitpid(shell, 0)
 
     def test_round_without_playwright_refuses_and_names_it(self):
         said = io.StringIO()
