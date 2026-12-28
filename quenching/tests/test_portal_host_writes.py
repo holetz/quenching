@@ -22,6 +22,7 @@ from quenching.specs.backends.git import GitBackend
 ORIGIN = "https://portal.example.com"
 #: Every write of the core the two ranking panels serve beside the rank, and the retry of the sends.
 OTHER_WRITES = ("tarefas/approve", "tarefas/capture", "tarefas/note", "tarefas/effort", "tarefas/milestone-link",
+                "tarefas/milestone-unlink", "tarefas/owner", "tarefas/due",
                 "tarefas/child-new", "portfolio/place", "portfolio/epic-team", "portfolio/owner",
                 "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-link",
                 "portfolio/milestone-order", "okrs/objective", "revisao/message", "revisao/place")

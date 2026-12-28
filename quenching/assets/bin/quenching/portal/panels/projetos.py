@@ -162,6 +162,16 @@ def holding(verb: marcos.Verb, ctx: PortalContext, asked: str) -> dict[str, Any]
     return {"projects": found}
 
 
+def of_specs(verb: marcos.Verb, ctx: PortalContext, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """`{spec id: [{id, name, state}]}`: the projects that reach each spec, active ones first. None where the store
+    cannot say."""
+    try:
+        found = holding(verb, ctx, ",".join(ids))["projects"]
+    except Refused:
+        return {}
+    return {spec: [{k: p[k] for k in ("id", "name", "state")} for p in found if spec in p["holds"]] for spec in ids}
+
+
 def _direct(project: Mapping[str, Any]) -> set[str]:
     return {str(i) for key in ("epics", "specs") for i in project.get(key) or ()}
 
@@ -373,6 +383,7 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
         })
     shown = {m["id"] for m in found}
     loose = [spec(r) for r in missing if not shown.intersection(r.get("otherMilestones") or ())]
+    finished = [spec(r) for r in rows if r.get("story") and r.get("done")]
     composites = []
     for row in rows:
         spec_id = str(row["id"])
@@ -397,7 +408,7 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
                    "milestones": [{"id": str(i), "title": str((declared.get(str(i)) or {}).get("name") or i)}
                                   for i in item.get("milestones") or ()]},
         "totals": totals,
-        "milestones": found, "loose": loose, "composites": composites,
+        "milestones": found, "loose": loose, "done": finished, "composites": composites,
         "steps": step_rows(detail.get("steps"), people),
         "unresolved": [str(i) for i in detail.get("unresolved") or ()],
         "foreign": [str(i) for i in detail.get("foreign") or ()],

@@ -28,6 +28,7 @@ JSON = {**AUTH, "Origin": f"http://127.0.0.1:{PORT}", "Content-Type": "applicati
 PEOPLE = [{"id": "ana", "name": "Ana", "roles": ["po"]}, {"id": "bruno", "name": "Bruno", "roles": ["dev"]}]
 #: What a dev may not do under the default policy.
 FOR_PO = {"tarefas/approve", "tarefas/rank", "tarefas/child-new", "tarefas/milestone-link",
+          "tarefas/milestone-unlink", "tarefas/owner", "tarefas/due",
           "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-order",
           "portfolio/milestone-link", "portfolio/place", "portfolio/epic-team", "portfolio/owner",
           "okrs/objective", "okrs/result", "revisao/place",

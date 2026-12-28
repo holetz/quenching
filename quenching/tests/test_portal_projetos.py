@@ -109,6 +109,16 @@ class Effort(ProjectCase):
         self.assertEqual(caught.exception.status, 404)
 
 
+class Detail(ProjectCase):
+    def test_the_finished_stories_of_a_project_are_answered_apart_from_what_is_missing(self):
+        self.assertEqual([], self.read()["done"])
+        store_loan.verb(self.root, ["section", self.both, "Outcome", "--write"], "x\n")
+        self.assertTrue(self.cli("promote", self.both, "--to", "archive", "--outcome", "done", "--force")["ok"])
+        data = self.read()
+        self.assertEqual([self.both], [s["id"] for s in data["done"]])
+        self.assertNotIn(self.both, [s["id"] for m in data["milestones"] for s in m["specs"]])
+
+
 class Abandoned(ProjectCase):
     def test_a_project_keeps_the_stories_of_an_abandoned_feature_in_their_epic(self):
         store_loan.verb(self.root, ["section", self.feature, "Outcome", "--write"], "x\n")

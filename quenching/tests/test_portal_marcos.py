@@ -155,6 +155,12 @@ class Screen(MarcosCase):
         self.assertEqual((rows[1]["owner"], rows[1]["projects"]), (None, []))
         self.assertIsNone(data["selected"])
 
+    def test_each_row_carries_the_ids_of_its_epic_and_feature(self):
+        rows = {r["id"]: r for r in self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["rows"]}
+        self.assertEqual((rows[self.story]["epic_id"], rows[self.story]["feature_id"]), (self.epic, self.feature))
+        self.assertEqual((rows[self.both]["epic_id"], rows[self.both]["feature_id"]), (self.epic, None))
+        self.assertEqual((rows[self.base]["epic_id"], rows[self.base]["feature_id"]), (None, None))
+
     def test_an_unknown_milestone_is_a_404(self):
         with self.assertRaises(pm.Refused) as caught:
             self.panel.marcos(self.ctx, {"id": "nada"})

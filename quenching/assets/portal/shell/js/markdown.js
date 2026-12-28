@@ -2,7 +2,8 @@
 // static/screens/tasks/markdown.js). Não há sink de HTML: todo pedaço de texto vira um nó de texto, então HTML cru num
 // corpo aparece como texto e nunca é interpretado. Links mantêm só http(s), "#" e alvos relativos; qualquer outro
 // ("javascript:", "data:") aparece como texto puro.
-import { html, tr } from "/static/js/kit.js";
+import { html } from "/static/js/kit.js";
+import { tr } from "/static/js/words.js";
 
 // Controles C0, DEL e espaço caem como o parser de URL do navegador os derruba, então "\u0001javascript:" e
 // "java\tscript:" são julgados como o "javascript:" que resolvem; barras invertidas contam como barras.
