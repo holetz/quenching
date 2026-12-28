@@ -445,6 +445,7 @@ class GitBackend(SpecBackend):
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
         self.ended_findings: list[dict] = []    # what the last `move_spec` did to the findings
+        self.unsettled_findings: list[str] = [] # and the ids of its log it could not read
         self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
@@ -1839,7 +1840,7 @@ class GitBackend(SpecBackend):
                                                       (dest_phase, text))
             return changes, None
 
-        self.ended_findings = []
+        self.ended_findings, self.unsettled_findings = [], []
         verb = "archive" if dest_phase == "archive" else "restore"
         self._store(apply, f"{verb} {spec_id}")
         return LOCATOR_PREFIX + dest
@@ -2024,10 +2025,11 @@ class GitBackend(SpecBackend):
 
     def list_findings(self, closed: bool = False, ident: str | None = None,
                       spec: int | None = None, most: int | None = None,
-                      before_log: bool = False) -> dict:
+                      before_log: bool = False, log: bool = False) -> dict:
         """The files of the open findings and, with `closed`, all the others, or with `spec` the ones
         the log holds for it, the newest `most` of them; or the one named. `before_log` adds every one
-        closed out of the log: before there was one, only its text says which spec proves it. In one
+        closed out of the log: before there was one, only its text says which spec proves it. `log`
+        adds the whole log. In one
         batch: `{open, closed, unreadable, ids, both, phases, more}`. `more` counts what `most` left
         out, `ids` names every finding and `both` those with more than one file, off the paths alone;
         `phases` is the folder of each spec in the same view."""
@@ -2037,8 +2039,10 @@ class GitBackend(SpecBackend):
             taken = [p for p in self._view() if p.startswith(start)]
         shown = set(sorted(taken, reverse=True)[:most])
         before = elements.prefix("finding-closed")
+        kept = elements.prefix("finding-log")
         view = self._findings_view(lambda path: bool(
-            closed or ident or path in shown or before_log and path.startswith(before)), ident)
+            closed or ident or path in shown or before_log and path.startswith(before)
+            or log and path.startswith(kept)), ident)
         return {**view, "more": len(taken) - len(shown)}
 
     def near_findings(self, item: dict) -> dict:
@@ -2160,7 +2164,8 @@ class GitBackend(SpecBackend):
         """Add to `changes` what the phase of the specs that took a finding does to it
         (`findings.ended`), and the move of one an older `cq` left among the open: `[{id, spec,
         state}]` of what changes. `spec_id`: of that spec alone; `moving`: the `(phase, document)`
-        it is about to have. One nobody can read stays as it is."""
+        it is about to have. One nobody can read stays as it is, and the id of one in the log is kept
+        in `unsettled_findings`."""
         from quenching.specs import findings as model  # deferred: only the end of a spec needs them
         from quenching.specs.parse.fields import parse_frontmatter
         from quenching.specs.roles import is_agent_run
@@ -2169,11 +2174,13 @@ class GitBackend(SpecBackend):
         files = {i: held for i, held in elements.finding_files(snapshot).items()
                  if elements.is_open_finding(held[-1]) or held[-1].startswith(ours)}
         texts = self._readable([snapshot.blobs[held[-1]] for held in files.values()])
-        taken = []
+        taken, self.unsettled_findings = [], []
         for ident, held in sorted(files.items()):
             previous, left = texts[snapshot.blobs[held[-1]]], not elements.is_open_finding(held[-1])
             finding = elements.parse(previous, ident)
             if finding is None or not model.readable(finding, left):
+                if left:
+                    self.unsettled_findings.append(ident)
                 continue
             spec = model.taker({**finding, "taken": elements.log_spec(held[-1])})
             if spec is not None and spec_id in (None, spec):

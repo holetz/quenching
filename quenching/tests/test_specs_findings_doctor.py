@@ -6,8 +6,10 @@ from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_findings as findings_test
+import test_specs_findings_log as log_test
 from quenching.specs import elements
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.parse.edit import upsert_section
 
 
 class Doctor(findings_test.Verbs):
@@ -64,6 +66,60 @@ class Doctor(findings_test.Verbs):
             self.found()
         self.assertTrue(asked)
         self.assertNotIn(closed, asked)
+
+
+class UnreadableInTheLog(log_test.LogVerbs):
+    def broken(self, spec="2", title="one"):
+        ident = self.taken(title, spec=spec)
+        GitBackend(self.path)._store(
+            lambda view: ({elements.element_path("finding-log", f"{spec}.{ident}"): "no json"}, None),
+            "a hand edit")
+        return ident
+
+    def closable(self, spec="2"):
+        """Fill what the gate of the archive asks of a spec."""
+        backend = GitBackend(self.path)
+        for heading in ("Problem", "Outcome"):
+            info = backend.read_spec(int(spec))[0]
+            backend.write_spec(info, upsert_section(info, heading, f"## {heading}\n\nsaid\n")[0])
+        backend.push()
+
+    def named(self):
+        return {f["id"] for f in self.fresh("doctor")[1]["findings"]
+                if f["code"] == "sp-element-unreadable"}
+
+    def test_doctor_names_one_of_the_log(self):
+        lost, good = self.broken(), self.taken("two")
+        self.assertIn(lost, self.named())
+        self.assertNotIn(good, self.named())
+
+    def test_the_promote_says_which_one_it_did_not_settle(self):
+        lost, good = self.broken(), self.taken("two")
+        self.closable()
+        said = self.ok("promote", "2", "--to", "archive", "--outcome", "abandoned")
+        self.assertEqual(1, len([w for w in said["warn"] if lost in w]))
+        self.assertEqual("open", self.state(good))
+
+    def test_the_promote_of_another_spec_does_not_name_it(self):
+        lost = self.broken(spec="3")
+        self.closable()
+        said = self.ok("promote", "2", "--to", "archive", "--outcome", "abandoned")
+        self.assertEqual([], [w for w in said["warn"] if lost in w])
+
+    def test_the_outcome_recorded_later_says_it_too(self):
+        lost = self.broken()
+        self.archive("2", outcome=None)
+        said = self.ok("promote", "2", "--outcome", "abandoned")
+        self.assertEqual(1, len([w for w in said["warn"] if lost in w]))
+
+    def test_findings_log_names_it_and_owes_nothing(self):
+        lost = self.broken()
+        said = self.ok("findings-log")
+        self.assertEqual(([lost], 0), (said.get("unreadable"), said["findings"]))
+
+    def test_a_whole_log_adds_nothing_to_findings_log(self):
+        self.taken()
+        self.assertNotIn("unreadable", self.ok("findings-log"))
 
 
 if __name__ == "__main__":
