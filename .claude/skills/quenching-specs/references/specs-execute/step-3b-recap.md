@@ -12,11 +12,12 @@ specs_read(verb="section", spec=<id>, headings=["Problem", "Proposal", "Out of S
 
 ```bash
 git fetch origin <base>
-git log --oneline --no-merges --since="<records.refined.date>T00:00:00" origin/<base> -- <each path of the tasks' files:>
+git log --oneline --first-parent --since="<records.refined.date>T00:00:00" origin/<base> -- <each path of the tasks' files:>
 ```
 
-Keep the `T00:00:00`: with a bare date git counts from the current time of day. No `refined` record
-→ use the spec's `date`. No path declared, or git failed → the recap says the changes were not measured.
+Keep the `T00:00:00`: with a bare date git counts from the current time of day. Keep `--first-parent`:
+it lists what was merged since, even when written before. No `refined` record → use the spec's `date`.
+No path declared, or git failed → the recap says the changes were not measured.
 
 **2. Show the recap**, at most 40 lines, in the conversation language and in plain words, for a
 person who did not follow the development:

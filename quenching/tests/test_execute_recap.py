@@ -56,6 +56,13 @@ class ExecuteRecapTests(unittest.TestCase):
         self.assertIsNotNone(since)
         self.assertTrue(since.group(1).endswith("T00:00:00"), since.group(1))
 
+    def test_the_log_sees_a_merge_of_older_commits(self):
+        # `--since` reads the commit date: without the merges, a PR written before the spec was
+        # developed and merged after it would be missing.
+        log = next(line for line in read(RECAP).splitlines() if line.startswith("git log"))
+        self.assertIn("--first-parent", log)
+        self.assertNotIn("--no-merges", log)
+
 
 if __name__ == "__main__":
     unittest.main()
