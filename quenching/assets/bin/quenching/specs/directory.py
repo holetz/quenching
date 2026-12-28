@@ -207,6 +207,23 @@ def git_identity(root: str) -> tuple[str | None, str | None]:
     return (found.group(1) or None, found.group(2) or None) if found else (None, None)
 
 
+def configured_identity(root: str) -> tuple[str, str]:
+    """`(name, email)` as configured for `root` (`GIT_AUTHOR_*`, else `user.*` with its includes), "" for what is
+    not. Unlike `git_identity` it never takes a name git would guess from the system account."""
+    found = {"user.name": "", "user.email": ""}
+    try:
+        done = subprocess.run(["git", "-C", root, "config", "-z", "--get-regexp", r"^user\.(name|email)$"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        for entry in done.stdout.split("\0"):
+            key, _, value = entry.partition("\n")
+            if key in found:
+                found[key] = value      # the last one set is the one git uses
+    except OSError:
+        pass
+    return (os.environ.get("GIT_AUTHOR_NAME") or found["user.name"],
+            os.environ.get("GIT_AUTHOR_EMAIL") or found["user.email"])
+
+
 def resolve_actor(root: str, cfg: dict | None = None) -> dict:
     """The current actor against the directory: `{actor, via, ambiguous}` — `actor` is the
     person or None, `via` names the step that matched (`env`, `github-noreply`, `git-name`).
