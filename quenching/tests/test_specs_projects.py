@@ -504,6 +504,15 @@ class Expected(VerbFixture):
             code, said = self.cli("project-set", "p2", "--name", "meu", "--expect", "none")
         self.assertEqual((2, "sp-project-exists"), (code, said["code"]), said)
 
+    def test_expect_exists_writes_over_any_value_and_never_creates(self):
+        spec = self.spec("um")
+        tip = self.remote_tip()
+        code, said = self.fresh("project-set", "p9", "--name", "n", "--expect", "exists")
+        self.assertEqual((2, "sp-unknown-project"), (code, said["code"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        self.assertEqual(0, self.cli("project-set", "p1", "--name", "um")[0])
+        self.assertEqual(0, self.fresh("project-set", "p1", "--add", spec, "--expect", "exists")[0])
+
     def test_a_bad_or_lonely_expect_is_refused(self):
         self.cli("project-set", "p1", "--name", "um")
         for argv, code in ((["p1", "--expect", "none"], "sp-scope-conflict"),

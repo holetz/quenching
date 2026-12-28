@@ -529,9 +529,10 @@ required, and there is no project inside a project.
   an epic or a feature goes to `epics`, any other to `specs`. A new project needs `--name` and is
   born `active`; a person changes the state, nothing closes a project by itself. No text takes an
   e-mail address. The role is `plan` (§Roles and the write policy).
-- **Writing on what was read, and removing.** `--expect <JSON of name, goal, owner, state | none>` is compared
-  inside the store write, on every retry, and refuses (`sp-project-changed`, or `sp-project-exists` for `none`)
-  without writing. `--remove-project` removes only a project that links no epic, milestone, spec or human step
+- **Writing on what was read, and removing.** `--expect <JSON of name, goal, owner, state | exists | none>` is compared
+  inside the store write, on every retry, and refuses (`sp-project-changed`, `sp-project-exists` for `none`, or
+  `sp-unknown-project` for a project removed meanwhile) without writing. `exists` compares no value and creates
+  nothing. `--remove-project` removes only a project that links no epic, milestone, spec or human step
   (`sp-project-linked` otherwise); notes about it stay, and the answer counts the open questions.
 - **Scope, computed.** From the linked epics and specs down the composition and across
   `dependsOn`, as a milestone's (§Milestones), plus what each linked milestone's scope holds. A story

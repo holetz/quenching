@@ -155,15 +155,22 @@ def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
     return out
 
 
-def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
-    """`(label, href)` of what a wait sits on; a human step's is the first thing that waits for it."""
+def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[str, str]:
+    """`(label, href)` of what a wait sits on; a human step's is the first thing that waits for it. `projects` are the
+    ids the store holds, None when unknown: one outside it is said to be gone, with no screen of its own."""
+    def gone(ident: str) -> bool:
+        return projects is not None and ident not in projects
+
     if wait.get("step"):
         held = next(({name: wait[key][0]} for key, name in
-                     (("specs", "spec"), ("milestones", "milestone"), ("projects", "project")) if wait.get(key)), None)
+                     (("specs", "spec"), ("milestones", "milestone")) if wait.get(key)), None)
+        if held is None and wait.get("projects"):
+            held = {"project": next((i for i in wait["projects"] if not gone(i)), wait["projects"][0])}
         if held is None:     # a file edited by hand: listed, with nowhere to send the reader
             return tr("sem vínculo"), "#/tarefas"
-        label, href = _where(held)
-        return label if wait.get("holdsNothing") else tr("{name} espera", name=label), href
+        label, href = _where(held, projects)
+        quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
+        return label if quiet else tr("{name} espera", name=label), href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
     if wait.get("finding"):
@@ -171,6 +178,8 @@ def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
         return tr("achado da #{id}", id=source) if source else tr("achado"), f"#/tarefas/finding:{wait['finding']}"
     if wait.get("milestone"):
         return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
+    if gone(wait["project"]):
+        return tr("o projeto {id} não existe mais", id=wait["project"]), "#/tarefas"
     return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
 
 
@@ -590,11 +599,26 @@ class Tarefas(Panel):
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
         # No action, an approval included: only the page of the spec, which shows its text, approves.
+        waits = self._waiting(ctx)
+        projects = self._project_ids(ctx, waits)
         return [
-            InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
-                      href=_where(w)[1], since=w["since"], kind=w["kind"])
-            for w in self._waiting(ctx)
+            InboxItem(self.id, w["id"], w["title"], text=f"{_where(w, projects)[0]} · {w['reason']}",
+                      href=_where(w, projects)[1], since=w["since"], kind=w["kind"])
+            for w in waits
         ]
+
+    def _project_ids(self, ctx: PortalContext, waits: list[dict]) -> set[str] | None:
+        """The ids of the store's projects, unreadable ones included, when a wait names one; else, or where the store
+        cannot say, None."""
+        if not any(w.get("project") or w.get("projects") for w in waits):
+            return None
+        try:
+            found = self._verb(ctx, "projects")
+        except Refused:
+            return None
+        if found.get("storeRead"):
+            return None
+        return {str(p["id"]) for p in found.get("projects") or ()} | {str(i) for i in found.get("unreadable") or ()}
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
@@ -1223,9 +1247,11 @@ class Tarefas(Panel):
         the attention it asks, as the verb answers them."""
         found = self._verb(ctx, "waiting")
         rights = self._rights(ctx)
-        items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
+        waits = self._waiting(ctx, found)
+        projects = self._project_ids(ctx, waits)
+        items = [{**w, "where": _where(w, projects)[0], "href": _where(w, projects)[1],
                   "actions": ["note"] if w.get("spec") or w.get("note") else []}
-                 for w in self._waiting(ctx, found)]
+                 for w in waits]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
                    **({} if g["person"] else {"name": tr("sem pessoa definida")}),
                    "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]

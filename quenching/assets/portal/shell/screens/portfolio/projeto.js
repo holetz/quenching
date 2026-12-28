@@ -3,7 +3,7 @@
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
-  NotesCard, may, RoleNote, Checking, tr, trn,
+  NotesCard, may, RoleNote, Checking, Loading, tr, trn,
   ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT,
 } from "/static/js/kit.js";
 import { BASE, write, specHref, milestoneHref } from "/static/screens/portfolio/common.js";
@@ -120,13 +120,18 @@ export function ProjetoView({ tick, item }) {
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
   const pick = (id) => { setNotice(null); location.hash = projectHref(id); };
+  // A última leitura fica na tela enquanto outra chega, mas só o projeto que o endereço nomeia é desenhado com botões.
+  const asked = creating ? "" : item || "";
+  const fits = Boolean(data) && data.asked === asked;
   // O diálogo aberto e o projeto que a tela mostrava ao abrir: uma releitura não troca o que foi digitado sobre ele.
   const [asking, setAsking] = useState(null);
   const [notice, setNotice] = useState(null);
   const [changes, setChanges] = useState(0);
-  const selected = data && data.selected;
+  const selected = fits ? data.selected : null;
   const can = (name) => Boolean(data && data.writable && may(data, "portfolio/" + name));
-  const rights = { new: can("project-new"), edit: can("project-edit"), link: can("project-link"), remove: can("project-remove") };
+  const rights = { new: can("project-new"), edit: !creating && can("project-edit"), link: !creating && can("project-link"),
+    remove: !creating && can("project-remove") };
+  const dialog = asking && (asking.kind === "new" || (selected && asking.project.id === selected.id)) ? asking : null;
   useEffect(() => { setAsking(null); }, [item]);
   useEffect(() => { if (creating && rights.new) setAsking({ kind: "new" }); }, [creating, rights.new]);
   const reload = () => { res.reload(); setChanges((n) => n + 1); };
@@ -135,7 +140,8 @@ export function ProjetoView({ tick, item }) {
     if (creating) location.hash = "#/portfolio/projeto";
   };
   const ask = (kind) => { setNotice(null); setAsking({ kind, project: selected }); };
-  const said = (text) => { setNotice({ kind: "ok", text }); reload(); };
+  const tell = (kind, text, at = asked) => setNotice({ kind, text, at });
+  const said = (text) => { tell("ok", text); reload(); };
   const saved = (done) => {
     if (!done) { reload(); return; }        // recusado por um valor que mudou: o diálogo fica
     setAsking(null);
@@ -149,29 +155,29 @@ export function ProjetoView({ tick, item }) {
       // o marco não está nas listas de specs que o `project-link` devolve
       said(body.remove_milestones ? tr("Marco desligado do projeto.") : linkWords(done));
     } catch (error) {
-      setNotice({ kind: "error", text: error.message });
+      tell("error", error.message);
       reload();
     }
   };
-  const actions = html`${data && data.projects.length > 1 && selected
-      ? html`<${Select} label=${tr("Projeto")} value=${selected.id} options=${data.projects.map((p) => [p.id, projectLabel(p)])} onPick=${pick} test="project-pick" />` : null}
+  const actions = html`${data && data.projects.length > 1 && data.selected
+      ? html`<${Select} label=${tr("Projeto")} value=${asked || data.selected.id} options=${data.projects.map((p) => [p.id, projectLabel(p)])} onPick=${pick} test="project-pick" />` : null}
     ${rights.new ? html`<button type="button" class="btn primary" data-test="project-new" onClick=${() => ask("new")}>${tr("Novo projeto")}</button>` : null}`;
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Projeto") }]} title=${tr("Projeto")}
       lead=${tr("Os épicos, marcos e specs de um projeto numa linha do tempo, com o que já foi feito e o que falta.")} actions=${actions}>
-    ${notice ? html`<p class=${"notice notice-" + notice.kind} role=${notice.kind === "error" ? "alert" : "status"} data-test="project-notice">${notice.text}</p>` : null}
+    ${notice && notice.at === asked ? html`<p class=${"notice notice-" + notice.kind} role=${notice.kind === "error" ? "alert" : "status"} data-test="project-notice">${notice.text}</p>` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/project-new", tr("criar projeto")],
         ["portfolio/project-edit", tr("editar projeto")], ["portfolio/project-link", tr("ligar ao projeto")], ["portfolio/project-remove", tr("remover projeto")]]} />` : null}
-      ${d.selected ? html`<${Checking} n=${d.checking} />
-          <${Projects} current=${d.selected.id} tick=${tick + ":" + changes} />
-          <${Project} p=${d.selected} today=${d.today} tick=${tick} rights=${rights} onAsk=${ask} onUnlink=${unlink} />`
+      ${d.selected || !fits ? html`<${Checking} n=${d.checking} />
+          <${Projects} current=${fits ? d.selected.id : asked} tick=${tick + ":" + changes} />
+          ${fits ? html`<${Project} p=${d.selected} today=${d.today} tick=${tick} rights=${rights} onAsk=${ask} onUnlink=${unlink} />` : html`<${Loading} />`}`
         : html`<${Card} data-test="no-project"><h2>${tr("Nenhum projeto declarado")}</h2>
           <p>${tr("Um projeto liga épicos, features, marcos e specs.")}</p>
           ${rights.new ? html`<p><button type="button" class="btn primary" onClick=${() => ask("new")}>${tr("Novo projeto")}</button></p>` : null}<//>`}`}<//>
-    ${asking && asking.kind === "new" ? html`<${ProjectForm} onClose=${close} onDone=${saved} />` : null}
-    ${asking && ["edit", "active", "paused", "done"].includes(asking.kind) ? html`<${ProjectForm} project=${asking.project}
-      state=${asking.kind === "edit" ? "" : asking.kind} onClose=${close} onDone=${saved} />` : null}
-    ${asking && asking.kind === "link" ? html`<${LinkDialog} project=${asking.project} onClose=${close} onDone=${(done) => said(linkWords(done) || tr("Ligado."))} />` : null}
-    ${asking && asking.kind === "remove" ? html`<${RemoveDialog} project=${asking.project} onClose=${close} onStale=${reload}
+    ${dialog && dialog.kind === "new" ? html`<${ProjectForm} onClose=${close} onDone=${saved} />` : null}
+    ${dialog && ["edit", "active", "paused", "done"].includes(dialog.kind) ? html`<${ProjectForm} project=${dialog.project}
+      state=${dialog.kind === "edit" ? "" : dialog.kind} onClose=${close} onDone=${saved} />` : null}
+    ${dialog && dialog.kind === "link" ? html`<${LinkDialog} project=${dialog.project} onClose=${close} onDone=${(done) => said(linkWords(done) || tr("Ligado."))} />` : null}
+    ${dialog && dialog.kind === "remove" ? html`<${RemoveDialog} project=${dialog.project} onClose=${close} onStale=${reload}
       onDone=${(done) => { setAsking(null); location.hash = "#/portfolio/projeto"; reload();
-        setNotice({ kind: "ok", text: done.openQuestions ? trn("Projeto removido. {n} pergunta aberta ainda aponta para ele.", "Projeto removido. {n} perguntas abertas ainda apontam para ele.", done.openQuestions) : tr("Projeto removido.") }); }} />` : null}<//>`;
+        tell("ok", done.openQuestions ? trn("Projeto removido. {n} pergunta aberta ainda aponta para ele.", "Projeto removido. {n} perguntas abertas ainda apontam para ele.", done.openQuestions) : tr("Projeto removido."), ""); }} />` : null}<//>`;
 }

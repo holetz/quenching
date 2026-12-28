@@ -156,17 +156,19 @@ export function LinkDialog({ project, onClose, onDone }) {
 }
 
 export function RemoveDialog({ project, onClose, onDone, onStale }) {
+  const [seen, setSeen] = useState(() => asSeen(project));   // o que o diálogo mostra é o que o próximo envio leva
   const form = useSubmit(async () => {
     try {
-      onDone(await post(PORTFOLIO, "project-remove", { project: project.id, was: asSeen(project) }));
+      onDone(await post(PORTFOLIO, "project-remove", { project: project.id, was: seen }));
     } catch (error) {
+      if (error.body && error.body.current) setSeen(error.body.current);
       onStale();
       throw error;
     }
   });
   return html`<${Dialog} title=${tr("Remover o projeto")} onClose=${onClose} test="project-remove">
     <form class="form" onSubmit=${form.submit}>
-      <p>${tr("Remover {name}? Só um projeto sem nada ligado sai; o que aconteceu com ele fica no histórico do store.", { name: project.name })}</p>
+      <p>${tr("Remover {name}? Só um projeto sem nada ligado sai; o que aconteceu com ele fica no histórico do store.", { name: seen.name })}</p>
       <${Refusal} error=${form.error} />
       <${Actions} onClose=${onClose} label=${tr("Remover")} disabled=${form.busy} test="project-remove-save" />
     </form><//>`;

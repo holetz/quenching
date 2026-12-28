@@ -588,7 +588,8 @@ class Portfolio(Panel):
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
         return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
-                "writable": not ctx.read_only,
+                # the id of the address this answers: the screen draws no project another address asked for
+                "asked": query.get("id") or "", "writable": not ctx.read_only,
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
 
     def _project(self, write: Callable, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:

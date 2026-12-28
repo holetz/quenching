@@ -3,11 +3,16 @@
 import io
 import json
 import os
+import shutil
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_extension_shell as extension_shell
+import test_portal_honest_read as honest
+import test_portal_narrow as narrow
 import test_specs_okrs as okrs
+from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import portfolio, tarefas
 from quenching.specs import backends as backends_mod
@@ -254,6 +259,117 @@ class Capture(Portal):
         self.assertEqual(data, self.post("capture", self.body(), panel="tarefas")[1])
         self.fresh_stores()
         self.assertEqual(4, len(self.cli("list")[1]["specs"]))
+
+
+class RemovedProject(Portal):
+    def gone(self, write, body):
+        """`write` sent from a screen whose project another run removes between the read and the store write."""
+        real = tarefas.Tarefas._retried
+
+        def removed_first(panel, ctx, argv):
+            self.assertEqual(0, self.cli("project-set", "programa-novo", "--remove-project")[0])
+            return real(panel, ctx, argv)
+
+        with mock.patch.object(tarefas.Tarefas, "_retried", removed_first):
+            return self.post(write, body)
+
+    def test_a_link_never_creates_a_project_and_the_person_is_told_it_was_removed(self):
+        self.make()
+        status, data = self.gone("project-link", {"project": "programa-novo", "add": [self.loose]})
+        self.assertEqual((404, "sp-project-removed"), (status, data["code"]), data)
+        self.assertIn("foi removido", data["error"])
+        self.fresh_stores()
+        self.assertEqual([], self.cli("projects")[1]["projects"])
+
+    def test_an_edit_of_a_project_already_removed_says_so(self):
+        self.make()
+        self.assertEqual(0, self.cli("project-set", "programa-novo", "--remove-project")[0])
+        status, data = self.post("project-edit", {"project": "programa-novo", "name": "n", "state": "active",
+                                                  "was": self.seen()})
+        self.assertEqual((404, "sp-project-removed"), (status, data["code"]), data)
+
+
+class GoneStep(Portal):
+    def test_a_step_that_names_a_removed_project_says_it_no_longer_exists_and_opens_no_empty_screen(self):
+        self.make()
+        self.assertEqual(0, self.cli("step-set", "s1", "--name", "Passo", "--add-projects", "programa-novo")[0])
+        panel = tarefas.Tarefas(loan=store_loan)
+        ctx = pm.PortalContext(self.path, "p")
+
+        def seen():
+            self.fresh_stores()
+            (item,) = [i for i in panel.inbox(ctx) if i.id == "step-s1"]
+            (row,) = [i for i in panel.decide(ctx, {})["items"] if i["id"] == "step-s1"]
+            return item.href, item.text.split(" · ")[0], row["href"], row["where"]
+
+        href = "#/portfolio/projeto/programa-novo"
+        self.assertEqual((href, "projeto programa-novo espera", href, "projeto programa-novo espera"), seen())
+        # what a removal that lost the race with the step's link leaves
+        self.fresh_stores()
+        GitBackend(self.path).update_element("project", "programa-novo", lambda _current, _specs: (None, None))
+        said = "o projeto programa-novo não existe mais"
+        self.assertEqual(("#/tarefas", said, "#/tarefas", said), seen())
+
+
+#: A shell module of its own with every write it sends kept in `sent`, and a read of `id=p2` held until `release`.
+SENT = """
+const real = globalThis.fetch;
+const sent = [];
+let release = null;
+globalThis.fetch = async (path, init) => {
+  if (path.includes("id=p2")) await new Promise((done) => { release = done; });
+  if (init.method === "POST") sent.push(JSON.parse(init.body));
+  return real(path, init);
+};
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Screens(Portal, honest.Screens):
+    def test_the_remove_dialog_takes_the_current_values_and_sends_them_next(self):
+        self.node(SENT + """
+const kit = await import(ROOT + "/js/kit.mjs");
+const current = { name: "Outro nome", goal: null, owner: null, state: "active" };
+routes["/api/panels/portfolio/project-remove"] = [[409, { code: "sp-project-changed", error: "mudou", current }], { ok: true }];
+let done = 0;
+const project = { id: "p1", name: "Um", goal: null, owner_id: null, state: "active" };
+await show(html`<${kit.RemoveDialog} project=${project} onClose=${() => {}} onStale=${() => {}} onDone=${() => done++} />`);
+const send = async () => {
+  const form = page.all((n) => n.localName === "form")[0];
+  const [type, run] = form.on.submit;
+  await run.call(form, { type, preventDefault() {} });
+  await rest();
+};
+await send();
+assert.match(words(), /Remover Outro nome/);
+await send();
+assert.deepEqual(sent.map((s) => s.was.name), ["Um", "Outro nome"]);
+assert.equal(done, 1);
+""")
+
+    def test_no_button_acts_on_a_project_the_address_does_not_name(self):
+        self.assertEqual(200, self.post("project-new", {"name": "p1"})[0])
+        self.assertEqual(200, self.post("project-new", {"name": "p2"})[0])
+        answers = [self.get("projeto?id=" + ident) for ident in ("p1", "p2")]
+        self.node(narrow.FRAME + extension_shell.HOST + SENT + """
+const [first, second] = ANSWERS;
+routes["/api/panels/portfolio/projeto"] = [first, second];
+const all = shell(tarefas(), { ...panel("portfolio", "Portfólio", [["projeto", "Projeto"]]), screen: ROOT + "/screens/portfolio.mjs" });
+location.hash = "#/portfolio/projeto/p1";
+await open(all);
+await rest(200);
+const buttons = () => ["project-edit", "project-pause", "project-conclude", "project-link-open", "project-remove-open"].filter(one);
+assert.equal(buttons().length, 5, said());
+await go("#/portfolio/projeto/p2");
+assert.ok(release, "p2 was not asked");
+assert.deepEqual(buttons(), [], "the previous project is drawn with its buttons");
+assert.ok(one("loading"), said());
+release();
+await rest(200);
+assert.equal(buttons().length, 5, said());
+assert.match(one("project-head").text, /p2/);
+process.exit(0);
+""".replace("ANSWERS", json.dumps(answers)))
 
 
 if __name__ == "__main__":
