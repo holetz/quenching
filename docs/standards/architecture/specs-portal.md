@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128, 3250; epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128, 3250, 3266; epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -474,25 +474,22 @@ data própria" and "Não lidos" (the rows with an error, never said to have no d
 through. Only the order by priority drags. A choice whose option is gone after a reload is not applied: the filter goes
 back to "Todos" and the grouping to "Prioridade".
 
-**Marcos.** The panel's read `marcos[?id=]` (`panels/marcos.py`, spec 2760; an unknown id is `404
-sp-unknown-milestone`) answers every milestone as a card and the chosen one (by default the next open one) with its
-forecast, "pronto quando", the stories it shares with other open milestones and every story of its scope with why it
-is there. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos screen, the
-Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast is `cq specs forecast
---milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are written. The
-situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked story, or a
-forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
-`/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the "hoje" line of
-the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the browser's
-and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196).
-
-**The leadership's order (spec 2790).** The cards follow the order `cq specs milestone-order` holds (the ordered ones
-first, then by date and id), as the ranking reads it; an open milestone whose id can name a store element moves by
-"Mover para cima", "Mover para baixo" or drag. A card shows the motive and how many impediments it has; the chosen
-milestone shows motive, text, what impedes it (`impediments` of `cq specs milestones <id>`) and its history, newest
-first, with the value before and after, who and why. `#/portfolio/marcos/<id>` addresses one milestone (the shell
-passes the third segment of the hash to the screen as `item`). Changing a date requires the reason, written as
-`milestone-set --why`.
+**Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
+sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
+situation with forecast, owner, progress, what is missing, impediments and the projects that link it. With no id it
+chooses no milestone. The screen is a table with that fixed order, not the order `cq specs milestone-order` holds;
+delivered milestones are hidden by a filter that is on by default, and one with no date is marked.
+`#/portfolio/marcos/<id>` addresses one milestone (the shell passes the third segment of the hash to the screen as
+`item`), whose detail is the side panel: impediments, history, stories, effort and notes live there and the screen
+keeps none of them. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
+screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast is
+`cq specs forecast --milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are
+written. The situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked
+story, or a forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto"
+shows `/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the
+"hoje" line of the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the
+browser's and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196). Changing a date
+requires the reason, written as `milestone-set --why`.
 
 **Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
 by default the first active project) takes the progress from `cq specs projects <id>`, the totals of each milestone
@@ -512,6 +509,12 @@ and write `project-link` of the Tarefas panel. The dialogs live in `/static/js/p
 nothing is not written: a spec the project already reaches by itself, an epic or a feature is answered in `already`,
 one reached only through a dependency or a milestone is linked, and taking out a spec with no link of its own is
 answered in `kept`. A capture under the project filter takes `project`, a checkbox checked for an active project.
+
+**Creating inside a project (spec 3266).** With an active project selected, the Projeto screen offers "Nova story", the
+kit's capture dialog with the project fixed (its read answers `subjects` and `default_subject`), and "Novo marco"; a
+paused or concluded project offers neither and says why. `milestone-new` takes `project`: `prioritize`, to create, and
+`plan`, to link, are both checked, with the project, before anything is created; then come two writes, and a refused
+link says that the milestone exists and stays outside the project, as the capture does.
 
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
 `milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`), `milestone-order`
@@ -534,7 +537,7 @@ failure says what was already recorded. Where specs were created, the answer lis
 keeps the typed text but does not send it again.
 
 **Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `epic-new`, `child-new`,
-`project-new`) makes a
+`project-new`, `milestone-new`) makes a
 `form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
 write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
 `409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
@@ -549,7 +552,7 @@ reply dialog (`tarefas/note`, `revisao/message`) send a `form_key` too, kept as 
 sent, not to the opened form: the same body carries the same key, a changed one a new key, and a success drops it, so the
 same text written again on purpose is written again. When the answer is lost, the form keeps the text and says that it is
 not known whether it was written, and that sending the same text again does not write it twice while the portal is
-running. A form whose write refuses what already exists, such as a new milestone or objective, sends no key.
+running. A form whose write refuses what already exists, such as a new objective, sends no key.
 
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
