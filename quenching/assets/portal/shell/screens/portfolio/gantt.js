@@ -189,57 +189,75 @@ function alsoText(data, id, here) {
 
 // ---- carga ------------------------------------------------------------------------------------------------------
 
-function loadRows(data, count, filters) {
-  // Só o trabalho começado conta: o que espera não está na mão de ninguém.
-  const items = Object.values(data.items).filter((i) => shown(i) && !shown(i).kinds.includes("waiting")
-    && !isConcluded(i) && i.person
-    && (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team));
-  const byTeam = new Map();
-  items.forEach((i) => {
-    const team = i.person_team || i.team || tr("Sem time");
-    const people = byTeam.get(team) || new Map();
-    const unit = count === "epicos" ? i.epics[0] || (i.features[0] && (data.items[i.features[0]] || {}).epics || [])[0] : i.features[0];
-    people.set(i.person, [...(people.get(i.person) || []), { ...i, unit: unit || i.id }]);
-    byTeam.set(team, people);
-  });
-  return [...byTeam].sort(([a], [b]) => a.localeCompare(b, LANGUAGE)).map(([team, people]) => ({
-    team, people: [...people].sort(([a], [b]) => a.localeCompare(b, LANGUAGE)).map(([name, own]) => ({ name, own })),
-  }));
+const WEEK = 7 * DAY;
+// As semanas que o período de uma spec cobre: cada uma leva a mesma parte dos minutos dela.
+const weeksOf = (s) => {
+  const found = [];
+  for (let w = monday(parse(s.start)); w <= monday(parse(s.end)); w += WEEK) found.push(w);
+  return found;
+};
+
+// Uma linha por pessoa, com todo o esforço dela. O filtro de time ou de projeto escolhe as linhas, nunca corta a carga
+// de uma delas. Sem times no diretório, o time de quem é o da spec.
+function loadRows(data, filters) {
+  const { people, teams, specs } = data.load;
+  const inTeam = (p) => !filters.team || (teams.length ? p.teams.includes(filters.team)
+    : specs.some((s) => s.person === p.id && s.team_id === filters.team));
+  const picked = people.filter((p) => inTeam(p) && specs.some((s) => s.person === p.id && s.chosen));
+  const rows = picked.map((p) => {
+    const own = specs.filter((s) => s.person === p.id && !s.waiting), weeks = new Map();
+    own.forEach((s) => {
+      const covered = weeksOf(s);
+      covered.forEach((w) => weeks.set(w, (weeks.get(w) || 0) + s.minutes / covered.length));
+    });
+    return { id: p.id, name: p.name, hours: p.weekly_hours, own, weeks, estimated: own.filter((s) => s.origin === "default").length };
+  }).filter((r) => r.own.length).sort((a, b) => a.name.localeCompare(b.name, LANGUAGE));
+  const ids = new Set(picked.map((p) => p.id));
+  return { rows, waiting: specs.filter((s) => s.waiting && ids.has(s.person)),
+    nobody: specs.filter((s) => !s.person && s.chosen && (!filters.team || s.team_id === filters.team)) };
 }
 
-const inWeek = (i, week) => parse(shown(i).start) < week + 7 * DAY && parse(shown(i).end) >= week;
-const loadTone = (n, limit) => (n > limit ? "over" : n === limit ? "at" : n > limit / 2 ? "near" : "low");
+const hoursText = (minutes) => (minutes > 0 && minutes < 6 ? "<" + (0.1).toLocaleString(LANGUAGE)
+  : (minutes / 60).toLocaleString(LANGUAGE, { maximumFractionDigits: 1 }));
+// A carga de uma semana contra a da pessoa, as duas em minutos; a folga cobre a sobra das divisões.
+const loadTone = (minutes, hours) => {
+  const limit = hours * 60;
+  return minutes > limit + 1e-6 ? "over" : minutes > limit - 1e-6 ? "at" : minutes > limit / 2 ? "near" : "low";
+};
+const peakOf = (row) => Math.max(0, ...row.weeks.values());
 
-function Load({ data, axis, count, limit, filters, shut, toggle }) {
-  const teams = loadRows(data, count, filters);
-  const units = (n) => (count === "epicos" ? trn("{n} épico", "{n} épicos", n) : trn("{n} feature", "{n} features", n));
-  const atOnce = count === "epicos" ? trn("{n} épico simultâneo", "{n} épicos simultâneos", limit) : trn("{n} feature simultâneo", "{n} features simultâneos", limit);
-  const counted = (own, week) => new Set(own.filter((i) => inWeek(i, week)).map((i) => i.unit)).size;
-  const peak = (own) => Math.max(0, ...axis.weeks.map((w) => counted(own, w)));
-  const people = teams.flatMap((t) => t.people.map((p) => ({ ...p, team: t.team, weeks: axis.weeks.filter((w) => w + 7 * DAY > parse(data.today)).map((w) => [w, counted(p.own, w)]) })));
-  const over = people.map((p) => ({ ...p, above: p.weeks.filter(([, n]) => n > limit) })).filter((p) => p.above.length);
-  const cells = (own, cap) => axis.weeks.map((w) => {
-    const n = counted(own, w);
-    return n ? html`<span class=${"load load-" + loadTone(n, cap)} style=${{ left: axis.x(w) + 1 + "px", width: axis.x(w + 7 * DAY) - axis.x(w) - 2 + "px" }}>${n}</span>` : null;
+function LeftOut({ specs, title, test }) {
+  return specs.length ? html`<details data-test=${test}><summary>${title}</summary>
+    <ul>${specs.map((s) => html`<li key=${s.id}><a href=${specHref(s.id)}>#${s.id} ${s.title}</a></li>`)}</ul></details>` : null;
+}
+
+function Load({ data, axis, load }) {
+  const { rows, waiting, nobody } = load;
+  const estimated = rows.reduce((n, r) => n + r.estimated, 0);
+  const over = rows.map((r) => ({ ...r, above: axis.weeks.filter((w) => w + WEEK > parse(data.today) && loadTone(r.weeks.get(w) || 0, r.hours) === "over") }))
+    .filter((r) => r.above.length);
+  const cells = (r) => axis.weeks.map((w) => {
+    const n = r.weeks.get(w);
+    return n ? html`<span class=${"load load-" + loadTone(n, r.hours)} title=${tr("Semana de {date}: {hours} h de {limit} h", { date: dayMonth(iso(w)), hours: hoursText(n), limit: hoursText(r.hours * 60) })}
+      style=${{ left: axis.x(w) + 1 + "px", width: axis.x(w + WEEK) - axis.x(w) - 2 + "px" }}>${hoursText(n)}</span>` : null;
   });
+  const sub = (r) => [tr("limite {limit} h por semana · pico {peak} h", { limit: hoursText(r.hours * 60), peak: hoursText(peakOf(r)) }),
+    r.estimated ? trn("estimado: {n} spec", "estimado: {n} specs", r.estimated) : ""].filter(Boolean).join(" · ");
   return html`${over.length ? html`<${Card} data-test="over-limit"><header class="card-head start"><h2>${tr("Acima do limite daqui em diante")}</h2>
-      <span class="note">${trn("{n} pessoa passa do limite de {limit} por pessoa.", "{n} pessoas passam do limite de {limit} por pessoa.", over.length, { limit: atOnce })}</span></header>
-      <div class="over">${over.map((p) => html`<div><strong>${p.name} · ${p.team}</strong><span>${trn("{n} semana acima, a partir de {date} · pico {peak} de {limit}", "{n} semanas acima, a partir de {date} · pico {peak} de {limit}", p.above.length,
-        { date: dayMonth(iso(p.above[0][0])), peak: Math.max(...p.above.map(([, n]) => n)), limit: units(limit) })}</span></div>`)}</div><//>` : null}
-    <section class="card card-flush" aria-label=${tr("Carga")}><${Frame} data=${data} axis=${axis} head=${tr("Time e pessoa")} sub=${`${trn("{n} time", "{n} times", teams.length)} · ${trn("{n} pessoa", "{n} pessoas", people.length)}`}>
-      ${teams.map((t) => {
-        const own = t.people.flatMap((p) => p.own), open = !shut.includes(t.team);
-        return html`<div class="gantt-row of-epic"><div class="gantt-left"><button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title: t.team }) : tr("Abrir {title}", { title: t.team })} onClick=${() => toggle(t.team)}>${open ? "▾" : "▸"}</button>
-            <div class="gantt-name"><strong>${t.team}</strong><span class="sub">${tr("limite {limit} · pico {peak}", { limit: units(limit * t.people.length), peak: peak(own) })}</span></div></div>
-            <div class="gantt-lane">${cells(own, limit * t.people.length)}</div></div>
-          ${open ? t.people.map((p) => html`<div class="gantt-row"><div class="gantt-left"><span class=${"dot" + (peak(p.own) > limit ? " dot-critical" : "")} aria-hidden="true"></span>
-              <div class="gantt-name"><span>${p.name}</span><span class="sub">${tr("limite {limit} · pico {peak}", { limit: units(limit), peak: peak(p.own) })}</span></div></div>
-            <div class="gantt-lane">${cells(p.own, limit)}</div></div>`) : null}`;
-      })}<//>
-      ${teams.length ? null : html`<p class="lane-empty">${tr("Nenhuma spec datada com responsável.")}</p>`}
-      <div class="legend"><${Keys} group=${tr("Épico")} /><span>${tr("Carga:")}</span><span><span class="swatch load-low"></span>${tr("até metade do limite")}</span><span><span class="swatch load-near"></span>${tr("perto do limite")}</span>
-        <span><span class="swatch load-at"></span>${tr("no limite")}</span><span><span class="swatch load-over"></span>${tr("acima do limite")}</span>
-        <span>${tr("Conta o planejado e o registrado; o que espera não conta.")}</span></div></section>`;
+      <span class="note">${trn("{n} pessoa passa da própria carga semanal.", "{n} pessoas passam da própria carga semanal.", over.length)}</span></header>
+      <div class="over">${over.map((r) => html`<div key=${r.id}><strong>${r.name}</strong><span>${trn("{n} semana acima, a partir de {date} · pico {peak} h de {limit} h", "{n} semanas acima, a partir de {date} · pico {peak} h de {limit} h", r.above.length,
+        { date: dayMonth(iso(r.above[0])), peak: hoursText(peakOf(r)), limit: hoursText(r.hours * 60) })}</span></div>`)}</div><//>` : null}
+    <section class="card card-flush" aria-label=${tr("Carga")}><${Frame} data=${data} axis=${axis} head=${tr("Pessoa")} sub=${trn("{n} pessoa", "{n} pessoas", rows.length)}>
+      ${rows.map((r) => html`<div class="gantt-row" data-load=${r.id} key=${r.id}><div class="gantt-left"><span class=${"dot" + (loadTone(peakOf(r), r.hours) === "over" ? " dot-critical" : "")} aria-hidden="true"></span>
+          <div class="gantt-name"><span title=${r.name}>${r.name}</span><span class="sub" title=${sub(r)}>${sub(r)}</span></div></div>
+        <div class="gantt-lane">${cells(r)}</div></div>`)}<//>
+      ${rows.length ? null : html`<p class="lane-empty">${tr("Nenhuma spec datada com responsável.")}</p>`}
+      <div class="legend"><span>${tr("Carga:")}</span><span><span class="swatch load-low"></span>${tr("até metade do limite")}</span><span><span class="swatch load-near"></span>${tr("perto do limite")}</span>
+        <span><span class="swatch load-at"></span>${tr("no limite")}</span><span><span class="swatch load-over"></span>${tr("acima do limite")}</span></div>
+      <div class="load-notes" data-test="load-notes"><p>${tr("Horas de execução humana de cada story (decidir, revisar e agir), divididas pelas semanas da barra dela, contra a carga semanal de cada pessoa. Um filtro escolhe as linhas e não corta a carga de nenhuma.")}</p>
+        ${estimated ? html`<p data-test="load-estimated">${trn("Estimado: {n} spec sem esforço registrado entra com o valor automático.", "Estimado: {n} specs sem esforço registrado entram com o valor automático.", estimated)}</p>` : null}
+        <${LeftOut} specs=${waiting} test="load-waiting" title=${trn("{n} spec esperando ou sem data fica fora da carga", "{n} specs esperando ou sem data ficam fora da carga", waiting.length)} />
+        <${LeftOut} specs=${nobody} test="load-nobody" title=${trn("{n} spec sem pessoa: ver a lista", "{n} specs sem pessoa: ver a lista", nobody.length)} /></div></section>`;
 }
 
 export const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${tr("{group} (cor de destaque = concluído)", { group })}</span><span><span class="swatch seg-done"></span>${tr("Concluída")}</span>
@@ -364,15 +382,13 @@ export function GanttView({ tick }) {
   const [team, setTeam] = useState("");
   const [project, setProject] = useState("");
   const [done, setDone] = useState(null);      // null: como a configuração manda
-  const [count, setCount] = useState("epicos");
-  const [limit, setLimit] = useState(2);
   const [closed, setClosed] = useState(null);
   const res = useResource(`${BASE}/gantt?zoom=${zoom}${project ? "&project=" + encodeURIComponent(project) : ""}${done === null ? "" : "&done=" + Number(done)}`, tick);
   const [held, setHeld] = useState(null);
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Gantt") }]} title=${tr("Gantt")}
-      lead=${tr("Specs no tempo. Em Marcos, cada data de entrega mostra as stories que faltam para ela, venham do épico que vierem. Épicos e Times mostram as features. Carga compara o trabalho simultâneo de cada pessoa com o limite.")}>
+      lead=${tr("Specs no tempo. Em Marcos, cada data de entrega mostra as stories que faltam para ela, venham do épico que vierem. Épicos e Times mostram as features. Carga compara as horas humanas de cada pessoa, semana a semana, com a carga semanal dela.")}>
     <${ResourceView} resource=${{ ...res, data }}>${(d) => {
       const active = mode || (d.milestones.length ? "marcos" : "epicos");
       const filters = { kind: active === "marcos" ? kind : "", team };
@@ -382,8 +398,11 @@ export function GanttView({ tick }) {
       const toggle = (id) => setClosed(shut.includes(id) ? shut.filter((c) => c !== id) : [...shut, id]);
       const all = Object.values(d.items).filter(unhidden);
       const dates = [...all.flatMap((i) => (i.start ? [i.start, i.end] : [])), ...d.milestones.map((m) => m.due).filter(Boolean), ...d.steps.map((s) => s.day).filter(Boolean)];
-      const axis = scale(dates, d.today, zoom, all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : [])));
-      const lines = active === "carga" ? loadRows(d, count, filters).flatMap((t) => t.people.flatMap((p) => p.own)) : groups.flatMap((g) => g.rows.map((r) => r.item));
+      const load = active === "carga" ? loadRows(d, filters) : null;
+      const recorded = all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : []));
+      const axis = scale(dates, d.today, zoom, load ? [...recorded, ...load.rows.flatMap((r) => r.own.flatMap((x) => [x.start, x.end]))] : recorded);
+      const lines = load ? load.rows.flatMap((r) => r.own.map((x) => d.items[x.id]).filter(Boolean)) : groups.flatMap((g) => g.rows.map((r) => r.item));
+      const teams = load && d.load.teams.length ? d.load.teams : d.teams;
       const heads = active === "marcos" ? trn("{n} marco", "{n} marcos", groups.length) : active === "epicos" ? trn("{n} épico", "{n} épicos", groups.filter((g) => g.key !== "none").length) : trn("{n} time", "{n} times", groups.length);
       const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.filter((r) => !isConcluded(r.item)).map((r) => r.item.id))).size)
         : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !isConcluded(r.item)).length, 0));
@@ -391,17 +410,15 @@ export function GanttView({ tick }) {
       <${Checking} n=${d.checking} />
       <div class="toolbar">
         <span class="field">${tr("Linhas")} <${Segmented} label=${tr("Linhas")} options=${MODES} value=${active} onPick=${(m) => { setMode(m); setClosed(null); }} test="gantt-mode" /></span>
-        ${active === "carga" ? html`<span class="field">${tr("Contar")} <${Segmented} label=${tr("Contar")} options=${[["epicos", tr("Épicos")], ["features", tr("Features")]]} value=${count} onPick=${setCount} /></span>
-          <span class="field">${tr("Limite por pessoa")} <${Segmented} label=${tr("Limite por pessoa")} options=${[[1, "1"], [2, "2"], [3, "3"]]} value=${limit} onPick=${setLimit} /></span>` : null}
         <${Segmented} label=${tr("Escala")} options=${[["week", tr("Semanas")], ["month", tr("Meses")]]} value=${zoom} onPick=${setZoom} test="gantt-zoom" />
         ${active === "marcos" && d.types.length ? html`<${Select} label=${tr("Tipo")} value=${kind} all=${tr("Todos")} options=${d.types.map((t) => [t.id, t.name])} onPick=${setKind} test="gantt-type" />` : null}
         ${active !== "carga" ? html`<label class="field"><input type="checkbox" data-test="gantt-done" checked=${showDone} onChange=${(e) => setDone(e.target.checked)} /> ${tr("Mostrar concluídas")}</label>` : null}
         ${d.projects.length ? html`<${Select} label=${tr("Projeto")} value=${project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="gantt-project" />` : null}
-        ${d.teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${d.teams.map((t) => [t.id, t.name])} onPick=${setTeam} />` : null}
-        <button type="button" class="btn" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>
-        <button type="button" class="btn" onClick=${() => setClosed(active === "carga" ? loadRows(d, count, filters).map((t) => t.team) : ["steps", ...groups.map((g) => g.key)])}>${tr("Recolher tudo")}</button>
+        ${teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${teams.map((t) => [t.id, t.name])} onPick=${setTeam} />` : null}
+        ${load ? null : html`<button type="button" class="btn" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>
+        <button type="button" class="btn" onClick=${() => setClosed(["steps", ...groups.map((g) => g.key)])}>${tr("Recolher tudo")}</button>`}
         <a class="btn primary" href="#/portfolio">${tr("Priorizar no Portfólio")}</a></div>
-      ${active === "carga" ? html`<${Load} data=${d} axis=${axis} count=${count} limit=${limit} filters=${filters} shut=${shut} toggle=${toggle} />` : groups.length || d.steps.length ? html`
+      ${load ? html`<${Load} data=${d} axis=${axis} load=${load} />` : groups.length || d.steps.length ? html`
         <section class="card card-flush" aria-label=${tr("Linha do tempo")}><${Frame} data=${d} axis=${axis} head=${HEAD[active]}
             sub=${`${heads} · ${listed}`}>
           <${StepGroup} steps=${d.steps} missing=${active === "marcos" && !showDone} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />

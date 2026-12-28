@@ -1,10 +1,12 @@
 """The load view of the Gantt: per person, in human hours, against their weekly load (spec 3267)."""
 import json
 import os
+import shutil
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_portal_portfolio import StoreCase
+from test_portal_screens import run
 
 SPEC = """---
 title: {title}
@@ -74,6 +76,54 @@ class Read(StoreCase):
         _, specs = self.load(epic=self.epic)
         self.assertFalse(specs[other]["chosen"])
         self.assertTrue(specs[self.alfa]["chosen"])
+
+
+VIEW = """
+const spec = (id, person, extra) => ({id, title: "T" + id, person, team_id: null, minutes: 60, origin: "recorded", waiting: false,
+                                     start: "2026-01-05", end: "2026-01-16", chosen: true, ...extra});
+const load = (specs, teams = [{id: "a"}, {id: "b"}]) => ({items: {}, load: {teams, specs, people: [
+  {id: "ana", name: "Ana", teams: ["a", "b"], weekly_hours: 20}, {id: "bia", name: "Bia", teams: ["b"], weekly_hours: 30}]}});
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class View(unittest.TestCase):
+    def check(self, body):
+        run("portfolio/gantt.js", VIEW + body)
+
+    def test_a_person_of_two_teams_has_one_row_and_the_weeks_add_up_to_the_effort(self):
+        self.check("""
+const {rows} = loadRows(load([spec("1", "ana", {team_id: "a"}), spec("2", "ana", {team_id: "b"})]), {});
+assert.equal(rows.length, 1);
+assert.deepEqual([...rows[0].weeks.values()], [60, 60]);
+const [one] = loadRows(load([spec("1", "ana")]), {}).rows;
+assert.deepEqual([...one.weeks.values()], [30, 30]);
+assert.equal([...one.weeks.values()].reduce((a, b) => a + b), 60);
+""")
+
+    def test_a_filter_picks_rows_and_never_cuts_a_load(self):
+        self.check("""
+const specs = [spec("1", "ana", {team_id: "a"}), spec("2", "ana", {team_id: "b", chosen: false}), spec("3", "bia", {chosen: false})];
+assert.deepEqual(loadRows(load(specs), {team: "a"}).rows.map((r) => [r.name, r.own.length]), [["Ana", 2]]);
+assert.deepEqual(loadRows(load(specs), {}).rows.map((r) => r.name), ["Ana"]);
+assert.deepEqual(loadRows(load(specs, []), {team: "b"}).rows.map((r) => [r.name, r.own.length]), [["Ana", 2]]);
+""")
+
+    def test_the_limit_is_of_each_person_and_what_is_left_out_is_counted(self):
+        self.check("""
+const data = load([spec("1", "ana", {minutes: 2400, origin: "default"}), spec("2", "bia"), spec("3", "ana", {waiting: true, start: null, end: null}),
+                   spec("4", null)]);
+const found = loadRows(data, {});
+assert.deepEqual(found.rows.map((r) => [r.hours, r.estimated]), [[20, 1], [30, 0]]);
+assert.deepEqual([found.waiting.length, found.nobody.length], [1, 1]);
+assert.equal(loadTone(1200, 20), "at");
+assert.equal(loadTone(1201, 20), "over");
+const axis = scale(["2026-01-05"], "2026-01-05", "week");
+const drawn = Load({data: {today: "2026-01-05", zoom: "week"}, axis, load: found});
+assert.match(drawn, /limite 20 h por semana · pico 20 h · estimado: 1 spec/);
+assert.match(drawn, /limite 30 h por semana/);
+assert.match(drawn, /Estimado: 1 spec sem esforço registrado/);
+""")
 
 
 if __name__ == "__main__":
