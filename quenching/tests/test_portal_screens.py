@@ -144,7 +144,7 @@ const items = {1: {id: "1", level: "feature", state: "design", features: [], epi
 const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
 assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "done");
-const alone = {4: {id: "4", level: "story", state: "dropped", features: [], epics: []}};
+const alone = {4: {id: "4", level: "story", state: "dropped", hidden: true, features: [], epics: []}};
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}), []);
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
 """)

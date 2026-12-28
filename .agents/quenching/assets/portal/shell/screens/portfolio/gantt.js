@@ -76,17 +76,20 @@ function place(axis, s) {
 const look = (s, cut) => (s.kinds.includes("planned") ? "" : s.kinds.includes("recorded") ? " rec" : " wait")
   + (cut ? " cut" : "") + (s.unended ? " unended" : "");
 const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
+// Uma concluída que o painel manda não desenhar (`hidden`): sai das linhas e da tabela, nunca das contas. Uma feature
+// com story ainda aberta não está concluída, e fica.
+const drawn = (i) => !(i.hidden && ["done", "dropped"].includes(i.state));
+const visible = (rows) => rows.filter((r) => drawn(r.item));
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
 
 // Cada grupo: {key, date, title, sub, bar: {start, end, share}, due, tone, rows}
 export function groupsOf(data, mode, filters) {
   const items = data.items;
-  const keep = (i) => (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team)
-    && (!filters.missing || mode !== "marcos" || i.state !== "done");
+  const keep = (i) => (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team);
   if (mode === "marcos") {
     return data.milestones.map((m) => {
-      const rows = m.stories.map((id) => items[id]).filter((i) => i && keep(i))
+      const rows = m.stories.map((id) => items[id]).filter((i) => i && keep(i) && drawn(i))
         .sort((a, b) => (shown(a)?.start || "9999").localeCompare(shown(b)?.start || "9999"));
       const all = union(m.stories.map((id) => items[id]).filter(Boolean).map(shown));
       // A barra cobre as linhas e chega à data do marco, que é um plano.
@@ -151,20 +154,20 @@ export function groupsOf(data, mode, filters) {
       const next = data.milestones.find((m) => !m.done && m.due && m.stories.some((id) => items[id] && !["done", "dropped"].includes(items[id].state)
         && members.some((x) => x.id === id || items[id].features.includes(x.id))));
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
-        bar, rows, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
-    }).filter((g) => g.rows.length);
-    const loose = Object.values(items).filter((i) => i.level !== "epic" && !["done", "dropped"].includes(i.state) && !i.epics.length
+        bar, rows: visible(rows), listed: rows.length, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
+    }).filter((g) => g.listed);
+    const loose = Object.values(items).filter((i) => i.level !== "epic" && drawn(i) && !i.epics.length
       && !i.features.some((f) => items[f] && items[f].epics.length));
-    const rows = rowsOf(loose);
+    const rows = visible(rowsOf(loose));
     return rows.length ? [...byEpic, { key: "none", title: tr("Fora de épico"), sub: trn("{n} linha", "{n} linhas", rows.length), bar: groupBar(rows), rows }] : byEpic;
   }
   const byTeam = new Map();
-  Object.values(items).filter((i) => i.level !== "epic" && !["done", "dropped"].includes(i.state)).forEach((i) => {
+  Object.values(items).filter((i) => i.level !== "epic" && drawn(i)).forEach((i) => {
     const key = i.team || NO_TEAM;
     byTeam.set(key, [...(byTeam.get(key) || []), i]);
   });
   return [...byTeam].sort(([a], [b]) => (a === NO_TEAM) - (b === NO_TEAM) || a.localeCompare(b, LANGUAGE)).map(([name, members]) => {
-    const rows = rowsOf(members);
+    const rows = visible(rowsOf(members));
     return { key: name, title: name, sub: trn("{n} linha", "{n} linhas", rows.length), bar: groupBar(rows), rows };
   }).filter((g) => g.rows.length);
 }
@@ -342,11 +345,11 @@ export function GanttView({ tick }) {
   const [kind, setKind] = useState("");
   const [team, setTeam] = useState("");
   const [project, setProject] = useState("");
-  const [missing, setMissing] = useState(true);
+  const [done, setDone] = useState(null);      // null: como a configuração manda
   const [count, setCount] = useState("epicos");
   const [limit, setLimit] = useState(2);
   const [closed, setClosed] = useState(null);
-  const res = useResource(`${BASE}/gantt?zoom=${zoom}${project ? "&project=" + encodeURIComponent(project) : ""}`, tick);
+  const res = useResource(`${BASE}/gantt?zoom=${zoom}${project ? "&project=" + encodeURIComponent(project) : ""}${done === null ? "" : "&done=" + Number(done)}`, tick);
   const [held, setHeld] = useState(null);
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
@@ -354,16 +357,17 @@ export function GanttView({ tick }) {
       lead=${tr("Specs no tempo. Em Marcos, cada data de entrega mostra as stories que faltam para ela, venham do épico que vierem. Épicos e Times mostram as features. Carga compara o trabalho simultâneo de cada pessoa com o limite.")}>
     <${ResourceView} resource=${{ ...res, data }}>${(d) => {
       const active = mode || (d.milestones.length ? "marcos" : "epicos");
-      const filters = { kind: active === "marcos" ? kind : "", team, missing };
+      const filters = { kind: active === "marcos" ? kind : "", team };
+      const showDone = done === null ? Boolean(d.done && d.done.shown) : done;
       const groups = active === "carga" ? [] : groupsOf(d, active, filters);
       const shut = closed || (active === "marcos" ? d.milestones.filter((m) => m.done).map((m) => m.id) : []);
       const toggle = (id) => setClosed(shut.includes(id) ? shut.filter((c) => c !== id) : [...shut, id]);
-      const all = Object.values(d.items);
+      const all = Object.values(d.items).filter(drawn);
       const dates = [...all.flatMap((i) => (i.start ? [i.start, i.end] : [])), ...d.milestones.map((m) => m.due).filter(Boolean), ...d.steps.map((s) => s.day).filter(Boolean)];
       const axis = scale(dates, d.today, zoom, all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : [])));
       const lines = active === "carga" ? loadRows(d, count, filters).flatMap((t) => t.people.flatMap((p) => p.own)) : groups.flatMap((g) => g.rows.map((r) => r.item));
       const heads = active === "marcos" ? trn("{n} marco", "{n} marcos", groups.length) : active === "epicos" ? trn("{n} épico", "{n} épicos", groups.filter((g) => g.key !== "none").length) : trn("{n} time", "{n} times", groups.length);
-      const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.map((r) => r.item.id))).size)
+      const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.filter((r) => !["done", "dropped"].includes(r.item.state)).map((r) => r.item.id))).size)
         : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !["done", "dropped"].includes(r.item.state)).length, 0));
       return html`
       <${Checking} n=${d.checking} />
@@ -373,7 +377,7 @@ export function GanttView({ tick }) {
           <span class="field">${tr("Limite por pessoa")} <${Segmented} label=${tr("Limite por pessoa")} options=${[[1, "1"], [2, "2"], [3, "3"]]} value=${limit} onPick=${setLimit} /></span>` : null}
         <${Segmented} label=${tr("Escala")} options=${[["week", tr("Semanas")], ["month", tr("Meses")]]} value=${zoom} onPick=${setZoom} test="gantt-zoom" />
         ${active === "marcos" && d.types.length ? html`<${Select} label=${tr("Tipo")} value=${kind} all=${tr("Todos")} options=${d.types.map((t) => [t.id, t.name])} onPick=${setKind} test="gantt-type" />` : null}
-        ${active === "marcos" ? html`<label class="field"><input type="checkbox" checked=${missing} onChange=${(e) => setMissing(e.target.checked)} /> ${tr("Só o que falta")}</label>` : null}
+        ${active !== "carga" ? html`<label class="field"><input type="checkbox" data-test="gantt-done" checked=${showDone} onChange=${(e) => setDone(e.target.checked)} /> ${tr("Mostrar concluídas")}</label>` : null}
         ${d.projects.length ? html`<${Select} label=${tr("Projeto")} value=${project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="gantt-project" />` : null}
         ${d.teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${d.teams.map((t) => [t.id, t.name])} onPick=${setTeam} />` : null}
         <button type="button" class="btn" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>
@@ -382,12 +386,12 @@ export function GanttView({ tick }) {
       ${active === "carga" ? html`<${Load} data=${d} axis=${axis} count=${count} limit=${limit} filters=${filters} shut=${shut} toggle=${toggle} />` : groups.length || d.steps.length ? html`
         <section class="card card-flush" aria-label=${tr("Linha do tempo")}><${Frame} data=${d} axis=${axis} head=${HEAD[active]}
             sub=${`${heads} · ${listed}`}>
-          <${StepGroup} steps=${d.steps} missing=${active === "marcos" && missing} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />
+          <${StepGroup} steps=${d.steps} missing=${!showDone} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />
           ${groups.map((g) => html`<${GroupRow} key=${"g" + g.key} group=${g} axis=${axis} open=${!shut.includes(g.key)} onToggle=${() => toggle(g.key)} />
             ${shut.includes(g.key) ? null : g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom=${zoom} />`)}`)}<//>
           <div class="legend"><${Keys} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")} /><${DatingKeys} /></div></section>`
         : html`<${Card}><p data-test="gantt-empty">${d.reason ? tr("Nada para desenhar com estes filtros: {reason}.", { reason: d.reason }) : tr("Nada para desenhar com estes filtros.")}</p><//>`}
       <${Summary} data=${d} />
-      <${BarTable} bars=${d.bars} lines=${lines} steps=${d.steps} />`;
+      <${BarTable} bars=${d.bars.filter((b) => !d.items[b.id] || drawn(d.items[b.id]))} lines=${lines} steps=${d.steps} />`;
     }}<//><//>`;
 }

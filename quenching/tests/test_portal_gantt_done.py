@@ -1,0 +1,108 @@
+"""The concluded specs on the Gantt (spec 3253): which ones the panel marks `hidden`, and what the screen does with
+them."""
+import datetime
+import json
+import os
+import shutil
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from test_portal_gantt_bars import check
+from test_portal_portfolio import CAPTURED, StoreCase
+from test_specs_epics import archive
+
+TODAY = datetime.date.today()
+
+
+class Panel(StoreCase):
+    def setUp(self):
+        super().setUp()
+        self.recent = self.close("Recent", 2)
+        self.old = self.close("Old", 40)
+        self.dropped = self.close("Dropped", 2, "outcome: abandoned\n")
+
+    def close(self, title, days, extra=""):
+        day = (TODAY - datetime.timedelta(days=days)).isoformat()
+        text = CAPTURED.format(title=title).replace("\n---", f"\n{extra}reviewed:\n  date: {day}\n---", 1)
+        self.backend.create_spec("plans", text)
+        spec = str(self.backend.list_specs("plans")[-1]["id"])
+        archive(self.backend, int(spec))
+        return spec
+
+    def declare(self, **gantt):
+        path = os.path.join(self.root, ".agents", "quenching.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump({"shared": {"portal": {"gantt": gantt}}}, handle)
+
+    def hidden(self, **query):
+        data = self.panel.gantt(self.ctx, query)
+        items = data["items"]
+        self.assertFalse(items[self.loose]["hidden"], "an open spec is never hidden")
+        return data["done"]["shown"], {i for i in items if items[i]["hidden"]}
+
+    def test_the_concluded_are_hidden_by_default(self):
+        self.assertEqual((False, {self.recent, self.old, self.dropped}), self.hidden())
+
+    def test_a_visit_or_the_setting_shows_the_ones_the_rule_holds(self):
+        self.assertEqual((True, {self.old}), self.hidden(done="1"))
+        self.declare(showDone=True)
+        self.assertEqual((True, {self.old}), self.hidden())
+        self.assertEqual((False, {self.recent, self.old, self.dropped}), self.hidden(done="0"))
+
+    def test_the_rule_of_release_is_the_gantts_own(self):
+        self.close("Shipped", 60, "released:\n  date: %s\n" % (TODAY - datetime.timedelta(days=50)).isoformat())
+        _, hidden = self.hidden(done="1")
+        self.assertNotIn(self.old, hidden, "closed since the last release and not shipped")
+        self.assertNotIn(self.dropped, hidden)
+        self.declare(keepUnreleased=False, doneDays=0)
+        _, hidden = self.hidden(done="1")
+        self.assertLessEqual({self.recent, self.old, self.dropped}, hidden)
+
+
+ITEMS = """
+const spec = (id, extra) => item(id, {hidden: false, start: "2026-01-05", end: "2026-01-09", ...extra});
+const done = spec("1", {state: "done", hidden: true, team: "T"});
+const open = spec("2", {team: "T"});
+const data = (items) => ({items, epics: [{id: "7", title: "E"}], milestones: [{id: "m", name: "M", due: "2026-03-01",
+  stories: Object.keys(items), done: false, totals: {total: 2, remaining: 1, done: 1}}]});
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Screen(unittest.TestCase):
+    def test_a_hidden_line_leaves_every_view_and_stays_in_the_progress(self):
+        check(ITEMS + """
+const ids = (g) => g.rows.map((r) => r.item.id);
+for (const mode of ["marcos", "epicos", "times"]) {
+  const [group] = groupsOf(data({1: done, 2: open}), mode, {});
+  assert.deepEqual(ids(group), ["2"], mode);
+  const [all] = groupsOf(data({1: {...done, hidden: false}, 2: open}), mode, {});
+  assert.deepEqual(ids(all).sort(), ["1", "2"], mode);
+}
+assert.equal(groupsOf(data({1: done, 2: open}), "epicos", {})[0].bar.share, 0.5);
+assert.equal(groupsOf(data({1: done, 2: open}), "marcos", {})[0].bar.share, 0.5);
+""")
+
+    def test_an_epic_with_every_line_hidden_keeps_its_row_and_a_loose_group_does_not(self):
+        check(ITEMS + """
+const [epic, ...rest] = groupsOf(data({1: done}), "epicos", {});
+assert.deepEqual([epic.rows.length, epic.bar.share, rest.length], [0, 1, 0]);
+assert.match(epic.sub, /100%/);
+assert.match(GroupRow({group: epic, axis}), /gantt-epic/);
+assert.deepEqual(groupsOf({...data({1: {...done, epics: []}}), epics: []}, "epicos", {}), []);
+assert.deepEqual(groupsOf(data({1: done}), "times", {}), []);
+""")
+
+    def test_a_feature_counts_its_hidden_story_and_one_not_done_stays(self):
+        check(ITEMS + """
+const feature = spec("9", {level: "feature", state: "done", hidden: true});
+const items = {9: feature, 1: {...done, features: ["9"]}, 2: {...open, features: ["9"]}};
+const [epic] = groupsOf(data(items), "epicos", {});
+assert.deepEqual(epic.rows.map((r) => r.item.id), ["9"]);
+assert.deepEqual(epic.rows[0].item.tasks, {done: 1, total: 2});
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()
