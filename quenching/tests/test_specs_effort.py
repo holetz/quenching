@@ -350,16 +350,16 @@ class TheVerb(unittest.TestCase):
             self.assertEqual(10, len(rows))
             return "built by one person" in " ".join(effort.estimate(rows, a_target())["warnings"])
 
-        with mock.patch.object(self.backend, "read_archived_marked",
-                               wraps=self.backend.read_archived_marked) as read:
-            self.assertFalse(warned())
-            self.assertEqual(["agentTime", ""], [c.args[0] for c in read.call_args_list])
-            archive("bia", False)
-            self.assertTrue(warned())
-            archive("bia", True)
-            read.reset_mock()
+        self.assertFalse(warned())
+        archive("bia", False)
+        self.assertTrue(warned())
+        archive("bia", True)
+        # Two builders among the measured: the unmeasured change nothing and are not read.
+        timed = self.backend.read_archived_marked("agentTime")
+        with mock.patch.object(self.backend, "list_specs", side_effect=AssertionError), \
+                mock.patch.object(self.backend, "read_archived_marked", return_value=timed) as read:
             effort_mod._history(self.backend)
-            self.assertEqual(["agentTime"], [c.args[0] for c in read.call_args_list])
+        read.assert_called_once_with("agentTime")
 
     def person_fixes(self):
         code, _ = self.effort(decide="15", review="30", act="0", why="two open calls, one PR")

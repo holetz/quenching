@@ -114,7 +114,10 @@ def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]
         if infos is None:
             archived = backend.read_archived_marked("agentTime")
             if len(effort.done_builders(archived, events)) == 1:
-                archived = backend.read_archived_marked("")
+                timed = {str(i["id"]) for i in archived}
+                rest = backend.read_specs([s["id"] for s in backend.list_specs("archive")
+                                           if str(s["id"]) not in timed])
+                archived += [i for i in rest.values() if i]
         else:
             archived = [i for i in infos.values() if i.get("phase") == "archive"]
         made = effort.measured(archived, events), {}
