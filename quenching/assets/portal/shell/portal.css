@@ -739,6 +739,7 @@ details.card[open] > summary { margin-bottom: 10px; }
 .chip-marco { display: inline-block; padding: 2px 6px; border-radius: 3px; background: var(--accent-soft); color: var(--on-accent-soft); font-size: 10px; font-weight: 600; }
 .marco-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .marco-bar label.check { display: flex; align-items: center; gap: 8px; }
+.marco-head { display: flex; flex-wrap: wrap; gap: 12px 16px; justify-content: space-between; align-items: flex-start; }
 .marco-table { min-width: 860px; }
 .marco-id { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 3px; }
 .marco-id code { color: var(--muted); }
