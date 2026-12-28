@@ -197,16 +197,35 @@ def _peers(method: str, pool: list[dict], complexity: str | None, tasks: str | N
     return everyone, pool, kind != "median"
 
 
-def _factors(method: str, finished: list[tuple], tasks: str | None) -> tuple:
-    """What the p50 and the p85 are multiplied by so that half and 85% of the finished cases
-    fall under them: of the spec's own task band for a `-scaled` method with enough of them."""
+def _calibrating(method: str, finished: list[tuple], tasks: str | None) -> list[tuple]:
+    """The finished cases a factor is read from: the latest, of the spec's own task band for a
+    `-scaled` method with enough of them."""
     if method.endswith("-scaled"):
         band = [f for f in finished if tasks and f[0] == tasks]
         finished = band if len(band) >= MIN_GROUP else finished
-    recent = finished[-RECENT:]
+    return finished[-RECENT:]
+
+
+def _factors(method: str, finished: list[tuple], tasks: str | None) -> tuple:
+    """What the p50 and the p85 are multiplied by so that half and 85% of the finished cases
+    fall under them."""
+    recent = _calibrating(method, finished, tasks)
     if len(recent) < MIN_GROUP:
         return 1.0, 1.0
     return percentile([f[1] for f in recent], 50), percentile([f[2] for f in recent], 85)
+
+
+def _mean_factor(method: str, finished: list[tuple], tasks: str | None) -> float:
+    """What a group's mean is multiplied by for a total: the sum of the actual times over the sum
+    of the means predicted for them."""
+    recent = _calibrating(method, finished, tasks)
+    if len(recent) < MIN_GROUP:
+        return 1.0
+    return sum(f[5] for f in recent) / sum(f[6] for f in recent)
+
+
+def _mean(rows: list[dict]) -> float:
+    return sum(r["minutes"] for r in rows) / len(rows)
 
 
 def _cases(rows: list[dict], cut: str) -> list[tuple]:
@@ -225,10 +244,13 @@ def _cases(rows: list[dict], cut: str) -> list[tuple]:
 
 
 def _ratios(cases: list[tuple], method: str) -> list[tuple]:
+    """`(tasks, actual/p50, actual/p85, p50, p85, actual, mean)` of each case, from its prior."""
     out = []
     for row, _, prior in cases:
-        p50, p85 = _quantiles(_peers(method, prior, row["complexity"], row["tasks"])[1])
-        out.append((row["tasks"], row["minutes"] / p50, row["minutes"] / p85, p50, p85))
+        peers = _peers(method, prior, row["complexity"], row["tasks"])[1]
+        p50, p85 = _quantiles(peers)
+        out.append((row["tasks"], row["minutes"] / p50, row["minutes"] / p85, p50, p85,
+                    row["minutes"], _mean(peers)))
     return out
 
 
@@ -240,7 +262,7 @@ def _replay(cases: list[tuple], method: str) -> list[tuple]:
     out = []
     for (row, key, _), ratio in zip(cases, ratios):
         finished = ratios[:bisect.bisect_left(ends, key)]
-        low, high = _scaled(ratio[3:], _factors(method, finished, row["tasks"]))
+        low, high = _scaled(ratio[3:5], _factors(method, finished, row["tasks"]))
         actual = row["minutes"]
         out.append((row, actual <= low, actual <= high, low / 2 <= actual <= low * 2))
     return out
@@ -359,7 +381,7 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
             "examples": examples,
             "warnings": warnings, "backtest": test,
             # For a total only: a sum of p50s falls short of a sum of skewed times.
-            "mean": max(1, round(sum(r["minutes"] for r in peers) / len(peers))),
+            "mean": max(p50, round(_mean(peers) * _mean_factor(method, ratios, tasks))),
             # The history is the measured active time: background jobs are not in it.
             "covers": "active"}
 

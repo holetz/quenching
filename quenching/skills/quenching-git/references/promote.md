@@ -96,20 +96,30 @@ git_write(verb="promotion_branch", specs=["<id>", "<id>"], name="<branch>")
 Exit 2 `git-promotion-conflict` → a source file conflicts: show the files and the original diff,
 and the policy — **the primary prevails** (a hotfix already there is kept); the human resolves and
 stages it, then the same call with `resume=true`. Exit 2 `git-promotion-hook-refused` or
-`git-promotion-regenerate-failed` → report the output verbatim; after the fix, `resume=true`. Any
-other exit 2 is reported with its `remedy` and stops.
+`git-promotion-regenerate-failed` → report the output verbatim and follow its `remedy`, then
+`resume=true`. Any other exit 2 is reported with its `remedy` and stops.
+
+**`discarded` in the answer** (or exit 2 `git-promotion-discarded`: an empty commit made by hand) → the
+resolution of a conflict dropped every change of a commit, so its spec was not delivered. Show the
+person each spec and the `remedy`: leave it out, build again under another name to bring the changes, or
+count it as delivered all the same. Only that last answer, naming the spec, is sent back:
+`git_write(verb="promotion_branch", specs=[…], name="<branch>", resume=true, delivered=["<id>"], by="human-in-context")`.
+Never send it without the person's words, `autonomous` included: with nobody to ask, the spec stays out.
+Nothing in `applied` and nothing `declared` → the branch has no PR to open: report it and stop.
 
 The title is `Promote <ids> → <releaseBranch> (<YYYY-MM-DD>)` and the body lists spec by spec the
-commits copied (the payload's `applied`, source → copy) and the ones declared as already there (`skipped` with `declared`). Then, on step 3's confirmation:
+commits copied (the payload's `applied`, source → copy) and the ones declared as already there (`skipped`
+with `declared`), each `discarded` one named as such: not delivered, or delivered by a person's answer.
+Then, on step 3's confirmation:
 ```text
 git_external(verb="push", branch=<branch>)
 git_external(verb="pr_create", base=<releaseBranch>, head=<branch>, title="<title>", body="<body>")
 git_external(verb="pr_merge", url=<url>, wait=<seconds>)
 ```
 The PR follows `shared.ci.enforce` and a `full` gate record, as the whole-branch promote does. Once
-it merged, stamp `released` **only on the ids passed to the verb** — never on every merge of the
-range, which keeps the specs left behind. The integration branch stays ahead of the primary by
-design: the inventory, not the commit count, says what is still to promote. **Done when:** the
+it merged, stamp `released` **only on the ids passed to the verb, less the ones in its last
+`discarded`** — never on every merge of the range, which keeps the specs left behind. The integration
+branch stays ahead of the primary by design: the inventory, not the commit count, says what is still to promote. **Done when:** the
 promotion PR merged and the promoted specs carry `released`, or the stop is reported with what
 resumes it.
 

@@ -313,7 +313,8 @@ repeated in another.
   done, remaining, blocked, over stories) and `missing` (the stories not done, with stage, reason
   and the other open milestones each serves). `impediments` lists what holds it back: each story not
   done that is blocked or that another one not done depends on (`why`, `waiting`), whatever other
-  milestone it belongs to. `done` is composition's reading of concluded. Without
+  milestone it belongs to. The verb lists and does not add up: a screen that counts impediments skips a blocked story
+  that an open or proposed step holds and counts the step alone (spec 3294). `done` is composition's reading of concluded. Without
   an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
 - **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
   it, and `forecast --milestone` counts the missing stories of it.
@@ -917,6 +918,9 @@ one, and a spec reached twice counts once. `--effort` is asked for because it re
   `agentEffort`, else the mean of the history's group (spec 3283): build times are skewed, so a sum
   of p50s falls short of the sum of the times. `estimatedBy: mean` and the printed line say so. The
   attention is the recorded `humanEffort` of either.
+- **The mean is calibrated (spec 3300).** It is multiplied by a factor of the replay that scales the
+  p50 and p85: over the same finished cases, the sum of the actual times over the sum of the means
+  predicted for them (1 with fewer than 10). It never stands below the p50 it goes with.
 - **The range.** p85s are never added: `largestRange` is the widest
   one, `method` says where the estimates come from, and `warnings` says when more than half of the
   total sits in a task band the history underestimates.

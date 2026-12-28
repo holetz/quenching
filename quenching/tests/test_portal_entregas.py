@@ -464,6 +464,38 @@ class OverTheStore(git_store.GitStoreFixture):
         self.assertEqual((waiting["depends_on"], waiting["opened"]), ("Infra", today()))
         self.assertEqual([d["id"] for d in waiting["deliveries"]], ["a", "b"])
 
+    def blocked_story(self):
+        """A blocked story of milestone `c`, in an epic."""
+        self.cli("milestone-set", "c", "--name=Terceiro", "--due=2099-04-10")
+        backend = backends_mod.open_backend(self.root)[0]
+        backend.create_spec("plans", spec("Travada", "milestones: [c]\n", "\n## Tasks\n\n- [!] 1. um — blocked: x\n"))
+        backend.push()
+        made = next(str(r["id"]) for r in self.cli("list", "--full")["specs"] if r["title"] == "Travada")
+        return made, self.composite("programa", made)
+
+    def counts(self, epic):
+        """The impediments of milestone `c` on Entregas and on Marcos, and of the epic."""
+        marcos_screen = portfolio.Portfolio(loan=store_loan).marcos(self.ctx, {"id": "c"})
+        (card,) = (m for m in marcos_screen["milestones"] if m["id"] == "c")
+        self.assertEqual([i["why"] for i in marcos_screen["selected"]["impediments"]], ["blocked"])   # still listed
+        return self.rows()["c"]["impediments"], card["impediments"], self.rows("epic")[epic]["impediments"]
+
+    def test_a_blocked_story_that_a_step_holds_is_counted_once(self):
+        story, epic = self.blocked_story()
+        self.assertEqual(self.counts(epic), (1, 1, 1))
+        for held in (story, epic):
+            with self.subTest(held=held):
+                self.cli("step-set", f"parecer-{held}", "--name=Parecer", f"--add={held}")
+                self.assertEqual(self.counts(epic), (1, 1, 1))
+                with mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"}):    # closing is a person's
+                    self.cli("step-set", f"parecer-{held}", "--done=recebido")
+                self.assertEqual(self.counts(epic), (1, 1, 1))
+
+    def test_a_step_on_the_milestone_alone_counts_beside_the_blocked_story(self):
+        _, epic = self.blocked_story()
+        self.cli("step-set", "verba", "--name=Verba", "--add-milestones=c")
+        self.assertEqual(self.counts(epic), (2, 2, 1))
+
     def test_what_changed_lists_moved_dates_and_impediments_since_the_day(self):
         self.cli("milestone-set", "a", "--due=2099-03-10", "--why=Cliente adiou")
         found = self.panel.entregas(self.ctx, {"since": today()})["changes"]

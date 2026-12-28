@@ -197,10 +197,22 @@ class Milestones:
             })
             for spec in rows:
                 self.by_spec.setdefault(spec, []).append(ident)
+        self._hold(verb, ctx)
         self.list.sort(key=lambda m: (m["due"] is None, m["due"] or "", m["id"]))
         self.index = {m["id"]: m for m in self.list}
         for held in self.by_spec.values():
             held.sort(key=lambda i: (self.index[i]["due"] is None, self.index[i]["due"] or "", i))
+
+    def _hold(self, verb: Verb, ctx: PortalContext) -> None:
+        """Puts on each milestone what its open or proposed steps hold (`held`). The store is asked once, and only
+        where a blocked story and such a step meet."""
+        meeting = [(m, [str(s["id"]) for s in m["steps"] if s.get("state") in HOLDING]) for m in self.list
+                   if any(r.get("why") == "blocked" for r in m["impediments"])]
+        if not any(steps for _, steps in meeting):
+            return
+        holds = verb(ctx, "holds")["holds"]
+        for m, steps in meeting:
+            m["held"] = {spec for step in steps for spec in holds.get(step, ())}
 
     def chip(self, ident: str) -> dict[str, Any]:
         m = self.index[ident]
@@ -260,9 +272,10 @@ def impediments(m: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def blocked_count(m: Mapping[str, Any]) -> int:
-    """What is blocked in the milestone: its blocked stories and its steps nobody has closed. The order between specs
-    (a story another one waits for) is not counted."""
-    return (sum(r.get("why") == "blocked" for r in m.get("impediments") or ())
+    """What is blocked in the milestone: its steps nobody has closed and the blocked stories none of them holds. The
+    order between specs (a story another one waits for) is not counted."""
+    held = m.get("held") or ()
+    return (sum(r.get("why") == "blocked" and str(r["id"]) not in held for r in m.get("impediments") or ())
             + sum(s.get("state") in HOLDING for s in m.get("steps") or ()))
 
 

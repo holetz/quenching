@@ -524,8 +524,10 @@ declared orders kept, `add:M=N`), shows who misses the date and writes nothing; 
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
 situation with forecast, owner, progress, what is missing, impediments and the projects that link it. The impediments
-count of a row is what is blocked: its blocked stories and its steps nobody has closed, never the order between specs
-(spec 3275). With no id it
+count of a row is what is blocked: its steps nobody has closed and the blocked stories none of those steps holds (as
+`steps.held_specs` answers, through a composite too), so one block on someone outside counts once; never the order
+between specs (specs 3275 and 3294). The epic row of Entregas counts the same way, and the detail lists keep both the
+story and the step. With no id it
 chooses no milestone. The screen is a table with that fixed order, with no order number; the portal writes no order
 and the screen says that the autopilot writes the order of the specs (spec 3263). Delivered milestones are hidden by a
 filter that is on by default, and one with no date is marked.
