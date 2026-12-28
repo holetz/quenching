@@ -240,14 +240,14 @@ def _message(repo: str, source: str) -> str:
     return text + "\n"
 
 
-def _commit(repo: str, argv: list[str], source: str, spec: str,
-            input_text: str | None = None) -> None:
+def _commit(repo: str, argv: list[str], source: str, spec: str, input_text: str | None = None,
+            remedy: str = "fix what the hook names, stage it, then rerun with --resume") -> None:
     proc = _run(repo, "commit", *argv, input_text=input_text)
     if proc.returncode != 0:
         raise _stop("git-promotion-hook-refused",
                     "a hook refused the promotion commit; the branch is left as it stands",
                     spec=spec, source=source, output=without_credentials(proc.stdout + proc.stderr)[-DIFF_LIMIT:],
-                    remedy="fix what the hook names, stage it, then rerun with --resume")
+                    remedy=remedy)
 
 
 def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | None,
@@ -391,12 +391,12 @@ def _answer(repo: str, name: str, base: str, todo: dict[str, str], delivered: li
         [*record["answered"], *(source for source, spec in gone.items() if spec in delivered)])))
 
 
-def _declare_empty(repo: str, base: str, sources: list[str], todo: dict[str, str],
+def _declare_empty(repo: str, since: str, sources: list[str], todo: dict[str, str],
                    answered: list[str]) -> dict[str, str]:
     """`{source: declaring commit}`: an empty commit for each of `sources` the branch has no trailer
     for yet, under the source's own message, which the target's hooks have already taken. The commit
     of a copy in `answered` says that its changes were discarded."""
-    there = _applied_sources(repo, base)
+    there = _applied_sources(repo, since)
     declared = {}
     for source in sources:
         if source in todo and source not in there:
@@ -405,7 +405,9 @@ def _declare_empty(repo: str, base: str, sources: list[str], todo: dict[str, str
                 body += ("\n\nIts changes were discarded in a conflict of the promotion.\n"
                          "A person counts it as delivered.")
             _commit(repo, ["--allow-empty", "--cleanup=verbatim", "-F", "-"], source, todo[source],
-                    input_text=f"{body}\n\n(cherry picked from commit {source})\n")
+                    input_text=f"{body}\n\n(cherry picked from commit {source})\n",
+                    remedy="fix what the hook names and commit the fix on this branch, then rerun with "
+                           "--resume: the declaring commit is empty, so it takes nothing staged")
             declared[source] = _out(repo, "rev-parse", "HEAD").strip()
     return declared
 
@@ -548,7 +550,8 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     applied += [_pick(repo, sha, todo[sha], globs, command) for sha in left]
     record = _record(repo, name) or _FRESH
     answered = record["answered"]
-    hollow = _hollow(repo, record["cut"] or base)
+    since = record["cut"] or base
+    hollow = _hollow(repo, since)
     gone = _discarded(record, hollow, todo)
     unsettled = {source: spec for source, spec in gone.items() if source not in answered}
     if any(source in hollow for source in unsettled):
@@ -558,7 +561,9 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
                     discarded=[{"spec": spec, "source": source, "commit": hollow.get(source)}
                                for source, spec in unsettled.items()],
                     remedy=_ways_out(unsettled.values()))
-    declared = _declare_empty(repo, base, [s for s in record["empty"] if s not in unsettled], todo, answered)
+    # what an earlier run declared is said again: the PR body is written from the last answer
+    declared = hollow | _declare_empty(repo, since, [s for s in record["empty"] if s not in unsettled],
+                                       todo, answered)
     skipped = [{"spec": spec, "source": sha, "reason": handled[sha]} for sha, spec in todo.items()
                if sha in handled and all(a["source"] != sha for a in applied)]
     skipped += [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
