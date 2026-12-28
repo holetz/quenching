@@ -218,6 +218,12 @@ def build_parser() -> argparse.ArgumentParser:
                     help="default: origin")
     sp.add_argument("--resume", action="store_true",
                     help="continue the branch")
+    sp.add_argument("--delivered", action="append", metavar="IDS",
+                    help="with --resume: specs a person counts as delivered although their copy was "
+                         "discarded in a conflict")
+    sp.add_argument("--by", choices=["human-in-context"],
+                    help="with --delivered: an agent writes the person's literal word from this "
+                         "conversation")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
 
     sp = sub.add_parser("back-merge", help="bring the primary back into the integration branch by "

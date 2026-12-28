@@ -118,6 +118,7 @@ class Contract(StoreCase):
     def test_the_panel_writes_only_milestones_and_links_each_under_its_role_action(self):
         self.assertEqual({k: a.action for k, a in self.panel.writes().items()},
                          {"milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
+                          "milestone-owner": "prioritize",
                           "place": "plan", "epic-team": "scope", "owner": "scope",
                           "project-new": "plan", "project-edit": "plan", "project-link": "plan",
                           "project-remove": "plan"})
@@ -534,6 +535,43 @@ class Checking(StoreCase):
     def test_nothing_pending_says_nothing(self):
         self.assertEqual(self.panel.portfolio(self.ctx, {})["checking"], 0)
         self.assertNotIn("consultando", self.panel.summary(self.ctx).text)
+
+
+class RecordedStart(unittest.TestCase):
+    """An `agentTime` that only says why there is no time is no record of work."""
+
+    TODAY = "2026-03-20"
+
+    def bar(self, records: dict, archived: bool = False) -> tuple[str, str]:
+        span = portfolio._recorded({"date": "2026-03-01", "records": records}, archived, None, self.TODAY)
+        return span["start"], span["kind"]
+
+    def test_a_stored_reason_does_not_start_an_open_spec(self):
+        self.assertEqual(self.bar({"agentTime": {"reason": "no-session", "date": "2026-03-10"}}),
+                         ("2026-03-01", "waiting"))
+
+    def test_a_reason_beside_a_record_of_work_leaves_the_start_to_the_work(self):
+        self.assertEqual(self.bar({"agentTime": {"reason": "no-time", "date": "2026-03-05"},
+                                   "run": {"date": "2026-03-10"}}), ("2026-03-10", "recorded"))
+
+    def test_a_record_written_as_a_plain_value_still_says_the_work_started(self):
+        for records in ({"approved": "2026-03-02"}, {"branch": "feat/x"}):
+            self.assertEqual(self.bar(records), ("2026-03-01", "recorded"), records)
+
+    def test_every_record_read_says_the_work_started_in_both_shapes(self):
+        for name in ("approved", "branch", *portfolio.WORK_RECORDS):
+            for held in ("x", {"date": "2026-03-02"}):
+                with self.subTest(name=name, held=held):
+                    self.assertEqual(self.bar({name: held})[1], "recorded")
+
+    def test_the_reason_of_another_record_still_says_the_work_started(self):
+        self.assertEqual(self.bar({"branch": {"work": "b", "reason": "rebuilt"}}), ("2026-03-01", "recorded"))
+        self.assertEqual(self.bar({"buildCost": {"reason": "no-source", "date": "2026-03-10"}}),
+                         ("2026-03-10", "recorded"))
+
+    def test_a_measured_time_starts_the_work(self):
+        self.assertEqual(self.bar({"agentTime": {"total": "3.0", "date": "2026-03-10"}}),
+                         ("2026-03-10", "recorded"))
 
 
 class Gantt(StoreCase):

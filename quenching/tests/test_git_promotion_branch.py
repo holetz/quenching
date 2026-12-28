@@ -82,7 +82,7 @@ class PromotionBranch(unittest.TestCase):
             self.promote(["101"], name="promo/2")
         self.assertEqual(ctx.exception.err["code"], "git-promotion-dirty")
 
-    def test_the_cli_refuses_an_absent_spec_and_a_branch_with_nothing_to_open(self):
+    def test_the_cli_refuses_a_doubt_and_declares_a_spec_the_primary_already_has(self):
         self.flow.declare(SELECTIVE)
         git(self.repo, "add", ".agents")
         self.flow.commit("config")
@@ -94,7 +94,7 @@ class PromotionBranch(unittest.TestCase):
         self.flow.hotfix({"b.txt": "b\n", "o.txt": "o\n"})   # 102's content, in another patch
         self.flow.back_merge()
         cases = [("101", "git-promotion-doubtful-spec", "restore what"),
-                 ("102", "git-promotion-nothing-to-apply", "no PR")]
+                 ("102", None, None)]
         for spec, code, said in cases:
             with self.subTest(code=code):
                 proc = subprocess.run(
@@ -102,8 +102,12 @@ class PromotionBranch(unittest.TestCase):
                      "--name", f"promo/{spec}", "--json"],
                     cwd=self.repo, capture_output=True, text=True, encoding="utf-8")
                 out = json.loads(proc.stdout)
-                self.assertEqual((proc.returncode, out["code"]), (2, code), out)
-                self.assertIn(said, out["remedy"])
+                self.assertEqual((proc.returncode, out.get("code")), (2 if code else 0, code), out)
+                if code:
+                    self.assertIn(said, out["remedy"])
+                else:
+                    self.assertEqual([x["reason"] for x in out["skipped"]], ["empty"])
+                    self.assertTrue(out["skipped"][0]["declared"])
 
     def test_a_partial_doubt_goes_on_only_when_it_changes_nothing_on_the_primary(self):
         for undone in (False, True):
@@ -351,8 +355,40 @@ class PromotionBranch(unittest.TestCase):
         out = self.promote(["101"], GEN)
         self.assertEqual((out["applied"], [(s["source"], s["reason"]) for s in out["skipped"]]),
                          ([], [(a["commit"], "empty")]))
-        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "0")
+        self.assertEqual(trailers(self.repo, "origin/main..HEAD"), [a["commit"]])
+        self.assertEqual(out["skipped"][0]["declared"], git(self.repo, "rev-parse", "HEAD").strip())
         self.assertEqual(git(self.repo, "status", "--porcelain").strip(), "")
+        again = promote(self.repo, GEN, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual(git(self.repo, "rev-list", "--count", "origin/main..HEAD").strip(), "1", again)
+        # once the declaration reaches the primary, the spec leaves the list
+        git(self.repo, "push", "-q", "origin", "promo/1:main")
+        git(self.repo, "fetch", "-q", "origin")
+        self.assertEqual(self.flow.inventory(GEN)["specs"], [])
+
+    def test_every_resume_says_what_was_declared(self):
+        self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.hotfix({"a.txt": "a\n", "h.txt": "h\n"})
+        first = self.promote(["101"])["skipped"]
+        self.assertEqual(first[0]["declared"], self.flow.head())
+        for _ in range(2):
+            again = promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1", resume=True)
+            self.assertEqual(again["skipped"], first)
+
+    def test_the_remedy_of_a_refused_declaration_resumes_the_promotion(self):
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.hotfix({"a.txt": "a\n", "h.txt": "BAD\n"})
+        hook = pathlib.Path(self.repo, ".git", "hooks", "pre-commit")
+        hook.write_text("#!/bin/sh\n! git grep --cached -q BAD\n", encoding="utf-8")
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"])
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-hook-refused")
+        self.assertIn("commit the fix on this branch", ctx.exception.err["remedy"])
+        self.flow.write("h.txt", "good\n")
+        git(self.repo, "commit", "-q", "-m", "fix: h")
+        out = promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual((out["skipped"][0]["source"], out["skipped"][0]["declared"]),
+                         (a["commit"], self.flow.head()))
 
     def test_a_clean_copy_touching_generated_is_regenerated_by_amend(self):
         self._generator()

@@ -470,7 +470,10 @@ class Candidates(Returns):
 
     def test_one_under_way_is_left_with_where_it_is(self):
         self.assertIn("repair:77", self.why(finding(status={"state": "repair", "ref": 77})))
-        self.assertIn("spec:77", self.why(finding(status={"state": "spec", "ref": 77})))
+
+    def test_one_a_spec_took_is_no_open_one_and_is_not_named(self):
+        self.plant(finding(status={"state": "spec", "ref": 77}))
+        self.assertEqual({"leaves": [], "left": [], "digest": None}, self.plan())
 
     def test_one_that_came_by_return(self):
         self.assertIn("came here by return", self.why(finding(stage="return")))

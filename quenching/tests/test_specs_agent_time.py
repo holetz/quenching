@@ -1,6 +1,8 @@
 import _paths  # noqa: F401
 import contextlib
+import datetime
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -15,8 +17,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / 
 
 from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
-from quenching.session import spec_sessions  # noqa: E402
+from quenching.session import spec_sessions, transcript  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
+from quenching.specs.commands import effort as effort_command  # noqa: E402
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
 
@@ -83,6 +86,63 @@ class AgentTimeTests(unittest.TestCase):
                          ("20.0", "15.0", "2", "opencode", "build"))
         self.assertIsNone(self.stored(self.ids[1]))
 
+    def jobs(self, *jobs, at=0):
+        """`(session, shell id, start, end or None)` in minutes, added to the stored sessions."""
+        db = sqlite3.connect(self.db)
+        for session, shell, start, end in jobs:
+            db.execute("INSERT INTO session_message VALUES (?, 'assistant', 2, ?)", (session, json.dumps(
+                {"content": [{"type": "tool", "name": "shell", "time": {"ran": 1 + start * MINUTE},
+                              "state": {"metadata": {"shellID": shell, "status": "running"}}}]})))
+            if end is not None:
+                db.execute("INSERT INTO session_message VALUES (?, 'synthetic', 3, ?)", (session, json.dumps(
+                    {"metadata": {"source": "shell", "shellID": shell}, "time": {"created": 1 + end * MINUTE}})))
+        db.commit()
+        db.close()
+
+    def test_background_time_counts_once_outside_the_active_time(self):
+        self.jobs(("s0", "a", 5, 30), ("s1", "b", 20, 40))
+        _, got = self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((rec["total"], rec["elapsed"], rec["background"]), ("20.0", "15.0", "25.0"), got)
+        self.assertNotIn("backgroundOpen", rec)
+        self.assertEqual(got["measured"][0]["background"], 25.0)
+
+    def test_an_open_job_is_counted_never_a_zero_and_its_result_is_added_later(self):
+        self.jobs(("s0", "a", 5, None))
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual(rec["backgroundOpen"], "1")
+        self.assertNotIn("background", rec)
+        self.store([(0, 10), (5, 15)])
+        self.jobs(("s0", "a", 5, 25))
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual(rec["background"], "10.0")
+        self.assertNotIn("backgroundOpen", rec)
+
+    def test_a_record_from_before_gains_the_background_fields_without_moving_its_numbers(self):
+        self.run_verb(self.ids[0], "--write")
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        old = {k: v for k, v in self.stored(self.ids[0]).items() if not k.startswith("background")}
+        self.backend.write_spec(info, set_frontmatter_record(
+            drop_frontmatter_record(info["text"], "agentTime"), "agentTime", old))
+        self.run_verb(self.ids[0], "--write")
+        self.assertNotIn("background", self.stored(self.ids[0]))
+        self.jobs(("s0", "a", 5, 30))
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual({k: rec[k] for k in old}, old)
+        self.assertEqual(rec["background"], "15.0")
+
+    def test_active_time_that_comes_in_later_takes_its_overlap_out_of_the_background(self):
+        self.jobs(("s0", "a", 5, 45))
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["background"], "30.0")
+        self.store([(0, 10), (5, 15), (20, 30)])
+        self.jobs(("s0", "a", 5, 45))
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["background"], "20.0")
+
     def test_a_second_run_changes_nothing(self):
         self.run_verb("--all", "--write")
         before = dict(self.backend.docs)
@@ -124,7 +184,7 @@ class AgentTimeTests(unittest.TestCase):
         self.backend.write_spec(info, drop_frontmatter_record(info["text"], "agentTime"))
         _, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual((got["written"], got["unmeasured"], got["elsewhere"]),
-                         (0, {"held-elsewhere": [self.ids[0]]},
+                         (1, {"held-elsewhere": [self.ids[0]]},
                           [{"id": self.ids[0], "sessions": 2, "in": [self.ids[1]]}]), got)
 
     def planned_then_built(self):
@@ -184,7 +244,8 @@ class AgentTimeTests(unittest.TestCase):
         self.run_verb(self.ids[0], "--write")
         entry = next(e for e in kept["bySession"].split() if e.split(":")[2] == "300")
         self.assertEqual(self.stored(self.ids[1]),
-                         {**kept, "total": "10.0", "elapsed": "5.0", "sessions": "1", "bySession": entry})
+                         {**kept, "total": "10.0", "elapsed": "5.0", "sessions": "1", "bySession": entry,
+                          "backgroundBySession": f"{entry.split(':')[0]}:0:0"})
 
     def test_a_dry_run_lists_every_field_the_write_changes(self):
         for extra in ((), ("--all",)):
@@ -281,7 +342,7 @@ class AgentTimeTests(unittest.TestCase):
         db.close()
         _, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual((got["written"], got["moved"], got["unmeasured"]),
-                         (0, [], {"held-elsewhere": [self.ids[0]]}), got)
+                         (1, [], {"held-elsewhere": [self.ids[0]]}), got)
 
     def test_nothing_is_taken_when_the_taking_record_is_kept(self):
         self.planned_then_built()
@@ -314,6 +375,74 @@ class AgentTimeTests(unittest.TestCase):
         _, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual(([m["from"] for m in got["moved"]], self.stored(self.ids[1])), ([self.ids[1]], None), got)
         self.assertIsNotNone(self.stored(self.ids[0]))
+
+    def transcript(self, name, hour, written, spec=None, request=None):
+        """A Claude Code transcript of one minute at `hour`, last written on `written`."""
+        path = self.repo.parent / "projects" / "p" / f"{name}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        common = {"cwd": str(self.repo), "sessionId": name.partition("/")[0]}
+        lines = [{**common, "type": "user", "timestamp": f"2026-12-01T{hour:02}:00:00.000Z",
+                  "message": {"role": "user", "content": f"Spec: {spec}" if spec else "go on"}},
+                 {**common, "type": "assistant", "timestamp": f"2026-12-01T{hour:02}:01:00.000Z",
+                  "message": {"role": "assistant", "id": request or name, "model": "m", "content": [],
+                              "usage": {"input_tokens": 5000, "output_tokens": 9}}}]
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        at = datetime.datetime.fromisoformat(f"{written}T12:00:00+00:00").timestamp()
+        os.utime(path, (at, at))
+        return path
+
+    def old_and_mirrored(self):
+        """An old session, a subagent older than the spec under a newer session, and a mirror."""
+        spec = self.ids[0]
+        old = self.transcript("old", 2, "2026-11-01")
+        parent = self.transcript("live", 3, "2026-12-02", spec=spec)
+        child = self.transcript("live/subagents/agent-a", 4, "2026-11-01")
+        mirror = self.transcript("mirror", 5, "2026-12-02", spec=spec)
+        db = sqlite3.connect(self.db)
+        at = datetime.datetime.fromisoformat("2026-12-01T05:01:00+00:00").timestamp() * 1000
+        db.execute("INSERT INTO session_message VALUES ('s0', 'assistant', 2, ?)", (json.dumps(
+            {"model": {"id": "m"}, "time": {"created": at, "completed": at},
+             "tokens": {"input": 5000, "output": 9, "cache": {"read": 0, "write": 0}}}),))
+        db.commit()
+        db.close()
+        return old, parent, child, mirror
+
+    def test_one_spec_skips_the_sessions_older_than_it_and_reads_the_same_numbers(self):
+        old, parent, child, mirror = self.old_and_mirrored()
+        opened = []
+        read = pathlib.Path.open
+
+        def spy(path, *args, **kwargs):
+            opened.append(path)
+            return read(path, *args, **kwargs)
+
+        _, every = self.run_verb("--all")
+        with mock.patch.object(agent_time.spec_sessions, "_READ", {}), \
+                mock.patch.object(agent_time.spec_sessions, "claude_spec",
+                                  wraps=agent_time.spec_sessions.claude_spec) as asked:
+            _, one = self.run_verb(self.ids[0])
+        self.assertEqual(one["measured"], [m for m in every["measured"] if m["id"] == self.ids[0]])
+        judged = {call.args[0] for call in asked.call_args_list}
+        self.assertIn(child, judged)
+        self.assertNotIn(old, judged)
+        with mock.patch.object(pathlib.Path, "open", spy):
+            self.run_verb(self.ids[0])
+        with mock.patch.object(agent_time.cache, "claude_timeline_requests",
+                               wraps=agent_time.cache.claude_timeline_requests) as timed:
+            self.run_verb(self.ids[0])
+        self.assertEqual(sorted(call.args[0] for call in timed.call_args_list), sorted([parent, child, mirror]))
+        # The parent and child under `live`, two OpenCode sessions; the mirror and the old one are out.
+        self.assertEqual(one["measured"][0]["sessions"], 4, one)
+
+    def test_only_the_asked_spec_is_timed_and_a_spec_with_no_date_reads_everything(self):
+        other = self.transcript("other", 6, "2026-12-02", spec=self.ids[1])
+        with mock.patch.object(agent_time.cache, "claude_timeline_requests",
+                               wraps=agent_time.cache.claude_timeline_requests) as timed:
+            self.run_verb(self.ids[0])
+        self.assertNotIn(other, [call.args[0] for call in timed.call_args_list])
+        self.assertEqual((agent_time.cutoff(None), agent_time.cutoff("soon")), (0, 0))
+        self.assertEqual(agent_time.cutoff("2026-12-02"),
+                         datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc).timestamp())
 
     def old_record_of(self, sid, record):
         info = self.backend.read_specs([sid])[sid]
@@ -462,6 +591,52 @@ class AgentTimeTests(unittest.TestCase):
         self.run_verb(self.ids[0], "--write")
         self.assertEqual(self.stored(self.ids[0])["permissionWait"], "not-discounted")
 
+    def test_one_spec_stores_why_it_has_no_time_and_a_later_measure_replaces_it(self):
+        _, got = self.run_verb(self.ids[0], "--write", "--time-limit", "0.000001")
+        self.assertEqual((got["written"], self.stored(self.ids[0])["reason"]), (1, "time-limit"), got)
+        _, got = self.run_verb(self.ids[0], "--write", "--time-limit", "0.000001")
+        self.assertEqual(got["written"], 0, got)
+        _, got = self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((got["written"], rec["total"], "reason" in rec), (1, "20.0", False), got)
+
+    def test_a_reason_never_replaces_a_measure_and_all_stores_none(self):
+        self.run_verb("--all", "--write")
+        before = dict(self.backend.docs)
+        self.store([])
+        self.run_verb(self.ids[0], "--write")
+        self.run_verb("--all", "--write")
+        self.assertEqual(before, self.backend.docs)
+        _, got = self.run_verb(self.ids[1], "--write")
+        self.assertEqual((got["written"], self.stored(self.ids[1])["reason"]), (1, "no-session"), got)
+
+    def test_coverage_counts_by_builder_and_month_and_lists_what_is_recoverable_here(self):
+        for sid, owner in zip(self.ids, ("ana", "bia")):
+            info = self.backend.read_specs([sid])[sid]
+            text = info["text"].replace("outcome: done", f"outcome: done\nowner: {owner}\n"
+                                        "reviewed: {date: 2026-12-02}")
+            self.backend.write_spec(info, text)
+        before = dict(self.backend.docs)
+        code, got = self.run_verb("--coverage")
+        self.assertEqual((code, got["recoverable"]), (0, [self.ids[0]]), got)
+        self.assertEqual(got["coverage"], [
+            {"builder": who, "month": "2026-12", "done": 1, "measured": 0} for who in ("ana", "bia")])
+        self.assertEqual(before, self.backend.docs)
+        self.run_verb(self.ids[0], "--write")
+        self.run_verb(self.ids[1], "--write")
+        _, got = self.run_verb("--coverage")
+        self.assertEqual(got["recoverable"], [], got)
+        self.assertEqual([(r["measured"], r.get("reasons")) for r in got["coverage"]],
+                         [(1, None), (0, {"no-session": 1})])
+
+    def test_coverage_says_what_it_could_not_read_and_takes_no_other_scope(self):
+        code, got = self.run_verb("--coverage", "--time-limit", "0.000001")
+        self.assertEqual((code, got["recoverable"]), (1, None), got)
+        self.assertIn("time-limit", got["unavailable"])
+        for extra in ((self.ids[0],), ("--write",)):
+            code, got = self.run_verb("--coverage", *extra)
+            self.assertEqual((code, got["code"]), (2, "sp-agent-time-scope"))
+
     def test_without_write_nothing_is_stamped(self):
         _, got = self.run_verb(self.ids[0])
         self.assertEqual((got["written"], got["measured"][0]["total"]), (0, 20.0))
@@ -470,8 +645,9 @@ class AgentTimeTests(unittest.TestCase):
     def test_an_unreadable_store_leaves_the_spec_unmeasured_with_the_reason(self):
         self.db.write_bytes(b"not a database" * 100)
         code, got = self.run_verb(self.ids[0], "--write")
-        self.assertEqual((code, got["written"]), (1, 0), got)
+        self.assertEqual((code, got["written"]), (1, 1), got)
         self.assertEqual(got["unmeasured"], {"unreadable-source": [self.ids[0]]})
+        self.assertEqual(self.stored(self.ids[0])["reason"], "unreadable-source")
 
     def test_only_the_session_trees_of_the_repository_are_read(self):
         """A tree of another repository is left alone; a child launched elsewhere is still read."""
@@ -497,10 +673,10 @@ class AgentTimeTests(unittest.TestCase):
 
     def test_a_time_limit_reached_writes_nothing_and_says_so(self):
         code, got = self.run_verb(self.ids[0], "--write", "--time-limit", "0.000001")
-        self.assertEqual((code, got["written"], got["measured"]), (1, 0, []), got)
+        self.assertEqual((code, got["written"], got["measured"]), (1, 1, []), got)
         self.assertEqual(got["unmeasured"], {"time-limit": [self.ids[0]]})
         self.assertIn("not measured", got["unavailable"]["time-limit"])
-        self.assertIsNone(self.stored(self.ids[0]))
+        self.assertNotIn("total", self.stored(self.ids[0]))
 
     def test_the_time_limit_keeps_a_stored_record(self):
         self.run_verb(self.ids[0], "--write")
@@ -512,6 +688,180 @@ class AgentTimeTests(unittest.TestCase):
     def test_no_time_limit_measures(self):
         _, got = self.run_verb(self.ids[0], "--time-limit", "0")
         self.assertEqual(got["measured"][0]["total"], 20.0)
+
+    def typed(self, session, *minutes, kind="user"):
+        """Messages of the person in one session, at these minutes."""
+        db = sqlite3.connect(self.db)
+        for n, at in enumerate(minutes):
+            db.execute("INSERT INTO session_message VALUES (?, ?, ?, ?)", (session, kind, 10 + n, json.dumps(
+                {"text": "a private sentence", "time": {"created": 1 + at * MINUTE}})))
+        db.commit()
+        db.close()
+
+    def human(self, sid):
+        return self.backend.read_specs([sid])[sid]["frontmatter"].get("humanTime")
+
+    def test_the_person_is_engaged_across_pauses_of_fifteen_minutes_at_most(self):
+        self.typed("s0", 0, 5, 45, 60)      # 5 min, a 40 min pause, 15 min
+        self.typed("s1", 100)               # one lone message is no time
+        _, got = self.run_verb(self.ids[0], "--write")
+        rec = self.human(self.ids[0])
+        self.assertEqual((rec["minutes"], rec["scope"]), ("20.0", "session"), got)
+        self.assertEqual(sorted(item.split(":")[1] for item in rec["bySession"].split()),
+                         ["0+300+2400+900", "6000+0"])
+        self.assertNotIn("private", self.backend.read_specs([self.ids[0]])[self.ids[0]]["text"])
+        _, again = self.run_verb(self.ids[0], "--write")
+        self.assertEqual(again["changes"], [])
+
+    def test_a_child_session_holds_no_message_of_the_person(self):
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_v2 SET parent_id = 's0' WHERE id = 's1'")
+        db.commit()
+        db.close()
+        self.typed("s1", 0, 10)
+        self.run_verb(self.ids[0], "--write")
+        self.assertIsNone(self.human(self.ids[0]))
+
+    def read_effort(self, sid, *argv):
+        args = cli.build_parser()[0].parse_args(["effort", sid, *argv])
+        buffer = io.StringIO()
+        with mock.patch.object(effort_command, "open_backend", return_value=(self.backend, None)), \
+                contextlib.redirect_stdout(buffer):
+            effort_command.cmd_effort(args, str(self.repo), agent_time.Emitter())
+        return buffer.getvalue()
+
+    def test_after_a_session_of_two_specs_the_read_of_each_says_not_measured(self):
+        self.store([(0, 10)])
+        self.typed("s0", 0, 10)
+        self.claim("s0", self.ids[0])
+        self.claim("s0", self.ids[1])
+        for sid in self.ids:
+            self.run_verb(sid, "--write")
+            got = json.loads(self.read_effort(sid, "--json"))["attention"]
+            self.assertEqual((got["measured"], got["minutes"], got["reason"]), (False, None, "no-session"))
+            text = self.read_effort(sid)
+            self.assertIn("attention in the sessions: not measured (no-session)", text)
+            self.assertNotIn("0 min (those only", text)
+
+    def test_one_lone_message_is_a_measured_zero(self):
+        self.store([(0, 10)])
+        self.typed("s0", 0)
+        self.run_verb(self.ids[0], "--write")
+        got = json.loads(self.read_effort(self.ids[0], "--json"))["attention"]
+        self.assertEqual((got["measured"], got["minutes"]), (True, 0.0))
+        self.assertIn("attention in the sessions: 0 min (those only", self.read_effort(self.ids[0]))
+
+    def test_a_session_that_works_two_specs_gives_neither_its_attention(self):
+        self.typed("s0", 0, 10)
+        self.typed("s1", 30, 34)
+        self.claim("s0", self.ids[0])
+        self.claim("s0", self.ids[1])
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.human(self.ids[0])["minutes"], "4.0")
+        self.assertIsNone(self.human(self.ids[1]))
+
+    def test_a_new_measure_keeps_what_another_machine_stored_and_the_outside_minutes(self):
+        self.typed("s0", 0, 10)
+        self.run_verb(self.ids[0], "--write")
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        self.backend.write_spec(info, set_frontmatter_record(
+            info["text"], "humanTime", {**self.human(self.ids[0]), "outside": 30}))
+        self.store([(20, 30)], first=2)         # another machine's store
+        self.typed("s2", 40, 43)
+        self.run_verb(self.ids[0], "--write")
+        rec = self.human(self.ids[0])
+        self.assertEqual((rec["minutes"], rec["outside"]), ("13.0", "30"))
+
+    def attention(self, moments, *argv, spans=((0, 60), (0, 60))):
+        """The minutes stored after one run over sessions `s<n>` with these moments; None is a session
+        that is not on this machine."""
+        held = [n for n in range(len(spans)) if moments.get(f"s{n}") is not None]
+        self.store([])
+        db = sqlite3.connect(self.db)
+        for n in held:
+            db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'build', ?, 'p', ?)",
+                       (f"s{n}", str(self.repo), f"Build spec {self.ids[0]}"))
+            db.execute("INSERT INTO session_message VALUES (?, 'assistant', 1, ?)", (f"s{n}", json.dumps(
+                {"time": {"created": 1 + spans[n][0] * MINUTE, "completed": 1 + spans[n][1] * MINUTE}})))
+        db.commit()
+        db.close()
+        for n in held:
+            self.typed(f"s{n}", *moments[f"s{n}"])
+        self.run_verb(self.ids[0], "--write", *argv)
+        return (self.human(self.ids[0]) or {}).get("minutes")
+
+    def forget(self, record=None):
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        text = drop_frontmatter_record(info["text"], "humanTime")
+        self.backend.write_spec(info, set_frontmatter_record(text, "humanTime", record) if record else text)
+
+    def test_a_later_run_that_reads_other_moments_counts_no_minute_twice(self):
+        first = {"s0": (10, 20, 30, 40), "s1": (5, 15, 25)}
+        for before, after, right in (
+                (first, {**first, "s0": (10, 20, 28)}, "35.0"),
+                (first, {**first, "s1": None}, "35.0"),
+                ({**first, "s1": (30, 40, 55)}, {"s0": (10, 20), "s1": (30, 40, 55)}, "45.0"),
+                ({"s0": first["s0"]}, {**first, "s1": (5, 15, 25, 35, 40)}, "35.0")):
+            with self.subTest(before=before, after=after):
+                self.forget()
+                self.attention(before)
+                self.assertEqual(self.attention(after), right)
+                stored = self.human(self.ids[0])
+                self.assertEqual((self.attention(after), self.human(self.ids[0])), (right, stored))
+
+    def test_every_order_of_arrival_gives_the_same_total_within_the_clock(self):
+        spans = ((0, 60),) * 3
+        # Two partial copies of s0, and sessions that overlap them.
+        readings = [{"s0": (0, 10, 20)}, {"s0": (20, 30, 50)}, {"s1": (5, 15, 25)}, {"s2": (28, 40, 52)}]
+        found = set()
+        for order in itertools.permutations(readings):
+            self.forget()
+            for reading in (*order, order[0]):
+                last = self.attention(reading, spans=spans)
+            found.add((last, self.human(self.ids[0])["bySession"]))
+        self.assertEqual({minutes for minutes, _ in found}, {"52.0"})
+        self.assertEqual(len(found), 1)
+
+    def test_replace_measures_again_what_is_read_and_keeps_the_rest_and_the_outside_minutes(self):
+        self.attention({"s0": (10, 20, 30, 40), "s1": (5, 15, 25)})
+        self.forget({**self.human(self.ids[0]), "outside": 30})
+        self.assertEqual(self.attention({"s0": (30, 35)}, "--replace"), "25.0")
+        self.assertEqual(self.human(self.ids[0])["outside"], "30")
+        # Read here with no moment of the person left: only s1, of another machine, stays.
+        self.assertEqual(self.attention({"s0": ()}, "--replace"), "20.0")
+
+    def test_a_record_of_shares_keeps_its_numbers_until_every_session_is_read(self):
+        first = {"s0": (10, 20, 30, 40), "s1": (5, 15, 25)}
+        self.attention(first)
+        s0, s1 = (agent_time.session_key("opencode", sid) for sid in ("s0", "s1"))
+        old = {"minutes": "35.0", "scope": "session", "date": "2026-12-28",
+               "bySession": " ".join(sorted((f"{s0}:900", f"{s1}:1200"))), "outside": "7"}
+        self.forget(old)
+        for reading in ({**first, "s1": None}, {**first, "s0": (10, 20)}):
+            self.attention(reading)
+            self.assertEqual(self.human(self.ids[0]), old)
+        self.assertEqual(json.loads(self.read_effort(self.ids[0], "--json"))["attention"]["minutes"], 35.0)
+        self.assertEqual(self.attention({**first, "s0": (10, 20, 30, 40, 50)}), "45.0")
+        self.assertEqual(self.human(self.ids[0])["outside"], "7")
+        self.assertNotIn(":900", self.human(self.ids[0])["bySession"])
+
+    def test_unreadable_attention_is_left_as_it_is(self):
+        self.attention({"s0": (10, 20)})
+        for detail in ("nonsense", "a:1+2+3", "a:5+-2", "a:x+1"):
+            bad = {"minutes": "9.0", "scope": "session", "date": "2026-12-28", "bySession": detail}
+            self.forget(bad)
+            self.attention({"s0": (10, 20)}, "--replace")
+            self.assertEqual(self.human(self.ids[0]), bad)
+
+    def test_a_record_typed_by_the_harness_is_not_the_person(self):
+        typed = {"type": "user", "timestamp": "2026-12-02T10:00:00Z", "message": {"content": "go on"}}
+        self.assertIsNotNone(transcript.person_moment(typed))
+        self.assertIsNotNone(transcript.person_moment(
+            {**typed, "message": {"content": "<command-name>/x</command-name>"}}))
+        for other in ({"isMeta": True}, {"isCompactSummary": True}, {"origin": {"kind": "task-notification"}},
+                      {"message": {"content": "<system-reminder>x</system-reminder>"}},
+                      {"message": {"content": [{"type": "tool_result"}]}}):
+            self.assertIsNone(transcript.person_moment({**typed, **other}), other)
 
     def test_one_id_or_all_is_required(self):
         for argv in ((), (self.ids[0], "--all")):

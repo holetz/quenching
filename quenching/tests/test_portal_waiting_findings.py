@@ -44,7 +44,7 @@ class Waiting(findings_test.Verbs):
                "named": self.new("named", "low"), "settle": self.new("settle", "low"),
                "taken": self.new("taken", "low")}
         self.ok("finding-set", got["named"], "--repair", "repair/guard")
-        self.ok("finding-set", got["settle"], "--spec", "2")
+        self.ok("finding-set", got["settle"], "--repair", "2")
         self.ok("finding-set", got["taken"], "--repair", "1")
         self.archive("2")
         return got

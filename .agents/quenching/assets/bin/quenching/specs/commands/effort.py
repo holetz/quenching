@@ -4,6 +4,7 @@ A read carries the history's range (spec 2801) beside what stands, and the defau
 (spec 2887) where none is fixed. A value is fixed with a
 reason; where the history has a base, an agent's minutes also cite, as `#<id>`, a spec with a
 measured time, and where it has none they are recorded with `basis: none`.
+`--outside` stores the minutes a person says they spent outside the sessions, in `humanTime`.
 One a person fixed is not replaced by an agent run, unless the
 person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
 reason, leaving in `## Execution` who, when, why and the value removed."""
@@ -104,13 +105,20 @@ def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]
     """`(rows, replay memo)`: the measured specs and what their backtest answered. A long-lived
     reader makes them once per content of the archive and of the feed, and keeps only a complete
     read of one content. `infos` are documents already read, the whole archive among them; with
-    none, only the archived documents that carry a measure are parsed."""
+    none, the documents that carry a measured time are parsed, and the rest of the archive only
+    when those name one builder: the builders count the specs with no measure too, and nothing
+    else of them changes the answer."""
     key = _history_key(backend)
 
     def make():
         events, complete = _events(backend)
         if infos is None:
             archived = backend.read_archived_marked("agentTime")
+            if len(effort.done_builders(archived, events)) == 1:
+                timed = {str(i["id"]) for i in archived}
+                rest = backend.read_specs([s["id"] for s in backend.list_specs("archive")
+                                           if str(s["id"]) not in timed])
+                archived += [i for i in rest.values() if i]
         else:
             archived = [i for i in infos.values() if i.get("phase") == "archive"]
         made = effort.measured(archived, events), {}
@@ -146,8 +154,7 @@ def agent_history(backend):
 
 def store_history(store: dict):
     """`agent_history` over a `forecast.read_store` already held, so nothing is read again."""
-    return effort.estimator(lambda: effort.measured(
-        [i for i in store["archived"] if "agentTime" in i["text"]], store["events"]))
+    return effort.estimator(lambda: effort.measured(store["archived"], store["events"]))
 
 
 def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
@@ -201,7 +208,78 @@ def _concluded_line(done: dict | None) -> str:
     said = effort.NO_BASIS if not before or before["p50"] is None \
         else f"p50 {before['p50']} · p85 {before['p85']} min as of {before['asOf']}"
     times = "" if done["times"] is None else f" ({done['times']}x)"
-    return f"\n  measured {got}{times}; before it was written: {said}"
+    apart = "" if done["background"] is None else f" + {done['background']:g} min of background jobs"
+    if done["backgroundOpen"]:
+        apart += f" ({done['backgroundOpen']} with no result)"
+    fixed = ""
+    recorded = done["recorded"]
+    if recorded:
+        fixed = f"; recorded estimate {recorded['minutes']} min"
+        if recorded["notCounted"] == "after-start":
+            fixed += ", changed after the build started: not a forecast"
+        elif recorded["notCounted"]:
+            fixed += ", the store does not say when the build started: not a forecast"
+        elif done["ratio"] is not None:
+            fixed += f", measured {done['ratio']:g}x of it"
+    return f"\n  measured {got} active{times}{apart}{fixed}; before it was written: {said}"
+
+
+def _attention(info: dict) -> dict:
+    """`{measured, minutes, reason, outside, scope, estimate}` of a spec's `humanTime`, beside the
+    recorded estimate. With no measure `measured` is False and `minutes` None, never 0; `reason` is
+    why the agent's time has none either, where that is stored."""
+    fm = info.get("frontmatter") or {}
+    rec = fm.get("humanTime")
+    rec = rec if isinstance(rec, dict) else {}
+    got = {}
+    for name, kind in (("minutes", float), ("outside", int)):
+        try:
+            got[name] = kind(rec[name])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            got[name] = None
+    held = effort.fixed(fm.get(effort.HUMAN_RECORD))
+    agent = fm.get("agentTime")
+    measured = got["minutes"] is not None
+    reason = None if measured or not isinstance(agent, dict) else agent.get("reason")
+    return {"measured": measured, **got, "reason": reason, "scope": "session",
+            "estimate": effort.human_view(held)["total"]}
+
+
+def _attention_line(got: dict) -> str:
+    said = [f"not measured{' (' + got['reason'] + ')' if got['reason'] else ''}" if not got["measured"]
+            else f"{got['minutes']:g} min (those only, a floor)"]
+    if got["outside"] is not None:
+        said.append(f"{got['outside']} min outside, as a person added")
+    if got["estimate"] is not None:
+        said.append(f"estimated {got['estimate']} min")
+    return "\n  attention in the sessions: " + "; ".join(said)
+
+
+def _write_outside(args, out: Emitter, backend, info: dict) -> int:
+    minutes = effort.minutes_of(args.outside)
+    if minutes is None or minutes > effort.AGENT_MAX:
+        return _refuse(args, out, "sp-effort-bad-value",
+                       f"`--outside` takes whole minutes, at most {effort.AGENT_MAX} — got "
+                       f"'{args.outside}'")
+    unreadable = unreadable_reason(info, "humanTime")
+    if unreadable:
+        return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
+                       record="humanTime")
+    held = dict((info.get("frontmatter") or {}).get("humanTime") or {})
+    held.pop("outside", None)
+    if minutes:
+        held.update(outside=minutes, date=iterations.today())
+    text = info["text"]
+    if held.keys() & {"minutes", "outside"}:
+        text = set_frontmatter_record(text, "humanTime", held)
+    elif "humanTime" in info["frontmatter"]:
+        text = drop_frontmatter_record(text, "humanTime")
+    if text != info["text"]:
+        backend.write_spec(info, text)
+    got = _attention({"frontmatter": parse_frontmatter(text)})
+    out.emit(args.json, {"ok": True, "id": info["id"], "attention": got},
+             f"{info['id']}{_attention_line(got)}")
+    return 0
 
 
 def cmd_effort(args, root: str, out: Emitter) -> int:
@@ -215,6 +293,9 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
     why = (args.why or "").strip()
     if writes and not why:
         return _refuse(args, out, "sp-effort-no-why", "a fixed value carries its reason: --why")
+    outside = getattr(args, "outside", None)
+    if outside is not None and (writes or clear or why or args.by or getattr(args, "expect", None)):
+        return _refuse(args, out, "sp-effort-conflict", "--outside goes alone")
     if (why or args.by) and not (writes or clear):
         return _refuse(args, out, "sp-effort-conflict",
                        "--why and --by go with a value or with --clear")
@@ -232,11 +313,15 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     writes = args.agent is not None or bool(parts)
+    if outside is not None:
+        return _write_outside(args, out, backend, info)
     if not writes and not args.clear:
         held, done = _read(backend, info)
+        attention = _attention(info)
         out.emit(args.json, {"ok": True, "id": info["id"], "effort": held, "concluded": done,
-                             "bands": list(effort.BANDS)},
-                 f"{info['id']} — {effort.effort_line(held)}{_concluded_line(done)}")
+                             "attention": attention, "bands": list(effort.BANDS)},
+                 f"{info['id']} — {effort.effort_line(held)}{_concluded_line(done)}"
+                 f"{_attention_line(attention)}")
         return 0
 
     if args.clear:

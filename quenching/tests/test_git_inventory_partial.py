@@ -59,6 +59,28 @@ class Partial(unittest.TestCase):
         self.flow.push()
         return self.flow.head()
 
+    def two_commit_spec(self) -> tuple[list[str], str]:
+        """A spec of two commits merged by one PR: `(commits, merge)`."""
+        git(self.repo, "checkout", "-q", "-b", "plan/10-a", "develop")
+        commits = []
+        for n, path in enumerate(("a.txt", "b.txt"), 1):
+            self.flow.write(path, f"{path}\n")
+            commits.append(self.flow.commit(f"plan/10-a: 1.{n} work"))
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "merge", "-q", "--no-ff", "--no-verify", "-m",
+            "Merge pull request #1 from owner/plan/10-a", "plan/10-a")
+        merge = self.flow.head()
+        self.flow.push()
+        return commits, merge
+
+    def copy_merge(self, merge: str, drop: str | None = None) -> None:
+        git(self.repo, "checkout", "-q", "main")
+        git(self.repo, "cherry-pick", "-m", "1", "-x", merge)
+        if drop:
+            git(self.repo, "rm", "-q", drop)
+            git(self.repo, "commit", "-q", "--no-verify", "--amend", "--no-edit")
+        self.flow.push()
+
     # --- reading --------------------------------------------------------------------------------
     def cq(self, *argv: str) -> tuple[int, str]:
         git(self.repo, "checkout", "-q", "develop")
@@ -93,6 +115,23 @@ class Partial(unittest.TestCase):
             if command.startswith("git commit "):
                 git(self.repo, *shlex.split(command)[1:])
         self.flow.push()
+
+    # --- a trailer that names the merge (spec 3257) ----------------------------------------------
+    def test_a_whole_copy_of_the_merge_proves_the_commits_it_brought(self):
+        _commits, merge = self.two_commit_spec()
+        self.copy_merge(merge)
+        self.assertGone()
+
+    def test_a_copy_of_the_merge_that_left_a_path_out_keeps_its_commits_in_doubt(self):
+        commits, merge = self.two_commit_spec()
+        self.copy_merge(merge, drop="b.txt")
+        out = self.inventory()
+        self.assertNotIn("10", ids(out))
+        row = next(r for r in out["doubtful"] if r["spec"] == "10")
+        self.assertEqual([(d["sha"], d["paths"]) for d in row["doubts"]],
+                         [(sha, ["b.txt"]) for sha in commits])
+        self.follow(row["remedy"])
+        self.assertGone()
 
     # --- the four ways in ------------------------------------------------------------------------
     def test_another_spec_takes_part_with_cherry_pick(self):

@@ -316,6 +316,20 @@ test or a gate running counts. The pause between a finished answer and the next 
 and an OpenCode message or call that was aborted counts nothing, since its end is when somebody
 interrupted it: the call is cut from the message around it too.
 
+**Background jobs are kept apart, never added to the active time.** A shell call that returned
+while its command still ran is a job, from the call to the message that delivers its result: on
+OpenCode a `shell` call left `running` and the synthetic `shell` message; on Claude Code a result
+with `backgroundTaskId` and the `<task-notification>` that carries a `<status>`. `background` is the
+minutes of the jobs outside the active time of the spec's sessions, each instant once, so
+`elapsed + background` is the clock the sessions read together cover; a job and another machine's
+active time at the same minutes can count in both. `backgroundOpen` counts the jobs with no
+result. `backgroundBySession` is `<key>:<seconds>:<open>` per session: a session
+read no shorter than stored takes the new entry, and one read shorter keeps it unless `--replace`.
+`background` is absent, never
+zero, while a session of the record was not read for it or only open jobs stand behind a zero. A
+record from before gains these fields only when a session read now holds a job. A
+wait for a background subagent is not a job: the child session counts it. No job is split by kind.
+
 **A wait for an approval is not discounted, and the record says so.** Neither store records when a
 person answered an approval request. `permissionWait` is `not-discounted` when a session may hold
 one — on Claude Code, a call a person decided or one with no recorded decision; on OpenCode, which
@@ -369,8 +383,16 @@ OpenCode worktree is recognised by its project id; a removed Claude Code worktre
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.
 
-**No session, no record.** A spec with no session here, or whose store cannot be read, gets no
-`agentTime` and the reason, never a zero.
+**No session, no measure.** A spec with no session here, or whose store cannot be read, gets no
+number and the reason, never a zero. A run of that one spec, the conclude's included, stores the
+reason as `agentTime: {reason, date}`: `no-session`, `no-time`, `held-elsewhere`, `time-limit` or
+`unreadable-source`. A later measure replaces it. A run with `--all` stores none, so one machine does
+not stamp its own gaps on everybody's specs, and a stored measure is never replaced by a reason.
+
+`agent-time --coverage` writes nothing. It counts the `done` specs and the measured ones by builder
+and month, with the stored reasons, and lists as `recoverable` those without a measure that this
+machine's sessions can still measure, which `--all --write` stores. It reads the sessions under the
+same time limit; when it cannot, `recoverable` is null and `unavailable` says why.
 
 ## The branch also carries a git-native mark, outside any frontmatter record
 

@@ -61,7 +61,10 @@ and, for a repair, its findings, for a hotfix, `released` or not, its closing; a
 records — `branch`, `reviewed`, `merge`, `pr`, `outcome` — from that payload. Then the record of the build
 (`## Execution`, and the `blocked:` lines) and what it found:
 `specs_read(verb="section", spec=<id>, headings=["Execution", "Discoveries"])`, which also reads the `blocked:` lines, and
-`specs_read(verb="findings", spec=<id>)` (`findings --spec`). Then read git: the
+`specs_read(verb="findings", spec=<id>)` (`findings --spec`): the open ones seen in it, and the ones it
+took (`from` is `spec:<id>`). The archive as `done` resolves every one it took, with no question; one
+the work left out is given back before that, `specs_write(verb="finding_set", finding=<finding id>,
+reopen=<why>, from_state="spec:<id>")`, and is named in the report. Then read git: the
 current branch, whether the work branch exists, and whether it is already merged. Announce the
 outcome and, per the Resuming signals, which stages this run will actually perform.
 

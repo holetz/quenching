@@ -123,12 +123,21 @@ class SpecBackend:
         raise BackendRefusal(elements_unsupported(self.name))
 
     # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
-    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
-        """The open findings and, with `closed`, the closed ones, or the one named."""
+    def list_findings(self, closed: bool = False, ident: str | None = None,
+                      spec: int | None = None, most: int | None = None,
+                      before_log: bool = False) -> dict:
+        """The open findings and, with `closed`, all the others, or with `spec` the ones that spec
+        took, the newest `most` of them, and with `before_log` every one closed out of the log; or
+        the one named."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    def near_findings(self, item: dict) -> dict:
+        """`list_findings` for the search of a repeat of `item`: of the ones that left the open
+        ones, at least each that may be it."""
+        return self.list_findings(closed=True)
+
     def update_finding(self, ident: str, change, proof: int | None = None) -> None:
-        """Change one finding as `change` returns it, and move it between the two folders."""
+        """Change one finding as `change` returns it, and move it to the folder it belongs in."""
         raise BackendRefusal(elements_unsupported(self.name))
 
     def update_findings(self, idents: list[str], change, proof: int | None = None,

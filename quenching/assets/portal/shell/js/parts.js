@@ -188,12 +188,17 @@ export function Links({ title, items, none }) {
     : html`<p class="note">${none}</p>`}</div>`;
 }
 
-// Quantos achados do registro, abertos, foram vistos nesta spec, e o comando que os lista; um store sem registro não diz nada.
+// Os achados do registro nesta spec: quantos abertos foram vistos nela, com o comando que os lista, e os que viraram esta spec,
+// que não estão em nenhuma lista. Um store sem registro não diz nada.
 export function OpenFindings({ findings, spec }) {
   if (!findings) return null;
   return html`<p class="note" data-test="open-findings">${findings.open === undefined ? tr("Achados em aberto: não lidos")
     : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code>${findings.open === 0 && !findings.unreadable ? null
-      : html` · <a href=${"#/tarefas/achados/spec=" + encodeURIComponent(spec)} data-test="findings-link">${tr("Ver os achados desta spec")}</a>`}</p>`;
+      : html` · <a href=${"#/tarefas/achados/spec=" + encodeURIComponent(spec)} data-test="findings-link">${tr("Ver os achados desta spec")}</a>`}</p>
+    ${(findings.taken || []).length ? html`<h3>${tr("Achados que viraram esta spec")}</h3><ul class="rows" data-test="taken-findings">${findings.taken.map((f) => html`<li key=${f.id}>
+      <${Tag} tone=${f.state === "resolved" ? "ok" : "neutral"}>${f.state === "resolved" ? tr("resolvido") : f.state === "dismissed" ? tr("descartado") : tr("nesta spec")}<//>
+      <span class="grow"><a href=${viewHref("finding:" + f.id)}>${f.title}</a></span></li>`)}</ul>${findings.takenMore
+      ? html`<p class="note" data-test="taken-more">${tr("e mais {more}", { more: findings.takenMore })} · <code>${findings.list}</code></p>` : null}` : null}`;
 }
 
 // Uma decisão que entrou depois da aprovação, e quem a escreveu quando se sabe: a de um agente ninguém confirmou.
@@ -221,7 +226,7 @@ export function Steps({ items }) {
   if (!items.length) return null;
   return html`<div data-test="spec-steps"><h3>${tr("Etapas humanas")}</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
     <span class="grow">${s.name}<span class="note"> · ${s.result ? `${s.by || tr("sem autor")}, ${shortDate(s.day)}: ${s.result}`
-      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}</span></span></li>`)}</ul></div>`;
+      : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}${s.dependsOn ? ` · ${tr("depende de {who}", { who: s.dependsOn })}` : ""}</span></span></li>`)}</ul></div>`;
 }
 
 export const OKR_WORD = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };
@@ -248,7 +253,7 @@ export function fixedLine(side, names) {
   return `${side.date ? tr("{by} em {date}", { by, date: shortDate(side.date) }) : by}${side.why ? `: ${side.why}` : ""}`;
 }
 
-export const rangeLine = (label, r) => trn("{label}: p50 {p50} · p85 {p85} min, {n} spec medida ({method})", "{label}: p50 {p50} · p85 {p85} min, {n} specs medidas ({method})", r.samples,
+export const rangeLine = (label, r) => trn("{label}: p50 {p50} · p85 {p85} min de tempo ativo, {n} spec medida ({method})", "{label}: p50 {p50} · p85 {p85} min de tempo ativo, {n} specs medidas ({method})", r.samples,
   { label, p50: r.p50, p85: r.p85, method: [tr("método {name}", { name: r.method }), r.group && r.group.complexity ? tr("complexidade {level}", { level: r.group.complexity }) : "",
     r.group && r.group.tasks ? tr("{n} tasks", { n: r.group.tasks }) : ""].filter(Boolean).join(", ") });
 
@@ -261,16 +266,22 @@ export function effortSides(data, dropped) {
   const unbased = agent.basis === "none" ? tr("fixado sem base de comparação no histórico") : "";
   let left;
   if (data.concluded) {
-    const { measured, before, times } = data.concluded;
+    const { measured, before, times, background, backgroundOpen, recorded, ratio } = data.concluded;
     left = {
       minutes: measured, kind: tr("medido"),
       lines: [
         measured === null ? tr("esta spec não guarda o tempo medido") : "",
+        background ? tr("fora do tempo ativo, {time} em jobs de segundo plano", { time: minutesText(background) }) : "",
+        backgroundOpen ? trn("{n} job de segundo plano sem resultado", "{n} jobs de segundo plano sem resultado", backgroundOpen) : "",
         before && before.p50 !== null ? rangeLine(tr("estimado antes, com o que estava concluído até {date}", { date: shortDate(before.asOf) }), before)
           : before ? tr("sem comparação: em {date}, quando a spec foi escrita, o store não tinha base", { date: shortDate(before.asOf) })
             : tr("sem comparação: o store não diz quando a spec foi escrita"),
         times !== null ? tr("levou {times}x o p50 previsto", { times: formatNumber(times) }) : "",
-        pinned ? tr("valor {time} {fixed}; fora da comparação", { time: minutesText(agent.minutes), fixed: fixedLine(agent, names) }) : "",
+        recorded ? tr("estimativa registrada: {time}", { time: minutesText(recorded.minutes) }) : "",
+        recorded && pinned ? fixedLine(agent, names) : "",
+        recorded && recorded.notCounted === "after-start" ? tr("alterada depois do início da construção: não conta como previsão") : "",
+        recorded && recorded.notCounted === "start-unknown" ? tr("o store não diz quando a construção começou: não conta como previsão") : "",
+        ratio === null || ratio === undefined ? "" : tr("levou {ratio}x a estimativa registrada", { ratio: formatNumber(ratio) }),
       ],
       warnings: before && before.warnings,
     };

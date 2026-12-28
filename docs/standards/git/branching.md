@@ -4,7 +4,7 @@ title: Branch flow — trunk or integration, PR onto the base, deliberate releas
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-27
+timestamp: 2026-12-28
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
@@ -206,16 +206,39 @@ branch as it stands. A conflict on a source file stops with `git-promotion-confl
 the original diff: **the primary prevails**, so a hotfix already there is kept, and the person
 promoting resolves, stages and reruns with `--resume`. Each commit is handled once: the branch's
 trailers say what was copied, and a record in the git directory (`quenching-promotion/<branch>`) which
-copies came out empty. A run that leaves the branch with no commit over the primary exits 2
-(`git-promotion-nothing-to-apply`): there is no PR to open. With something left to copy and no record (another clone), specs that do not
+copies came out empty. The run declares each of those itself, with an empty commit that carries the
+source's message and trailer, so a branch of empty copies still opens a PR, and every resume repeats
+it in `declared`. With something
+left to copy and no record (another clone), specs that do not
 match what the branch carries, or a missing commit the integration has before one already copied,
 `--resume` changes nothing and refuses `git-promotion-state-unknown`: the promotion is built again
 under another name. The shipped `commit-msg` lets a message carrying the trailer keep its own spec's `plan/`
 subject on another branch.
 
+**A discarded copy.** A copy that comes out empty after a conflict in a source file is not one the
+primary already had: a resolution dropped the changes. The record keeps which sources conflicted, so
+the copy is `discarded` by whatever route it came out empty.
+
+- The run never declares it. It goes on with the other specs and names the spec in `discarded`, with
+  the `remedy`; the inventory still lists it, and no flow stamps `released` on it.
+- An empty commit a person made of it by hand would count as delivery once merged, so the run stops
+  there (`git-promotion-discarded`).
+- Only a person counts it as delivered, by naming the spec after the run reported it: `--resume
+  --delivered <id>`, which an agent sends only with the person's word (`--by human-in-context`, else
+  `git-promotion-needs-person`). The declaring commit says that the changes were discarded. The answer
+  covers the copies known then, on that branch.
+- A conflict in generated files alone discards nothing: the copy is declared as any empty one.
+- A record with no `conflicted` key is an older version's (release 14.0.0): every empty copy on its
+  branch, noted or committed by hand, is of unknown origin, held, reported and answered as a
+  discarded one. Only a copy the current run itself finds empty is declared.
+- The limit: in a clone without the record, an empty commit made by hand is not told from a declaration.
+
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
 the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` record, stamps
-`released` only on the ids it promoted, and back-merges as above. The integration branch stays ahead
+`released` only on the ids it promoted, and back-merges as above. `cq specs record <id> released`, the
+MCP tool included, fetches both branches and refuses a new or changed `date` on a spec the inventory
+still lists as missing from the primary or in doubt (`sp-released-not-on-primary`), or when it cannot
+be read (`sp-released-unread`); adding `version` to a stored date is not asked. The integration branch stays ahead
 of the primary by design, so the release no longer waits for a promote. Under `selective` the
 `guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
 <release>` through when every merge base of the head with `origin/<integration>` is in

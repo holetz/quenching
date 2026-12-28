@@ -539,6 +539,22 @@ class TheFlowVerb(Fixture):
         self.assertEqual({"old": "over-sle", "fresh": "ok"}, flags)
         self.assertEqual(1, obj["aging"]["overSle"])
 
+    def test_flow_compares_the_recorded_estimates_with_the_measured_time(self):
+        for n, (size, minutes) in enumerate([(1, 60)] * 9 + [(4, 30)]):
+            self.backend.create_spec("archive", doc(
+                f"timed {n}", outcome="done", reviewed=f"{{date: {TODAY}}}",
+                agentTime=f"{{total: {minutes}}}",
+                agentEffort="{minutes: 30, via: agent, date: 2026-11-01}")
+                + "\n## Tasks\n\n### 1. A\n\n" + "- [x] 1.1 t\n" * size)
+        _, obj = self.call(self.cmd.cmd_flow)
+        got = obj["estimates"]
+        self.assertEqual(({"specs": 10, "ratio": 1.9}, {"specs": 9, "ratio": None},
+                          {"specs": 1, "ratio": None}, 0),
+                         (got["all"], got["bySize"]["1-3"], got["bySize"]["4-7"], got["notCounted"]))
+        _, text = run_verb(self.cmd.cmd_flow, self.root, as_json=False)
+        self.assertIn("1.9x over 10 specs", text)
+        self.assertIn("no number (9 of 10 specs needed)", text)
+
     def test_the_production_block_names_the_lead_time_and_the_wait_for_the_promote(self):
         code, obj = self.call(self.cmd.cmd_flow)
         prod = obj["production"]
@@ -766,6 +782,21 @@ class TheWhatIf(Fixture):
         _, text = run_verb(self.cmd.cmd_forecast, self.root, as_json=False,
                            what_if=["order=r1,r2"], seed=5, trials=300)
         self.assertRegex(text, r"r2: #\d+ 85% by .* → #\d+ 85% by .*worse")
+
+
+class TheTextPastTheHorizon(Fixture):
+    def test_no_percentile_is_printed_as_none(self):
+        side = {"position": 2, "p85": None}
+        self.assertEqual("#2 85% beyond the horizon", self.cmd._side_text(side))
+        pct = {p: {"date": day} for p, day in (("50", "2026-12-01"), ("85", None), ("95", None))}
+        self.assertEqual(["  3 item(s): 50% by 2026-12-01 · 85% beyond the horizon · 95% beyond the horizon"],
+                         self.cmd._when_text({"status": "ok", "items": 3, "percentiles": pct}))
+        row = {"position": 1, "id": "r1", "due": "2026-12-20", "dueVia": "declared", "p85": None,
+               "probabilityByDue": 0.0, "risk": "off-track"}
+        block = {"status": "ok", "assumption": "queue", "specs": [row]}
+        with mock.patch.object(self.cmd.fc, "due_risk", return_value=block):
+            _, text = run_verb(self.cmd.cmd_forecast, self.root, as_json=False, dues=True)
+        self.assertIn("(declared): 85% beyond the horizon — 0% off-track", text)
 
 
 class TheWhatIfWritesNothing(GitStoreFixture):

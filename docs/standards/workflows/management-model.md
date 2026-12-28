@@ -67,7 +67,9 @@ milestones, projects and the waiting list; `1.27.0` with the
 with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` with the `verdict` of
 `contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
 `totals` of `keyResult`; `1.32.0` with the `load` of full `specRow`s and the `weeklyHours` of a
-person).
+person); `1.33.0` with the `dependsOn` and
+`opened` of `step` and `stepRef`; `1.34.0` with the `estimates` of `flow`, and the history specs of
+`effortTotals` counted at their group's mean.
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -255,7 +257,9 @@ repeated in another.
 - **Reading them.** `read_milestones` (`quenching.specs.iterations`) never refuses; `cq specs
   doctor` reports `sp-milestone-malformed` (no `id`, dropped), `sp-milestone-duplicate-id` (the
   first kept), `sp-milestone-unknown-team`, `sp-milestone-bad-date` (a `due` or `delivered` that
-  is no day) and `sp-milestone-bad-order` (an `order` that is no positive integer, ignored). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
+  is no day), `sp-milestone-bad-order` (an `order` that is no positive integer, ignored) and
+  `sp-milestone-id-format` (an id that is not one word of letters, digits, `.`, `_` and `-`,
+  starting with a letter or digit: still read). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
   `[x] text` a done one.
 - **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
   the local day of the read (the machine's, `common/dates.py`), `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
@@ -311,7 +315,8 @@ repeated in another.
   done, remaining, blocked, over stories) and `missing` (the stories not done, with stage, reason
   and the other open milestones each serves). `impediments` lists what holds it back: each story not
   done that is blocked or that another one not done depends on (`why`, `waiting`), whatever other
-  milestone it belongs to. `done` is composition's reading of concluded. Without
+  milestone it belongs to. The verb lists and does not add up: a screen that counts impediments skips a blocked story
+  that an open or proposed step holds and counts the step alone (spec 3294). `done` is composition's reading of concluded. Without
   an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
 - **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
   it, and `forecast --milestone` counts the missing stories of it.
@@ -565,24 +570,35 @@ access, an acceptance, a meeting's decision. A spec cannot hold it, since it has
 and no PR to close it, and a note has no date and holds nothing.
 
 - **The element.** One JSON file per step, `specs/artifacts/_steps/<id>.json`, on the same base as
-  the milestone element (§The milestone element): `id`, `name`, `owner`, `due`, `specs`,
+  the milestone element (§The milestone element): `id`, `name`, `owner`, `dependsOn`, `opened`, `due`, `specs`,
   `milestones`, `projects`, `closed` and `history`. **The link lives in the step alone**, many to
   many, and at least one is required.
+- **Who follows up and who it waits for.** `owner` is the person of `specs.people` who follows the step
+  up inside the team. `dependsOn` is one line, at most 120 characters, naming the outside person or area
+  it waits for: no directory, no e-mail, and the store's leak guard judges it. The store is as public
+  as its repository, so prefer the area's name on a public one.
+- **Since when.** `opened` is the day the step was created. A step written before it was stored has
+  none and reads as with no date, never as today. A write keeps the keys it does not change, so an
+  older `cq` preserves both.
 - **The state is derived.** `proposed` (an agent wrote it, no person confirmed), `open`, `done` and
   `dropped`. The first two hold what is linked. The closing is one object, `{outcome, by, date,
   result}`, so two writers never mix two closings; the `result` is one line that a later reader
   can act on.
-- **Who writes.** `cq specs step-set <id> [--name] [--owner] [--due] [--add ids] [--remove ids]
+- **Who writes.** `cq specs step-set <id> [--name] [--owner] [--depends-on] [--due] [--add ids] [--remove ids]
   [--add-milestones] [--add-projects] …`, role action `capture`. An agent run proposes a step and
   edits one that is still proposed. `--remove` (a spec), `--confirm`, `--done RESULT`, `--drop
   REASON` and `--reopen` are a person's; an agent writes them only as the person's literal answer in the conversation, with
   `--by human-in-context`, the rule of §Notes. No text takes an e-mail address, and the store is as
   public as its repository.
+- **Who proposes it.** `develop`, when a design rests on work somebody outside owes, and `execute`, when a
+  task blocks on someone who is not building. Either one holds the spec like any proposed step.
 - **What it holds.** A linked spec does not start before the step is closed: `list`, `next` and
   `rank` name it (`waitsFor`), `claim acquire` answers exit 1 `waits-step`, and
   `cq git worktree acquire --spec` refuses `git-worktree-open-steps`, whose escape is the human's
   `--allow-open-deps --reason`, which serves the worktree and not the claim. A step linked to an
-  epic or a feature holds its stories, and an agent's `link remove` there is refused
+  epic or a feature holds its stories: a milestone, a project and an epic row count an open step
+  only for what is still open there, while a closed one stays listed wherever its link reaches.
+  An agent's `link remove` there is refused
   (`sp-step-needs-person`); one linked to a milestone or a project holds no spec and shows there.
 - **A build under way goes on.** Where this machine holds a live reservation, the claim, the
   worktree and `next` pass a step that appeared or was reopened, and `next` still names it. Another
@@ -818,6 +834,43 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   action `assign`. `cq specs record` does not write these two records.
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
   fixed for the spec. The date forecast reads neither.
+- **The recorded estimate against the measure** (spec 3283). The `effort` read of a done spec carries
+  `concluded.recorded` (the fixed `agentEffort`) and `concluded.ratio`, measured over recorded.
+  An estimate changed after the build started, the first `branch` or `run` record of the feed, is no
+  forecast and has no ratio (`notCounted: after-start`); with no such record it counts only when dated
+  before the day the spec left (`start-unknown` otherwise). `flow` gives the same over its history
+  window as `estimates`: in all and by task band, the sum of the measured over the sum of the
+  recorded minutes and the specs behind it, no number below `minSamples`.
+
+**The attention measured** (spec 3282) is apart from the attention asked for: `humanTime: {minutes, outside, scope: session, date, bySession}`,
+written by `cq specs agent-time` beside `agentTime`, numbers and session digests only: no name and no text.
+
+**It publishes working hours** (spec 3305). The record holds the start and the length of each engaged stretch of the
+person, and it is published with the specs, so it is public where the repository is: anyone who reads the store sees at
+what time the person was engaged and for how long. What is published cannot be reliably taken back, and no setting
+turns it off. The choice was made by a person for the quenching repository; the people of other repositories that
+install quenching were not asked.
+
+- **Engaged time.** The sum of the pauses of at most **15 minutes** (`active_time.PERSON_PAUSE`) between two
+  consecutive moments of the person in one session: a message they typed, or their answer to a question or a plan
+  approval. One lone moment is a measured 0; no moment at all is no measure. Meetings and a review in the browser
+  leave no trace, so it is a floor.
+- **One minute counts once** (spec 3305). `bySession` keeps the engaged intervals of each session, `digest:start+length`
+  and `+gap+length` for each further one (whole seconds, `start` in Unix time, a lone moment `start+0`), and
+  `minutes` is the length of their union: no order of arrival and no repeated run changes it. A plain write joins what
+  it reads to what is stored, so a session gone from the machine or read shorter keeps its intervals; `--replace` puts
+  what is read here in their place. A share of the time (`digest:seconds`, the format of spec 3282) cannot give this:
+  it does not say which minutes it covered. A record that holds one keeps its numbers until one machine reads all its
+  sessions.
+- **Not the person.** A subagent's session, and what the harness writes as a user record.
+- **Several specs.** Its sessions are the ones `agentTime` holds, so a session that worked two specs is in neither.
+  Two specs worked in parallel sessions can each count the same minutes.
+- **Outside.** `cq specs effort <id> --outside N` stores what a person says they spent elsewhere (0 withdraws it).
+  It is never added into `minutes`, and nobody is asked for it.
+- **Read.** `effort` always returns `attention: {measured, minutes, reason, outside, scope, estimate}`, `estimate`
+  being the fixed `humanEffort` total. With no measure it says `not measured` (`measured: false`, `minutes: null`,
+  never 0), with `agentTime.reason` where one is stored: a session of several specs gives none, and nothing is
+  split. It never says who, and nothing ranks people by it.
 
 **The history's estimate** (spec 2801) covers the agent's minutes only.
 
@@ -844,10 +897,14 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   more had too few earlier cases to take part in the choice.
 - **Warnings.** The answer's `warnings` say when the spec's band has a p85 coverage under 75% in
   either cut, when its complexity has fewer than 10 measured specs, when the method had no group for
-  it, and when it has no task count.
+  it, when it has no task count, and when every sample was built by one person (the actor of its
+  first `branch` or `run` record, else its owner or only assignee; a sample with none says nothing).
+  The one-person warning needs a second builder among all the `done` specs,
+  measured or not.
 - **Answer.** The `effort` read adds `p50`, `p85`, `method`, `group`, `scaledFor`, `samples`, three
   `examples` with their ids, `warnings` and `backtest` to the agent's view; `minutes` is the p50
-  unless a value is fixed. It is recomputed on every read. A stored time under 0.1 or over 10080
+  unless a value is fixed. `covers: active` and the text say it is active time: the history leaves
+  background jobs out, and a done spec shows them beside its measure. It is recomputed on every read. A stored time under 0.1 or over 10080
   minutes is not a measure.
 - **Fixing another value.** An agent's `--agent` cites in `--why`, as `#<id>`, a spec with a
   measured time; other `#N` beside it are ignored. With none cited it is refused
@@ -873,13 +930,19 @@ one, and a spec reached twice counts once. `--effort` is asked for because it re
 - **Never added.** `agent` and `human` are two sums, each split in `done` (concluded) and `ahead`,
   with `noBasis`, the specs that have none. `minutes` is null when no spec has a base, never zero.
 - **What each spec brings.** A concluded one, its measured `agentTime`; an open one, the fixed
-  `agentEffort`, else the history's p50. The attention is the recorded `humanEffort` of either.
-- **The range.** The agent sum is of p50s and p85s are never added: `largestRange` is the widest
+  `agentEffort`, else the mean of the history's group (spec 3283): build times are skewed, so a sum
+  of p50s falls short of the sum of the times. `estimatedBy: mean` and the printed line say so. The
+  attention is the recorded `humanEffort` of either.
+- **The mean is calibrated (spec 3300).** It is multiplied by a factor of the replay that scales the
+  p50 and p85: over the same finished cases, the sum of the actual times over the sum of the means
+  predicted for them (1 with fewer than 10). It never stands below the p50 it goes with.
+- **The range.** p85s are never added: `largestRange` is the widest
   one, `method` says where the estimates come from, and `warnings` says when more than half of the
   total sits in a task band the history underestimates.
 
 The `milestoneDetail` and `projectDetail` rows of stories carry their own `effort`
-(`specRow.effort`: `{agent, human}` in minutes, null with no basis), so the sum can be checked.
+(`specRow.effort`: `{agent, human}` in minutes, null with no basis). A row shows the estimate of one
+spec, the p50, so rows taken from the history do not add to the total.
 
 Where no attention is recorded, `status` gives no basis for it (`origin` null) and never an estimate
 of it; `cq specs effort <id>` is the read that estimates, and only the agent's minutes, from the history.
@@ -1226,7 +1289,10 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
   open question closes only with the person's literal answer (§Notes).
 - **A copied request is not an approval.** The lines copied from the portal (`#<id> <field>: <value>`) are rows of
-  the proposal, each beside the current value, and wait for the person's answer as any other.
+  the proposal, each beside the current value, and wait for the person's answer as any other. The request of the
+  Entregas screen names a delivery by its id alone (`marco <id>`, `épico #<id>`, or the English words): the flow reads
+  the delivery by that id, says its name to the person and proposes the write. No name or title of the store travels
+  in a request, because an agent reads the paste (spec 3297).
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`
   verb, its exact arguments, the evidence (the payload field and value that ground it) and the
   role the write is guarded by with what `actor.may` says. The human approves, adjusts or rejects
@@ -1234,7 +1300,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   sequence.
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
   `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
-  `place`, `project_set`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
+  `milestone_order` (only from a request that names the milestone), `place`, `project_set`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
   (`priority`) stays `/quenching-specs autopilot`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
 - **The guard rails.** No number that no payload of the conversation carries:

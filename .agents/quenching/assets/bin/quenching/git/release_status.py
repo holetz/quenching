@@ -33,6 +33,9 @@ is due before `test` and `promote` (the integration branch of `<remote>`), and b
 nothing is promoted (the primary); with `select` on, only before the PR of a pushed promotion branch.
 This verb never runs it.
 
+Without a spec, `openReleases` lists the release specs still open (spec 3257): the stages answered
+are then those of no release, and the reader passes one of them as `--spec`.
+
 It fetches `<remote>` and reads its refs, the window (always on `origin`, where it lives; a clone
 without that remote has none) and the store; it writes nothing else. A branch flow declared with a
 wrong type is refused, never read as the trunk flow. A git call that fails is a refusal, never an
@@ -229,6 +232,21 @@ def _conductor(repo: str, spec: str) -> dict:
     else:
         members = [_member(spec, info)]
     return {"info": info, "backend": backend, "composite": composite, "members": members}
+
+
+def _open_releases(repo: str) -> dict:
+    """`openReleases`, the release specs still open, for a status read with no spec (spec 3257). A
+    store that does not answer is said in `openReleasesError`, never read as "no release open": the
+    stages are told from git and still stand."""
+    try:
+        backend, error = open_backend(repo)
+        if error:
+            raise BackendRefusal(error)
+        rows = backend.list_specs(lean=True)
+    except BackendRefusal as exc:
+        return {"openReleases": None, "openReleasesError": exc.err["message"]}
+    return {"openReleases": [{"spec": str(row["id"]), "title": row["title"]} for row in rows
+                             if row["phase"] != "archive" and RELEASE_TITLE.match(str(row.get("title") or ""))]}
 
 
 def _holds_artifacts(repo: str) -> bool:
@@ -447,6 +465,7 @@ def release_status(repo: str, remote: str, spec: str | None) -> dict:
     settings = {k: config[k] for k in ("testIndex", "executorRoot", "run", "workItemType")} | run
     return {"ok": not findings, "spec": spec,
             "members": conductor["members"] if conductor else [],
+            **({} if conductor else _open_releases(repo)),
             "flow": flow["flow"], "promotion": promotion, "base": flow["base"],
             "releaseBranch": flow["releaseBranch"], "stages": stages,
             "next": pending, "vulnerabilityCheck": check,
@@ -471,6 +490,10 @@ def _human(payload: dict) -> str:
     if "pending" in pub:
         lines.append(f"provider release of {pub['pending']}: {pub['release']}"
                      + (f" ({pub['reason']})" if "reason" in pub else ""))
+    lines += [f"open release spec {r['spec']}: {r['title']} (pass --spec to resume it)"
+              for r in payload.get("openReleases") or []]
+    if "openReleasesError" in payload:
+        lines.append(f"open release specs not read: {payload['openReleasesError']}")
     lines.append(f"next: {payload['next'] or 'nothing: the release is over'}")
     return "\n".join([*lines, *(f"finding: {f['message']}" for f in payload["findings"])])
 

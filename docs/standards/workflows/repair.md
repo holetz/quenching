@@ -4,7 +4,7 @@ title: Repair of a review
 description: The reproduced findings of one review are closed by one spec, on one branch, with tests written before the fix and the same reviewer before the merge — what makes two findings of one review, the two-sided list of cases and what `cq` can and cannot check in it, who runs the inputs the reviewer names, what counts as a defect, the stop at the second defect in one place, and when a finding closes
 resource: quenching/references/specs-execute/repair.md, quenching/assets/bin/quenching/specs/repair.py, quenching/assets/bin/quenching/specs/commands/repair.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/git/repair_head.py
 tags: [workflows, specs, findings, review, repair, autonomy]
-timestamp: 2026-12-26
+timestamp: 2026-12-28
 audience: both
 authority: current
 source: epic 3121 (spec 3125), a repair that closes the findings of one review before the merge
@@ -35,6 +35,14 @@ keeps findings ([findings.md](findings.md)).
 - **A finding with no reproduction does not enter.** Neither does one that asks for a wider grant, a
   lower gate, or a change of something that is right today: a flag, an exit code, a key, a file format,
   a written rule, the expected result of an existing test. Those take a full spec, or a person.
+
+## One task for each finding, before the build
+
+Once `## Tasks` is written, every finding of the repair has its id in a task title. `validate` reports
+each one that has none (`sp-repair-untasked`). While the spec has no `approved` record the ready gate
+is not met either, so `approved` is refused: the plan is completed before anything is built, not when
+the list of cases is recorded. A repair approved before this rule is not locked by it: its build and
+its conclude go on, and only `validate` reports the finding.
 
 ## The list of cases
 

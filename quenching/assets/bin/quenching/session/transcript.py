@@ -78,7 +78,43 @@ def ran_here(transcript: Path, cwd: Path) -> bool:
     return where is not None and same_repository(where, cwd)
 
 
-def claude_timeline(transcript: Path, unseen: list | None = None) -> tuple[list, list]:
+def _notification(rec: dict) -> str:
+    """The text of the record that tells the agent a background task ended or spoke, else empty."""
+    message, attachment = rec.get("message"), rec.get("attachment")
+    for text in (rec.get("content"), message.get("content") if isinstance(message, dict) else None,
+                 attachment.get("prompt") if isinstance(attachment, dict) else None):
+        if isinstance(text, str) and text.startswith("<task-notification>"):
+            return text
+    return ""
+
+
+def person_moment(rec: dict) -> float | None:
+    """The instant of a record a person typed, or None. Tool results and what the harness writes as
+    a user record (reminders, notifications, summaries) are not the person's."""
+    if rec.get("type") != "user" or any(rec.get(k) for k in ("isMeta", "isCompactSummary", "isSidechain")):
+        return None
+    message, origin = rec.get("message"), rec.get("origin")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        blocks = [b for b in content if isinstance(b, dict)]
+        if any(b.get("type") == "tool_result" for b in blocks):
+            return None
+        content = " ".join(str(b.get("text") or "") for b in blocks if b.get("type") == "text")
+    if not isinstance(content, str):
+        return None
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    if kind and kind != "human":
+        return None
+    if not kind and content.startswith("<") and not content.startswith("<command-"):
+        return None
+    try:
+        return datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return None
+
+
+def claude_timeline(transcript: Path, unseen: list | None = None, each=None,
+                    jobs: dict | None = None) -> tuple[list, list]:
     """`(messages, tools)` of a Claude Code transcript as `active_time` reads them.
 
     A message runs from the record before it (the prompt or the tool result it answers) to its own;
@@ -86,17 +122,29 @@ def claude_timeline(transcript: Path, unseen: list | None = None) -> tuple[list,
 
     `unseen` collects the names of the calls that may hold a wait for an approval: a person decided
     it (`permissionDecision.source` `user…`) or the record carries no decision. No record says when
-    the answer came, so that wait cannot be cut."""
+    the answer came, so that wait cannot be cut.
+
+    `each` takes `(record, line number)` of every record, so a caller that needs the records too
+    reads the file once.
+
+    `jobs` takes the commands left running in the background, `id -> (start, end)`: from the call to
+    the notification that carries its status, `end` None while none has."""
     messages, tools, pending = [], [], {}
     previous = None
     with transcript.open(encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+        for n, line in enumerate(fh, 1):
             try:
                 rec = json.loads(line)
+                if each:
+                    each(rec, n)
                 kind = rec.get("type")
                 at = datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp()
             except (ValueError, AttributeError, KeyError, TypeError):
                 continue
+            if jobs and (told := _notification(rec)) and "<status>" in told:
+                ended = told.partition("<task-id>")[2].partition("</task-id>")[0]
+                if ended in jobs and jobs[ended][1] is None:
+                    jobs[ended] = (jobs[ended][0], at)
             if kind not in ("user", "assistant"):
                 continue
             msg = rec.get("message")
@@ -111,6 +159,9 @@ def claude_timeline(transcript: Path, unseen: list | None = None) -> tuple[list,
                 for block in blocks:
                     if block.get("type") == "tool_result" and (call := pending.pop(block.get("tool_use_id"), None)):
                         tools.append((call[1], call[0], at))
+                        result = rec.get("toolUseResult")
+                        if jobs is not None and isinstance(result, dict) and result.get("backgroundTaskId"):
+                            jobs.setdefault(str(result["backgroundTaskId"]), (call[0], None))
                         decision = rec.get("permissionDecision")
                         source = decision.get("source") if isinstance(decision, dict) else None
                         if unseen is not None and (not source or str(source).startswith("user")):

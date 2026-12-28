@@ -761,7 +761,7 @@ WRITES: dict[str, tuple] = {
         _w_record, None, _gate_record, _preflight_record),
     "specs_task": (
         "Check, uncheck, block or descope ONE task (`action`, `task`), or `add-files` (`files`) "
-        "to an open one; block, descope and add-files need a `reason`; check takes optional `subject` and `commit`; descope takes optional `replaced_by`, the task that "
+        "to an open one; uncheck, block, descope and add-files need a `reason`; check takes optional `subject` and `commit`; descope takes optional `replaced_by`, the task that "
         "delivers the work instead.",
         _schema({"spec": SPEC, "action": {"type": "string", "enum": list(TASK_ACTIONS)},
                  "task": {"type": "string"}, "reason": {"type": "string"},

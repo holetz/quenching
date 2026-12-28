@@ -62,6 +62,7 @@ WRITES = {
     "portfolio/milestone-new": ({"name": "Milestone", "due": "2027-01-01"}, "sp-git-fetch-failed"),
     "portfolio/milestone-date": ({"milestone": "m1", "due": "2027-01-01", "why": "x", "was": ""},
                                  "sp-unknown-milestone"),
+    "portfolio/milestone-owner": ({"milestone": "m1", "owner": "", "was": ""}, "sp-unknown-milestone"),
     "portfolio/milestone-link": ({"spec": "{a}", "milestone": "m1"}, "sp-unknown-milestone"),
     "portfolio/place": ({"specs": ["{a}"], "milestones": ["m1"]}, "sp-git-fetch-failed"),
     "portfolio/owner": ({"specs": ["{a}"], "owner": "x", "shown": {"{a}": ""}}, "sp-portal-bad-input"),

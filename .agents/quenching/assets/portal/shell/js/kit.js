@@ -37,6 +37,7 @@ export const ICONS = {
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
+  delivery: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
   okr: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
@@ -353,6 +354,9 @@ export const SEGMENT_WORD = {
   done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
   unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
+const SEGMENT_ONE = { done: tr("concluída"), blocked: tr("bloqueada") };
+// A palavra de uma parte, no singular quando há uma só.
+export const segmentWord = (name, n) => (n === 1 && SEGMENT_ONE[name]) || SEGMENT_WORD[name];
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
 // O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
@@ -368,7 +372,7 @@ export const unreadPanels = (panels) => panels
 // Uma barra de partes proporcionais: `[[estado, quantidade]]`. As quantidades vão no rótulo, nunca só na cor.
 export function SegBar({ parts, thin, label }) {
   const shown = parts.filter(([, n]) => n > 0);
-  const text = label || shown.map(([name, n]) => `${n} ${SEGMENT_WORD[name] || WORD[name] || name}`).join(", ") || tr("nada ainda");
+  const text = label || shown.map(([name, n]) => `${n} ${segmentWord(name, n) || WORD[name] || name}`).join(", ") || tr("nada ainda");
   return html`<span class=${"segbar" + (thin ? " segbar-thin" : "")} role="img" aria-label=${text} title=${text}>
     ${shown.map(([name, n]) => html`<span class=${"seg seg-" + name} style=${{ flexGrow: n }}></span>`)}</span>`;
 }
@@ -655,7 +659,7 @@ export function EffortTotals({ path, tick }) {
       const wide = agent.largestRange;
       return html`<${Effort}
           agent=${{ minutes: agent.minutes, lines: [...scopeLines(agent, specs, (time) => tr("concluídas: {time} medidos", { time }),
-              (time) => tr("a fazer: {time} previstos (fixados ou p50 do histórico)", { time })),
+              (time) => tr("a fazer: {time} previstos (fixados, ou a média do grupo no histórico)", { time })),
             wide ? tr("maior faixa: p50 {p50} · p85 {p85} min (#{id}), método {method}; os p85 não se somam", { p50: wide.p50, p85: wide.p85, id: wide.id, method: agent.method }) : ""],
             warnings: agent.warnings }}
           human=${{ minutes: human.minutes, lines: scopeLines(human, specs, (time) => tr("concluídas: {time} registrados", { time }),

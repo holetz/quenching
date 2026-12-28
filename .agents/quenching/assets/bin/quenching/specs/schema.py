@@ -67,7 +67,7 @@ DEFAULT_SCHEMA: dict = {
     "frontmatter": {
         "required": ["title", "date"],
         "optional": ["verification", "card", "priority", "refined", "approved", "revoked", "branch", "pr", "reviewed",
-                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort"],
+                     "merge", "buildCost", "run", "swept", "released", "testCost", "integrationDecision", "okr", "repair", "outcome", "workItemType", "level", "epic", "dependsOn", "tags", "assignee", "start", "target", "end", "subject", "team", "area", "owner", "assignees", "iteration", "milestone", "milestones", "classOfService", "due", "costOfDelay", "agentTime", "agentEffort", "humanEffort", "humanTime"],
         "verification": list(VERIFICATION_POLICIES),
         "outcome": list(OUTCOMES),
         "records": {
@@ -106,9 +106,13 @@ DEFAULT_SCHEMA: dict = {
                           "status": {"levels": ["measured", "unavailable"]},
                           "writtenBy": "conclude", "writeOnce": False},
             "agentTime": {"fields": ["total", "elapsed", "sessions", "runtime", "scope", "date",
-                                     "permissionWait", "bySession"],
+                                     "permissionWait", "bySession", "reason", "background",
+                                     "backgroundOpen", "backgroundBySession"],
                           "permissionWait": {"levels": ["none", "not-discounted"]},
                           "scope": {"levels": ["build"]},
+                          "writtenBy": "conclude", "writeOnce": False},
+            "humanTime": {"fields": ["minutes", "outside", "scope", "date", "bySession"],
+                          "scope": {"levels": ["session"]},
                           "writtenBy": "conclude", "writeOnce": False},
             "agentEffort": {"fields": ["minutes", "via", "by", "why", "date", "basis"],
                             "basis": {"levels": ["none"]},

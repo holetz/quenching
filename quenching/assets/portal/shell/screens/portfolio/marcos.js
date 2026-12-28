@@ -16,7 +16,7 @@ function Table({ list }) {
       <td class="num">${m.due ? dayMonth(m.due) : html`<${Pill} tone="attention">${tr("sem data")}<//>`}</td>
       <td><a href=${detailHref("milestone", m.id)}>${m.name}</a></td>
       <td>${m.situation ? html`<${Pill} tone=${m.situation.tone}>${m.situation.word}<//>` : null}
-        ${m.forecast ? html`<span class="sub" data-test="forecast">${tr("Previsão {date}", { date: dayMonth(m.forecast.date) })}</span>` : null}
+        ${m.forecast?.date ? html`<span class="sub" data-test="forecast">${tr("Previsão {date}", { date: dayMonth(m.forecast.date) })}</span>` : null}
         ${m.forecast_off ? html`<span class="sub" data-test="forecast-off">${m.forecast_off}</span>` : null}</td>
       <td>${m.owner || "—"}</td>
       <td>${m.totals.total ? html`<${Progress} done=${m.totals.done} total=${m.totals.total} tone="done" />` : html`<span class="muted">${tr("sem specs")}</span>`}</td>
@@ -47,6 +47,7 @@ export function MarcosView({ tick, item: id }) {
         <div class="marco-bar"><label class="check"><input type="checkbox" checked=${hidden} data-test="hide-delivered"
           onChange=${(e) => setHidden(e.target.checked)} />${tr("Esconder entregues")}</label></div>
         <${Table} list=${d.milestones.filter((m) => !hidden || !m.situation || m.situation.key !== "delivered")} /></section>
+      ${d.milestones.some((m) => m.forecast) ? html`<p class="note" data-test="assumes">${tr("As previsões supõem que o time puxa as specs na ordem do ranking.")}</p>` : null}
       <p class="note" data-test="who-orders">${tr("Os marcos aparecem por data; a ordem das specs é o ranking que o autopilot escreve.")}</p>`
       : html`<${Card} data-test="no-milestone"><h2>${tr("Nenhum marco declarado")}</h2>
           <p>${tr("Um marco é uma data de entrega combinada, com o que precisa estar pronto até ela. Ligue specs, features ou épicos a ele: as dependências entram sozinhas.")}</p>

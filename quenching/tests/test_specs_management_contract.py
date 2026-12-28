@@ -137,7 +137,7 @@ class Validator(unittest.TestCase):
             self.assertEqual([], contract.validate(view, "effort"), view)
             self.assertIn("p85", view["agent"])
         self.assertEqual({"p50", "p85", "method", "group", "scaledFor", "samples", "examples",
-                          "warnings", "backtest"},
+                          "warnings", "backtest", "covers"},
                          set(effort.RANGE))
         declared = contract.load_contract()["$defs"]["effort"]["properties"]["agent"]["properties"]
         self.assertLessEqual(set(effort.RANGE), set(declared))
@@ -150,7 +150,7 @@ class Validator(unittest.TestCase):
         self.assertEqual("default", view["human"]["origin"])
         declared = contract.load_contract()
         self.assertIn("default", declared["$defs"]["effort"]["description"])
-        self.assertEqual("1.32.0", declared["x-version"])
+        self.assertEqual("1.34.0", declared["x-version"])
 
     def test_an_entity_is_validated_by_name(self):
         self.assertEqual([], contract.validate(

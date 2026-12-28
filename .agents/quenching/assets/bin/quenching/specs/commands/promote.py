@@ -404,6 +404,15 @@ def _unconfirmed(backend, info: dict) -> tuple[str, dict]:
             "`cq specs push` and repeat"), {"unconfirmed": True}
 
 
+def _ended(rows: list[dict]) -> list[dict]:
+    """What the end of a spec did to the findings it took, `[{id, state}]`."""
+    return [{"id": row["id"], "state": row["state"]} for row in rows]
+
+
+def _ended_lines(rows: list[dict]) -> str:
+    return "".join(f"\n  finding {row['id']}: {row['state']}" for row in rows)
+
+
 def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int:
     """The `outcome` an archived spec is missing, and nothing else: no move, no other record, no
     entry gate. `done` needs a recorded or checkable delivery, which `--force` does not waive."""
@@ -436,12 +445,20 @@ def _complete_outcome(args, backend, info: dict, root: str, out: Emitter) -> int
                  f"dry-run: would record outcome: {outcome} on {sid}")
         return 0
     backend.write_spec(info, set_frontmatter_key(info["text"], "outcome", outcome))
+    warn, settled = [], []
+    try:
+        settled = _ended(backend.end_findings(int(sid)) if hasattr(backend, "end_findings") else [])
+    except BackendRefusal as refusal:       # the outcome stands; the findings follow it later
+        warn = [f"the findings it took keep their state ({refusal.err.get('code')}): "
+                "`cq specs findings-settle` settles them"]
     from quenching.specs.commands.push import card_failures, card_warnings  # deferred: writes only
     failures = card_failures(backend)
     out.emit(args.json, {"ok": True, "id": sid, "from": info["folder"], "to": "archive",
-                         "outcome": outcome, "warn": [],
+                         "outcome": outcome, "warn": warn,
+                         **({"findings": settled} if settled else {}),
                          **({"cardFailures": failures} if failures else {})},
-             f"recorded on {sid}: outcome: {outcome}" + card_warnings(failures))
+             f"recorded on {sid}: outcome: {outcome}" + _ended_lines(settled)
+             + "".join(f"\n  warning: {w}" for w in warn) + card_warnings(failures))
     return 0
 
 
@@ -671,15 +688,17 @@ def cmd_promote(args, root: str, out: Emitter, backend=None) -> int:
         raise
     from quenching.specs.commands.push import card_failures, card_warnings  # deferred: writes only
     failures = card_failures(backend)
+    settled = _ended(getattr(backend, "ended_findings", []))
     out.emit(args.json,
              {"ok": True, "id": info["id"], "from": info["folder"], "to": dest,
               "outcome": outcome, "warn": gates["warn"],
               **({"retired": retired} if retired else {}), **({"next": step} if step else {}),
+              **({"findings": settled} if settled else {}),
               **({"cardFailures": failures} if failures else {})},
              f"promoted {info['id']}: {info['folder']} → {dest}" +
              (f"  (outcome: {outcome})" if outcome else "") +
              (f"\n  moved to ## Execution: {', '.join(retired)}" if retired else "") +
-             (f"\n  {step}" if step else "") +
+             (f"\n  {step}" if step else "") + _ended_lines(settled) +
              ("".join(f"\n  warning: ## {h} is empty" for h in gates["warn"])) +
              card_warnings(failures))
     return 0

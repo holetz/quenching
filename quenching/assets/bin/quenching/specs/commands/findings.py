@@ -1,6 +1,7 @@
 """`findings`, `finding-new` and `finding-set` — the registry of findings (`quenching.specs.findings`).
 
-`findings` lists the open ones, shows one or counts them. `finding-new` keeps one as a local pending
+`findings` lists the open ones, shows one or counts them; the ones a spec took are read by id, by that
+spec or with `--closed`. `finding-new` keeps one as a local pending
 write, with no network, after it compared it with what the registry holds. `finding-set` gives one a
 destination or a new severity, sent at once: the first to reach the remote stands. What an agent may
 not decide takes the person's literal word in this conversation (`--by human-in-context`)."""
@@ -60,21 +61,24 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
         return out.emit_err(args.json, _refusal(
             "sp-scope-conflict", "`--count` takes `--spec` and `--theme` alone, and one finding "
             "takes no filter"))
-    closed = args.closed or state in model.CLOSED_STATES
-    held = model.sift(_store(root).list_findings(closed=closed, ident=ident))
+    every = args.closed or state in model.LEFT_STATES or bool(ident)
+    wanted = model.spec_number(args.spec) if args.spec else None
+    held = model.sift(_store(root).list_findings(closed=every and not ident, ident=ident,
+                                                 spec=wanted))
     now = activity.now_utc()
-    rows = [model.row(f, shut, held["phases"], now)
-            for shut in (False, True) for f in held["closed" if shut else "open"]]
+    rows = [model.row(f, False, held["phases"], now) for f in held["open"]]
+    if not args.count:
+        rows += [model.row(f, True, held["phases"], now) for f in held["closed"]
+                 if every or wanted is not None and model.taker(f) == wanted]
     if ident and not rows:
         if ident not in held["ids"]:
             raise model.unknown(ident)
         return out.emit_err(args.json, _refusal(
             "sp-element-unreadable", f"finding `{ident}` could not be read: `cq specs doctor`"))
     if args.spec:
-        wanted = model.spec_number(args.spec)
         if wanted not in held["phases"]:
             raise _no_spec(args.spec)
-        rows = [r for r in rows if r["source"]["spec"] == wanted]
+        rows = [r for r in rows if wanted in (r["source"]["spec"], r["taken"])]
     if args.theme:
         rows = [r for r in rows if r["theme"] == args.theme]
     unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}
@@ -97,6 +101,43 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
     out.emit(args.json, {"ok": True, "notice": model.NOTICE, "count": len(rows), "findings": rows,
                          **unreadable},
              "\n".join([model.NOTICE, *text] if rows else [*text, "no findings"]))
+    return 0
+
+
+# -- findings-log and findings-settle --------------------------------------------- #
+def _owed(root: str, write: bool) -> dict:
+    """`{findings, to}`: how many findings the store owes the log or their outcome, and the state
+    each is, or would be, left in. A store with no findings owes none."""
+    backend, err = open_backend(root)
+    if err:
+        raise BackendRefusal({"exit": 2, **err})
+    rows = backend.end_findings(write=write) if hasattr(backend, "end_findings") else []
+    to = {state: sum(r["state"] == state for r in rows) for state in ("spec", "resolved", "open")}
+    return {"findings": len(rows), "to": {state: n for state, n in to.items() if n}}
+
+
+def _counted(said: dict) -> str:
+    return ", ".join(f"{n} {state}" for state, n in said["to"].items())
+
+
+def cmd_findings_log(args, root: str, out: Emitter) -> int:
+    """The check of the upgrade action: exit 1 while `findings-settle` has something to write."""
+    try:
+        said = _owed(root, write=False)
+    except BackendRefusal as refusal:
+        if refusal.err.get("code") != "sp-git-no-remote":
+            raise
+        said = {"findings": 0, "to": {}}        # a repository with no store owes it nothing
+    out.emit(args.json, {"ok": not said["findings"], **said},
+             f"{said['findings']} finding(s) a spec took to settle ({_counted(said)}): `cq specs "
+             "findings-settle`" if said["findings"] else "every finding a spec took is in the log")
+    return 1 if said["findings"] else 0
+
+
+def cmd_findings_settle(args, root: str, out: Emitter) -> int:
+    said = _owed(root, write=True)
+    out.emit(args.json, {"ok": True, **said}, f"{said['findings']} finding(s) settled: "
+             f"{_counted(said)}" if said["findings"] else "nothing to settle")
     return 0
 
 
@@ -136,7 +177,7 @@ def cmd_finding_new(args, root: str, out: Emitter) -> int:
         "about": model.about(args.about_flow, args.about_step, args.about_code, args.defect,
                              VERSION, _in_payload)},
         at=at, by=_author(backend, root), agent=is_agent_run())
-    held = model.sift(backend.list_findings(closed=True))
+    held = model.sift(backend.near_findings(item))
     known, phases = held["open"] + held["closed"], held["phases"]
     unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}
     spec = item["source"]["spec"]

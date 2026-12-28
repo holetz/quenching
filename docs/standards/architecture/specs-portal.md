@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274/3276; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -372,7 +372,7 @@ age and whether it waits for a person; a spec with a blocked task, or a task lin
 stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
 from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
 pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, old notes of a `blocked` or older spec,
-`decision:` lines of `## Design` and `## Discoveries` (blocked or older specs), the count of open findings with `cq specs findings --spec <id>`, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
+`decision:` lines of `## Design` and `## Discoveries` (blocked or older specs), the count of open findings with `cq specs findings --spec <id>` and the findings the spec took, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
@@ -506,22 +506,51 @@ point equal to the number shown, or says "sem histórico" with fewer than 8 week
 right corner, outside the card's link, says how the number is counted. The series are `series` of `cq specs flow`;
 "Espera por decisão" keeps no past readiness, so each earlier point counts the specs between `refined` and approval.
 
+**Entregas (spec 3276).** The delivery screen of who manages, a panel of its own (`panels/entregas.py`, `#/entregas`),
+never the start screen adapted by role. It only reads: `entregas[?by=milestone|epic][&since=]` and
+`simulate?milestone=[&ahead=1][&add=N]`; it has no write. On top, the open and proposed steps that say whom they depend
+on, each once, with since when and the milestones they hold, and the milestones late or at risk. A row is a milestone or
+an open epic, never a spec inside it (an epic is named by its title): situation, date, forecast, done, effort still
+ahead (agent and person apart, never turned into a date), open impediments and whom they depend on. A milestone row is
+`marcos.Milestones`, so date, forecast and situation are the Marcos screen's. An epic has a forecast only when all its
+open work is in open milestones, each story at its nearest one: the latest forecast and the latest date of those. With
+part of it outside, or none, it has neither, says why and gives the PO request to copy. A request names a delivery
+by its id alone, never by its name or title, which are free text an agent would read as part of the request (spec 3297);
+the screen shows the name beside the command, and what is copied is exactly the command. "What changed since" lists only
+what the store records: dates moved (milestone `history`), milestones delivered and epics archived, steps opened and
+closed. The simulation is `forecast --what-if` with the screen's seed (`order=` with the milestone first and the other
+declared orders kept, `add:M=N`), shows who misses the date and writes nothing; the change is asked of the PO flow.
+
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
-situation with forecast, owner, progress, what is missing, impediments and the projects that link it. With no id it
+situation with forecast, owner, progress, what is missing, impediments and the projects that link it. The impediments
+count of a row is what is blocked: its steps nobody has closed and the blocked stories none of those steps holds (as
+`steps.held_specs` answers, through a composite too), so one block on someone outside counts once; never the order
+between specs (specs 3275 and 3294). The epic row of Entregas counts the same way, and the detail lists keep both the
+story and the step. With no id it
 chooses no milestone. The screen is a table with that fixed order, with no order number; the portal writes no order
 and the screen says that the autopilot writes the order of the specs (spec 3263). Delivered milestones are hidden by a
 filter that is on by default, and one with no date is marked.
 `#/portfolio/marcos/<id>` addresses one milestone (the shell passes the third segment of the hash to the screen as
 `item`), whose detail is the side panel: the motive, impediments, history, stories, effort, notes and what it shares with other
-milestones live there and the screen keeps none of them. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
-screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast is
-`cq specs forecast --milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are
-written. The situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked
+milestones live there and the screen keeps none of them. The panel shows two groups: "Bloqueado", the stories
+`impediments` answers as `blocked` and the open and proposed human steps (each with who follows it up and, when said,
+whom it depends on), and "Ordem entre specs", the stories another one waits for (`dependency`). A blocked story with
+no step shows its reason in the Tasks of its own detail and asks for no "depends on". Closed steps show apart, with their result. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
+screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast of a milestone on
+a screen is the queue's (spec 3274): the `before` side of `cq specs forecast --what-if "" --seed 1`, which judges each
+milestone at the place of its last spec in the `rank` order, so the work ahead of it is counted. One read answers all
+the milestones of a page, and none is made when no milestone needs a date (open, dated, with stories left and no
+doubt about them); `forecast --milestone` keeps its own question, the stories of one milestone as if everybody worked
+on them, and no screen asks it. One seed, so two screens agree; with too little history, a refused read or a milestone
+the answer does not carry, no date and no chance are written. The Marcos screen says once that the forecasts assume the
+team pulls the specs in the order of the ranking, and the milestone panel says it beside the date. The situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked
 story, or a forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto"
 shows `/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the
 "hoje" line of the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the
-browser's and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196). Changing a date
+browser's and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196). The day of a
+finding's last change and of an OKR contribution is that local day too, sent by the panel beside the stamp (spec
+3301). Changing a date
 requires the reason, written as `milestone-set --why`.
 
 **Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
@@ -543,6 +572,8 @@ and write `project-link` of the Tarefas panel. The dialogs live in `/static/js/p
 nothing is not written: a spec the project already reaches by itself, an epic or a feature is answered in `already`,
 one reached only through a dependency or a milestone is linked, and taking out a spec with no link of its own is
 answered in `kept`. A capture under the project filter takes `project`, a checkbox checked for an active project.
+In the dialog of a spec, or of several, a project that every one of them holds only by inheritance is listed under
+"Herdados" and is not offered in the select (spec 3301).
 
 **Creating inside a project (spec 3266).** With an active project selected, the Projeto screen offers "Nova story", the
 kit's capture dialog with the project fixed (its read answers `subjects` and `default_subject`), and "Novo marco"; a
@@ -553,7 +584,9 @@ link says that the milestone exists and stays outside the project, as the captur
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
 `milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`). The date is
 compared inside the store write, on every retry over a newer view (`milestone-set --expect-due`), so a write that lost the race writes nothing (`sp-portal-date-changed`; the
-screen sends `was`, the date it showed), the project writes (`project-set --expect`, the name, goal, owner and state
+screen sends `was`, the date it showed), `milestone-owner`
+(`milestone-set --owner`, `prioritize`: a declared person or "" for none, compared with `was`, the owner shown, by
+`--expect-owner`; a moved one is `409 sp-portal-owner-changed`), the project writes (`project-set --expect`, the name, goal, owner and state
 the form showed, `none` on creation or `exists` on a link; a project changed or taken meanwhile is `409`, one removed
 meanwhile is `404 sp-project-removed`, and nothing is written;
 `project-set --remove-project` refuses `sp-project-linked` while the project links anything), `milestone-link` (`milestone <spec> --add`,
@@ -665,7 +698,7 @@ the verb's text.
 - The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec
   (`note --subject=risk`, 600 characters). The same form with `decision: ` calls `discover`, which writes to
   `## Design`; with "mudança pedida: " it is a note with subject `decision`. A store without notes shows its
-  refusal. The count of open findings is computed by `show` on each read, never stored.
+  refusal. The count of open findings, and the ones the spec took, are read by `show` each time, never stored.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
@@ -731,6 +764,10 @@ progress of its epic, feature or milestone, and an epic whose lines are all hidd
 `#/tarefas/finding:<id>`. It reads and never writes. What waits for a person, in the queue, the notices and Home, opens
 the finding; the page of a spec links to the list filtered by that spec.
 
+- **A finding a spec took is not here** ([findings.md](../workflows/findings.md) §The log), not even among the closed ones:
+  the detail of that spec names it under "Decisões e descobertas", with its state and a link to its page, the newest 100
+  and how many more. One closed before the log, with a spec as proof, is in both: under "Mostrar fechados" and in that
+  detail.
 - **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
   and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
   rows it has; only asking for the closed ones reads again. The filters stand in the address

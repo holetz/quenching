@@ -147,6 +147,7 @@
        "ul": [
         "Registre a primeira ideia: `/quenching-specs create` e a descrição do problema.",
         "Abra este portal com `cq portal serve --open` para acompanhar as specs.",
+       "No VS Code, quando a instalação criou as tarefas do workspace, abra sem digitar comando: Tasks: Run Task e depois `quenching: portal`. Fechar o terminal da tarefa encerra o portal.",
         "Ajuste a autonomia dos agentes em Configuração."
        ]
       }
@@ -1446,6 +1447,7 @@
          ["Início", "O que espera por você e o que aconteceu hoje."],
          ["Board", "As specs por etapa e em ordem de prioridade, e o detalhe de cada uma num painel ao lado."],
          ["Portfólio, Projeto, Marcos e Gantt", "Épicos, features, projetos e datas ao longo do tempo."],
+         ["Entregas", "Cada marco ou épico com data, previsão, o que falta e onde quem gere pode agir."],
          ["OKRs", "Os objetivos e o que cada spec entregou para eles."],
          ["Revisão", "Os recados não lidos e as specs que ainda não têm lugar no plano."],
          ["Configuração", "Todas as chaves, com o valor em cada camada."],
@@ -1464,6 +1466,20 @@
         "Se a ligação falhar, o que foi criado continua existindo, fora do projeto, e a tela diz qual é.",
         "Marcos é uma tabela ordenada por data, com os sem data no fim. Os entregues começam escondidos.",
         "O detalhe de um marco abre no painel lateral; o endereço da tela pode apontar para ele."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Entregas",
+     "blocks": [
+      {
+       "ul": [
+        "Só lê. No alto, o que depende de alguém de fora do time, com quem e desde quando, e as datas em risco.",
+        "Uma linha por marco ou épico, sem as specs de dentro; o detalhe abre no painel lateral.",
+        "Um épico só tem previsão quando tudo o que falta está em marcos.",
+        "\"O que mudou desde\" lista datas movidas, entregas e impedimentos abertos e encerrados.",
+        "A simulação mostra quem perde a data se um marco passar à frente ou ganhar specs. Nada é gravado: copie o pedido para o fluxo do PO."
        ]
       }
      ]

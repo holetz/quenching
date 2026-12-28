@@ -6,7 +6,7 @@ import {
   NotesCard, may, RoleNote, Checking, Loading, tr, trn,
   ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT, CaptureDialog,
 } from "/static/js/kit.js";
-import { BASE, write, specHref, milestoneHref, MilestoneDialog } from "/static/screens/portfolio/common.js";
+import { BASE, write, specHref, MilestoneDialog } from "/static/screens/portfolio/common.js";
 import { scale, Frame, GroupRow, SpecRow, StepGroup, Legend, drawnIn, STATE } from "/static/screens/portfolio/gantt.js";
 
 const span = (items) => {
@@ -81,7 +81,7 @@ function Projects({ current, tick }) {
 
 // O que o projeto liga por si: cada item sai pelo seu botão. O que vem por composição não tem ligação para desligar.
 function Links({ p, writable, onUnlink }) {
-  const groups = [["epics", tr("Épicos e features"), specHref, "remove"], ["milestones", tr("Marcos"), milestoneHref, "remove_milestones"],
+  const groups = [["epics", tr("Épicos e features"), specHref, "remove"], ["milestones", tr("Marcos"), (id) => detailHref("milestone", id), "remove_milestones"],
     ["specs", tr("Specs"), specHref, "remove"]].filter(([kind]) => p.linked[kind].length);
   return html`<${Card} title=${tr("Ligações")} data-test="project-links">
     ${groups.length ? groups.map(([kind, title, href, field]) => html`<div class="project-links" key=${kind}><h3>${title}</h3><ul>

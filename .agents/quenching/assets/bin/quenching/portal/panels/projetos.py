@@ -68,7 +68,8 @@ def step_rows(found: object, people: Mapping[str, str]) -> list[dict[str, Any]]:
              "owner": people.get(str(s["owner"]), s["owner"]) if s.get("owner") else None,
              "due": s.get("due") or None, "day": s.get("date") or s.get("due") or None,
              "by": people.get(str(s["by"]), s["by"]) if s.get("by") else None,
-             "result": s.get("result") or None, "specs": [str(i) for i in s.get("specs") or ()]}
+             "result": s.get("result") or None, "specs": [str(i) for i in s.get("specs") or ()],
+             "dependsOn": s.get("dependsOn") or None}
             for s in found or ()]
 
 
@@ -163,13 +164,14 @@ def holding(verb: marcos.Verb, ctx: PortalContext, asked: str) -> dict[str, Any]
 
 
 def of_specs(verb: marcos.Verb, ctx: PortalContext, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
-    """`{spec id: [{id, name, state}]}`: the projects that reach each spec, active ones first. None where the store
-    cannot say."""
+    """`{spec id: [{id, name, state, direct}]}`: the projects that reach each spec, active ones first; `direct` is its
+    own link. None where the store cannot say."""
     try:
         found = holding(verb, ctx, ",".join(ids))["projects"]
     except Refused:
         return {}
-    return {spec: [{k: p[k] for k in ("id", "name", "state")} for p in found if spec in p["holds"]] for spec in ids}
+    return {spec: [{**{k: p[k] for k in ("id", "name", "state")}, "direct": p["holds"][spec]["direct"]}
+                   for p in found if spec in p["holds"]] for spec in ids}
 
 
 def _direct(project: Mapping[str, Any]) -> set[str]:

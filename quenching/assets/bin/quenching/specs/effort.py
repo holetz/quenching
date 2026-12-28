@@ -8,8 +8,8 @@ the history's estimate, else none ("no basis").
 
 The history's estimate (spec 2801) is the agent's time only: a p50/p85 range from the latest
 measured specs, by a method a replay of the history picks (`METHODS`), each end scaled by the error
-that replay observed on specs that had already finished. Human attention has no measure and no
-history: with nothing fixed, the `effort` read alone shows a default ceiling by the task count
+that replay observed on specs that had already finished. Human attention has no history, and what
+the sessions measure of it (`humanTime`) feeds none: with nothing fixed, the `effort` read alone shows a default ceiling by the task count
 (spec 2887), never stored and never summed. Pure and stdlib only; nothing here reads the store."""
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import hashlib
 import json
 import math
 
-from quenching.specs.forecast import departure_of, percentile
+from quenching.specs.forecast import departure_of, local_day, percentile
 from quenching.specs.iterations import _day
 from quenching.specs.schema import is_done
 
@@ -44,7 +44,7 @@ METHODS = ("median", "median-scaled", "tasks", "tasks-scaled", "similar", "simil
 COVERED, TARGET = (0.75, 0.92), 0.85
 # What an estimate adds to the agent's view, beside `minutes`.
 RANGE = ("p50", "p85", "method", "group", "scaledFor", "samples", "examples", "warnings",
-         "backtest")
+         "backtest", "covers")
 
 
 def minutes_of(value) -> int | None:
@@ -107,10 +107,33 @@ def load_of(info: dict) -> dict:
     return {"minutes": total, "origin": "recorded"}
 
 
+def builder_of(info: dict, events: list) -> str | None:
+    """The person id of who built a spec: the actor of its first `branch` or `run` record event,
+    else its owner, else its only assignee; None where nothing names one."""
+    for event in events:
+        if (event["kind"] == "record" and event.get("actor")
+                and {"branch", "run"} & set(event.get("fields") or [])):
+            return event["actor"]
+    fm = info.get("frontmatter") or {}
+    owner, assignees = fm.get("owner"), fm.get("assignees")
+    if owner:
+        return str(owner)
+    return str(assignees[0]) if isinstance(assignees, list) and len(assignees) == 1 else None
+
+
+def done_builders(infos: list[dict], events: dict) -> set[str]:
+    """The person ids that built the `done` specs among `infos`."""
+    found = {builder_of(info, events.get(str(info["id"]), []))
+             for info in infos if is_done(info.get("frontmatter") or {})}
+    return found - {None}
+
+
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
     first. `start`/`end` bound the instant it left, a bare day covering the whole day, and
-    `captured` is the day the spec was written. A time off the scale is left out."""
+    `captured` is the day the spec was written. A time off the scale is left out. `several` says
+    whether more than one person built the `done` specs, the ones with no row included."""
+    several = len(done_builders(archived, events)) > 1
     rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
@@ -129,7 +152,8 @@ def measured(archived: list[dict], events: dict) -> list[dict]:
         rows.append({"spec": info["id"], "minutes": minutes, "complexity": complexity_of(info),
                      "tasks": bucket_of(info), "start": at[-1] if via == "event" else day,
                      "end": at[-1] if via == "event" else f"{day}T~",
-                     "captured": _day(info.get("date") or fm.get("date"))})
+                     "captured": _day(info.get("date") or fm.get("date")),
+                     "builder": builder_of(info, mine), "several": several})
     rows.sort(key=lambda r: (r["end"], str(r["spec"])))
     return rows
 
@@ -173,16 +197,35 @@ def _peers(method: str, pool: list[dict], complexity: str | None, tasks: str | N
     return everyone, pool, kind != "median"
 
 
-def _factors(method: str, finished: list[tuple], tasks: str | None) -> tuple:
-    """What the p50 and the p85 are multiplied by so that half and 85% of the finished cases
-    fall under them: of the spec's own task band for a `-scaled` method with enough of them."""
+def _calibrating(method: str, finished: list[tuple], tasks: str | None) -> list[tuple]:
+    """The finished cases a factor is read from: the latest, of the spec's own task band for a
+    `-scaled` method with enough of them."""
     if method.endswith("-scaled"):
         band = [f for f in finished if tasks and f[0] == tasks]
         finished = band if len(band) >= MIN_GROUP else finished
-    recent = finished[-RECENT:]
+    return finished[-RECENT:]
+
+
+def _factors(method: str, finished: list[tuple], tasks: str | None) -> tuple:
+    """What the p50 and the p85 are multiplied by so that half and 85% of the finished cases
+    fall under them."""
+    recent = _calibrating(method, finished, tasks)
     if len(recent) < MIN_GROUP:
         return 1.0, 1.0
     return percentile([f[1] for f in recent], 50), percentile([f[2] for f in recent], 85)
+
+
+def _mean_factor(method: str, finished: list[tuple], tasks: str | None) -> float:
+    """What a group's mean is multiplied by for a total: the sum of the actual times over the sum
+    of the means predicted for them."""
+    recent = _calibrating(method, finished, tasks)
+    if len(recent) < MIN_GROUP:
+        return 1.0
+    return sum(f[5] for f in recent) / sum(f[6] for f in recent)
+
+
+def _mean(rows: list[dict]) -> float:
+    return sum(r["minutes"] for r in rows) / len(rows)
 
 
 def _cases(rows: list[dict], cut: str) -> list[tuple]:
@@ -201,10 +244,13 @@ def _cases(rows: list[dict], cut: str) -> list[tuple]:
 
 
 def _ratios(cases: list[tuple], method: str) -> list[tuple]:
+    """`(tasks, actual/p50, actual/p85, p50, p85, actual, mean)` of each case, from its prior."""
     out = []
     for row, _, prior in cases:
-        p50, p85 = _quantiles(_peers(method, prior, row["complexity"], row["tasks"])[1])
-        out.append((row["tasks"], row["minutes"] / p50, row["minutes"] / p85, p50, p85))
+        peers = _peers(method, prior, row["complexity"], row["tasks"])[1]
+        p50, p85 = _quantiles(peers)
+        out.append((row["tasks"], row["minutes"] / p50, row["minutes"] / p85, p50, p85,
+                    row["minutes"], _mean(peers)))
     return out
 
 
@@ -216,7 +262,7 @@ def _replay(cases: list[tuple], method: str) -> list[tuple]:
     out = []
     for (row, key, _), ratio in zip(cases, ratios):
         finished = ratios[:bisect.bisect_left(ends, key)]
-        low, high = _scaled(ratio[3:], _factors(method, finished, row["tasks"]))
+        low, high = _scaled(ratio[3:5], _factors(method, finished, row["tasks"]))
         actual = row["minutes"]
         out.append((row, actual <= low, actual <= high, low / 2 <= actual <= low * 2))
     return out
@@ -315,7 +361,7 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     pool = others[-RECENT:]
     if len(pool) < MIN_GROUP:
         return {"minutes": None, **dict.fromkeys(RANGE), "samples": len(pool), "examples": [],
-                "warnings": []}
+                "warnings": [], "mean": None}
     complexity, tasks = complexity_of(info), bucket_of(info)
     shared = memo if memo is not None and len(others) == len(rows) else {}
     test, ratios = _replayed(others, shared)
@@ -324,19 +370,65 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     factors = _factors(method, ratios, tasks)
     p50, p85 = _scaled(_quantiles(peers), factors)
     examples = [{"id": r["spec"], "minutes": round(r["minutes"])} for r in peers[-3:][::-1]]
+    warnings = _warnings(pool, complexity, tasks, method, fell_back, test)
+    builders = {r.get("builder") for r in peers}
+    # Where one person builds everything the sentence is always true and says nothing.
+    if any(r.get("several") for r in others) and len(builders) == 1 and None not in builders:
+        warnings.append("every sample was built by one person: the range describes their machine "
+                        "and pace, not the team's")
     return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,
             "scaledFor": tasks if method.endswith("-scaled") else None, "samples": len(peers),
             "examples": examples,
-            "warnings": _warnings(pool, complexity, tasks, method, fell_back, test),
-            "backtest": test}
+            "warnings": warnings, "backtest": test,
+            # For a total only: a sum of p50s falls short of a sum of skewed times.
+            "mean": max(p50, round(_mean(peers) * _mean_factor(method, ratios, tasks))),
+            # The history is the measured active time: background jobs are not in it.
+            "covers": "active"}
+
+
+def recorded_of(info: dict, events: list) -> dict | None:
+    """The estimate fixed on a spec, `{minutes, via, by, date, notCounted}`; None with none.
+    `notCounted` says why it is no forecast: `after-start`, changed after the first `branch` or
+    `run` record of the feed, or `start-unknown`, no such record and not dated before the day the
+    spec left."""
+    rec = fixed((info.get("frontmatter") or {}).get(AGENT_RECORD))
+    minutes = minutes_of(rec.get("minutes"))
+    if minutes is None or not 0 < minutes <= AGENT_MAX:
+        return None
+
+    def wrote(event: dict, *names: str) -> bool:
+        return event["kind"] in ("create", "record") and bool(set(names) & set(event.get("fields") or []))
+
+    start = next((e["at"] for e in events if wrote(e, "branch", "run")), None)
+    date = str(rec.get("date") or "")
+    if start:
+        changed = [e["at"] for e in events if wrote(e, AGENT_RECORD)]
+        late = changed[-1] > start if changed else date > local_day(start)
+        why = "after-start" if late else None
+    else:
+        left = departure_of(info, events)[0]
+        why = None if left and date and date < left else "start-unknown"
+    return {"minutes": minutes, "via": rec["via"], "by": rec.get("by") or None, "date": date or None,
+            "notCounted": why}
 
 
 def concluded(rows: list[dict], info: dict, events: list) -> dict:
-    """What a done spec is compared with: `{measured, before, times}`. `before` is the range as it
+    """What a done spec is compared with: `{measured, background, backgroundOpen, recorded, ratio,
+    before, times}`. `recorded` is `recorded_of` and `ratio` the measured time over its minutes,
+    None without a measure or an estimate that counts.
+    `measured` is the active time and the two beside it the record's background jobs, None where the
+    record does not say. `before` is the range as it
     stood before the build, from what had finished before the day the spec was written (the
     backtest's `capture` cut), so no number knows the result; `before.p50` is None where that was
     not enough, and `times` (measured over that p50) is None with it or with no measure."""
     got = _measured_minutes(info.get("frontmatter") or {})
+    rec = (info.get("frontmatter") or {}).get("agentTime")
+    apart = {}
+    for name, kind in (("background", float), ("backgroundOpen", int)):
+        try:
+            apart[name] = kind(rec[name])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            apart[name] = None
     minutes = None if got is None else max(1, round(got))
     written = _day(info.get("date") or (info.get("frontmatter") or {}).get("date"))
     day, _ = departure_of(info, events)
@@ -348,8 +440,59 @@ def concluded(rows: list[dict], info: dict, events: list) -> dict:
                   **{k: v for k, v in estimate(rows[:bisect.bisect_left(ends, cut)], info).items()
                      if k in ("p50", "p85", "method", "group", "samples", "warnings")}}
     p50 = before and before["p50"]
-    return {"measured": minutes, "before": before,
+    recorded = recorded_of(info, events)
+    ratio = None
+    if minutes is not None and recorded and not recorded["notCounted"]:
+        ratio = round(minutes / recorded["minutes"], 2)
+    return {"measured": minutes, **apart, "recorded": recorded, "ratio": ratio, "before": before,
             "times": round(minutes / p50, 1) if minutes is not None and p50 else None}
+
+
+def estimate_ratios(archived: list[dict], events: dict, since: str, until: str,
+                    minimum: int) -> dict:
+    """The recorded estimates against the measured time of the `done` specs that left from `since`
+    to `until`, in all and by task band: `specs` behind each, and `ratio`, the sum of the measured
+    over the sum of the recorded minutes, None below `minimum` specs. `notCounted` are the specs
+    left out because their estimate is no forecast (`recorded_of`)."""
+    everyone: list[tuple] = []
+    bands: dict[str, list[tuple]] = {name: [] for _, _, name in BUCKETS}
+    skipped = 0
+    for info in archived:
+        fm = info.get("frontmatter") or {}
+        if not is_done(fm):
+            continue
+        mine = events.get(str(info["id"]), [])
+        day = departure_of(info, mine)[0]
+        measure, recorded = _measured_minutes(fm), recorded_of(info, mine)
+        if not day or not since <= day <= until or measure is None or recorded is None:
+            continue
+        if recorded["notCounted"]:
+            skipped += 1
+            continue
+        pair = (measure, recorded["minutes"])
+        everyone.append(pair)
+        if bucket_of(info):
+            bands[bucket_of(info)].append(pair)
+
+    def side(pairs: list[tuple]) -> dict:
+        ratio = None
+        if pairs and len(pairs) >= minimum:
+            ratio = round(sum(m for m, _ in pairs) / sum(r for _, r in pairs), 2)
+        return {"specs": len(pairs), "ratio": ratio}
+
+    return {"since": since, "until": until, "minSamples": minimum, "all": side(everyone),
+            "bySize": {name: side(pairs) for name, pairs in bands.items()}, "notCounted": skipped}
+
+
+def ratios_text(block: dict) -> str:
+    def said(side: dict) -> str:
+        if side["ratio"] is None:
+            return f"no number ({side['specs']} of {block['minSamples']} specs needed)"
+        return f"{side['ratio']:g}x over {side['specs']} specs"
+
+    sizes = " · ".join(f"{name} tasks {said(side)}" for name, side in block["bySize"].items())
+    return (f"  measured / recorded estimate, {block['since']}..{block['until']}: "
+            f"{said(block['all'])}; {sizes}; {block['notCounted']} not a forecast, left out")
 
 
 def estimator(rows, memo: dict | None = None):
@@ -454,9 +597,11 @@ def _side(rows: list[tuple], side: str) -> dict:
 
 def totals(rows: list[tuple]) -> dict:
     """`{specs, agent, human}` over `(id, spec_minutes)` pairs, one per spec of a scope. The two
-    sides are never added. The agent's sum is of p50s; its p85s are not summed: the widest one is
-    `largestRange`, with the history's `method` and, where most of the total sits in a task band
-    the history underestimates, its warning."""
+    sides are never added. A spec taken from the history enters the agent's sum at the mean of its
+    group, which `estimatedBy` says; p85s are not summed: the widest one is `largestRange`, with
+    the history's `method` and, where most of the total sits in a task band the history
+    underestimates, its warning."""
+    rows = [(i, {**r, "agent": r["range"]["mean"]} if r["range"] else r) for i, r in rows]
     agent, ranged = _side(rows, "agent"), [(i, r) for i, r in rows if r["range"]]
     spread = [(r["range"]["p85"], r["range"]["p50"], i) for i, r in ranged]
     widest = max(spread, key=lambda s: s[0]) if spread else None
@@ -469,6 +614,7 @@ def totals(rows: list[tuple]) -> dict:
                     *sorted({w for _, w in short})]
     return {"specs": len(rows),
             "agent": {**agent, "estimated": len(ranged),
+                      "estimatedBy": "mean" if ranged else None,
                       "method": ranged[0][1]["range"]["method"] if ranged else None,
                       "largestRange": {"id": widest[2], "p50": widest[1], "p85": widest[0]}
                       if widest else None,
@@ -488,8 +634,9 @@ def totals_text(total: dict) -> str:
     line = f"  effort: {side('agent', agent)}"
     if agent["estimated"]:
         wide = agent["largestRange"]
-        line += (f" [sum of p50, method {agent['method']}; widest range p50 {wide['p50']} · p85 "
-                 f"{wide['p85']} min, #{wide['id']}]")
+        line += (f" [{agent['estimated']} from the history at the mean of their group, method "
+                 f"{agent['method']}; widest range p50 {wide['p50']} · p85 {wide['p85']} min, "
+                 f"#{wide['id']}]")
     return "\n".join([line, f"  {side('attention', total['human'])}",
                       *(f"  warning: {w}" for w in agent["warnings"])])
 
@@ -498,7 +645,7 @@ def range_text(view: dict) -> str:
     """The history's range with its method and warnings; empty without one."""
     if view.get("p50") is None:
         return ""
-    named = [f"method {view['method']}"]
+    named = [f"method {view['method']}", "active time only"]
     named += [f"{k} {v}" for k, v in view["group"].items() if v]
     if view["scaledFor"]:
         named.append(f"scaled for {view['scaledFor']} tasks")

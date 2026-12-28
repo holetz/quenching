@@ -72,8 +72,18 @@ def _past_day(value: object, today: str) -> str | None:
 
 
 def _record_day(records: Mapping[str, Any], name: str, today: str) -> str | None:
-    held = records.get(name)
+    held = _work_record(records, name)
     return _past_day(held.get("date"), today) if isinstance(held, Mapping) else None
+
+
+def _work_record(records: Mapping[str, Any], name: str) -> Any:
+    """What is stored as the record `name`, a mapping or a plain value, when it records work. Only an `agentTime`
+    with a `reason` does not: it says there is no measure. The `reason` of `branch` or `buildCost` says something
+    else."""
+    held = records.get(name)
+    if name == "agentTime" and isinstance(held, Mapping) and "reason" in held:
+        return None
+    return held
 
 
 def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today: str) -> dict[str, Any] | None:
@@ -89,7 +99,7 @@ def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today:
     if start is None:
         return None
     if not archived:
-        started = any(records.get(name) for name in ("approved", "branch", *WORK_RECORDS))
+        started = any(_work_record(records, name) for name in ("approved", "branch", *WORK_RECORDS))
         return _drawn({"start": start, "end": today, "kind": "recorded" if started else "waiting", "open": True}, today)
     end = (_past_day(closed, today) or _record_day(records, "reviewed", today)
            or _record_day(records, "pr", today))
@@ -393,7 +403,8 @@ class Portfolio(Panel):
         carried.update({m["spec"]: m["state"] for m in members if m["release"]})
         dated = [spans[m["spec"]] for m in members if m["spec"] and m["spec"] in spans]
         dates = {"start": min(s["start"] for s in dated), "end": max(s["end"] for s in dated)} if dated else None
-        segments = _count([state for state, _ in _units(members).values()])
+        units = _units(members)
+        segments = _count([state for state, _ in units.values()])
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
@@ -408,7 +419,8 @@ class Portfolio(Panel):
                       and not (m["stories"] and all(state in over for state, _ in m["stories"].values()))]
         unfinished += [s for m in members for s, (state, _) in (m["stories"] or {}).items() if state not in over]
         unfinished += [s for s, state in carried.items() if s and state not in over]
-        return {**base, "unfinished": unfinished, "segments": segments, "health": found["key"], "health_reason": found["reason"],
+        blocked_specs = [key for key, (state, _) in units.items() if state == "blocked"]
+        return {**base, "unfinished": unfinished, "blocked_specs": blocked_specs, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step([*({**m, "state": "unsure"} if m["label"] in unsure and m["state"] == "design" else m
                                       for m in members), *inside], specs),
@@ -539,6 +551,7 @@ class Portfolio(Panel):
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
+                "milestone-owner": Action(self.milestone_owner, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "place": Action(self.place, action="plan"),
                 "epic-team": Action(self.epic_team, action="scope"),
@@ -567,6 +580,7 @@ class Portfolio(Panel):
             row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
                            "stories": sum(row["segments"].values()), "releases": len(releases.intersection((*own, *below)))}
             row["next_milestone"] = milestones.next_of([row["id"], *row.pop("unfinished", ())])
+            row.pop("blocked_specs", None)
             row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
         for spec_id, s in specs.items():
             if spec_id not in found:
@@ -700,9 +714,10 @@ class Portfolio(Panel):
         current = milestones.current(query.get("id", ""))
         linked = projetos.by_milestone(self._verb, ctx)
         cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
-                  "impediments": len(m["impediments"]), "projects": linked.get(m["id"], [])} for m in milestones.list]
+                  "impediments": marcos.blocked_count(m), "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
-                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
+                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json",
+                "people": [{"id": k, "name": v} for k, v in people.items()]}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
         if current is None:
@@ -744,7 +759,8 @@ class Portfolio(Panel):
         order = {"blocked": 0, "unmerged": 2, "unread": 2, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
         rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
         base["selected"] = {
-            **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            **marcos.card(current), "owner": current["owner"], "owner_id": current["owner_id"],
+            "forecast": current["forecast"],
             "projects": [{"id": str(p["id"]), "name": str(p.get("name") or p["id"])}
                          for p in self._verb(ctx, "projects").get("projects") or ()
                          if current["id"] in map(str, p.get("milestones") or ())],
@@ -752,6 +768,7 @@ class Portfolio(Panel):
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
             "motive": current["motive"], "text": current["text"],
             "history": marcos.history(current, people), "impediments": marcos.impediments(current),
+            "steps": projetos.step_rows(current["steps"], people),
             "shared": marcos.shared(milestones, current["id"]),
             "waiting": sum(1 for r in rows if r["waits"]), "command": marcos.ready_command(rows),
         }
@@ -810,6 +827,10 @@ class Portfolio(Panel):
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
+
+    def milestone_owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.set_owner(self._verb, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)

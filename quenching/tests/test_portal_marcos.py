@@ -16,6 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_git_backend as git_store
 from quenching.common.config import find_repo_root
+from quenching.common.dates import today
 from quenching.portal import panel as pm
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.specs import backends as backends_mod
@@ -713,6 +714,25 @@ class Leadership(git_store.GitStoreFixture):
         self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-date-changed"))
         self.assertEqual(self.read()["selected"]["due"], "2099-05-05")
 
+    def test_the_owner_is_written_and_a_stale_screen_is_a_409(self):
+        def owner(**given):
+            return self.panel.milestone_owner(self.ctx, {"milestone": "a", "owner": "", "was": "", **given})
+
+        self.cli("milestone-set", "a", "--owner=zoe")
+        shown = self.read()["selected"]
+        self.assertEqual(shown["owner_id"], "zoe")
+        owner(was="zoe")
+        self.assertFalse(self.read()["selected"]["owner_id"])
+        other = self.other_clone()
+        other("milestone-set", "a", "--owner=eva")
+        with self.assertRaises(pm.Refused) as caught:
+            owner(was="")
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-owner-changed"))
+        self.assertEqual(self.remote_element("a")["owner"], "eva")
+        with self.assertRaises(pm.Refused) as caught:
+            owner(owner="nobody", was="eva")
+        self.assertEqual(caught.exception.status, 422)
+
     def test_a_malformed_or_idle_expectation_says_so_instead_of_a_lost_race(self):
         tip = self.remote_tip()
         for argv, expected in ((("milestone-order", "b,a", "--expect-order=a"), "sp-bad-scalar"),
@@ -804,6 +824,98 @@ class Leadership(git_store.GitStoreFixture):
                          [(str(i["id"]), i["why"]) for i in verb])
         self.assertEqual(len(verb), 1)
         self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 1, "b": 0})
+
+    def test_the_count_is_blocked_stories_and_open_steps_and_not_the_order_between_specs(self):
+        backend = backends_mod.open_backend(self.root)[0]
+        backend.create_spec("plans", spec("Primeira", "milestones: [a]\n"))
+        first = self.cli("list")["specs"][0]["id"]
+        backend.create_spec("plans", spec("Segunda", f"milestones: [a]\ndependsOn: [{first}]\n"))
+        backend.create_spec("plans", spec("Travada", "milestones: [a]\n",
+                                          "\n## Tasks\n\n- [!] 1. um — blocked: x\n"))
+        with mock.patch.dict(os.environ, {"QUENCHING_AGENT": "0"}):
+            self.cli("step-set", "acesso", "--name=Liberar", "--add-milestones=a", "--depends-on=Área de redes")
+            self.cli("step-set", "feito", "--name=Feito", "--add-milestones=a")
+            self.cli("step-set", "feito", "--done=aprovado")
+        data = self.read()
+        self.assertEqual(sorted(i["why"] for i in data["selected"]["impediments"]), ["blocked", "dependency"])
+        self.assertEqual({m["id"]: m["impediments"] for m in data["milestones"]}, {"a": 2, "b": 0})
+        (stuck,) = (i["spec"] for i in data["selected"]["impediments"] if i["why"] == "blocked")
+        (task,) = tarefas.Tarefas(loan=store_loan).spec(self.ctx, {"id": stuck})["tasks"]
+        self.assertEqual((task["blocked"], "blocked: x" in task["text"]), (True, True))
+        steps = {s["id"]: (s["state"], s["dependsOn"]) for s in data["selected"]["steps"]}
+        self.assertEqual(steps, {"acesso": ("open", "Área de redes"), "feito": ("done", None)})
+
+
+class QueueForecast(MarcosCase):
+    """The date of a milestone counts what the queue puts ahead of it, not only its own stories (spec 3274)."""
+
+    def setUp(self):
+        super().setUp()
+        self.declare((3, 4))
+        day = date.fromisoformat(today())
+        for n in range(12):
+            self.backend.create_spec("archive", spec(
+                f"Feita {n}", f"outcome: done\nreviewed: {{date: {day - timedelta(days=n)}}}\n"))
+        for n in range(2):
+            self.add(spec(f"Depois {n}", "milestones: [segundo]\n"))
+        self.asked = []
+        outer = self
+
+        class Watching:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] == "forecast":
+                    outer.asked.append(tuple(argv))
+                return store_loan.verb(root, argv, stdin)
+
+        self.panel = portfolio.Portfolio(loan=Watching())
+
+    def declare(self, days, *extra):
+        """`primeiro` and `segundo` due that many days from today."""
+        day = date.fromisoformat(today())
+        rows = [{"id": i, "name": i, "due": str(day + timedelta(days=n))}
+                for i, n in zip(("primeiro", "segundo"), days)]
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": rows + list(extra)}}, handle)
+
+    def cards(self):
+        return {m["id"]: m for m in self.panel.marcos(self.ctx, {})["milestones"]}
+
+    def test_each_milestone_reads_its_place_in_the_queue_from_one_call(self):
+        cards = self.cards()
+        self.assertEqual([("forecast", "--what-if", "", "--seed", "1")], self.asked)
+        queue = self.cli("forecast", "--what-if", "", "--seed", "1")["forecast"]["milestones"]
+        self.assertEqual({r["id"]: {"date": r["before"]["p85"], "risk": r["before"]["risk"],
+                                    "chance": round(r["before"]["probabilityByDue"] * 100)} for r in queue},
+                         {i: m["forecast"] for i, m in cards.items()})
+        alone = self.cli("forecast", "--milestone", "segundo", "--seed", "1")["forecast"]
+        self.assertEqual("on-track", alone["risk"])
+        self.assertGreater(cards["segundo"]["forecast"]["date"], alone["percentiles"]["85"]["date"])
+
+    def test_a_chance_under_the_bar_in_the_queue_is_at_risk(self):
+        card = self.cards()["segundo"]
+        self.assertLess(card["forecast"]["chance"], 85)
+        self.assertEqual("risk", card["situation"]["key"])
+
+    def test_no_read_is_made_when_no_milestone_needs_a_date(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [
+                {"id": "primeiro", "name": "Sem data"}, {"id": "segundo", "name": "Feito", "due": "2099-01-01",
+                                                         "delivered": today()},
+                {"id": "vazio", "name": "Sem specs", "due": "2099-01-01"}]}}, handle)
+        self.assertEqual([None] * 3, [m["forecast"] for m in self.cards().values()])
+        self.assertEqual([], self.asked)
+
+    def test_a_refused_read_writes_no_date_and_the_screen_opens(self):
+        class Refusing:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] == "forecast":
+                    return 2, {"ok": False, "code": "sp-git-fetch-failed", "message": "x"}
+                return store_loan.verb(root, argv, stdin)
+
+        self.panel = portfolio.Portfolio(loan=Refusing())
+        self.assertEqual([None, None], [m["forecast"] for m in self.cards().values()])
 
 
 class HomeCard(MarcosCase):

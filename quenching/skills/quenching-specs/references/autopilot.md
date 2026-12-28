@@ -155,12 +155,13 @@ it is still relevant against the current code and the `shared.guidance.autopilot
 - otherwise it joins this round's queue.
 
 **The registry.** Read `specs_read(verb="findings")` (`sp-element-unsupported`: this store keeps no
-findings; say it once and go on). Settle each row with `settle: true`, its spec archived: read
-`specs_read(verb="status", spec=<status.ref>)` and that spec's `## Outcome`, then give `from_state`
+findings; say it once and go on). A finding given to a spec is no row here: the archive of that spec
+resolves it, or reopens it when the spec was abandoned. Settle each row with `settle: true`, a repair
+that was archived: read `specs_read(verb="status", spec=<status.ref>)` and that spec's `## Outcome`, then give `from_state`
 the row's `from`:
 
 - archived as `done`, the finding covered → `specs_write(verb="finding_set", finding=<id>, resolve=<outcome>, proof="spec:<ref>", from_state=<from>)`; when `ref` is also the row's `source.spec`, the proof is `commit:<sha>` of the fix;
-- a repair (`from` is `repair:<ref>`) archived as `abandoned`, with an open spec titled
+- archived as `abandoned`, with an open spec titled
   `Redesign after repair <ref>` → `specs_write(verb="finding_set", finding=<id>, spec=<that spec>, from_state=<from>)`;
 - abandoned, or the finding left out → `specs_write(verb="finding_set", finding=<id>, reopen=<why>, from_state=<from>)`.
 

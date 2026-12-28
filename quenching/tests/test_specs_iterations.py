@@ -76,6 +76,12 @@ class TheRead(unittest.TestCase):
         self.assertEqual(["sp-milestone-unknown-team"],
                          codes(read_milestones({"milestones": [R0]}, [])[1]))
 
+    def test_an_id_no_element_can_take_is_reported_and_still_read(self):
+        milestones, issues = read_milestones(
+            {"milestones": [{"id": "v 2 \"x\""}, {"id": "v-2.1_a"}]}, [])
+        self.assertEqual((["sp-milestone-id-format"], ['v 2 "x"', "v-2.1_a"]),
+                         (codes(issues), [m["id"] for m in milestones]))
+
     def test_a_bad_due_is_dropped_and_reported(self):
         milestones, issues = read_milestones({"milestones": [{**R1, "due": "2026-02-30"}]}, [])
         self.assertEqual((["sp-milestone-bad-date"], None), (codes(issues), milestones[0]["due"]))
@@ -120,6 +126,15 @@ class TheConfig(unittest.TestCase):
                 cfg = load_config(root)
         self.assertEqual((["r0"], [], False), ([m["id"] for m in cfg["milestones"]],
                                                cfg["planIssues"], cfg["iterationsDeclared"]))
+
+    def test_doctor_warns_an_invalid_milestone_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"milestones": [{"id": "my release"}]})
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cmd_doctor(argparse.Namespace(json=True, root=root), root, Emitter())
+        found = [f for f in json.loads(out.getvalue())["findings"] if f["code"] == "sp-milestone-id-format"]
+        self.assertEqual([("warn", "my release")], [(f["severity"], f["id"]) for f in found])
 
     def test_only_the_milestones_stay_registered(self):
         from quenching.config.schema import REGISTRY

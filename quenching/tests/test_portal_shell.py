@@ -106,7 +106,7 @@ class Page(unittest.TestCase):
         for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
         detail = (SHELL / "js" / "detail.js").read_text("utf-8")    # a milestone's date and links are the panel's
-        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-owner"', '"milestone-link"', '"epic-team"'):
             self.assertIn(write, text + detail)
         for gone in ('write("rank"', 'write("milestone-order"', 'run("rank"', "draggable"):
             self.assertNotIn(gone, text)
@@ -247,10 +247,19 @@ class Page(unittest.TestCase):
                     names: { ana: "Ana" }, concluded: null }),
               ask({ effort: { agent: none, human: ceiling }, concluded: null }),
               ask({ effort: { agent: none, human: ceiling }, concluded: null }, true),
+              ...[{ notCounted: null, ratio: 1.5 }, { notCounted: "after-start", ratio: null }].map(({ notCounted, ratio }) =>
+                ask({ effort: { agent: none, human }, concluded: { measured: 60, times: null, before: null,
+                      recorded: { minutes: 40, notCounted }, ratio } })),
             ]));""" % json.dumps(pathlib.Path(tmp, "js", "parts.mjs").as_uri())
             run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
                                  encoding="utf-8", check=True)
-        empty, compared, unbased, dropped, pinned, ceiling, gone = json.loads(run.stdout)
+        empty, compared, unbased, dropped, pinned, ceiling, gone, counted, late = json.loads(run.stdout)
+        said = " ".join(counted["agent"]["lines"])
+        self.assertIn("estimativa registrada: 40 min", said)
+        self.assertIn("levou 1,5x a estimativa registrada", said.replace("1.5x", "1,5x"))
+        said = " ".join(late["agent"]["lines"])
+        self.assertIn("não conta como previsão", said)
+        self.assertNotIn("x a estimativa", said)
         self.assertEqual((None, None), (empty["agent"]["minutes"], empty["human"]["minutes"]))
         said = " ".join(compared["agent"]["lines"])
         self.assertEqual((60, "medido"), (compared["agent"]["minutes"], compared["agent"]["kind"]))

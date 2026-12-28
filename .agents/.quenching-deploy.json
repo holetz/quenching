@@ -432,6 +432,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/deploy.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/entregas.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
@@ -543,6 +545,8 @@
     ".agents/quenching/assets/bin/quenching/specs/backends/azure.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/base.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/backends/finding_index.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/git.py": "source",
 
@@ -998,6 +1002,8 @@
 
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/entregas.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/okrs.js": "source",
@@ -1089,6 +1095,8 @@
     ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
 
     ".agents/quenching/assets/upgrades/3263-host-writes.json": "source",
+
+    ".agents/quenching/assets/upgrades/3289-findings-log.json": "source",
 
     ".agents/quenching/bin/cq": "source",
 

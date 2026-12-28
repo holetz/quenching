@@ -2,7 +2,7 @@
 type: standard
 title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py, scripts/toolchain/ci_proof.py
+resource: scripts/release_preflight.py, quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py, scripts/toolchain/ci_proof.py
 tags: [release, versioning, lockstep, plugin, distribution]
 timestamp: 2026-12-27
 audience: both
@@ -34,6 +34,21 @@ because regeneration rewrote the `.gitignore` that hid it, is refused (exit 2,
 and never leaves the file out of the commit in silence. The `/release` command runs
 `QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh --ci-proved`
 before the bump, so the surface-load checks are measured, not skipped.
+
+## What `/release` checks beyond the gate
+
+The gate runs before the bump, on the old version, so it cannot see a test that turns red on the new
+one: release 14.0.0 left `main` red that way. Three checks of this repository's `/release` cover what
+the gate does not, and none of them writes the real checkout:
+
+- **Stale npm packages**, before the gate: `python3 -m scripts.release_preflight packages` compares
+  each `integrations/*/node_modules` with its lockfile. It reports and installs nothing.
+- **The bump, rehearsed** before the real one: `python3 -m scripts.release_preflight bump <version>`
+  releases the version in a throwaway clone with no remote and runs the test files that read the
+  version. The files are found by their source, never listed by hand. A red test stops the release
+  with nothing bumped or published.
+- **The dependencies of the released commit**: `cq toolchain outdated --rev origin/<base>`, never
+  of whatever the checkout holds.
 
 ## The release takes the CI's proof
 

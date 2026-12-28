@@ -22,8 +22,8 @@ from typing import NamedTuple
 
 from quenching.common.output import FINDINGS, OK, refuse
 from quenching.session import pricing
-from quenching.session.commands.cost import _agent_type, _n, _requests, add_usd, money, parse_instant
-from quenching.session.transcript import agent_files, projects_root, ran_here, resolve_project_dirs, session_folder
+from quenching.session.commands.cost import _agent_type, _n, _requests, _take_request, add_usd, money, parse_instant
+from quenching.session.transcript import agent_files, claude_timeline, projects_root, ran_here, resolve_project_dirs, session_folder
 
 COLD_FLOOR = 5000
 COLD_SHARE = 0.5
@@ -92,9 +92,11 @@ def _ranker(path: Path, written: float):
     return lambda forked, when, made_by: (forked, when or NEVER, made_by != session, written, name)
 
 
-def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = "", spec: str = ""):
-    """`(Req, origin, line)` for each request of one transcript; `origin` is what `unique` compares."""
-    requests = _requests(path, anomalies)
+def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = "", spec: str = "",
+                requests: dict | None = None):
+    """`(Req, origin, line)` for each request of one transcript; `origin` is what `unique` compares.
+    `requests` are the ones a caller already read from it (`claude_timeline_requests`)."""
+    requests = _requests(path, anomalies) if requests is None else requests
     rank = _ranker(path, path.stat().st_mtime if requests else 0.0)
     for model, usage, when, line, (mid, forked, made_by) in requests.values():
         created = usage.get("cache_creation")
@@ -104,6 +106,23 @@ def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = 
                   _n(created, "ephemeral_5m_input_tokens"), _n(created, "ephemeral_1h_input_tokens"),
                   _n(usage, "output_tokens"), host, spec)
         yield req, (mid, rank(forked, when, made_by)), line
+
+
+def claude_timeline_requests(path: Path, unseen: list, jobs: dict | None = None,
+                             each=None) -> tuple:
+    """`(messages, tools, rows)` of one transcript from a single read: its timeline and the `Req` of
+    each request a model answered, with no host, spec or anomaly list. `each` also takes every record."""
+    requests: dict = {}
+
+    def take(rec, n):
+        if isinstance(rec, dict):
+            _take_request(requests, rec, n)
+            if each:
+                each(rec)
+
+    messages, tools = claude_timeline(path, unseen, take, jobs)
+    rows = [req for req, _, _ in claude_rows(path, "", "", [], requests=requests) if req.model != SYNTHETIC]
+    return messages, tools, rows
 
 
 def unique(rows) -> list:

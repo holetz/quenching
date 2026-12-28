@@ -1,4 +1,4 @@
-"""The findings in the git store (spec 3122): two folders, the write that moves a finding between
+"""The findings in the git store (spec 3122): its folders, the write that moves a finding between
 them, and what two clones do to one finding. Offline, against a temporary bare remote."""
 
 import contextlib

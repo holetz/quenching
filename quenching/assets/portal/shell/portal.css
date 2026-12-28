@@ -320,6 +320,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .card-flush { padding: 0; overflow: hidden; }
 .card-flush > .card-head { margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .card-flush > .card-head.start { justify-content: flex-start; }
+.card-flush > .note { margin: 14px 20px; }      /* um aviso acima da tabela tem o recuo do cabeçalho */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .kpi {
   display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;
@@ -792,6 +793,8 @@ details.card[open] > summary { margin-bottom: 10px; }
 .card-project label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); cursor: pointer; }
 .card-project .btn { min-height: 24px; padding: 0 8px; }
 .form label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
+.form label.field { align-items: stretch; }
+.after-form { margin-top: 12px; }
 .form .check input { width: auto; min-height: 0; }
 .project-picker { display: flex; flex-direction: column; gap: 6px; }
 .form label.search { flex: none; flex-direction: row; align-items: center; gap: 8px; font-weight: 400; }
@@ -1089,4 +1092,4 @@ button.cfg-layer { cursor: pointer; }
 .load-notes summary { cursor: pointer; }
 
 a.card-epic, a.chip-marco { text-decoration: none; }
-a.card-epic { position: relative; z-index: 1; }
+a.card-epic, .card-marcos a.chip-marco { position: relative; z-index: 1; }

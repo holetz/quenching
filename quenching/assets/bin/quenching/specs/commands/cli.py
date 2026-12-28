@@ -433,6 +433,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--remove", action="store_true")
     sp.add_argument("--expect-due", metavar="DAY",
                     help="write only if this is still the date (empty: it has none)")
+    sp.add_argument("--expect-owner", metavar="PERSON",
+                    help="write only if this is still the owner (empty: it has none)")
 
     _add_okr_set(sub)
     _add_okr_link(sub)
@@ -465,6 +467,9 @@ def _add_section_and_fields(sub) -> None:
                        ("act", "to act outside the system")):
         sp.add_argument(f"--{part}", type=int,
                         help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
+    sp.add_argument("--outside", type=int, metavar="MINUTES",
+                    help="minutes a person spent on it outside the sessions, at most 10080; 0 "
+                         "withdraws it; alone")
     sp.add_argument("--why", help="why this value, one line with no e-mail, stored in the spec "
                                   "and public where the store is; an agent's --agent cites a "
                                   "measured spec as #<id> where the history has a base")
@@ -574,6 +579,8 @@ def _add_steps(sub) -> None:
     sp.add_argument("step", help="id of the step (letters, digits, `.`, `_`, `-`)")
     sp.add_argument("--name", help="what has to happen, one line")
     sp.add_argument("--owner", help="the person who answers for it: an id, a handle or @me")
+    sp.add_argument("--depends-on", help="the outside person or area it waits for, one line; no e-mail, "
+                                        "and prefer the area's name on a public store")
     sp.add_argument("--due", help="the day it is expected, YYYY-MM-DD")
     for flag, what in (("--add", "spec ids that wait for it: they do not start before; an epic or "
                                  "a feature holds its stories"),
@@ -612,11 +619,12 @@ def _add_question(sp, what: str) -> None:
 def _add_findings(sub) -> None:
     sp = add_json(sub.add_parser("findings", help="the open findings of the registry, one of "
                                                   "them, or how many there are"))
-    sp.add_argument("finding", nargs="?", help="id of one finding, closed ones included")
+    sp.add_argument("finding", nargs="?", help="id of one finding, open or not")
     sp.add_argument("--state", choices=FINDING_STATES)
-    sp.add_argument("--closed", action="store_true", help="also the resolved, the dismissed and the "
-                                                          "returned")
-    sp.add_argument("--spec", help="only the ones seen in this spec, not the ones it repairs")
+    sp.add_argument("--closed", action="store_true", help="also the ones a spec took, the resolved, "
+                                                          "the dismissed and the returned")
+    sp.add_argument("--spec", help="only the open ones seen in this spec and the ones this "
+                                   "spec took, open or not")
     sp.add_argument("--path", help="only the ones that name this file or folder")
     sp.add_argument("--theme")
     sp.add_argument("--overdue", action="store_true",
@@ -712,6 +720,13 @@ def _add_findings_mark(sub) -> None:
     sp.add_argument("--held", type=int, metavar="N", help="how many lines of the run held")
     sp.add_argument("--tokens", type=int, metavar="N",
                     help="the total the client reported for the dispatch")
+
+
+def _add_findings_log(sub) -> None:
+    add_json(sub.add_parser("findings-log", help="how many findings a spec took are not settled in "
+                                                 "the log yet; exit 1 while there is one"))
+    add_json(sub.add_parser("findings-settle", help="put each finding a spec took in the log, and "
+                                                    "resolve or reopen the ones whose spec ended"))
 
 
 def _add_findings_move(sub) -> None:
@@ -917,6 +932,8 @@ def _add_inspection(sub) -> None:
                                                     "machine's sessions"))
     add_spec(sp, False)
     sp.add_argument("--all", action="store_true", help="every concluded spec")
+    sp.add_argument("--coverage", action="store_true",
+                    help="measured specs by builder and month, and those recoverable here; writes nothing")
     sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
     sp.add_argument("--replace", action="store_true",
                     help="lower or drop this machine's stored sessions; rewrite a record with no "
@@ -1043,6 +1060,7 @@ def _add_inspection(sub) -> None:
     _add_findings_import(sub)
     _add_findings_mark(sub)
     _add_findings_move(sub)
+    _add_findings_log(sub)
     _add_repair_set(sub)
     _add_notes(sub)
     sp = add_json(sub.add_parser("waiting", help="what waits for each person (approval, blocked "
@@ -1322,6 +1340,8 @@ DISPATCH: dict = _LazyDispatch({
     "steps": "quenching.specs.commands.steps:cmd_steps",
     "step-set": "quenching.specs.commands.steps:cmd_step_set",
     "findings": "quenching.specs.commands.findings:cmd_findings",
+    "findings-log": "quenching.specs.commands.findings:cmd_findings_log",
+    "findings-settle": "quenching.specs.commands.findings:cmd_findings_settle",
     "finding-new": "quenching.specs.commands.findings:cmd_finding_new",
     "finding-set": "quenching.specs.commands.findings:cmd_finding_set",
     "finding-return": "quenching.specs.commands.finding_return:cmd_finding_return",

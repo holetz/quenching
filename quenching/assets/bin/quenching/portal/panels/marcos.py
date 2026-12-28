@@ -2,8 +2,8 @@
 
 The scope of a milestone has one computation (`specs/milestone_scope.py`), which `cq specs milestones <id>`
 answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
-nothing on its own. The forecast is `cq specs forecast --milestone`; a store with too little history answers no date
-and no chance, and no screen then invents one. No panel of its own: the `portfolio` and `tarefas` panels use it.
+nothing on its own. The forecast is the `before` side of `cq specs forecast --what-if ""`, each milestone at its place
+in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. No panel of its own: the `portfolio`, `tarefas` and `entregas` panels use it.
 Every function takes the panel's `verb` (`verb(ctx, *argv)`).
 
 `today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
@@ -14,11 +14,12 @@ import unicodedata
 from functools import partial
 from typing import Any, Callable, Mapping
 
-from quenching.common.dates import today
+from quenching.common.dates import local_day, today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels.reading import archived_verdicts, unproven
 from quenching.portal.words import noted, tr, trn
+from quenching.specs.steps import HOLDING
 
 Verb = Callable[..., dict]
 
@@ -30,6 +31,9 @@ NO_FORECAST = {("unmerged",): noted("Sem previsão: há story com pull request s
                ("unread",): noted("Sem previsão: há story ainda não lida."),
                ("unmerged", "unread"): noted("Sem previsão: há story com pull request sem merge e story ainda não "
                                              "lida.")}
+UNREAD = noted("Sem previsão: não foi possível ler a previsão.")
+#: A forecast with no date: the queue is not done within `forecast.HORIZON_DAYS`.
+BEYOND = noted("Sem previsão: além do horizonte de dez anos.")
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -83,17 +87,28 @@ def type_names(config: Mapping[str, Any]) -> dict[str, str]:
             for key, value in (config.get("workItemTypes") or {}).items()}
 
 
-def forecast(verb: Verb, ctx: PortalContext, ident: str) -> dict[str, Any] | None:
-    """`{date, chance}` of the milestone at 85%, or None when the store cannot forecast it."""
-    try:
-        block = verb(ctx, "forecast", "--milestone", ident, "--seed", SEED).get("forecast") or {}
-    except Refused:
-        return None
+def what_if(verb: Verb, ctx: PortalContext, items: list[str]) -> dict[str, Any]:
+    """The `forecast --what-if` block of `items`, nothing written: the one call the portal makes of the queue, with
+    one seed, so what a simulation shows as before is what every screen shows."""
+    flags = [part for item in items for part in ("--what-if", item)]
+    return verb(ctx, "forecast", *flags, "--seed", SEED).get("forecast") or {}
+
+
+def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]:
+    """`{id: {date, risk, chance}}` of the milestones with something to do, each judged at its place in the `rank`
+    queue, at 85%; `date` is None past the horizon, and the whole is empty when the store cannot forecast. A refused
+    read raises `Refused`."""
+    block = what_if(verb, ctx, [""])
     if block.get("status") != "ok":
-        return None
-    chance = block.get("probabilityByDue")
-    return {"date": str(block["percentiles"]["85"]["date"]), "risk": block.get("risk"),
-            "chance": None if chance is None else round(float(chance) * 100)}
+        return {}
+    found = {}
+    for row in block["milestones"]:
+        side = row["before"]
+        if side:
+            chance = side.get("probabilityByDue")
+            found[str(row["id"])] = {"date": side["p85"], "risk": side.get("risk"),
+                                     "chance": None if chance is None else round(float(chance) * 100)}
+    return found
 
 
 def situation(meta: Mapping[str, Any], totals: Mapping[str, int], seen: Mapping[str, Any] | None) -> str | None:
@@ -143,6 +158,8 @@ class Milestones:
         verdicts = archived_verdicts(       # one read for every milestone
             partial(verb, ctx), archived,
             lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
+        queued: dict[str, dict[str, Any]] | None = None     # one read, only if a milestone needs a date
+        unread = False
         for meta, view in views:
             ident = str(meta["id"])
             totals = unproven(view.get("totals") or {}, view.get("specs") or (), verdicts)
@@ -150,7 +167,18 @@ class Milestones:
                                    if r.get("story") and r.get("verdict")}))
             off = tr(NO_FORECAST[doubts]) if doubts and not meta.get("delivered") else None
             open_due = not meta.get("delivered") and totals["remaining"] and meta.get("due")
-            seen = forecast(verb, ctx, ident) if open_due and not off else None
+            seen = None
+            if open_due and not off:
+                if queued is None:
+                    try:
+                        queued = queue_forecasts(verb, ctx)
+                    except Refused:
+                        queued, unread = {}, True
+                seen = queued.get(ident)
+                if unread:
+                    off = tr(UNREAD)
+                elif seen and seen["date"] is None:
+                    off = tr(BEYOND)
             word = situation(meta, totals, seen)
             rows = {str(r["id"]): r for r in view.get("specs") or ()}
             self.list.append({
@@ -160,16 +188,31 @@ class Milestones:
                 "situation": None if word is None else {"key": word, "word": tr(SITUATION[word][0]),
                                                         "tone": SITUATION[word][1]},
                 "owner": self.people.get(str(meta.get("owner")), meta.get("owner")) if meta.get("owner") else None,
+                "owner_id": str(meta.get("owner") or ""),
                 "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
                 "motive": meta.get("motive") or None, "text": meta.get("text") or None,
                 "history": list(meta.get("history") or ()), "impediments": list(view.get("impediments") or ()),
+                "steps": list(view.get("steps") or ()), "effort": view.get("effort") or {},
+                "order": meta.get("order"),
             })
             for spec in rows:
                 self.by_spec.setdefault(spec, []).append(ident)
+        self._hold(verb, ctx)
         self.list.sort(key=lambda m: (m["due"] is None, m["due"] or "", m["id"]))
         self.index = {m["id"]: m for m in self.list}
         for held in self.by_spec.values():
             held.sort(key=lambda i: (self.index[i]["due"] is None, self.index[i]["due"] or "", i))
+
+    def _hold(self, verb: Verb, ctx: PortalContext) -> None:
+        """Puts on each milestone what its open or proposed steps hold (`held`). The store is asked once, and only
+        where a blocked story and such a step meet."""
+        meeting = [(m, [str(s["id"]) for s in m["steps"] if s.get("state") in HOLDING]) for m in self.list
+                   if any(r.get("why") == "blocked" for r in m["impediments"])]
+        if not any(steps for _, steps in meeting):
+            return
+        holds = verb(ctx, "holds")["holds"]
+        for m, steps in meeting:
+            m["held"] = {spec for step in steps for spec in holds.get(step, ())}
 
     def chip(self, ident: str) -> dict[str, Any]:
         m = self.index[ident]
@@ -178,6 +221,14 @@ class Milestones:
     def of(self, spec: str) -> list[dict[str, Any]]:
         """The milestones the spec serves, the nearest date first."""
         return [self.chip(i) for i in self.by_spec.get(spec, ())]
+
+    def serving(self, spec: str) -> list[dict[str, Any]]:
+        """`of`, with why the spec is in each one; `direct` is its own link."""
+        found = []
+        for ident in self.by_spec.get(spec, ()):
+            row = self.index[ident]["rows"][spec]
+            found.append({**self.chip(ident), "why": why(row), "direct": row.get("via") == "direct"})
+        return found
 
     def next_of(self, specs: list[str]) -> dict[str, Any] | None:
         """The nearest open milestone any of `specs` serves, with how many more there are."""
@@ -206,7 +257,7 @@ def _said(value: object) -> str:
 
 def history(m: Mapping[str, Any], people: Mapping[str, str]) -> list[dict[str, Any]]:
     """The changes of one milestone, newest first: what, from and to, who and why."""
-    rows = [{"at": str(row.get("at") or ""), "who": people.get(str(row.get("actor")), row.get("actor")),
+    rows = [{"at": str(row.get("at") or ""), "day": local_day(str(row.get("at") or "")), "who": people.get(str(row.get("actor")), row.get("actor")),
              "agent": bool(row.get("agent")), "field": str(row.get("field") or ""),
              "label": tr(_FIELD.get(str(row.get("field") or "").split(".")[0], str(row.get("field") or ""))),
              "from": _said(row.get("from")), "to": _said(row.get("to")), "why": row.get("why") or None}
@@ -218,6 +269,14 @@ def impediments(m: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What holds the milestone back, as `cq specs milestones <id>` answers it."""
     return [{"spec": str(r["id"]), "title": str(r.get("title") or ""), "why": r.get("why"),
              "waiting": [str(w) for w in r.get("waiting") or ()]} for r in m.get("impediments") or ()]
+
+
+def blocked_count(m: Mapping[str, Any]) -> int:
+    """What is blocked in the milestone: its steps nobody has closed and the blocked stories none of them holds. The
+    order between specs (a story another one waits for) is not counted."""
+    held = m.get("held") or ()
+    return (sum(r.get("why") == "blocked" and str(r["id"]) not in held for r in m.get("impediments") or ())
+            + sum(s.get("state") in HOLDING for s in m.get("steps") or ()))
 
 
 def card(m: Mapping[str, Any]) -> dict[str, Any]:
@@ -335,3 +394,20 @@ def move(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, A
              "sp-portal-date-changed", _DATE_CHANGED)
     return {"milestone": ident}
 
+
+_OWNER_CHANGED = noted("o dono deste marco mudou desde que você o carregou; feche, confira quem é e troque de novo")
+
+
+def set_owner(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+    """Set the owner of a milestone, "" for none. `was` is the owner the screen showed: one that is no longer that
+    person refuses with 409."""
+    ident, owner, was = milestone_id(body.get("milestone")), body.get("owner"), body.get("was")
+    if not isinstance(owner, str) or not isinstance(was, str):
+        raise Refused(422, "sp-portal-bad-input", tr("`owner` e `was` são o dono escolhido e o que a tela mostrava"))
+    if owner and owner not in people_names(verb(ctx, "config")):
+        raise Refused(422, "sp-portal-bad-input", tr("`owner` não é uma pessoa do store"))
+    if not any(str(m["id"]) == ident for m in verb(ctx, "milestones").get("milestones") or ()):
+        raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=ident))
+    _unmoved(verb, ctx, ("milestone-set", ident, f"--owner={owner}", f"--expect-owner={was}"),
+             "sp-portal-owner-changed", _OWNER_CHANGED)
+    return {"milestone": ident}

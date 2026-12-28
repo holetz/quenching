@@ -1,7 +1,7 @@
 // O corpo do painel de detalhe, um por nível: story, feature, épico, marco e projeto. Todos têm a mesma moldura (trilha,
 // etiquetas, ações, gráfico do que está feito, cartões e abas), e todo item nomeado aqui dentro abre no próprio painel.
 import {
-  html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, SEGMENT_WORD,
+  html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, segmentWord,
   STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, ApplyPick, RemoveDialog, STATE_WORD,
   HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
@@ -39,7 +39,7 @@ function Chart({ counts, title }) {
   return html`<section class="detail-chart" data-test="detail-chart" aria-label=${title}>
     <p><strong>${title}</strong> <span class="num">${total ? tr("{done} de {total}", { done, total }) : "—"}</span></p>
     <${SegBar} parts=${counts} />
-    <p class="note">${shown.map(([name, n]) => `${n} ${SEGMENT_WORD[name] || tr("não lidas")}`).join(" · ") || tr("nada ainda")}</p></section>`;
+    <p class="note">${shown.map(([name, n]) => `${n} ${segmentWord(name, n) || (n === 1 ? tr("não lida") : tr("não lidas"))}`).join(" · ") || tr("nada ainda")}</p></section>`;
 }
 
 // Um fato com o seu valor e, ao lado, o botão que o troca.
@@ -86,14 +86,19 @@ const trailOf = (projects, ...rest) => [...(projects.length ? [{ kind: "project"
 // "Trocar" o que já tem valor, "Definir" o que não tem.
 const change = (has, name, onClick) => html`<button type="button" class="btn btn-small" data-test=${"change-" + name} onClick=${onClick}>${has ? tr("Trocar") : tr("Definir")}</button>`;
 
-// Os marcos que a spec já atende saem um a um; os outros entram pela lista. No pedido, cada escolha refaz a lista querida.
+// Sem `direct: false`, a ligação é da própria spec; a herdada vem pelo épico, pela feature ou por uma dependência.
+const linkedIds = (rows) => rows.filter((r) => r.direct !== false).map((r) => r.id);
+
+// Os marcos ligados à spec saem um a um; os outros entram pela lista, e os herdados só se mostram. No pedido, cada
+// escolha refaz a lista querida, que é a das ligações próprias.
 function Milestones({ data, onDone, onClose }) {
   const picking = requesting();
   const [, redraw] = useState(0);
-  const ids = data.milestones.map((m) => m.id);
+  const ids = linkedIds(data.milestones);
   const held = picking ? wanted(data.id, "milestones", ids) : ids;
   const rows = held.map((id) => data.milestones.find((m) => m.id === id) || data.all_milestones.find((m) => m.id === id) || { id, name: id });
-  const free = data.all_milestones.filter((m) => !held.includes(m.id));
+  const inherited = data.milestones.filter((m) => m.direct === false && !held.includes(m.id));
+  const free = data.all_milestones.filter((m) => !held.includes(m.id) && !inherited.some((i) => i.id === m.id));
   const can = (name) => picking || may(data, "tarefas/" + name);
   const pick = (next) => { askList(data.id, "milestones", next); redraw((n) => n + 1); };
   const unlink = async (milestone) => {
@@ -113,7 +118,9 @@ function Milestones({ data, onDone, onClose }) {
   return html`<${Dialog} title=${tr("Marcos da #{id}", { id: data.id })} onClose=${onClose} test="change-milestone">
     ${rows.length ? html`<ul class="rows">${rows.map((m) => html`<li key=${m.id}><span class="grow">${m.name}</span>
       ${can("milestone-unlink") ? html`<button type="button" class="btn btn-small" data-unlink=${m.id} onClick=${() => unlink(m.id)}>${tr("Tirar")}</button>` : null}</li>`)}</ul>`
-      : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
+      : inherited.length ? null : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
+    ${inherited.length ? html`<h3 class="sub-head">${tr("Herdados")}</h3>
+      <ul class="rows" data-test="inherited-milestones">${inherited.map((m) => html`<li key=${m.id}><span class="grow">${m.name}${m.why ? html`<span class="sub">${m.why}</span>` : null}</span></li>`)}</ul>` : null}
     ${free.length && can("milestone-link") ? html`<${ApplyPick} label=${tr("Ligar a um marco")} options=${free.map((m) => [m.id, m.name])} action=${tr("Ligar")} onApply=${link} test="add-milestone" />` : null}
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
 }
@@ -130,7 +137,7 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
   const may_ = (name) => picking || (data.writable && may(data, "tarefas/" + name));
   const can = (name) => open && may_(name);
   const projects = (mode, project) => {
-    const held = wanted(data.id, "projects", data.projects.map((p) => p.id)).filter((id) => id !== project);
+    const held = wanted(data.id, "projects", linkedIds(data.projects)).filter((id) => id !== project);
     askList(data.id, "projects", mode === "add" ? [...held, project] : held);
   };
   const action = picking ? tr("Anotar no pedido") : tr("Trocar");
@@ -349,7 +356,7 @@ function Composite({ data, resource, own, tick, wrote }) {
   const unsure = partial || unreadCount([...stories, ...e.releases]) > 0;   // algo que pode esperar não foi lido
   const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial, unreadCount(stories) > 0);
   const barLabel = partial ? [tr("{counted} concluídas", { counted }), ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
-    .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
+    .map(([name, n]) => `${floor(n, true)} ${segmentWord(name, n)}`)].join(", ") + ` · ${outside}` : "";
   const adds = e.writable && may(e, "tarefas/child-new");
   const [health, tone] = HEALTH[e.health.key];
   const level = LEVEL_WORD[e.level] || tr("Épico");
@@ -464,11 +471,25 @@ function StoryRows({ rows, label }) {
 
 const changed = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? dayMonth(value) : value);
 
-function Impediments({ list }) {
-  return html`<${Card} title=${tr("O que impede")} data-test="impediments">
-    ${list.length ? html`<ul class="rows">${list.map((i) => html`<li key=${i.spec}><span class="grow">${item("spec", i.spec, i.title || "#" + i.spec)}
-      <span class="sub">${i.why === "blocked" ? tr("bloqueada") : tr("outra spec espera por ela")}${i.waiting.length ? tr(", esperada por {list}", { list: i.waiting.map((w) => "#" + w).join(", ") }) : ""}</span></span></li>`)}</ul>`
-      : html`<p class="muted">${tr("Nada bloqueado nem esperado neste marco.")}</p>`}<//>`;
+function ImpedingSpecs({ list }) {
+  if (!list.length) return null;
+  return html`<ul class="rows">${list.map((i) => html`<li key=${i.spec}><span class="grow">${item("spec", i.spec, i.title || "#" + i.spec)}
+    <span class="sub">${i.why === "blocked" ? tr("bloqueada") : tr("outra spec espera por ela")}${i.waiting.length ? tr(", esperada por {list}", { list: i.waiting.map((w) => "#" + w).join(", ") }) : ""}</span></span></li>`)}</ul>`;
+}
+
+// O que está parado (stories bloqueadas e etapas humanas em aberto) e, à parte, a ordem entre specs.
+function Impediments({ list, steps = [] }) {
+  const blocked = list.filter((i) => i.why === "blocked");
+  const order = list.filter((i) => i.why !== "blocked");
+  const open = steps.filter((s) => s.state === "open" || s.state === "proposed");
+  const closed = steps.filter((s) => !open.includes(s));
+  return html`<${Card} title=${tr("Bloqueado")} data-test="impediments">
+      <${ImpedingSpecs} list=${blocked} /><${Steps} items=${open} />
+      ${blocked.length || open.length ? null : html`<p class="muted">${tr("Nada bloqueado neste marco.")}</p>`}<//>
+    <${Card} title=${tr("Ordem entre specs")} data-test="order">
+      <${ImpedingSpecs} list=${order} />
+      ${order.length ? null : html`<p class="muted">${tr("Nenhuma story espera por outra neste marco.")}</p>`}<//>
+    ${closed.length ? html`<${Card} data-test="closed-steps"><${Steps} items=${closed} /><//>` : null}`;
 }
 
 function Shared({ list }) {
@@ -481,7 +502,7 @@ function Shared({ list }) {
 function MilestoneHistory({ rows }) {
   return html`<${Card} title=${tr("Histórico")} data-test="history">
     ${rows.length ? html`<ul class="rows">${rows.map((r, n) => html`<li key=${n}><span class="grow"><strong>${r.label}: ${changed(r.from)} → ${changed(r.to)}</strong>
-      <span class="sub">${[dayMonth(r.at.slice(0, 10)), r.who ? (r.agent ? tr("por {who} (agente)", { who: r.who }) : tr("por {who}", { who: r.who })) : ""].filter(Boolean).join(" · ")}</span>
+      <span class="sub">${[dayMonth(r.day), r.who ? (r.agent ? tr("por {who} (agente)", { who: r.who }) : tr("por {who}", { who: r.who })) : ""].filter(Boolean).join(" · ")}</span>
       ${r.why ? html`<span class="sub">${r.why}</span>` : null}</span></li>`)}</ul>` : html`<p class="muted">${tr("Nenhuma mudança registrada.")}</p>`}<//>`;
 }
 
@@ -509,19 +530,20 @@ function Milestone({ data, resource, tick, wrote }) {
       <${Kpi} label=${tr("Falta")} value=${m.totals.remaining} text=${trn("de {n} story", "de {n} stories", m.totals.total)} />
       ${waitingCard(waits)}`}>
     <${Checking} n=${data.checking} />
-    ${data.writable ? html`<${RoleNote} data=${data} writes=${[["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}
+    ${data.writable ? html`<${RoleNote} data=${data} writes=${[["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-owner", tr("trocar o dono")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}
     ${tab === "overview" ? html`
       <${Card} data-test="detail-facts"><dl class="facts">
         <${Fact} name="due" label=${tr("Data")} value=${m.due ? date(m.due) : tr("sem data")}
           action=${rights("milestone-date") ? html`<button type="button" class="btn btn-small" data-test="change-due" onClick=${() => { setOn(m); setAsking("date"); }}>${m.due ? tr("Trocar") : tr("Definir")}</button>` : null} />
         <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", m.projects, tr("nenhum"))} />
-        <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")} /></dl>
-        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
+        <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")}
+          action=${rights("milestone-owner") && (data.people?.length || m.owner_id) ? change(m.owner_id, "owner", () => { setOn(m); setAsking("owner"); }) : null} /></dl>
+        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast?.date ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}${tr(" Supõe que o time puxa as specs na ordem do ranking.")}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
       ${m.text ? html`<${Card}><${Markdown} text=${m.text} level=${4} /><//>` : null}
       <${Card} title=${tr("Pronto quando")}>${m.done_when.length ? html`<ul class="rows">${m.done_when.map((r) => html`<li>
           <span aria-label=${r.done ? tr("feito") : tr("em aberto")}>${r.done ? "✓" : "○"}</span><span class="grow">${inline(r.text)}</span></li>`)}</ul>`
         : html`<p class="muted">${tr("Ainda não foi escrito.")}</p>`}<//>
-      <${Impediments} list=${m.impediments} />
+      <${Impediments} list=${m.impediments} steps=${m.steps} />
       <${Shared} list=${m.shared} />
       <${MilestoneHistory} rows=${m.history} />
       <code class="command" data-test="view-cli">${data.cli}</code>` : null}
@@ -531,6 +553,9 @@ function Milestone({ data, resource, tick, wrote }) {
     ${asking === "date" ? html`<${FormDialog} title=${tr("Mudar a data de {name}", { name: on.name })} action=${tr("Mudar data")} onClose=${() => setAsking("")}
       onSubmit=${(v) => save("milestone-date")({ milestone: on.id, was: on.due || "", ...v })} fields=${[{ name: "due", label: tr("Nova data"), type: "date", value: on.due || "" },
         { name: "why", label: tr("Motivo da mudança") }]} note=${tr("As stories compartilhadas passam a valer pelo marco mais próximo.")} />` : null}
+    ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono de {name}", { name: on.name })} action=${tr("Trocar")} onClose=${() => setAsking("")}
+      onSubmit=${(v) => save("milestone-owner")({ milestone: on.id, owner: v.owner || "", was: on.owner_id || "" })}
+      fields=${[{ name: "owner", label: tr("Dono"), value: on.owner_id || "", optional: true, options: (data.people || []).map((p) => [p.id, p.name]) }]} />` : null}
     ${asking === "link" ? html`<${FormDialog} title=${tr("Ligar uma spec a {name}", { name: on.name })} action=${tr("Ligar")} onClose=${() => setAsking("")}
       onSubmit=${(v) => save("milestone-link")({ milestone: on.id, ...v })} fields=${[{ name: "spec", label: tr("Spec"), options: data.specs.map((s) => [s.id, `#${s.id} ${s.title}`]) }]} />` : null}
     ${asking === "run" ? html`<${Run} command=${m.command} onClose=${() => setAsking("")} />` : null}<//>`;

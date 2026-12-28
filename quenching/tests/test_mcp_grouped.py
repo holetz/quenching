@@ -136,9 +136,22 @@ class ThePublishedList(unittest.TestCase):
                 schema = described[name]["inputSchema"]
                 required = set(schema.get("required", ()))
                 expected = [arg if arg in required else f"{arg}?" for arg in schema["properties"]
-                            if arg in required or arg not in grouped.PLUMBING]
+                            if arg in required or arg not in grouped.PLUMBING
+                            or (arg == "reason" and "as_role" not in schema["properties"])]
                 self.assertEqual(expected, [a for a in found[grouped.split(name)[1]].split(", ") if a],
                                  name)
+
+    def test_a_signature_hides_reason_only_beside_as_role(self):
+        by_group = {tool["name"]: tool["inputSchema"]["properties"]["verb"]["description"]
+                    for tool in self.tools}
+        described = {tool["name"]: tool["inputSchema"] for tool in self.surface.inner.list_tools()}
+        for group, names in self.surface.groups().items():
+            found = dict(re.findall(r"(\w+)\(([^)]*)\)", by_group[group]))
+            for name in names:
+                properties = described[name]["properties"]
+                if "reason" in properties and "as_role" not in properties:
+                    self.assertIn("reason", found[grouped.split(name)[1]].replace("?", "").split(", "),
+                                  name)
 
 
 class TheCall(unittest.TestCase):

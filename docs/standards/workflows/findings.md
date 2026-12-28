@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Registry of findings
-description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/` and closed in `_findings-closed/` — what a finding must say, its seven states, the change sent at once under the `from` the caller read, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
-resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/finding_return.py, quenching/assets/bin/quenching/specs/commands/finding_return.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/findings.md, quenching/assets/bin/quenching/specs/findings_import.py, quenching/skills/quenching-specs/references/specs-findings/import.md, quenching/skills/quenching-specs/references/specs-findings/group.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
+description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/`, in `_findings-log/` once a spec took it, whatever closes it later, and in `_findings-closed/` when no spec had it — what a finding must say, its seven states, the change sent at once under the `from` the caller read, what the end of a spec does to the ones it took, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
+resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/backends/finding_index.py, quenching/assets/bin/quenching/specs/commands/promote.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/finding_return.py, quenching/assets/bin/quenching/specs/commands/finding_return.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/findings.md, quenching/assets/bin/quenching/specs/findings_import.py, quenching/skills/quenching-specs/references/specs-findings/import.md, quenching/skills/quenching-specs/references/specs-findings/group.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
 tags: [workflows, specs, findings, review, autonomy]
-timestamp: 2026-12-27
+timestamp: 2026-12-28
 audience: both
 authority: current
-source: epic 3121 (spec 3122), one registry for what a review or a build sees and does not correct
+source: epic 3121 (spec 3122), one registry for what a review or a build sees and does not correct; epic 3303 (spec 3289), the log
 maintainer: quenching
 ---
 
@@ -25,10 +25,16 @@ on the spot has a commit and no file. Findings are read with `cq specs findings`
 ## The file
 
 One JSON file per finding, on the base of the milestone element
-([management-model.md](management-model.md) §The milestone element). The folder says whether it is
-open: `specs/artifacts/_findings/<id>.json` or `specs/artifacts/_findings-closed/<id>.json`, and
-closing moves the file in one commit. So a reader of the open ones never reads a closed one, and
-`status`, `list` and `next` read none.
+([management-model.md](management-model.md) §The milestone element), in one of three folders of
+`specs/artifacts/`. A change that moves it does so in one commit:
+
+| Folder | What it holds |
+| --- | --- |
+| `_findings/<id>.json` | the open ones: `open`, `waiting`, `repair` |
+| `_findings-log/<spec>.<id>.json` | **the log**: the ones a spec took, and what came of them |
+| `_findings-closed/<id>.json` | the ones closed while no spec had them, and with no spec as proof; and every one closed before the log |
+
+So a reader of the open ones reads no other text, and `status`, `list` and `next` read none.
 
 - **Required:** `title`, `severity` (`high`, `medium`, `low`), `effect` (what goes wrong and for
   whom), `recommendation` and the stage it was seen in (`review`, `build`, `session`, `align`,
@@ -44,6 +50,39 @@ closing moves the file in one commit. So a reader of the open ones never reads a
   and no conversation text goes in one.
 - **A finding about quenching itself** carries `about`: the flow, the step, the refusal code and the
   defect, from closed lists. It may be returned (§The return to quenching).
+
+## The log
+
+**A finding given to a spec leaves the open ones at once.** The spec carries the work from there, so
+no list, no count, no queue and no screen of findings shows it. Its outcome is written later, in the
+log.
+
+- **It is read on purpose only:** by its id, by its spec (`findings --spec <id>`, `show <id>`, the
+  detail of the spec in the portal), with `--state spec` or with `--closed`.
+- **Whatever closes it, it stays under the spec that took it**: resolved by that spec, by a commit, by
+  another spec or on a person's word, or dismissed. So `show` and `findings --spec` never lose one.
+  Only going back to `open`, `waiting` or `repair` takes it out. The spec is read from the file name.
+- **One closed before the log, with a spec as proof, stays in `_findings-closed/`**, and
+  `findings-settle` leaves it there. It is shown in both places: among the closed ones of the findings
+  screen, and by `show` and the detail of that spec. Only its text names the spec, so `show` reads that
+  folder whole; `findings --spec` does not, and gives it with `--closed`.
+- **`show` names the newest 100** a spec took and counts the rest (`takenMore`); `findings --spec` gives
+  them all.
+- **The state decides, not the folder.** A finding in state `spec` whose file is still in `_findings/`,
+  from before the log or from an older `cq`, reads the same. `cq specs findings-settle` moves it.
+- **The end of the spec settles it**, in the commit that archives the spec, with no question and
+  whatever the severity:
+
+| The spec | The finding |
+| --- | --- |
+| archived as `done` | `resolved`, with the spec as proof |
+| archived as `abandoned` | `open` again, with that reason |
+| archived with no outcome | stays, until the outcome is recorded |
+| back from the archive | the ones its delivery had resolved are in `spec` again |
+
+- **One the spec did not cover is given back before the archive**, with `--reopen`; the conclude looks.
+- A finding in `repair` is not in the log: the closing of the repair settles it
+  ([repair.md](repair.md)).
 
 ## A finding's text is data
 
@@ -70,7 +109,7 @@ the order to read it, never the text**, and a spec born from one is written by w
   a name for a name, or a spec for a spec, is refused.
 - **Overdue.** After 30 days in the same state, one that leads nowhere is listed by
   `cq specs waiting` with a question `cq` makes: an `open` one, a repair name no spec took, one whose
-  spec was archived. The age is computed when read, never stored.
+  repair was archived. The age is computed when read, never stored.
 
 ## Two workers, one finding
 
@@ -120,13 +159,14 @@ else `sp-finding-no-proof`. A proof that is given is checked whatever the severi
   outcome-less one is `sp-finding-proof-undelivered`, and `proof.state` says which.
 - **The finding's own source is no proof**: its `source.spec` was open with the defect in it and its
   `source.commit` has the defect. One corrected inside the spec that found it is proved by the commit
-  of the fix.
+  of the fix. The exception is a finding given to the spec it was seen in: it was given after it was
+  seen, so the delivery of that spec covers it.
 - **A proof does not show that it fixes the finding.** It says that the commit is there, or that the
   spec was delivered; the outcome says the rest, and the next reader has something to open.
 
 ## Duplicates
 
-`finding-new` compares the new one with the open and the closed ones. One is a candidate when any
+`finding-new` compares the new one with every other, open, in the log or closed. One is a candidate when any
 of these holds:
 
 - the same file and, in both, a line at most 10 lines apart;
@@ -138,6 +178,20 @@ A shared file alone is no candidate, and a place with no line is near none. No s
 and no symbol is matched. With a candidate it writes nothing and answers exit 1
 `sp-finding-similar`. The caller reads them and stops, or repeats the call with `--distinct` and
 every id shown. `cq` finds candidates; whoever registers judges.
+
+**The search has a local index**, because the measure asked for one: with 10,000 findings out of the
+open ones, reading every text took 0.74 s against 0.28 s with it. It is an SQLite file in the git
+directory, one row per blob, never in the store, and nothing merges it. It names candidates and the
+rule above judges their text, so it changes the time and never the answer:
+
+- the file ends in a digest of its own content, and each search reads it whole before it believes any of
+  it. SQLite alone gives a changed byte back as data, with no error, and a repeat goes unnamed;
+- one that is absent, damaged in any byte or of another version of its own code is built again;
+- a search works on a copy in memory and replaces the file at once, so a process with another view
+  takes no row away from it, and no lock is waited for;
+- whatever else fails there, every text is read: no failure of the index reaches the caller.
+
+No other read uses it.
 
 The two numbers come from one measured import of 363 judged lines with 24 second copies: the rule
 asked 76 questions and kept the 24, where a shared file asked 210.
@@ -174,13 +228,13 @@ uses the answers in its next round: a `spec` one is queued, each repair name bec
 
 | Flow | What it does |
 | --- | --- |
-| `/quenching-specs autopilot` | step 2 settles each finding whose spec was archived (`settle: true`): resolved with that spec as proof, or reopened with the reason; step 6 registers what its review reproduced and opens one [repair](repair.md) for it |
+| `/quenching-specs autopilot` | step 2 settles each finding whose repair was archived (`settle: true`): resolved with that spec as proof, or reopened with the reason; step 6 registers what its review reproduced and opens one [repair](repair.md) for it |
 | `/quenching-specs findings` | asks the person and records each answer: a repair, a spec or dismissed |
 | `/quenching-specs conclude` | registers what its review leaves unfixed and stamps `reviewed` with the counts; after the archive, closes the findings of every archived [repair](repair.md) |
 | `cq specs waiting`, the portal | those that ask a person something, and the overdue ones |
-| `cq specs doctor` | the ones nobody can read, and an id in both folders, which reads as closed |
+| `cq specs doctor` | the ones nobody can read, and an id with more than one file, which reads as the one that left the open ones |
 
-Where no autopilot runs, a finding whose spec was archived reaches the person as overdue.
+Where no autopilot runs, a finding whose repair was archived reaches the person as overdue.
 
 ## The return to quenching
 
@@ -238,11 +292,31 @@ that a person read it.
 
 <!-- rationale -->
 
-## Why two folders
+## Why three folders
 
-The list of open findings is read by agents at every round, and the closed ones only grow. With the
+The list of open findings is read by agents at every round, and the others only grow. With the
 state inside one folder, knowing which are open means reading them all. The path is the only thing
-known without reading.
+known without reading, so it also names the spec of a finding in the log: the ones of one spec are
+found with no index.
+
+## Why a spec takes a finding out of the list
+
+A finding used to stay open until somebody said what came of it. Hundreds were in a spec already, and
+the list, the count and the portal showed them beside the few nobody had decided on (epic 3303).
+
+## What the log costs
+
+With 50 open, medians of 15 processes, git included, in seconds. The 10,000 are all of one spec:
+
+| In the log | `finding-new` | `findings` | `--count` | `show` of that spec | Portal read |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.18 | 0.10 | 0.08 | 0.09 | 0.009 |
+| 10,000 | 0.28 | 0.14 | 0.11 | 0.13 | 0.010 |
+
+Before the log, `finding-new` took 6.87 s with 10,000 closed: almost all of it one comparison of each
+finding with every other. With that corrected and no index it takes 0.74 s. What is left is git listing
+10,000 names, which every read of the store pays. The first `finding-new` of a clone builds the
+index, about 1.1 s.
 
 ## Why the change is not kept pending
 

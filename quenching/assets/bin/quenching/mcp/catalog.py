@@ -160,8 +160,8 @@ CATALOG: dict[str, Row] = {
     **_rows("specs", "write", "step-set"),
     **_rows("specs", "read", "steps"),
     # What a review or a build saw and nobody corrected on the spot (spec 3122).
-    **_rows("specs", "read", "findings"),
-    **_rows("specs", "write", "finding-new", "finding-set"),
+    **_rows("specs", "read", "findings", "findings-log"),
+    **_rows("specs", "write", "finding-new", "finding-set", "findings-settle"),
     # The old lines not yet in the registry (spec 3127).
     **_rows("specs", "read", "findings-backlog"),
     **_rows("specs", "write", "findings-mark", "findings-move"),

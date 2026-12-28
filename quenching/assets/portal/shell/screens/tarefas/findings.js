@@ -1,5 +1,5 @@
 // A tela "Achados" (spec 3254): o registro de achados, só de leitura. Uma leitura traz as linhas que o verbo responde
-// (`?closed=1` junta os fechados, `?id=` traz um); filtrar e contar é da tela. Os filtros ficam no endereço,
+// (`?closed=1` junta os fechados fora do registro das specs, `?id=` traz um); filtrar e contar é da tela. Os filtros ficam no endereço,
 // "#/tarefas/achados/<consulta>". Todo texto de um achado é dado escrito por um agente: vem entre aspas do servidor e
 // aparece como texto, nunca como marcação, ligação ou comando.
 import {
@@ -44,7 +44,7 @@ let last = "#/tarefas/achados";       // a lista de onde um achado foi aberto, c
 const NUMBERS = [
   ["", tr("Abertos"), () => true],
   ["waiting", tr("Esperam uma pessoa"), (r) => r.state === "waiting"],
-  ["spec", tr("Com spec"), (r) => Boolean(r.spec) && (r.state === "spec" || r.state === "repair")],
+  ["spec", tr("Com spec"), (r) => Boolean(r.spec) && r.state === "repair"],
   ["overdue", tr("Atrasados"), (r) => r.overdue],
 ];
 
@@ -102,7 +102,8 @@ function List({ data, filters }) {
   const partial = data.unreadable.length > 0;
   const shown = rows.filter((r) => matches(r, filters));
   const set = (name) => (value) => go({ ...filters, [name]: value });
-  const states = Object.keys(STATE).filter((s) => !CLOSED.includes(s) || filters.closed || CLOSED.includes(filters.state));
+  // Um achado que virou spec não está em nenhuma lista: aparece no detalhe dela.
+  const states = Object.keys(STATE).filter((s) => s !== "spec").filter((s) => !CLOSED.includes(s) || filters.closed || CLOSED.includes(filters.state));
   const options = (values, current) => sorted([...values, current]).map((v) => [v, plain(v)]);
   const filtered = FILTERS.some((name) => name !== "closed" && filters[name]);
   return html`
@@ -164,7 +165,7 @@ function One({ row }) {
     <${Card} title=${tr("Quem viu e quando")} data-test="seen"><dl class="facts">
       <${Fact} label=${tr("Visto em")}>${seenOn(row.id) || "—"} · ${STAGE[row.stage] || row.stage}
         ${row.source ? html` · ${specLink(row.source)}` : null}${row.commit ? html` · <code>${row.commit}</code>` : null}<//>
-      <${Fact} label=${tr("Última mudança")}>${shortDate(row.at.slice(0, 10))} · ${row.via ? tr("palavra de uma pessoa na conversa")
+      <${Fact} label=${tr("Última mudança")}>${shortDate(row.day)} · ${row.via ? tr("palavra de uma pessoa na conversa")
         : row.agent ? tr("por um agente") : tr("por uma pessoa")}${row.by ? html` · ${row.by}` : null}<//>
       ${about ? html`<${Fact} label=${tr("Sobre o quenching")}><code>${[about.flow, about.step, about.code, about.defect, about.version].filter(Boolean).join(" · ")}</code><//>` : null}
     </dl><//>

@@ -185,7 +185,10 @@ for (const name of ["tasks", "team", "notes", "impact", "document"]) await tab(n
         for kind, ident, name, effort in (("milestone", "primeiro", "marcos", "effort-milestone"),
                                           ("project", "p1", "projeto", "effort-project")):
             with self.subTest(kind=kind):
-                self.draw({f"portfolio/{name}": got[name](self.ctx, {"id": ident}),
+                page = got[name](self.ctx, {"id": ident})
+                if kind == "milestone":
+                    page["selected"]["forecast"] = {"date": "2099-01-15", "chance": 90, "risk": "on-track"}
+                self.draw({f"portfolio/{name}": page,
                            f"portfolio/{effort}": got[effort](self.ctx, {"id": ident})}, f"""
 await draw("{kind}", "{ident}");
 frame("{kind}", ["overview", "stories", "team", "notes"]);
@@ -197,6 +200,7 @@ if ("{kind}" === "milestone") {{
   await tab("overview");
   assert.equal(by("impediments").length + by("history").length + by("shared").length, 3);
   assert.match(words(), /Uma coisa/);
+  assert.match(by("forecast")[0].text, /Previsão: .*Supõe que o time puxa as specs na ordem do ranking/);
   assert.doesNotMatch(words(), /object Object/);
 }}
 """)
@@ -223,12 +227,23 @@ const ids = () => page.all((n) => n.attrs["data-marco"]).map((n) => n.attrs["dat
 assert.deepEqual(ids(), ["aberto", "solto"]);
 assert.match(words(), /sem data/);
 assert.deepEqual(replaced, ["#/portfolio/marcos/aberto?d=milestone:aberto"]);
+assert.equal(by("assumes").length, 0);
 const box = by("hide-delivered")[0];
 box.checked = false;
 const [kind, run] = box.on.change;
 run.call(box, { type: kind, target: box });
 await rest();
 assert.deepEqual(ids(), ["feito", "aberto", "solto"]);
+""", DATA=data)
+
+        data["milestones"][1]["forecast"] = {"date": "2099-01-15", "chance": 90, "risk": "on-track"}
+        data["milestones"][2]["forecast"] = {"date": "2099-03-15", "chance": None, "risk": None}
+        self.node("""
+routes["/api/panels/portfolio/marcos"] = [DATA];
+const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
+await show(html`<${MarcosView} tick=${0} />`);
+assert.equal(by("assumes").length, 1);
+assert.match(by("assumes")[0].text, /na ordem do ranking/);
 """, DATA=data)
 
 
@@ -303,6 +318,84 @@ assert.equal(by("next", by("request")[0])[0].text,
   "/quenching-specs po\\n#{self.story} due: 2027-01-05\\n#{self.story} owner: ana\\n#{self.story} milestones: -");
 """)
 
+
+    def test_an_inherited_milestone_and_project_stay_out_of_the_request(self):
+        direct = self.tasks.spec(self.ctx, {"id": self.both})
+        self.assertEqual({"primeiro": True, "segundo": True}, {m["id"]: m["direct"] for m in direct["milestones"]})
+        self.assertEqual([False], [p["direct"] for p in self.tasks.spec(self.ctx, {"id": self.story})["projects"]])
+        self.assertEqual([("primeiro", False)],
+                         [(m["id"], m["direct"]) for m in self.tasks.spec(self.ctx, {"id": self.story})["milestones"]])
+
+        path = pathlib.Path(self.root, ".agents", "quenching.json")
+        config = json.loads(path.read_text("utf-8"))
+        config["specs"]["projects"].append({"id": "p2", "name": "Projeto Dois"})
+        path.write_text(json.dumps(config), "utf-8")
+        given = self.payloads()
+        given["tarefas/spec"].update(writable=False, denied={})
+        holding = self.tasks.reads()["project-holding"](self.ctx, {"specs": self.story})
+        self.draw({**given, "tarefas/project-holding": holding}, f"""
+location.hash = "#/revisao?d=spec:{self.story}";
+routes["/api/panels/tarefas/project-holding?specs={self.story}"] = [PAYLOADS["tarefas/project-holding"]];
+await draw("spec", "{self.story}");
+const request = () => by("next", by("request")[0])[0].text;
+await by("change-milestone")[0].click();
+await rest();
+assert.equal(by("inherited-milestones").length, 1);
+assert.equal(page.all((n) => n.attrs["data-unlink"] !== undefined).length, 0);
+const select = by("add-milestone")[0];
+assert.deepEqual(select.all((n) => n.localName === "option").map((n) => n.value).filter(Boolean), ["segundo", "vazio"]);
+select.value = "segundo";
+let [type, run] = select.on.change;
+await run.call(select, {{ type, target: select, currentTarget: select }});
+await rest();
+const form = (node) => (node.localName === "form" ? node : form(node.parentNode));
+[type, run] = form(select).on.submit;
+await run.call(form(select), {{ type, preventDefault() {{}}, target: form(select), currentTarget: form(select) }});
+await rest();
+assert.equal(request(), "/quenching-specs po\\n#{self.story} milestones: segundo");
+
+await by("change-project")[0].click();
+await rest();
+assert.equal(by("inherited-projects").length, 1);
+assert.equal(by("linked-projects").length, 0);
+const projects = page.all((n) => n.localName === "select" && n.attrs.name === "project")[0];
+const pick = async (value) => {{
+  projects.value = value;
+  const [kind, changed] = projects.on.change;
+  await changed.call(projects, {{ type: kind, target: projects, currentTarget: projects }});
+  await rest();
+}};
+assert.deepEqual(projects.all((n) => n.localName === "option").map((n) => n.value).filter(Boolean), ["p2"]);
+await pick("p2");
+assert.equal(Boolean(by("project-take")[0].attrs.disabled), false);
+const put = by("project-put")[0];
+[type, run] = form(put).on.submit;
+await run.call(form(put), {{ type, preventDefault() {{}}, submitter: put }});
+await rest();
+assert.equal(request(), "/quenching-specs po\\n#{self.story} milestones: segundo\\n#{self.story} projects: p2");
+""")
+
+    def test_the_dialog_of_several_specs_marks_what_all_of_them_inherit(self):
+        def held(direct):
+            return {"direct": direct, **({} if direct else {"via": "epic", "because": "9"})}
+        project = {"state": "active"}
+        holding = {"projects": [
+            {**project, "id": "all", "name": "Herdado", "holds": {"1": held(False), "2": held(False)}},
+            {**project, "id": "one", "name": "Herdado em uma", "holds": {"1": held(False)}},
+            {**project, "id": "mix", "name": "Misto", "holds": {"1": held(False), "2": held(True)}}]}
+        given = self.payloads()
+        given["tarefas/project-holding"] = holding
+        self.draw(given, """
+routes["/api/panels/tarefas/project-holding?specs=1%2C2"] = [PAYLOADS["tarefas/project-holding"]];
+const { SpecProjects } = await import(ROOT + "/js/kit.mjs");
+await show(html`<${SpecProjects} specs=${["1", "2"]} onClose=${() => {}} onDone=${() => {}} />`);
+await rest();
+const names = (node) => node.all((n) => n.localName === "a").map((n) => n.text);
+assert.deepEqual(names(by("inherited-projects")[0]), ["Herdado"]);
+assert.deepEqual(names(by("linked-projects")[0]), ["Herdado em uma", "Misto"]);
+const select = page.all((n) => n.localName === "select" && n.attrs.name === "project")[0];
+assert.deepEqual(select.all((n) => n.localName === "option").map((n) => n.value).filter(Boolean), ["one", "mix"]);
+""")
 
     def test_over_revisao_a_milestone_and_a_project_offer_no_change(self):
         got = self.panel.reads()
@@ -394,6 +487,23 @@ assert.match(words(), /uma decisão/);
 assert.match(words(), /um achado/);
 await tab("notes");
 assert.equal(by("note-text").length, 1);
+""")
+
+    def test_the_document_names_the_findings_the_spec_took(self):
+        ident, _ = self.levels()[0]
+        held = {"open": 0, "list": "cq specs findings --spec 1", "taken": [
+            {"id": "20261226-0000000a", "state": "resolved", "severity": "low", "title": '"<b>one</b>"'},
+            {"id": "20261226-0000000b", "state": "spec", "severity": "high", "title": '"two"'},
+            {"id": "20261226-0000000c", "state": "dismissed", "severity": "low", "title": '"three"'}], "takenMore": 7}
+        self.draw(self.payloads(ident, **{**self.written(), "findings": held}), f"""
+await draw("spec", "{ident}");
+await tab("document");
+const taken = by("taken-findings")[0];
+assert.match(taken.text, /resolvido.*"<b>one<\\/b>".*nesta spec.*"two".*descartado.*"three"/s);
+assert.match(by("taken-more")[0].text, /e mais 7.*cq specs findings --spec 1/);
+assert.deepEqual(taken.all((n) => n.localName === "a").map((n) => n.attrs.href),
+  ["#/tarefas/finding%3A20261226-0000000a", "#/tarefas/finding%3A20261226-0000000b",
+   "#/tarefas/finding%3A20261226-0000000c"]);
 """)
 
     def test_a_decision_it_waits_for_is_registered_above_the_tabs(self):
