@@ -62,7 +62,7 @@ step 2. Before a new version, name `newerTags` (maybe abandoned) and ask once;
 git -C <primary checkout from step 1> fetch origin <base> <releaseBranch>
 git -C <primary checkout from step 1> describe --tags --abbrev=0 origin/<releaseBranch>
 git -C <primary checkout from step 1> log --oneline --merges <last-tag>..origin/<base> --invert-grep --grep='^Merge pull request #[0-9]* from [^/]*/<releaseBranch>$'
-python3 quenching/assets/bin/cq toolchain outdated
+python3 quenching/assets/bin/cq toolchain outdated --rev origin/<base>
 ```
 The third lists the spec PRs merged into `develop` since that tag, the back-merge left out. Under the trunk flow `<base>` is the
 primary and the count reads as before. **No tag yet** → the range is the
@@ -72,7 +72,7 @@ since the last release — is this a release, or is it habit?" (the mitigation
 [branching.md](/docs/standards/git/branching.md) §The trigger is demand, not cadence names: nothing else
 pushes back on turning every single spec into its own release). Answering habit stops the run
 cleanly — nothing is written. Two or more → proceed without asking.
-The last goes in step 3's plan: what the human approves of it becomes one maintenance spec (patch and minor together, each major its own answer), merged into `<base>` before the promote; exit 1 stops the release, and `not-measured` is said as such.
+The last judges the commit being released, whatever this checkout holds. It goes in step 3's plan: what the human approves of it becomes one maintenance spec (patch and minor together, each major its own answer), merged into `<base>` before the promote; exit 1 stops the release, and `not-measured` is said as such.
 **Done when:** the count is known and, if it was exactly one, answered.
 
 ### 3. Propose the version, show the whole plan, gate on ONE confirmation
@@ -152,6 +152,11 @@ may relax two readings: `when-present` accepts an empty list, `off` also accepts
 `completed`. With the proof at exit 0, a run of the commit still `queued` or `in_progress` does not
 hold the release either. A `failure`, `cancelled` or `timed_out` run never passes.
 
+**Stale npm packages fail the gate minutes in**, so they are asked first; exit 1 names each
+`npm ci` for the person to run, and the release waits for it:
+```bash
+( cd <primary checkout from step 1> && python3 -m scripts.release_preflight packages )
+```
 Then, from the primary branch's checkout, run the local gate. `--ci-proved` asks the reading above
 again: proved, the gate runs every step with the unit suite cut to the tests the run skipped;
 anything else, it runs whole. Either way it measures the surface load, which the ordinary local gate
@@ -162,6 +167,16 @@ keeps opt-in:
 Any exit other than **0** — a failed check, an inconclusive exit 2, or `claude` missing from PATH —
 blocks the release: report what failed and stop without bumping. The measurement deploys this
 checkout into throwaway targets and loads the deployed skills in real sessions.
+
+**The gate saw the old version, so rehearse the bump** before writing it. The verb below releases
+in a throwaway clone with no remote and runs there the tests that read the version (about 5
+minutes; give the call a 600 s timeout):
+```bash
+( cd <primary checkout from step 1> && python3 -m scripts.release_preflight bump <version> )
+```
+Only exit **0** goes on. Exit 1 names the red tests and exit 2 why nothing was rehearsed: stop with
+nothing bumped or published, and report it.
+
 The bump comes FIRST, on the primary branch's checkout — the tag points at the bump, which is what
 makes the release one atomic fact on the branch that publishes
 ([versioning-release.md](/docs/standards/ci-cd/versioning-release.md) §When the bump happens).
