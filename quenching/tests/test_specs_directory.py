@@ -135,6 +135,37 @@ class TheRead(unittest.TestCase):
         self.assertEqual("America/Sao_Paulo", people[0]["timezone"])
 
 
+class TheWeeklyLoad(unittest.TestCase):
+    def test_a_person_keeps_a_weekly_load_that_fits_a_week(self):
+        people, _, issues = read_directory({"people": [{**ANA, "weeklyHours": 20}, {**BIA, "weeklyHours": 7.5}]})
+        self.assertEqual([20, 7.5], [p["weeklyHours"] for p in people])
+        self.assertEqual([], issues)
+
+    def test_a_bad_one_of_a_person_is_left_out_and_reported(self):
+        for bad in (0, -1, 169, "20", True, None):
+            with self.subTest(bad=bad):
+                people, _, issues = read_directory({"people": [{**ANA, "weeklyHours": bad}]})
+                self.assertNotIn("weeklyHours", people[0])
+                self.assertEqual(["sp-directory-weekly-hours"], codes(issues))
+
+    def test_the_project_declares_its_own_and_30_is_the_default(self):
+        self.assertEqual((30, []), directory.read_weekly_hours({}))
+        self.assertEqual((36, []), directory.read_weekly_hours({"weeklyHours": 36}))
+        hours, issues = directory.read_weekly_hours({"weeklyHours": 200})
+        self.assertEqual((30, ["sp-directory-weekly-hours"]), (hours, codes(issues)))
+
+    def test_the_config_reads_it_and_the_doctor_warns_of_a_bad_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(36, load_config(write_repo(tmp, {"weeklyHours": 36}))["weeklyHours"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"weeklyHours": 0})
+            self.assertEqual(30, load_config(root)["weeklyHours"])
+            _, raw = run_verb(cmd_doctor, root, as_json=True)
+        found = [f for f in json.loads(raw)["findings"] if f["code"] == "sp-directory-weekly-hours"]
+        self.assertEqual(["warn"], [f["severity"] for f in found])
+        self.assertIn("specs.weeklyHours", found[0]["remedy"])
+
+
 class TheConfig(unittest.TestCase):
     def test_the_repository_file_declares_the_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
