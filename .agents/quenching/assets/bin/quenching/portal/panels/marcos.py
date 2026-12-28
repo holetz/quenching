@@ -3,7 +3,7 @@
 The scope of a milestone has one computation (`specs/milestone_scope.py`), which `cq specs milestones <id>`
 answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
 nothing on its own. The forecast is the `before` side of `cq specs forecast --what-if ""`, each milestone at its place
-in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. No panel of its own: the `portfolio` and `tarefas` panels use it.
+in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. No panel of its own: the `portfolio`, `tarefas` and `entregas` panels use it.
 Every function takes the panel's `verb` (`verb(ctx, *argv)`).
 
 `today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
@@ -84,11 +84,18 @@ def type_names(config: Mapping[str, Any]) -> dict[str, str]:
             for key, value in (config.get("workItemTypes") or {}).items()}
 
 
+def what_if(verb: Verb, ctx: PortalContext, items: list[str]) -> dict[str, Any]:
+    """The `forecast --what-if` block of `items`, nothing written: the one call the portal makes of the queue, with
+    one seed, so what a simulation shows as before is what every screen shows."""
+    flags = [part for item in items for part in ("--what-if", item)]
+    return verb(ctx, "forecast", *flags, "--seed", SEED).get("forecast") or {}
+
+
 def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]:
     """`{id: {date, risk, chance}}` of the milestones with something to do, each judged at its place in the `rank`
     queue, at 85%; empty when the store cannot forecast or refuses the read."""
     try:
-        block = verb(ctx, "forecast", "--what-if", "", "--seed", SEED).get("forecast") or {}
+        block = what_if(verb, ctx, [""])
     except Refused:
         return {}
     if block.get("status") != "ok":
@@ -175,7 +182,8 @@ class Milestones:
                 "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
                 "motive": meta.get("motive") or None, "text": meta.get("text") or None,
                 "history": list(meta.get("history") or ()), "impediments": list(view.get("impediments") or ()),
-                "steps": list(view.get("steps") or ()),
+                "steps": list(view.get("steps") or ()), "effort": view.get("effort") or {},
+                "order": meta.get("order"),
             })
             for spec in rows:
                 self.by_spec.setdefault(spec, []).append(ident)
