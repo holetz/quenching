@@ -34,7 +34,8 @@ VERBS = ("create", "section", "record", "field", "link", "archive", "restore", "
 RECORD_KEYS = frozenset({"priority", "refined", "approved", "revoked", "branch", "pr", "reviewed", "merge",
                          "buildCost", "run", "swept", "released", "outcome", "verification",
                          "costOfDelay", "testCost", "integrationDecision", "okr", "repair",
-                         "agentTime", "agentEffort", "humanEffort"})
+                         "agentTime", "agentEffort", "humanEffort",
+                         "humanTime"})
 LINK_KEYS = frozenset({"epic", "dependsOn"})
 TRACE_KIND = "artifact"         # a line kept for `wrote` alone: never listed, and no `VERBS`
 DEFAULT_SINCE = "7d"

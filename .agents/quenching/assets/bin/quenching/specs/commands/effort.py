@@ -4,6 +4,7 @@ A read carries the history's range (spec 2801) beside what stands, and the defau
 (spec 2887) where none is fixed. A value is fixed with a
 reason; where the history has a base, an agent's minutes also cite, as `#<id>`, a spec with a
 measured time, and where it has none they are recorded with `basis: none`.
+`--outside` stores the minutes a person says they spent outside the sessions, in `humanTime`.
 One a person fixed is not replaced by an agent run, unless the
 person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
 reason, leaving in `## Execution` who, when, why and the value removed."""
@@ -223,6 +224,62 @@ def _concluded_line(done: dict | None) -> str:
     return f"\n  measured {got} active{times}{apart}{fixed}; before it was written: {said}"
 
 
+def _attention(info: dict) -> dict | None:
+    """`{minutes, outside, estimate}` of a spec's `humanTime`, beside the recorded estimate; None
+    with no measure and nothing added."""
+    fm = info.get("frontmatter") or {}
+    rec = fm.get("humanTime")
+    if not isinstance(rec, dict) or not ({"minutes", "outside"} & set(rec)):
+        return None
+    got = {}
+    for name, kind in (("minutes", float), ("outside", int)):
+        try:
+            got[name] = kind(rec[name])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            got[name] = None
+    held = effort.fixed(fm.get(effort.HUMAN_RECORD))
+    return {**got, "scope": "session", "estimate": effort.human_view(held)["total"]}
+
+
+def _attention_line(got: dict | None) -> str:
+    if not got:
+        return ""
+    said = ["not measured" if got["minutes"] is None
+            else f"{got['minutes']:g} min in the sessions (those only, a floor)"]
+    if got["outside"] is not None:
+        said.append(f"{got['outside']} min outside, as a person added")
+    if got["estimate"] is not None:
+        said.append(f"estimated {got['estimate']} min")
+    return "\n  attention measured: " + "; ".join(said)
+
+
+def _write_outside(args, out: Emitter, backend, info: dict) -> int:
+    minutes = effort.minutes_of(args.outside)
+    if minutes is None or minutes > effort.AGENT_MAX:
+        return _refuse(args, out, "sp-effort-bad-value",
+                       f"`--outside` takes whole minutes, at most {effort.AGENT_MAX} — got "
+                       f"'{args.outside}'")
+    unreadable = unreadable_reason(info, "humanTime")
+    if unreadable:
+        return _refuse(args, out, "sp-record-unreadable", unreadable, id=info["id"],
+                       record="humanTime")
+    held = dict((info.get("frontmatter") or {}).get("humanTime") or {})
+    held.pop("outside", None)
+    if minutes:
+        held.update(outside=minutes, date=iterations.today())
+    text = info["text"]
+    if held.keys() & {"minutes", "outside"}:
+        text = set_frontmatter_record(text, "humanTime", held)
+    elif "humanTime" in info["frontmatter"]:
+        text = drop_frontmatter_record(text, "humanTime")
+    if text != info["text"]:
+        backend.write_spec(info, text)
+    got = _attention({"frontmatter": parse_frontmatter(text)})
+    out.emit(args.json, {"ok": True, "id": info["id"], "attention": got},
+             f"{info['id']}{_attention_line(got) or ' — no attention recorded'}")
+    return 0
+
+
 def cmd_effort(args, root: str, out: Emitter) -> int:
     parts = {k: getattr(args, k) for k in effort.PARTS if getattr(args, k) is not None}
     clear, only = args.clear, args.only
@@ -234,6 +291,9 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
     why = (args.why or "").strip()
     if writes and not why:
         return _refuse(args, out, "sp-effort-no-why", "a fixed value carries its reason: --why")
+    outside = getattr(args, "outside", None)
+    if outside is not None and (writes or clear or why or args.by or getattr(args, "expect", None)):
+        return _refuse(args, out, "sp-effort-conflict", "--outside goes alone")
     if (why or args.by) and not (writes or clear):
         return _refuse(args, out, "sp-effort-conflict",
                        "--why and --by go with a value or with --clear")
@@ -251,11 +311,15 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
     if err:
         return out.emit_err(args.json, err)
     writes = args.agent is not None or bool(parts)
+    if outside is not None:
+        return _write_outside(args, out, backend, info)
     if not writes and not args.clear:
         held, done = _read(backend, info)
+        attention = _attention(info)
         out.emit(args.json, {"ok": True, "id": info["id"], "effort": held, "concluded": done,
-                             "bands": list(effort.BANDS)},
-                 f"{info['id']} — {effort.effort_line(held)}{_concluded_line(done)}")
+                             "attention": attention, "bands": list(effort.BANDS)},
+                 f"{info['id']} — {effort.effort_line(held)}{_concluded_line(done)}"
+                 f"{_attention_line(attention)}")
         return 0
 
     if args.clear:
