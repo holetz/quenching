@@ -15,7 +15,7 @@ from quenching.common.dates import local_day
 from quenching.portal import host
 from quenching.portal import panel as pm
 from quenching.portal.panels import achados, tarefas
-from quenching.specs import store_loan
+from quenching.specs import elements, store_loan
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import GitBackend
 
@@ -196,6 +196,39 @@ assert.equal(by("findings-held", root).length, 0);
 await go("#/tarefas/achados/n=spec");
 assert.equal(rows().length, 0);
 assert.match(one("findings-held").text, /#\\s*2\\s+\\(\\s*1\\s*\\)/);
+""")
+
+    def lose(self, ident, spec="2"):
+        """Give `ident` to `spec` and break its file in the log."""
+        self.ok("finding-set", ident, "--spec", spec, "--from", "open")
+        GitBackend(self.path)._store(
+            lambda view: ({elements.element_path("finding-log", f"{spec}.{ident}"): "no json"}, None),
+            "a hand edit")
+
+    def test_an_unread_file_of_the_log_leaves_the_counts_of_the_list_exact(self):
+        """Review 1: two open findings (one waiting), a third in spec 2 whose log file is no json."""
+        self.three()
+        self.lose(self.new("lost", "low", "session"))
+        self.draw(self.read(), """
+await go("#/tarefas/achados");
+const numbers = by("number", root).map((n) => n.text);
+assert.deepEqual(numbers.map((t) => t.replace(/\\D/g, "")), ["2", "1", "", "0"], numbers.join(" | "));
+assert.doesNotMatch(numbers[0] + numbers[1] + numbers[3], /ao menos|\\?/);
+assert.match(numbers[2], /\\?/);
+assert.ok(one("findings-unreadable"));
+""")
+
+    def test_an_unread_file_of_the_log_keeps_the_empty_store_text(self):
+        """Review 1: the only finding is in open spec 2 with its log file no json."""
+        self.lose(self.new("lost", "low", "session"))
+        self.draw(self.read(), """
+await go("#/tarefas/achados");
+const numbers = by("number", root).map((n) => n.text);
+assert.match(numbers[0], /0/);
+assert.doesNotMatch(numbers[0] + numbers[1] + numbers[3], /ao menos|\\?/);
+assert.match(root.text, /Nenhum achado aberto neste store\\./);
+assert.doesNotMatch(root.text, /desconhecido|Nenhum achado lido/);
+assert.ok(one("findings-unreadable"));
 """)
 
     def test_what_is_typed_in_a_text_filter_comes_back_whole_from_the_address(self):

@@ -110,6 +110,8 @@ function List({ data, filters }) {
   const rows = data.findings;
   const open = rows.filter((r) => !CLOSED.includes(r.state));
   const partial = data.unreadable.length > 0;
+  // O que só o registro das specs abertas não pôde ler deixa incerto apenas o número "Com spec".
+  const heldLost = data.heldUnreadable || [];
   const shown = rows.filter((r) => matches(r, filters));
   const set = (name) => (value) => go({ ...filters, [name]: value });
   const held = data.held || {};
@@ -122,7 +124,7 @@ function List({ data, filters }) {
     <div class="kpis" role="group" aria-label=${tr("Números dos achados abertos")}>${NUMBERS.map(([id, label, test]) => html`
       <a class=${"kpi" + (filters.n === id ? " kpi-marked" : "")} data-test="number" data-number=${id || "open"} href=${listHref({ ...filters, n: id })}
           aria-current=${filters.n === id ? "true" : undefined}>
-        <span class="kpi-label">${label}</span><span class="kpi-line"><span class="kpi-value">${floor(open.filter(test).length + (id === "spec" ? inSpecs : 0), partial)}</span></span></a>`)}</div>
+        <span class="kpi-label">${label}</span><span class="kpi-line"><span class="kpi-value">${floor(open.filter(test).length + (id === "spec" ? inSpecs : 0), partial || (id === "spec" && heldLost.length > 0))}</span></span></a>`)}</div>
     <div class="toolbar" data-test="filters">
       <${Select} label=${tr("Estado")} value=${filters.state} all=${tr("Todos")} options=${states.map((s) => [s, STATE[s]])} onPick=${set("state")} test="filter-state" />
       <${Select} label=${tr("Severidade")} value=${filters.severity} all=${tr("Todas")} options=${Object.entries(SEVERITY).map(([k, [w]]) => [k, w])} onPick=${set("severity")} test="filter-severity" />
@@ -136,7 +138,7 @@ function List({ data, filters }) {
       <span class="note end" role="status" data-test="shown">${partial && !shown.length ? tr("Número de achados desconhecido")
         : trn("{n} achado", "{n} achados", shown.length, { n: floor(shown.length, partial) })}</span>
     </div>
-    <${Unreadable} ids=${data.unreadable} />
+    <${Unreadable} ids=${[...data.unreadable, ...heldLost]} />
     ${filters.n === "spec" ? html`<${Held} held=${held} />` : null}
     ${shown.length ? html`<${Card} flush><ul class="queue" data-test="findings-list">${shown.map((r) => html`<${Row} row=${r} key=${r.id} />`)}</ul><//>`
       : filtered ? html`<div class="lane-empty board-none" role="status" data-test="findings-none">

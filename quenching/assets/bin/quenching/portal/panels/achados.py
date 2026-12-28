@@ -84,7 +84,7 @@ def of_spec(held: Mapping[str, Any]) -> dict[str, Any]:
 
 def read(verb: Callable[..., dict], query: Mapping[str, str]) -> dict[str, Any]:
     """The open findings; with `closed`, the closed ones out of the log too; with `id`, that one. A list also says, in
-    `held`, how many each open spec holds. A store that keeps none answers `supported: false`."""
+    `held`, how many each open spec holds, and in `heldUnreadable` what only that count could not read. A store that keeps none answers `supported: false`."""
     ident = query.get("id", "")
     missing = Refused(404, "sp-unknown-finding", tr("Não há achado com o id {id} neste store.", id=quoted(ident)))
     if ident and not _ID.fullmatch(ident):
@@ -103,7 +103,8 @@ def read(verb: Callable[..., dict], query: Mapping[str, str]) -> dict[str, Any]:
                                               id=quoted(ident))) from None
         raise
     held = {} if ident else verb("findings", "--held")
+    lost = set(found.get("unreadable") or ())
     return {"supported": True, "findings": [_row(r) for r in found["findings"] if ident or not r["log"]],
-            "unreadable": sorted({*(found.get("unreadable") or ()), *held.get("unreadable", ())}),
+            "unreadable": sorted(lost), "heldUnreadable": sorted({*held.get("unreadable", ())} - lost),
             "held": held.get("held") or {}, "closed": closed,
             "cli": "cq specs findings" + (f" {ident}" if ident else " --closed" if closed else "") + " --json"}
