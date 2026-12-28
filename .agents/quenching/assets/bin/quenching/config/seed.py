@@ -21,7 +21,6 @@ def seed_document(root: str) -> dict:
     """The full seed for the repository at `root`."""
     profile = detect_profile(find_repo_root(root), "git")
     document = {
-        "backend": "git",
         "shared": {
             "autonomy": AUTONOMY,
             "components": {"usageWindowDays": 60},
@@ -71,6 +70,16 @@ def blocked_node(document: dict, key: str) -> str | None:
         if not isinstance(node, dict):
             return ".".join(parts[:depth])
     return None
+
+
+def declares(document: dict, key: str) -> bool:
+    """Whether `document` holds `key` (dotted), whatever its value."""
+    node = document
+    for part in key.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return False
+        node = node[part]
+    return True
 
 
 def set_leaf(document: dict, key: str, value) -> object:

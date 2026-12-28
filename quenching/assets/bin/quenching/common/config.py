@@ -9,13 +9,14 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import Protocol
+import stat
 
 from quenching.common.git import _git, read_remote_url, remember_remote_url, remembered_remote_url
 from quenching.common.remote import (alias_provider, azure_undetected, declared_provider, host_provider,
                                      remote_host as _remote_host)
 from quenching.common.output import shell_line
-from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, read_text, write_text
+from quenching.common.io import (NotUtf8, duplicate_keys_message, loads_noting_duplicates, read_text,
+                                 read_utf8, write_text)
 from quenching.common.paths import native_path
 
 
@@ -25,10 +26,15 @@ CONFIG_FILE = os.path.join(".agents", "quenching.json")
 # `migrate` is what moves it, and a home beside it is reported as shadowed.
 CLAUDE_CONFIG_FILE = os.path.join(".claude", "quenching.json")
 CONFIG_FILES = (CONFIG_FILE, CLAUDE_CONFIG_FILE)
+# The same two as git names them, on every system.
+CONFIG_FILES_IN_GIT = tuple(name.replace(os.sep, "/") for name in CONFIG_FILES)
 LEGACY_CONFIG_FILE = "config.json"
 USER_CONFIG_ENV = "QUENCHING_USER_CONFIG"
 LOCAL_CONFIG_FILE = os.path.join(".agents", "quenching.local.json")
 NAMESPACES = ("shared", "specs", "ops", "proof", "delivery")
+#: What the extensions of the portal keep, by the name of each. No command reads it: `cq` imports no code of a project,
+#: so it knows the block is theirs and not what is in it.
+EXTENSIONS = "extensions"
 PROVIDER_ENV = "QUENCHING_CONFIG_PROVIDER"
 DEFAULT_PROVIDER = "file"
 
@@ -103,7 +109,65 @@ def shadowed_config_path(repo_root: str) -> str | None:
     return None
 
 
-class ConfigProvider(Protocol):
+UNREADABLE = "it is there and cannot be read as a file"
+
+
+def something_at(path: str) -> bool:
+    """Whether `path` holds something that did not count as a configuration file: a directory, a
+    dangling link (its folder's included), or a file a permission hides. A device (`/dev/null`) is a
+    file left empty."""
+    folder = os.path.dirname(path)
+    try:
+        return not stat.S_ISCHR(os.stat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return os.path.islink(path) or os.path.islink(folder) and not os.path.exists(folder)
+    except OSError:
+        return True
+
+
+def hidden_config(repo_root: str) -> str | None:
+    """The configuration path of a repository with no file to read that still holds something."""
+    paths = [os.path.join(repo_root, name) for name in CONFIG_FILES]
+    if any(map(os.path.isfile, paths)):
+        return None
+    return next(filter(something_at, paths), None)
+
+
+def passed_over_config(root: str) -> tuple[str, str | None] | None:
+    """`(path, name)` of a configuration that cannot be read and that the file read hides: a
+    checkout's own under the one it belongs to, named by its path, or the legacy one beside the
+    current file. A `.claude` that is itself a dangling link is passed over: its target may not
+    exist on this machine."""
+    home, top, _ = _config_home(root)
+    own = bool(home and top and home != top)
+    folder = top if own else find_repo_root(root)
+    legacy = os.path.join(folder, CLAUDE_CONFIG_FILE)
+    if not own and config_path(folder) == legacy:
+        return None
+    for name in CONFIG_FILES if own else (CLAUDE_CONFIG_FILE,):
+        path = os.path.join(folder, name)
+        parent = os.path.dirname(path)
+        if name == CLAUDE_CONFIG_FILE and os.path.islink(parent) and not os.path.exists(parent):
+            continue
+        if something_at(path):
+            return path, path if own else None
+    return None
+
+
+def repeated_key(duplicates: list[str] | None, *keys: str) -> str | None:
+    """The repetition that leaves one of `keys` unknown: of the key itself, of one below it, or of
+    one above it when some declaration, a dropped one included, holds the key. A provider that
+    lists the paths alone may hold it."""
+    declares = getattr(duplicates, "declares", lambda _key: True)
+    for path in duplicates or []:
+        for key in keys:
+            if (path == key or path.startswith((f"{key}.", f"{key}["))
+                    or key.startswith(f"{path}.") and declares(key)):
+                return path
+    return None
+
+
+class ConfigProvider:
     """Where the repository layer of the configuration comes from.
 
     `read` returns `(document, info)`: the parsed repository envelope, or `None` when there is
@@ -131,9 +195,11 @@ class FileProvider:
         if not info["present"]:
             return None, info
         try:
-            obj, info["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
-        except json.JSONDecodeError as exc:
-            info["unparseable"] = str(exc)
+            obj, info["duplicateKeys"] = loads_noting_duplicates(read_utf8(path))
+        except (OSError, NotUtf8, json.JSONDecodeError) as exc:
+            # The system's own reason, without the path: every message already names the file.
+            info["unparseable"] = ("it is not UTF-8" if isinstance(exc, NotUtf8)
+                                   else exc.strerror if isinstance(exc, OSError) else str(exc))
             return None, info
         if not isinstance(obj, dict):
             info["unparseable"] = f"top level is {type(obj).__name__}, not an object"
@@ -295,27 +361,52 @@ def origin_remote(root: str) -> str:
             or _git(repo, "remote", "get-url", "origin").strip())
 
 
-def declared_backend(root: str) -> object:
-    """The root `backend` as the repository declares it, or None."""
-    return (repository_document(root)[0] or {}).get("backend")
+#: The names of the spec stores quenching no longer opens: the trackers, read only by the migration.
+TRACKER_STORES = ("github", "azure-boards")
+
+
+#: Said by `cq config check` and `cq specs doctor` alone: a line on every command would be a tax.
+STORE_KEY_IGNORED = "`backend: git` changes nothing: specs are always kept on the `quenching` branch"
+
+
+def store_declaration(document: dict | None) -> str:
+    """Which spec store `document`, the repository's own file, declares: `git`, `tracker`, or
+    `undeclared` when it names none. A name nobody supports is `unknown`: no store is taken for it."""
+    named = (document or {}).get("backend")
+    named = named.strip() if isinstance(named, str) else ""
+    if named in TRACKER_STORES:
+        return "tracker"
+    return "git" if named == "git" else "unknown" if named else "undeclared"
+
+
+def keeps_git_store(document: dict | None) -> bool:
+    """Whether the specs of the repository are on its store branch: it says so, or names no store."""
+    return store_declaration(document) in ("git", "undeclared")
+
+
+def declared_host(document: dict | None) -> str | None:
+    """The code host a repository file declares: the card on GitHub, or a tracker its `backend` still
+    names. A card on Azure Boards does not say that the code is there."""
+    if store_declaration(document) == "tracker":
+        return document["backend"].strip()                      # type: ignore[index]
+    specs = (document or {}).get("specs")
+    card = specs.get("card") if isinstance(specs, dict) else None
+    return "github" if (card.get("provider") if isinstance(card, dict) else card) == "github" else None
 
 
 def declared_alias_provider(root: str) -> str | None:
-    """The provider `backend` declares for an `origin` whose host is an SSH alias, or None."""
-    return declared_provider(origin_remote(root), declared_backend(root))
+    """The provider the file declares for an `origin` whose host is an SSH alias, or None."""
+    return declared_provider(origin_remote(root), declared_host(repository_document(root)[0]))
 
 
-def alias_remedy(root: str, backend: object = None) -> str:
+def alias_remedy(root: str) -> str:
     """The key that resolves an unrecognized SSH host of `origin`; empty when it is not one."""
     shape = alias_provider(origin_remote(root))
     if shape is None:
         return ""
-    name = config_name_for(root)
-    if backend != "git":
-        return f'if the host of origin is an SSH alias, declare `"backend": "{shape}"` in {name}'
     if shape == "github":
         return ("if the host of origin is an SSH alias, declare "
-                f'`"specs": {{"card": {{"provider": "github"}}}}` in {name}')
+                f'`"specs": {{"card": {{"provider": "github"}}}}` in {config_name_for(root)}')
     return "if the host of origin is an SSH alias, use `ssh.dev.azure.com` as its host"
 
 
@@ -539,13 +630,15 @@ def user_config_path() -> str:
 def _load_user_layer() -> dict:
     """Read the user layer: the same envelope, namespaces only.
 
-    The root `backend` and the pre-envelope flat keys describe one repository, so they are
-    ignored here and listed in `ignoredKeys`. An unreadable file is reported, never fatal.
+    The root `backend` and the pre-envelope flat keys describe one repository, and `rolePolicy` is
+    the team's guard, which a person's own file would lift: they are ignored here and listed in
+    `ignoredKeys`. An unreadable file is reported, never fatal.
     """
     path = user_config_path()
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None,
            "namespaces": {}, "ignoredKeys": []}
     if not out["present"]:
+        out["unparseable"] = UNREADABLE if something_at(path) else None
         return out
     try:
         obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
@@ -558,8 +651,13 @@ def _load_user_layer() -> dict:
     for key, value in obj.items():
         if key in NAMESPACES and isinstance(value, dict):
             out["namespaces"][key] = value
-        else:
+        elif key != EXTENSIONS:
             out["ignoredKeys"].append(key)
+    for name in ("shared", "specs"):
+        block = out["namespaces"].get(name) or {}
+        if "rolePolicy" in block:
+            out["namespaces"][name] = {k: v for k, v in block.items() if k != "rolePolicy"}
+            out["ignoredKeys"].append(f"{name}.rolePolicy")
     out["ignoredKeys"].sort()
     return out
 
@@ -574,6 +672,7 @@ def _load_local_layer(repo_root: str) -> dict:
     path = local_config_path(repo_root)
     out = {"path": path, "present": os.path.isfile(path), "unparseable": None, "namespaces": {}}
     if not out["present"]:
+        out["unparseable"] = UNREADABLE if something_at(path) else None
         return out
     try:
         obj, out["duplicateKeys"] = loads_noting_duplicates(read_text(path) or "")
@@ -584,7 +683,7 @@ def _load_local_layer(repo_root: str) -> dict:
         out["unparseable"] = f"top level is {type(obj).__name__}, not an object"
         return out
     out["namespaces"] = {k: v for k, v in obj.items() if k in NAMESPACES and isinstance(v, dict)}
-    out["ignoredKeys"] = sorted(k for k in obj if k not in out["namespaces"])
+    out["ignoredKeys"] = sorted(k for k in obj if k not in out["namespaces"] and k != EXTENSIONS)
     return out
 
 
@@ -616,11 +715,15 @@ def denylist_declaration(root: str) -> dict | None:
 
     The versioned file is answered first and with no `value`, because its reader refuses it. Then
     the local layer, the primary checkout's (a linked worktree has no copy of it) and the user's.
-    `unparseable` is a layer that cannot be read and cites the key."""
+    `unknown` says why, with no `value`, when a layer cites the key and what it declares cannot be
+    told: the file cannot be read, or repeats the key or `shared`."""
     space, name = DENYLIST_KEY.split(".")
     repo = find_repo_root(root)
     document, info, _refusal = repository_document(root)
+    twice = "`{}` is declared more than once in it".format
     block = (document or {}).get(space)
+    if repeated := repeated_key(info.get("duplicateKeys"), DENYLIST_KEY):
+        return {"layer": "repository", "path": info.get("path"), "unknown": twice(repeated)}
     if isinstance(block, dict) and name in block:
         return {"layer": "repository", "path": info.get("path")}
     layers = [("local", _load_local_layer(repo))]
@@ -629,10 +732,13 @@ def denylist_declaration(root: str) -> dict | None:
     if twin:
         layers.append(("local", _load_local_layer(twin)))
     for layer, read in (*layers, ("user", _load_user_layer())):
+        if repeated := repeated_key(read.get("duplicateKeys"), DENYLIST_KEY):
+            return {"layer": layer, "path": read["path"], "unknown": twice(repeated)}
         if name in (read["namespaces"].get(space) or {}):
             return {"layer": layer, "path": read["path"], "value": read["namespaces"][space][name]}
         if read["unparseable"] and name in (read_text(read["path"]) or name):
-            return {"layer": layer, "path": read["path"], "unparseable": True}
+            return {"layer": layer, "path": read["path"],
+                    "unknown": f"it cannot be read ({read['unparseable']})"}
     return None
 
 
@@ -689,6 +795,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
         "present": os.path.isfile(path),
         "unparseable": None,
         "shadowedPath": None,
+        "duplicateKeys": None,
         "provider": provider,
         "providerHost": provider_host,
         "unknownProvider": provider_host if provider is None else None,
@@ -718,6 +825,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     user = _load_user_layer()
     out["userConfig"] = {"path": user["path"], "present": user["present"],
                          "unparseable": user["unparseable"],
+                         "duplicateKeys": user.get("duplicateKeys"),
                          "ignoredKeys": user["ignoredKeys"],
                          "keys": {name: sorted(value)
                                   for name, value in user["namespaces"].items()}}
@@ -730,6 +838,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     out["present"] = info["present"]
     out["unparseable"] = info["unparseable"]
     out["shadowedPath"] = info.get("shadowedPath")
+    out["duplicateKeys"] = info.get("duplicateKeys")
     if obj is None:
         if not info["unparseable"]:
             _apply_user_layer(out, user["namespaces"], {})
@@ -738,7 +847,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
 
     out["data"] = out["document"] = obj
     if out["unknownProvider"]:
-        out["provider"] = declared_provider(origin_remote(root), obj.get("backend"))
+        out["provider"] = declared_provider(origin_remote(root), declared_host(obj))
         if out["provider"]:
             out["unknownProvider"] = None
     for name in NAMESPACES:
@@ -751,7 +860,7 @@ def load_config(root: str, *, detect_provider_info: bool = True) -> dict:
     _apply_user_layer(out, user["namespaces"], obj)
     _apply_local_layer(out, local["namespaces"], obj)
     out["legacyKeys"] = sorted(key for key in obj if key in LEGACY_KEYS)
-    envelope_keys = {"backend", *NAMESPACES}
+    envelope_keys = {"backend", EXTENSIONS, *NAMESPACES}
     out["unknownKeys"] = sorted(
         key for key in obj if key not in envelope_keys and key not in LEGACY_KEYS
     )
@@ -767,13 +876,17 @@ def _apply_user_layer(out: dict, layer: dict, repo: dict) -> None:
     """Fill each namespace with the user's keys the repository does not declare.
 
     The repository wins key by key: a key present in the repository's namespace replaces the
-    user's value whole, never merges into it. A namespace the repository declares as a
+    user's value whole, never merges into it, except a malformed `artifactLanguage`, which gives
+    way to the user's valid one. A namespace the repository declares as a
     non-object stays invalid and the user layer does not paper over it.
     """
     for name, values in layer.items():
         if name in out["invalidNamespaces"] or (name in repo and not isinstance(repo[name], dict)):
             continue
-        merged = {**values, **(repo.get(name) or {})}
+        declared = dict(repo.get(name) or {})
+        if language_in(values) and not language_in(declared):
+            declared.pop("artifactLanguage", None)   # a malformed one must not hide this layer's
+        merged = {**values, **declared}
         out[name] = merged
         out["namespaces"][name] = merged
         if isinstance(out["data"], dict):
@@ -803,7 +916,7 @@ def artifact_language(root: str) -> str | None:
     if shared:
         return shared
     values = namespace(envelope, "specs")
-    if (envelope["data"] or {}).get("backend") == "git":
+    if keeps_git_store(envelope["data"]):
         from quenching.specs.backends.git import branch_config   # deferred: specs imports this
         return language_in(branch_config(root)) or language_in(values)
     return language_in(values)
@@ -894,23 +1007,20 @@ def prepare_minimal_config(root: str) -> tuple[dict | None, dict]:
             "message": f"{name} already exists; setup will not overwrite it",
             "remedy": f"use the existing {name}, or edit it explicitly before rerunning doctor",
         }
-    backend, host = detect_provider(repo)
-    if not backend:
+    if not origin_remote(repo):
         return None, {
-            "code": "cq-setup-provider-missing",
+            "code": "cq-setup-remote-missing",
             "exit": 2,
             "config": path,
-            "provider": host,
-            "message": "first-use setup could not detect a GitHub or Azure DevOps provider",
-            "remedy": alias_remedy(repo) or "configure an origin remote for GitHub or Azure DevOps, "
-                                            "then run the same command again",
+            "message": "first-use setup found no `origin` remote, whose `quenching` branch keeps the "
+                       "specs",
+            "remedy": "configure an `origin` remote, then run the same command again",
         }
-    profile = detect_profile(repo, backend)
+    profile = detect_profile(repo, "git")
     document = {
-        "backend": backend,
         "shared": {"profiles": {"installed": profile}},
     }
-    return {"path": path, "backend": backend, "profile": profile, "document": document}, {}
+    return {"path": path, "backend": "git", "profile": profile, "document": document}, {}
 
 
 def write_minimal_config(root: str) -> tuple[dict | None, dict]:

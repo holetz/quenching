@@ -18,6 +18,8 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.common import lent
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
+from quenching.portal import words
+from quenching.portal.panel import shown_reason
 from quenching.specs.backends.memory import MemoryBackend
 
 TOKEN = "t0ken"
@@ -79,7 +81,7 @@ class Notes(pm.Panel):
 
     @staticmethod
     def _refuse(ctx, body):
-        raise pm.Refused(409, "sp-extra", "no", {"remedy": "do y", "plan": {"id": "p2"}})
+        raise pm.Refused(409, "sp-extra", words.tr("no"), {"remedy": "do y", "plan": {"id": "p2"}})
 
     def _add(self, ctx, body):
         if not body.get("text"):
@@ -131,6 +133,38 @@ class Case(unittest.TestCase):
         return json.loads(answer[2]).get("code")
 
 
+class ShownReason(unittest.TestCase):
+    """A screen gets the sentence of a code and none of the refusal's words; the terminal gets the words."""
+
+    def said(self, message, code="", language="en"):
+        out = io.StringIO()
+        with words.speaking(language), contextlib.redirect_stderr(out):
+            reason = shown_reason(message, code)
+        return reason.partition(";")[0], out.getvalue()
+
+    def test_each_code_has_one_sentence_whatever_the_refusal_says_and_an_unknown_one_is_hidden_too(self):
+        for code, said in (("sp-portal-auth", "the remote refused the access: check the credential and the permission "
+                            "on the repository"),
+                           ("sp-git-stale-write", "the store changed after it was read: reload and try again"),
+                           ("sp-never-heard-of", "the store refused the request"), ("", "the store refused the request")):
+            for message in ("Permission denied for git@host.example", "fatal: '/srv/my repos' is not there"):
+                with self.subTest(code=code, message=message):
+                    reason, told = self.said(f"{message} {code}", code)
+                    self.assertEqual(said, reason)
+                    self.assertIn(message, told)
+
+    def test_a_sentence_of_the_portal_stays_and_is_not_printed(self):
+        out = io.StringIO()
+        with contextlib.redirect_stderr(out):
+            self.assertEqual("um prazo", shown_reason(words.tr("um prazo"), "sp-x"))
+        self.assertEqual("", out.getvalue())
+
+    def test_a_long_refusal_is_printed_from_its_two_ends(self):
+        _, told = self.said("@/a. " * 8000 + "Connection refused")
+        self.assertIn("Connection refused", told)
+        self.assertLess(len(told), 2200)
+
+
 class Shell(Case):
     def test_the_shell_lists_panels_in_section_order_with_summaries_and_the_inbox(self):
         self.post("/api/panels/notes/add", {"text": "um"})
@@ -143,7 +177,7 @@ class Shell(Case):
         self.assertEqual(shell["panels"][0]["screen"], "/screens/notes.js")
         self.assertEqual(shell["inbox"], [{"panel": "notes", "id": "0", "title": "um",
                                            "state": "attention", "href": "", "since": "",
-                                           "kind": "", "text": "", "action": {}}])
+                                           "kind": "", "text": "", "action": {}, "unread": False}])
         self.assertEqual((shell["brand"], shell["store"]), ({"name": "proj", "logo": ""}, "memory"))
         self.assertEqual([e["title"] for e in shell["today"]], [str(n) for n in range(9, 9 - srv.MAX_TODAY, -1)])
         self.assertEqual((shell["project"], shell["read_only"]), ("proj", False))
@@ -153,6 +187,25 @@ class Shell(Case):
         broken = shell["panels"][1]["summary"]
         self.assertEqual(broken["state"], "unknown")
         self.assertIn("RuntimeError", broken["reason"])
+
+    def test_a_refused_inbox_leaves_the_panel_partial_and_a_refused_today_is_named_with_a_clean_reason(self):
+        def refuse(ctx):
+            raise pm.Refused(422, "sp-x", "https://forge.example/acme/specs.git and /opt/mirror were refused")
+
+        self.notes.inbox = self.notes.today = refuse
+        shell = json.loads(self.get("/api/shell")[2])
+        self.assertTrue(shell["panels"][0]["summary"]["partial"])
+        self.assertEqual([{"panel": "Notas", "reason": shown_reason("")}], shell["today_unread"])
+        self.assertNotIn("today_since", shell)
+
+    def test_a_today_that_left_events_out_says_from_what_time_it_covers(self):
+        events = pm.Events()
+        events.since = "2026-01-01T08:00:00Z"
+        self.notes.today = lambda ctx: events
+        shell = json.loads(self.get("/api/shell")[2])
+        self.assertEqual("2026-01-01T08:00:00Z", shell["today_since"])
+        self.assertNotIn("today_unread", shell)
+        self.assertFalse(shell["panels"][0]["summary"]["partial"])
 
     def test_the_shell_answers_a_matching_etag_with_304_and_moves_with_content(self):
         status, headers, _ = self.get("/api/shell")
@@ -241,7 +294,7 @@ class Refresh(Case):
     def test_a_store_that_did_not_answer_is_said(self):
         notice = {"code": "sp-store-read-refused", "refusal": "sp-git-fetch-failed", "message": "no"}
         self.portal.store.read_notice = lambda: notice
-        self.assertEqual(notice, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
+        self.assertEqual({**notice, "message": shown_reason("no", "sp-git-fetch-failed")}, json.loads(self.post("/api/refresh", {})[2])["storeRead"])
 
     def test_the_gates_of_a_post_hold(self):
         for headers, status in ((HOST, 403), ({**HOST, **ORIGIN}, 401), ({**AUTH, **ORIGIN}, 415)):

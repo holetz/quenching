@@ -41,13 +41,14 @@ Per-subject ledger the verify gate reads. A subject is "done" only when every ca
   it runs on pushes and pull requests into `main` (never on the `quenching` specs-store branch),
   and nightly on `develop` or by a manual start, with one run per ref (`concurrency` cancels
   superseded runs, never a nightly one) and a timeout per job. On a red nightly, the `notice` job
-  opens or comments on one issue and the next green run closes it; each matrix cell keeps its junit
-  report. Jobs: `gate`
-  (Python 3.11 and 3.13 matrix; the 3.13 cell runs `scripts/verify_repo.sh` with the runner's whole
+  opens or comments on one issue and the next green run closes it; each part of the suite keeps its
+  junit report. Jobs: `suite`
+  (Python 3.13 in 4 parts, each running its share of `scripts/verify_repo.sh` with the runner's whole
   worker budget — one randomized, parallel suite pass under
-  `pytest-randomly`/`pytest-xdist`/`pytest-cov`, measured through `sys.monitoring` against
-  `.coverage-floor.json`, then the doctors and builds — and the 3.11 cell, the floor of
-  `requires-python`, runs the same suite unmeasured as the compatibility check, because the
+  `pytest-randomly`/`pytest-xdist`/`pytest-cov`, measured through `sys.monitoring`; part 1 adds the
+  doctors and builds), `gate` (sums the parts and checks `.coverage-floor.json` on their combined
+  data), `suite-floor` and `gate-floor` (the same suite in 4 parts on Python 3.11, the floor of
+  `requires-python`, unmeasured, as the compatibility check, because the
   deterministic checks read interpreter-independent files; see [test-cost.md](test-cost.md)),
   `lint` (`ruff check`, rules E and F configured in `pyproject.toml`) and `functional` (static only:
   `functional-checks.sh --selfcheck` and `--selftest`; CI has no `claude` CLI and measures no surface

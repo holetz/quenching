@@ -10,6 +10,7 @@ tokens (`specs.context.fit`). No email and no section body: ids, titles, names a
 fields only."""
 from __future__ import annotations
 
+from quenching.common.output import say as print
 from quenching.specs import context as cx
 from quenching.specs.commands.output import Emitter
 from quenching.specs.selective import load_release_calendar
@@ -66,11 +67,11 @@ def _demand(ranked: list[tuple], cfg: dict) -> dict:
 
 
 def _activity(root: str, scope: dict, person: str | None, day: str) -> dict:
-    """The feed over `DEFAULT_SINCE` back from the snapshot's `day` at the current UTC time, so
+    """The feed over `DEFAULT_SINCE` back from the snapshot's `day` at the current local time, so
     the window follows the same day every other block is derived against."""
-    from datetime import datetime, date
-    from quenching.specs.activity import DEFAULT_SINCE, activity_payload, now_utc
-    now = datetime.combine(date.fromisoformat(day), now_utc().timetz())
+    from datetime import date, datetime, timezone
+    from quenching.specs.activity import DEFAULT_SINCE, activity_payload
+    now = datetime.combine(date.fromisoformat(day), datetime.now().time()).astimezone(timezone.utc)
     obj, err = activity_payload(root, since=DEFAULT_SINCE, team=scope.get("team"),
                                 area=scope.get("area"), actor=person, now=now)
     if err:
@@ -174,7 +175,7 @@ def cmd_context(args, root: str, out: Emitter) -> int:
 def _text(obj: dict) -> str:
     a, risks = obj["actor"], obj["risks"]
     who = f"{a['id']} ({', '.join(a['roles']) or 'no roles'})" if a["id"] else "no actor"
-    lines = [f"context — {obj['day']} (UTC)" + (f", scope {obj['scope']}" if obj.get("scope")
+    lines = [f"context — {obj['day']}" + (f", scope {obj['scope']}" if obj.get("scope")
                                                 else ""),
              f"  actor: {who} · may {', '.join(a['may']) or '—'}",
              f"  teams: {', '.join(t['id'] for t in obj['teams']['items']) or '—'}",

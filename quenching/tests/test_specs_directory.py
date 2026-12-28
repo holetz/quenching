@@ -48,6 +48,40 @@ def write_repo(tmp: str, specs: dict, backend: str | None = None) -> str:
     return tmp
 
 
+class NobodyMatches(unittest.TestCase):
+    """`unmatched_person`: an entry the read drops, or leaves with nothing of its own to be matched by."""
+
+    def test_the_first_entry_nobody_can_be_matched_to_is_named_and_no_e_mail_is_repeated(self):
+        mail = "b@x.test"
+        for label, entry, said in (
+                ("no name", {"id": "bia", "roles": ["dev"]}, "`name`"), ("no id", {"name": "Bia"}, "`id`"),
+                ("blank id", {**BIA, "id": " "}, "`id`"), ("null id", {**BIA, "id": None}, "`id`"),
+                ("null name", {**BIA, "name": None}, "`name`"), ("nothing", {}, "`id`"),
+                ("e-mail id", {**BIA, "id": mail}, "`id`"), ("e-mail name", {**BIA, "name": mail}, "`name`"),
+                ("an id already used", {**BIA, "id": " ana "}, "earlier")):
+            with self.subTest(label):
+                found = directory.unmatched_person([ANA, entry])
+                self.assertIn("people[1]", found or "")
+                self.assertIn(said, found)
+                self.assertNotIn(mail, found)
+
+    def test_a_person_with_only_e_mails_as_handles_is_told_apart(self):
+        entry = {**BIA, "handles": {"github": "b@x.test", "azure": ""}}
+        self.assertIsNone(directory.unmatched_person([ANA, entry]))
+        self.assertEqual("`people[1]` has only e-mails as handles", directory.handles_all_mail([ANA, entry]))
+        self.assertIsNone(directory.handles_all_mail([ANA, {**BIA, "handles": {"github": "b", "azure": "b@x.test"}}]))
+
+    def test_an_entry_somebody_can_be_matched_to_is_none(self):
+        for label, raw in (("clean", [ANA, BIA]), ("nothing declared", None), ("empty", []),
+                           ("one entry twice", [ANA, ANA]),
+                           ("no handles", [{"id": "a", "name": "A"}]),
+                           ("blank handle", [{**BIA, "handles": {"github": ""}}]),
+                           ("an e-mail beside a handle", [{**BIA, "handles": {"github": "b", "azure": "b@x.test"}}]),
+                           ("an e-mail elsewhere", [{**BIA, "contact": "b@x.test"}])):
+            with self.subTest(label):
+                self.assertIsNone(directory.unmatched_person(raw))
+
+
 class TheRead(unittest.TestCase):
     def test_a_clean_directory_reads_as_declared_with_no_issue(self):
         people, teams, issues = read_directory({"people": [ANA, BIA], "teams": [TEAM]})
@@ -160,7 +194,8 @@ class TheConfigAndDoctorVerbs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             code, raw = run_verb(cmd_doctor, write_repo(tmp, declared), as_json=True)
         found = [f for f in json.loads(raw)["findings"] if f["code"].startswith("sp-directory-")]
-        self.assertEqual(0, code)
+        # `{"id": "x"}` is an entry nobody can be matched to: the guarded writes refuse, an error of its own
+        self.assertEqual(1, code)
         self.assertEqual({"sp-directory-duplicate-id", "sp-directory-unknown-role",
                           "sp-directory-email", "sp-directory-malformed",
                           "sp-directory-unknown-member"}, {f["code"] for f in found})

@@ -31,7 +31,7 @@ from quenching.common.output import FINDINGS, emit, refuse, shell_line
 from quenching.common.identity import NONE, current_session
 from quenching.common.links import _is_link as _is_dir_link, _linked_part
 from quenching.common.moved_slots import moved_slots
-from quenching.common.slot_paths import INSIDE, inside_dir, is_inside, slot_number
+from quenching.common.slot_paths import FREE_REASON, INSIDE, inside_dir, is_inside, slot_number
 from quenching.common.workref import is_own_subject
 from quenching.common.remote import without_credentials
 from quenching.git import liveness
@@ -45,10 +45,6 @@ _NETWORK_REFUSALS = ("git-worktree-fetch-failed", "git-worktree-remote-unreadabl
 DEFAULTS = {"min": 4, "max": 12, "waitMinutes": 30, "pollSeconds": 30}
 REASON_PREFIX = "quenching: "
 SEP = " · "
-# A slot returned to the pool stays locked under this reason: the client's own worktree cleanup
-# runs `git worktree remove` without `-f -f`, and git refuses a locked tree, so the warm `.venv`
-# survives. It carries no holder and is never the mutex: `acquire` swaps it for its own reason.
-FREE_REASON = REASON_PREFIX + "available"
 # A held slot younger than this is a runner still reading, not a parked one.
 RECENT_LOCK_MINUTES = 60
 WORKSPACE_HEADER = (
@@ -730,8 +726,7 @@ def recorded_branch(cwd: str, spec: str) -> dict:
 def acquire(args) -> int:
     """Lock a slot, switch it to `--branch`, link the shared paths and run `worktreeSetup`."""
     from quenching.git.worktree import _link, _link_lines, _record_refusal, _setup, _stamp_branch
-    from quenching.git.pull import _spec_vs_head
-    from quenching.specs.backends.base import stamp_refusal
+    from quenching.git.pull import _spec_vs_head, stamp_blocked
 
     cwd = os.getcwd()
     missing = [f"--{k}" for k in ("branch", "base") if not getattr(args, k)]
@@ -752,7 +747,7 @@ def acquire(args) -> int:
     # no stamp, and none of the stamp's refusals.
     recorded = recorded_branch(cwd, args.spec) if args.spec else {}
     stamping = bool(args.spec) and recorded.get("work") != args.branch
-    if stamping and (locked := stamp_refusal("the `branch` record", "--spec")):
+    if stamping and (locked := stamp_blocked("the `branch` record", "--spec")):
         return refuse(locked, args.json)
     allow_open = getattr(args, "allow_open_deps", False)
     reason_text = (getattr(args, "reason", None) or "").strip()
@@ -1311,7 +1306,8 @@ def _unpushed(cwd: str, branch: str, base_sha: str, remote: str) -> int | None:
 def release(args) -> int:
     """Detach a clean slot at the remote base and re-lock it as free; `branch -d` its branch
     when merged. A slot the caller shows no claim to is refused (`_judge_release`);
-    the branch of a holder that only went silent is kept and reported (`branchKept`).
+    the branch of a holder that only went silent, and a branch of `never_deleted`, is kept and
+    reported (`branchKept`).
 
     A dirty tree, or ignored content no `shared.regenerablePaths` entry covers, keeps the slot
     held (exit 1): nothing of one spec may leak into the next, and nothing is committed or
@@ -1400,17 +1396,23 @@ def release(args) -> int:
                        "message": f"{exc} — retry the release"}, args.json)
     payload.update(ok=True, released=True, base=start)
     tip = _commit(cwd, f"refs/heads/{branch}") if branch else None
-    if tip and silent:
+    from quenching.git.base import never_deleted   # deferred, as above
+
+    why = never_deleted(cwd, view["primary"], args.remote).get(branch) if tip else None
+    if why:
+        payload["branchKept"] = {"branch": branch, "reason": why}
+    elif tip and silent:
         payload["branchKept"] = {"branch": branch,
                                  "unpushed": _unpushed(cwd, branch, base_sha, args.remote)}
     elif tip and _run(cwd, "merge-base", "--is-ancestor", tip, base_sha)[0] == 0:
         payload["branchDeleted"] = _git_run(cwd, *SAFE, "branch", "-d", "--", branch)[0] == 0
     moved = payload.get("workarea") or []
     kept = payload.get("branchKept")
-    if kept:
+    if kept and not why:
         where = args.remote if remote_probe(cwd, args.remote) else start
         count = ("an unknown number of" if kept["unpushed"] is None else kept["unpushed"])
     fate = (f"; branch {branch} deleted" if payload["branchDeleted"] else
+            f"; branch {branch} kept: it is {why}" if why else
             f"; branch {branch} kept, {count} commit(s) not on {where}: its "
             "holder was judged dead by silence" if kept else
             f"; branch {branch} kept (not merged)" if branch else "")

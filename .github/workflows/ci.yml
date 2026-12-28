@@ -24,59 +24,189 @@ permissions:
   contents: read
 
 jobs:
-  gate:
-    name: Gate (Python ${{ matrix.python-version }})
+  # The suite runs once per Python on every event, in parallel parts of test files (as many as each
+  # matrix lists), and `gate` and `gate-floor` sum them under the two names the ruleset requires. The
+  # newest Python carries the gate: its parts run under pytest-randomly/pytest-xdist/pytest-cov,
+  # measured through `sys.monitoring` (the gate sets COVERAGE_CORE=sysmon on >= 3.12; 3.11's C tracer
+  # tripled the suite), and part 1 also runs the steps that are not pytest, which read the same
+  # checkout whatever the interpreter. The floor Python (requires-python) runs the whole suite
+  # unmeasured: the compatibility proof. A runner holds one part, so its worker budget is every CPU,
+  # not the half the slots plugin leaves a lone gate for a concurrent peer.
+  suite:
+    name: Full suite 3.13 (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.11', '3.13']
+        # Numbered from 1 without a gap. Fewer parts change this line only; a part above 4 also needs its
+        # `part_<n>` in `outputs`, and its `PART_<n>` in the `env` and the arguments of `shard check`.
+        part: [1, 2, 3, 4]
+    outputs:
+      part_1: ${{ steps.manifest.outputs.part_1 }}
+      part_2: ${{ steps.manifest.outputs.part_2 }}
+      part_3: ${{ steps.manifest.outputs.part_3 }}
+      part_4: ${{ steps.manifest.outputs.part_4 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: '3.13'
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Install locked dependencies
         run: uv sync --frozen --all-groups
-      # One suite execution per cell, on every event. The newest Python carries the gate: the suite
-      # runs once, randomized and parallel, under pytest-randomly/pytest-xdist/pytest-cov, measured
-      # through `sys.monitoring` (the gate sets COVERAGE_CORE=sysmon on >= 3.12; 3.11's C tracer
-      # tripled the suite), and the floor reads that same artifact. The deterministic checks
-      # (doctors, generated trees, docs build) read the same checkout whatever the interpreter. The
-      # floor Python (requires-python) runs the whole suite unmeasured: the compatibility proof.
-      # The runner holds one gate, so its worker budget is every CPU, not the half the slots plugin
-      # leaves a lone gate for a concurrent peer.
-      - name: Full repository gate on the newest Python (unit tests under pytest-randomly, floor, doctors, builds)
-        if: matrix.python-version == '3.13'
+      - name: Repository gate, this part (unit tests under pytest-randomly; part 1 adds doctors and builds)
         env:
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
           PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
+          QUENCHING_GATE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          QUENCHING_GATE_PART_MANIFEST: ${{ runner.temp }}/part.json
+          QUENCHING_GATE_PART_COVERAGE: ${{ runner.temp }}/coverage.part-${{ matrix.part }}
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
-      - name: Unit suite on the floor Python
-        if: matrix.python-version == '3.11'
+      - name: Publish what this part ran
+        id: manifest
         env:
-          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
-        run: uv run pytest quenching/tests -q -p randomly -n auto --randomly-seed=${{ github.run_id }}
+          PART: ${{ matrix.part }}
+          MANIFEST: ${{ runner.temp }}/part.json
+        run: echo "part_$PART=$(cat "$MANIFEST")" >> "$GITHUB_OUTPUT"
+      - name: Hand the coverage data to the job that sums the parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-3.13-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/coverage.part-${{ matrix.part }}
+          if-no-files-found: error
       # The report names the failing tests and the time of each file, so it matters most on a red run.
       - name: Keep the junit report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: junit-${{ matrix.python-version }}
+          name: junit-3.13-part-${{ matrix.part }}
           path: ${{ runner.temp }}/junit.xml
           if-no-files-found: ignore
+
+  gate:
+    name: Gate (Python 3.13)
+    needs: suite
+    # A skipped required check counts as passed, so this job runs whatever happened to the parts.
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every part ended in success
+        env:
+          SUITE: ${{ needs.suite.result }}
+        run: test "$SUITE" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen --all-groups
+      - name: Take the coverage data of the parts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-3.13-part-*
+          path: ${{ runner.temp }}/coverage
+          merge-multiple: true
+      - name: The parts add up to the whole suite
+        env:
+          PART_1: ${{ needs.suite.outputs.part_1 }}
+          PART_2: ${{ needs.suite.outputs.part_2 }}
+          PART_3: ${{ needs.suite.outputs.part_3 }}
+          PART_4: ${{ needs.suite.outputs.part_4 }}
+        run: python3 -m scripts.toolchain.shard check --full --coverage "$RUNNER_TEMP/coverage" "$PART_1" "$PART_2" "$PART_3" "$PART_4"
+      # Only after the check above: `coverage combine` takes fewer files in silence.
+      - name: Coverage floor on the combined data of the parts
+        run: |
+          mkdir -p .quenching/coverage
+          export COVERAGE_FILE="$PWD/.quenching/coverage/.coverage"
+          uv run coverage combine "$RUNNER_TEMP"/coverage/coverage.part-*
+          uv run coverage json -o .quenching/coverage/coverage.json
+          uv run python quenching/assets/bin/cq proof ratchet --check --artifact .quenching/coverage/coverage.json
+
+  suite-floor:
+    name: Full suite 3.11 (part ${{ matrix.part }} of ${{ strategy.job-total }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # Numbered from 1 without a gap. Fewer parts change this line only; a part above 4 also needs its
+        # `part_<n>` in `outputs`, and its `PART_<n>` in the `env` and the arguments of `shard check`.
+        part: [1, 2, 3, 4]
+    outputs:
+      part_1: ${{ steps.manifest.outputs.part_1 }}
+      part_2: ${{ steps.manifest.outputs.part_2 }}
+      part_3: ${{ steps.manifest.outputs.part_3 }}
+      part_4: ${{ steps.manifest.outputs.part_4 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --frozen --all-groups
+      # pytest given no path would run something else, so an empty share stops here.
+      - name: Unit suite on the floor Python, this part
+        env:
+          PYTEST_ADDOPTS: --junitxml=${{ runner.temp }}/junit.xml
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          MANIFEST: ${{ runner.temp }}/part.json
+          SEED: ${{ github.run_id }}
+        run: |
+          python3 -m scripts.toolchain.shard split --part "$PART" --manifest "$MANIFEST" --seed "$SEED" quenching/tests > "$RUNNER_TEMP/files"
+          mapfile -t files < "$RUNNER_TEMP/files"
+          test "${#files[@]}" -gt 0
+          QUENCHING_TEST_SLOTS="$(nproc)" uv run pytest "${files[@]}" -q -p randomly -n auto --randomly-seed="$SEED"
+      - name: Publish what this part ran
+        id: manifest
+        env:
+          PART: ${{ matrix.part }}
+          MANIFEST: ${{ runner.temp }}/part.json
+        run: echo "part_$PART=$(cat "$MANIFEST")" >> "$GITHUB_OUTPUT"
+      - name: Keep the junit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-3.11-part-${{ matrix.part }}
+          path: ${{ runner.temp }}/junit.xml
+          if-no-files-found: ignore
+
+  gate-floor:
+    name: Gate (Python 3.11)
+    needs: suite-floor
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every part ended in success
+        env:
+          SUITE: ${{ needs.suite-floor.result }}
+        run: test "$SUITE" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: The parts add up to the whole suite
+        env:
+          PART_1: ${{ needs.suite-floor.outputs.part_1 }}
+          PART_2: ${{ needs.suite-floor.outputs.part_2 }}
+          PART_3: ${{ needs.suite-floor.outputs.part_3 }}
+          PART_4: ${{ needs.suite-floor.outputs.part_4 }}
+        run: python3 -m scripts.toolchain.shard check --full "$PART_1" "$PART_2" "$PART_3" "$PART_4"
 
   windows:
     name: Windows (focused tests, no administrator rights)
     runs-on: windows-latest
     timeout-minutes: 15
-    # unittest on 3.11 exits 0 when a pattern matches no file, so a renamed test would leave its
-    # step green; every step fails on the "Ran 0 tests" summary instead (pipefail keeps the
-    # interpreter's own failure through tee).
     defaults:
       run:
         shell: bash
@@ -85,18 +215,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
-      - name: Tool spawn without cmd.exe
-        run: python -m unittest discover -s quenching/tests -p test_windows_tools.py 2>&1 | tee "$RUNNER_TEMP/unit.log" && ! grep -q '^Ran 0 tests' "$RUNNER_TEMP/unit.log"
-      - name: Live session liveness
-        run: python -m unittest discover -s quenching/tests -p test_session_live.py 2>&1 | tee "$RUNNER_TEMP/unit.log" && ! grep -q '^Ran 0 tests' "$RUNNER_TEMP/unit.log"
-      - name: Junction fallback
-        run: python -m unittest discover -s quenching/tests -p test_windows_links.py 2>&1 | tee "$RUNNER_TEMP/unit.log" && ! grep -q '^Ran 0 tests' "$RUNNER_TEMP/unit.log"
-      # The temp root, the affected-test selector, the runner and the slot budget are the
-      # repository tooling the suite depends on; the paths and locks they take are platform
-      # decisions, so Windows is where they are cheapest to break. The two cases that need pytest
-      # in the interpreter skip themselves in this job, which installs no packages.
-      - name: Toolchain helpers (temp root, affected tests, slots)
-        run: python -m unittest discover -s quenching/tests -p 'test_toolchain_*.py' 2>&1 | tee "$RUNNER_TEMP/unit.log" && ! grep -q '^Ran 0 tests' "$RUNNER_TEMP/unit.log"
+      # Which tests are focused is said once, in scripts/toolchain/windows_job.py.
+      - name: Focused tests
+        run: python -m scripts.toolchain.windows_job run
 
   lint:
     name: Ruff
@@ -130,7 +251,7 @@ jobs:
   # schedule and a manual run on develop report: a run of another branch says nothing about develop.
   notice:
     name: Nightly notice
-    needs: [gate, windows, lint, functional]
+    needs: [suite, gate, suite-floor, gate-floor, windows, lint, functional]
     if: >-
       always() && github.ref == 'refs/heads/develop'
       && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -143,7 +264,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          NEEDS: ${{ toJSON(needs) }}
+          # One "<job> <result>" line per job of `needs`, and no output: the whole object outgrows
+          # what one variable holds, and bash does not start.
+          NEEDS: |
+            suite ${{ needs.suite.result }}
+            gate ${{ needs.gate.result }}
+            suite-floor ${{ needs.suite-floor.result }}
+            gate-floor ${{ needs.gate-floor.result }}
+            windows ${{ needs.windows.result }}
+            lint ${{ needs.lint.result }}
+            functional ${{ needs.functional.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -152,7 +282,7 @@ jobs:
           open="$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
             --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number")"
           open="${open%%$'\n'*}"
-          failed="$(jq -r 'to_entries[] | select(.value.result != "success") | "- \(.key): \(.value.result)"' <<<"$NEEDS")"
+          failed="$(awk 'NF && $2 != "success" { print "- " $1 ": " $2 }' <<<"$NEEDS")"
           if [ -z "$failed" ]; then
             if [ -n "$open" ]; then gh issue close "$open" --comment "Green again: $RUN"; fi
             exit 0

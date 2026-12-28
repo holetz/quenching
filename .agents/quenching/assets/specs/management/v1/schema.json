@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.28.0",
+  "x-version": "1.31.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -179,6 +179,8 @@
         "promote": {"type": ["object", "null"]},
         "steps": {"type": "array", "items": {"$ref": "#/$defs/stepRef"}, "description": "present when any human step is linked to the spec, itself or through a composite: the open ones it waits for and the closed ones with their result (spec 2889)"},
         "openBlock": {"type": "object", "required": ["reason", "close"], "properties": {"reason": {"type": "string"}, "close": {"type": "string"}}, "description": "present when the open spec holds a `blocked:` line of `## Discoveries` nothing has answered; `close` is the command that closes it (spec 2913)"},
+        "revoked": {"type": "object", "required": ["date", "by", "reason"], "description": "present while the approval stands revoked and no new one was given (spec 3200); after that it stays under `records` alone", "properties": {"date": {"$ref": "#/$defs/date"}, "by": {"type": "string"}, "person": {"type": "string"}, "reason": {"type": "string"}, "approvedDate": {"$ref": "#/$defs/date"}, "approvedBy": {"type": "string"}}},
+        "afterApproval": {"type": "object", "required": ["count", "decisions"], "description": "present when decision lines were added after the approval (spec 3179); the approval stays valid", "properties": {"count": {"type": "integer"}, "decisions": {"type": "array", "items": {"type": "object", "required": ["date", "text"], "properties": {"date": {"$ref": "#/$defs/date"}, "text": {"type": "string"}, "by": {"type": "object", "required": ["agent"], "description": "absent when the feed does not name who wrote the line; `agent` true says an agent wrote it, so no person confirmed it", "properties": {"agent": {"type": "boolean"}, "person": {"type": "string"}}}}}}}},
         "stepsUnread": {"type": "object", "required": ["files", "message"], "properties": {"files": {"type": "array", "items": {"type": "string"}}, "message": {"type": "string"}}, "description": "present when a step file cannot be read, so it holds nothing (spec 2889)"},
         "notes": {"type": "object", "description": "present when the spec has any: `open`, its questions and decisions no person replied to, and `answers`, the replies on it (spec 2792); `skipped` counts the unreadable lines of the log", "properties": {"skipped": {"type": "integer"}, "open": {"type": "array", "items": {"$ref": "#/$defs/note"}}, "answers": {"type": "array", "items": {"$ref": "#/$defs/note"}}}},
         "path": {"type": "string"},
@@ -766,7 +768,8 @@
       "properties": {
         "spec": {"type": ["integer", "string"]},
         "version": {"type": "string", "description": "what `okr-link --expect` compares"},
-        "left": {"type": "string", "enum": ["abandoned", "noEvidence", "outOfRange", "otherUnit"], "description": "why it is left out of the counts; absent when it counts"}
+        "left": {"type": "string", "enum": ["abandoned", "noEvidence", "outOfRange", "otherUnit", "unmerged", "unread"], "description": "why it is left out of the counts; absent when it counts"},
+        "verdict": {"type": "string", "enum": ["unmerged", "unread"], "description": "of an archived spec with a `pr:` record not proven delivered: its PR is not merged, or was not read (spec 3244)"}
       },
       "additionalProperties": true
     },
@@ -785,7 +788,7 @@
         "combine": {"type": "string", "enum": ["sum", "average", "latest"]},
         "baseline": {"type": "number"},
         "target": {"type": "number", "description": "of a participation: a number of specs"},
-        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`", "additionalProperties": true, "properties": {
+        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`; `unmerged` and `unread` are the specs the delivery rule keeps out, with `floor`", "additionalProperties": true, "properties": {
           "specs": {"type": "array", "items": {"type": ["integer", "string"]}},
           "planned": {"type": "array", "items": {"type": ["integer", "string"]}},
           "pending": {"type": "array", "items": {"type": ["integer", "string"]}},
@@ -796,7 +799,7 @@
           "abandoned": {"type": "array", "items": {"type": ["integer", "string"]}},
           "noEvidence": {"type": "array", "items": {"type": ["integer", "string"]}},
           "outOfRange": {"type": "array", "items": {"type": ["integer", "string"]}},
-          "otherUnit": {"type": "array", "items": {"type": ["integer", "string"]}}}},
+          "otherUnit": {"type": "array", "items": {"type": ["integer", "string"]}}, "unmerged": {"type": "array", "items": {"type": ["integer", "string"]}}, "unread": {"type": "array", "items": {"type": ["integer", "string"]}}, "floor": {"type": "boolean", "description": "with any `unread`: the totals lack what was not read"}}},
         "contributions": {"type": "array", "items": {"$ref": "#/$defs/contribution"}, "description": "the rows behind `totals`, planned and left-out ones included (`cq specs okrs`, spec 2798)"}
       },
       "additionalProperties": true
@@ -995,12 +998,15 @@
         "kind": {"type": "string", "description": "the verb: `create`, `section`, `record`, `field`, `link`, `archive`, `restore`, `remove`; later members add verbs within v1"},
         "spec": {"$ref": "#/$defs/id"},
         "actor": {"type": ["string", "null"], "description": "person id, when resolved"},
-        "via": {"type": ["string", "null"], "description": "the step that resolved the actor (`env`, `github-noreply`, `git-name`)"},
+        "via": {"type": ["string", "null"], "description": "the step that resolved the actor (`env`, `github-noreply`, `git-name`, `host`)"},
+        "host": {"type": "string", "description": "with `via: host`: the name of the host whose request wrote (spec 3080)"},
         "fields": {"type": "array", "items": {"type": "string"}, "description": "the frontmatter keys or headings that changed — names, never values or bodies"},
         "team": {"type": ["string", "null"], "description": "the spec's declared team"},
         "area": {"type": ["string", "null"], "description": "the spec's declared area"},
         "override": {"type": "object", "description": "the role override the write declared (spec 756): `role` and the one-line `reason`", "properties": {"role": {"type": "string"}, "reason": {"type": "string"}}, "additionalProperties": true},
-        "data": {"type": "object"}
+        "data": {"type": "object"},
+        "decisions": {"type": "array", "items": {"type": "string"}, "description": "on a `section` write that added `decision:` lines: a 12-hex hash of each, never its text (spec 3179)"},
+        "agent": {"type": "boolean", "description": "with `decisions`: whether an agent wrote them (spec 3179)"}
       },
       "additionalProperties": true
     }

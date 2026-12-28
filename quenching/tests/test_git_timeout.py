@@ -2,6 +2,7 @@
 says how to raise it."""
 from __future__ import annotations
 
+import contextlib
 import os
 import pathlib
 import subprocess
@@ -78,6 +79,12 @@ def _alive(pid: int) -> bool:
         return False
 
 
+def _end(pid: int) -> None:
+    """Kill what a test left running; one that ends by itself between a check and the signal is already gone."""
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, 9)
+
+
 @unittest.skipUnless(os.path.isdir("/proc/self"), "reads /proc to tell which processes live")
 class NetworkProcessTree(unittest.TestCase):
     """The parent starts a child (the hanging ssh's own child) and waits; `detached` also leaves a
@@ -94,7 +101,7 @@ class NetworkProcessTree(unittest.TestCase):
     def started(self) -> dict[str, int]:
         with open(self.pids, encoding="utf-8") as handle:
             found = {name: int(pid) for name, pid in (line.split() for line in handle)}
-        self.addCleanup(lambda: [os.kill(p, 9) for p in found.values() if _alive(p)])
+        self.addCleanup(lambda: [_end(p) for p in found.values()])
         return found
 
     def reported(self, count: int) -> bool:

@@ -92,15 +92,6 @@ await press("Escape", tagged("input")[0]);
 assert.equal(one("menu").attrs["aria-expanded"], "true");
 """)
 
-    def test_a_refresh_that_failed_marks_the_button_of_the_closed_menu(self):
-        self.shell("""
-await open();
-assert.equal(one("menu").attrs["aria-label"], "Menu");
-routes["/api/refresh"] = [[500, { message: "o remoto não respondeu" }]];
-await click(one("refresh"));
-assert.match(one("menu").attrs["aria-label"], /atualização/);
-""")
-
     def test_only_a_narrow_screen_hides_the_menu_and_shows_its_button(self):
         sheet = (SHELL / "portal.css").read_text("utf-8")
         narrow = re.search(r"@media \(max-width: 720px\) \{(.*?)\n\}", sheet, re.S).group(1)

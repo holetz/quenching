@@ -226,6 +226,10 @@ class TaskExecutionContractTests(unittest.TestCase):
         # of that call is published for a run with no shell.
         self.assertLess(command.index("<the task's verify:>"),
                         command.index(".agents/quenching/bin/cq git commit --path <file>"))
+        # A test command's output passes the filter before the commit; its exit travels with it.
+        filtered = command[command.index("cq-verify-exit:$?"):]
+        self.assertLess(filtered.index(".agents/quenching/bin/cq specs verify-ran"),
+                        filtered.index(".agents/quenching/bin/cq git commit --path <file>"))
         assert_tool_call(self, flat_command, "git_write", verb="commit",
                          contains=("paths=[", "spec=<id>", "task=<t>"))
         # Contract: the refusal token the runner branches on after a commit whose tick failed.
@@ -407,7 +411,7 @@ class TaskExecutionContractTests(unittest.TestCase):
     def test_worker_budget_is_a_size_estimate_not_a_stop(self):
         runner = " ".join(RUNNER.read_text(encoding="utf-8").split())
 
-        self.assertIn("§Measured context budgets", runner)
+        self.assertIn("a size estimate, not a stop limit", runner)
         self.assertNotIn("NOTE: budget:", runner)
 
     def test_orchestration_reads_scheduling_records_from_status(self):

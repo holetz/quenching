@@ -2,9 +2,9 @@
 type: standard
 title: Versioning and release — the version lockstep
 description: The version surfaces cq specs release bumps together — the source VERSION, the manifest of any marketplace plugin and its catalog (none today) and the bundled cq identity — and the copies it regenerates before the release commit
-resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py
+resource: quenching/assets/modules.json, quenching/VERSION, quenching/assets/bin/quenching/common/version.py, quenching/assets/bin/quenching/common/modules.py, quenching/assets/bin/quenching/specs/release.py, quenching/assets/bin/quenching/common/changelog.py, quenching/assets/bin/quenching/git/release.py, scripts/toolchain/ci_proof.py
 tags: [release, versioning, lockstep, plugin, distribution]
-timestamp: 2026-12-20
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: modularizar-specs-knowledge-components, one-entry-point, notice-installed-tool-version-drift, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, configurable-branch-strategy, spec 1634, spec 1635; Codex marketplace upgrade regression, 2026-10-22; spec 2125 (release redeploys the surface); spec 2160 (install only by deploy); spec 2168, spec 740, spec 2630; lineage in ADR 0004, 0013, 0017
@@ -32,8 +32,70 @@ makes no commit or tag. A file that was ignored before the run and would enter t
 because regeneration rewrote the `.gitignore` that hid it, is refused (exit 2,
 `sp-release-git-failed`, `step: ignored-file`): the verb names every such path, undoes what it wrote
 and never leaves the file out of the commit in silence. The `/release` command runs
-`QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh`
+`QUENCHING_FUNCTIONAL=1 bash scripts/verify_repo.sh --ci-proved`
 before the bump, so the surface-load checks are measured, not skipped.
+
+## The release takes the CI's proof
+
+**The CI's proof stands for the local suite.** A green full gate of the CI holds for the commit
+under the bump when git says the two trees are one and the run really judged that tree: a
+`pull_request` run judges the merge with the base, so the base must have been an ancestor of the
+head. Then the release runs locally only what the CI did not: the surface-load checks, and every step
+or test the CI skipped, read from the run itself and never from a list kept by hand. In doubt,
+everything runs: no CI, a run that is red, unanswered, partial or not the full gate, another tree, or
+a skip that cannot be read, keep the whole local gate. The run on the commit itself goes on existing:
+the release does not wait for it when the tree is already proved, and a red one that has already
+ended stops the release.
+
+`python3 -m scripts.toolchain.ci_proof --commit <rev>` is that reading (exit 0 proved, 1 not proved,
+2 could not tell), and `verify_repo.sh --ci-proved` asks it about `HEAD`. The tree may differ from
+`HEAD` in `CHANGELOG.md` alone.
+
+The full gate runs in parts ([test-cost.md](test-cost.md) §The full gate runs in parts), so the reading
+takes the legs from the matrices of `ci.yml` at the commit and wants all of them:
+
+- every part of both Pythons and both summing jobs ended in `success`; a missing or skipped one is not
+  proved, although GitHub counts a skipped required check as passed;
+- the log of every measured part names its own share, a measured suite that passed and the commit the
+  summing job checked out;
+- the skipped steps and tests are those of all the measured parts. Each part keeps a JUnit report of its
+  own, which names its skipped tests: a part that counts a skip and whose report is absent or expired
+  proves nothing. A repeated run keeps the report of every attempt under one name, and no artifact says
+  its attempt: the report read, by artifact id, is the only one kept between the start and the end of
+  the job whose log was read. None, two or a missing time could not tell. A step printed `DEFERRED:` ran in another part or job and is not a skip.
+
+The runs of a tree are asked by head commit, one reading for each commit of the clone that has the
+tree, never from the workflow's newest runs: an older red or unfinished run of the same content counts
+too. A run on a commit the clone lacks is not seen.
+
+Three cases that look green are not a proof:
+
+- the commit answers fewer check runs than it counts (`total_count`): could not tell, and a red one
+  among those read is still not proved. The same holds for the job list of a cancelled or unfinished
+  run, and a run list of one head shorter than its count could not tell either;
+- a cancelled or unfinished run of the same tree holds a job whose last attempt that ended it ended it
+  red: not proved. A repeat cancelled before the job, or still running, answers nothing about an
+  earlier red; an unfinished run with no red changes nothing, and only a completed green run proves.
+  In a cancelled run, a red job that started after a cancelled job of the same attempt ended only told
+  of the cancellation and is not counted; with a time missing, or equal times, it is. A job stopped by
+  its own timeout also ends `cancelled`, so a later dependent job's real failure may be excused:
+  accepted, because the green run is still needed;
+- the checkout holds an untracked `*.py`, `*.so`, `*.pyd` or pytest config file that no committed
+  ignore rule hides, loaded or not: the whole gate runs without asking the CI, and names the files,
+  to be moved before running again.
+
+**The release stamps the upgrade actions.** Before the regeneration, `cq specs release` writes the
+released version into every action of the source's `upgrades` folder that is still at `next`
+([upgrade-actions.md](../architecture/upgrade-actions.md)) and names them in `upgradeActions`. A file
+that does not hold the format refuses the release (`sp-release-upgrade-failed`) and undoes what the
+run wrote.
+
+**A release refuses an unanswered breaking change** (`sp-release-breaking`, exit 2, nothing
+released). A changelog fragment added since the previous tag with a line starting `Breaking:` needs
+an upgrade action of the same spec number in this release, or a line `No upgrade action: <reason>`.
+Each of the two lines is read bare or as a list item (`- Breaking: …`); the reason is not empty.
+A major bump with neither a `Breaking:` fragment nor an action is refused too, which catches a change
+nobody marked; in a minor bump an unmarked one passes.
 
 ## The version set
 
@@ -141,6 +203,17 @@ entry before the plan with `cq git release draft <version>` — the `## Unreleas
 keeps one, and one line per merge of `<last tag>..<tip>` on the tip's first-parent line, with its PR
 number and spec id — and the human corrects it before the bump.
 
+`cq git release push` run by an agent publishes only on a person's confirmation, or the person runs
+it in their own terminal. A repository may authorize its agents with
+`shared.git.agentRelease: true`, read only from `.agents/quenching.json`, a regular file, of the
+commit of the remote's default branch, never from a branch the checkout names, the working tree, the
+commit being pushed, a personal file or the environment. That document must also name the published
+branch as `shared.git.releaseBranch` (absent: the default branch itself); no default branch
+advertised, anything but one readable literal `true`, or another release branch asks. The key is a
+rule for a cooperating agent and not a wall against a process with the person's own rights. The
+payload says on whose authority it went (`authorized: "repository"` or `"person"`). This repository
+declares it.
+
 After the push, `cq git release publish <version>` turns the tag into the provider's release, reading
 the same entry back:
 
@@ -180,6 +253,13 @@ on a conflicting PR. `cq git release draft` adds to the `## Unreleased` body eve
 has and the previous tag lacks. Fragments are never deleted or edited once released; a later PR of
 the same spec adds `changelog.d/<id>-<slug>.md`. A target repository may adopt the same convention
 by declaring it in a standard of its own; without one, nothing changes for it.
+
+**Each fragment says how its gain reaches a target repository**, in exactly one line, which
+`cq git release draft` keeps: `Targets: deploy`, `Targets: align <front>: <finding code>`,
+`Targets: upgrade action <id>` or `Targets: none — <why>`. `quenching/tests/test_changelog_targets.py`
+refuses in the PR's CI a missing or malformed line, and a finding code or action the front or tree lacks; the fragments
+older than the rule are its closed list `changelog_targets_exempt.txt`, which gets no new one. A key
+added to the configuration schema also names there the evidence that recommends it to a repository.
 
 ## What a bump does not need to do any more
 

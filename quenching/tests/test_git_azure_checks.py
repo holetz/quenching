@@ -20,16 +20,46 @@ def _policy(status: str, *, build: bool = True, blocking: bool = True, expired: 
     return {"configuration": {"id": 1, "isEnabled": True, "isBlocking": blocking,
                               "type": {"id": azure_pull.BUILD_POLICY if build else "other",
                                        "displayName": "Repository gate" if build else "Reviewers"}},
-            "status": status, "context": {"isExpired": expired}}
+            "status": status, "context": {"buildId": 5, "isExpired": expired}}
+
+
+HEAD = "a" * 40
+
+
+def _az(policies: list, code: int = 0):
+    """The PR, its policies and the build behind them, all of one commit."""
+    def az(*argv):
+        if argv[:3] == ("repos", "pr", "show"):
+            return 0, json.dumps({"status": "active", "sourceRefName": "refs/heads/x",
+                                  "lastMergeSourceCommit": {"commitId": HEAD}}), ""
+        if argv[:3] == ("pipelines", "build", "show"):
+            return 0, json.dumps({"triggerInfo": {"pr.sourceSha": HEAD}}), ""
+        return code, json.dumps(policies), "az: denied"
+
+    return az
+
+
+def setUpModule():
+    # No remote of this checkout holds the simulated branch.
+    global _NO_REMOTE
+    _NO_REMOTE = mock.patch("quenching.git.pull._head_on_remote", return_value={})
+    _NO_REMOTE.start()
+
+
+def tearDownModule():
+    _NO_REMOTE.stop()
 
 
 class AzurePrChecks(unittest.TestCase):
     def read(self, url: str = URL, *, policies=None, code: int = 0) -> tuple[int, dict]:
         self.calls = []
 
+        fake = _az(policies if policies is not None else [], code)
+
         def az(*argv):
-            self.calls.append(list(argv))
-            return code, json.dumps(policies if policies is not None else []), "az: denied"
+            if argv[:4] == ("repos", "pr", "policy", "list"):
+                self.calls.append(list(argv))
+            return fake(*argv)
 
         with mock.patch.object(azure_pull, "_az", side_effect=az), \
                 mock.patch.object(pull, "_gh") as gh, \
@@ -104,14 +134,14 @@ class AzurePrChecks(unittest.TestCase):
         with mock.patch.object(pull, "_provider", return_value="azure-boards"), \
                 mock.patch.object(pull, "_az", return_value=(0, shown, "")), \
                 mock.patch.object(pull, "_gh") as gh, \
-                mock.patch.object(azure_pull, "_az", return_value=(
-                    0, json.dumps([_policy("approved")]), "")) as az, \
+                mock.patch.object(azure_pull, "_az",
+                                  side_effect=_az([_policy("approved")])) as az, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             rc = pull.cmd_pr(SimpleNamespace(action="checks", url=None, number=226343, json=True))
         gh.assert_not_called()
         payload = json.loads(out.getvalue())
         self.assertEqual((rc, payload["state"], payload["url"]), (0, "green", URL))
-        self.assertIn("--id=226343", az.call_args.args)
+        self.assertIn("--id=226343", az.call_args_list[0].args)
 
     def test_a_malformed_url_is_refused_before_az(self):
         for url in (f"{URL} --x", URL.replace("pullrequest", "pullrequests"),

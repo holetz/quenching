@@ -67,6 +67,17 @@ confirmed legacy tool copy.
 (descriptions, `/` paths, kebab-case segments, caps, trigger position, `Not for:`, body length and
 size, step criteria, unscoped `Bash`). Neither decides the **axis**: classification stays a read.
 
+## Under the conductor
+
+- The probe already ran `migrate` and `bridge --check`; their whole plan (operations, renames,
+  conflicts, bridge changes) was shown in the Authorization plan as one block.
+- The run's OK covers that plan: apply `migrate --write`, then `bridge --write`, without asking again.
+- It never covers a migrate conflict. The `CLAUDE.md` one is settled by the `harness-align` step on its
+  own confirmation, and so is moving `CLAUDE.md` to `AGENTS.md`; any other stays the human's.
+- §7 (directive tightening) and §8 (description review) each take their own OK.
+- An `sk-unused` skill is retired or kept by the human alone. Rule and registry changes belong to the
+  knowledge bundle.
+
 ## Workflow (probe → ONE OK → migrate → audit → re-probe)
 
 ### 1. Probe — the checks that decide whether anything else runs
@@ -148,13 +159,16 @@ create or rewrite (and wrongly nested generic commands to flatten), rule + regis
 from the molds when missing (rule born `authority: background`), unroutables kept-and-reported
 with reasons, obsolete-suspect flags (no deletion proposed without the human's word), and —
 labelled **"reported, not applied"** — the wider-surface findings (`sk-agent-*`, `sk-hook-*`),
-each with the mint that closes it.
+each with the mint that closes it. With no `proof.cost.scopes` declared, one more such line says the
+shipped test reminder is waiting for them (`/quenching-align proof`).
 **One decision per family** from the migrate's `routers` block (the same candidates `families` with
 `candidate: true` names in `status --json`): the family, its `kind` (`new` or
 `existing`), the members and the flows, with **A** (group under `.agents/skills/<family>/`,
 recommended) and **B** (keep the skills loose). A declined family is not touched and is offered
 again on the next pass. A family with `conflicts` (a `quenching-*` name, a taken destination, a
-shortcut with no reference) is listed and cannot be answered A until the human settles it.
+shortcut with no reference, with content of its own or with a frontmatter key a generated shortcut
+does not carry, a member with `hooks:`, a Skill-tool call with no sure rewrite, an agent under
+`.claude/`, `.agents/` or `.opencode/` `agents/` that preloads a member in `skills:`) is listed and cannot be answered A until the human settles it.
 A migrate **conflict** (two editable copies that disagree) is listed and never confirmed: `--write`
 refuses while one stands, so it is a human's to settle first.
 Wait for the single confirmation; code-coupled items each await their own.
@@ -221,8 +235,8 @@ Keep these evidence types separate:
   restated rather than cited.
 
 **A local family is no row of §7**: `families` from `components_read(verb="status")` and `routers`
-from `migrate --json` are decided in §4 and applied in §5, per `/docs/standards/automation/skills.md`
-§A target extends a vertical with its own router. A family the human answered B stays as loose
+from `migrate --json` are decided in §4 and applied in §5, where a family becomes the target's own router,
+never an edit to a plugin one. A family the human answered B stays as loose
 skills and is not a defect.
 
 **Collection may be delegated; judgment may not.** On a surface too large to read whole, dispatch
@@ -271,8 +285,8 @@ Read **frontmatter only**. Judge descriptions against the other descriptions, no
 like any other; the flows inside its `references/` carry no description of their own to review.
 A command or skill with `disable-model-invocation: true` has left the routing surface: `lint` reports neither routing code
 against it, so there is nothing to buy by shortening it and no trigger to demand. Its description
-keeps all three slots at full length for the human picking it from the `/` menu
-(`/docs/standards/automation/skills.md` §The admission criterion). The class is read from the
+keeps all three slots at full length for the human picking it from the `/` menu.
+The class is read from the
 frontmatter, never guessed.
 
 Judge each description against the three slots and the competitor test in

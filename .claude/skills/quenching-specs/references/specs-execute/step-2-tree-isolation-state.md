@@ -13,7 +13,7 @@ The rest of this step is read in one call — the post-merge close, the tree, th
 ```text
 specs_write(verb="reconcile", write=true)   # archives merged specs that pass promote's gate
 specs_read(verb="status", spec=<id>)
-specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths"])
+specs_read(verb="config", fields=["hooks", "worktreeSetup", "sharedPaths", "guidance.execute"])
 git_read(verb="base")   # `base`, `flow`, `releaseBranch` — exit 2 is a declared flow that cannot resolve
 git_read(verb="state", spec=<id>)   # `branch`, `isolation`
 ```
@@ -26,8 +26,19 @@ git worktree list
 # and the hook probe of 2b, in this same turn
 ```
 
+**`guidance.execute`** (`shared.guidance.execute`), when not null, is the project's focus and cautions,
+a criterion for the build's judgments.
+
 **A `notes` block in that `status`:** read it before any code —
 `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Replies bind the work"])`.
+
+**A `revoked` key in that `status`:** the approval was taken back. **Stop**: cut, claim and write
+nothing, and report its date, who and reason. Only a person approves it again
+(`by=human` or `by=human-in-context`), and no autonomy covers it; a sub-agent returns
+`STATE: blocked` with `NOTE: needs-human: the approval was revoked: <reason>`.
+
+**An `afterApproval` block in that `status`:** before any code, name each of its decisions as added
+after the approval, saying `written by an agent, confirmed by no person` where `by.agent` is true.
 
 `git status --porcelain` non-empty on the base, or with `isolation.own` → first compare every path with the next open task's `files:`
 (`specs_read(verb="next")`) plus the deploy's mirrors and manifest: all inside → **adopt the diff
@@ -36,7 +47,7 @@ as that task's interrupted attempt** and go on, per
 §The precondition (the `decision:` line, the task's `verify:`, no WIP commit, no question). One path
 outside → **refuse to start**, per the same section. Offer to commit or stash.
 
-**Reserve the build before any isolation** (only the build reserves; `/docs/standards/workflows/spec-claims.md` where the repo keeps it):
+**Reserve the build before any isolation** (only the build reserves):
 
 ```text
 specs_external(verb="claim_acquire", claim_id=<id>)
@@ -44,7 +55,7 @@ specs_external(verb="claim_acquire", claim_id=<id>)
 
 Exit 0 → the lease is this machine's for `shared.autonomy.claimMinutes` (45), a re-acquire by the
 same machine in another session included. Exit 1 `held` → another machine is building it: **stop**
-with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. Taking a live lease (the `take` verb of `.agents/quenching/bin/cq specs claim`, run on `"<id>"`) is the human's call, asked on a decision sheet and recorded with `specs_write(verb="discover", spec=<id>, text="lease taken from <holder>")`; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: held-by: <holder>`. Exit 1 `waits-step` → the spec waits for a human step (`waitsFor`: name, owner, due): **stop**, cut and write nothing, and name each one; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: waits-step: <name>, <owner>, <due>`. Closing it is the person's (`step-set <step> --done "<result>"`), and an agent writes it only as the person's literal answer in this conversation (`by="human-in-context"`). Exit 2 (git could not answer) → report it and build without a reservation.
+with `held-by: <heldBy.holder> until <heldBy.expires>`, cut and write nothing. Taking a live lease (the `take` verb of `.agents/quenching/bin/cq specs claim`, run on `"<id>"`) is the human's call, asked on a decision sheet and recorded with `specs_write(verb="discover", spec=<id>, text="claim: lease taken from <holder>")`; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: held-by: <holder>`. Exit 1 `waits-step` → the spec waits for a human step (`waitsFor`: name, owner, due): **stop**, cut and write nothing, and name each one; a sub-agent returns `STATE: blocked` with `NOTE: needs-human: waits-step: <name>, <owner>, <due>`. Closing it is the person's (`step-set <step> --done "<result>"`), and an agent writes it only as the person's literal answer in this conversation (`by="human-in-context"`). Exit 1 `revoked` or `revoking` → **stop**, cut and write nothing, as for a `revoked` key above. Exit 2 (git could not answer) → report it and build without a reservation.
 
 **A `done` step in `status.steps`** carries a `result`: it binds the build as an answered decision.
 

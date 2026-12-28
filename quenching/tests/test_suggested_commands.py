@@ -168,6 +168,7 @@ _WHY = {
          "cq specs status {status['id']} --json",
          "cq specs show {status['id']} --json",
          'cq specs record {spec_id} approved --set=by=human',
+         'cq specs record {status[\'id\']} approved --revoke "<motivo>"',
         ],
         'specs/commands/delegate.py': [
          '.agents/quenching/bin/cq specs show {spec_id} --full',
@@ -182,6 +183,7 @@ _WHY = {
          'cq specs due {sid} <YYYY-MM-DD>',
         ],
         'specs/commands/granular.py': [
+         'cq specs findings --spec {spec}',
          'cq specs section {obj[\'id\']} "<Heading>,<Heading>"',
          "cq specs show --spec {obj['id']} --task <id>   (--full for the whole document)",
         ],
@@ -205,6 +207,7 @@ _WHY = {
          "cq specs validate --spec {obj['id']}",
         ],
         'specs/commands/task.py': [
+         "cq specs finding-new --stage build --spec {info['id']}",
          "cq specs status --spec {info['id']}",
         ],
         'specs/commands/validate.py': [
@@ -240,6 +243,9 @@ _WHY = {
         'components/mcp_citations.py': [
          "cq {' '.join(cli)}",
         ],
+        'config/layers.py': [
+         'cq specs {ELEMENTS[key]}',
+        ],
         'deploy/citations.py': [
          "cq {row.pillar} {' '.join(row.path)}",
         ],
@@ -270,8 +276,7 @@ _WHY = {
          "git {' '.join(args)}: {without_credentials(result.stderr).strip()[:300]}",
         ],
         'config/__init__.py': [
-         'cq config {verb} works on {config_name_for(resolve_root(args.root))}, and '
-         '{PROVIDER_ENV}={provider.name} is active',
+         'cq config {verb}',
         ],
         'git/commit.py': [
          'git commit exited {done.returncode}: {detail}',
@@ -279,6 +284,9 @@ _WHY = {
         'git/promotion.py': [
          "git cannot tell whether applying {', '.join(unsure)} would change the primary "
          '(',
+        ],
+        'git/carried.py': [
+         'git log exited {code}',
         ],
         'git/pull.py': [
          'az reads a {at} value starting with ',
@@ -311,6 +319,10 @@ _WHY = {
          "git could not move {ref}: {said or f'git push exited {code}'}",
          'git push exited {code}',
         ],
+        'specs/finding_return.py': [       # why the return stays, as `Kept` tells it
+         'git {argv[0]} exited {run.returncode}',
+         'git {*GIT_NEEDED}.{*GIT_NEEDED} or newer',
+        ],
     },
     "a hook's own words: a fixed verb, a matched spec id, or the command it refused": {
         'hooks/guard-shell.py': [
@@ -320,6 +332,11 @@ _WHY = {
         ],
         'hooks/spec-pointer.py': [
          'cq specs status {spec}',
+        ],
+    },
+    "the portal's own placeholder, in the language of the page": {
+        'portal/panels/portfolio.py': [
+         "cq specs status {tr('<épico>')} --json",
         ],
     },
     "already built by the helper, a line above": {

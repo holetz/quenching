@@ -26,6 +26,8 @@ _PO = ["po", "agilist"]
 DEFAULT_POLICY = {"mode": "enforce", "agents": "allow",
                   "actions": {"capture": list(ROLES), "prioritize": _PO, "approve": _PO,
                               "plan": _PO, "scope": _PO, "assign": [*_PO, "dev"]}}
+#: The writes a host may be granted, each with the action of the role policy that admits it.
+HOST_WRITES = {"rank": "prioritize"}
 # The env var that declares (`1`) or denies (`0`) an agent run, and the ones that imply it.
 AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
@@ -36,7 +38,10 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "team": "scope", "area": "scope", "owner": "scope",
                   "assignees": "assign", "effort": "assign", "type": "capture",
                   "okr-set": "prioritize", "project-set": "plan", "place": "plan",
-                  "okr-link": "assign", "step-set": "capture"}
+                  "okr-link": "assign", "step-set": "capture",
+                  "finding-new": "capture", "finding-set": "capture",
+                  "finding-return": "capture", "findings-mark": "capture",
+                  "repair-set": "capture"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
@@ -49,7 +54,8 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "priori
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "note", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
-COVERS = {"capture": ["new", "note", "step-set", "type", "portal capture", "portal note", "portal child-new", "portal epic-new",
+COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "finding-return",
+                      "findings-mark", "repair-set", "type", "portal capture", "portal note", "portal child-new", "portal epic-new",
                       "portal message"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set", "milestone-order", "okr-set",
@@ -121,14 +127,27 @@ def read_role_policy(values: dict) -> tuple[dict, list[dict]]:
     return policy, issues
 
 
+def restricts(raw) -> bool:
+    """Whether a declared `rolePolicy` refuses a write the default admits: only then does it stay
+    in effect after its file is gone."""
+    policy = read_role_policy({"rolePolicy": raw})[0]
+    return policy["mode"] == "enforce" and (policy["agents"] == "enforce" or any(
+        set(admitted) - set(policy["actions"][action])
+        for action, admitted in DEFAULT_POLICY["actions"].items()))
+
+
 def action_of(cmd: str | None, args) -> str | None:
     """The action one `cq specs` invocation takes, or None when it reads or is not guarded."""
     if cmd in ("new", "note"):
         return "capture"
-    if cmd in ("milestone-order", "place", "okr-link"):   # no `value`: they always write
+    if cmd in ("milestone-order", "place", "okr-link", "finding-new",
+               "finding-set", "findings-mark", "repair-set"):             # no `value`: they always write
         return SETTER_ACTIONS[cmd]
+    if cmd == "finding-return":
+        return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None
     if cmd == "record":
-        writes = getattr(args, "set", None) or getattr(args, "supersede", None)
+        writes = getattr(args, "set", None) or getattr(args, "supersede", None) \
+            or getattr(args, "revoke", None) is not None
         return RECORD_ACTIONS.get(getattr(args, "name", None)) if writes else None
     if cmd == "milestone-set":
         writes = getattr(args, "remove", False) or any(
@@ -250,6 +269,61 @@ def refusal_of(verdict: dict) -> dict:
                        f"guards against mistakes: to act anyway, pass {OVERRIDE_HINT}"}
 
 
+def unread_policy(root: str, cfg: dict) -> dict | None:
+    """The refusal of every guarded write at `root` while its policy is not read, or None."""
+    return cfg.get("configUnread") or cfg.get("policyUnread") or _unrecognised_actor(root, cfg)
+
+
+def _unrecognised_actor(root: str, cfg: dict) -> dict | None:
+    """The refusal of an actor who matches nobody while a person has only e-mails as handles, whom
+    they may be: as an unknown actor they would write past that person's role. Only `enforce`
+    refuses a role, so no other mode asks."""
+    if not cfg.get("handlesUnread") or cfg["rolePolicy"]["mode"] != "enforce":
+        return None
+    from quenching.specs.directory import ACTOR_ENV, resolve_actor
+    found = resolve_actor(root, cfg)
+    if found["actor"] or found["ambiguous"]:
+        return None
+    source, mail = cfg["handlesUnread"]
+    return {"code": "sp-role-policy-unread", "exit": 2, "config": source,
+            "message": f"you match nobody in the `people` of {source}, and {mail}, which the "
+                       "directory never reads, so you may be that person; nothing was written — "
+                       f"give that person a handle that is no e-mail, or set {ACTOR_ENV} to your "
+                       "own `id`"}
+
+
+def host_refusal(write: str, person: str, cfg: dict) -> dict | None:
+    """Why the person a host names may not make `write`, or None. Strict, unlike `guard_action`: it
+    denies what it cannot read or match, no `mode`, agent leniency or `--as-role` applies, and an
+    agent run of the server writes for nobody."""
+    def no(code: str, message: str, **extra) -> dict:
+        return {"code": code, "exit": 2, "message": f"{message}; nothing was written", **extra}
+
+    action = HOST_WRITES.get(write)
+    if action is None or write not in cfg.get("hostWrites", ()):
+        return no("sp-host-writes-off", f"`specs.hostWrites` does not allow a host to write `{write}`")
+    if is_agent_run():
+        return no("sp-host-agent-run", "this server runs inside an agent, and an agent writes for no person")
+    if not person:
+        return no("sp-host-no-person", "the host names no person of `specs.people` for this request")
+    if person in cfg.get("repeatedPeople", ()):
+        return no("sp-host-person-ambiguous", "`specs.people` declares this person's id more than once")
+    if unread := cfg.get("configUnread") or cfg.get("policyUnread"):
+        return unread
+    people = cfg.get("people") or []
+    if not people:
+        return no("sp-host-no-directory", "there is no `specs.people` to find the person in")
+    found = [p for p in people if p["id"] == person]
+    if len(found) != 1:
+        return no("sp-host-unknown-person", "the person the host names is not in `specs.people`")
+    policy = cfg.get("rolePolicy") or read_role_policy({})[0]
+    allowed = policy["actions"].get(action, [])
+    if not set(found[0].get("roles") or ()) & set(allowed):
+        return no("sp-role-forbidden", f"`{action}` is for {', '.join(allowed) or 'no role'}",
+                  action=action, actor=person, allowed=allowed)
+    return None
+
+
 def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool | None = None,
                  cfg: dict | None = None) -> tuple[dict | None, dict | None]:
     """`(warning, refusal)` for one action at `root`: `warning` is the verdict to show when it
@@ -257,7 +331,7 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     if cfg is None:
         from quenching.specs.config import load_config
         cfg = load_config(root)
-    unread = cfg.get("configUnread") or cfg.get("policyUnread")
+    unread = unread_policy(root, cfg)
     if unread:                      # an unread policy is not the default one
         return None, unread
     policy = cfg.get("rolePolicy") or read_role_policy({})[0]
@@ -287,13 +361,14 @@ def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool 
     return (verdict if verdict["why"] else None), None
 
 
-def guard(cmd: str | None, args, root: str) -> tuple[dict | None, dict | None]:
-    """`guard_action` for one `cq specs` invocation; `(None, None)` when it takes no action."""
+def guard(cmd: str | None, args, root: str, cfg: dict | None = None) -> tuple[dict | None, dict | None]:
+    """`guard_action` for one `cq specs` invocation; `(None, None)` when it takes no action. `cfg` is
+    the configuration the store was opened with, when this command opened it."""
     action = action_of(cmd, args)
     if action is None:
         return None, None
     return guard_action(action, root, role=getattr(args, "as_role", None),
-                        reason=getattr(args, "reason", None))
+                        reason=getattr(args, "reason", None), cfg=cfg)
 
 
 def role_line(verdict: dict) -> str:
@@ -317,7 +392,7 @@ def role_report(root: str, action: str | None = None, cfg: dict | None = None) -
         from quenching.specs.directory import resolve_actor
         found = resolve_actor(root, cfg)
     agent = is_agent_run()
-    unread = cfg.get("configUnread") or cfg.get("policyUnread")
+    unread = unread_policy(root, cfg)
     person = found.get("actor") or {}
     rows = []
     for name in (ACTIONS if action is None else (action,)):

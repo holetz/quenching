@@ -24,29 +24,19 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from quenching.common.modules import load_manifest  # noqa: E402
 from quenching.components.commands import bridge  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 from quenching.deploy.settings import MARKER  # noqa: E402
 
-DENY = ["deny-claude-coauthor"]
-GUARD = ["guard-shell"]
-BOTH = [*DENY, "warn-git-add-all", *GUARD]
-PULL = [*DENY, *GUARD]
 EDITS = {None: ["guard-edits"]}
-# The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
+SHELL = ["--merged=PreToolUse", "deny-claude-coauthor", "warn-git-add-all", "guard-shell"]
+# The handlers of each event: the `if` rule (None for a handler without one) and its arguments.
 HANDLERS = {
-    "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
-                   "Bash(*git *push*)": GUARD, "Bash(*git *branch*)": GUARD,
-                   "PowerShell(*git *push*)": GUARD, "PowerShell(*git *branch*)": GUARD,
-                   "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
-                   "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
-                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
-                   "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
-                   "PowerShell(*worktree add*)": GUARD,
-                   "Bash(az *repos pr *)": GUARD, "PowerShell(az *repos pr *)": GUARD, **EDITS},
-    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",
-                      "warn-deploy-health", "spec-pointer"]},
-    "SubagentStop": {None: ["report-check"]},
+    "PreToolUse": {None: [SHELL, ["guard-edits"]]},
+    "SessionStart": {None: [["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",
+                             "warn-deploy-health", "spec-pointer"]]},
+    "SubagentStop": {None: [["report-check"]]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
 EXPANSIVE = re.compile(r'[$`"]')
@@ -109,14 +99,16 @@ class ClientContract(unittest.TestCase):
         for event, expected in HANDLERS.items():
             ours = [hook for group in hooks[event] for hook in group["hooks"]
                     if hook.get("type") == "command" and MARKER in hook["command"]]
-            self.assertEqual(sorted(map(str, expected)),
-                             sorted(str(hook.get("if")) for hook in ours), event)
+            self.assertEqual({None}, {hook.get("if") for hook in ours}, event)
+            found = []
             for hook in ours:
                 code, _, tail = hook["command"].partition(' -I -c "')[2].partition('"')
                 self.assertIsNone(EXPANSIVE.search(code), code)
                 self.assertIsNone(EXPANSIVE.search(tail), tail)
-                self.assertEqual([f"--deadline={hook['timeout'] - 5}", *expected[hook.get("if")]],
-                                 tail.split(), event)
+                deadline, *arguments = tail.split()
+                self.assertEqual(f"--deadline={hook['timeout'] - 5}", deadline, event)
+                found.append(arguments)
+            self.assertEqual(sorted(expected[None]), sorted(found), event)
         self.assertEqual("startup|resume|clear|compact",
                          hooks["SessionStart"][0].get("matcher"))
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])
@@ -172,6 +164,55 @@ class ClientContract(unittest.TestCase):
 
     def test_without_the_key_no_client_projection_is_written(self):
         self.assertFalse((self.target / ".github").exists())
+
+
+class TheTestReminder(unittest.TestCase):
+    """`test-required` is wired only where the repository declares a test scope."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.target = pathlib.Path(tmp.name) / "target"
+        self.target.mkdir()
+        subprocess.run(["git", "-C", str(self.target), "init", "-q"], check=True, capture_output=True)
+        env = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(pathlib.Path(tmp.name) / "xdg"),
+                                           "OPENCODE_CONFIG": ""})
+        env.start()
+        self.addCleanup(env.stop)
+        precompile = mock.patch("quenching.deploy.cli._precompile", return_value=None)
+        precompile.start()
+        self.addCleanup(precompile.stop)
+
+    def deploy(self, *argv) -> int:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return deploy_main(["--target", str(self.target), "--modules", "specs",
+                                "--harness", "claude", *argv, "--json"])
+
+    def wired(self) -> dict:
+        hooks = json.loads((self.target / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
+        return {event: sorted(str(hook.get("if")) for group in groups for hook in group["hooks"]
+                              if "test-required" in hook["command"])
+                for event, groups in hooks.items()}
+
+    def test_the_release_reader_of_the_manifest_accepts_the_declaration(self):
+        declared = [hook for module in load_manifest(PLUGIN_ROOT.parent)["modules"]
+                    for hook in module["owned"].get("hooks", []) if hook["name"] == "test-required"]
+        self.assertEqual(["PreToolUse", "PostToolUse", "Stop"], [hook["event"] for hook in declared])
+
+    def test_no_scope_wires_nothing_and_a_declared_one_wires_the_three_events(self):
+        self.assertEqual(0, self.deploy("--write"))
+        self.assertFalse(any(self.wired().values()))
+        path = self.target / ".agents/quenching.json"
+        document = json.loads(path.read_text(encoding="utf-8"))
+        document["proof"] = {"cost": {"scopes": {"task": "npm test -- <path>", "ci": "make check"}}}
+        path.write_text(json.dumps(document), encoding="utf-8")
+        self.assertEqual(0, self.deploy("--write"))
+        wired = self.wired()
+        self.assertEqual(["None"], wired["PreToolUse"])
+        self.assertEqual(["None"], wired["PostToolUse"])
+        self.assertEqual(["None"], wired["Stop"])
+        self.assertTrue((self.target / ".agents/quenching/assets/hooks/guard-shell.py").is_file())
+        self.assertEqual(0, self.deploy("--check"))
 
 
 class TheClientProjection(unittest.TestCase):

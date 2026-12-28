@@ -20,6 +20,7 @@ from quenching.common.doctor import _config_line, config_report
 from quenching.common.io import loads_noting_duplicates
 from quenching.config import cmd_export
 from quenching.config.effective import effective
+from quenching.specs.backends.git import GitBackend
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CQ = REPO_ROOT / "quenching" / "assets" / "bin" / "cq"
@@ -107,6 +108,28 @@ class Layers(LayerFiles):
             self.assertIn(f"{self.user} declares", text)
             self.assertIn("quenching.local.json declares", text)
 
+    def test_the_specs_doctor_names_a_repeated_key_of_every_file(self):
+        """Spec 3098: only `cq config show` said it."""
+        self.config.write_text('{"shared": {"hooks": {}, "hooks": {}}}', encoding="utf-8")
+        self.local.write_text('{"shared": {}, "shared": {}}', encoding="utf-8")
+        self.user.write_text('{"specs": {}, "specs": {}}', encoding="utf-8")
+        said = [f["message"] for f in json.loads(self.cq("specs", "doctor", "--json").stdout)["findings"]
+                if f["code"] == "sp-config-layer"]
+        for name, key in (("quenching.json", "shared.hooks"), ("quenching.local.json", "shared"),
+                          ("config.json", "specs")):
+            self.assertTrue(any(f"{name} declares" in line and line.endswith(f": {key}")
+                                for line in said), (name, said))
+
+    def test_a_directory_in_the_place_of_the_file_is_said(self):
+        self.config.unlink()
+        self.config.mkdir()
+        (self.repo / ".git").mkdir()
+        done = self.cq("config", "check", "--json")
+        self.assertEqual((2, "cq-config-unparseable"),
+                         (done.returncode, json.loads(done.stdout)["code"]))
+        self.assertIn("is not a JSON object",
+                      _config_line(config_report(str(self.repo)), str(self.config)))
+
     def test_the_repository_refusal_still_names_the_other_layers(self):
         self.config.write_text(NESTED, encoding="utf-8")
         self.local.write_text('{"shared": {}, "shared": {}}', encoding="utf-8")
@@ -177,6 +200,19 @@ class UnreadableValues(LayerFiles):
 
 
 class UnreadStore(store.GitStoreFixture):
+    def test_the_specs_doctor_names_a_repeated_key_of_the_store_branch(self):
+        path = self.clone("a")
+        folder = Path(path, ".agents")
+        folder.mkdir()
+        (folder / "quenching.json").write_text('{"backend": "git"}', encoding="utf-8")
+        backend = GitBackend(path)
+        text = '{"specs": {"areas": [], "areas": []}}'
+        backend._store(lambda _view: ({"quenching.json": text}, None), "configure")
+        done = subprocess.run([sys.executable, str(CQ), "--root", path, "specs", "doctor", "--json"],
+                              cwd=path, capture_output=True, encoding="utf-8", timeout=120)
+        self.assertIn("quenching:quenching.json declares", done.stdout)
+        self.assertIn("specs.areas", done.stdout)
+
     def test_a_repeated_key_and_a_refused_store_read_are_both_said(self):
         path = self.clone("a")
         config = Path(path) / ".agents" / "quenching.json"

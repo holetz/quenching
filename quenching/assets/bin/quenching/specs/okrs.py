@@ -5,8 +5,8 @@ history?}`. A key result says what it expects from a spec that contributes to it
 number, in a fixed unit) or a `participation` (the link alone). `when` says when a spec counts and
 `how` how to measure it: both are instructions read by the agent that concludes a spec.
 
-`specs.okrs` is the list a store that holds no elements carries (what a migration to a tracker
-leaves in the configuration); on the git store the two are read as one, the element winning by id.
+`specs.okrs` is the list a store that holds no elements carries; on the git store the two are read as
+one, the element winning by id.
 
 What a spec gave a key result is a CONTRIBUTION, held in the spec's `okr.json` artifact as
 `{contributions: [{okr, kr, status, value?, unit?, basis?, evidence?, why, by, agent, at}],
@@ -370,15 +370,23 @@ def _progress(result: dict, value) -> float | None:
     return round(min(max(done / span, 0), 1), 4) if span else None
 
 
-def totals(result: dict, held: dict, gone: frozenset | set = frozenset()) -> dict:
+#: Why the delivery rule keeps the contribution of an archived spec out: its PR is not merged, or was not read.
+UNPROVEN = ("unmerged", "unread")
+
+
+def totals(result: dict, held: dict, gone: frozenset | set = frozenset(), doubts: dict | None = None) -> dict:
     """What the contributions of `held` (`{spec id: row}`) add up to for one key result, measured
     and estimated always apart. A `planned` one is listed and counts nowhere. A value with no
     evidence (`noEvidence`), past the limit or no number (`outOfRange`), or in another unit
     (`otherUnit`) is listed and left out, as is every contribution of an abandoned spec (`gone`,
-    listed in `abandoned`). `count` is how many `specs` there are and `progress` how far each
+    listed in `abandoned`), and every one that is not `planned` of a spec in `doubts` (`{spec id: one of
+    UNPROVEN}`, listed under that name): with any `unread`, `floor` says the totals lack it. `count` is how many `specs` there are and `progress` how far each
     total is from the baseline to the target."""
     every = sorted(held, key=lambda i: (len(str(i)), str(i)))
-    ids = [i for i in every if i not in gone]
+    kept = [i for i in every if i not in gone]
+    unproven = {key: [i for i in kept if (doubts or {}).get(i) == key and held[i].get("status") != "planned"]
+                for key in UNPROVEN}
+    ids = [i for i in kept if not any(i in found for found in unproven.values())]
     valued = [i for i in ids if held[i].get("status") == "valued"]
     bare = [i for i in valued if not _backed(held[i])]
     wild = [i for i in valued if not _countable(held[i].get("value"))]
@@ -388,8 +396,11 @@ def totals(result: dict, held: dict, gone: frozenset | set = frozenset()) -> dic
            "planned": [i for i in ids if held[i].get("status") == "planned"],
            "pending": [i for i in ids if held[i].get("status") == "pending"]}
     out["count"] = len(out["specs"])
-    if len(ids) < len(every):
+    if len(kept) < len(every):
         out["abandoned"] = [i for i in every if i in gone]
+    out.update({key: found for key, found in unproven.items() if found})
+    if unproven["unread"]:
+        out["floor"] = True
     if result.get("kind") == "measure":
         for basis in BASES:
             rows = [held[i] for i in sound if i not in other and held[i].get("basis") == basis]

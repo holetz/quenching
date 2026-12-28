@@ -26,6 +26,10 @@ The call is all or nothing. It refuses with exit 2 and writes none of them on:
 - an empty body (`sp-write-empty-body`): a section with nothing in it is `- none — <reason>`;
 - a repeated heading, or one outside the canonical thirteen.
 
+**To add to a section, pass `append=true`**: the body is only the addition and lands after what is
+there (not with `scope`). A write without it that drops lines answers `removed` and the way back:
+`restore`, a command that prints the document as it was, or `previous`, the old text.
+
 With no server, the CLI takes the same set as a stream on stdin, each body opened by its
 `## <Heading>` line: `cq specs section "<slug>" "<Heading>,<Other Heading>" --write`, <!-- cli: fallback -->
 with the heredoc delimiter quoted (`<<'BODY'`). The headings in the stream must equal the ones on the
@@ -75,11 +79,11 @@ Four sub-headings, the first one machine-checked:
 ```markdown
 ### Standards this spec will write into docs/standards/
 
-- `docs/standards/auth/session-tokens.md` — how a session token is minted and revoked
+- `docs/standards/<area>/session-tokens.md` — how a session token is minted and revoked
 
 ### Standards at `authority: background` this spec may resolve
 
-- `docs/standards/auth/rotation.md` — proves out, promote to `current` if it holds
+- `docs/standards/<area>/rotation.md` — proves out, promote to `current` if it holds
 
 ### Product code this spec expects to touch
 
@@ -95,7 +99,7 @@ Four sub-headings, the first one machine-checked:
 `sp-impact-uncovered` (warn) for any `docs/standards/**.md` path under it that no `## Tasks` item
 names. Without the sub-heading, or with an unfilled `<placeholder>`, nothing is checked. A standard
 named here and by a task is written during execution; what the work merely reveals is one
-`specs_write(verb="discover")` line, written at conclude
+finding in the registry (`finding-new`), written at conclude
 ([execution-delegation.md](.agents/quenching/references/specs-execute/execution-delegation.md) §Declared
 versus emergent `/docs/`).
 
@@ -136,7 +140,7 @@ Shape it so `/quenching-specs execute` can walk it top to bottom:
 - **Where dependency leaves a choice, group by file.** A section is the unit execution delegates, so
   tasks over one file in one section cost one read of it. A `[P]` group also lives inside one section.
 - **Give each declared standard its own task**, naming the path in the task text:
-  `- [ ] 4.1 Write docs/standards/auth/session-tokens.md (authority: current once proved)`.
+  `- [ ] 4.1 Write docs/standards/<area>/session-tokens.md (authority: current once proved)`.
 - **Put verification in the list.** Each section that delivers behavior a user observes has at least
   one `verify:` that exercises it through the real surface: the `cq <verb>` itself, the HTTP call, the
   browser.
@@ -251,15 +255,13 @@ without the marker run serially.
 `per-task` / `per-section` (default) / `end-of-plan`, in frontmatter. It says when the checks run;
 `verify:` says what runs.
 
-## `## Discoveries` and `## Outcome`
+## `## Execution`, the `blocked:` section and `## Outcome`
 
-**`## Discoveries`** takes one line per finding during execution, by `specs_write(verb="discover")`.
-Record every finding: `/quenching-specs develop` judges later and resolves each line in place:
-
-```markdown
-- the rate limiter double-counts retries -> promoted: fix-retry-accounting
-- the config loader is slow on cold start -> dismissed: acceptable, runs once
-```
+**`## Execution`** is the proof of the build, written by `cq`: `files-added:`, a reopened task or spec, a
+taken lease (`claim:`). **`## Discoveries`** takes block lines only, `blocked:` and `unblocked:`, by
+`specs_write(verb="discover")`; a `decision:` line lands in `## Design`. A finding goes to the registry
+(`specs_write(verb="finding_new")`, `finding-new`), never into the spec; an older spec's other lines are
+read as old notes.
 
 **`## Outcome`** is the archive gate, written at close-out: what shipped, what was left out, what the
 next reader needs. For an abandoned spec, the reason it will not be built.

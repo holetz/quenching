@@ -17,8 +17,7 @@ the table and prove that no original was lost:
 specs_write(verb="artifact_write", spec=<id>, name="test-cost.json", from_path=<file in the work area>)
 specs_external(verb="test_cost", spec=<id>, check=true, specs=["<ids>"])
 ```
-The table's shape is `/docs/standards/workflows/release-flow.md` §The record and the artifact; each
-row's `covers` names the originals. `uncovered` (exit 1) → fix the consolidation, never the index.
+The table is `{"version": 1, "currency", "threshold", "tests": [{"test", "minutes", "estimated", "actual", "cut", "covers": [originals]}]}`; the check reads `test`, `cut` and `covers`. `uncovered` (exit 1) → fix the consolidation, never the index.
 
 **c. The cost gate**, only with `testCost` declared:
 ```text

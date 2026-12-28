@@ -1,10 +1,15 @@
 ### 4. Compose
-Skip where the spec is already `ready`. Otherwise load the mechanics every stage shares, before the
+Skip where the spec is already `ready`. A repair is composed as [repair.md](.agents/quenching/references/specs-execute/repair.md)
+§The entry says (one task for each finding, its id in the title, `per-task`) and skips step 5.
+Otherwise load the mechanics every stage shares, before the
 first question:
 
 ```text
 components_read(verb="read", path=".agents/quenching/references/specs-develop/questions.md", sections=["§The four shared mechanics", "§Gathering the evidence"])
 ```
+
+Text drawn from a real target follows **What may leave a real target** in
+[execute step 4](.agents/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md).
 
 Follow §Compose. The track decides who answers:
 
@@ -24,6 +29,12 @@ For each task, also settle `[P]`, `files:`, `pattern:` and **which tests does th
 test whose diff the task produces goes in its `files:`
 ([artifacts.md](.agents/quenching/references/specs-develop/artifacts.md) §Execution metadata): left
 out, the verifier fails the branch for scope.
+
+**New text in an agent or command body:** read `components_read(verb="bench")` and write in
+`## Impact` the headroom in tokens (4 characters each): an agent's `agentBudget` less its
+`agentTokens`, on the tightest harness; a specs flow's `budget` less `tokens`. Another command body
+has lint's 12 KiB (`sk-body-size`). Text that does not fit is shortened or paid for by a cut, under
+the same budget.
 
 **Human attention.** The `effort` read shows a default. Record nothing, except when the tasks name
 an action outside the system (a credential, an account, a purchase, a manual deploy: `act` above 0)

@@ -15,6 +15,17 @@ denylist: a test that needs denylist terms writes a fixture of its own.
 processes inherit whichever is set. `conftest.py` imports this module for pytest; a test file run
 as a script has only its own import of it.
 
+**Session stores.** `$QUENCHING_OPENCODE_DB` and `$QUENCHING_TRANSCRIPTS_ROOT` point under the null
+device too, an inherited value included, so by default a test reads no session history of the machine:
+a test that needs one declares its own fixture. An inherited `XDG_DATA_HOME`, which names OpenCode's
+store when `$QUENCHING_OPENCODE_DB` is unset, is removed, so a fake home is enough for both stores. A
+test that unsets a variable, or hands a child a hand-built environment, with no fake home still
+reaches the real store.
+
+**Crash reports.** `$APPORT_REPORT_DIR` is the null device, an inherited value included: a child that
+a test crashes on purpose still prints its traceback, and Ubuntu's apport cannot create a report
+folder there, so it files nothing. The machine's apport configuration is untouched.
+
 **The temp root.** A run that did not come through the gate (`scripts/verify_repo.sh`) resolves one
 here, through the same `scripts.toolchain.tmproot` the gate calls, and points `TMPDIR`/`TEMP`/`TMP`
 at a per-run directory under it so workers, `git` children and every `tempfile` call share it. The
@@ -32,6 +43,11 @@ skipped, and the repository's own settings still win. Without it a developer's h
 needs a different value sets it on the repository it creates. Identity deliberately stays out of the
 file: the suite sets `user.name`/`user.email` per repository, and a command-scope value would hide
 what `test_identity_allowlist` is exercising.
+
+**`gh` and `az`.** No test reaches the machine's own: a `gh` and an `az` that only fail, naming the
+test that called them, come first in `PATH`, and a test that needs an answer puts its own fake ahead
+of them. `GH_TELEMETRY=0` keeps a `gh` reached some other way (on Windows, a bare `gh` passes over
+the `.cmd` stand-in) from leaving a detached telemetry process behind.
 
 **Session isolation.** `$COPILOT_HOME` and `$QUENCHING_COPILOT_HOME` are removed from the environment, as
 the gate does, so a suite run directly from inside the client never measures the operator's session:
@@ -59,11 +75,15 @@ from scripts.toolchain import tmproot  # noqa: E402
 # in `GIT_CONFIG_COUNT` pairs: command-scope configuration outranks a repository's own, and two
 # tests set `core.autocrlf`/`init.defaultBranch` locally and read the value back. A global file is
 # overridden by the repository, which is the precedence a test expects.
+# `maintenance.auto` as well as `gc.auto`: not every git reads `gc.auto = 0` as "start no
+# maintenance" behind a commit or a fetch, and no test may leave a process writing in its folder.
 _GIT_CONFIG = """[core]
 \tfsync = none
 \tfsyncMethod = batch
 [gc]
 \tauto = 0
+[maintenance]
+\tauto = false
 [init]
 \tdefaultBranch = main
 [commit]
@@ -93,6 +113,24 @@ for _key in [key for key in os.environ
              if key == "GIT_CONFIG_COUNT" or key.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
     del os.environ[_key]
 
+os.environ["GH_TELEMETRY"] = "0"
+# Once per process tree: a child that imports this module must not move these ahead of a test's fake.
+_STAND_INS = "QUENCHING_TEST_STAND_INS"
+if not os.environ.get(_STAND_INS):
+    _stand_ins = pathlib.Path(tempfile.mkdtemp(prefix="quenching-standins-", dir=_run_root))
+    for _tool in ("gh", "az"):
+        _said = f"test suite stand-in: the machine's {_tool} is out of reach; declare a fake. Called by"
+        if os.name == "nt":
+            _stand_in = _stand_ins / f"{_tool}.cmd"
+            _stand_in.write_text(f"@echo {_said} %PYTEST_CURRENT_TEST% 1>&2\n@exit /b 1\n", encoding="utf-8")
+        else:
+            _stand_in = _stand_ins / _tool
+            _stand_in.write_text(f'#!/bin/sh\necho "{_said}'
+                                 ' ${PYTEST_CURRENT_TEST:-an unnamed test}" >&2\nexit 1\n', encoding="utf-8")
+            _stand_in.chmod(0o755)
+    os.environ[_STAND_INS] = str(_stand_ins)
+    os.environ["PATH"] = str(_stand_ins) + os.pathsep + os.environ.get("PATH", os.defpath)
+
 _denylist_dir = tempfile.mkdtemp(prefix="quenching-test-denylist-")
 atexit.register(shutil.rmtree, _denylist_dir, True)
 _empty_denylist = pathlib.Path(_denylist_dir, "denylist.txt")
@@ -101,6 +139,12 @@ os.environ["QUENCHING_DENYLIST_FILE"] = str(_empty_denylist)
 
 # A path under the null device cannot exist, nor be created.
 os.environ["QUENCHING_USER_CONFIG"] = os.path.join(os.devnull, "no-user-config.json")
+os.environ["QUENCHING_OPENCODE_DB"] = os.path.join(os.devnull, "no-opencode.db")
+os.environ["QUENCHING_TRANSCRIPTS_ROOT"] = os.path.join(os.devnull, "no-transcripts")
+# Without `QUENCHING_OPENCODE_DB` the store is found through this, ahead of the home.
+os.environ.pop("XDG_DATA_HOME", None)
+# Ubuntu's apport hook writes a report to /var/crash for an uncaught traceback of a script under /var.
+os.environ["APPORT_REPORT_DIR"] = os.devnull
 
 # The Copilot client exports its home to every child, so a suite started from inside it would read
 # the operator's real store; the gate unsets these too. A test that needs one declares it itself.

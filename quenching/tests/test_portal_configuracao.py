@@ -8,9 +8,10 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
-from quenching.config import schema_payload
+from quenching.config import guide, layers, schema_payload
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, configuracao
 from quenching.specs.backends.memory import MemoryBackend
@@ -57,7 +58,7 @@ class Read(Case):
         row = shell["panels"][0]
         self.assertEqual((row["id"], row["section"], row["screen"], row["cli"]),
                          ("configuracao", "settings", "/screens/configuracao.js", "cq config schema --values"))
-        self.assertEqual((row["summary"]["state"], row["reads"], row["writes"]), ("ok", ["schema"], ["set"]))
+        self.assertEqual((row["summary"]["state"], row["reads"], row["writes"]), ("ok", ["guide", "schema"], ["apply", "set"]))
         self.assertRegex(row["summary"]["text"], r"^\d+ chaves$")
 
     def test_the_brand_in_force_shows_its_value_and_its_layer(self):
@@ -131,15 +132,15 @@ class Write(Case):
         status, body = self.set(layer="local", confirm=True)
         self.assertEqual((status, body["code"]), (400, "cq-config-scope-project"))
 
-    def test_a_private_key_goes_to_the_local_layer_alone(self):
+    def test_a_private_key_stays_out_of_the_layers_the_team_shares(self):
         data = {"key": "shared.denylistFile", "value": "~/terms.txt"}
         for confirm in (False, True):
             status, body = self.set(**data, layer="project", confirm=confirm)
             self.assertEqual((status, body["code"]), (400, "cq-config-scope-private"))
         self.assertFalse(self.project.exists())
         self.assertEqual(self.set(**data, layer="local", confirm=True)[0], 200)
-        screen = pathlib.Path(configuracao.__file__).parents[4] / "portal/shell/screens/configuracao.js"
-        self.assertIn('row.scope === "private" ? ["local"]', screen.read_text(encoding="utf-8"))
+        row = self.get("/api/panels/configuracao/schema?key=shared.denylistFile")[1]["keys"][0]
+        self.assertEqual(["user", "local"], row["layers"])
 
     def test_bad_requests_are_refused_and_touch_no_file(self):
         cases = [({"layer": "user"}, "sp-settings-bad-layer"), ({"value": "nope"}, "cq-config-value-invalid"),
@@ -158,10 +159,108 @@ class Write(Case):
         self.assertEqual((status, body["code"]), (409, "cq-config-unparseable"))
         self.assertEqual(self.project.read_text(), "[1]")
 
-    def test_a_refusal_carries_the_remedy_the_screen_shows(self):
+    def test_a_refusal_says_what_to_correct_in_one_sentence_of_the_portal(self):
         self.project.parent.mkdir(parents=True)
         self.project.write_text("[1]")
-        self.assertIn("remedy", self.set(confirm=True)[1])
+        body = self.set(confirm=True)[1]
+        self.assertEqual(("a configuração não foi gravada: confira a chave, o valor, a camada e o arquivo; o detalhe está "
+                          "no terminal do portal", "fix the file by hand; set never rewrites a file it cannot read"),
+                         (body["message"], body.get("remedy")))
+
+
+class Guide(Case):
+    def test_the_screen_gets_the_place_the_editor_and_the_words_of_each_key(self):
+        status, body = self.get("/api/panels/configuracao/guide")
+        self.assertEqual(200, status, body)
+        self.assertEqual({"groups", "sections", "keys", "words"}, set(body))
+        self.assertEqual({row["key"] for row in self.get("/api/panels/configuracao/schema")[1]["keys"]},
+                         set(body["words"]["keys"]))
+        self.assertEqual(guide.words("pt-BR"), body["words"])
+        status, _, raw = self.portal.handle("GET", "/api/panels/configuracao/guide", {**AUTH, "X-Quenching-Language": "en"})
+        self.assertEqual(guide.words("en"), json.loads(raw)["words"])
+
+
+class Apply(Case):
+    def setUp(self):
+        super().setUp()
+        self.user = pathlib.Path(self.tmp, "home", "config.json")
+        env = mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": str(self.user), "QUENCHING_AGENT": "0"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def apply(self, *changes, **data):
+        body = {"changes": [{"action": "set", **item} for item in changes], **data}
+        status, _, raw = self.portal.handle("POST", "/api/panels/configuracao/apply", JSON, json.dumps(body).encode())
+        return status, json.loads(raw)
+
+    def confirm(self, *changes):
+        seen = self.apply(*changes)[1]
+        return self.apply(*changes, confirm=True, versions={file["layer"]: file["version"] for file in seen["files"]})
+
+    TWO = ({"key": KEY, "layer": "project", "value": "off"}, {"key": "shared.autonomy.merge", "layer": "user", "value": "never"})
+
+    def test_the_review_shows_the_lines_of_each_file_and_writes_nothing(self):
+        status, body = self.apply(*self.TWO)
+        self.assertEqual((200, True, []), (status, body["dryRun"], body["errors"]), body)
+        self.assertEqual([("user", True), ("project", True)], [(file["layer"], file["new"]) for file in body["files"]])
+        self.assertIn({"op": "+", "text": '      "enforce": "off"'}, body["files"][1]["lines"])
+        self.assertFalse(self.project.exists() or self.user.exists())
+
+    def test_the_confirmation_writes_every_file_and_the_read_returns_each_layer(self):
+        self.assertEqual((200, ["user", "project"]), (lambda s, b: (s, b["written"]))(*self.confirm(*self.TWO)))
+        schema = self.get("/api/panels/configuracao/schema")[1]
+        self.assertEqual({"project": "off"}, schema["declared"][KEY])
+        self.assertEqual("user", schema["values"]["shared.autonomy.merge"]["source"])
+        status, body = self.confirm({"key": KEY, "layer": "project", "action": "unset"},
+                                    {"key": "specs.subjects", "layer": "project",
+                                     "value": {"core": {"name": "Core", "description": "the library"}}})
+        self.assertEqual((200, ["project"]), (status, body["written"]))
+        self.assertEqual({"specs": {"subjects": {"core": {"name": "Core", "description": "the library"}}}},
+                         json.loads(self.project.read_text()))
+
+    def test_each_change_that_is_not_accepted_says_why_and_no_file_is_written(self):
+        wrong = ({"key": KEY, "layer": "project", "value": "nope"}, {"key": KEY, "layer": "local", "value": "off"},
+                 {"key": "specs.subjects", "layer": "project", "value": {"core": {"name": "Core"}}},
+                 {"key": "specs.tagCatalog", "layer": "branch", "value": {"a": "x"}})
+        status, body = self.apply(*wrong)
+        self.assertEqual(200, status, body)
+        self.assertEqual(["cq-config-value-invalid", "cq-config-scope-project", "cq-config-value-invalid",
+                          "cq-config-no-branch"], [error["code"] for error in body["errors"]])
+        self.assertEqual("Este valor não cabe nesta configuração.", body["errors"][2]["message"])
+        self.assertIn("description", body["errors"][2]["detail"])
+        self.assertEqual(400, self.apply(*wrong, confirm=True, versions={})[0])
+        self.assertFalse(self.project.exists() or self.local.exists())
+
+    def test_a_file_that_changed_after_the_review_keeps_every_layer_as_it_was(self):
+        seen = {file["layer"]: file["version"] for file in self.apply(*self.TWO)[1]["files"]}
+        self.assertEqual("sp-settings-version-missing", self.apply(*self.TWO, confirm=True)[1]["code"])
+        self.project.parent.mkdir(parents=True, exist_ok=True)
+        self.project.write_text('{"backend": "git"}', encoding="utf-8")
+        status, body = self.apply(*self.TWO, confirm=True, versions=seen)
+        self.assertEqual((409, "cq-config-changed"), (status, body["code"]))
+        self.assertEqual("A camada projeto mudou depois da revisão, e nada foi gravado. Revise de novo.", body["message"])
+        self.assertEqual('{"backend": "git"}', self.project.read_text())
+        self.assertFalse(self.user.exists())
+
+    def test_a_write_that_stops_halfway_says_what_is_on_disk(self):
+        real = layers.save
+        def failing(root, layer):
+            if layer.name == "project":
+                raise PermissionError(13, "denied", str(self.project))
+            real(root, layer)
+        with mock.patch.object(layers, "save", failing):
+            status, body = self.confirm(*self.TWO)
+        self.assertEqual((409, ["user"]), (status, body["changed"]))
+        self.assertTrue(body["message"].startswith("Gravado em usuário; a camada projeto não foi gravada: "), body)
+        self.assertNotIn(self.tmp, json.dumps(body))
+        self.assertTrue(self.user.exists())
+
+    def test_a_request_with_no_list_of_changes_is_refused(self):
+        for changes in ([], None, ["x"], [{"key": KEY, "layer": "project", "action": "set"}], [dict(self.TWO[0], action="set")] * 2):
+            status, _, raw = self.portal.handle("POST", "/api/panels/configuracao/apply", JSON,
+                                                json.dumps({"changes": changes}).encode())
+            self.assertEqual((400, "sp-settings-bad-input"), (status, json.loads(raw)["code"]))
+        self.assertEqual("sp-settings-bad-layer", self.apply({"key": KEY, "layer": "zz", "value": "off"})[1]["code"])
 
 
 class ReadOnly(Case):

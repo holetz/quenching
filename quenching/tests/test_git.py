@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 from _tools import fake_tool
 from quenching.git.base import (_init_default_branch, _is_host_default, _origin_head_branch,
                                 resolve_base)
@@ -714,6 +715,14 @@ class Audit(RepoCase):
         return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
                         "--branch", "spec/1")["grants"]
 
+    def _commit_gate(self, text: str, msg: str = "gate", command: str = "bash scripts/gate.sh"):
+        """A gate script and the declaration that names it: nothing else tells the audit its name."""
+        self._commit_file("scripts/gate.sh", text, msg)
+        self._declare(ci=command)
+
+    def _declare(self, **scopes):
+        self._commit_file(".agents/quenching.json", json.dumps({"proof": {"cost": {"scopes": scopes}}}), "declare")
+
     def _lowered(self):
         return _cq_json(self.repo, "audit", "--worktree", self.wt, "--base", "main",
                         "--branch", "spec/1")["lowered"]
@@ -858,7 +867,7 @@ class Audit(RepoCase):
         for gate in gates:
             with self.subTest(gate=gate):
                 self.setUp()
-                self._commit_file("scripts/verify_repo.sh", gate, "gate")
+                self._commit_gate(gate)
                 root = gate.count("$ROOT")
                 src = "def t():\n    assert 1\n"
                 a, b = ("test_a.py", "test_b.py") if root else ("tests/test_a.py", "tests/test_b.py")
@@ -871,13 +880,13 @@ class Audit(RepoCase):
         for gate in ("python3 -m pytest tests\n", 'python3 -m unittest discover -s "$OTHER"\n'):
             with self.subTest(gate=gate):
                 self.setUp()
-                self._commit_file("scripts/verify_repo.sh", gate, "gate")
+                self._commit_gate(gate)
                 got = self._lowered_after({"tests/test_a.py": src}, "tests/test_a.py", {"tests/test_b.py": src})
-                self.assertEqual(got, {("scripts/verify_repo.sh", "warn", "discover-unrecognized")})
+                self.assertEqual(got, {("scripts/gate.sh", "warn", "discover-unrecognized")})
                 self.tearDown()
 
     def test_lowered_fails_a_move_to_a_folder_the_quoted_discover_does_not_reach(self):
-        self._commit_file("scripts/verify_repo.sh", "python3 -m unittest discover -s tests -p 'test_*.py'\n", "gate")
+        self._commit_gate("python3 -m unittest discover -s tests -p 'test_*.py'\n")
         got = self._lowered_after({"tests/test_a.py": "def t():\n    assert 1\n"},
                                   "tests/test_a.py", {"attic/tests/test_a.py": "def t():\n    assert 1\n"})
         self.assertEqual(got, {("tests/test_a.py", "fail", "test-deleted")})
@@ -889,7 +898,7 @@ class Audit(RepoCase):
                            ("lib/tests/a_cases.py", {("lib/tests/test_a.py", "fail", "test-deleted")})):
             with self.subTest(dest=dest):
                 self.setUp()
-                self._commit_file("scripts/verify_repo.sh", gate, "gate")
+                self._commit_gate(gate)
                 got = self._lowered_after({"lib/tests/test_b.py": "def t():\n    assert 1\n",
                                            "lib/tests/test_a.py": "def t():\n    assert 1\n"},
                                           "lib/tests/test_a.py",
@@ -934,52 +943,81 @@ class Audit(RepoCase):
                 self.tearDown()
 
     def test_lowered_reads_a_removed_gate_line_that_starts_with_dashes(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\n--strict\nrun one\n", "gate")
+        self._commit_gate("# gate\n--strict\nrun one\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\n", "shrink")
+        self._commit_file("scripts/gate.sh", "# gate\nrun one\n", "shrink")
         got = self._lowered()
         self.assertEqual([(e["kind"], e["detail"]) for e in got], [("gate-shrunk", ["--strict"])])
 
     def test_lowered_fails_a_shrunk_gate_and_ignores_growth(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\nrun two\n", "gate")
+        self._commit_gate("# gate\nrun one\nrun two\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\nrun two\nrun three\n", "grow")
+        self._commit_file("scripts/gate.sh", "# gate\nrun one\nrun two\nrun three\n", "grow")
         self.assertEqual(self._lowered(), [])
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun one\nrun three\n", "shrink")
+        self._commit_file("scripts/gate.sh", "# gate\nrun one\nrun three\n", "shrink")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                          [("fail", "gate-shrunk", ["run two"])])
 
     def test_lowered_reads_a_superset_rewrite_as_strengthened_and_a_dropped_token_as_shrunk(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A B\nrun one\n", "gate")
+        self._commit_gate("# gate\nunset A B\nrun one\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A B C\nrun one\n", "strengthen")
+        self._commit_file("scripts/gate.sh", "# gate\nunset A B C\nrun one\n", "strengthen")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                          [("info", "strengthened", "unset A B C")])
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A C\nrun one\n", "drop")
+        self._commit_file("scripts/gate.sh", "# gate\nunset A C\nrun one\n", "drop")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"]) for e in got], [("fail", "gate-shrunk")])
 
     def test_lowered_fails_a_gate_line_commented_or_neutralized_as_shrunk(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nunset A B\nrun one\n", "gate")
+        self._commit_gate("# gate\nunset A B\nrun one\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
         for text, lost in (("# gate\n# unset A B\nrun one\n", "unset A B"),
                            ("# gate\nunset A B\ntrue || run one\n", "run one"),
                            ("# gate\nunset A B\nrun one || true\n", "run one")):
             with self.subTest(text=text):
-                self._commit_file("scripts/verify_repo.sh", text, "neutralize")
+                self._commit_file("scripts/gate.sh", text, "neutralize")
                 got = self._lowered()
                 self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                                  [("fail", "gate-shrunk", [lost])])
 
     def test_lowered_lets_one_added_line_absolve_one_removed_line(self):
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun x\nrun x\n", "gate")
+        self._commit_gate("# gate\nrun x\nrun x\n")
         _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
-        self._commit_file("scripts/verify_repo.sh", "# gate\nrun x y\n", "merge")
+        self._commit_file("scripts/gate.sh", "# gate\nrun x y\n", "merge")
         got = self._lowered()
         self.assertEqual([(e["severity"], e["kind"], e["detail"]) for e in got],
                          [("info", "strengthened", "run x y"), ("fail", "gate-shrunk", ["run x"])])
+
+    def test_lowered_fails_a_declared_scope_changed_or_removed_and_ignores_the_task_and_a_new_one(self):
+        def at_base(**scopes):
+            self._declare(**scopes)
+            _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
+        at_base(ci="pytest", task="pytest <path>")
+        self._declare(ci="pytest", close="pytest tests/unit", task="pytest -x <path>")
+        self.assertEqual(self._lowered(), [])
+        self._declare(ci="pytest tests/unit")
+        self.assertEqual([(e["path"], e["severity"], e["kind"], e["detail"]) for e in self._lowered()],
+                         [(".agents/quenching.json", "fail", "gate-shrunk", ["ci: pytest -> pytest tests/unit"])])
+        self._commit_file(".agents/quenching.json", "{", "break")
+        self.assertEqual([e["detail"] for e in self._lowered()], [["ci: pytest -> (removed)"]])
+
+    def test_lowered_reads_the_gate_script_from_the_base_never_from_the_branch(self):
+        self._commit_gate("run one\nrun two\n", command="CI=1 bash -c './scripts/gate.sh --all; pip install -r r.txt'")
+        self._commit_file("r.txt", "a==1\n", "data")
+        _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
+        self._commit_file("scripts/gate.sh", "run one\n", "shrink")
+        self._commit_file("r.txt", "a==2\n", "data")
+        self._declare(ci="true")
+        self.assertEqual({(e["path"], e["kind"]) for e in self._lowered()},
+                         {("scripts/gate.sh", "gate-shrunk"), (".agents/quenching.json", "gate-shrunk")})
+
+    def test_lowered_knows_no_gate_script_where_nothing_is_declared(self):
+        self._commit_file("scripts/verify_repo.sh", "run one\nrun two\n", "undeclared")
+        _run(self.repo, "merge", "-q", "--ff-only", "spec/1")
+        self._commit_file("scripts/verify_repo.sh", "run one\n", "shrink")
+        self.assertEqual(self._lowered(), [])
 
     def test_lowered_watches_a_toolchain_helper_the_gate_calls(self):
         self._commit_file("scripts/toolchain/helper.py", "one\ntwo\n", "helper")
@@ -2007,8 +2045,8 @@ SRC, MOD = "quenching", "integrations/" + "m"
 
 
 class AuditGenerated(RepoCase):
-    """`generated`: the changed paths that are a byte-for-byte copy of their source in a module the
-    BASE manifest declares. Nothing of the branch is executed."""
+    """`generated` proves no copy by a module tree an old manifest names: only the guard package has
+    one (`test_git_audit_guard_copies.py`). Nothing of the branch is executed."""
 
     def setUp(self):
         super().setUp()
@@ -2042,9 +2080,9 @@ class AuditGenerated(RepoCase):
         self.assertTrue(payload["complete"], payload["errors"])
         return payload["generated"]
 
-    def test_a_reproduced_copy_is_generated_and_its_source_is_not(self):
+    def test_a_copy_in_a_module_of_an_old_manifest_is_a_change_like_any_other(self):
         got = self._generated({f"{SRC}/commands/x.md": "y\n", f"{MOD}/commands/x.md": "y\n"})
-        self.assertEqual(got, [f"{MOD}/commands/x.md"])
+        self.assertEqual(got, [])
 
     def test_a_hand_edited_copy_is_not_generated(self):
         self.assertEqual(self._generated({f"{MOD}/commands/x.md": "edited\n"}), [])
@@ -2239,11 +2277,7 @@ class AuditRelocation(RepoCase):
         return payload
 
     def _grants_of(self, tools: str) -> list:
-        return self._payload({f"{MOD}/agents/w.md": self.AGENT.format(tools=tools)})["grants"]
-
-    def test_a_reproduced_copy_adds_no_grant(self):
-        text = self.AGENT.format(tools="Agent(quenching:w), Read")
-        self.assertEqual(self._payload({f"{MOD}/agents/w.md": text})["grants"], [])
+        return self._payload({f"{SRC}/agents/w.md": self.AGENT.format(tools=tools)})["grants"]
 
     def test_a_namespace_swap_by_the_base_manifest_adds_no_grant(self):
         self.assertEqual(self._grants_of("Agent(m:w), Read"), [])
@@ -3444,7 +3478,7 @@ class PushVerb(RepoCase):
 
 
 class BoardsGate(RepoCase):
-    """The publication gate: a repository whose specs or cards live on Azure Boards proves the
+    """The publication gate: a repository whose cards live on Azure Boards proves the
     identity reads them before `cq git push` or `cq git pr create` writes to the remote."""
 
     URI_TAIL = "/_apis/wit/classificationnodes/areas?$depth=0&api-version=7.1"
@@ -3458,13 +3492,11 @@ class BoardsGate(RepoCase):
     def test_cards_on_boards_ask_azure_for_the_resolved_project(self):
         from quenching.git import push
         from quenching.specs.backends import azure
-        for cfg in ({"backend": "git", "card": {"provider": "azure-boards"}},
-                    {"backend": "azure-boards"}):
-            with mock.patch("quenching.specs.config.load_config", return_value=cfg), \
-                    mock.patch.object(azure, "azure_boards_preflight",
-                                      return_value={"code": "x"}) as probe:
-                self.assertEqual(push.boards_gate(self.repo), {"code": "x"}, cfg)
-            probe.assert_called_once()
+        cfg = {"backend": "git", "card": {"provider": "azure-boards"}}
+        with mock.patch("quenching.specs.config.load_config", return_value=cfg), \
+                mock.patch.object(azure, "azure_boards_preflight", return_value={"code": "x"}) as probe:
+            self.assertEqual(push.boards_gate(self.repo), {"code": "x"})
+        probe.assert_called_once()
 
     def _probe(self, code: int, err: str = "", out: str = "") -> tuple[dict, list]:
         from quenching.specs.backends import azure
@@ -3712,6 +3744,16 @@ class PrChecksVerb(RepoCase):
                                               {"name": "old", "result": "cancelled"}])
         self.assertEqual(payload["checks"], ["gate", "lint", "old"])
 
+    def test_a_required_skipped_check_does_not_hide_the_one_that_passed(self):
+        self.env["FAKE_GH_REQUIRED"] = '[{"name":"gate"},{"name":"verifier"}]'
+        payload = self._read('[{"name":"gate","bucket":"skipping"},'
+                             '{"name":"verifier","bucket":"pass"}]')
+        self.assertEqual(("skipped", ["gate", "verifier"], ["gate"]),
+                         (payload["state"], payload["checks"], payload["skippedRequired"]))
+        self.assertIn("required and skipped: gate", payload["message"])
+        self.assertEqual([{"name": "gate", "result": "skipped"},
+                          {"name": "verifier", "result": "pass"}], payload["results"])
+
     def test_none_says_when_the_token_cannot_read_checks_or_the_api_is_unreachable(self):
         denied = self._read("", "1", "HTTP 403: Resource not accessible by personal access token")
         self.assertEqual((denied["state"], denied["reason"]), ("none", "permission"))
@@ -3730,7 +3772,8 @@ class PrChecksVerb(RepoCase):
         by_url = self._read(green)
         env = {**self.env, "FAKE_GH_CHECKS": green,
                "FAKE_GH_VIEW": json.dumps({"number": 42, "state": "OPEN", "url": self.URL,
-                                           "baseRefName": "main", "headRefName": "x"})}
+                                           "baseRefName": "main", "headRefName": "x",
+                                           "headRefOid": "abc123"})}
         proc = _cq(self.repo, "pr", "checks", "--number", "42", env=env)
         self.assertEqual((proc.returncode, json.loads(proc.stdout)), (0, by_url))
 
@@ -3937,6 +3980,11 @@ class PullRequestVerbs(RepoCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         spec = str(json.loads(made.stdout)["id"])
+        filled = subprocess.run(
+            [*specs, "section", spec, ",".join(_ready.headings()), "--write"],
+            input=_ready.markdown(), cwd=self.repo, capture_output=True, text=True,
+            env=self.env, timeout=60)
+        self.assertEqual(filled.returncode, 0, filled.stdout + filled.stderr)
         for head in {"plan/1-x", f"plan/{spec}-x"}:   # `pr create` reads the head on origin
             _run(self.repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}")
         return spec, specs
@@ -4218,8 +4266,15 @@ class PullRequestVerbs(RepoCase):
     def _azure_origin(self):
         _run(self.repo, "remote", "add", "origin", "https://dev.azure.com/o/p/_git/r")
 
-    def test_azure_create_has_a_fixed_argv_with_no_completion_or_bypass(self):
+    def _azure_cards(self):
+        """`_azure_origin`, with the cards of its specs on Azure Boards."""
         self._azure_origin()
+        config = pathlib.Path(self.repo, ".agents", "quenching.json")
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('{"specs": {"card": {"provider": "azure-boards"}}}', encoding="utf-8")
+
+    def test_azure_create_has_a_fixed_argv_with_no_completion_or_bypass(self):
+        self._azure_cards()
         proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
                    "--title", "t", "--body", "corpo", "--work-item", "5",
                    "--transition-work-items", "--json", env=self.env)
@@ -4243,7 +4298,7 @@ class PullRequestVerbs(RepoCase):
             self.assertFalse(any(a.startswith(forbidden) for a in call["argv"]), forbidden)
 
     def test_azure_create_with_an_expired_az_login_opens_no_pr(self):
-        self._azure_origin()
+        self._azure_cards()
         proc = _cq(self.repo, "pr", "create", "--base", "main", "--head", "plan/1-x",
                    "--title", "t", "--body", "corpo", "--json",
                    env={**self.env, "FAKE_AZ_REST_RC": "1"})

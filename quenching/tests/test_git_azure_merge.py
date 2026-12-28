@@ -26,7 +26,9 @@ PR = {"pullRequestId": 226343, "status": "active", "isDraft": False,
 BUILD = {"configuration": {"id": 1, "isEnabled": True, "isBlocking": True,
                            "type": {"id": azure_pull.BUILD_POLICY,
                                     "displayName": "Repository gate"}},
-         "status": "approved"}
+         "status": "approved", "context": {"buildId": 5}}
+#: `az pipelines build show` for the build behind `BUILD`: it ran for `HEAD`.
+BUILT = {"triggerInfo": {"pr.sourceSha": HEAD}}
 
 
 
@@ -34,6 +36,8 @@ _SYNC_STUBS = [mock.patch(target, return_value={"ok": True, "skipped": "test"})
                for target in ("quenching.git.pull.sync_store",
                               "quenching.git.azure_pull.sync_store",
                               "quenching.specs.commands.push.sync_store")]
+# No remote of this checkout holds the simulated head (`test_git_pr_checks_head.py` compares it).
+_SYNC_STUBS.append(mock.patch("quenching.git.pull._head_on_remote", return_value={}))
 
 
 def setUpModule():
@@ -70,6 +74,8 @@ class AzureMergeTests(unittest.TestCase):
                 return (0, json.dumps(found), "") if found else (1, "", "not found")
             if argv[:4] == ("repos", "pr", "policy", "list"):
                 return policy_code, json.dumps([BUILD] if policies is None else policies), "denied"
+            if argv[:3] == ("pipelines", "build", "show"):
+                return 0, json.dumps(BUILT), ""
             if argv[:2] == ("rest", "--method=patch"):
                 self.assertIn("--url=https://", argv[2])
                 self.assertIn("/_apis/git/repositories/repo/pullrequests/226343?", argv[2])
@@ -162,6 +168,64 @@ class AzureMergeTests(unittest.TestCase):
             "1", 226343, URL,
             subject="Merge pull request 226343 from plan/spec into master")
 
+    def test_a_head_that_only_carries_the_spec_completes_and_stamps_nothing(self):
+        pr = {**PR, "status": "completed", "sourceRefName": "refs/heads/develop",
+              "lastMergeTargetCommit": {"commitId": "b" * 40}}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "master"}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow), \
+                mock.patch("quenching.git.carried.carries", return_value=(True, "")) as read, \
+                mock.patch.object(pull, "_stamp_merge") as stamp:
+            code, result = self.run_merge(prs=[pr], spec="1", records=OTHERS)
+        self.assertEqual((code, result.get("merge")),
+                         (0, {"ok": True, "stamped": False, "reason": "carried"}), result)
+        self.assertEqual(read.call_args.args[2:], ("b" * 40, HEAD))
+        stamp.assert_not_called()
+
+    def test_a_carried_head_is_proven_once_and_not_denied_after_the_merge(self):
+        pr = {**PR, "sourceRefName": "refs/heads/develop"}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "master"}
+        found = {"remote": "origin", "sha": "b" * 40, "error": None}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow), \
+                mock.patch.object(pull, "_head_on_remote", return_value=found), \
+                mock.patch.object(azure_pull, "_branch_moved", return_value=None), \
+                mock.patch("quenching.git.carried.carries",
+                           side_effect=[(True, ""), (False, "gone")]) as read, \
+                mock.patch.object(pull, "_stamp_merge") as stamp:
+            code, result = self.run_merge(prs=[pr, pr, {**pr, "status": "completed"}],
+                                          spec="1", records=OTHERS)
+        self.assertEqual((code, result["ok"], read.call_count), (0, True, 1), result)
+        stamp.assert_not_called()
+
+    def long_branch(self, **changes):
+        """Azure's merge of `develop` into `master` with a spec that only carries it."""
+        pr = {**PR, "sourceRefName": "refs/heads/develop", **changes}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "master"}
+        with mock.patch("quenching.git.base.branch_flow", return_value=flow), \
+                mock.patch("quenching.git.carried.carries", return_value=(True, "")), \
+                mock.patch.object(pull, "_stamp_merge") as stamp:
+            code, result = self.run_merge(prs=[pr], spec="1", records=OTHERS)
+        stamp.assert_not_called()
+        self.assertEqual(self.bodies, [])
+        return code, result
+
+    def test_a_forks_long_branch_is_refused(self):
+        for status in ("active", "completed"):
+            code, result = self.long_branch(status=status, forkSource={"name": "fork"},
+                                            lastMergeTargetCommit={"commitId": "b" * 40})
+            self.assertEqual((code, result["code"]), (2, "git-pr-spec-head-mismatch"), result)
+
+    def test_a_completed_one_with_no_merge_range_is_refused(self):
+        code, result = self.long_branch(status="completed")
+        self.assertEqual((code, result["code"]), (2, "git-pr-spec-carry-unread"), result)
+        self.assertIn("no merge range", result["message"])
+
+    def test_record_of_a_completed_one_reads_its_merge_range(self):
+        pr = {**PR, "status": "completed", "lastMergeTargetCommit": {"commitId": "b" * 40}}
+        with mock.patch.object(pull, "_provider", return_value="azure-boards"), \
+                mock.patch.object(pull, "_az", return_value=(0, json.dumps(pr), "")):
+            *_, ends = pull._pr_ends(226343, URL, "develop")
+        self.assertEqual(ends(), ("b" * 40, HEAD))
+
     def test_another_specs_pull_request_is_refused_before_the_policies(self):
         with mock.patch.object(pull, "_stamp_merge") as stamp:
             for status in ("active", "completed"):
@@ -238,7 +302,8 @@ class AzureMergeTests(unittest.TestCase):
         self.assertEqual((code, result["reason"]), (1, "merge-state"))
 
     def test_expired_build_and_pending_review_block_an_approved_build(self):
-        code, result = self.run_merge(policies=[{**BUILD, "context": {"isExpired": True}}])
+        code, result = self.run_merge(
+            policies=[{**BUILD, "context": {"buildId": 5, "isExpired": True}}])
         self.assertEqual((code, result["reason"]), (1, "pending"))
         review = copy.deepcopy(BUILD)
         review["configuration"]["type"]["id"] = "minimum-reviewers"

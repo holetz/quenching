@@ -9,6 +9,9 @@ specs_read(verb="next", spec=<id>)
 It returns that task's `verify`, `files`, `pattern` and `parallel`, plus the spec's `verification`
 policy, and it **skips `[!]` blocked tasks** (`action: "blocked"` once every remaining task is).
 
+**A repair** (`status` carries a `repair` block): each task follows [repair.md](.agents/quenching/references/specs-execute/repair.md)
+§The build inside b to e, and a sign of §What leaves for a full spec takes its finding out.
+
 Then, for that task:
 
 a. **Show what is being worked on** — the ID, its declared `files:` and its `verify:`.
@@ -44,14 +47,15 @@ i. **A red that is not this spec's has its own route, never a dismissal.** Run i
 Else: `components_read(verb="read", path=".agents/quenching/references/specs-develop/notes.md", sections=["§Writing a note"])`.
 Then `specs_external(verb="push")`.
 
+**A task that needs the CI of the spec's own PR** is the one exception to "stops at the last commit": its executor, orchestrated or not, sweeps first (`conclude` step 6) and opens the PR without merging it, and `conclude` sweeps again only on a new defect, over what changed after that sweep.
+
 **Pause if:** a task is unclear; implementation reveals a design problem (→ `/quenching-specs develop`); a
 task contradicts a `/docs/standards/` contract (surface it and let the human pick — revise the
 standard via `/quenching-knowledge add`, or the spec via `/quenching-specs develop`); attempts stop converging; or the user
 interrupts.
 
-**Under `autonomous`, the pause is the real block**, the closed list of
-`/docs/standards/workflows/task-execution.md` §After approval, the executor decides, records and stops
-only on a real block: attempts stop converging; a standard contradiction the evidence does not
+**Under `autonomous`, the pause is the real block**, this closed list:
+attempts stop converging; a standard contradiction the evidence does not
 settle; a new grant, a changed frontmatter key or a lowered bar; an undeclared irreversible, merge, push or deploy
 action; a required proof that cannot run; `approved` absent. A proof the spec requires that cannot
 run for a missing environment variable, credential or service is a real block — never skipped in silence,

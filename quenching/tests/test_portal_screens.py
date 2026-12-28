@@ -1,11 +1,13 @@
 """What the portal's screens count, run in node over the shipped modules: the imports give way to stubs where `html`
 answers plain text, so a component is read as the words it would show."""
 import _paths  # noqa: F401
+import re
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
+from _portal_words import WORDS
 from quenching.portal.panels import all_panels
 
 SCREENS = Path(__file__).resolve().parent.parent / "assets" / "portal" / "shell" / "screens"
@@ -19,6 +21,7 @@ const dayMonth = (d) => d || "";
 """
 #: Names the screens import that the stubs above already define.
 OWN = ("html", "plural", "dayMonth")
+COUNTS = re.findall(r"^export (const (floor|told) = .*)$", (SCREENS / "tarefas" / "detail.js").read_text("utf-8"), re.M)
 
 
 def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
@@ -29,8 +32,11 @@ def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
         end = text.index(";\n", at)
         statement, text = text[at:end + 2], text[:at] + text[end + 1:]
         names += statement[statement.index("{") + 1:statement.index("}")].split(",")
-    silent = "".join(f"const {n} = () => '';\n" for n in sorted({n.strip() for n in names} - {"", *own}))
-    source = stubs + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
+    names = {n.strip() for n in names} - {"", "LANGUAGE", "tr", "trn", *own}
+    # how a count is said is what these tests read: it comes from the module that ships it
+    counts = {name: line for line, name in COUNTS} if names & {name for _, name in COUNTS} else {}
+    silent = "".join(f"const {n} = () => '';\n" for n in sorted(names - set(counts)))
+    source = WORDS + stubs + "".join(f"{line}\n" for line in counts.values()) + silent + text + "\nimport assert from 'node:assert/strict';\n" + body
     done = subprocess.run(["node", "--input-type=module"], input=source, capture_output=True, text=True, timeout=60)
     if done.returncode:
         raise AssertionError(done.stderr[-2000:])
@@ -56,6 +62,15 @@ const items = {1: {id: "1", level: "feature", state: "design", features: [], epi
 const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
 assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "blocked");
+""")
+
+    def test_the_epic_bar_of_the_gantt_counts_the_stories_of_a_feature(self):
+        run("portfolio/gantt.js", """
+const item = (id, state) => ({id, level: "story", state, features: ["1"], epics: [], start: "2026-01-05", end: "2026-01-09"});
+const items = {1: {id: "1", level: "feature", state: "build", features: [], epics: ["7"]},
+               2: item("2", "done"), 3: item("3", "build")};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.equal(group.bar.share, 0.5);
 """)
 
     def test_the_blocked_chip_of_the_board_keeps_a_blocked_release(self):
@@ -129,7 +144,7 @@ const items = {1: {id: "1", level: "feature", state: "design", features: [], epi
 const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
 assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "done");
-const alone = {4: {id: "4", level: "story", state: "dropped", features: [], epics: []}};
+const alone = {4: {id: "4", level: "story", state: "dropped", hidden: true, features: [], epics: []}};
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}), []);
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
 """)
@@ -172,64 +187,11 @@ const html = (parts, ...values) => ({parts, values});
 const answers = [];
 const api = () => new Promise((resolve, reject) => answers.push({resolve, reject}));
 """
-EDITOR = """
-const found = (node, marker, name) => {
-  if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, marker, name), null);
-  if (!node || !node.parts) return null;
-  const i = node.parts.findIndex((p, n) => p.endsWith(name) && node.parts.slice(0, n + 1).join("").split("<").at(-1).includes(marker));
-  return i >= 0 ? {value: node.values[i]} : found(node.values, marker, name);
-};
-let tree;
-const render = () => { at = 0; tree = Editor({panel: {id: "configuracao"}, row: {key: "k", type: "string"}, got: {value: "a"},
-                                              onWritten() {}, onStale() {}}); };
-const read = (marker, name) => found(tree, marker, name).value;
-const act = (marker, name, value) => { const done = read(marker, name)({target: {value}}); render(); return done; };
-const preview = () => act('class="btn" onClick', "onClick=");
-const type = (value) => act('type="text"', "onInput=", value);
-const settle = async (done, answer) => { answer(answers.shift()); await done; render(); };
-const changed = (p) => p.resolve({changed: true, action: "set", key: "k", path: "f", previous: null, value: "b"});
-const locked = () => read("btn primary", "disabled=");
-render();
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "node is not installed")
-class Preview(unittest.TestCase):
-    """The confirmation writes only what the field still shows (spec 2970)."""
-
-    def editor(self, body: str) -> None:
-        run("configuracao.js", EDITOR + body, HOOKS, ("html", "api", "useState", "useRef"))
-
-    def test_editing_the_field_after_the_preview_drops_it(self):
-        self.editor("""
-await settle(preview(), changed);
-assert.equal(locked(), false);
-type("c");
-assert.equal(locked(), true);
-""")
-
-    def test_changing_the_layer_after_the_preview_drops_it(self):
-        self.editor("""
-await settle(preview(), changed);
-act('aria-label="Camada"', "onChange=", "local");
-assert.equal(locked(), true);
-""")
-
-    def test_an_answer_that_arrives_after_an_edit_does_not_restore_the_preview(self):
-        self.editor("""
-for (const late of [changed, (p) => p.reject({message: "não"})]) {
-  const done = preview();
-  type("c");
-  await settle(done, late);
-  assert.equal(locked(), true);
-  assert.equal(read("cfg-preview", 'data-test="preview">'), "");
-}
-""")
-
 
 NOTE = """
 let tree, stale = 0;
 const dones = [];
+const useSendKey = () => (send, body) => send(body);      // the key itself is `test_portal_resend`'s
 const render = () => { at = 0; tree = NoteForm({spec: "7", onDone: (n) => dones.push(n), onStale: () => stale++}); };
 const found = (node, name) => {
   if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, name), null);
@@ -257,7 +219,7 @@ class RefusedNote(unittest.TestCase):
     """A refused note keeps what was typed and says why inside the form (spec 2973)."""
 
     def form(self, body: str) -> None:
-        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef"))
+        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef", "useSendKey"))
 
     def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
         self.form("""

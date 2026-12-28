@@ -213,7 +213,7 @@ class UnreadSection(store.StoreCase, Screens):
         whole = self.panel.spec(self.ctx, {"id": self.beta})
         self.assertNotIn("unread", whole)
         data = self.read("Design", "Discoveries")
-        self.assertEqual({"Design": "o blob não abre", "Discoveries": "o blob não abre"}, data["unread"])
+        self.assertEqual({"Design": "o store recusou o pedido; o detalhe está no terminal do portal", "Discoveries": "o store recusou o pedido; o detalhe está no terminal do portal"}, data["unread"])
         self.assertEqual([{**s, "state": "unread", "body": ""} if s["heading"] == "Design" else s
                           for s in whole["sections"]], data["sections"])
         self.assertEqual(whole["tasks"], data["tasks"])
@@ -239,7 +239,7 @@ routes["/api/panels/tarefas/spec"] = [data];
 await show(html`<${SpecView} id=${data.id} tick=${0} />`);
 assert.equal(by("spec-title")[0].text, "Beta");
 assert.match(words(), /Problem text\\./);
-assert.match(words(), /Resultado esperado Não foi lido\\. Motivo: o blob não abre/);
+assert.match(words(), /Resultado esperado Não foi lido\\. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.match(words(), /Tasks \\(\\?\\)/);
 assert.match(words(), /Decisões \\(\\?\\)/);
 assert.doesNotMatch(words(), /Nenhuma task ainda|Nenhuma registrada|0\\/0/);
@@ -267,7 +267,7 @@ class UnreadEpic(store.StoreCase, Screens):
         whole = self.board()
         self.assertEqual(([], False), (whole["epics_unread"], whole["partial"]))
         data = self.unread()
-        self.assertEqual([{"id": self.epic, "title": "Programa", "reason": "o blob não abre"}], data["epics_unread"])
+        self.assertEqual([{"id": self.epic, "title": "Programa", "reason": "o store recusou o pedido; o detalhe está no terminal do portal"}], data["epics_unread"])
         self.assertFalse(data["partial"], "without the filter every open spec is counted")
         self.assertEqual({"id": self.epic, "title": "Programa", "wave": 0}, self.cards(data)[self.alfa]["epic"])
         spec = self.panel.spec(self.ctx, {"id": self.alfa})
@@ -294,7 +294,7 @@ routes["/api/panels/tarefas/board"] = [data];
 const draw = () => show(html`<${Tarefas} view="board" tick=${0} project="p" />`);
 assert.match(await draw(), /1 épico não pôde ser lido/);
 const notice = by("epics-unread")[0];
-assert.match(notice.text, /Programa.*o blob não abre/);
+assert.match(notice.text, /Programa.*o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.equal(notice.all((n) => n.localName === "a")[0].attrs.href || notice.all((n) => n.localName === "a")[0].href, "#/tarefas/spec%3A" + data.epics[0].id);
 assert.match(words(), /ao menos 3 de 3 specs abertas/);
 assert.match(words(), /ao menos 1 spec bloqueada/);
@@ -304,6 +304,30 @@ render(null, page);
 routes["/api/panels/tarefas/board"] = [whole];
 assert.doesNotMatch(await draw(), /ao menos|não pôde ser lido/);
 """, whole=self.board(), data=self.unread(epic=self.epic))
+
+    def test_the_label_of_a_column_says_the_count_the_screen_shows(self):
+        whole, short = self.board(), self.unread(epic=self.epic)
+        done = {"lane": "done", "title": "Concluída", "cards": [], "count": 40, "days": 14}
+        whole["lanes"] = [*(lane for lane in whole["lanes"] if lane["lane"] != "done"), done]
+        self.node("""
+const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
+const labels = async (data, group) => {
+  render(null, page);
+  routes["/api/panels/tarefas/board"] = [data];
+  await show(html`<${Tarefas} view="board" tick=${0} project="p" />`);
+  await page.all((n) => n.attrs["data-value"] === group)[0].click(); await rest();
+  return by("column").map((c) => { const seen = c.all((n) => (n.attrs.class || "") === "note num")[0].text.trim();
+    const [title, count] = [c.all((n) => n.localName === "h2")[0].text.trim(), c.attrs["aria-label"]];
+    const wanted = seen === "?" ? "não se sabe quantas specs" : `${seen} ${/^(ao menos )?1$/.test(seen) ? "spec" : "specs"}`;
+    assert.equal(count, `${title}: ${wanted}`);
+    return seen; });
+};
+for (const group of ["step", "feature", "complexity"]) {
+  assert.ok((await labels(short, group)).every((seen) => /^(ao menos \\d+|\\?)$/.test(seen)), group);
+  assert.ok((await labels(whole, group)).every((seen) => /^\\d+$/.test(seen)), group);
+}
+assert.ok((await labels(whole, "step")).includes("40"), "the concluded of the period, not only the newest ones drawn");
+""", whole=whole, short=short)
 
 
 if __name__ == "__main__":

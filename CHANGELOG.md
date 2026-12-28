@@ -13,6 +13,463 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 13.2.0
+
+Minor release about speed and the portal. In Claude Code a shell command starts one hook process instead of up to 20, the
+guard no longer lets a command pass because it took too long to read it, and the portal gains three screens, a new frame and settings of its own.
+
+**Before you upgrade.** Run `cq deploy --write` from this version, commit `.claude/settings.json` (it now holds one hook
+entry for the shell) and reopen the agent sessions, OpenCode, the MCP servers and the portal. What changes for existing
+users:
+
+- **Every shell command in Claude Code starts one hook process** (3245), about 30 ms on Linux, where a plain command such
+  as `ls` started none and a line with `$(...)` started 11 to 20. The guards now read every command, so forms no rule
+  named, such as `gh -R o/r pr create`, are judged too.
+- **The board keeps what no release shipped** (3253). Its Concluída step held the last 7 days; it now also holds what was
+  concluded since the last recorded release and has no release of its own. `shared.portal.board.doneDays` and
+  `keepUnreleased` change it. The Gantt hides concluded specs unless you ask for them.
+- **`cq specs record <id> approved` refuses a spec that is not ready** (3238), as the MCP already did. Existing approvals
+  stay.
+- **The leak check judges what it used to skip in silence** (3220, 3240): a text file with a NUL byte, one shown as binary
+  in a push, and the bytes behind a textconv filter.
+- **Commit, push and guarded spec writes refuse over more configuration that cannot be read** (3212): an unreadable user file
+  or legacy file, or a configuration file that `HEAD` tracks and the checkout lost.
+- **Checks before a merge and a release say what they could not read** (3223, 3231, 3236): a list that did not come whole is
+  `unknown`, never `proved`.
+
+**Speed** (3218, 3233, 3245, 3246, 3247, 3248, 3249). A shell line with `$(...)` went from about 0.9 s of CPU in hooks to
+under 0.05 s. A guard that read the same text again and again, past its 25 s limit on some commands, reads it once. The OKR
+screen opens in 0.14 s where it took 2.9 s on a store of 2,250 specs. `cq git release proof` answers in about 3 s instead of
+18. Agents that write to the spec store of one clone at once wait their turn instead of being refused.
+
+**Portal.** New screens: **Achados**, with the findings, their numbers, filters and next command (3254), and **Ajuda**, with a
+page for each vertical, a search and a glossary (3251). **Configuração** shows and edits every key in each layer, and says which
+one wins (3250). The Gantt draws a bar from the recorded dates when a spec has no planned ones (3252). The footers with source
+and CLI are gone, and the refresh, its status and the user are at the top right (3256). The Portfólio filters by person and
+groups by quarter (3157). Every screen says the same state, count and day of a story, and one whose pull request is not merged
+is not counted as done (3152, 3215, 3232, 3244). A note sent twice is written once (3214).
+
+**Portal hosts and extensions** (3080, 3250, 3251). A host may let a person rank specs as themselves; it is off by default,
+and every other write stays refused. An extension may declare its own settings (contract 1.3) and help pages (1.4).
+
+**Specs** (3190, 3197, 3210, 3224, 3225, 3230, 3237, 3239, 3242). `findings import` judges a whole backlog in one go. A story held
+by a blocked epic is not offered as ready. A revoked approval is known to the runs, the claims and the next approval. The agent
+time of a session goes to the spec it worked on, and a handoff reads only its own session.
+
+**Align, deploy and checks** (3183, 3195, 3208, 3216, 3217, 3219, 3221, 3222, 3226, 3228, 3234, 3241). A second align run ends
+clean and reads less text. The proof, ops, delivery and components checks stop accusing what a project already does right,
+also in a project of another language. The guards read a command however it is written, `env` included. A deploy leaves a
+clean target on Windows too, and moving commands into a router refuses, by name, what it would lose.
+
+**Known limits.** Two high advisories of `parse5` (GHSA-wp8c-jm64-5g84) remain in the packages of the opt-in OpenCode bands,
+cache and quota. Some contrived commands still take the guard several seconds, close to its limit past 30,000 characters. The new
+hook entry has no test run on Windows.
+
+### Pull requests
+
+- feat(portal): how long a concluded spec stays on the board and the Gantt is a setting (#1707, spec 3253)
+- fix(plugin): guard-shell reads each text once per judgement (#1704, spec 3249)
+- fix(plugin): The Gantt draws no bar for a spec without planned dates (#1709, spec 3252)
+- feat(portal): The portal loses its footers, and the refresh, its status and the git user go to the top right (#1706, spec 3256)
+- The portal shows the findings in a screen of its own, beside the board (#1705, spec 3254)
+- feat(portal): the portal has a help centre, with a page for each vertical and pages an extension adds (#1710, spec 3251)
+- feat(portal): The Configuração screen shows and edits every setting by scope, in sections, and takes the settings an extension declares (#1708, spec 3250)
+- chore(plugin): One hook process per shell call, whatever the command (#1700, spec 3245)
+- The portal's OKR screen opens without building the full status of every story and epic (#1703, spec 3248)
+- Local writers of one clone wait their turn on the git spec store (#1702, spec 3247)
+- The OKR screen and the Gantt tell delivered work apart from archived work (#1699, spec 3244)
+- The ceiling on instruction text is passed and no gate reads it (#1601, spec 3178)
+- perf(specs): The portal's first open derives the inherited blocks once and encodes its reads plainly (#1701, spec 3246)
+- fix(git): An old deploy manifest no longer clears a copied grant in the git audit (#1696, spec 3241)
+- The leak check of a push judges the bytes of a file, and a file name cannot imitate a refusal (#1697, spec 3240)
+- fix(specs): The agent time of a spec never exceeds its clock, loses a record or takes the wrong session (#1695, spec 3239)
+- docs(plugin): The documents and references say what quenching does today (#1693, spec 3229)
+- fix(specs): Handoff facts read over MCP never come from another session (#1694, spec 3242)
+- In Claude Code the shell guard starts for every gh, az and git call, however the program is written (#1690, spec 3234)
+- fix(portal): The portfolio screens agree with the epic page (#1692, spec 3232)
+- fix(specs): the CLI refuses approved on a spec below the ready gate, as MCP does (#1691, spec 3238)
+- fix(hooks): The guards and the grant checks read a command and a rule however they are written (#1677, spec 3221)
+- release proof never calls a commit proved from a cut list of required checks or an unseen continuation token (#1687, spec 3236)
+- Every portal screen says the same state, count and day of a story (#1684, spec 3215)
+- fix(specs): Taking a session back leaves the rest of the other spec's record exactly as it was (#1689, spec 3237)
+- fix(git): A sub-agent told to push a branch without a PR has no way to get the confirmation the push flow asks for (#1688, spec 3193)
+- A deploy leaves a clean target that also works on Windows (#1685, spec 3222)
+- fix(ci): The Nightly notice job cannot start: its step gets the whole needs object in one variable (#1686, spec 3235)
+- Check the agent and body token budgets when a plan asks for new text in them (#1683, spec 3183)
+- The agent time of a spec is counted on another spec when its session planned before it built (#1682, spec 3190)
+- fix(checks): The citation check sees a standard cited without its prefix and in the shipped templates and code (#1681, spec 3217)
+- fix(specs): An answer about milestones reads the activity history once, however many milestones it has (#1680, spec 3233)
+- The proof front asks a project in another language only for what it can measure (#1678, spec 3228)
+- The import of old findings costs less and says what it did, after its first full use (#1679, spec 3230)
+- ci(workflows): The full gate of a promotion runs in parallel parts and keeps the coverage floor (#1676, spec 3213)
+- fix(align): Align and deploy stop missing five small gaps, with no question on every run (#1675, spec 3216)
+- fix(components): Moving commands into a router loses no content, hook or link (#1674, spec 3226)
+- 3207 — The guard heredoc cost test allows 60 s of CPU instead of 20 s (#1664, spec 3207)
+- fix(git): The checks before a merge and a release say what they could not read, and a hotfix merged by a round is closed (#1671, spec 3223)
+- The leak check reads what it skips today and knows the home on every system (#1672, spec 3220)
+- release proof never calls a commit proved from a list that did not come whole (#1673, spec 3231)
+- A story held by a blocked epic or feature is never offered as ready (#1670, spec 3224)
+- fix(align): A second align run ends clean: an upgrade action's command works, and an answered row is not asked again (#1667, spec 3219)
+- A handoff and a compaction read only their own session (#1669, spec 3225)
+- The portal says what each write does and what was kept, and sends the same note once (#1668, spec 3214)
+- perf(git): cq git release proof answers in under 5 s with the same verdicts (#1666, spec 3218)
+- feat(portal): The Portfólio filters by person and groups by quarter (#1665, spec 3157)
+- fix(portal): A story whose pull request is not merged has the same state on Portfólio, Gantt and the epic page (#1652, spec 3152)
+- fix(specs): After an approval is revoked, the new approval, the run set and the claim all know about it (#1658, spec 3210)
+- A pull request that touches what the Windows tests read runs them before it merges (#1660, spec 3211)
+- The shipped skills, references and agents cite only standards that cq installs (#1653, spec 3208)
+- fix(checks): The proof, ops, delivery and components checks stop accusing what a project already does right (#1650, spec 3195)
+- fix(config): Configuration that cannot be read or was lost is said, not passed over, by doctor, the identity check and the guarded writes (#1661, spec 3212)
+- feat(specs): A large backlog of old findings is imported in one go, with batches in parallel and few false questions (#1655, spec 3197)
+- feat(portal): A person writes to the store through a host that answers for them (#1656, spec 3080)
+- Back-merge main → develop (2026-12-27) (#1663)
+- ci: The full gate has 35 minutes, so a slow runner does not cancel a green suite (#1662, spec 3211)
+
+## 13.1.0
+
+Minor release with a security fix: `cq toolchain outdated` no longer prints npm's own text, which could carry a registry
+token. Writing to the spec store is many times faster, and the align now reviews a repository's quenching configuration.
+
+**Security** (3189). In 12.3.0 and 13.0.0, `cq toolchain outdated` printed npm's error text, in text and in JSON. A registry or
+proxy that repeats the token it was sent put that token there. If you stored or shared such output, rotate the token.
+Now a failed npm call shows npm's error code, when it is known, and the command to run for the detail. When you rotate a
+token, clear npm's own debug logs too (`_logs` in the npm cache): npm writes there what the registry answered.
+
+**Before you upgrade.** Run `cq deploy --write` from this version and reopen the agent sessions, OpenCode, the MCP
+servers and the portal. What changes for existing users:
+
+- **A broken `.agents/quenching.json` refuses commit and push** (3204), with one line that names the file and the fix. It
+  used to turn the identity check off in silence and the leak check into a warning. No file, no change.
+- **A release may stop where it passed** (3160, 3188, 3189), only where `specs.release.blockVulnerabilityFrom` is
+  declared: a dependency that could not be checked now stops it, a release with no selection runs the check too, and the
+  check reads the commit being released, not the current checkout. What nothing can check, a `Dockerfile` or a
+  `requirements*.txt` for instance, is listed once with a reason in `specs.release.uncheckedExceptions`.
+- **With `shared.git.worktreeGuard` on, the shell guard refuses to create a branch and move the primary checkout onto
+  it** (3159).
+- **The portal approves a spec only on the spec's own page** (3155), where its text is on the screen.
+- **Dates follow the local day** (3196): `milestones`, `rank`, `forecast` and `context` now agree with the portal.
+- **`shared.guidance.develop` is gone** (3177): no flow read it. An upgrade action asks to unset it.
+- **`cq proof run task <path>` refuses a command where the path would be the whole script of a shell** (3186).
+
+**Speed** (3181, 3199, 3203). A store write that changes no spec reads none of them when tracker cards are on: in a store
+of about 1,300 specs it took 5 s of CPU and takes 0.7 s. `cq specs finding-set` takes several findings in one commit and
+one push: linking 50 of them went from 63.5 s to 1.4 s. The shipped `pre-commit` starts `cq` once and uses about 30% less
+CPU.
+
+**Align** (3148, 3165, 3173). `/quenching-align flows` compares the configuration with how the project is used: keys that
+change nothing, catalogs nobody uses, the two git guards and the worktree slots, each with its evidence. A refused proposal
+is remembered and not made again until the evidence changes. It also finds a changelog every pull request edits and a
+version file that fell behind the tags. `cq proof doctor` names a test that is skipped because the CI never installs its
+tool.
+
+**Git and releases** (3142, 3201). `cq git builds` and `/quenching-git cleanup` cover the old entries of the shared work
+area. A promotion or back-merge pull request may name the spec whose commits it brings.
+
+**Specs** (3143, 3177, 3179, 3200, 3202, 3205). The tracker card of an epic or feature follows its members when they
+move. An approval can be revoked before the build starts, with `cq specs record <id> approved --revoke "<reason>"`: no
+build starts on that spec, and only a person approves it again. A decision written after the approval is shown as such to
+who builds and reviews. While a push is unconfirmed, the refusals say so and what to do. The guidance a project declares
+for `improve`, `execute` and `review` is read by those flows.
+
+**Portal** (3150). A read the store refused is no longer shown as an empty answer, and no message carries git's text, a
+local path or a remote address.
+
+**Install** (3138). The per-user bootstrap installs the OpenCode cache and quota plugins, keeps the comments of a
+configuration it edits and settles in one run. The quota plugin reads your Claude subscription token and sends it only to
+Anthropic; `--without-plugin <name>` leaves one out.
+
+**Known limits.** Two high advisories of `parse5` (GHSA-wp8c-jm64-5g84) remain in the packages of the opt-in OpenCode
+bands, cache and quota. In the portal, a note typed again after the form was closed is written twice.
+
+### Pull requests
+
+- fix(toolchain): The policy of a released commit is read on Windows too (#1659)
+- The vulnerability check of a release reads the dependencies of the branch being released, not of the current checkout (#1641, spec 3189)
+- fix(specs): The card of an epic moves when one of its specs moves, though the epic's own document did not change (#1654, spec 3205)
+- feat(specs): An approval can be revoked before the build starts (#1649, spec 3200)
+- fix(release): The release proof reads every check run and every full-gate run, not the first page (#1651, spec 3209)
+- Many findings are linked, dismissed or resolved in one command and one send to the store (#1648, spec 3199)
+- fix(portal): A read that the store refused is never shown as an empty answer in the portal (#1621, spec 3150)
+- fix(git): The pull request that promotes a delivered spec is not refused for coming from another branch (#1643, spec 3201)
+- fix(identity): The identity check refuses when the quenching configuration cannot be read (#1645, spec 3204)
+- test(specs): The forecast tests pass in every time zone, UTC+12 to UTC+14 included (#1646, spec 3206)
+- The affected test run refuses every declared command whose target would be the script of a shell (#1644, spec 3186)
+- A release runs the vulnerability check whenever the project declares the block (#1636, spec 3188)
+- fix(hooks): The worktree guard refuses to create and enter a branch in the main checkout (#1635, spec 3159)
+- feat(config): The align reviews the quenching configuration of a repository against how the project really works (#1633, spec 3165)
+- Reopening a task, the generator warning and a citation of this repository's own standard behave right in a target (#1639, spec 3202)
+- feat(deploy): The per-user bootstrap installs the OpenCode cache and quota plugins and settles in one run (#1623, spec 3138)
+- fix(specs): While a push is unanswered, an archive move, a carried section and --drop explain themselves wrongly (#1634, spec 3143)
+- feat(git): This repository and the targets declare one shared work area instead of a .quenching folder per checkout (#1625, spec 3142)
+- A decision added to a spec after its approval is shown as such to who builds and reviews it (#1620, spec 3179)
+- perf(git): one `cq` call for a commit's identity and leak checks, and a leak blocks in this repository (#1632, spec 3181)
+- test(toolchain): A change to any Python file of the shipped package selects the import budget test (#1630, spec 3192)
+- A person approves a spec only where its text is on the screen (#1618, spec 3155)
+- feat(proof): Turn the improvements made since 12.2.0 into align checks a target can use (#1613, spec 3148)
+- The align counts the pull requests that edit the changelog and finds a version file behind the last tag (#1628, spec 3173)
+- fix(specs): A verb and a portal screen take the same local day as today (#1631, spec 3196)
+- A release stops when a dependency could not be checked and the project blocks on vulnerabilities (#1616, spec 3160)
+- feat(config): The guidance keys a project declares for improve, develop, execute and review are read by those flows (#1629, spec 3177)
+- A write in the spec store no longer reads every open and archived spec to keep the cards (#1640, spec 3203)
+- Back-merge main → develop (2026-12-26) (#1642)
+
+## 13.0.0
+
+Major release: specs live in one store, the `quenching` git branch, and the upgrade itself carries what each repository
+has to do. Findings get a full life, from being seen to being resolved, and everyday git commands cost about half.
+
+**Before you upgrade.** Run `cq deploy --write` from this version and reopen the agent sessions, OpenCode, the MCP
+servers and the portal. Then run `/quenching-align`: it handles the upgrade actions first. What changes for existing
+users:
+
+- **GitHub Issues and Azure Boards are no longer a spec store** (3119, 3129, 3131). A repository whose `backend` names
+  `github` or `azure-boards`, or that names none while the tracker still holds its specs, is refused
+  (`sp-store-tracker-retired`) until its specs are on the branch. The upgrade action `3119-specs-to-git` prints the one
+  line that moves them, `cq specs migrate --to git --write`: it only reads the old items, sets `backend` last, is safe to
+  run again and writes nothing when it refuses. `cq git push` keeps publishing the code meanwhile.
+- **Cards are opt-in** (3131): a tracker card is written only where `specs.card.provider` is declared. Without it new
+  specs get no card and the existing ones stop following. The action `3131-keep-the-cards` asks a person.
+- **`cq specs discover` takes only `blocked:`, `unblocked:`, `decision:` and `claim:`** (3123): any other line is refused
+  (`sp-discover-finding`). A finding goes to `cq specs finding-new`. The old lines are still read, and the action
+  `3127-extract-old-findings` offers to move the ones that still hold.
+- **Gone** (3129, 3130, 3131): `cq specs migrate --to github`, `--to azure` and `--thin-open-cards`, `cq specs sync` with
+  the Azure Boards cache, `azurePlacement.repository` and the `parent` of a subject. `cq specs export` writes the
+  documents to disk.
+- **`cq delivery doctor` may exit 1 where it passed** (3169): it names a run of an old commit that is not cancelled, a
+  job with no time limit and a summary job that can be skipped, each with the text to paste.
+- **A task whose test command ran no test is not marked as done** (3052), whatever its exit code.
+- **Hooks look for leaked secrets** (3166): the shipped `pre-commit` and `pre-push` warn about what is being committed or
+  pushed; `shared.git.leakCheck: block` makes them refuse.
+- **`cq specs finding-return --write` always asks** (3187), and the OpenCode agent that builds specs is denied it.
+
+**Findings** (3123, 3124, 3125, 3127, 3132). `/quenching-specs findings` is the one place that asks about them, by theme
+and severity, with a recommended option; `conclude`, `autopilot` and `align` only count them. The findings of one review
+are closed by one spec, on one branch, each with a failing test before its fix. `findings import` judges the old lines of
+the specs against the code. A finding about quenching itself can be returned to its public registry: the person sees the
+exact file, of seven closed values and no sentence, and nothing leaves without a yes to that question.
+
+**Align** (3149, 3167, 3168, 3169, 3170). A new front, `flows`, compares a repository's git, release and specs flows with
+what quenching recommends and asks for each change apart. `cq proof` tells the truth in projects that do not use pytest,
+`cq proof run` runs the command the project declares and keeps the record a merge without CI needs, and a session is told,
+without blocking, when a test run is wider than its task.
+
+**Releases** (3149, 3174, 3185). `cq git release proof` says whether the CI already judged a commit's content:
+`/quenching-git release` then repeats no suite, and a red run stops the tag, also while it is being repeated. A back-merge
+on GitHub waits only for the checks that matter to it.
+
+**Speed** (3045, 3141, 3182). A `cq git` call loads only its verb: a small commit through the shipped hooks takes about
+half the CPU it did. Measuring a session's context in OpenCode reads that session, not the whole database of the machine.
+
+**The machine** (3164). `cq config machine` says whether the computer can take heavy work now: disk pressure, memory, free
+space and the temperature of an NVMe disk. `execute`, the orchestrator and the autopilot ask it before running tests or
+launching a worker; nothing already running is stopped.
+
+**Portal** (3136, 3151, 3153, 3154, 3156, 3194). It no longer says "nothing waits for you" about what it could not read,
+judges milestones by the local day, shows an epic planned past its due as at risk, and writes a note once when its answer
+was lost. Contract 1.2 lets an extension's panel offer items to the search and a card to Home; only an extension that
+declares 1.2 is asked for them.
+
+**Specs** (3175, 3176). `cq specs section --write --append` adds to a section without reading it, and a write that drops
+lines answers with the way back. Execute and develop say what may leave a repository that quenching is only reading:
+counts, codes and versions.
+
+**OpenCode and Copilot** (3161, 3180, 3184). The scout denies every tool its source does not grant, the guard's warnings
+now reach the agent, and the generated Copilot setup installs `uv` when the project's setup calls it.
+
+**Known limits.** `verify-ran` does not notice three cases: a Go package without `-v` whose tests are all skipped, a
+translated `dotnet test` and `mvn -q`. Moving the specs reads the tracker as it is at that moment: close the open edits
+there first. In the portal, a note typed again after the form was closed is written twice. Two high advisories of `parse5`
+remain in the packages of the opt-in OpenCode bands.
+
+### Pull requests
+
+- A test fixture leaves its mock of the spec store in the command modules (#1637, spec 3198)
+- fix(portal): The portal asks an extension for a search or a card only from contract 1.2 on (#1627, spec 3194)
+- fix(git): The release proof does not take the summary job of a cancelled run for a real failure (#1626, spec 3185)
+- fix(deploy): Sending findings to quenching's public store always asks the person, though every other cq verb is pre-approved (#1617, spec 3187)
+- feat(toolchain): The machine's test budget covers every pytest and gives way when the disk is under pressure (#1624, spec 3163)
+- feat(specs): Make the git branch the only spec store and keep GitHub and Azure Boards as optional mirrors (#1602, spec 3119)
+- perf(git): A cq git call loads only the verb it runs, so each commit, hook and agent call starts faster (#1610, spec 3182)
+- A discovery or an answer to a note that is sent twice is written once (#1622, spec 3154)
+- feat(portal): A panel of an extension takes part in the search, in Home and in the notices of what was not read (#1619, spec 3156)
+- feat(align): The align compares the git, release and specs flows of a target with what quenching recommends (#1585, spec 3149)
+- fix(opencode-guard): The warnings opencode-guard holds never reach the agent (#1614, spec 3180)
+- fix(portal): An epic whose plan ends after its own due date is not shown as on time (#1615, spec 3151)
+- feat(config): A machine guard holds new heavy work while disk, memory, CPU or GPU is at its limit (#1598, spec 3164)
+- fix(specs): A trial on a real target can copy its content into public specs, commits and fixtures (#1612, spec 3175)
+- Um verify que não executa nenhum teste conta como prova da task (#1609, spec 3052)
+- fix(portal): The portal judges milestones, the Gantt and the ages by the same local day (#1611, spec 3153)
+- ci(plugin): The light gate runs its suite in more than two parts (#1608, spec 3086)
+- feat(specs): Open the git branch as the only spec store and turn the tracker card off unless it is declared (#1597, spec 3131)
+- O estimate --task conta arquivos gerados que a estimativa da spec inteira desconta (#1605, spec 3045)
+- The portal says nothing waits for the person when it did not count it (#1607, spec 3136)
+- A spec that improves quenching says how the gain reaches the target repositories (#1577, spec 3147)
+- test(suite): A suíte de testes não gera relatórios de erro do apport no Ubuntu (#1606, spec 3117)
+- feat(specs): The return of findings about quenching to its own store, in an align a person runs (#1600, spec 3132)
+- Tests in a new worktree slot run in parallel from the first run, not one at a time (#1603, spec 3184)
+- feat(proof): A target's own gate counts as proof for the merge, the review and the audit (#1589, spec 3168)
+- feat(specs): An upgrade action extracts the findings of old specs into the registry (#1594, spec 3127)
+- Remove the export of specs to a tracker and the Azure Boards sync cache (#1579, spec 3130)
+- fix(toolchain): The citation check does not judge an untracked file, so a task's verify passes before its commit and fails after (#1599, spec 3172)
+- perf(session): Session context and session cache read only the sessions they measure (#1596, spec 3141)
+- fix(specs): Adding a line to a section of a spec does not erase what was there (#1592, spec 3176)
+- feat(specs): A findings flow where the person answers, always as questions with a recommendation (#1593, spec 3124)
+- fix(release): The release's reading of the CI proof counts every check of the commit, not only the first page (#1595, spec 3174)
+- feat(hooks): The reminder about tests works in every client and reads the scopes the project declares (#1588, spec 3170)
+- fix(gate): A reused slot keeps integrations/ node_modules older than the lockfile (#1591, spec 3162)
+- Read the old spec stores without writing to them, and move one to the git branch in a run that can resume (#1563, spec 3129)
+- feat(specs): A repair flow that closes the findings of one review in one branch, with the same reviewer before the merge (#1586, spec 3125)
+- test(suite): The test suite can read the session history of the machine that runs it (#1590, spec 3171)
+- feat(git): The git hooks a target receives check for leaked secrets, as their warning says they do (#1582, spec 3166)
+- The align finds the CI runs a target wastes and the red ones nobody sees (#1581, spec 3169)
+- Back-merge main → develop (2026-12-26) (#1587)
+- Specs stop carrying findings in their body (#1583, spec 3123)
+- The proof front tells the truth in a project that does not use pytest (#1580, spec 3167)
+- The OpenCode map of quenching-spec-scout denies by name what its source does not grant (#1578, spec 3161)
+
+## 12.3.0
+
+Minor release: everyday commands and tests do less work, the guards and the role policy close the ways around them,
+and a deploy can now tell a repository what a new version asks of it.
+
+**Before you upgrade.** Run `cq deploy --write` from this version and reopen the agent sessions, OpenCode, the MCP
+servers and the portal. What changes for existing users:
+
+- **Repositories with a `quenching` store branch and no `backend`** (3105): a write no longer goes through a tracker
+  inferred from the remote; it refuses with `sp-role-policy-unread`. Declare `backend` in `.agents/quenching.json`.
+- **A key declared twice in the configuration** (3098): with a branch rule of `shared.git` repeated, `cq deploy`
+  refuses (`ct-deploy-config`) and the installed rules stand; join the keys and deploy again. A repeated role
+  declaration or denylist key stops the writes it protects. `cq specs doctor` names every repeated key.
+- **Role policy** (3068, 3089, 3095, 3105): a configuration that is there and cannot be read refuses the guarded
+  writes instead of counting as "nothing declared", and a `people` entry nobody can be matched to does the same.
+  `specs.rolePolicy` in a person's own file is ignored and named.
+- **Branch switches in the primary checkout** (3061, 3092, 3101, 3103, 3104): with `shared.git.worktreeGuard` on, the
+  guards also refuse a switch written after another command or run through `env -C`, `nice`, `sh -c`, `--git-dir` or
+  a `cd` back into the primary checkout, and `git checkout` of a qualified ref name. `cd $HOME/<worktree> && git
+  switch` and `cd -P <worktree> && git switch` are no longer refused. Neither is text that only mentions a
+  git command in a quoted here-document, written to a file or used as a commit or pull request message (3133).
+- **`cq ops doctor`** (3059, 3094): `op-untyped-exit` also covers the `__main__` block, so a repository may see
+  findings that were always there; an exit value the file does not show to be wrong is not reported.
+- **Portal requests** (3078, 3128): a request that repeats `Host` or `Origin`, or with a header line ended by a bare
+  LF or CR, is refused.
+- **`cq git pr checks` and `pr merge`** (3140): the answer is about the pull request's current commit, named in
+  `headSha`. Green checks of an earlier commit no longer let a merge through, on GitHub and on Azure DevOps.
+
+**Findings** (3122): what a review or a build sees and nobody corrects on the spot has one place in the git store.
+`cq specs findings` lists it, `finding-new` registers one after comparing it with those already there, and
+`finding-set` gives it a destination. An agent does not dismiss or lower a `high` finding. A store that holds findings
+is not moved to GitHub or Azure.
+
+**Epics, features and stories** (3144): `/quenching-specs create` reads the level from the request, in English or
+pt-BR, and offers the parent of a new story or feature. Nothing is linked without an answer.
+
+**Releases** (3012): `shared.git.agentRelease: true` lets a repository's agents publish a release with no person's
+confirmation. It is off by default and is read only from the remote's default branch, which must name the branch being published.
+
+**Speed** (3081, 3109, 3110, 3113, 3116): listing or ranking the open specs no longer reads the archive, in a command
+or in the MCP server, `cq git stale` no longer starts processes for each branch, and fetch stamps live in the clone's
+git directory instead of the user cache. `cq specs agent-time` (3137) reads only the sessions of the repository and stops at 90 s by default;
+`--time-limit 0` removes the limit.
+
+**Upgrades** (3120): a release can ship upgrade actions. `cq deploy` lists the ones the skipped versions ask for,
+consolidated, records the pending ones and runs none of them; `cq doctor` names what is pending and
+`/quenching-align` handles it first. This version ships none.
+
+**Portal** (3039, 3069, 3078, 3079, 3128): it speaks pt-BR or English, by `shared.portal.language`. A failed read no longer takes the open screen down, and one button reads
+everything that failed again, keeping the text being typed. A form is not written twice when its answer was too large
+to keep. A project can add its own panels, sections and screens through a host with its own contract version.
+
+**Tests and proof** (3071, 3072, 3073, 3075, 3102, 3108): the test cost standard gains the nightly batch with a
+bisect recipe. The proof align says which PR check already runs the gate, and the test reminder understands scopes
+with a slot. `/quenching-specs execute` states the route for a task that needs the CI of its own PR.
+
+**Dependencies** (3063, 3093, 3098): `cq toolchain outdated` lists newer versions and known vulnerabilities of `uv`,
+npm and GitHub Actions, and says `not-measured` when it could not ask. `specs.release.blockVulnerabilityFrom` declares
+from which severity a vulnerability stops a release. The name of a private package is not sent to a public service.
+
+**OpenCode** (3064, 3065, 3097, 3103): the quota and prompt cache bands are back, both opt-in, and a chat is no longer
+compacted after its cache expired while the machine slept. The guard judges a shell command as the model wrote it.
+
+**Language** (3060, 3094, 3100): one key, `shared.artifactLanguage`, declares the language of every written artifact.
+
+**Specs store** (3135, 3139): `cq specs push` no longer undoes what another clone wrote, and recognizes a push whose
+answer was lost. A byte that is not UTF-8 in the activity feed no longer ends `cq` in a traceback.
+
+**Git** (3082, 3085, 3111): giving a slot back no longer deletes the default, integration or release branch, and
+`prune` refuses a protected branch by name. `cq git preflight` reads the build policy of the integration branch on
+Azure DevOps.
+
+**Known limits.** The protection of `cq specs push` (3135) holds once every clone of the store runs this version. The
+findings registry lives on the git store only. The guards let a script written by here-document and run in the same call
+pass (3133). Two high advisories of `parse5` remain in the packages of the opt-in OpenCode bands.
+
+### Pull requests
+
+- feat(specs): A central registry of findings in the quenching branch, one file per finding (#1568, spec 3122)
+- feat(release): a repository may authorize its agents to publish a release (#1573, spec 3012)
+- Skip a here-document body the call only writes or uses as a message (#1576, spec 3133)
+- fix(specs): Give agent-time a limit and a smaller read of a large OpenCode store (#1575, spec 3137)
+- feat(specs): The create flow understands epic, feature and story, and offers the parent of a new one (#1571, spec 3144)
+- The slowest test of the suite stops reading the machine's session history (#1574, spec 3145)
+- A byte that is not UTF-8 in an activity feed file gives a traceback (#1572, spec 3139)
+- The release does not repeat locally the suite the CI already passed on the same commit (#1570, spec 3076)
+- fix(git): Make cq git pr checks say which commit its answer is about (#1569, spec 3140)
+- feat(portal): The portal speaks English or Portuguese, as the project declares (#1567, spec 3079)
+- A push never undoes what another clone wrote, and a push that landed is never told as lost (#1566, spec 3135)
+- One failed read in the portal takes the whole screen down, and the retry does not reach it (#1565, spec 3069)
+- test_cq_import_budget fails under Python 3.14 since contextvars entered cq specs status (#1564, spec 3134)
+- A deploy hands the agent the actions each version asks for, consolidated from the installed version to the new one (#1562, spec 3120)
+- fix(components): follow cd options and $HOME before a branch switch (3104) (#1560, spec 3104)
+- A form kept by the portal never writes twice, and a header check judges only headers (#1561, spec 3128)
+- The portal loads panels and screens from the project it serves, under a versioned contract (#1510, spec 3078)
+- specs list --json and next --front read the whole archive in every new process (#1558, spec 3116)
+- fix(opencode-guard): A declared test scope is taken as run by any command that shares its first words, and two repaired tests can still miss their bug (#1559, spec 3102)
+- Record the portal core extended in place as decision 0029 (#1508, spec 3078)
+- fix(git): cq git stale starts hundreds of git processes, and each prune runs the whole report again (#1557, spec 3113)
+- test(plugin): The TypeScript tests of the OpenCode plugins write their temporary repositories to the SSD (#1556, spec 3115)
+- Stale, prune and retire still delete the remote's default branch and the release branch (#1554, spec 3111)
+- Without the configuration file a guarded write reaches the tracker inferred from the remote, and a person without a usable id writes as unknown (#1552, spec 3105)
+- test(tests): The test suite can run the machine's real gh, which leaves a detached telemetry process behind (#1553, spec 3114)
+- The branch-switch guard misses a switch run through a wrapper, a nested shell or an explicit git directory (#1546, spec 3101)
+- The portability test can fail removing its temp folder with Directory not empty (#1551, spec 3112)
+- fix(specs): A task that needs the CI run of its own PR has no route: the PR verb refuses until the sweep of conclude (#1550, spec 3108)
+- Three small gaps left by epic 3057: the price table's check, the user's language with no repository file, and exit values behind and/or (#1547, spec 3106)
+- The wider test selector is slow on some files and one repaired test costs six times more (#1548, spec 3109)
+- A git read that failed once stays in the MCP server's cached history (#1549, spec 3110)
+- perf(toolchain): The two parts of the light gate take very different times because the stored weights are old (#1544, spec 3084)
+- A repeated or emptied configuration key drops a protection in silence, and the dependency check leaves a registry token behind (#1542, spec 3098)
+- fix(toolchain): The test selector skips tests that name a nested file in two parts, and three guards of epic 3070 can be passed by (#1545, spec 3107)
+- perf(agents): Workers spend tokens finding again the tools and instructions they already have (#1543, spec 3083)
+- fix(specs): Listing or reading one spec parses the whole archive for an estimate that is not shown or was just computed (#1541, spec 3081)
+- fix(specs): The role policy still lets a write through when the file loses the store, vanishes during the check, or mistypes a person's handles (#1535, spec 3095)
+- fix(opencode-guard): The OpenCode guard does not judge a command chained after another one (#1539, spec 3103)
+- Releasing a worktree slot can delete the local branch of the release or of the integration (#1540, spec 3085)
+- test(evals): The conclude eval fixture test fails once under load, and its setup output is lost (#1537, spec 3088)
+- fix(config): A malformed artifactLanguage no longer hides a valid one, and create reads it before writing (#1538, spec 3100)
+- perf(tests): A task proves only what it touched, and the four slowest single tests cost less (#1532, spec 3075)
+- fix(git): The git preflight never reads the Azure build policy of the integration branch (#1534, spec 3082)
+- CI skips the build and the checks of the two OpenCode band packages (#1533, spec 3099)
+- fix(toolchain): The dependency check asks the wrong registry and can call a vulnerable package clean (#1528, spec 3093)
+- fix(plugin): judge a branch switch run through env -C (#1531, spec 3092)
+- fix(integrations): The cache band acts on a scheduled compaction that no longer applies (#1529, spec 3097)
+- fix: The exit check accuses correct scripts and a malformed artifact language passes unnoticed (#1530, spec 3094)
+- fix(plugin): The branch-switch guard misses qualified ref names (#1520, spec 3061)
+- fix(specs): The role policy still opens in three cases, and two reports call a broken policy healthy (#1526, spec 3089)
+- fix(toolchain): The Windows job of the full gate is red because one toolchain test needs pytest to load (#1527, spec 3091)
+- feat(integrations): Bring back the OpenCode prompt-cache band (#1524, spec 3065)
+- feat(proof): Run the full suite in batches on the integration branch and bisect a red batch to the spec that caused it (#1522, spec 3072)
+- feat(toolchain): Check outdated and vulnerable dependencies at release instead of through Dependabot pull requests (#1523, spec 3063)
+- The portal stops enforcing roles when the local configuration becomes unreadable while it runs (#1514, spec 3068)
+- fix(portal): The portal asks again about an open PR once the kept answer passes the retry interval (#1521, spec 3039)
+- Bring back the OpenCode band with the Claude 5-hour and weekly usage (#1519, spec 3064)
+- A test that depends on the clock turns a loaded machine into a red gate, and one red test costs the whole suite again (#1518, spec 3077)
+- chore(plugin): Upgrade the vulnerable dependencies of the OpenCode guard (#1517, spec 3062)
+- feat(specs): Release notes, commits and specs come out in the conversation language, not in the declared artifact language (#1515, spec 3060)
+- The affected scope selects a test that joins folder and file name, and records why it stays wide (#1512, spec 3073)
+- The align points out a target that has a PR check and still closes its specs with a local gate (#1513, spec 3071)
+- fix(checks): op-untyped-exit never judges `sys.exit(...)`, the most common way a script exits (#1516, spec 3059)
+- fix(specs): Keep three lost signals: unread store config, a stuck test reminder and permissions behind a BOM (#1511, spec 3058)
+
 ## 12.2.0
 
 Minor release: the portal gets better at reading, on phones and at permissions, and the checks stop approving what
@@ -1303,7 +1760,7 @@ AST a cada chamada (#2322, #2329); o gate e o CI compilam e testam `integrations
   do deploy (#2165); o `handoff facts` traz o estado git em voo, com arquivos sujos, commits sem push,
   stashes e worktrees (#227); o citation-check passa a varrer `docs/standards/`, com 20 citações `§`
   mortas corrigidas (#2253); e o padrão de vazamento `home-slug` não acusa mais `--root` nem
-  `temp-root` quando `HOME=/root` (#2201).
+  `temp-root` quando o `HOME` é o do usuário root (#2201).
 
 ## 7.12.0
 

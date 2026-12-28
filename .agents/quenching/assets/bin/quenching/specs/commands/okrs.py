@@ -7,13 +7,21 @@ with its history. `okr-link` records, corrects or retires what one spec gave one
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 
+from quenching.common.config import declared_alias_provider, load_config as shared_config, origin_remote, resolve_flow
+from quenching.common.git import origin_head_branch
+from quenching.common.output import say as print
+from quenching.common.workref import PR_FROM_RE
 from quenching.specs import activity, iterations
 from quenching.specs.areas import resolve_person
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
+from quenching.specs.commands.epic import (_PR_WEB, _merge_record_names_the_pr, deferred_lookups, pr_states,
+                                           pr_url_of_origin)
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -21,12 +29,18 @@ from quenching.specs.okrs import (ARTIFACT, BASES, MAX_PER_SPEC, STATUSES, TEXT_
                                   contribution_problem, contributions, corrected, described,
                                   has_email, is_contribution, locked_change, objective_problems,
                                   printable, result_problems, results_of, STATES, summary,
-                                  totals, version_of, with_elements, writable)
+                                  totals, UNPROVEN, version_of, with_elements, writable)
+from quenching.specs.parse.epics import member_state, pr_number
 from quenching.specs.parse.fields import scalar_break, set_frontmatter_record
+from quenching.specs.parse.records import unreadable_record
 from quenching.specs.roles import is_agent_run
 from quenching.specs.schema import is_abandoned
 
 _SET_FLAGS = ("name", "start", "end", "owner", "state", "text", "kr")
+#: The most pull requests one read asks the provider about, newest spec first; the specs past it read `unread`.
+LOOKUPS = 100
+#: What the one call to the provider may take, so the whole answer stays near 10 s.
+LOOKUP_SECONDS = 8
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -64,30 +78,112 @@ def _result_line(result: dict) -> str:
             + _totals_line(result))
 
 
-def _abandoned(backend, ids) -> set:
-    """The spec ids among `ids` that were given up: they leave every count."""
+def _merged_in_git(root: str) -> set[tuple[str, str]]:
+    """`(PR, head)` of the pull request merges the remote-tracking base and release branches already hold. Nothing is
+    fetched; a repository whose branches cannot be told proves nothing."""
+    def git(*argv: str) -> list[str]:
+        return subprocess.run(["git", "-C", root, *argv], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=2).stdout.splitlines()
+
+    try:
+        flow = resolve_flow(shared_config(root, detect_provider_info=False), origin_head_branch(root), None)
+        wanted = {f"refs/remotes/origin/{flow[key]}" for key in ("base", "releaseBranch")}
+        refs = [ref for ref in git("for-each-ref", "--format=%(refname)", *sorted(wanted)) if ref in wanted]
+        lines = git("log", "--merges", "--format=%s", "--grep=^Merge pull request", *refs, "--") if refs else []
+    except Exception:  # noqa: BLE001 — git only spares a lookup: what it cannot say the provider is asked
+        return set()
+    return {(found[1], found[2]) for line in lines if (found := PR_FROM_RE.match(line))}
+
+
+def _merges(root: str) -> set[tuple[str, str]] | None:
+    """`_merged_in_git`, or None while a process that defers its lookups is still reading it in the background."""
+    deferred = deferred_lookups()
+    if deferred is None:
+        return _merged_in_git(root)
+    got = deferred.get(("git-merges", root), lambda: ("GIT", _merged_in_git(root)))
+    return None if got is None else got[1]
+
+
+def _git_proves(info: dict, merges: set, origin: str) -> bool:
+    """Whether a merge in git names the spec's PR and its `branch.work`, from the owner of `origin`, where the subject
+    and `origin` name one."""
+    pr, branch = info["frontmatter"].get("pr"), info["frontmatter"].get("branch")
+    work = str(branch.get("work", "")).strip() if isinstance(branch, dict) else ""
+    web = _PR_WEB.fullmatch(str(pr.get("url", "")).strip()) if isinstance(pr, dict) else None
+    place = origin.rstrip("/").removesuffix(".git")
+    number, owner = pr_number(info), None
+    if web:
+        number, owner = web[4], web[2].lower()
+    elif "://" in place or re.match(r"[^/]+@[^/]+:", place):
+        owner = place.replace(":", "/").split("/")[-2].lower()
+
+    def own(head: str) -> bool:
+        if head == work:        # Azure's merge subject names the branch alone
+            return True
+        if not head.endswith("/" + work):
+            return False
+        named = head[:-len(work) - 1]
+        return "/" not in named and (owner is None or named.lower() == owner)
+
+    return bool(work) and any(n == number and own(head) for n, head in merges)
+
+
+def _judged(backend, ids, counted: set, root: str) -> tuple[set, dict[str, str]]:
+    """`(gone, doubts)` of the spec `ids`, from one read of them: the ones given up, which leave every count, and
+    `{id: one of UNPROVEN}` of those not proven delivered, by the rule of an epic's member (`member_state`). The
+    provider is asked only about an archived spec in `counted` (it holds a contribution that is not `planned`) that
+    neither its `merge:` record nor git already proves."""
     read = getattr(backend, "read_specs", None)
     found = read([str(i) for i in ids]) if read and ids else {}
-    return {i for i in ids if (info := found.get(str(i))) and is_abandoned(
+    held = {i: found.get(str(i)) for i in sorted(ids, key=lambda i: (len(str(i)), str(i)), reverse=True)}
+    gone = {i for i, info in held.items() if info and is_abandoned(
         info.get("phase"), (info.get("frontmatter") or {}).get("outcome"))}
+    said, open_, origin = {}, {}, None
+    for i, info in held.items():
+        if i in gone:
+            continue
+        if info is None or info.get("phase") == "archive" and unreadable_record(info, "pr") is not None:
+            said[i] = "unread"
+        elif info.get("phase") == "archive" and pr_number(info) and not _merge_record_names_the_pr(info):
+            url = str(info["frontmatter"]["pr"].get("url", "")).strip()
+            origin = origin_remote(root) if url and origin is None else origin
+            # An address of another repository numbers its PRs apart: neither git nor the provider is asked.
+            if url and not pr_url_of_origin(url, origin, declared_alias_provider(root)):
+                said[i] = "unread"
+            else:
+                open_[i] = info
+    merges = _merges(root) if open_ else set()
+    if merges:
+        origin = origin_remote(root) if origin is None else origin
+        open_ = {i: info for i, info in open_.items() if not _git_proves(info, merges, origin)}
+    # While git is still being read the provider is not asked what git may prove.
+    asked = {} if merges is None else {
+        str(i): info for i, info in [(i, v) for i, v in open_.items() if i in counted][:LOOKUPS]}
+    states = pr_states(asked, root, LOOKUP_SECONDS, one_call=True) if asked else {}
+    words = {"unmerged": "unmerged", "unverified": "unread"}
+    for i, info in open_.items():
+        if word := words.get(member_state(info, states.get(str(i)), looked_up=True)):
+            said[i] = word
+    return gone, said
 
 
 _LEFT = ("abandoned", "noEvidence", "outOfRange", "otherUnit")
 
 
-def _detailed(result: dict, held: dict, gone: set) -> dict:
+def _detailed(result: dict, held: dict, gone: set, doubts: dict) -> dict:
     """The key result with its `totals` and the `contributions` behind them, each with the
-    `version` a correction expects and, when it is left out of the counts, why (`left`)."""
-    total = totals(result, held, gone)
-    left = {i: key for key in _LEFT for i in total.get(key, ())}
+    `version` a correction expects, the `verdict` of a spec not proven delivered and, when it is left out of the
+    counts, why (`left`)."""
+    total = totals(result, held, gone, doubts)
+    left = {i: key for key in (*_LEFT, *UNPROVEN) for i in total.get(key, ())}
     rows = [{**held[i], "spec": i, "version": version_of(held[i]),
-             **({"left": left[i]} if i in left else {})}
+             **({"verdict": doubts[i]} if i in doubts else {}), **({"left": left[i]} if i in left else {})}
             for i in sorted(held, key=lambda i: (len(str(i)), str(i)))]
     return {**result, "totals": total, "contributions": rows}
 
 
 def _with_totals(items: list[dict], held: dict | None,
-                 backend=None) -> tuple[list[dict], list[int]]:
+                 backend, root: str) -> tuple[list[dict], list[int]]:
     """`(objectives, unreadable specs)`: each key result with what the specs' contributions add
     up to. `held` is `{spec id: okr.json text}`; None (nothing to read them from) adds nothing."""
     if held is None:
@@ -97,8 +193,9 @@ def _with_totals(items: list[dict], held: dict | None,
     for spec, doc in read.items():
         for row in (doc or {}).get("contributions", []):
             rows.setdefault((str(row.get("okr")), str(row.get("kr"))), {})[spec] = row
-    gone = _abandoned(backend, sorted({spec for found in rows.values() for spec in found}))
-    out = [{**item, "keyResults": [_detailed(r, rows.get((item["id"], str(r.get("id"))), {}), gone)
+    counted = {spec for found in rows.values() for spec, row in found.items() if row.get("status") != "planned"}
+    gone, doubts = _judged(backend, sorted({spec for found in rows.values() for spec in found}), counted, root)
+    out = [{**item, "keyResults": [_detailed(r, rows.get((item["id"], str(r.get("id"))), {}), gone, doubts)
                                    for r in results_of(item)]}
            if results_of(item) else item for item in items]
     return out, sorted(spec for spec, doc in read.items() if doc is None)
@@ -106,10 +203,13 @@ def _with_totals(items: list[dict], held: dict | None,
 
 def _totals_line(result: dict) -> str:
     total = result.get("totals") or {}
-    if not (total.get("specs") or total.get("planned") or total.get("abandoned")):
+    if not any(total.get(key) for key in ("specs", "planned", "abandoned", *UNPROVEN)):
         return ""
-    said = [f"{len(total['specs'])} spec(s)"]
-    said += [f"{basis} {total[basis]}" for basis in BASES if total.get(basis) is not None]
+    floor = bool(total.get("floor"))
+    # A mean or a last value has no lower bound: it only lacks what was not read.
+    lacks = "at least " if result.get("combine") in (None, "sum") else "partial "
+    said = [f"{'at least ' if floor else ''}{len(total['specs'])} spec(s)"]
+    said += [f"{basis} {lacks if floor else ''}{total[basis]}" for basis in BASES if total.get(basis) is not None]
     said += [f"{key} {len(total[key])}" for key in ("pending", "planned") if total.get(key)]
     return (f"\n      contributed: {' · '.join(said)}"
             + "".join(f"\n      not counted: {_left_line(row)}"
@@ -117,7 +217,8 @@ def _totals_line(result: dict) -> str:
 
 
 _WHY_LEFT = {"abandoned": "the spec was abandoned", "noEvidence": "no evidence",
-             "outOfRange": "out of range or no number", "otherUnit": "another unit"}
+             "outOfRange": "out of range or no number", "otherUnit": "another unit",
+             "unmerged": "its pull request is not merged", "unread": "its pull request was not read"}
 
 
 def _left_line(row: dict) -> str:
@@ -151,7 +252,7 @@ def cmd_okrs(args, root: str, out: Emitter) -> int:
     backend = open_backend(root)[0] if items else None
     read = getattr(backend, "read_spec_artifacts", None)
     items = [{**o, "version": version_of(o)} for o in items]
-    items, broken = _with_totals(items, read(ARTIFACT) if read else None, backend)
+    items, broken = _with_totals(items, read(ARTIFACT) if read else None, backend, root)
     if broken:
         extra["unreadableContributions"] = broken
     ident = getattr(args, "okr", None)

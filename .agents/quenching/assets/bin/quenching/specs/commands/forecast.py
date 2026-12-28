@@ -7,7 +7,7 @@ of it writes.
 
 Each verb reads the store once (`forecast.read_store`: both phases and the activity feed), narrows
 the history and the items by the effective `--team`/`--area` (`spec_scope`, spec 752), and
-derives everything at read time against the UTC day. No hours: items and days. Below
+derives everything at read time against the local day. No hours: items and days. Below
 `specs.flow.minSamples` every block says `insufficient-history` and carries no number.
 `--contract management/v1` wraps the payload as `flow` or `forecast`."""
 from __future__ import annotations
@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import re
 
+from quenching.common.output import say as print
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.backends import open_backend
@@ -153,7 +154,7 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                      "specs": aged}}
     if args.json:
         return _print_json(args, obj, "flow")
-    lines = [f"flow — {ctx['day']} (UTC)" + (f", scope {ctx['scope']}" if ctx["scope"] else ""),
+    lines = [f"flow — {ctx['day']}" + (f", scope {ctx['scope']}" if ctx["scope"] else ""),
              "  " + _history_line(hist)]
     if sle["status"] == "ok":
         pct = sle["percentiles"]
@@ -405,7 +406,7 @@ def _target(args, ctx: dict, out: Emitter):
         target = {"kind": "date", "until": until}
         if target["until"] <= day:
             return None, _refuse(args, out, "sp-forecast-bad-date",
-                                 f"{target['until']} is not after today ({day} UTC)",
+                                 f"{target['until']} is not after today ({day})",
                                  until=target["until"])
         return target, 0
     kind = when[0]
@@ -503,7 +504,7 @@ def cmd_forecast(args, root: str, out: Emitter) -> int:
     if args.json:
         return _print_json(args, obj, "forecast")
     name = target["kind"] + (f" {target['id']}" if target.get("id") else "")
-    lines = [f"forecast — {name}, {day} (UTC)" +
+    lines = [f"forecast — {name}, {day}" +
              (f", scope {ctx['scope']}" if ctx["scope"] else ""), "  " + _history_line(hist)]
     if block["status"] == fc.INSUFFICIENT:
         lines.append("  " + _insufficient_line(block))

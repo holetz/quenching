@@ -151,6 +151,14 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **State.** `measured` means every question about the ecosystem was answered. Anything else is
   `not-measured` with its `reasons`, and never reads as up to date; what was found is still listed. A
   declared ecosystem outside the table is `not-measured`.
+- **`unchecked`** lists what was not checked for vulnerabilities, apart from `reasons`: ecosystem,
+  lock or manifest, dependency names (the file, where they cannot be read) and reason. It counts an
+  unanswered source, an ecosystem no reader covers, a manifest without a lock, an action pinned by tag
+  or branch or without a version tag, a package from git, a file or a path outside the repository, and
+  a private registry or action. The project's own path packages (inside the repository) do not count,
+  nor does a failed lookup of newer versions only. A name declared in
+  `specs.release.uncheckedExceptions` leaves the list and is reported under `exceptions`
+  ([release-flow.md](../workflows/release-flow.md) §The dependency check).
 - **`notCompared`** names what has no exact version to compare: a manifest without a lock, an action
   pinned by tag or branch, a package from git or a local path. It does not change the state; the names not asked about
   (below) do.
@@ -161,6 +169,30 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
   `fixedIn` ignores the wait.
 - **A request carries package names and versions only.** `npm` runs over a throwaway lock rebuilt
   from them; the names of the project and of its workspaces are never sent.
+- **The target's `.npmrc` is read in place**, through a symbolic link in the throwaway folder, so no
+  copy of its token exists. Where a link cannot be made, the copy is created readable by its owner
+  alone and takes the mode of the source. SIGTERM removes the folder.
+- **`--rev <revision>` (`rev` on the tool) judges a commit** instead of the checkout. The files the
+  check reads, its configuration included, are copied out of the commit's tree into a temporary folder
+  that is its own repository top, and the same readers run there; which names those are is declared in
+  `common/ecosystems.py`. Nothing is fetched or checked out, replace refs are not followed, and the
+  payload names the sha in `commit` (null when the checkout was read). A file the commit lists and that
+  cannot be read (missing object, symbolic link, a path that leaves the folder) is an `unchecked` entry
+  whose dependency is its path; a configuration file in that state refuses (`tc-revision-unreadable`,
+  exit 2). Submodules are not followed. A configuration provider other than the file one is asked about
+  the repository.
+- **Under `--rev`, the commit's `.npmrc` at the lock's folder wins.** Else the checkout's file there is
+  used when git does not track it: linked in place, never copied, printed or reported. Where no
+  symbolic link can be made (some Windows setups) it is not used, and the run says why: what only it
+  reaches is `unchecked`. A file with a credential tied to no registry host is not used either, so a
+  token goes only to the host it names.
+- **Nothing `npm` or a registry says is copied into what the run returns**, with `--rev` or without:
+  either may repeat the token it was sent, and no value is searched for and hidden. A vulnerability
+  keeps the name and version of the lock, and an advisory id, a severity and a `fixedIn` only in their
+  known shapes: else the word `unknown`, which still blocks. A newer version is proposed only when it
+  is a plain release or a usual pre-release word. A failed call is a fixed sentence with npm's error
+  code, when it is a known one, and the command that shows the rest to the person. No registry that
+  `npm` reports is named.
 - **What another registry serves is not asked about, and neither is what cannot be placed.** Each such
   name is a line of `notCompared` with its reason, and makes the ecosystem `not-measured`:
   - `uv`: a package the lock takes from a registry other than PyPI;
@@ -173,12 +205,22 @@ the suggested default for a target; Dependabot and Renovate stay valid choices.
 - **A range that cannot be ordered against the version holds.** Two pre-releases of one version follow
   SemVer precedence; a wildcard or an unknown suffix counts as affected.
 - **A newer version tag without a dated release** makes the action `not-measured`, with the tag named,
-  a major one (`v5`) included. A tag on the commit of a dated release has its date.
+  a major one (`v5`) included. A tag on the commit of a dated release has its date. A tag counts only
+  in a shape the action publishes, taken from its dated releases and the pinned version: a major
+  of up to three digits, or a longer one, as a date or a build number has. The leading `v` does not
+  count, so `5.0.0` after `v4.1.0` is a reason. An action that moves from `v4.1.0` to an undated
+  `v2024.1.0` gives none.
+  A pinned commit that carries both is read by its version.
+- **A contradictory range holds what the contradiction is about.** An end (`fixed` or
+  `last_affected`) closes the interval open where it is met. One that meets none open contradicts the
+  events before it, and the versions between it and the end before it count as affected.
+- **OSV is asked at its own host only.** A redirect to another scheme, host or port is a reason and
+  is not followed.
 - **An OSV answer counts only whole**: outside its documented shape, with a repeated page, or not
   finished in 120 seconds for the whole exchange, it is a reason and never a clean result.
 - **Exit** 0 is a report, whatever it lists; 1 is a vulnerability the declared policy
-  (`specs.release.blockVulnerabilityFrom`) blocks; 2 is an invalid policy, or a configuration that
-  cannot be read.
+  (`specs.release.blockVulnerabilityFrom`) blocks, or, with it declared, an `unchecked` dependency; 2 is an invalid policy, a configuration that
+  cannot be read, or a `--rev` that names no commit.
 - Folders named `fixtures`, `testdata` or `node_modules`, and what `cq deploy` installed, declare
   nothing.
 

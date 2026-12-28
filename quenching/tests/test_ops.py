@@ -612,6 +612,95 @@ class MintedEntryPoints(unittest.TestCase):
             self.assertIn("`router`", err["message"])
 
 
+class UnarmedWrite(unittest.TestCase):
+    def _found(self, *sources: str) -> list[tuple[str, str | None]]:
+        with tempfile.TemporaryDirectory() as raw:
+            entries = []
+            for index, source in enumerate(sources):
+                name = f"run{index}.py"
+                (pathlib.Path(raw) / name).write_text("import requests\n" + source, encoding="utf-8")
+                entries.append(EntryPoint(name, name[:-3], name, "", language="python"))
+            inventory = Inventory(raw, Router("pyproject.toml", "python-console-script", True),
+                                  tuple(entries))
+            return [(item.severity, item.path) for item in check_unarmed_write(inventory)]
+
+    def test_a_flag_the_script_leaves_without_arms_it_whatever_its_name(self):
+        head = ("import argparse\np = argparse.ArgumentParser()\n"
+                "p.add_argument('--go-now', action='store_true')\nargs = p.parse_args()\n")
+        for leave in ("return 0", "raise SystemExit(0)", "sys.exit(0)"):
+            with self.subTest(leave):
+                self.assertEqual([], self._found(
+                    head + f"def main():\n    if not args.go_now:\n        {leave}\n"
+                    "    requests.write(1)\n"))
+        self.assertEqual([("error", "run0.py")], self._found(
+            head + "if args.go_now:\n    pass\nrequests.write(1)\n"))
+
+    _GUARDED = ("import argparse\np = argparse.ArgumentParser()\n"
+                "p.add_argument('--go', action='store_true')\n"
+                "p.add_argument('--verbose', action='store_true')\nargs = p.parse_args()\n")
+
+    def test_a_process_name_taken_from_os_is_never_silent(self):
+        self.assertEqual([("warning", None)], self._found(
+            self._GUARDED + "from os import system\nd = {}\nd.update({})\nsystem('tool rm')\n"))
+
+    def test_an_asyncio_process_is_never_silent(self):
+        self.assertEqual([("warning", None)], self._found(
+            self._GUARDED + "import asyncio\nd = {}\nd.update({})\n"
+            "async def main():\n    await asyncio.create_subprocess_exec('tool', 'rm')\n"))
+
+    def test_only_a_write_the_guard_clearly_covers_is_silent(self):
+        guard = "if not args.go:\n    raise SystemExit(0)\n"
+        main = "def main():\n    if not args.go:\n        return\n"
+        push = "def push():\n    client.delete('u')\n"
+        for source in (guard + "client.delete('u')\n", main + "    client.delete('u')\n",
+                       push + guard + "push()\n", push + main + "    push()\nmain()\n",
+                       "import sys\nsys.path.insert(0, 'x')\n" + guard):
+            with self.subTest(source):
+                self.assertEqual([], self._found(self._GUARDED + source))
+        for source in ("client.delete('u')\n" + guard,
+                       "def main():\n    client.delete('u')\n    if not args.go:\n        return\n",
+                       main + "client.delete('u')\n",
+                       "if not args.go:\n    client.delete('u')\n    raise SystemExit(0)\n",
+                       push + "push()\n" + guard,
+                       push + main + "    push()\npush()\n",
+                       main + push,
+                       "def main():\n    if args.verbose:\n        if not args.go:\n"
+                       "            return\n    client.delete('u')\n",
+                       "def main(rows):\n    for row in rows:\n        if not args.go:\n"
+                       "            return\n    client.delete('u')\n"):
+            with self.subTest(source):
+                self.assertEqual([("warning", None)], self._found(self._GUARDED + source))
+
+    def test_a_local_name_of_one_function_says_nothing_of_another(self):
+        self.assertEqual([("error", "run0.py")], self._found(
+            "def count():\n    client = []\n    return client\n"
+            "def drop(client):\n    client.delete('u')\n"))
+
+    def test_a_write_that_stays_in_the_script_is_silent(self):
+        for source in ("import sys\nsys.path.insert(0, 'x')\n", "seen = set()\nseen.update([1])\n",
+                       "a.setdefault('k', set()).update([1])\n",
+                       "with open('out', 'w') as handle:\n    handle.write('x')\n",
+                       "class H:\n    def do(self):\n        self.wfile.write(b'x')\n",
+                       "proc.stdin.write('x')\n"):
+            with self.subTest(source):
+                self.assertEqual([], self._found(source))
+
+    def test_a_write_through_a_remote_receiver_is_one_error_per_file(self):
+        for source in ("volume.write_bytes(b'x')\n", "c = WorkspaceClient()\nc.delete('x')\n",
+                       "with open('/Volumes/a/b', 'w') as handle:\n    handle.write('x')\n",
+                       "with open(volume_path, 'w') as handle:\n    handle.write('x')\n"):
+            with self.subTest(source):
+                self.assertEqual([("error", "run0.py")], self._found(source))
+
+    def test_what_cannot_be_told_and_what_starts_a_process_are_one_warning(self):
+        found = self._found("target.write_text('x')\n",
+                            "import subprocess\nsubprocess.run(['tool', 'push'])\n",
+                            "import subprocess\nimport sys\nsys.path.insert(0, 'x')\n"
+                            "subprocess.check_call(cli)\n",
+                            "from subprocess import check_output\nx = set()\nx.update([check_output(c)])\n")
+        self.assertEqual([("warning", None)], found)
+
+
 class GoldenPayloads(unittest.TestCase):
     def test_doctor_and_status_match_the_frozen_inventory_shape(self):
         doctor_expected = json.loads(
@@ -823,10 +912,12 @@ class FindingFixtures(unittest.TestCase):
         head = ("import sys, subprocess\nfrom tool import cli, EXIT_OK\n"
                 "def run() -> int:\n    return 0\n\nif __name__ == '__main__':\n    ")
         kept = ("1 if bad else 0", "None", "EXIT_OK", "cli()", "-1", "int(x)", "code or 0",
-                "subprocess.call(['a'])", "run() if bad else None")
+                "subprocess.call(['a'])", "run() if bad else None", "cli() or 0", "x and 2", "'' or 0",
+                "0 and 'never'", "7 // 2")
         wrong = ("'error'", "b'error'", "f'bad {x}'", "'bad: ' + x", "'bad %s' % x",
                  "'bad {}'.format(x)", "str(x)", "True", "not ok", "a == b", "1.5", "-1.5",
-                 "[1]", "0 if ok else 'error'", "'error' if bad else 0")
+                 "[1]", "0 if ok else 'error'", "'error' if bad else 0",
+                 "failed and 'checks failed'", "ok or False", "a == b or 1", "3 / 2")
         for value in (*kept, *wrong):
             sources = (head + f"rc = run()\n    {call}({value})" for call in
                        ("sys.exit", "exit", "raise SystemExit", "SystemExit"))

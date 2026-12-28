@@ -4,7 +4,7 @@ title: Plan git record contract
 description: How a spec records the git facts that cannot be derived later — per-task commit subjects, branch, pull request and merge records, branch marks for conclude discovery, base inference, merge routes, and safe local and remote branch cleanup
 resource: quenching/references/git/**, quenching/assets/bin/quenching/session/spec_sessions.py, quenching/assets/bin/quenching/session/active_time.py, quenching/references/specs-execute/execution.md, quenching/references/specs-conclude/auto-discover.md, quenching/assets/bin/quenching/specs/**, quenching/assets/bin/quenching/git/**, quenching/skills/quenching-specs/references/execute.md, quenching/skills/quenching-specs/references/conclude.md, quenching/skills/quenching-git/references/merge.md, quenching/skills/quenching-git/references/pr-create.md
 tags: [workflows, specs, git, commits, records]
-timestamp: 2026-12-22
+timestamp: 2026-12-26
 audience: both
 authority: background
 source: abandonar-slug-por-id-nativo, vincular-spec-a-branch-commits-e-pr, spec 2022, spec 2187, spec 2209, spec 2235, spec 2242, spec 2250, spec 2519, spec 2750, spec 2799; branch stamped by adoption too, spec 458 (2026-11-25); history in ADR 0003
@@ -117,7 +117,7 @@ exit 0.
 Older documents may carry `commit: <sha>` anchors. They remain supported and are never
 backfilled: the sha describes the history that existed when that record was made. A spec write
 after a code commit is not a second code commit, because the document lives on the `quenching`
-branch (or in a tracker), outside the code branch.
+branch, outside the code branch.
 
 Older subject records are supported in the same way:
 
@@ -278,6 +278,12 @@ that runs it; `conclude` measures its spec, and `--all --write` fills the archiv
 write. It is not `buildCost`, which holds tokens and
 whose build-only scope is still never inferred from a prompt.
 
+**The read is scoped and has a time limit.** Of the OpenCode store, only the session trees that hold
+a session of this repository are read: attribution goes up and down a tree, never across trees.
+Reading the sessions of both runtimes stops after `--time-limit` seconds (90 by default, 0 for none).
+Then nothing is measured or written, and `unavailable` says `time-limit`: a partial sum is never
+stored as the whole.
+
 **A measure is added to, never swapped.** `bySession` holds one entry per session,
 `<key>:<seconds>:<elapsed seconds>:<runtime initial><1 when a wait was not discounted>`, separated by
 spaces. The key is a digest of the harness and the session's random id: the store is public, so it
@@ -285,12 +291,13 @@ carries no host, user, path or session id. Copies of one transcript under two pr
 session, the union of what they hold. `total` and `sessions` sum the entries. `elapsed` sums each
 entry's share of the clock: exact while the machine that measures still holds every session counted,
 and otherwise it can overcount, when two machines worked at the same minutes or a deleted transcript
-overlapped another session.
+overlapped another session. A take-back can leave it lower, as below.
 
 **A recorded session changes only with `--replace`, except to grow.** A plain write adds a session
 or grows one, so a second machine adds its own and measuring twice counts nothing twice. It never
 lowers or drops one: a session that reads shorter or empty here is kept and reported, and a session
-this machine no longer holds stays as it is.
+this machine no longer holds stays as it is. The one other exception is a session taken back by
+direct evidence, below.
 
 A plain write moves a number only when a builder's time came in, a new session or a longer one.
 Each `elapsed` share is then computed over every session the record keeps and this machine reads
@@ -339,7 +346,25 @@ for a spec other than its own, or launched a session, at any depth, whose eviden
 they say where it ran or what to leave alone.
 
 A session another spec's record already counts is left there and reported under `elsewhere`, so
-none is counted twice; a record written before this rule keeps the sessions it holds. A removed
+none is counted twice; a record written before this rule keeps the sessions it holds, until direct evidence takes one back.
+
+**Direct evidence takes a session back.** A session may be counted by another spec before it did
+anything that names its own: it planned first, on an inherited or signalled spec, and built later.
+When the measure of a spec reads a session whose own calls work that spec and no other, the session
+moves: it enters that record and leaves every record that held it, in one write, reported under
+`moved`; a record left with no session is dropped. The order of planning and building does not
+matter. It stays where it is when the evidence is inherited or only a signal, names two specs, when
+this machine reads it shorter than the holder stored it, or when the record that would take it is
+kept. A record that loses a session keeps every other entry as stored, `date` too, and no clock is
+read for it: its numbers are the sums of what is left, so a kept session that overlapped the moved
+one does not get those minutes back. A dry run and a write list every field they change, old and
+new, on every record they write.
+
+A take-back writes two records, and a push can refuse one of them. When that one is dropped
+(`cq specs push --drop <id>`), measuring the taking spec again repairs it: a session it already
+holds, whose own calls work it and no other, leaves every other record. Until then a dropped
+holder write leaves the session counted twice, and a dropped taker write leaves it in neither; that new measure must run on a machine that still
+holds the session. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
 OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.
@@ -652,14 +677,14 @@ its cwd inside it. Any missing or contrary fact keeps it `preserved` with a name
 (`foreign-lock`, `holder-not-a-spec`, `holder-unknown`, `holder-not-archived`, `holder-recent`, `holder-claimed`, `claims-unreadable`, `base-unresolved`,
 `unmerged-head`, `inspection-failed`, `dirty`, `ignored-content-unrecognized`,
 `process-lookup-unavailable`, `process-in-slot`, `holder-live`). Its action is `cq git prune --slot <path> --id
-<id> --expect-tip <tip> --confirm-inactive`, which re-reads the report and gives the slot back
+<id> --expect-tip <tip> --confirm-inactive`, which judges that slot on facts read then and gives it back
 through `cq git worktree release` — detached at the base, re-locked as free under `quenching:
 available`, its merged branch deleted with `-d` — and never removes the directory. A slot whose
 `HEAD` no branch, remote-tracking branch or tag reaches is freed without that switch, and neither
 `release` nor `acquire` moves it until a ref names the commit. A free slot keeps
 that pool lock: `git worktree remove` without `-f -f` refuses a locked tree, so a client's own
 cleanup never deletes the warm `.venv`. The removal `cq git prune --worktree` performs unlocks a
-free slot first, on the fresh report, and puts the pool lock back if the removal fails; a free slot
+free slot first, on the facts read then, and puts the pool lock back if the removal fails; a free slot
 that already carries no lock is removed as it stands, and a failed removal leaves it unlocked. The release moves every file under the slot's
 `.quenching/handoff/` to the same place in the main checkout; a name already taken there gets a
 `-<slot>-<n>` suffix, so a handoff is never overwritten and never discarded.
@@ -667,13 +692,13 @@ that already carries no lock is removed as it stands, and a failed removal leave
 `/quenching-git cleanup` presents concise grouped choices over that manifest, local and remote
 decisions kept separate, archived slots as their own decision, and a live worktree or slot needs
 the owner's own confirmation that it is inactive.
-`cq git prune` re-reads a fresh report and refuses (exit 2) when the approved `--expect-tip` or
+`cq git prune` judges its own target on facts read at delete time and refuses (exit 2) when the approved `--expect-tip` or
 `--id` no longer matches, when a live worktree lacks `--expect-tip` or `--confirm-inactive`, or when
 the target is no longer eligible; deletes stay `-d`, no force, and the remote delete keeps its
 exact-tip lease. The command presents remote branches together with local branches and orphan worktrees
 in one human selection. A selected remote item is deleted only with the exact `git push origin
 --delete <branch>` action shown before confirmation. `origin/HEAD`, the resolved base, the current
-branch and every remote branch absent from the fresh report remain protected; a refusal leaves the
+branch and every remote branch a report read then would not list remain protected; a refusal leaves the
 server branch standing. This is a destructive cleanup action, not a consequence that any merge or
 PR record derives automatically.
 

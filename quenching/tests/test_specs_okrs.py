@@ -23,7 +23,7 @@ from quenching.specs import contract, elements, okrs, roles, store_loan
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends import git as git_mod
 from quenching.specs.backends.git import GitBackend
-from quenching.specs.commands.migrate import migrate, migrate_to_github
+from quenching.specs.commands.migrate import migrate
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli as cli_mod
 from quenching.specs.commands.cli import build_parser, main
@@ -254,19 +254,12 @@ class Store(store.GitStoreFixture):
         self.assertEqual((90, 5), (_result(element, "tempo")["target"],
                                    _result(element, "adesao")["target"]))
 
-    def test_the_move_to_a_tracker_carries_the_objectives_with_the_milestones(self):
-        backend = GitBackend(self.clone("a"))
-        _write(backend, name="Atender mais rápido")
-
-        class Empty(MemoryBackend):
-            pass
-        report = migrate_to_github(backend, Empty(), write=False)
-        self.assertEqual(["o1"], [o["id"] for o in report["configChange"]["specs"]["okrs"]])
-
     def test_the_move_to_git_does_not_copy_back_an_objective_held_as_an_element(self):
         target = GitBackend(self.clone("a"))
         _write(target, name="Atender mais rápido")
-        report = migrate(MemoryBackend(), target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
+        source = MemoryBackend()
+        source.create_spec("plans", "---\ntitle: One\n---\n\n## Problem\n\np\n")
+        report = migrate(source, target, {"okrs": [{"id": "o1"}, {"id": "o2"}]},
                          write=False)
         self.assertEqual([{"id": "o2"}], report["branchConfig"]["okrs"])
 
@@ -490,16 +483,21 @@ class MalformedResults(VerbFixture):
         # Every write stays in this clone: the pushes were about half of the cost, and what a push
         # does is the subject of other tests (spec 3075).
         self.enterContext(mock.patch.object(GitBackend, "_send_at_once", local))
+        def hand_edit(entry):
+            # The accepted writes leave an element, which wins over the entry: each write by hand
+            # removes it, in the same commit, so that the entry is what is read (spec 3102).
+            backend.update_element("okr", "o1", lambda *_: (None, {"okrs": [entry]}), sync=False)
+
         for field, value in [(f, v) for f in fields for v in VALUES.values()] + inner:
             if value == "\ud800" or "ud800" in json.dumps(value):
                 continue                     # no configuration file holds it
             with self.subTest((field, value if value != HUGE else "huge")):
-                backend.update_config(lambda _, entry={**stored, "id": "o1", field: value}: {"okrs": [entry]})
+                hand_edit({**stored, "id": "o1", field: value})
                 for argv in (["okrs"], ["okrs", "o1"], ["doctor"]):
                     self.assertIn(self.cli(*argv)[0], (0, 1, 2))
                 self.mcp("specs_read", "okrs")
                 self.mcp("specs_write", "okr_set", okr="o1", kr=json.dumps(SHARE))
-                backend.update_config(lambda _, entry={**stored, "id": "o1", field: value}: {"okrs": [entry]})
+                hand_edit({**stored, "id": "o1", field: value})
                 self.assertIn(self.cli("okr-set", "o1", "--start", "2027-02-01")[0], (0, 2))
 
 

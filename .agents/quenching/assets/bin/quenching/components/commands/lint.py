@@ -14,7 +14,7 @@ import os
 import re
 
 from quenching.common.output import finding, report_findings
-from quenching.common.io import read_text
+from quenching.common.io import NotUtf8, read_text, read_utf8
 from quenching.common.frontmatter import key_name, parse_frontmatter, split_key
 from quenching.components.cq_calls import check_cq_calls, extract_calls
 from quenching.components.hooks import hook_ladder_findings
@@ -470,10 +470,16 @@ def lint_agents(root: str, base: str, source: bool = False,
         # the definition `agent_definitions` read, beside a generic `.agents/` surface
         path = os.path.join(claude_side(root), "agents", filename)
         where = {"command": f"agent:{filename[:-3]}", "path": rel(path, base)}
-        if not_utf8(path):
+        try:
+            text = read_utf8(path)
+        except NotUtf8:
             out.append(unreadable_finding(where["path"], where["command"]))
             continue
-        body = body_after_frontmatter(read_text(path) or "")
+        except OSError:     # a dangling or looping link, a directory, no read permission
+            out.append(unreadable_finding(where["path"], where["command"], "cannot be opened",
+                                          "make it a readable file, or remove it"))
+            continue
+        body = body_after_frontmatter(text)
         out.extend(_cq_call_findings(body, where))
         out.extend(mcp_citations.findings(body, where, source=source, mount=mount,
                                           logical=f"agents/{filename}"))
@@ -757,14 +763,19 @@ def lint_command(cmd: dict, base: str, named_by: set[str] | None = None,
                            characters=len(description), cap=CAP_DESCRIPTION_PORTABLE, **where))
 
     # A router's description names its flows and nothing more; the map of triggers per flow lives
-    # in the body, so the 250 budget binds a router too (`sk-router-description` binds its flows).
-    if len(description) > CAP_DESCRIPTION_BUDGET:
+    # in the body, so the 250 budget binds a router too. The names `sk-router-description` demands
+    # are not charged: a router with many flows could not pass both.
+    flows = router_flows(cmd)
+    named = [flow for flow in flows if _names_flow(description, flow)]
+    charged = len(description) - len(", ".join(named))
+    if charged > CAP_DESCRIPTION_BUDGET:
+        besides = " besides the flow names" if named else ""
         out.append(finding("sk-description-budget",
-                           "error" if plugin_source and router_flows(cmd) else "warn",
-                           f"description is {len(description)} characters, over the "
+                           "error" if plugin_source and flows else "warn",
+                           f"description is {charged} characters{besides}, over the "
                            f"{CAP_DESCRIPTION_BUDGET} budget — put the key use case first and "
                            "trim the rest",
-                           characters=len(description), cap=CAP_DESCRIPTION_BUDGET, **where))
+                           characters=charged, cap=CAP_DESCRIPTION_BUDGET, **where))
 
     # Both codes below judge ROUTING FROM PROSE, so both are scoped to a description
     # that is actually in context. For a typed-only command there is no listing for a
@@ -1007,13 +1018,16 @@ def router_grant_findings(cmd: dict, flows: dict[str, str], where: dict) -> list
                     **where)]
 
 
+def _names_flow(description: str, flow: str) -> bool:
+    return bool(re.search(r"(?<![a-z0-9-])" + re.escape(flow) + r"(?![a-z0-9-])", description))
+
+
 def router_description_findings(cmd: dict, flows: dict[str, str], where: dict) -> list[dict]:
     """`sk-router-description` (error): a flow of the router's table that the description does not
     name. The description is the only text always in context, so a flow it omits is a flow the
     user's wording cannot reach."""
     description = str(cmd["frontmatter"].get("description", ""))
-    missing = [f for f in flows
-               if not re.search(r"(?<![a-z0-9-])" + re.escape(f) + r"(?![a-z0-9-])", description)]
+    missing = [f for f in flows if not _names_flow(description, f)]
     if not missing:
         return []
     shown = ", ".join(f"`{f}`" for f in missing)

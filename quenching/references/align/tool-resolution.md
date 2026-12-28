@@ -2,7 +2,7 @@
 
 Front-neutral: every command body shells out to the same single entry point, `cq`, naming its
 front as the first argument. The fronts are `specs`, `git`, `knowledge`, `components`, `design`, `opensource`,
-`ops`, `proof`, `toolchain`, `delivery`, and `security`; all resolve it the same way.
+`ops`, `proof`, `toolchain`, `delivery`, `security` and `portal`; all resolve it alike.
 
 ## Resolving the tool
 
@@ -13,18 +13,18 @@ target-local launcher it installs (below).
 A body that runs `cq` declares `Bash(cq:*)` in its `allowed-tools`, which the deploy rewrites the
 same way; without it the call prompts (or is denied in a never-prompt session).
 
-The command is followed by the front and its subcommand: `.agents/quenching/bin/cq specs ...`, `.agents/quenching/bin/cq git ...`,
-`.agents/quenching/bin/cq knowledge ...`, `.agents/quenching/bin/cq components ...`, `.agents/quenching/bin/cq design ...`, `.agents/quenching/bin/cq ops ...`, `.agents/quenching/bin/cq proof ...`,
-`.agents/quenching/bin/cq toolchain ...`, `.agents/quenching/bin/cq delivery ...` and `.agents/quenching/bin/cq security ...`. **There is no second form and no third
+The command is followed by one of the fronts above and its subcommand, as in
+`.agents/quenching/bin/cq specs ...`. **There is no second form and no third
 rung**: the tool resolves through the deploy's payload, and a target's `.claude/hooks/` and `.claude/settings.json` stay out of it.
 
 Branch on the **exit code** (0 ok · 1 findings · 2 refusal) and the `--json` payload, never on
 prose.
 
-**With the `quenching` MCP server connected, a body calls the tool.** One
-long-lived process keeps the store read, where each shell call starts a Python.
-
-**Two doors, one resolution.** With the server connected the call is the tool (§Citing a verb in a body); with no server, or a verb with no tool, it is the CLI (§The fallback: a session with no server, §Where a body still writes the CLI), launched from the payload the deploy installs (§Deploy mode: the target-local payload). Each of those is its own section below, loaded by name.
+**Two doors, one resolution.** With the `quenching` MCP server connected a body calls the tool
+(§Citing a verb in a body): one long-lived process, where each shell call starts a Python. With no
+server, or a verb with no tool, it is the CLI (§The fallback: a session with no server, §Where a body
+still writes the CLI), launched from the payload the deploy installs (§Deploy mode: the target-local
+payload).
 
 ## Citing a verb in a body: the tool, with named arguments
 
@@ -91,10 +91,10 @@ The hand-written specs tools name their arguments apart from the CLI:
 | --- | --- |
 | `specs_read(verb="status", spec=X)`, `specs_read(verb="show", spec=X, tasks=[T])` | `cq specs status X`, `cq specs show X --task T` |
 | `specs_read(verb="section", spec=X, headings=H, moment=M, scope=S)` | `cq specs section X "H"` / `--moment M --scope S` |
-| `specs_write(verb="section_write", spec=X, heading=H, body=B)` | `cq specs section X "H" --write` with `B` on stdin |
+| `specs_write(verb="section_write", spec=X, heading=H, body=B)` | `cq specs section X "H" --write` with `B` on stdin (`append=true` is `--append`) |
 | `specs_write(verb="record", spec=X, name=N, fields={"k": "v"})` | `cq specs record X N --set k=v` |
 | `specs_write(verb="task", spec=X, action=A, task=T, reason=R, subject=S, commit=C, replaced_by=P)` | `cq specs task X --check T --subject S --commit C` (`A` is the flag: `--check`, `--uncheck`, `--block` or `--descope`, the last two with `--reason R`; `--descope` may add `--replaced-by P`) |
-| `specs_write(verb="discover", spec=X, text=F)` | `cq specs discover X "F"` |
+| `specs_write(verb="discover", spec=X, text=F)` (`F` starts `blocked:`, `unblocked:`, `decision:` or `claim:`) | `cq specs discover X "F"` |
 | `specs_write(verb="create", name=N, title=T, …)` | `cq specs new N --title T …` |
 | `specs_read(verb="list", phase=P)` (absent `P` = `plans`; `all` adds the archive), `specs_read(verb="next", spec=X)`, `specs_read(verb="next")` | `cq specs list --phase P` (absent: `plans`), `cq specs next X`, `cq specs next --front` |
 | `specs_write(verb="promote", spec=X, to=P, outcome=O)` | `cq specs promote X --to P --outcome O` |
@@ -143,13 +143,5 @@ from its own `__file__`.
 
 ## Write the resolved path literally on every invocation
 
-Write `cq` on each call (zsh does not word-split a variable holding an interpreter plus a path). **Chain several writes so a failure stops the run** —
-`set -e`, or `&&` between them:
-
-```bash
-set -e
-.agents/quenching/bin/cq specs section my-spec "Proposal" --write <<'EOF'
-…
-EOF
-.agents/quenching/bin/cq specs validate --spec my-spec --json
-```
+Write `cq` on each call (zsh does not word-split a variable holding an interpreter plus a path).
+**Chain several writes so a failure stops the run** — `set -e`, or `&&` between them.

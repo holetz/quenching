@@ -16,7 +16,7 @@ import tomllib
 from quenching.common import access
 from quenching.common.jsonc import jsonc_loads
 from quenching.common.output import shell_line
-from quenching.deploy.opencode_rules import _ACTIONS, _rules, _refusals
+from quenching.deploy.opencode_rules import _ACTIONS, _absolute, _external, _rules, _refusals
 
 NAME = "quenching"
 CLAUDE = ".mcp.json"
@@ -181,6 +181,33 @@ def _additions(document: dict, key: str, patterns: list[str]) -> list[str]:
     return [p for p in patterns if p not in held and not _refusals(earlier, key, p)]
 
 
+def _asks(document: dict, patterns: list[str]) -> None:
+    """Write the `ask` of each pattern under `permission.bash`, right after the deploy's last allow:
+    the last matching rule decides, so it beats that allow and a rule of the user's after it beats
+    it. None is written when a rule of the user's names the verb, and a pattern an earlier `deny`
+    matches is left out, so that no deny turns into an ask."""
+    permission = document.get("permission")
+    held = permission.get("bash") if isinstance(permission, dict) else None
+    if not isinstance(held, dict):
+        return
+    if any(access.RETURN_VERB in rule[2] and not (rule[2] in patterns and rule[3] == "ask")
+           for rule in _rules(document)):
+        return
+    rules = list(held.items())
+    after = [at for at, (pattern, effect) in enumerate(rules)
+             if pattern in access.OPENCODE_BASH and effect == "allow"]
+    if not after:
+        return
+    at = after[-1] + 1
+    earlier = [*_rules(document, before="bash"),
+               *(("bash", "shell", pattern, effect) for pattern, effect in rules[:at])]
+    added = [(p, "ask") for p in patterns if p not in held
+             and not any(rule[3] == "deny" for rule in _refusals(earlier, "bash", p))]
+    if added:
+        held.clear()
+        held.update([*rules[:at], *added, *rules[at:]])
+
+
 def overridden_warnings(text: str, extras: dict) -> list[str]:
     """One line per `permission` key naming the allows of the deploy that a rule of the user's
     overrides, wholly or for some commands, and those rules."""
@@ -188,7 +215,9 @@ def overridden_warnings(text: str, extras: dict) -> list[str]:
         document = json.loads(text)
     except ValueError:
         return []
-    rules = _rules(document)
+    asks = set(extras.get("ask") or [])
+    rules = [rule for rule in _rules(document)
+             if not (rule[0] == "bash" and rule[2] in asks and rule[3] == "ask")]
     warnings = []
     for key, name in _GRANTS:
         allows: list[str] = []
@@ -207,11 +236,44 @@ def overridden_warnings(text: str, extras: dict) -> list[str]:
     return warnings
 
 
+def shadowed_warnings(text: str, extras: dict, env: dict) -> list[str]:
+    """One line per global config whose `deny` or `ask` the deploy's allows in the project file
+    prevail over: OpenCode reads the project's rules after the global ones. Printed on this machine,
+    never written. A global allow of the same pattern after the refusal already answers for it."""
+    home = os.path.expanduser("~")
+    project = _load(text, "mcp") or {}
+    warnings = []
+    for path in global_config_paths(env):
+        document = _global_document(path)
+        if not isinstance(document, dict):
+            continue
+        rules = _external(document, home)
+        for key, name in _GRANTS:
+            allows, losers = [], {}
+            for pattern in extras.get(name) or []:
+                if _held(project, key).get(pattern) != "allow":
+                    continue
+                own = [at for at, rule in enumerate(rules)
+                       if rule[1:] == (_ACTIONS.get(key, key), _absolute(pattern, home), "allow")]
+                found = _refusals(rules[own[-1] + 1 if own else 0:], key, _absolute(pattern, home))
+                if found:
+                    allows.append(f"`{pattern}`")
+                    losers.update(dict.fromkeys(f"`{rule[0] or rule[1]}` `{rule[2]}`: {rule[3]}"
+                                                for rule in found))
+            if allows:
+                warnings.append(f"{OPENCODE}: the deploy's `{key}` allow(s) {', '.join(allows)} prevail "
+                                f"in this project over the rule(s) {', '.join(losers)} of {path}, for "
+                                f"the commands both match; to keep yours here, write the same rule "
+                                f"after them in `permission.{key}` of the project's {OPENCODE}")
+    return warnings
+
+
 def retired(recorded: dict, extras: dict) -> dict:
     """What a past deploy recorded and this one no longer wants."""
     depth = recorded.get("subagentDepth")
     out = {name: [p for p in recorded.get(name) or [] if p not in (extras.get(name) or [])]
            for _key, name in _GRANTS}
+    out["ask"] = [p for p in recorded.get("ask") or [] if p not in (extras.get("ask") or [])]
     return {"subagentDepth": depth if depth != extras.get("subagentDepth") else None,
             "denyTools": list(recorded.get("denyTools") or []), **out}
 
@@ -241,6 +303,14 @@ def written_extras(text: str | None, extras: dict, recorded: dict | None = None)
         held = _held(document, key)
         out[name] = [p for p in patterns
                      if p in added or (p in (recorded.get(name) or []) and held.get(p) == "allow")]
+    after = json.loads(json.dumps(document))
+    _opencode_extras(after, extras)
+    before, now = _held(document, "bash"), _held(after, "bash")
+    asked = [p for p in extras.get("ask") or []
+             if (p not in before and now.get(p) == "ask")
+             or (p in (recorded.get("ask") or []) and before.get(p) == "ask")]
+    if asked:
+        out["ask"] = asked
     return out
 
 
@@ -259,6 +329,7 @@ def carries(text: str | None, recorded: dict | None) -> bool:
     patterns = recorded.get("externalDirectory") or []
     rules = recorded.get("bash") or []
     denied = recorded.get("denyTools") or []
+    asked = recorded.get("ask") or []
     if depth is None and not patterns and not rules and not denied:
         return False
     experimental = document.get("experimental")
@@ -273,7 +344,7 @@ def carries(text: str | None, recorded: dict | None) -> bool:
         held = permission.get(key)
         if any(not isinstance(held, dict) or held.get(item) != "allow" for item in wanted):
             return False
-    return True
+    return all(_held(document, "bash").get(item) == "ask" for item in asked)
 
 
 def _opencode_extras(document: dict, extras: dict) -> bool:
@@ -315,6 +386,7 @@ def _opencode_extras(document: dict, extras: dict) -> bool:
                 rules = {**added, **held}
                 held.clear()
                 held.update(rules)
+        _asks(document, extras.get("ask") or [])
         _prune(document, "permission")
     return True
 
@@ -354,6 +426,9 @@ def _opencode_strip(document: dict, extras: dict) -> None:
     if isinstance(bash, dict):
         for pattern in extras.get("bash") or []:
             if bash.get(pattern) == "allow":
+                del bash[pattern]
+        for pattern in extras.get("ask") or []:
+            if bash.get(pattern) == "ask":
                 del bash[pattern]
         _prune(document, "permission", "bash")
 
@@ -416,6 +491,15 @@ def global_config_paths(env: dict) -> list[str]:
     return access.opencode_global_paths(env)
 
 
+def _global_document(path: str):
+    """The JSONC document at `path`, None when it is absent or cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return jsonc_loads(handle.read())
+    except (OSError, ValueError):
+        return None
+
+
 def _global_blocks(env: dict) -> tuple[dict[str, dict], list[str]]:
     """`({path: experimental block}, unreadable paths)` across the user's config files."""
     found: dict[str, dict] = {}
@@ -423,10 +507,8 @@ def _global_blocks(env: dict) -> tuple[dict[str, dict], list[str]]:
     for path in global_config_paths(env):
         if not os.path.isfile(path):
             continue
-        try:
-            with open(path, encoding="utf-8") as handle:
-                document = jsonc_loads(handle.read())
-        except (OSError, ValueError):
+        document = _global_document(path)
+        if document is None:
             unreadable.append(path)
             continue
         experimental = document.get("experimental") if isinstance(document, dict) else None

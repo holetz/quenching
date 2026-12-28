@@ -19,7 +19,7 @@ except ModuleNotFoundError:
     import _paths  # noqa: F401
 from quenching.common import doctor
 from quenching.config import main as config_main
-from quenching.config import autonomy, host, seed
+from quenching.config import autonomy, host, schema, seed
 from quenching.knowledge import config as knowledge_config
 from quenching.session.commands import context as context_mod
 
@@ -42,7 +42,7 @@ class SeedDocument(unittest.TestCase):
         self.assertEqual({k for k, v in host.DEFAULTS.items() if v is not None},
                          set(shared["workHost"]))
         self.assertNotIn("chat", doc["specs"])   # the old portal's chat left (spec 2695)
-        self.assertEqual("git", doc["backend"])
+        self.assertNotIn("backend", doc)         # the store is not a choice (spec 3131)
         self.assertIn("installed", shared["profiles"])
 
     def test_restated_defaults_equal_their_owners(self):
@@ -103,7 +103,9 @@ class InitAndCheck(unittest.TestCase):
         self.assertEqual(0, self.run_cli("init", "--write")[0])
         self.assertEqual(seed.seed_document(str(self.repo)), json.loads(self.file.read_text()))
         code, out, _ = self.run_cli("check", "--json")
-        self.assertEqual((0, []), (code, json.loads(out)["missing"]))
+        payload = json.loads(out)
+        self.assertEqual((0, []), (code, payload["missing"]))
+        self.assertEqual([], [r for r in payload["review"] if "proposal" in r])
 
     def test_init_refuses_an_existing_file(self):
         self.file.parent.mkdir()
@@ -140,6 +142,53 @@ class InitAndCheck(unittest.TestCase):
                          (code, payload["ok"], payload["unknown"]))
         _, text, _ = self.run_cli("check")
         self.assertIn("shared.autonomy.maxWorker", text)
+
+    def test_check_names_the_known_key_an_unknown_one_is_close_to(self):
+        self.file.parent.mkdir()
+        self.file.write_text(json.dumps({"backend": "git", "shared": {
+            "autonomy": {"maxWorker": 8}, "worktreeSlot": {"max": 3}, "zzz": 1,
+            "worktreeGuard": True, "git": {"integrationbranch": "develop"}}}))
+        code, out, _ = self.run_cli("check", "--json")
+        payload = json.loads(out)
+        self.assertEqual(1, code)
+        self.assertEqual({"shared.autonomy.maxWorker": "shared.autonomy.maxWorkers",
+                          "shared.worktreeSlot.max": "shared.worktreeSlots.max",
+                          "shared.git.integrationbranch": "shared.git.integrationBranch",
+                          "shared.worktreeGuard": "shared.git.worktreeGuard"}, payload["near"])
+        self.assertIn("shared.zzz", payload["unknown"])
+        _, text, _ = self.run_cli("check")
+        self.assertIn("shared.autonomy.maxWorkers?", text)
+
+    def test_a_typo_in_two_segments_is_still_near(self):
+        self.assertEqual({"shared.gti.protectBranchs": "shared.git.protectBranches"},
+                         schema.near_keys(["shared.gti.protectBranchs", "shared.zzz.protectBranchs"]))
+
+    def test_every_known_key_is_found_from_a_one_letter_typo(self):
+        for key in schema.REGISTRY:
+            head, _, last = key.rpartition(".")
+            if head and len(last) > 3:
+                typo = f"{head}.{last[:-1]}"
+                if schema.scope_of(typo) is None:
+                    self.assertIn(typo, schema.near_keys([typo]), key)
+
+    def test_check_says_that_the_store_key_is_ignored_and_does_not_fail_over_it(self):
+        self.run_cli("init", "--write")
+        self.assertNotIn("ignored", json.loads(self.run_cli("check", "--json")[1]))
+        self.file.write_text(json.dumps({"backend": "git", **json.loads(self.file.read_text())}))
+        code, out, _ = self.run_cli("check", "--json")
+        self.assertEqual((0, ["backend"]), (code, json.loads(out)["ignored"]))
+        self.assertIn("changes nothing", self.run_cli("check")[1])
+
+    def test_review_rows_leave_the_exit_code_alone(self):
+        self.run_cli("init", "--write")
+        document = json.loads(self.file.read_text())
+        document["shared"]["portal"] = {"language": "pt-BR"}
+        self.file.write_text(json.dumps(document))
+        code, out, _ = self.run_cli("check", "--json")
+        self.assertEqual((0, True), (code, json.loads(out)["ok"]))
+        self.assertEqual(["shared.portal.language"],
+                         [r["key"] for r in json.loads(out)["review"] if "proposal" in r])
+        self.assertIn("shared.portal.language", self.run_cli("check")[1])
 
     def test_check_refuses_when_the_file_is_absent(self):
         self.assertEqual(2, self.run_cli("check")[0])

@@ -111,6 +111,11 @@ class TheAction(unittest.TestCase):
         self.assertEqual("prioritize", action_of("milestone-order", ns(ids="b,a")))
         self.assertIn("milestone-order", roles.OVERRIDE_VERBS)
 
+    def test_the_return_of_findings_is_a_capture_only_when_it_sends(self):
+        self.assertEqual("capture", action_of("finding-return", ns(write=True)))
+        self.assertIsNone(action_of("finding-return", ns(write=False)))
+        self.assertIn("finding-return", roles.COVERS["capture"])
+
     def test_effort_is_an_assignment_to_write_or_clear_and_nothing_to_read(self):
         def effort(**given):
             return action_of("effort", ns(**{"agent": None, "decide": None, "review": None,
@@ -262,6 +267,47 @@ class TheGuard(unittest.TestCase):
 
 
 DOC = "---\ntitle: Roles\ndate: 2026-11-29\n---\n\n# Roles\n\n## Problem\n\nA problem.\n"
+
+
+class TheHostJudgement(unittest.TestCase):
+    """`host_refusal`: what a person a host names may write. It denies what it cannot read or match."""
+
+    def judge(self, person="ana", write="rank", env=HUMAN, **cfg):
+        given = {"hostWrites": ["rank"], "people": PEOPLE, "repeatedPeople": [],
+                 "rolePolicy": read_role_policy({})[0], **cfg}
+        with mock.patch.dict(os.environ, env, clear=True):
+            refusal = roles.host_refusal(write, person, given)
+        return refusal and refusal["code"]
+
+    def test_a_person_whose_role_admits_the_action_writes(self):
+        self.assertIsNone(self.judge())
+
+    def test_each_reason_to_deny_names_its_code(self):
+        unread = {"code": "sp-role-policy-unread"}
+        for code, given in (("sp-host-writes-off", {"hostWrites": []}),
+                            ("sp-host-writes-off", {"write": "approve", "hostWrites": ["approve"]}),
+                            ("sp-host-no-person", {"person": ""}),
+                            ("sp-host-person-ambiguous", {"repeatedPeople": ["ana"]}),
+                            ("sp-host-unknown-person", {"person": "zed"}),
+                            ("sp-host-unknown-person", {"person": "Ana Souza"}),
+                            ("sp-host-no-directory", {"people": []}),
+                            ("sp-role-policy-unread", {"policyUnread": unread}),
+                            ("sp-role-policy-unread", {"configUnread": unread}),
+                            ("sp-role-forbidden", {"person": "bruno"}),
+                            ("sp-role-forbidden", {"person": "caio"})):
+            with self.subTest(code, given=given):
+                self.assertEqual(code, self.judge(**given))
+
+    def test_no_mode_and_no_agent_leniency_lets_a_role_out_of_policy_through(self):
+        for policy in ({"mode": "warn"}, {"mode": "off"}, {"agents": "allow"}):
+            with self.subTest(policy=policy):
+                self.assertEqual("sp-role-forbidden", self.judge(
+                    "bruno", rolePolicy=read_role_policy({"rolePolicy": policy})[0]))
+
+    def test_an_agent_run_of_the_server_writes_for_nobody(self):
+        for env in ({roles.AGENT_ENV: "1"}, *({name: "x"} for name in roles.AGENT_ENVS)):
+            with self.subTest(env=env):
+                self.assertEqual("sp-host-agent-run", self.judge(env=env))
 
 
 class TheEvent(unittest.TestCase):
@@ -443,7 +489,7 @@ class TheChokePoint(GitStoreFixture):
         unread = {"code": "sp-git-config-unread", "exit": 2, "message": "the policy was not read"}
         real = config_mod.load_config
         with mock.patch.object(config_mod, "load_config",
-                               lambda root: {**real(root), "configUnread": unread}):
+                               lambda root, **kw: {**real(root, **kw), "configUnread": unread}):
             code, obj, _ = self.run_cli("effort", "1", "--agent", "30", "--why", "w", "--json")
         self.assertEqual((2, unread["code"]), (code, obj["code"]), obj)
         code, obj, _ = self.run_cli("effort", "1", "--json")

@@ -22,6 +22,11 @@ same root to every `proof_*` call as `root`. Resolve `cq` per
 [tool-resolution.md](.agents/quenching/references/align/tool-resolution.md) and branch
 on exit code and JSON: `0` is clean, `1` carries findings, and `2` is a refusal.
 
+## Under the conductor
+
+It runs after `ops`, on the run's OK, and consumes the operations inventory when one is configured.
+It reports its own layer and gate residue and never runs the target suite.
+
 ## Workflow
 
 ### 1. Probe before the inventory
@@ -34,11 +39,12 @@ proof_read(verb="doctor", root="$TARGET_ROOT")
 
 When it exits `0` with no findings, answer the closing check and the batch run (when the full suite
 last ended green on the integration branch), report "proof conformant, nothing to align" with both
-answers, and stop. The run reads no inventory, asks for no confirmation and writes
-nothing; the contract section and the evidence it names are all it reads:
+answers, and stop. The run reads no inventory and writes nothing but what a yes gives to
+§The shipped standard or §The machine guard; the contract sections and the evidence they name are all
+it reads:
 
 ```text
-components_read(verb="read", path=".agents/quenching/references/proof-align/gate-contract.md", sections=["§The closing check", "§The batch run"])
+components_read(verb="read", path=".agents/quenching/references/proof-align/gate-contract.md", sections=["§The closing check", "§The batch run", "§The shipped standard", "§The machine guard"])
 ```
 
 When it exits `2`, report the
@@ -81,7 +87,7 @@ Build one plan grouped by the three bands in `bands.md`:
 | --- | --- | --- |
 | Mechanical | `pf-readme-stale` | `proof_write(verb="readme", write=true)` |
 | Structural | `pf-unmarked`, `pf-stop-first`, `pf-loose-fixture`, `pf-fat-conftest`, `pf-no-floor`, and conditionally `pf-order-unproven` | make bounded gate or fixture-ownership edits; use `proof_write(verb="ratchet", raise_floor=true)` only when the measured surface is unchanged and an artifact exists |
-| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, and conditional `pf-order-unproven` | report evidence and the command that closes it |
+| Judgement | `pf-readme-invalid`, `pf-unlayered`, `pf-empty-layer`, `pf-unmeasured-surface`, `pf-no-ci`, `pf-untested-entrypoint`, `pf-cost-undeclared`, `pf-temp-shared`, `pf-scope-wide`, `pf-task-wide`, `pf-skip-tool`, and conditional `pf-order-unproven` | report evidence and the command that closes it |
 
 When no layers are declared, every unlayered test stays judgement residue. When `pf-unmeasured-surface` is open, defer every
 floor write in this pass, even when `pf-no-floor` is structural. When `pf-order-unproven` cannot
@@ -123,7 +129,7 @@ Read the result by the codes in `findings`, not by the exit code alone:
 
 Layers, measured surfaces, CI, empty-layer requirements and operations entry points stay with the owner, and no target test suite runs. If the floor is deferred, the ratchet is not called; state the reason in the report.
 
-After edits, run the same probe again:
+Answer `gate-contract.md` §The shipped standard and §The machine guard. After edits, run the same probe again:
 
 ```text
 proof_read(verb="doctor", root="$TARGET_ROOT")

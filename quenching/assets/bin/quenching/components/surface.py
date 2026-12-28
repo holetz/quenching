@@ -88,10 +88,11 @@ def not_utf8(path: str) -> bool:
     return False
 
 
-def unreadable_finding(shown: str, command: str = SURFACE_MISSING) -> dict:
-    """`sk-unreadable`: the one finding a file `not_utf8` names gets, instead of any about its text."""
-    return finding("sk-unreadable", "error", f"{shown} is not UTF-8, so none of its text was checked",
-                   command=command, path=shown, remedy="save the file as UTF-8")
+def unreadable_finding(shown: str, command: str = SURFACE_MISSING, why: str = "is not UTF-8",
+                       remedy: str = "save the file as UTF-8") -> dict:
+    """`sk-unreadable`: the one finding a file whose text was not read gets, instead of any about it."""
+    return finding("sk-unreadable", "error", f"{shown} {why}, so none of its text was checked",
+                   command=command, path=shown, remedy=remedy)
 
 
 def body_after_frontmatter(text: str) -> str:

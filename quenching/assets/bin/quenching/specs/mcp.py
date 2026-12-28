@@ -36,9 +36,9 @@ import json
 import os
 import re
 import sys
-from datetime import date
 from urllib.parse import parse_qs, urlsplit
 
+from quenching.common.dates import today
 from quenching.common.version import VERSION
 from quenching.mcp import server, shorten
 from quenching.mcp.server import (BAD_PARAMS, MAX_CHARS, NOT_FOUND,  # noqa: F401 — re-exported
@@ -447,14 +447,15 @@ def _w_new_stdin(args: dict) -> str | None:
 
 def _w_section(args: dict) -> list[str]:
     pairs = _sections(args)
+    append = ["--append"] if _flag(args, "append") else []
     if pairs is not None:
         if any(args.get(key) is not None for key in ("heading", "body", "scope")):
             raise ToolArgs("give `sections`, or `heading` and `body` — not both")
-        return ["section", _id(args, "spec", True), ",".join(h for h, _ in pairs), "--write"]
+        return ["section", _id(args, "spec", True), ",".join(h for h, _ in pairs), "--write", *append]
     heading = _text(args, "heading", True)
     if "," in heading:
         raise ToolArgs("one `heading` per call; several go in `sections`")
-    argv = ["section", _id(args, "spec", True), heading, "--write"]
+    argv = ["section", _id(args, "spec", True), heading, "--write", *append]
     scope = _choice(args, "scope", SCOPES)
     return argv + (["--scope", scope] if scope else [])
 
@@ -489,7 +490,7 @@ def _approved_by(args: dict) -> str:
         raise ToolArgs("`approved` takes in `fields` only `by` and today's `date`: pass `by` "
                        f"beside `name` ({', '.join(APPROVED_BY)}; default human, asked through "
                        "the client)")
-    if "date" in fields and fields["date"].strip() != date.today().isoformat():
+    if "date" in fields and fields["date"].strip() != today():
         raise ToolArgs("`approved` is dated today by the server: leave `date` out")
     inside = _choice(fields, "by", APPROVED_BY)
     if by and inside and by != inside:
@@ -510,10 +511,15 @@ def _by_as_field(args: dict) -> dict:
 
 def _w_record(args: dict) -> list[str]:
     name = _record_name(args)
+    if args.get("revoke") is not None:
+        if name != "approved":
+            raise ToolArgs("`revoke` takes back only `approved`")
+        return ["record", _id(args, "spec", True), name, "--revoke", _text(args, "revoke", True),
+                "--set", f"by={_approved_by(args)}", *_override(args)]
     if name == "approved":
         by = _approved_by(args)
         return ["record", _id(args, "spec", True), name,
-                "--set", f"date={date.today().isoformat()}", "--set", f"by={by}",
+                "--set", f"date={today()}", "--set", f"by={by}",
                 *_override(args)]
     argv = ["record", _id(args, "spec", True), name, *_rec_fields(_by_as_field(args)),
             *_override(args)]
@@ -636,27 +642,58 @@ def _w_promote(args: dict) -> list[str]:
             + (["--dry-run"] if dry else []))
 
 
-def _gate_record(args: dict) -> str | None:
+def _gate_record(args: dict, root: str | None = None) -> str | None:
     name = _record_name(args)
     if name not in GATED_RECORDS or _approved_by(args) != "human":
         return None
-    return f"Stamp the `{name}` record on spec {_id(args, 'spec', True)}? This records a human decision."
+    if args.get("revoke") is not None:
+        return (f"Revoke the approval of spec {_id(args, 'spec', True)}, giving as reason: "
+                f"{_text(args, 'revoke', True)}? This records a human decision.")
+    spec = _id(args, "spec", True)
+    taken_back = _revocation_note(spec, root) if name == "approved" and root else ""
+    return f"{taken_back}Stamp the `{name}` record on spec {spec}? This records a human decision."
+
+
+def _revocation_note(spec: str, root: str) -> str:
+    """What the person confirming an approval must know: that it was revoked, read after a fetch.
+    A remote that does not answer is said, never taken for no revocation."""
+    if not str(spec).isdigit():
+        return ""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.backends.base import BackendRefusal
+    from quenching.specs.parse.records import is_revoked
+
+    backend, err = open_backend(root)
+    fetched = None if err else getattr(backend, "read_spec_fetched", None)
+    if fetched is None:
+        return ""
+    unseen = ""
+    try:
+        info = fetched(int(spec))
+    except BackendRefusal:
+        unseen = ("The remote could not be read, so a revocation sent from another machine may "
+                  "not show here. ")
+        info, _ = backend.read_spec(int(spec))
+    if not info or not is_revoked(info["frontmatter"]):
+        return unseen
+    held = info["frontmatter"]["revoked"]
+    held = held if isinstance(held, dict) else {}
+    return (f"{unseen}The approval of spec {spec} was revoked on {held.get('date') or 'no date'} "
+            f"by {held.get('person') or held.get('by') or 'nobody recorded'}: "
+            f"{held.get('reason') or 'no reason recorded'}. ")
 
 
 def _preflight_record(args: dict, root: str) -> dict | None:
     """`approved` only on a spec that met the ready gate: refuse before asking the human."""
-    if _record_name(args) != "approved":
+    if _record_name(args) != "approved" or args.get("revoke") is not None:
         return None
     code, payload, stderr = run_core(["status", "--spec", _id(args, "spec", True)], root)
     if payload is None or code > 1:
         return payload or {"ok": False, "code": "mcp-core-failure", "message": stderr}
-    ready = payload.get("ready") or {}
-    # A declared epic has no ready gate: the core's own refusal says why it takes no approval.
-    if payload.get("phase") == "plans" and ready.get("applies", True) and not ready.get("ok"):
-        return {"ok": False, "code": "mcp-not-ready",
-                "message": "the ready gate is not met; fill the missing sections first",
-                "missing": ready.get("missing"), "malformed": ready.get("malformed")}
-    return None
+    from quenching.specs.parse.sections import approval_not_ready
+
+    refusal = approval_not_ready(payload.get("phase"), payload.get("ready") or {})
+    return {"ok": False, **refusal} if refusal else None
 
 
 # name -> (description, schema, argv builder, stdin builder, gate text builder, preflight)
@@ -680,10 +717,13 @@ WRITES: dict[str, tuple] = {
     "specs_section_write": (
         "Replace ONE section's body (`heading`, `body`; `scope` narrows ## Handoff to one block), "
         "or several in ONE atomic write (`sections`: `{heading, body}` objects), refused whole — "
-        "nothing written — on a repeated or non-canonical heading. At most "
+        "nothing written — on a repeated or non-canonical heading. To add (a dated bullet), pass "
+        "`append`: the body is only the addition, put at the end of the section (not with "
+        "`scope`). A replacement that drops lines answers `removed` and the way back. At most "
         f"{MAX_BODY} characters per call: write a long section in parts.",
         _schema({"spec": SPEC, "heading": {"type": "string"}, "body": {"type": "string"},
-                 "scope": {"type": "string", "enum": list(SCOPES)}, "sections": SECTIONS},
+                 "scope": {"type": "string", "enum": list(SCOPES)}, "sections": SECTIONS,
+                 "append": {"type": "boolean"}},
                 ["spec"]), _w_section, _w_section_stdin, None, None),
     "specs_record": (
         "Merge fields into ONE record. `approved` only stamps a spec that met "
@@ -692,7 +732,8 @@ WRITES: dict[str, tuple] = {
         "in this conversation, never inferred) and `by` session or orchestrator-forced (no human) "
         f"write without asking. {', '.join(FREE_RECORDS)} write without asking. `outcome` "
         "is not here: `specs_promote` is its one writer. `supersede` (branch only, the reason) "
-        "moves a recorded `work` to a rebuilt branch given in `fields`.",
+        "moves a recorded `work` to a rebuilt branch given in `fields`. `revoke` (`approved` "
+        "only, the reason) takes an approval back before the build starts, asked like a stamp.",
         _schema({"spec": SPEC, "name": {"type": "string",
                                          "enum": list(FREE_RECORDS + GATED_RECORDS)},
                  "fields": {"type": "object"},
@@ -701,6 +742,8 @@ WRITES: dict[str, tuple] = {
                                        "else `fields.by`"},
                  "supersede": {"type": "string",
                                "description": "branch only: why the branch was rebuilt"},
+                 "revoke": {"type": "string",
+                            "description": "approved only: why the approval is taken back"},
                  **OVERRIDE},
                 ["spec", "name"]),
         _w_record, None, _gate_record, _preflight_record),
@@ -733,7 +776,8 @@ WRITES: dict[str, tuple] = {
         _schema({"epic": SPEC, "spec": SPEC}, ["epic", "spec"]),
         _w_link_remove, None, None, None),
     "specs_discover": (
-        "Append one finding line to the spec's ## Discoveries.",
+        "Append a `blocked:`, `unblocked:`, `decision:` or `claim:` line to the spec; a finding is "
+        "`specs_write(verb=\"finding_new\")`.",
         _schema({"spec": SPEC, "text": {"type": "string"}}, ["spec", "text"]),
         _w_discover, None, None, None),
     "specs_promote": (
@@ -1158,8 +1202,8 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
         root = server.call_root(args, root, repository=True)
         argv = build(args)
         body = stdin(args) if stdin else None
-        question = gate(args) if gate else None
         refused = pre(args, root) if pre else None
+        question = gate(args, root) if gate and refused is None else None
     except ToolArgs as exc:
         return _refusal("mcp-bad-arguments", str(exc))
     if refused is not None:

@@ -63,6 +63,10 @@ _CD = re.compile(r"(?:^|&&|;)[ \t]*cd[ \t]+(\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|]+)", 
 _SHELL_VAR = re.compile(r"(?:^|;|&&)[ \t]*(?:export[ \t]+)?(\w+)=(\"[^\"\n$]*\"|'[^'\n]*'|[^\s;&|$\"']+)",
                         re.MULTILINE)
 _SHELL_TOOLS = ("bash", "shell", "powershell")
+# What decides whether a backslash before a newline continues the line: a comment or a quoted string
+# is read whole, and an escaped character opens neither.
+_CONTINUED = re.compile(r"""(?P<join>\\\n)|\\.|(?<![^\s;&|()<>])\#[^\n]*|(?P<quoted>\$'(?:\\.|[^'\\])*'|'[^']*'"""
+                        r"""|"(?:\\.|[^"\\])*")""", re.DOTALL)
 VERIFIER = "spec-verifier"
 # Spares decoding every other call: what the text of a call that counts always holds. Plain
 # substrings, far cheaper than a pattern over a whole line; `task`, `record` and `promote` are verbs,
@@ -95,6 +99,10 @@ def _aimed_here(target: str | None, here: str | None, known: dict) -> bool:
 
 def _shell_calls(command: str) -> list:
     """`(acts, id, target directory or None)` of the `cq` commands of one shell command."""
+    # A line continued with a backslash is one command. Inside quotes it is text: neither joined nor a
+    # new line, where a command would be read.
+    command = _CONTINUED.sub(lambda m: " " if m["join"] else
+                             m[0].replace("\\\n", "\\\x01") if m["quoted"] else m[0], command)
     if "cq" not in command or "<<" in command:      # a heredoc's lines are not commands
         return []
     values = {name: value.strip("\"'") for name, value in _SHELL_VAR.findall(command)}
@@ -240,7 +248,29 @@ def _columns(db: sqlite3.Connection, table: str) -> set:
     return {row[1] for row in db.execute(f"PRAGMA table_info({table})")}  # noqa: S608 — fixed names
 
 
-def _opencode_calls(db: sqlite3.Connection, tables: set, homes: dict) -> tuple[dict, dict]:
+def scoped(column: str, sids) -> tuple[str, tuple]:
+    """`(SQL condition, parameters)` keeping the rows of those sessions; no `sids` keeps every row.
+    The list is one JSON parameter, and SQLite looks it up in the `session_id` index."""
+    if sids is None:
+        return "1", ()
+    return f"{column} IN (SELECT value FROM json_each(?))", (json.dumps(sorted(sids)),)
+
+
+def session_trees(parents: dict, sids: set) -> set:
+    """Every session of the trees that hold one of `sids`: attribution reads a session's ancestors
+    and descendants, never another tree."""
+    def top(sid):
+        seen = set()
+        while parents.get(sid) in parents and sid not in seen:
+            seen.add(sid)
+            sid = parents[sid]
+        return sid
+
+    tops = {top(sid) for sid in sids if sid in parents}
+    return {sid for sid in parents if top(sid) in tops}
+
+
+def _opencode_calls(db: sqlite3.Connection, tables: set, homes: dict, only: set | None = None) -> tuple[dict, dict]:
     """`(session -> specs its calls work, session -> specs they merge or record)`; a call that
     errored counts for nothing. A row that is not JSON is passed over."""
     queries = []
@@ -248,22 +278,24 @@ def _opencode_calls(db: sqlite3.Connection, tables: set, homes: dict) -> tuple[d
             "json_extract({0}, '$.state.status')")
     if "session_part" in tables:
         data = "iif(json_valid(data), data, '{}')"
-        queries.append(f"SELECT session_id, {pick.format(data)} FROM session_part "
-                       "WHERE instr(data, '\"tool\"') "
-                       f"AND json_extract({data}, '$.type') = 'tool'")
+        where, params = scoped("session_id", only)
+        queries.append((f"SELECT session_id, {pick.format(data)} FROM session_part "
+                       f"WHERE {where} AND instr(data, '\"tool\"') "
+                       f"AND json_extract({data}, '$.type') = 'tool'", params))
     if "session_message" in tables:
         data = "iif(json_valid(m.data), m.data, '{}')"
-        queries.append(
+        where, params = scoped("m.session_id", only)
+        queries.append((
             f"SELECT m.session_id, {pick.format('block.value')} FROM session_message AS m, "
             f"json_each(CASE WHEN json_type({data}, '$.content') = 'array' THEN "
             f"json_extract({data}, '$.content') ELSE '[]' END) AS block "
-            "WHERE m.type = 'assistant' AND instr(m.data, '\"tool\"') "
-            "AND json_extract(block.value, '$.type') = 'tool'")
+            f"WHERE {where} AND m.type = 'assistant' AND instr(m.data, '\"tool\"') "
+            "AND json_extract(block.value, '$.type') = 'tool'", params))
     worked: dict = {}
     acted: dict = {}
     known: dict = {}
-    for query in queries:
-        for sid, name, raw, status in db.execute(query):    # noqa: S608 — fixed text
+    for query, params in queries:
+        for sid, name, raw, status in db.execute(query, params):    # noqa: S608 — fixed text
             if (status == "error" or not raw or sid not in homes
                     or not any(mark in raw for mark in _MARKS)):        # spares decoding
                 continue
@@ -279,9 +311,12 @@ def _opencode_calls(db: sqlite3.Connection, tables: set, homes: dict) -> tuple[d
     return worked, acted
 
 
-def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict, root: Path | None = None) -> dict:
+def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict, root: Path | None = None,
+                   only: set | None = None, proven: dict | None = None) -> dict:
     """session id -> spec id of an OpenCode store; `parents` is session id -> parent id. A call is
-    judged against `root`'s repository, else against the session's own directory."""
+    judged against `root`'s repository, else against the session's own directory. `only` names the
+    sessions whose rows are read, whole trees of them (`session_trees`); the others name no spec.
+    `proven` takes `session id -> specs its own calls work`, its direct evidence."""
     titles: dict = {}
     homes: dict = dict.fromkeys(parents, os.fspath(root) if root else None)
     verifiers: set = set()
@@ -299,11 +334,14 @@ def opencode_specs(db: sqlite3.Connection, tables: set, parents: dict, root: Pat
                          db.execute(f"SELECT id, directory FROM {table}") if sid in homes)  # noqa: S608
     prompts: dict = {}
     if "session_message" in tables:
+        where, params = scoped("session_id", only)
         query = ("SELECT session_id, iif(json_valid(data), json_extract(data, '$.text'), NULL) "
-                 "FROM session_message WHERE type = 'user' ORDER BY session_id, seq")
-        for sid, text in db.execute(query):
+                 f"FROM session_message WHERE {where} AND type = 'user' ORDER BY session_id, seq")
+        for sid, text in db.execute(query, params):     # noqa: S608 — fixed text
             prompts.setdefault(sid, text)
-    worked, acted = _opencode_calls(db, tables, homes)
+    worked, acted = _opencode_calls(db, tables, homes, only)
+    if proven is not None:
+        proven.update(worked)
     named = {sid: decide(worked.get(sid, set()), title_ids(titles.get(sid)), request_ids(prompts.get(sid)))
              for sid in parents}
     others: dict = {sid: set(found) for sid, found in acted.items()}
@@ -430,6 +468,11 @@ def _read_signal(path: Path, root: str | None) -> tuple:
     named = decide(worked, title_ids(title), request_ids(request), branches)
     asked = asked_for(title, request)
     return named, worked, set().union(*(recorded for _, recorded in kept)), asked
+
+
+def claude_evidence(path: Path, root: Path | None = None) -> set:
+    """The specs a Claude Code transcript's own calls work, its direct evidence."""
+    return _claude_signal(path, os.fspath(root) if root else None)[1]
 
 
 def claude_spec(path: Path, root: Path | None = None) -> str:

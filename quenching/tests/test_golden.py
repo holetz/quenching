@@ -31,12 +31,12 @@ class ProviderGoldenContract(unittest.TestCase):
         self.assertEqual(
             {json.loads(r["stdout"]).get("backend") for r in results
              if "config" in r["fixture"]},
-            {"github", "azure-boards"},
+            {"git"},
         )
         self.assertEqual(
             {json.loads(r["stdout"]).get("code") for r in results
              if "refusal" in r["fixture"]},
-            {"sp-provider-unknown", "sp-backend-removed"},
+            {"sp-store-tracker-retired", "sp-backend-removed"},
         )
 
 

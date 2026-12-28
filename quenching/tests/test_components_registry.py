@@ -55,6 +55,11 @@ def reindex(target: pathlib.Path, registry: str | None = None):
     return status, json.loads(output.getvalue())
 
 
+class TheMoldStampsTheTypeTheTaxonomyNames(unittest.TestCase):
+    def test_the_registry_page_is_a_project_page(self):
+        self.assertIn("\ntype: project\n", MOLD.read_text(encoding="utf-8"))
+
+
 class RegistryStaysInsideTheTargetRepo(unittest.TestCase):
     def test_an_ancestor_registry_outside_the_repo_is_never_rewritten(self):
         for place in (registry_path, legacy_path):

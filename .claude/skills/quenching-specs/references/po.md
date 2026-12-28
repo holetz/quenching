@@ -29,8 +29,7 @@ components_read(verb="read", path=".agents/skills/quenching-specs/references/po/
 Resolve `cq` per
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool. Branch on the **exit code** (0 ok · 1 findings · 2 refusal) and the payload. Every read is a `specs_read` verb of the chat's tool contract and every write a
-`specs_write` verb (`/docs/standards/workflows/management-model.md` §The chat context and the
-management tools); the flow opens no file.
+`specs_write` verb; the flow opens no file.
 
 ## Workflow
 
@@ -56,7 +55,7 @@ The mode in the input picks it; with none, the request's words do:
 | --- | --- | --- |
 | `intake` | §Intake and triage of critical demands | a new demand, "what is critical", an expedite, a duplicate |
 | `deadlines` | §Deadlines | a date to set, "when will it be done", a due at risk |
-| `prepare` | §Preparation | an epic to split, a track per team or per person, the next items of the ranking to make ready, who is overloaded |
+| `prepare` | §Preparation | a demand to split, a track per team or per person, the next items of the ranking to make ready, who is overloaded|
 | `review` | §What is new for you, then §Cadence review | a weekly review, a briefing, "what changed" |
 | `news` | §What is new for you | a daily pass, "what is new", "what came in" |
 | `chat` | §Chat mode | a question about the project, with no write asked |

@@ -10,6 +10,7 @@ import argparse
 import contextlib
 import io
 import json
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common.frontmatter import parse_frontmatter
@@ -19,31 +20,9 @@ from quenching.specs.commands import task as task_module
 from quenching.specs.commands.output import Emitter
 from quenching.specs.commands.fields import parse_field_date, record_field_value_error
 from quenching.specs.commands.validate import validate_spec
-from quenching.specs.parse.fields import FIELD_KEYS, carry_forward_fields, set_frontmatter_record
+from quenching.specs.parse import records
+from quenching.specs.parse.fields import set_frontmatter_record
 from quenching.specs.schema import MERGE_STRATEGIES, capture_form, load_schema
-
-
-class CarryForwardFields(unittest.TestCase):
-    """THE BUG THIS FIXES: a key `strip_frontmatter_keys` removes is gone from the document
-    once stored, so an ORDINARY write — editing a section, ticking a task — hands
-    `write_spec` text that never mentions `tags` at all. Reading that absence as "clear the
-    tags" would wipe every stored field on the next unrelated write. An ordinary write keeps
-    every old value; an explicit write, even to an empty list, overrides just the key it
-    named."""
-
-    OLD = {"tags": ["a"], "assignee": "someone", "start": "2026-01-01", "target": None}
-
-    CASES = (
-        ({}, OLD, "an ordinary write (no keys in the new text) keeps everything"),
-        ({"tags": []}, {**OLD, "tags": []}, "an explicit empty list overrides just `tags`"),
-        ({"assignee": "other"}, {**OLD, "assignee": "other"},
-         "an explicit new value overrides just `assignee`, `tags` untouched"),
-    )
-
-    def test_every_case_carries_forward_as_documented(self):
-        for new, want, label in self.CASES:
-            with self.subTest(label=label):
-                self.assertEqual(carry_forward_fields(self.OLD, new, FIELD_KEYS), want, label)
 
 
 class ParseFieldDate(unittest.TestCase):
@@ -280,6 +259,17 @@ class UncheckTask(unittest.TestCase):
         self.assertNotIn("commit: 1234567", text)
         self.assertIn("- prior discovery", text)
         self.assertIn("- task 1.1 unchecked: revert commit 7654321", text)
+
+
+
+class ARecordNamedOnlyBelowTheHeadings(unittest.TestCase):
+    """No line the check answers from names it, so no line is read: "pr" is in every "## Problem" (spec 3232)."""
+
+    def test_the_document_is_not_scanned(self):
+        text = "---\ntitle: T\ndate: 2026-01-01\n---\n\n## Problem\n\nThe pr and the branch.\n"
+        records.record_defect.cache_clear()
+        with mock.patch.object(records, "_entries", side_effect=AssertionError("scanned")):
+            self.assertEqual([None, None], [records.record_defect(text, n) for n in ("pr", "branch")])
 
 
 if __name__ == "__main__":

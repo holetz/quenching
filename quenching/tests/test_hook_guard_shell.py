@@ -12,7 +12,6 @@ from unittest import mock
 
 from _hook_rules import install, rules  # noqa: E402,F401
 import _paths  # noqa: F401  (temp root and git isolation)
-from _timing import best_cpu, children_cpu
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 HANDLER = PLUGIN_ROOT / "assets" / "hooks" / "guard-shell.py"
@@ -128,6 +127,25 @@ class EachPartFailsAlone(Repository):
         out = self.body.decide(json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
                                            "cwd": str(self.root)}))
         return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
+
+    def test_an_added_reading_that_raises_keeps_the_denials_found(self):
+        admin = "gh pr merge 1 --admin; "
+        with mock.patch.object(self.body, "env_call", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i true"))
+        with mock.patch.object(self.body, "judge_release_pr", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i gh pr create --base main"))
+
+    def test_the_trimmed_pass_that_raises_keeps_the_denials_found(self):
+        self.declare({**FLOW, "releaseBranch": " main "})
+        plain = self.body.judge_pr
+
+        def judge_pr(*args):
+            if self.body._trimmed:
+                raise RuntimeError("boom")
+            plain(*args)
+
+        with mock.patch.object(self.body, "judge_pr", judge_pr):
+            self.assertEqual("deny", self.decision("gh pr merge 1 --admin; gh pr create --base main"))
 
     def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
         for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
@@ -314,27 +332,6 @@ class AzurePullRequests(Repository):
         self.assertNotIn("merge", reason)
         update = run("az repos pr update --id 1 --bypass-policy true", self.root)
         self.assertIn("cq git pr merge", update["hookSpecificOutput"]["permissionDecisionReason"])
-
-    def test_the_declared_if_rule_matches_a_call_with_a_global_option(self):
-        import fnmatch
-        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())
-        rules_ = []
-        def walk(node):
-            if isinstance(node, dict):
-                for key, value in node.items():
-                    if key == "if" and isinstance(value, list):
-                        rules_.extend(value)
-                    else:
-                        walk(value)
-            elif isinstance(node, list):
-                for item in node:
-                    walk(item)
-        walk(modules)
-        bash = [r[5:-1] for r in rules_ if r.startswith("Bash(az")]
-        self.assertTrue(bash, rules_)
-        for call in ("az repos pr update --id 1", "az --only-show-errors repos pr update --id 1",
-                     "az -o json --subscription s repos pr create"):
-            self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
 
     def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
         self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
@@ -888,6 +885,105 @@ class WorktreePool(Repository):
         self.assertSilent(f"git worktree add {self.slot()}")
 
 
+class BranchCreation(Repository):
+    """Creating and entering a branch in a primary checkout that holds slots."""
+
+    settings = {**FLOW, "worktreeGuard": True}
+    REFUSAL = "cq git worktree acquire"
+    CREATIONS = ("git checkout -b x", "git checkout -bx", "git checkout --orphan x",
+                 "git checkout -t origin/x", "git checkout --track origin/x", "git switch -c x",
+                 "git switch --create x", "git switch --create=x", "git switch --orphan x",
+                 "git switch -t origin/x", "git switch --track origin/x", "git checkout -B x",
+                 "git switch -C x", "git switch --force-create x", "git switch -qc x",
+                 'git switch -c "$NAME"', "git checkout -b x origin/develop",
+                 "env -C . git switch -c x", 'sh -c "git checkout -b x"', "git -C . switch -c x",
+                 "QUENCHING_PRIMARY_BRANCH=0 git switch -c x",
+                 "QUENCHING_PRIMARY_BRANCH=1 true; git switch -c x")
+    PASSES = ("git switch -c back-merge/2026-01-01", "git switch --no-track -c back-merge/$(date +%F)",
+              "git checkout -b back-merge/x", "git checkout -B back-merge/x",
+              "QUENCHING_PRIMARY_BRANCH=1 git checkout -b x --no-track origin/develop",
+              "QUENCHING_PRIMARY_BRANCH=1 git switch -C x",
+              "cd . && QUENCHING_PRIMARY_BRANCH=1 git switch -c x", "git branch x",
+              "git switch -c develop", "git checkout -b main origin/main",
+              "git checkout --track origin/develop", 'git checkout -B "$NAME"',
+              "git checkout -- file", "git checkout -p", 'echo "git switch -c x"')
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "commit", "-q", "--allow-empty", "-m", "one")
+
+    def slot(self, where=None):
+        path = where or self.root.parent / f"{self.root.name}-slot-1"
+        git(self.root, "worktree", "add", "-q", "-b", "plan/8-y", str(path))
+        install(path, git=self.settings)
+        return path
+
+    def test_a_folder_the_guard_cannot_read_passes_a_creation_only(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ('cd "$TMP" && git checkout -b x',
+                        'cd "$(mktemp -d)" && git init && git switch -c x',
+                        f"git init {self.root}-new && git -C {self.root}-new checkout -b y",
+                        'git -C "$D" switch -c x',
+                        "cat > s.sh <<'EOF'\ngit switch -c x\nEOF", 'echo "git switch -c x"'):
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        self.assertDenied('cd "$TMP" && git switch other', "switch there")
+        for command in (f"cd {self.root} && git switch -c x", f"git -C {self.root} switch -c x"):
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
+    def test_creating_and_entering_is_denied_over_a_slot(self):
+        self.slot()
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertDenied(command, self.REFUSAL)
+
+    def test_the_refusal_never_names_the_override(self):
+        self.slot()
+        reason = run("git switch -c x", self.root)["hookSpecificOutput"]["permissionDecisionReason"]
+        self.assertNotIn("QUENCHING_PRIMARY_BRANCH", reason)
+
+    def test_a_slot_inside_the_checkout_counts(self):
+        self.slot(self.root / ".worktrees" / "repo-slot-2")
+        self.assertDenied("git switch -c x", self.REFUSAL)
+
+    def test_the_passes_over_a_slot(self):
+        self.slot()
+        for command in self.PASSES:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_the_override_does_not_lift_the_switch_to_an_existing_branch(self):
+        self.slot()
+        git(self.root, "branch", "other")
+        for command in ("QUENCHING_PRIMARY_BRANCH=1 git switch other",
+                        "QUENCHING_PRIMARY_BRANCH=1 git checkout -B other"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "switch there")
+
+    def test_no_slot_registered_passes(self):
+        for worktree in (None, self.root.parent / "scratch"):
+            if worktree:
+                git(self.root, "worktree", "add", "-q", "-b", "plan/9-z", str(worktree))
+            for command in self.CREATIONS:
+                with self.subTest(command=command, worktree=worktree):
+                    self.assertSilent(command)
+
+    def test_the_key_off_passes(self):
+        self.slot()
+        self.declare(FLOW)
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertSilent(command)
+
+    def test_a_linked_worktree_passes(self):
+        linked = self.slot()
+        for command in self.CREATIONS:
+            with self.subTest(command=command):
+                self.assertSilent(command, cwd=linked)
+
+
 class SecretCopies(Repository):
     def test_a_secret_leaving_the_checkout_is_warned(self):
         for command in ("cp .env ../outro/.env", "ln -s $PWD/.env /tmp/wt/.env",
@@ -1122,22 +1218,47 @@ class ReadingCost(Repository):
 
     def test_an_input_past_the_recursion_limit_is_denied_in_time(self):
         """Case C of spec 2476: 340 heredocs the regex never closes chain the base reading past the
-        recursion limit; the push after them is denied at a bounded cost. The bound is a ratio
-        against the same reading of a quarter of the input (spec 2616), on the CPU the guard spends (spec
-        2863): the runner's load scales neither, a blow-up does not. Linear growth is ~4x, 7.2x at worst
-        with 14 parallel runs on 12 cores (spec 2619); the guard with `TAIL_DEPTH` removed (each level
-        rereads the rest) is 10x-15x, so the bound sits between the two. Bodies under 200 lines hide
-        that removal, and so does a constant added to the bound (spec 3075)."""
+        recursion limit; the push after them is denied at a bounded cost. The cost is work done, the
+        characters handed to the tokenizer, and never time, which a loaded runner blurs (spec 3102).
+        The bound is a ratio against the same reading of a quarter of the input (spec 2616): with the
+        tails cut at `TAIL_DEPTH` it is ~6x, with each level rereading the rest it is ~16x."""
         def heredocs(count):
             return ("git status\n# x\r\n" + ("cat <<E-D\n" + "Ex\n" * 200 + "E-D\n") * count
                     + "git push --force origin x\n")
 
+        real, read = self.body.tokens_of, []
+
+        def counting(command, *args, **kwargs):  # it returns before the reading recurses: no frame added
+            read.append(len(command))
+            return real(command, *args, **kwargs)
+        self.body.tokens_of = counting
+
         costs = {}
-        for count, runs in ((85, 4), (340, 2)):  # the small one is the divisor: its noise moves the ratio most
-            text, answers = heredocs(count), []
-            costs[count] = best_cpu(lambda: answers.append(run(text, self.root)), runs, children_cpu)
-            self.assertEqual("deny", answers[-1]["hookSpecificOutput"]["permissionDecision"])
+        for count in (85, 340):
+            read.clear()
+            self.assertEqual("deny", self.out(heredocs(count))["hookSpecificOutput"]["permissionDecision"])
+            costs[count] = sum(read)
         self.assertLess(costs[340], 9 * costs[85])
+
+    def test_a_text_and_its_tokens_are_judged_once_per_judgement(self):
+        real, nested = self.body.read, []
+
+        def reading(found, command, split, ansi, directory, **mode):
+            if self.body._depth:
+                nested.append((command, split, ansi, directory, self.body._depth, *sorted(mode.items())))
+            real(found, command, split, ansi, directory, **mode)
+        judged = []
+        tokens_judged = self.body.judge_tokens
+
+        def judging(tokens, directory, found):
+            judged.append((tuple(tokens), directory, self.body._depth, self.body._tidy))
+            tokens_judged(tokens, directory, found)
+        with mock.patch.object(self.body, "read", reading), \
+                mock.patch.object(self.body, "judge_tokens", judging):
+            self.body.judge('echo "$(git log)" "$(git log)"; echo "$(echo "$(git log)")"', str(self.root))
+        self.assertIn("git log", [command for command, *_ in nested])
+        self.assertEqual(len(set(nested)), len(nested))
+        self.assertEqual(len(set(judged)), len(judged))
 
 
 class DeployedDispatcher(unittest.TestCase):
@@ -1148,8 +1269,7 @@ class DeployedDispatcher(unittest.TestCase):
         root = PLUGIN_ROOT.parent
         settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
         handler = next(hook["command"] for group in settings["hooks"]["PreToolUse"]
-                       for hook in group["hooks"] if "guard-shell" in hook.get("command", "")
-                       and hook.get("if") == "Bash(git *)")
+                       for hook in group["hooks"] if "guard-shell" in hook.get("command", ""))
         self.assertIn("--deadline=25", handler)
         with tempfile.TemporaryDirectory() as holder:
             for name in ("rebase", "rebase-crlf", "chain"):
@@ -1199,6 +1319,72 @@ class NoMatchCost(unittest.TestCase):
                 self.assertEqual({}, body.decide(raw))
             for spy in (run, popen, opened, stat):
                 spy.assert_not_called()
+
+
+class HeredocAndCd(Repository):
+    """3104: a text here-document body, `cd` with options and `cd $HOME`."""
+
+    settings = {**FLOW, "worktreeGuard": True}
+
+    def setUp(self):
+        super().setUp()
+        self.worktree = self.root / ".worktrees" / "w"
+        store = self.root / ".git" / "worktrees" / "w"
+        for path, text in ((self.root / ".git/refs/heads/feature", "0" * 40), (store / "commondir", "../.."),
+                           (store / "HEAD", "ref: refs/heads/wt"),
+                           (self.worktree / ".git", f"gitdir: {store}")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text + "\n")
+        home = mock.patch.dict(os.environ, {"HOME": str(self.root.parent)})
+        home.start()
+        self.addCleanup(home.stop)
+
+    def test_a_quoted_body_no_shell_reads_is_text(self):
+        body = 'x "$(\n`git worktree add /tmp/x` and git switch feature\nEOF'
+        for command in (f"cat > f <<'EOF'\n{body}", f'tee f <<"EOF"\n{body}\ngit status',
+                        f"cat > f <<'EOF'\n{body}\nbash f"):  # the known limit of a script run in the same call
+            with self.subTest(command=command):
+                self.assertSilent(command)
+        for command in (f"bash <<'EOF'\n{body}", f"cat <<'EOF' | sh\n{body}",
+                        f"cat > f <<EOF\n{body}", f"$SHELL <<'EOF'\n{body}",
+                        'eval "$(cat <<\'EOF\'\n"$(git worktree add /tmp/x)"\nEOF\n)"'):
+            with self.subTest(command=command):
+                self.assertIn("deny", str(run(command, self.root)), command)
+
+    def test_a_cd_with_an_option_is_followed_into_the_main_checkout(self):
+        for command in (f'X={self.root}; cd -- "$X" && git switch feature', 'cd -P "$X" && git switch feature',
+                        "cd -L $X; git switch feature", f"cd -- {self.root} && git switch feature",
+                        f"cd -e -P {self.root}; env -C . git switch feature"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch", cwd=self.worktree)
+
+    def test_a_leading_cd_into_a_worktree_lets_the_switch_through(self):
+        for target in (f"-- {self.worktree}", "-P .worktrees/w", f"-L -e {self.worktree}",
+                       "$HOME/repo/.worktrees/w", '"${HOME}/repo/.worktrees/w"', "-- $HOME/repo/.worktrees/w"):
+            with self.subTest(target=target):
+                self.assertSilent(f"cd {target} && git switch feature")
+
+    def test_a_link_into_the_main_checkout_is_resolved_before_the_switch_is_judged(self):
+        (self.root / "sub").mkdir()
+        link = self.root.parent / "link"
+        link.symlink_to(self.root / "sub")
+        for option in ("-L", "--", "-P"):
+            with self.subTest(option=option):
+                self.assertDenied(f"cd {option} {link} && git switch feature", "/quenching-git branch")
+
+    def test_every_other_shape_keeps_its_refusal(self):
+        wt = self.worktree
+        for command in (f"cd -- {wt}; git switch feature", f"cd -- {wt} | true && git switch feature",
+                        f"false || cd -- {wt} && git switch feature", f"cd -x {wt} && git switch feature",
+                        f"cd -- {wt} && git -C {self.root} switch feature",
+                        f"cd -- {wt} && git log && git switch feature && cd {self.root} && git switch feature",
+                        "cd -- $HOME/repo && git switch feature", "cd $HOME/repo && git switch feature",
+                        "cd $HOME/repo/nope/../.worktrees/w && git switch feature",
+                        "HOME=/tmp; cd $HOME/repo/.worktrees/w && git switch feature",
+                        "cd '$HOME/repo/.worktrees/w' && git switch feature",
+                        "cd $HOME/repo/.worktrees/w; git switch feature"):
+            with self.subTest(command=command):
+                self.assertDenied(command, "/quenching-git branch")
 
 
 if __name__ == "__main__":

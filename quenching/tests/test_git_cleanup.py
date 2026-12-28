@@ -8,6 +8,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -15,7 +16,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import
 from quenching.git.prune import cmd_prune
 from quenching.git.stale import entry_id, stale_report
-from test_git import CLEANUP_COMMAND, RepoCase, _merged_branch, _run
+from test_git import CLEANUP_COMMAND, CQ, RepoCase, _merged_branch, _run
 
 NO_PRS = mock.patch("quenching.git.stale._open_pr_heads", return_value=set())
 
@@ -29,6 +30,177 @@ def _prune(repo, **kw):
     with NO_PRS, contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
         code = cmd_prune(args)
     return code, out.getvalue()
+
+
+class RemoteDefaultIsProtected(RepoCase):
+    """`releaseBranch` names another branch, and the remote's default is still never deleted."""
+
+    def test_stale_prune_and_retire_leave_the_remotes_default_branch(self):
+        origin = os.path.join(self.tmp, "origin.git")
+        os.makedirs(origin)
+        _run(origin, "init", "-q", "--bare")
+        _run(self.repo, "remote", "add", "origin", origin)
+        config = pathlib.Path(self.repo, ".claude", "quenching.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"shared": {"git": {
+            "integrationBranch": "main", "releaseBranch": "rel"}}}), encoding="utf-8")
+        _merged_branch(self.repo, "trunk")
+        _run(self.repo, "push", "-q", "origin", "main", "trunk")
+        _run(origin, "symbolic-ref", "HEAD", "refs/heads/trunk")
+        _run(self.repo, "remote", "set-head", "origin", "trunk")   # what a clone records
+
+        os.chdir(self.repo)
+        with NO_PRS:
+            report = stale_report(self.repo)
+        listed = [b["branch"] for key in ("staleBranches", "keptBranches", "remoteBranches")
+                  for b in report[key]]
+        self.assertNotIn("trunk", listed)
+
+        def cq(*argv):
+            done = subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=self.repo,
+                                  capture_output=True, text=True, encoding="utf-8")
+            return done.returncode, json.loads(done.stdout)
+
+        code, pruned = cq("prune", "--branch", "trunk")
+        self.assertEqual((code, pruned["code"]), (2, "git-prune-protected"))
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "trunk")
+        code, retired = cq("worktree", "retire", "--path", path, "--branch", "trunk",
+                           "--base", "main")
+        self.assertEqual((code, retired.get("code")), (2, "git-worktree-retire-protected"))
+        self.assertTrue(os.path.isdir(path))
+
+
+class ProtectedAcrossRemotes(RepoCase):
+    """Remote default `trunk`, `integrationBranch` `next`, `releaseBranch` `stable`, and a second
+    remote `fork` whose default is `next`; all of them merged and all with work of their own."""
+
+    def setUp(self):
+        super().setUp()
+        _run(self.repo, "checkout", "-q", "-b", "next")
+        for branch in ("trunk", "feat", "other"):
+            _run(self.repo, "checkout", "-q", "-b", branch, "main")
+            pathlib.Path(self.repo, branch).write_text(branch, encoding="utf-8")
+            _run(self.repo, "add", branch)
+            _run(self.repo, "commit", "-qm", branch)
+            _run(self.repo, "checkout", "-q", "next")
+            _run(self.repo, "merge", "-q", "--no-ff", branch, "-m", f"merge {branch}")
+        _run(self.repo, "branch", "-q", "stable", "trunk")
+        config = pathlib.Path(self.repo, ".claude", "quenching.json")
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps({"shared": {"git": {
+            "integrationBranch": "next", "releaseBranch": "stable"}}}), encoding="utf-8")
+        self.servers = {}
+        for remote, head in (("origin", "trunk"), ("fork", "next")):
+            server = self.servers[remote] = os.path.join(self.tmp, f"{remote}.git")
+            os.makedirs(server)
+            _run(server, "init", "-q", "--bare")
+            _run(server, "config", "receive.denyDeleteCurrent", "ignore")
+            _run(self.repo, "remote", "add", remote, server)
+            _run(self.repo, "push", "-q", remote, "next", "trunk", "stable", "feat", "other")
+            _run(server, "symbolic-ref", "HEAD", f"refs/heads/{head}")
+            _run(self.repo, "remote", "set-head", remote, head)
+
+    def _cq(self, *argv):
+        done = subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=self.repo,
+                              capture_output=True, text=True, encoding="utf-8")
+        return json.loads(done.stdout)
+
+    def _heads(self, path):
+        done = subprocess.run(["git", "for-each-ref", "--format=%(refname:short)", "refs/heads"],
+                              cwd=path, capture_output=True, text=True, encoding="utf-8",
+                              check=True)
+        return set(done.stdout.split())
+
+    def test_another_remotes_default_is_neither_listed_nor_pruned(self):
+        report = self._cq("stale", "--remote", "fork")
+        self.assertEqual({b["branch"] for b in report["staleBranches"]},
+                         {"feat", "other", "main"})
+        self.assertEqual({b["branch"] for b in report["remoteBranches"]}, {"feat", "other"})
+        for flag in ("--branch", "--remote-branch"):
+            for branch in ("trunk", "stable"):
+                got = self._cq("prune", "--remote", "fork", flag, branch)
+                self.assertEqual(got["code"], "git-prune-protected", (flag, branch, got))
+        self.assertLessEqual({"trunk", "stable"}, self._heads(self.repo))
+        self.assertIn("trunk", self._heads(self.servers["fork"]))
+
+    def test_retire_and_release_keep_another_remotes_default(self):
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "trunk")
+        got = self._cq("worktree", "retire", "--path", path, "--branch", "trunk",
+                       "--base", "next", "--remote", "fork")
+        self.assertEqual(got["code"], "git-worktree-retire-protected", got)
+        _run(self.repo, "worktree", "remove", path)
+        slot = self._cq("worktree", "acquire", "--branch", "trunk", "--base", "next",
+                        "--session", "s")
+        got = self._cq("worktree", "release", "--path", slot["path"], "--branch", "trunk",
+                       "--base", "next", "--remote", "fork", "--session", "s")
+        self.assertEqual((got["released"], got["branchDeleted"]), (True, False), got)
+        self.assertIn("trunk", self._heads(self.repo))
+
+    def test_the_remote_is_asked_before_its_branch_is_deleted(self):
+        _run(self.servers["origin"], "symbolic-ref", "HEAD", "refs/heads/feat")   # moved
+        got = self._cq("prune", "--remote-branch", "feat")
+        self.assertEqual(got["code"], "git-prune-protected", got)
+        _run(self.repo, "remote", "set-head", "origin", "-d")   # never recorded
+        self.assertIn("feat", [b["branch"] for b in self._cq("stale")["remoteBranches"]])
+        got = self._cq("prune", "--remote-branch", "feat")
+        self.assertEqual(got["code"], "git-prune-protected", got)
+        self.assertIn("feat", self._heads(self.servers["origin"]))
+
+    def test_a_remote_that_does_not_answer_keeps_its_branch(self):
+        # `ls-remote` fails and a push would still go through.
+        _run(self.repo, "config", "remote.origin.uploadpack", "false")
+        got = self._cq("prune", "--remote-branch", "feat")
+        self.assertEqual(got.get("code"), "git-prune-remote-silent", got)
+        self.assertIn("feat", self._heads(self.servers["origin"]))
+
+    def test_retire_refuses_the_release_branch(self):
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "stable")
+        got = self._cq("worktree", "retire", "--path", path, "--branch", "stable",
+                       "--base", "next")
+        self.assertEqual(got["code"], "git-worktree-retire-protected", got)
+        self.assertIn("release branch", got["message"])
+        self.assertIn("stable", self._heads(self.repo))
+
+    def test_a_merged_feature_branch_is_still_pruned_and_retired(self):
+        self.assertTrue(self._cq("prune", "--remote-branch", "feat")["ok"])
+        self.assertTrue(self._cq("prune", "--branch", "feat")["ok"])
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "other")
+        got = self._cq("worktree", "retire", "--path", path, "--branch", "other",
+                       "--base", "next")
+        self.assertTrue(got["branchDeleted"], got)
+        self.assertNotIn("feat", self._heads(self.servers["origin"]))
+        self.assertFalse({"feat", "other"} & self._heads(self.repo))
+
+
+class TheRemoteIsAskedOnlyWhereItMustBe(RepoCase):
+    """A remote that does not answer costs one wait per question, so `stale` asks it nothing."""
+
+    def _asked(self, *argv):
+        """The network subcommands one `cq git` run starts, from git's own trace."""
+        trace = os.path.join(self.tmp, "trace")
+        with mock.patch.dict(os.environ, {"GIT_TRACE": trace}):
+            done = subprocess.run([sys.executable, CQ, "git", *argv, "--json"], cwd=self.repo,
+                                  capture_output=True, text=True, encoding="utf-8")
+        text = pathlib.Path(trace).read_text(encoding="utf-8", errors="replace")
+        os.remove(trace)
+        asked = [verb for line in text.splitlines() for verb in ("ls-remote", "fetch")
+                 if "built-in: git" in line and f" {verb} " in line]
+        return json.loads(done.stdout), asked
+
+    def test_stale_and_prune_ask_nothing_and_retire_waits_once(self):
+        _run(self.repo, "remote", "add", "origin", os.path.join(self.tmp, "silent.git"))
+        _merged_branch(self.repo, "done")
+        self.assertEqual(self._asked("stale")[1], [])
+        self.assertEqual(self._asked("prune", "--branch", "absent")[1], [])
+        path = os.path.join(self.tmp, "wt")
+        _run(self.repo, "worktree", "add", "-q", path, "done")
+        retired, asked = self._asked("worktree", "retire", "--path", path, "--branch", "done",
+                                     "--base", "main")
+        self.assertEqual((retired["code"], asked), ("git-worktree-fetch-failed", ["fetch"]))
 
 
 class Assessment(RepoCase):

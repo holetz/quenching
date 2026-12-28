@@ -2,7 +2,8 @@
 
 It shares the adopt-worktree pair and answers only when `source` is `compact`.
 
-A compaction drops which spec and task the session was on. The work branch carries the id —
+A compaction drops which spec and task the session was on. Nothing in the event says whether a
+subagent compacted, so the words are conditional. The work branch carries the id —
 `plan/<id>-<handle>`, or `<type>/<id>-<handle>` — so this body reads `.git/HEAD` (no subprocess),
 and answers a constant pointer to `cq specs status <id>`. Anywhere else (the base, a detached HEAD, no repository, any
 failure) it prints `{}`: absence is a no-op, never a block.
@@ -54,8 +55,9 @@ def decide(raw: str) -> dict:
         work, spec = found.groups()
         return {"hookSpecificOutput": {
             "hookEventName": "SessionStart",
-            "additionalContext": (f"quenching: this session was building spec {spec} (branch "
-                                  f"{work}-…). Run `cq specs status {spec}` to see its stage "
-                                  "and next task before continuing.")}}
+            "additionalContext": (f"quenching: this checkout is on branch {work}-…, of spec "
+                                  f"{spec}. If you were building it, run `cq specs status {spec}` "
+                                  "to see its stage and next task before continuing. If you are a "
+                                  "subagent, keep to the task your caller gave you.")}}
     except Exception:
         return {}

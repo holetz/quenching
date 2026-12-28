@@ -6,17 +6,18 @@ local value wins over every file, an `either` key's only fills a key the reposit
 and a `project` key's is ignored and named in `warnings`. The user and the
 repository files are read raw, never through the merged envelope, because the merged result no
 longer knows which file a key came from. The `branch` layer is the `quenching` branch's
-`quenching.json`; it only counts when the repository declares `backend: git`, and only for
+`quenching.json`; it only counts when the repository names no other store, and only for
 `BRANCH_CONFIG_KEYS`, exactly as `specs.config` reads it.
 """
 from __future__ import annotations
 
 from quenching.common.config import (DENYLIST_KEY, NAMESPACES, _load_local_layer,
                                      _load_user_layer, denylist_declaration, find_repo_root,
-                                     repository_document)
+                                     keeps_git_store, repository_document)
 from quenching.common.io import duplicate_keys_message
 from quenching.config.autonomy import DEFAULTS as AUTONOMY_DEFAULTS, coerce as coerce_autonomy
 from quenching.config.ci import DEFAULTS as CI_DEFAULTS, ENFORCE as CI_ENFORCE
+from quenching.config.done import DEFAULTS as DONE_DEFAULTS
 from quenching.config.host import DEFAULTS as WORK_HOST_DEFAULTS
 from quenching.config.schema import SLOTS, local_decision, registry_leaves, scope_of
 from quenching.session.commands.context import BUDGETS
@@ -29,7 +30,9 @@ DEFAULT_BLOCKS = {("shared", "autonomy"): AUTONOMY_DEFAULTS,
                   ("shared", "worktreeSlots"): SLOTS, ("shared", "workHost"): WORK_HOST_DEFAULTS,
                   ("shared", "contextBudgets"): BUDGETS, ("shared", "cache"): CACHE_BAR,
                   ("shared", "quota"): QUOTA_BAR, ("shared", "ci"): CI_DEFAULTS,
-                  ("shared", "portal"): {"brand": {"logo": None, "name": None, "accent": None}}}
+                  ("shared", "portal"): {"language": "pt-BR",
+                                          "brand": {"logo": None, "name": None, "accent": None},
+                                          **DONE_DEFAULTS}}
 
 
 def _read_repository(root: str) -> tuple[dict, dict]:
@@ -45,7 +48,7 @@ def _read_repository(root: str) -> tuple[dict, dict]:
 
 def _branch_layer(root: str, repository: dict) -> tuple[dict, dict]:
     info = {"name": "branch", "path": "quenching:quenching.json", "present": False,
-            "unparseable": None, "applies": repository.get("backend") == "git"}
+            "unparseable": None, "applies": keeps_git_store(repository)}
     if not info["applies"]:
         return {}, info
     from quenching.specs.backends.git import branch_config, branch_elements  # deferred: git imports parse
@@ -71,9 +74,12 @@ def _leaves(prefix: str, value, defaults: dict):
             yield f"{prefix}.{name}", sub, default
 
 
-def effective(root: str) -> dict:
-    """The layers read and one row per effective key, sorted by key."""
-    repository, repo_info = _read_repository(root)
+def effective(root: str, repository: dict | None = None) -> dict:
+    """The layers read and one row per effective key, sorted by key.
+
+    `repository` stands in for the repository file, for a caller that asks what a change would do."""
+    read, repo_info = _read_repository(root)
+    repository = read if repository is None else repository
     user = _load_user_layer()
     user_info = {"name": "user", "path": user["path"], "present": user["present"],
                  "unparseable": user["unparseable"]}
@@ -99,6 +105,8 @@ def effective(root: str) -> dict:
     for found in (user, repo_info, local):
         if found.get("duplicateKeys"):
             warnings.append(duplicate_keys_message(found["path"], found["duplicateKeys"]))
+    warnings += [f"user layer: {key} is a project key (ignored)" for key in user["ignoredKeys"]
+                 if key.endswith(".rolePolicy")]
     if "shared.codex" in declared:
         # the Codex executor was removed: a leftover block is named, never refused, so the
         # doctor and the deploy of an already-installed target stay green for one version
@@ -153,3 +161,19 @@ def effective(root: str) -> dict:
     return {"layers": [{"name": "default", "path": None, "present": True, "unparseable": None},
                        user_info, repo_info, local_info, branch_info],
             "values": [rows[key] for key in sorted(rows)], "warnings": warnings}
+
+
+def declared(root: str) -> dict[str, dict[str, object]]:
+    """`{key: {layer: value}}` of what each layer declares, in force or not; `project` names the repository's file. A
+    private key the versioned file declares says so and not its value."""
+    repository, _ = _read_repository(root)
+    branch, info = _branch_layer(root, repository)
+    out: dict[str, dict[str, object]] = {}
+    for layer, document in (("user", _load_user_layer()["namespaces"]), ("project", repository),
+                            ("branch", {"specs": branch} if info["applies"] else {}),
+                            ("local", _load_local_layer(find_repo_root(root))["namespaces"])):
+        for key, value in registry_leaves({name: held for name, held in document.items()
+                                           if name in (*NAMESPACES, "backend")}):
+            hidden = layer == "project" and scope_of(key) == "private"
+            out.setdefault(key, {})[layer] = "(private)" if hidden else value
+    return out

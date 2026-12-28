@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 
+from quenching.common import access
 from quenching.common.frontmatter import _split_comment, is_list_item, split_key
 from quenching.common.version import VERSION
 
@@ -43,7 +44,19 @@ def _flat_description(lines: list[str], start: int) -> tuple[str, int]:
     return " ".join(piece for piece in pieces if piece), index
 
 
-def split_frontmatter(raw: str) -> tuple[dict[str, str], str]:
+# The keys a projection reads. Each is read from its own line (or a `>`/`|` block).
+READ_FRONTMATTER = KEEP_FRONTMATTER | {"tools", "model", "effort"}
+
+
+def _opens_list(lines: list[str]) -> bool:
+    """Whether the first line of `lines` that is neither blank nor a comment is a list item."""
+    for line in lines:
+        if line.strip() and not line.lstrip().startswith("#"):
+            return is_list_item(line.strip())
+    return False
+
+
+def split_frontmatter(raw: str, name: str = "") -> tuple[dict[str, str], str]:
     if not raw.startswith("---\n"):
         return {}, raw
     end = raw.find("\n---\n", 4)
@@ -66,6 +79,12 @@ def split_frontmatter(raw: str) -> tuple[dict[str, str], str]:
             value, index = _flat_description(lines, index + 1)
         else:
             index += 1
+            # Reading it would widen a grant that is empty today, so it is refused, never lost.
+            if (key in READ_FRONTMATTER and not _split_comment(value)[0]
+                    and _opens_list(lines[index:])):
+                raise ValueError(f"{name}: frontmatter `{key}:` is a block list, which the deploy "
+                                 "translation does not read; write it on the key's line, comma "
+                                 "separated")
         fields[key] = value
     return fields, raw[end + len("\n---\n"):]
 
@@ -216,7 +235,7 @@ def _with_launcher_note(body: str) -> str:
 
 def skill_document(raw: str, name: str, narrow: bool = False,
                    mount: frozenset[str] | None = None) -> str:
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"skill has no description: {name}")
@@ -377,7 +396,9 @@ def opencode_permissions(tools: str | None, narrow: bool = False,
     granted["edit"] = "allow" if heads & {"Edit", "Write", "NotebookEdit"} else "deny"
     granted["webfetch"] = "allow" if "WebFetch" in heads else "deny"
     if "Bash" in names:
-        granted["bash"] = "allow"
+        # An agent's rules are read after the project's, so the project's `ask` does not reach it,
+        # and `opencode run --auto` answers an `ask` by itself: it denies.
+        granted["bash"] = {"*": "allow", **dict.fromkeys(access.RETURN_PATTERNS, "deny")}
     elif patterns := _cq_patterns(names) + _shell_patterns(names):
         granted["bash"] = {"*": "ask", **dict.fromkeys(patterns, "allow")}
     else:
@@ -405,6 +426,25 @@ def _task_grant(names: list[str]) -> str | dict[str, str]:
     return {"*": "deny", **dict.fromkeys(allowed, "allow")}
 
 
+# An OpenCode action no rule names keeps the default, so a deny-first `tools:` line alone leaves the
+# web, Code Mode and other servers' tools to an agent that reads untrusted text (spec 3161). These
+# agents get a map that denies by name; the last matching rule wins. `*_*` is every MCP tool and
+# `external_directory`; a new single-word tool stays open until it is added here, and
+# `docs/standards/automation/agents.md` says how that is found. `read`, `grep` and `glob` stay
+# unwritten, so the person's own rules keep holding.
+OPENCODE_DENIED_TOOLS = ("edit", "webfetch", "websearch", "browser", "execute", "skill",
+                         "question", "subagent", "classify")
+_SCOUT_PERMISSIONS: dict[str, str | dict[str, str]] = {
+    "*_*": "deny",
+    **dict.fromkeys(OPENCODE_DENIED_TOOLS, "deny"),
+    # No `components read`: it returns a file that `read` was refused. A redirection writes a file
+    # even with `edit` denied, so its rule comes last.
+    "bash": {"*": "deny", f"{CQ} specs show *": "allow", "*>*": "deny"},
+    f"{MCP_SERVER}_specs_read": "allow",
+}
+OPENCODE_CLOSED_AGENTS = {"spec-scout": _SCOUT_PERMISSIONS}
+
+
 def opencode_model(value: str, models: dict[str, str] | None) -> str | None:
     """The host id (`providerID/modelID`) `shared.opencodeModels` maps a source band to, or None
     when the agent declares no band, `inherit`, or the map does not name it."""
@@ -419,7 +459,7 @@ def opencode_agent_document(raw: str, name: str, narrow: bool = False,
                             models: dict[str, str] | None = None) -> str:
     """An OpenCode subagent: `mode: subagent`, deny-first permissions and the translated body.
     A band the `models` map resolves becomes `model:`, so the worker never inherits the caller's."""
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"agent has no description: {name}")
@@ -428,6 +468,7 @@ def opencode_agent_document(raw: str, name: str, narrow: bool = False,
     denies_task = task == "deny"
     if isinstance(task, dict):
         granted["task"] = task
+    granted = OPENCODE_CLOSED_AGENTS.get(name, granted)
     out = ["---", f"description: {json.dumps(transform_platform(description), ensure_ascii=False)}",
            "mode: subagent"]
     host = opencode_model(fields.get("model", ""), models)
@@ -519,7 +560,7 @@ def _flow_list(items: list[str]) -> str:
 def copilot_agent_document(raw: str, name: str, narrow: bool = False,
                            mount: frozenset[str] | None = None) -> str:
     """The same agent in the Copilot custom-agent format (`.github/agents/<name>.agent.md`)."""
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"agent has no description: {name}")
@@ -566,7 +607,7 @@ def _shell_note(value: str, narrow: bool, mount: frozenset[str] | None) -> str:
 
 def agent_document(raw: str, name: str, narrow: bool = False,
                    mount: frozenset[str] | None = None) -> str:
-    fields, body = split_frontmatter(raw)
+    fields, body = split_frontmatter(raw, name)
     description = scalar_value(fields.get("description", ""))
     if not description:
         raise ValueError(f"agent has no description: {name}")
@@ -590,6 +631,39 @@ COPILOT_SETUP_JOB = "copilot-setup-steps"
 COPILOT_CHECKOUT = "actions/checkout@v7"
 COPILOT_SETUP_PYTHON = "actions/setup-python@v7"
 COPILOT_SETUP_UV = "astral-sh/setup-uv@v10"
+# For a setup that calls `uv`: the same commit this repository's CI runs.
+COPILOT_SETUP_UV_PINNED = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0"
+# The setup read as shell text: comments, separators (a backtick opens a command too) and words,
+# a quoted string staying inside its word.
+_SHELL_TOKEN = re.compile(r"""(?P<comment>(?<![^\s;&|()`])\#[^\n]*)|(?P<separator>[;&|()`\n])
+    |(?P<word>(?:\\.|'[^']*'|"(?:\\.|[^"\\])*"|[^\s;&|()`'"\\])+)""", re.VERBOSE | re.DOTALL)
+# Words after which the next one is still a command.
+_BEFORE_COMMAND = frozenset("if then else elif while until do ! { time env exec".split())
+_DOUBLE_QUOTED = re.compile(r"""'[^']*'|"((?:\\.|[^"\\])*)\"""")
+
+
+def calls_uv(setup: str) -> bool:
+    """Whether `setup` runs `uv` or `uvx`: the word in command position, past keywords, their
+    options and variable assignments. A mention (`pip install uv`, a comment, a quoted string) is
+    not a call, but a `$(...)` inside double quotes is read."""
+    command = True
+    for token in _SHELL_TOKEN.finditer(setup.replace("\\\n", " ")):
+        word = token["word"]
+        if token["separator"]:
+            command = True
+        if not word:
+            continue
+        if any(calls_uv(part) for quoted in _DOUBLE_QUOTED.findall(word)
+               for part in quoted.split("$(")[1:]):
+            return True
+        if command:
+            if word in ("uv", "uvx"):
+                return True
+            command = bool(word in _BEFORE_COMMAND or word.startswith("-")
+                           or re.match(r"\w+=", word))
+    return False
+
+
 COPILOT_PYTHON_FLOOR = "3.11"
 YAML_HEADER = f"# generated by cq deploy {VERSION}; edit the source, not this file"
 
@@ -612,8 +686,8 @@ def copilot_setup_document(python_file: str | None, worktree_setup: str | None,
     One job named `copilot-setup-steps`, which is the whole contract the client documents: the
     Python the target already declares (`.python-version`, else the `requires-python` the deploy
     found in `pyproject.toml`, else the plugin's floor), `uv` when the deploy chose the `uvx`
-    runtime (its launcher needs it), and the declared `shared.worktreeSetup` verbatim.  The
-    command is a JSON string, a valid YAML double-quoted scalar, so a colon, an accent or a
+    runtime (its launcher needs it) or the setup calls it (then pinned by commit), and the
+    declared `shared.worktreeSetup` verbatim.  The command is a JSON string, a valid YAML double-quoted scalar, so a colon, an accent or a
     newline in the target's declaration never breaks the document."""
     pin = (f'          python-version-file: "{python_file}"\n'
            if python_file else f'          python-version: "{COPILOT_PYTHON_FLOOR}"\n')
@@ -623,8 +697,9 @@ def copilot_setup_document(python_file: str | None, worktree_setup: str | None,
         f"        uses: {COPILOT_SETUP_PYTHON}\n"
         "        with:\n" + pin,
     ]
-    if runtime == "uvx":
-        steps.append(f"      - uses: {COPILOT_SETUP_UV}\n")
+    pinned = bool(worktree_setup and calls_uv(worktree_setup))
+    if pinned or runtime == "uvx":
+        steps.append(f"      - uses: {COPILOT_SETUP_UV_PINNED if pinned else COPILOT_SETUP_UV}\n")
     if worktree_setup:
         steps.append("      - name: Run the repository's worktreeSetup\n"
                      f"        run: {json.dumps(worktree_setup, ensure_ascii=False)}\n")
@@ -638,9 +713,15 @@ def copilot_setup_document(python_file: str | None, worktree_setup: str | None,
             "  pull_request:\n"
             "    paths:\n"
             f"      - {COPILOT_SETUP}\n\n"
+            # Only runs of one pull request share a group: a push or a manual run is never replaced.
+            "concurrency:\n"
+            "  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n"
+            "  cancel-in-progress: true\n\n"
             "jobs:\n"
             f"  {COPILOT_SETUP_JOB}:\n"
             "    runs-on: ubuntu-latest\n"
+            # The client accepts at most 59 for this job.
+            "    timeout-minutes: 30\n"
             "    permissions:\n"
             "      contents: read\n"
             "    steps:\n"

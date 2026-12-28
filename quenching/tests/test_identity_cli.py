@@ -6,6 +6,7 @@ import io
 import json
 import os
 import pathlib
+import shutil
 import sys
 import unittest
 from unittest import mock
@@ -36,6 +37,17 @@ def run(argv: list[str], stdin: str = "", as_json: bool = True) -> tuple[int, ob
     return code, json.loads(text) if as_json else text
 
 
+def clear(repo: pathlib.Path) -> None:
+    """Remove whatever a case put where the configuration goes."""
+    for name in (".agents", ".claude"):
+        path = repo / name
+        if path.is_dir() and not path.is_symlink():
+            path.chmod(0o755)
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+
+
 class IdentityVerb(IdentityRepo):
     def setUp(self):
         super().setUp()
@@ -46,6 +58,44 @@ class IdentityVerb(IdentityRepo):
         git(self.repo, "add", "a.txt")
         git(self.repo, "commit", "-q", "-m", "base")
         self.base = git(self.repo, "rev-parse", "HEAD").strip()
+
+    def test_a_broken_user_file_refuses_only_where_the_repository_has_no_list(self):
+        own = pathlib.Path(os.environ["QUENCHING_USER_CONFIG"])
+        own.write_text("{", encoding="utf-8")
+        code, out = run(["identity", "--staged", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out["code"]), out)
+        self.assertTrue(out["message"].startswith(f"{own} cannot be checked"), out)
+        self.assertIn("a commit in a repository with its own list still passes", out["message"])
+        self.assertEqual(1, len(out["message"].splitlines()))
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
+    def test_an_unreadable_legacy_file_beside_the_current_one_refuses(self):
+        repo = pathlib.Path(self.repo)
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        legacy = repo / ".claude" / "quenching.json"
+        legacy.mkdir(parents=True)
+        code, out = run(["identity", "--staged", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out.get("code")), out)
+        self.assertTrue(out["message"].startswith(".claude/quenching.json cannot be checked"), out)
+        shutil.rmtree(repo / ".claude")
+        try:
+            (repo / ".claude").symlink_to("nowhere")
+        except OSError:
+            self.skipTest("this system creates no symbolic link")
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
+    def test_a_linked_worktree_with_an_unreadable_file_of_its_own_refuses_there(self):
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        inside = pathlib.Path(self.repo, ".worktrees", "wt")
+        git(self.repo, "worktree", "add", "-q", str(inside))
+        self.assertEqual(0, run(["identity", "--staged", "--root", str(inside)])[0])
+        own = inside / ".agents" / "quenching.json"
+        own.mkdir(parents=True)
+        code, out = run(["identity", "--staged", "--root", str(inside)])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out.get("code")), out)
+        self.assertTrue(out["message"].startswith(f"{own} cannot be checked"), out)
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
 
     def test_undeclared_judges_nothing(self):
         git(self.repo, "config", "user.email", OUTSIDE)
@@ -134,6 +184,68 @@ class IdentityVerb(IdentityRepo):
         self.assertEqual((code, out["code"]), (2, "identity-allowlist-invalid"))
         code, out = run(["leak", "--staged", "--generic-only", "--root", self.repo])
         self.assertEqual((code, out["code"]), (2, "identity-allowlist-invalid"))
+
+    def test_a_configuration_that_cannot_be_read_refuses_both_hook_modes(self):
+        """One case per refusing row of the spec's table."""
+        repo = pathlib.Path(self.repo)
+        agents, listed = repo / ".agents", '{"shared": {"gitIdentity": {"allowedEmails": ["a@b.c"]}}}'
+        home = agents / "quenching.json"
+
+        def written(data: bytes):
+            return lambda: (agents.mkdir(), home.write_bytes(data))
+
+        def legacy():
+            written(listed.encode())()
+            (repo / ".claude").mkdir()
+            (repo / ".claude" / "quenching.json").write_text("{", encoding="utf-8")
+
+        cases = {
+            "malformed": written(b"{"), "empty": written(b""),
+            "bom": written(b"\xef\xbb\xbf" + listed.encode()), "not utf-8": written(b"\xff\xfe{}"),
+            "top level": written(b"[]"), "shared list": written(b'{"shared": []}'),
+            "shared null": written(b'{"shared": null}'),
+            "gitIdentity null": written(b'{"shared": {"gitIdentity": null}}'),
+            "shared twice": written(listed[:-1].encode() + b', "shared": {}}'),
+            "directory": lambda: home.mkdir(parents=True), "broken legacy": legacy,
+        }
+        if os.name != "nt":
+            cases["fifo"] = lambda: (agents.mkdir(), os.mkfifo(home))
+            cases["dangling link"] = lambda: (agents.mkdir(), home.symlink_to("nowhere"))
+            cases["dangling folder"] = lambda: agents.symlink_to("nowhere")
+            if os.geteuid() != 0:
+                cases["file unreadable"] = lambda: (written(listed.encode())(), home.chmod(0))
+                cases["folder unreadable"] = lambda: (written(listed.encode())(), agents.chmod(0))
+        line = f"refs/heads/main {self.base} refs/heads/main {'0' * 40}\n"
+        for name, make in cases.items():
+            make()
+            for argv, stdin in ((["identity", "--staged"], ""), (["identity", "--pre-push"], line)):
+                with self.subTest(case=name, mode=argv[1]):
+                    code, out = run([*argv, "--root", self.repo], stdin)
+                    self.assertEqual((2, "identity-config-unreadable"), (code, out["code"]))
+                    code, text = run([*argv, "--root", self.repo], stdin, as_json=False)
+                    self.assertEqual((2, 1), (code, len(text.splitlines())), text)
+                    self.assertIn("quenching.json", text)
+            clear(repo)
+
+    def test_an_absent_configuration_still_judges_nothing(self):
+        repo = pathlib.Path(self.repo)
+        cases = {"no file": lambda: None,
+                 "folder is a file": lambda: (repo / ".agents").write_text("", encoding="utf-8")}
+        if os.name != "nt":
+            cases["null device"] = lambda: ((repo / ".agents").mkdir(),
+                                            (repo / ".agents" / "quenching.json").symlink_to(os.devnull))
+        for name, make in cases.items():
+            make()
+            with self.subTest(case=name):
+                code, out = run(["identity", "--staged", "--root", self.repo])
+                self.assertEqual((0, False), (code, out["declared"]))
+            clear(repo)
+
+    def test_leak_refuses_over_a_configuration_that_cannot_be_read(self):
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        pathlib.Path(self.repo, ".agents", "quenching.json").write_text("{", encoding="utf-8")
+        code, out = run(["leak", "--staged", "--generic-only", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out["code"]))
 
     def test_identity_needs_exactly_one_hook_mode(self):
         for argv in (["identity", "--root", self.repo],

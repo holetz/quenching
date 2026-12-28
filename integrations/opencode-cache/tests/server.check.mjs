@@ -4,6 +4,7 @@
  *
  *   node --experimental-strip-types integrations/opencode-cache/tests/server.check.mjs
  */
+import "../../test-tmproot.mjs"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { register } from "node:module"
 import { tmpdir } from "node:os"

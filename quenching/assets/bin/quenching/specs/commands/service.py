@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from quenching.common.output import say as print
 from quenching.specs.areas import spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.commands.effort import agent_history
@@ -183,7 +184,7 @@ def cmd_rank(args, root: str, out: Emitter) -> int:
     if not rows:
         print("no open spec to rank" + (" in this scope" if flt or pflt or wanted else ""))
         return 0
-    print(f"specs ranked by class of service — {len(ranked)} open, {day} (UTC)"
+    print(f"specs ranked by class of service — {len(ranked)} open, {day}"
           + (f", top {len(rows)}" if len(rows) < len(ranked) else ""))
     for r in rows:
         kind = f" · {r['workItemType']}" if r["workItemType"] else ""

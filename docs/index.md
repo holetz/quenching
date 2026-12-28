@@ -20,7 +20,7 @@ before anyone touches a file.
   [the getting-started tutorial](tutorials/getting-started.md).
 - **Do a task** — adopt quenching in a repo, drive one spec to merge, publish a docs site:
   [the how-to guides](how-to/index.md).
-- **Understand why** — the seven local fronts, the OKF bundle, the DTCG design source, and the provider-owned spec lifecycle:
+- **Understand why** — the eight local fronts, the OKF bundle, the DTCG design source, and the provider-owned spec lifecycle:
   [the explanations](documentation/index.md).
 - **Look it up** — the complete command catalog, release history and local automation registry:
   [this project's reference](project/index.md), the [changelog](project/changelog.md), and the
@@ -29,8 +29,9 @@ before anyone touches a file.
 ## Core and non-core fronts
 
 The **core** is `knowledge`, `specs`, `git` and `components`: these are maintained actively. The
-`design`, `ops`, `proof`, `toolchain`, `delivery` and `security` fronts are **non-core** — human-only
-commands kept under the same names with reduced maintenance (defect fixes, no new features).
+`design`, `ops`, `proof`, `toolchain`, `delivery` and `security` fronts are **non-core** — arguments of
+`/quenching-align`, not skills of their own (`security` through `status` only), with reduced
+maintenance (defect fixes, no new features).
 One recorded exception (spec 1638, 2026-10-14): `security`, `delivery`, `toolchain` and `proof`
 answer, read-only in their `status`, the open source catalog controls routed to them.
 
@@ -126,10 +127,9 @@ skills' `references/`.
 
 ## TL;DR for agents
 
-- Contract: seven local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`,
-  `delivery`) plus the
-  `specs` flow and a `git` pillar; ONE align per local front, probe-first;
-  `/quenching-align` conducts the seven aligned fronts on one OK.
+- Contract: eight local fronts (`knowledge`, `design`, `components`, `ops`, `proof`, `toolchain`,
+  `delivery`, `opensource`) plus the `specs` flow, a `git` pillar and `flows`, the check over both; ONE align per local front, probe-first;
+  `/quenching-align` conducts the eight aligned fronts and `flows` on one OK.
 - Rails: `cq` CLI — `cq knowledge`, `cq specs`, `cq design`, `cq components`, `cq ops`, `cq proof`, `cq toolchain`, `cq delivery`, `cq git`; uniform `--json`;
   exit codes `0` ok · `1` findings · `2` refusal.
 - Invariants: nothing is written before a human OK; blast radius reaching product code

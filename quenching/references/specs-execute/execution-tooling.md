@@ -74,17 +74,17 @@ The commit is a local fact; the task checkbox is a remote write that cannot trav
 
 One task is one commit for the code and docs it named, plus one remote task record carrying the commit's subject and sha; no per-task bookkeeping commit exists. A bad task can then be blocked or undone without touching what landed, and review and reversion stay at task granularity. The subject is the durable human-readable anchor and survives a rebase; the sha is the direct machine anchor.
 
-### Why discoveries are captured indiscriminately
+### Why findings are captured indiscriminately
 
 <!-- rationale -->
 
-Whether a finding is worth acting on is a later judgment, and asking the executor to make it mid-task is how a finding gets dropped for being inconvenient. Declared → write it. Emergent → record it in one line.
+Whether a finding is worth acting on is a later judgment, and asking the executor to make it mid-task is how a finding gets dropped for being inconvenient. Declared → write it. Emergent → register it.
 
 ### Why delegation is priced, not just permitted
 
 <!-- rationale -->
 
-A sub-agent starts on a cold context and pays the full first read of every file it touches; where N tasks declare the same large file, that is N cold reads against the orchestrator's one warm one. The account is declared arithmetic over files on disk, not a measurement (`docs/standards/automation/session-evidence.md` §The rule a counted claim must obey): on `configurable-spec-backend`, 13 tasks declared the same ~37k-token file, so ~480k tokens task-by-task against ~150k for one orchestrator reading it once, and the delegation reads as a saving and is not one.
+A sub-agent starts on a cold context and pays the full first read of every file it touches; where N tasks declare the same large file, that is N cold reads against the orchestrator's one warm one. The account is declared arithmetic over files on disk, not a measurement: on `configurable-spec-backend`, 13 tasks declared the same ~37k-token file, so ~480k tokens task-by-task against ~150k for one orchestrator reading it once, and the delegation reads as a saving and is not one.
 
 ### This is not `context: fork`, and the never-fork rule is untouched
 
@@ -104,4 +104,4 @@ Rewriting `## Handoff` after every committed task produced revisions ~90% identi
 
 The run's cost is `tokens × turns remaining`, so it grows with the square of the turn count: seven runs of ~45 turns cost roughly a seventh of one run of 300 for the same work (declared arithmetic, assuming resumption costs about nothing). A section is the smallest independently deliverable unit the front defines, and `per-section` is the default policy for the same reason, so a boundary is also where the suite has just run.
 
-The recorded peak is read against the role budget of `docs/standards/automation/context-discipline.md` §Measured context budgets at a stage end, never at a section boundary: a boundary question cost more turns than the new session saved. For the worker the number is a size estimate and never stops the run; the conductor's budget is the one stop, checked between waves.
+The recorded peak is read against the role budget at a stage end, never at a section boundary: a boundary question cost more turns than the new session saved. For the worker the number is a size estimate and never stops the run; the conductor's budget is the one stop, checked between waves.

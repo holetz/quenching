@@ -77,7 +77,15 @@ only recognizer, and its readers lean to opposite sides:
 
 A `dependsOn` is judged with the stage and job names those templates declare. When one cannot be read
 (another repository's, a path with an expression, a missing file), the finding drops to a warning that
-names it, and the workflow lists it in `unreadTemplates`.
+names it, and the workflow lists it in `unreadTemplates`. A template that was read whose names hold
+`${{ }}` is listed there too, for the names are unknown, but it brings jobs: it is never why a trigger
+reaches none.
+
+**Setup** counts from the job's own steps and from its local steps templates; where one cannot be read,
+nothing is said. The `uv` install script sets a runtime up, as `rustup` does. A job whose runtime
+commands are all `python` running a file or module of the repository that imports, at module level and
+through the repository's own modules, only the standard library needs no setup. What cannot be resolved
+keeps the finding.
 
 What Azure gives by default is not a finding:
 
@@ -97,6 +105,18 @@ What Azure gives by default is not a finding:
   or [manually](https://learn.microsoft.com/en-us/azure/devops/pipelines/get-started/key-pipelines-concepts),
   unless it is [disabled in its settings](https://learn.microsoft.com/en-us/azure/devops/pipelines/customize-pipeline),
   which no file says. A pipeline with no job is still reported.
+
+## Waste and unseen results
+
+Three findings say what a workflow file alone shows: the run of an old pull request commit is not
+cancelled, a job has no time limit, and a GitHub Actions job that sums others can be skipped, which
+a required check reads as passed. All three are Judgement: each changes how a run behaves, so the
+front hands the owner the block to paste
+(`quenching/references/delivery-align/bands.md` §Remedies to paste) and edits nothing. Each platform
+reports only what its default leaves open: Azure Pipelines cancels old pull request runs, stops a
+job at 60 minutes and fails a run whose job failed, so only `autoCancel: false` and
+`timeoutInMinutes: 0` are reported there. Who reads a red nightly run is not in a file; the `proof`
+front asks it.
 
 ## Admission test
 

@@ -13,9 +13,14 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections import Counter
+from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 ROLES = ("po", "agilist", "dev", "reviewer")
 ACTOR_ENV = "QUENCHING_ACTOR"
+#: The person a host answers for in the request being served, "" when the host knows no person of the directory; None
+#: outside such a request, where the identity is the process's own.
+ACTING: ContextVar[str | None] = ContextVar("quenching_acting", default=None)
 _EMAIL = re.compile(r"[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+")
 _NOREPLY = re.compile(r"^(?:\d+\+)?([^@]+)@users\.noreply\.github\.com$", re.IGNORECASE)
 _IDENT = re.compile(r"^(.*?)\s*<([^>]*)>")
@@ -96,6 +101,13 @@ def _person(entry: dict, issues: list[dict]) -> dict | None:
     return person
 
 
+def repeated_people(raw) -> list[str]:
+    """The ids `people` declares more than once; `read_directory` serves only the first entry of each."""
+    ids = [e["id"].strip() for e in raw if isinstance(e, dict) and isinstance(e.get("id"), str)] \
+        if isinstance(raw, list) else []
+    return sorted(i for i, n in Counter(ids).items() if n > 1)
+
+
 def read_directory(values: dict) -> tuple[list[dict], list[dict], list[dict]]:
     """`(people, teams, issues)` from the merged specs-axis values."""
     issues: list[dict] = []
@@ -116,6 +128,33 @@ def read_directory(values: dict) -> tuple[list[dict], list[dict], list[dict]]:
                                      key="teams", id=team["id"], member=member))
         teams.append(team)
     return people, teams, issues
+
+
+def unmatched_person(raw) -> str | None:
+    """What is wrong with the first `people` entry nobody can be matched to, or None: the read drops
+    it, so its person would act as an unknown one."""
+    seen: dict[str, dict] = {}
+    for index, entry in enumerate(raw or ()):
+        where = f"`people[{index}]`"
+        for key in ("id", "name"):
+            value = _text(entry.get(key))
+            if value is None:
+                return f"{where} has no `{key}`"
+            if _EMAIL.search(value):
+                return f"{where} holds an e-mail in `{key}`"
+        if seen.setdefault(entry["id"].strip(), entry) != entry:
+            return f"{where} has the `id` of an earlier entry and differs from it"
+    return None
+
+
+def handles_all_mail(raw) -> str | None:
+    """The first `people` entry whose handles are all e-mails, or None: the read drops them, so its
+    person is matched by `id` or `name` alone. `raw` is a list `unmatched_person` found whole."""
+    for index, entry in enumerate(raw or ()):
+        handles = list(filter(None, map(_text, (entry.get("handles") or {}).values())))
+        if handles and all(map(_EMAIL.search, handles)):
+            return f"`people[{index}]` has only e-mails as handles"
+    return None
 
 
 def _keys(person: dict) -> set[str]:
@@ -168,13 +207,36 @@ def git_identity(root: str) -> tuple[str | None, str | None]:
     return (found.group(1) or None, found.group(2) or None) if found else (None, None)
 
 
+def configured_identity(root: str) -> tuple[str, str]:
+    """`(name, email)` as configured for `root` (`GIT_AUTHOR_*`, else `user.*` with its includes), "" for what is
+    not. Unlike `git_identity` it never takes a name git would guess from the system account."""
+    found = {"user.name": "", "user.email": ""}
+    try:
+        done = subprocess.run(["git", "-C", root, "config", "-z", "--get-regexp", r"^user\.(name|email)$"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        for entry in done.stdout.split("\0"):
+            key, _, value = entry.partition("\n")
+            if key in found:
+                found[key] = value      # the last one set is the one git uses
+    except OSError:
+        pass
+    return (os.environ.get("GIT_AUTHOR_NAME") or found["user.name"],
+            os.environ.get("GIT_AUTHOR_EMAIL") or found["user.email"])
+
+
 def resolve_actor(root: str, cfg: dict | None = None) -> dict:
     """The current actor against the directory: `{actor, via, ambiguous}` — `actor` is the
     person or None, `via` names the step that matched (`env`, `github-noreply`, `git-name`).
-    `QUENCHING_ACTOR` wins over the git identity."""
+    `QUENCHING_ACTOR` wins over the git identity. A request a host answers for (`ACTING`) is that person's
+    (`host`) or nobody's, never the process's."""
     if cfg is None:
         from quenching.specs.config import load_config   # config imports this module
         cfg = load_config(root)
+    acting = ACTING.get()
+    if acting is not None:
+        # an id and nothing else: a handle may be another person's name for themselves
+        actor, _ = _one(cfg.get("people") or [], lambda p: p["id"] == acting)
+        return {"actor": actor, "via": "host" if actor else None, "ambiguous": []}
     name, email = git_identity(root)
     return match_actor(cfg.get("people") or [], override=os.environ.get(ACTOR_ENV),
                        name=name, email=email)

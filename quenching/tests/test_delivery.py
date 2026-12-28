@@ -221,6 +221,59 @@ class DeliveryResults(unittest.TestCase):
             with self.subTest(steps):
                 self.assertEqual("error", self._job_findings(checkout + steps)["delivery-setup-missing"])
 
+    def _setup_missing(self, command: str, **files: str) -> str | None:
+        workflow = ("on: push\njobs:\n  job:\n    steps:\n      - uses: actions/checkout@v4\n"
+                    "      - run: " + command + "\n")
+        payload, _ = self._run({".github/workflows/ci.yml": workflow,
+                                **{name.replace("__", "/") + ".py": text for name, text in files.items()}})
+        return next((item["severity"] for item in payload["findings"]
+                     if item["code"] == "delivery-setup-missing"), None)
+
+    def test_a_python_job_on_the_standard_library_needs_no_setup(self):
+        files = {"tools__pkg__run": "import json\nfrom pkg import other\n\ndef f():\n    import yaml\n",
+                 "tools__pkg__other": "import sys\n"}
+        for command in ('python3 -I tools/pkg/run.py', 'python3 -m pkg.run --x',
+                        'python3 "${DIR}/copy/tools/pkg/run.py"', 'x=$(python3 -m pkg.run)',
+                        '|\n          tool="${DIR}/tools/pkg/run.py"\n          python3 "${tool}" go'):
+            with self.subTest(command):
+                self.assertIsNone(self._setup_missing(command, **files))
+
+    def test_a_python_job_that_may_need_a_package_still_reports(self):
+        files = {"pkg__run": "from pkg import other\n", "pkg__other": "import yaml\n"}
+        self.assertEqual("warning", self._setup_missing("python3 pkg/run.py", **files))
+        self.assertEqual("error", self._setup_missing('python3 "${unknown}"', **files))
+        self.assertEqual("error", self._setup_missing("python3 -m pkg.run", **files))
+        self.assertEqual("error", self._setup_missing("python3 -m unittest", **files))
+
+    def test_a_relative_import_or_a_path_outside_the_repository_is_not_taken_on_trust(self):
+        files = {"pkg__run": "from .types import x\n", "pkg__types": "import yaml\n"}
+        self.assertEqual("warning", self._setup_missing("python3 pkg/run.py", **files))
+        self.assertEqual("warning", self._setup_missing("python3 ../run.py"))
+
+    def test_a_command_in_a_substitution_is_read_by_its_own_first_word(self):
+        self.assertIsNone(self._setup_missing("state=$(databricks bundle validate -o json)"))
+        for command in ("x=$(npm view a)", "x=$(npm view a | head -1)", "x=$(pwd) npm ci",
+                        'x="$(date)" && npm ci'):
+            with self.subTest(command):
+                self.assertEqual("error", self._setup_missing(command))
+
+    def test_a_steps_template_or_the_uv_installer_sets_the_runtime_up(self):
+        job = "jobs:\n- job: a\n  steps:\n  - template: env.yml\n  - script: uv run x\n"
+        install = "steps:\n- bash: curl -LsSf https://astral.sh/uv/0.1.2/install.sh | sh\n"
+        for templates, expected in (({"env": install}, []), ({}, []),
+                                    ({"env": "steps:\n- bash: echo\n"}, ["delivery-setup-missing"])):
+            with self.subTest(templates=templates):
+                _workflow, findings = self._azure(job, **templates)
+                self.assertEqual(expected, [code for code, *_ in findings
+                                            if code == "delivery-setup-missing"])
+
+    def test_a_read_template_with_expression_names_is_not_an_unreachable_trigger(self):
+        body = "extends:\n  template: a.yml\n"
+        _workflow, findings = self._azure(body, a="stages:\n- stage: s_${{ parameters.n }}\n")
+        self.assertEqual([], findings)
+        _workflow, findings = self._azure(body)
+        self.assertEqual(["delivery-trigger-unreachable"], [code for code, *_ in findings])
+
     def test_a_runtime_inside_a_quoted_command_still_needs_setup(self):
         checkout = "      - uses: actions/checkout@v4\n"
         flagged = (
@@ -502,8 +555,8 @@ class DeliveryResults(unittest.TestCase):
     def test_conformant_workflow_is_stable_and_read_only(self):
         payload, code = self._run({
             ".github/workflows/ci.yml": (
-                "name: CI\non: [push, pull_request]\njobs:\n"
-                "  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+                "name: CI\non: [push, pull_request]\nconcurrency:\n  group: ci\n  cancel-in-progress: true\njobs:\n"
+                "  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n"
                 "      - uses: actions/checkout@v4\n"
                 "      - uses: actions/setup-python@v5\n"
                 "        with:\n          python-version: '3.11'\n"
@@ -606,7 +659,7 @@ class DeliveryResults(unittest.TestCase):
             payload, code = self._run({
                 ".github/workflows/ci.yml": (
                     "name: CI\n" + key + ":\n  push:\n    branches: [main]\njobs:\n"
-                    "  t:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    "  t:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n"
                     "      - uses: actions/checkout@v4\n      - run: echo ok\n"),
             })
             self.assertEqual(["push"], payload["inventory"]["workflows"][0]["triggers"], key)
@@ -632,7 +685,7 @@ class DeliveryResults(unittest.TestCase):
                           "    container:\n      image: python:3.12-slim\n"):
             payload, code = self._run({
                 ".github/workflows/ci.yml": (
-                    "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n" + container
+                    "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n" + container
                     + "    steps:\n      - uses: actions/checkout@v4\n"
                     "      - run: python -m unittest\n"),
             })
@@ -790,6 +843,123 @@ class DeliveryResults(unittest.TestCase):
         self.assertEqual("delivery-provider-policy", payload["findings"][0]["code"])
 
 
+class CiWasteReads(unittest.TestCase):
+    CODES = {"delivery-run-not-cancelled", "delivery-no-time-limit", "delivery-sum-job-skippable"}
+
+    def _read(self, path: str, content: str) -> tuple[set[str], list[dict]]:
+        payload, _ = DeliveryResults._run(self, {path: content})
+        return ({item["code"] for item in payload["findings"]} & self.CODES, payload["findings"])
+
+    def _github(self, content: str) -> set[str]:
+        return self._read(".github/workflows/ci.yml", content)[0]
+
+    def _job(self, name: str = "test", extra: str = "    timeout-minutes: 10\n",
+             run: str = "make test") -> str:
+        return (f"  {name}:\n    runs-on: ubuntu-latest\n{extra}    steps:\n"
+                f"      - uses: actions/checkout@v4\n      - run: {run}\n")
+
+    def test_github_run_of_an_old_commit_is_not_cancelled(self):
+        for concurrency in ("", "concurrency: ci-${{ github.ref }}\n",
+                            "concurrency:\n  group: ci\n  cancel-in-progress: false\n"):
+            with self.subTest(concurrency=concurrency):
+                self.assertEqual({"delivery-run-not-cancelled"}, self._github(
+                    "on: [pull_request]\n" + concurrency + "jobs:\n" + self._job()))
+
+    def test_a_block_that_does_not_cancel_is_changed_not_repeated(self):
+        for head, extra in (("concurrency: ci\n", "    timeout-minutes: 5\n"),
+                            ("", "    timeout-minutes: 5\n    concurrency: t\n"),
+                            ("", "    timeout-minutes: 5\n")):
+            with self.subTest(head=head, extra=extra):
+                _, findings = self._read(".github/workflows/ci.yml",
+                                         "on: [pull_request]\n" + head + "jobs:\n" + self._job(extra=extra))
+                message = next(item["message"] for item in findings
+                               if item["code"] == "delivery-run-not-cancelled")
+                self.assertEqual("concurrency" in head + extra, "do not add a second one" in message)
+
+    def test_github_cancellation_it_has_or_cannot_judge_is_left_out(self):
+        cancel = "concurrency:\n  group: ci\n  cancel-in-progress: "
+        for head in ("on: [pull_request]\n" + cancel + "true\n",
+                     "on: [pull_request]\n" + cancel + "${{ github.event_name == 'pull_request' }}\n",
+                     "on: [pull_request]\nconcurrency: {group: ci, cancel-in-progress: true}\n",
+                     "on:\n  pull_request:\n    types: [closed]\n",
+                     "on:\n  push:\n"):
+            with self.subTest(head=head):
+                self.assertEqual(set(), self._github(head + "jobs:\n" + self._job()))
+        extra = ("    timeout-minutes: 10\n    concurrency:\n      group: t\n"
+                 "      cancel-in-progress: true\n")
+        self.assertEqual(set(), self._github("on: pull_request\njobs:\n" + self._job(extra=extra)))
+
+    def test_a_commented_line_is_not_read(self):
+        commented = "concurrency:\n  group: ci\n  # cancel-in-progress: true\n"
+        self.assertEqual({"delivery-run-not-cancelled"}, self._github(
+            "on: [pull_request]\n" + commented + "jobs:\n" + self._job()))
+        extra = "    # timeout-minutes: 10\n"
+        self.assertEqual({"delivery-no-time-limit"}, self._github("on: push\njobs:\n" + self._job(extra=extra)))
+
+    def test_github_job_with_no_time_limit(self):
+        codes, findings = self._read(".github/workflows/ci.yml",
+                                     "on: push\njobs:\n" + self._job("slow", extra="")
+                                     + self._job("bounded")
+                                     + "  called:\n    uses: ./.github/workflows/other.yml\n")
+        self.assertEqual({"delivery-no-time-limit"}, codes)
+        message = next(item["message"] for item in findings if item["code"] == "delivery-no-time-limit")
+        self.assertIn("on slow:", message)
+
+    def _sum(self, extra: str, run: str) -> str:
+        return ("on: push\njobs:\n" + self._job("part")
+                + "  gate:\n    needs: [part]\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n"
+                + extra + "    steps:\n" + run)
+
+    def test_github_summing_job_that_can_be_skipped(self):
+        reads = "      - run: test \"${{ needs.part.result }}\" = success\n"
+        for extra, run in (("", "      - run: echo all green\n"), ("", reads),
+                           ("    if: github.event_name == 'push'\n", reads)):
+            with self.subTest(extra=extra, run=run):
+                self.assertIn("delivery-sum-job-skippable", self._github(self._sum(extra, run)))
+
+    def test_github_job_that_runs_on_failure_or_does_work_is_not_a_skippable_sum(self):
+        reads = "      - run: test \"${{ needs.part.result }}\" = success\n"
+        for extra, run in (("    if: always()\n", reads),
+                           ("    if: ${{ !cancelled() }}\n", reads),
+                           ("    if: failure()\n", "      - run: echo red\n"),
+                           ("    if: needs.part.result == 'success'\n",
+                            "      - uses: actions/checkout@v4\n      - run: make docs\n"),
+                           ("    outputs:\n      v: x\n", "      - run: echo v\n")):
+            with self.subTest(extra=extra, run=run):
+                self.assertNotIn("delivery-sum-job-skippable", self._github(self._sum(extra, run)))
+
+    def test_the_summing_job_as_pasted_raises_nothing(self):
+        bands = (HERE.parent / "references" / "delivery-align" / "bands.md").read_text(encoding="utf-8")
+        pasted = bands.split("list every part in `needs`:\n\n```yaml\n", 1)[1].split("```", 1)[0]
+        parts = self._job("part-a") + self._job("part-b")
+        _, findings = self._read(".github/workflows/ci.yml",
+                                 "on: [push, pull_request]\nconcurrency:\n  group: ci\n"
+                                 "  cancel-in-progress: true\njobs:\n" + parts + pasted)
+        self.assertEqual([], findings)
+
+    def test_a_job_that_only_prints_is_judged_as_any_job(self):
+        for extra, steps in (("", "      - run: echo all green\n"), ("", "      - run: exit 1\n"),
+                             ("    env:\n      BASH_ENV: ./x.sh\n", "      - run: echo a\n"),
+                             ("    defaults:\n      run:\n        shell: make {0}\n",
+                              "      - run: echo a\n")):
+            with self.subTest(extra=extra, steps=steps):
+                _, findings = self._read(".github/workflows/ci.yml",
+                                         "on: push\njobs:\n  t:\n    runs-on: x\n    timeout-minutes: 5\n"
+                                         + extra + "    steps:\n" + steps)
+                self.assertIn("delivery-checkout-missing", {item["code"] for item in findings})
+
+    def test_azure_reads_only_what_the_platform_does_not_already_cover(self):
+        job = ("jobs:\n- job: test\n{limit}  steps:\n  - checkout: self\n  - script: make test\n"
+               "    timeoutInMinutes: 0\n")
+        codes, _ = self._read("azure-pipelines.yml",
+                              "trigger: [main]\npr: [main]\n" + job.format(limit=""))
+        self.assertEqual(set(), codes)
+        codes, _ = self._read("azure-pipelines.yml",
+                              "trigger: [main]\npr:\n  autoCancel: false\n  branches:\n"
+                              "    include: [main]\n" + job.format(limit="  timeoutInMinutes: 0\n"))
+        self.assertEqual({"delivery-run-not-cancelled", "delivery-no-time-limit"}, codes)
+
+
 class FrozenDeliveryResults(unittest.TestCase):
     def test_golden_declares_all_result_classes(self):
         payload = json.loads(GOLDEN.read_text(encoding="utf-8"))
@@ -801,7 +971,9 @@ class FrozenDeliveryResults(unittest.TestCase):
                           "delivery-release-unreachable"},
                          set(payload["structural"]["codes"]))
         self.assertEqual({"delivery-provider-policy", "delivery-environment-policy",
-                          "delivery-publish-scope", "delivery-permission-policy"},
+                          "delivery-publish-scope", "delivery-permission-policy",
+                          "delivery-run-not-cancelled", "delivery-no-time-limit",
+                          "delivery-sum-job-skippable"},
                          set(payload["judgement"]["codes"]))
 
 
@@ -816,8 +988,8 @@ class DeliveryCli(unittest.TestCase):
             workflow = root / ".github" / "workflows" / "ci.yml"
             workflow.parent.mkdir(parents=True)
             workflow.write_text(
-                "name: CI\non: [push, pull_request]\njobs:\n"
-                "  test:\n    runs-on: ubuntu-latest\n    steps:\n"
+                "name: CI\non: [push, pull_request]\nconcurrency:\n  group: ci\n  cancel-in-progress: true\njobs:\n"
+                "  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    steps:\n"
                 "      - uses: actions/checkout@v4\n"
                 "      - uses: actions/setup-python@v5\n"
                 "        with:\n          python-version: '3.11'\n"

@@ -18,10 +18,14 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_okrs as okr_tests
+from test_portal_marcos import in_another_day
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
+from quenching.portal import words
 from quenching.portal.panels import all_panels, tarefas
+from quenching.portal.panels.reading import age_days
+from quenching.portal.panel import shown_reason
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
 from quenching.specs.backends.git import GitBackend
@@ -199,6 +203,18 @@ class CaptureRefusals(okr_tests.VerbFixture):
         self.assertEqual(1, len(error.extra["created"]))
         self.assertIn(f"já gravado: a #{error.extra['created'][0]}", error.message)
 
+        def remote_gone(backend, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise BackendRefusal({"code": "sp-git-fetch-failed", "exit": 2, "message": "remoto"})
+            return real(backend, *args, **kwargs)
+
+        calls.clear()
+        with mock.patch.object(GitBackend, "create_spec", remote_gone):
+            error = self.refused(self.panel.child_new, {**body, "title": "Outro", "story": "Outra"})
+        self.assertIn("já gravado", error.message)
+        self.assertNotIn("nada foi gravado", error.message)
+
     def test_a_single_capture_the_store_refuses_leaves_nothing(self):
         before = self.count()
         refusal = BackendRefusal({"code": "sp-git-push-failed", "exit": 2, "message": "remoto"})
@@ -220,6 +236,83 @@ class CaptureRefusals(okr_tests.VerbFixture):
         for thread in threads:
             thread.join()
         self.assertEqual((2, before + 2), (len(set(done)), self.count()))
+
+
+class SpecFindings(okr_tests.VerbFixture):
+    """On the git store: the box records a PO note, and the spec view counts the open findings."""
+
+    def setUp(self):
+        super().setUp()
+        person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
+        person.start()
+        self.addCleanup(person.stop)
+        ident = GitBackend(self.path).create_spec("plans", READY.format(title="Alfa"))
+        self.ident = ident.rsplit("/", 1)[1].split(".")[0]
+        self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
+        self.fresh_read()
+
+    def fresh_read(self):
+        _STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        store_loan._ANSWERS.clear()
+
+    def test_the_box_is_a_note_and_a_decision_goes_to_the_design(self):
+        for body in ({"text": "o disco enche"}, {"text": "mudança pedida: outro nome", "subject": "decision"},
+                     {"text": "decision: fica o nome"}):
+            self.panel.note(self.ctx, {"spec": self.ident, **body})
+        with self.assertRaises(pm.Refused):
+            self.panel.note(self.ctx, {"spec": self.ident, "text": "x", "subject": "outro"})
+        self.fresh_read()
+        notes = self.cli("notes")[1]["notes"]
+        self.assertEqual([("risk", "o disco enche"), ("decision", "mudança pedida: outro nome")],
+                         sorted([(n["subject"], n["text"]) for n in notes], reverse=True))
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual((["fica o nome"], []), (data["decisions"], data["discoveries"]))
+        self.assertEqual({"open": 0, "list": f"cq specs findings --spec {self.ident}"}, data["findings"])
+
+    def test_a_decision_added_after_the_approval_is_marked_with_who_wrote_it(self):
+        def run(*argv):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(0, main(["--root", self.path, *argv]), argv)
+
+        run("discover", self.ident, "decision: aprovada")
+        run("record", self.ident, "approved", "--by", "human-in-context")
+        self.fresh_read()
+        self.assertEqual({}, self.panel.spec(self.ctx, {"id": self.ident})["after_approval"])
+        with mock.patch.dict(os.environ, {roles.AGENT_ENV: "1"}):
+            run("discover", self.ident, "decision: B no escopo")
+        run("discover", self.ident, "decision: A cai")
+        self.fresh_read()
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual({"B no escopo": {"agent": True}, "A cai": {"agent": False}}, data["after_approval"])
+        self.assertEqual(["aprovada", "B no escopo", "A cai"], data["decisions"])
+
+    def test_a_revoked_approval_is_shown_with_its_date_who_and_reason(self):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, main(["--root", self.path, "record", self.ident, "approved", "--by", "human-in-context"]))
+        self.fresh_read()
+        approved = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertIn(f'record {self.ident} approved --revoke', approved["revoke_command"])
+        self.assertNotIn("revoked", approved)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(0, main(["--root", self.path, "record", self.ident, "approved", "--revoke", "mudou",
+                                      "--by", "human-in-context"]))
+        self.fresh_read()
+        data = self.panel.spec(self.ctx, {"id": self.ident})
+        self.assertEqual({"date": datetime.date.today().isoformat(), "who": "", "reason": "mudou"}, data["revoked"])
+        self.assertEqual((False, None), (data["approved"], data.get("revoke_command")))
+
+    def test_the_refusal_of_a_subject_and_the_new_screen_sentences_are_said_in_both_languages(self):
+        for code, said in (("pt-BR", "`subject` é `risk` ou `decision`"), ("en", "`subject` is `risk` or `decision`")):
+            with self.subTest(code), words.speaking(code):
+                with self.assertRaises(pm.Refused) as caught:
+                    self.panel.note(self.ctx, {"spec": self.ident, "text": "x", "subject": "outro"})
+                self.assertEqual(said, caught.exception.message)
+                self.assertEqual(said, words.tr("`subject` é `risk` ou `decision`"))
+        with words.speaking("en"):
+            self.assertEqual(["Open findings: {n}", "Open findings: not read", "Execution"],
+                             [words.entries("en")[k] for k in
+                              ("Achados em aberto: {n}", "Achados em aberto: não lidos", "Execução@@section")])
 
 
 class SpecOkrs(okr_tests.VerbFixture):
@@ -528,7 +621,7 @@ class Reads(StoreCase):
 
     def test_the_events_of_today_are_named_once_per_spec_and_kind_newest_first(self):
         def event(at, spec, kind, fields=()):
-            return {"at": f"2026-12-22T0{at}:00:00Z", "spec": int(spec), "kind": kind, "fields": list(fields)}
+            return {"at": f"{tarefas.today()}T1{at}:00:00Z", "spec": int(spec), "kind": kind, "fields": list(fields)}
         feed = {"count": 4, "omitted": 0, "events": [
             event(1, self.alfa, "create"), event(2, self.beta, "record", ["approved"]),
             event(3, self.beta, "record", ["approved"]), event(4, self.beta, "section", ["Handoff"])]}
@@ -545,11 +638,36 @@ class Reads(StoreCase):
                          [("Spec aprovada", f"#{self.beta} Beta"), ("Spec capturada", f"#{self.alfa} Alfa")])
         self.assertEqual(self.panel.today(self.ctx), [])  # a store with no feed has no events
 
+    def test_the_feed_and_the_ages_are_of_the_local_day_of_each_moment(self):
+        """The store files an event under its UTC day; here the local day is another one."""
+        in_another_day(self)
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        moments = {self.alfa: now, self.beta: now - datetime.timedelta(days=1)}
+        events = [{"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "spec": int(spec), "kind": "create"}
+                  for spec, at in sorted(moments.items(), key=lambda pair: pair[1])]
+        asked = []
+
+        class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] != "activity":
+                    return store_loan.verb(root, argv, stdin)
+                asked.append(argv[argv.index("--since") + 1])
+                return 0, {"count": len(events), "omitted": 0, "events": events}
+
+        found = tarefas.Tarefas(loan=Feed()).today(self.ctx)
+        self.assertEqual([f"#/tarefas/spec:{self.alfa}"], [e.href for e in found])
+        self.assertEqual([(datetime.date.today() - datetime.timedelta(days=1)).isoformat()], asked)
+        self.assertEqual(0, age_days(events[-1]["at"]))
+        self.assertEqual(1, age_days(events[0]["at"]))
+
     def test_a_concluded_card_carries_its_type_and_a_type_filter_leaves_the_step_out(self):
         text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nworkItemType: bug")
         self.backend.create_spec("archive", text)
         delta = str(self.backend.list_specs("archive")[-1]["id"])
-        feed = {"count": 1, "omitted": 0, "events": [{"at": "2026-12-22T01:00:00Z", "spec": int(delta),
+        feed = {"count": 1, "omitted": 0, "events": [{"at": f"{tarefas.today()}T12:00:00Z", "spec": int(delta),
                                                        "kind": "archive"}]}
 
         class Feed:
@@ -580,7 +698,7 @@ class Reads(StoreCase):
         def close(spec, outcome):
             answer = self.cli("promote", spec, "--to", "archive", "--outcome", outcome, "--force")
             self.assertTrue(answer.get("ok"), answer)
-            events.append({"at": f"{tarefas.today()}T0{len(events)}:00:00Z", "spec": int(spec), "kind": "archive"})
+            events.append({"at": f"{tarefas.today()}T1{len(events)}:00:00Z", "spec": int(spec), "kind": "archive"})
 
         def done():
             data = panel.board(self.ctx, {})
@@ -602,6 +720,43 @@ class Reads(StoreCase):
         titles = {e.href.rsplit(":", 1)[1]: e.title for e in panel.today(self.ctx)
                   if e.title.startswith("Spec ") and e.title.split()[1] in ("concluída", "abandonada")}
         self.assertEqual(titles, {self.beta: "Spec concluída", self.alfa: "Spec abandonada"})
+
+    def test_a_refused_feed_keeps_the_deliveries_in_their_place_with_a_reason_that_names_no_path_or_remote(self):
+        class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] != "activity":
+                    return store_loan.verb(root, argv, stdin)
+                return 2, {"ok": False, "code": "sp-git-fetch",
+                           "message": "fetch of https://forge.example/acme/specs.git into "
+                                      "'/var/tmp/a mirror/specs' and /opt/mirror was refused"}
+
+        panel = tarefas.Tarefas(loan=Feed())
+        metric, = (m for m in panel.summary(self.ctx).metrics if m.label == "Concluídas")
+        self.assertEqual(("—", shown_reason("")), (metric.value, metric.unread))
+        lane, = (lane for lane in panel.board(self.ctx, {})["lanes"] if lane["lane"] == "done")
+        self.assertEqual((metric.unread, []), (lane["unread"], lane["cards"]))
+        self.assertNotIn("count", lane)
+        # A store that keeps no feed refused nothing: the number is left out, as before.
+        self.assertEqual([], [m for m in self.panel.summary(self.ctx).metrics if m.label == "Concluídas"])
+        self.assertEqual([], [lane for lane in self.board()["lanes"] if lane["lane"] == "done"])
+
+    def test_a_refused_schedule_is_said_on_the_spec_with_a_clean_reason_and_never_as_no_dependency(self):
+        class Cut:
+            agent_run = staticmethod(store_loan.agent_run)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] != "schedule":
+                    return store_loan.verb(root, argv, stdin)
+                return 2, {"ok": False, "code": "sp-git-fetch",
+                           "message": "git@forge.example:acme/specs.git could not be fetched into /opt/mirror"}
+
+        shown = tarefas.Tarefas(loan=Cut()).spec(self.ctx, {"id": self.alfa})
+        self.assertEqual(shown_reason(""), shown["schedule_unread"])
+        self.assertNotIn("schedule_unread", self.panel.spec(self.ctx, {"id": self.alfa}))
 
     def test_the_spec_read_marks_a_live_reservation_and_not_an_expired_one(self):
         with self._snapshot_with(self.alfa, "2026-12-23T00:00:00Z"):
@@ -640,12 +795,12 @@ class Reads(StoreCase):
     def test_decide_summary_and_inbox_list_what_waits_for_a_person(self):
         items = {i["spec"]: i for i in self.panel.decide(self.ctx, {})["items"]}
         self.assertEqual(set(items), {self.beta, self.gama})
-        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["approve", "note"]))
+        self.assertEqual((items[self.beta]["kind"], items[self.beta]["actions"]), ("approval", ["note"]))
         self.assertEqual((items[self.gama]["kind"], items[self.gama]["actions"]), ("decision", ["note"]))
         summary = self.panel.summary(self.ctx)
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
-        self.assertEqual(inbox[f"approval-{self.beta}"].action["write"], "approve")
+        self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
         self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
@@ -876,10 +1031,7 @@ class ApproveOverHttp(OverHttp):
 
     def offered(self):
         decide, spec = self.call("GET", "decide")[1], self.call("GET", f"spec?id={self.beta}")[1]
-        inbox = {i.id: dict(i.action) for i in self.panel.inbox(self.ctx)}
-        item = next(i for i in decide["items"] if i["spec"] == self.beta)
-        return (spec["can_approve"], decide["can_approve"], "approve" in item["actions"],
-                inbox[f"approval-{self.beta}"].get("write")), (spec.get("approve_how"), decide.get("approve_how"))
+        return (spec["can_approve"], decide["can_approve"]), (spec.get("approve_how"), decide.get("approve_how"))
 
     def test_an_agent_running_the_server_approves_nothing_under_every_marker(self):
         held = self.backend.read_spec(self.beta)[0]["text"]
@@ -891,12 +1043,12 @@ class ApproveOverHttp(OverHttp):
                 self.assertIn(f"cq specs record {self.beta} approved --set=by=human", got["message"])
             self.assertEqual(held, self.backend.read_spec(self.beta)[0]["text"], markers)
             flags, how = self.offered()
-            self.assertEqual((False, False, False, None), flags, markers)
+            self.assertEqual((False, False), flags, markers)
             self.assertIn(f"record {self.beta} approved", how[0])
             self.assertIn("cq portal serve", how[1])
 
     def test_a_person_running_the_server_approves_as_before(self):
-        self.assertEqual(((True, True, True, "approve"), (None, None)), self.offered())
+        self.assertEqual(((True, True), (None, None)), self.offered())
         version = self.call("GET", f"spec?id={self.beta}")[1]["version"]
         status, got = self.call("POST", "approve", {"spec": self.beta, "version": version})
         self.assertEqual((200, "human"), (status, self.approved()["by"]), got)
@@ -1064,10 +1216,14 @@ class Writes(StoreCase):
             self.assertIn(f"o campo {word} traz conteúdo do tipo `", caught.exception.message)
             self.assertNotIn(token, caught.exception.message)
 
-    def test_note_appends_one_discovery_even_when_it_starts_with_a_dash(self):
-        self.panel.note(self.ctx, {"spec": self.alfa, "text": "--json\n não é opção"})
+    def test_a_decision_goes_to_the_spec_and_a_store_without_notes_refuses_the_rest(self):
+        self.panel.note(self.ctx, {"spec": self.alfa, "text": "decision: --json\n não é opção"})
         data = self.panel.spec(self.ctx, {"id": self.alfa})
-        self.assertEqual(data["discoveries"], ["--json não é opção"])
+        self.assertEqual((["--json não é opção"], []), (data["decisions"], data["discoveries"]))
+        self.assertNotIn("findings", data)
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.note(self.ctx, {"spec": self.alfa, "text": "um risco"})
+        self.assertEqual("sp-note-unsupported", caught.exception.code)
 
     def test_approve_refuses_a_spec_that_is_not_ready_and_stamps_a_ready_one(self):
         with self.assertRaises(pm.Refused) as caught:
@@ -1165,7 +1321,7 @@ class Routes(StoreCase):
         self.assertEqual(200, self.call("POST", "/api/panels/tarefas/capture", {**body, "problem": "p"})[0])
 
     def test_each_write_passes_its_role_action_and_a_refusal_writes_nothing(self):
-        self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "uma nota"})
+        self.call("POST", "/api/panels/tarefas/note", {"spec": self.alfa, "text": "decision: uma nota"})
         self.call("POST", "/api/panels/tarefas/approve", {"spec": self.beta})
         self.assertEqual(self.guarded, ["capture", "approve"])
         self.refusal = {"code": "sp-role-forbidden", "message": "não é seu papel", "exit": 2}

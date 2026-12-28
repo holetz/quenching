@@ -13,8 +13,8 @@ from __future__ import annotations
 import json
 import os
 import re
-import shlex
 
+from quenching.common.output import shell_line
 from quenching.mcp import server
 from quenching.specs.parse.sections import OMITTED_NOTICE, canonical_headings, section_spans
 from quenching.specs.parse.text import body_after_frontmatter, split_lines
@@ -26,7 +26,7 @@ DIFF_LIMIT = 20_000
 ROOM = server.MAX_CHARS - 1_000
 # The sections a build rarely reads, in the order they leave a document above the limit. The others
 # leave only when the answer would not fit under the ceiling.
-DROPPABLE = ("Handoff", "Outcome", "Discoveries", "Alternatives Considered", "Risks",
+DROPPABLE = ("Handoff", "Outcome", "Discoveries", "Execution", "Alternatives Considered", "Risks",
              "Out of Scope", "Impact", "Open Decisions")
 
 # Column 0 only: git indents a commit message and prefixes every line of a hunk.
@@ -46,7 +46,7 @@ def _call(tool: str, verb: str, **args) -> str:
 
 def _cli(root: str | None, *words: str) -> str:
     where = ["--root", root] if root else []
-    return shlex.join(["cq", *words, *where])
+    return shell_line(["cq", *words, *where])
 
 
 def _weight(text: str) -> int:

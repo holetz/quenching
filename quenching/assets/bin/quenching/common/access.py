@@ -42,6 +42,8 @@ VSCODE_AUTO_APPROVE = {
     r"/^\.agents\/quenching\/bin\/cq(\s|$)/": True,
     r"/^\.\/\.agents\/quenching\/bin\/cq(\s|$)/": True,
     r"/^python3? \.agents\/quenching\/bin\/cq(\s|$)/": True,
+    # A `false` rule prevails over the `true` ones: `finding-return --write` asks.
+    r"/^(\.\/|python3? )?\.agents\/quenching\/bin\/cq\s(.*\s)?specs\s.*finding-return.*--write/": False,
 }
 
 # The Bash rules the deploy appends to `.claude/settings.json`; the file tools get one rule per
@@ -62,6 +64,16 @@ OPENCODE_BASH = (
     "python3 .agents/quenching/bin/cq *",
     "python .agents/quenching/bin/cq *",
 )
+
+# `specs finding-return --write` publishes outside the repository, so the allows above do not cover
+# it: the project files ask, and a generated OpenCode agent that allows every command denies. One
+# pattern for each spelling the allows cover; `cq` takes no abbreviated option. The `*` before the
+# verb covers an option between `specs` and it; the cost is that a command which only quotes the
+# send in an argument is caught too.
+CQ_PREFIXES = tuple(rule.removeprefix("Bash(").removesuffix(":*)") for rule in CLAUDE_BASH)
+RETURN_VERB = "finding-return"
+RETURN_PATTERNS = tuple(f"{prefix} *specs *{RETURN_VERB}*--write*" for prefix in CQ_PREFIXES)
+CLAUDE_ASK = tuple(f"Bash({pattern})" for pattern in RETURN_PATTERNS)
 
 _TIMEOUT = 15
 
@@ -154,6 +166,8 @@ def vscode_snippet() -> str:
         "// and `blockDetectedFileWrites: never` stops the outside-workspace write block that the\n"
         "// slots and the sibling stores would otherwise trigger. It applies to every command in\n"
         "// this workspace. `cq doctor --access` checks these keys.\n"
+        "// The `false` rule asks before `specs finding-return --write`, which publishes outside\n"
+        "// the repository. It is a safeguard, not a barrier: a flag split with quotes passes it.\n"
     )
     return header + json.dumps(vscode_block(), indent=2, ensure_ascii=False) + "\n"
 
@@ -335,7 +349,8 @@ def _vscode_report(root: str) -> dict:
     approve = approve if isinstance(approve, dict) else {}
     block = document.get(BLOCK_WRITES)
     keys = {key: False for key in (AUTO_APPROVE, BLOCK_WRITES)}
-    keys[AUTO_APPROVE] = all(approve.get(pattern) is True for pattern in VSCODE_AUTO_APPROVE)
+    keys[AUTO_APPROVE] = all(approve.get(pattern) is value
+                             for pattern, value in VSCODE_AUTO_APPROVE.items())
     keys[BLOCK_WRITES] = block == BLOCK_VALUE
     return {"path": VSCODE, "state": "present", "keys": keys,
             "autoApprove": {pattern: approve[pattern] for pattern in VSCODE_AUTO_APPROVE

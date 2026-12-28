@@ -53,8 +53,8 @@ closing action, and writes nothing.
 | `os-funding-missing` | `info` | funding account | Apply `funding` with the declared `github_sponsors`. |
 | `os-reuse-missing` | `info` | per-file licensing | Report only: REUSE needs a header or sidecar per file, which no template writes. |
 | `os-template-drift` | `error` | the plugin maintainer | Stop before any write; the pinned template no longer hashes to its `sources.json` sha256. Reinstall or update the plugin; the template stays as shipped. |
-| `os-readme-media-missing` | `info` | a screenshot or GIF of the interface, made with synthetic data | Report only: the row carries `owner: knowledge` and its `command`; the owner stores the image under `.design/assets/` and the README cites it. |
-| `os-readme-visual-missing` | `info` | a diagram of the main flow (a `mermaid` block) or an image that shows what the project does | Report only: the row carries `owner: knowledge`, its `command` and `guide` ([`readme-story.md`](readme-story.md)); the owner rewrites the README by the guide and its six-question review. |
+| `os-readme-media-missing` | `info` | a screenshot or GIF of the interface, made with synthetic data | Report only: the row carries `owner: knowledge` and no command, as no align writes the README; the owner stores the image under `.design/assets/` and the README cites it. |
+| `os-readme-visual-missing` | `info` | a diagram of the main flow (a `mermaid` block) or an image that shows what the project does | Report only: the row carries `owner: knowledge`, `guide` ([`readme-story.md`](readme-story.md)) and no command, as no align writes the README; the owner rewrites it by the guide and its six-question review. |
 | `os-language-skew` | `info` | whether the flagged `paths` are vendored or templates | Report only: show the row's `gitattributes` lines; the owner commits them, outside `apply`. |
 | `os-<control>-missing` | `error` or `info` | the requirement's evidence | Any opensource-owned control with no named code (for example `OSPS-GV-02`, `OSPS-LE-01`, the `SCORECARD-*` supplements): report the evidence and the owner action. |
 

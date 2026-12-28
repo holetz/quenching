@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 
@@ -71,6 +72,30 @@ class ArtifactLanguage(unittest.TestCase):
         self.assertEqual("en", json.loads(self.cq(root, ["specs", "config"], "--json"))
                          ["artifactLanguage"])
 
+    @unittest.skipIf(os.name == "nt", "the fake `gh` is a script")
+    def test_the_users_file_is_read_with_no_repository_file(self):
+        root = self.repo()
+        os.remove(os.path.join(root, ".agents", "quenching.json"))
+        tmp = Path(root).parent
+        # Before a write, git is asked whether that remote holds the store branch: the bare folder answers.
+        for key, value in (("remote.origin.url", "git@github.com:o/r.git"), ("ssh.variant", "simple"),
+                           ("core.sshCommand", f"git upload-pack '{tmp / 'origin.git'}' #")):
+            subprocess.run(["git", "config", key, value], cwd=root, check=True)
+        user = tmp / "user.json"
+        user.write_text(json.dumps({"shared": {"artifactLanguage": "de"}}), encoding="utf-8")
+        # With no file the specs live on GitHub: a `gh` that only names the repository, and an
+        # empty cache, keep this machine's login and network out of the answer.
+        (tmp / "gh").write_text('#!/bin/sh\n[ "$1 $2" = "repo view" ] || exit 1\n'
+                                'echo \'{"nameWithOwner": "o/r"}\'\n', encoding="utf-8")
+        (tmp / "gh").chmod(0o755)
+        argvs = (ANSWERS["conventions"], ANSWERS["check"], ["specs", "config"])
+        with mock.patch.dict(os.environ, {
+                "QUENCHING_USER_CONFIG": str(user), "XDG_CACHE_HOME": str(tmp / "cache"),
+                "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}"}):
+            found = [json.loads(self.cq(root, argv, "--json")).get("artifactLanguage")
+                     for argv in argvs]
+        self.assertEqual(["de"] * 3, found)
+
     def test_nothing_declared_adds_nothing(self):
         root = self.repo()
         for name, argv in ANSWERS.items():
@@ -100,6 +125,17 @@ class ArtifactLanguage(unittest.TestCase):
     def test_a_malformed_shared_key_leaves_the_specs_key_in_force(self):
         root = self.repo(shared=["en"], specs="pt-BR")
         self.assertEqual(dict.fromkeys(ANSWERS, "pt-BR"), self.tags(root))
+
+    def test_a_malformed_value_yields_to_the_users_file(self):
+        for key in ("shared", "specs"):
+            with self.subTest(key=key):
+                root = self.repo(**{key: "english"})
+                user = os.path.join(os.path.dirname(root), "user.json")
+                Path(user).write_text(json.dumps({key: {"artifactLanguage": "es"}}),
+                                      encoding="utf-8")
+                with mock.patch.dict(os.environ, {"QUENCHING_USER_CONFIG": user}):
+                    self.assertEqual(dict.fromkeys(ANSWERS, "es"), self.tags(root))
+                    self.assertEqual([f"{key}.artifactLanguage"], self.check(root)["malformed"])
 
     def test_config_check_is_silent_about_a_tag_and_about_nothing_declared(self):
         for value in (None, "en", "pt-BR", "zh-Hant-TW", "es-419", "x-house"):

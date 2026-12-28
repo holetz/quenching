@@ -2,10 +2,11 @@ name: CI develop
 
 # The light gate of the integration branch: every spec PR targets develop and merges under
 # shared.ci.integrationEnforce. It runs the affected scope of the repository gate on the newest
-# Python, Ruff and the static functional guard; the full gate (both Pythons, Windows, the coverage
-# floor) is `ci.yml`: on main, when /quenching-git promote opens develop → main, and on develop
-# nightly or by a manual start.
-# The suite runs in 2 parallel parts of test files; part 1 also runs the steps that are not pytest.
+# Python, Ruff, the static functional guard and, when the diff selects one of its focused tests, the
+# Windows job; the full gate (both Pythons, Windows always, the coverage floor) is `ci.yml`: on main,
+# when /quenching-git promote opens develop → main, and on develop nightly or by a manual start.
+# The suite runs in parallel parts of test files, as many as the matrix of `suite` lists (the one place
+# that says it); part 1 also runs the steps that are not pytest.
 # `Gate light` is the job that sums them up: the check the ruleset requires and the merge reads.
 on:
   push:
@@ -22,17 +23,22 @@ permissions:
 
 jobs:
   suite:
-    name: Light suite (part ${{ matrix.part }} of 2)
+    name: Light suite (part ${{ matrix.part }} of ${{ strategy.job-total }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
-    # One output per leg: a leg leaves the other's name unset, so neither overwrites the other.
+        # Numbered from 1 without a gap. Fewer parts change this line only; a part above 4 also needs its
+        # `part_<n>` in `outputs`, and its `PART_<n>` in the `env` and the arguments of `shard check`.
+        part: [1, 2, 3, 4]
+    # One output per leg: a leg leaves the others' names unset, so none overwrites another. A name with
+    # no leg stays empty, and `shard check` skips it.
     outputs:
       part_1: ${{ steps.manifest.outputs.part_1 }}
       part_2: ${{ steps.manifest.outputs.part_2 }}
+      part_3: ${{ steps.manifest.outputs.part_3 }}
+      part_4: ${{ steps.manifest.outputs.part_4 }}
     steps:
       # The affected selector diffs against a base the next steps choose: the whole history and that ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,7 +85,7 @@ jobs:
         env:
           QUENCHING_TEST_SCOPE: affected
           PYTEST_RANDOMLY_SEED: ${{ github.run_id }}
-          QUENCHING_GATE_PART: ${{ matrix.part }}/2
+          QUENCHING_GATE_PART: ${{ matrix.part }}/${{ strategy.job-total }}
           QUENCHING_GATE_PART_MANIFEST: ${{ runner.temp }}/part.json
         run: QUENCHING_TEST_SLOTS="$(nproc)" uv run bash scripts/verify_repo.sh
       - name: Publish what this part ran
@@ -92,10 +98,46 @@ jobs:
         if: matrix.part == 1
         run: bash quenching/assets/checks/functional-checks.sh --selfcheck
 
+  # Its own job, so the Windows one starts beside the suite and not after a part of it.
+  windows-select:
+    name: Windows selection
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      # The base the suite diffs against. One the selector cannot read (the first push, a force
+      # push) starts the Windows job.
+      - name: Ask the selector for a focused test
+        id: select
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'origin/develop' }}
+        run: python3 -m scripts.toolchain.windows_job select --base "$BASE" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows (focused tests, no administrator rights)
+    needs: windows-select
+    if: needs.windows-select.outputs.run == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Focused tests
+        run: python -m scripts.toolchain.windows_job run
+
   gate-light:
     name: Gate light
-    needs: suite
-    # A skipped required check counts as passed, so this job runs whatever happened to the parts.
+    needs: [suite, windows-select, windows]
+    # A skipped required check counts as passed, so this job runs whatever happened to the others.
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -104,9 +146,21 @@ jobs:
         env:
           SUITE: ${{ needs.suite.result }}
         run: test "$SUITE" = success
+      # Skipped is green only when the selection succeeded and said no.
+      - name: The Windows job ended in success, or nothing selected it
+        env:
+          SELECTION: ${{ needs.windows-select.result }}
+          SELECTED: ${{ needs.windows-select.outputs.run }}
+          WINDOWS: ${{ needs.windows.result }}
+        run: |
+          echo "selection: $SELECTION, selected: $SELECTED, windows: $WINDOWS"
+          test "$SELECTION" = success
+          case "$SELECTED:$WINDOWS" in true:success|false:skipped) ;; *) exit 1 ;; esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The parts add up to the selection
         env:
           PART_1: ${{ needs.suite.outputs.part_1 }}
           PART_2: ${{ needs.suite.outputs.part_2 }}
-        run: python3 -m scripts.toolchain.shard check "$PART_1" "$PART_2"
+          PART_3: ${{ needs.suite.outputs.part_3 }}
+          PART_4: ${{ needs.suite.outputs.part_4 }}
+        run: python3 -m scripts.toolchain.shard check "$PART_1" "$PART_2" "$PART_3" "$PART_4"

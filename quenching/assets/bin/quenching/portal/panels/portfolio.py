@@ -4,20 +4,25 @@ Ported from bricksmith (`src/bricksmith/portal/panels/portfolio.py`). Bricksmith
 that ran `cq specs ... --json` per request; here the reads are the same verbs (`list`, `status <epic>`, `schedule`)
 run in this process through the `portal.store` loan, so a panel read answers what the verb answers. The panel writes only
 the milestones and the links of the Marcos screen and of Fora de épico, each one verb (`marcos.py`), and invents nothing: a date is the schedule's own `start`, `target` or `end`, a spec with none of them is
-listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. There is no tag filter: although `list --full`
+listed apart and never placed on the calendar, and the critical path and the slip are the schedule's, not derived here. The Gantt also dates each spec from the
+store's records (`_recorded`), kept apart from the plan. There is no tag filter: although `list --full`
 and `status` carry a spec's tags, the panel does not offer one.
 """
 from __future__ import annotations
 
 import time
-from datetime import date, datetime, timezone
-from typing import Any, Mapping
+from datetime import date, timedelta
+from typing import Any, Callable, Mapping
+from urllib.parse import quote
 
 from quenching.common.lent import borrow
-from quenching.portal.panel import Action, Link, Metric, Panel, PortalContext, Refused, Summary
+from quenching.config import done as done_rules
+from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
+                                    SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (HEALTH, abandoned, health, lane, lines_unread, marked, membership, moved, partial, person_of, progress, spec_ref,
-                                              wave_title)
+from quenching.portal.panels.reading import (Window, window, HEALTH, abandoned, checking, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
+                                              state_of, wave_title)
+from quenching.portal.words import noted, tr, trn
 
 STORE = "portal.store"
 CQ = "cq specs"
@@ -29,14 +34,13 @@ CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 
 
 def _day(value: object) -> str | None:
-    """`value` when it is an ISO calendar date, else None (an unreadable date is no date)."""
+    """The calendar date of `value` written `YYYY-MM-DD`, else None (an unreadable date is no date)."""
     if not value:
         return None
-    try:
-        date.fromisoformat(str(value)[:10])
+    try:   # `fromisoformat` also reads `20251208` and `2025-W50-1`, which the browser does not
+        return date.fromisoformat(str(value)[:10]).isoformat()
     except ValueError:
         return None
-    return str(value)[:10]
 
 
 def _span(node: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -47,6 +51,50 @@ def _span(node: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     first, last = min(first, last), max(first, last)
     return {"start": first, "end": last, "milestone": start is None and end is None}
+
+
+#: The dated records that work on a spec leaves. `approved` and `branch` say it started too.
+WORK_RECORDS = ("pr", "reviewed", "run", "buildCost", "agentTime", "swept")
+
+
+def _past_day(value: object, today: str) -> str | None:
+    """`_day` of something already recorded. One day after `today` is a writer whose day already turned; further ahead
+    is a wrong date, and no date."""
+    day = _day(value)
+    return day if day is not None and day <= (date.fromisoformat(today) + timedelta(days=1)).isoformat() else None
+
+
+def _record_day(records: Mapping[str, Any], name: str, today: str) -> str | None:
+    held = records.get(name)
+    return _past_day(held.get("date"), today) if isinstance(held, Mapping) else None
+
+
+def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today: str) -> dict[str, Any] | None:
+    """What the store recorded of a spec's time, apart from its plan, or None when it holds no date. An open spec runs
+    to today (`open`): `waiting` from its capture until its work starts, else `recorded` from its approval or the
+    first record of work. An archived one ends on `closed`, its archive day, else on its review or pull request; with
+    none of those only the start is known (`unended`). A date one day after today is drawn as today and kept in
+    `said`; further ahead it counts as not recorded."""
+    records = row.get("records") or {}
+    worked = [day for name in WORK_RECORDS if (day := _record_day(records, name, today))]
+    start = (_record_day(records, "approved", today) or min(worked, default=None)
+             or _past_day(row.get("date"), today))
+    if start is None:
+        return None
+    if not archived:
+        started = any(records.get(name) for name in ("approved", "branch", *WORK_RECORDS))
+        return _drawn({"start": start, "end": today, "kind": "recorded" if started else "waiting", "open": True}, today)
+    end = (_past_day(closed, today) or _record_day(records, "reviewed", today)
+           or _record_day(records, "pr", today))
+    if end is None:
+        return _drawn({"start": start, "end": start, "kind": "recorded", "unended": True}, today)
+    return _drawn({"start": min(start, end), "end": end, "kind": "recorded"}, today)
+
+
+def _drawn(span: dict[str, Any], today: str) -> dict[str, Any]:
+    """`span` with no day after `today` to draw; where that moves one, `said` keeps the recorded days for the text."""
+    drawn = {**span, "start": min(span["start"], today), "end": min(span["end"], today)}
+    return drawn if drawn == span else {**drawn, "said": {"start": span["start"], "end": span["end"]}}
 
 
 def _blocked(member: Mapping[str, Any]) -> bool:
@@ -60,46 +108,41 @@ def _member(item: Mapping[str, Any]) -> dict[str, Any]:
             "waiting_on": [str(a) for a in item.get("waitingOn") or ()]}
 
 
-def _state(member: Mapping[str, Any], rows: Mapping[str, dict]) -> str:
-    """Where a member stands in the segmented bar: `done`, `blocked`, `build` (execution and review) or `design`
-    (triage, design, and a member with no spec yet); `unread` when its store could not be read, which says nothing
-    about it. A member that only waits for another is not blocked."""
-    if member["status"] == "dropped":
-        return "dropped"
-    if member["status"] == "done":
-        return "done"
-    if member["status"] == "unreadable":
-        return "unread"
+def _state(member: Mapping[str, Any], rows: Mapping[str, dict], gone: set[str] = frozenset()) -> str:
+    """Where a member stands in the segmented bar: `state_of`, the open steps folded into `build` (execution and
+    review) or `design` (triage, design, and a member with no spec yet)."""
     row = rows.get(member["spec"] or "", {})
-    if member["status"] == "blocked" or member["stage"] == "blocked" or tarefas.blocked(row):
-        return "blocked"
-    return "build" if lane(member["stage"], marked(row.get("records"))) in ("build", "review") else "design"
+    state = state_of(member["status"], bool(member["spec"]), member["stage"], marked(row.get("records")),
+                     tarefas.blocked(row), member["spec"] in gone)
+    if state in ("done", "dropped", "unmerged", "unread", "blocked"):
+        return state
+    return "build" if state in ("build", "review") else "design"
 
 
 def _count(states: list[str]) -> dict[str, int]:
-    """The states by name; `unread` is there only when some store could not be read."""
-    unread = states.count("unread")
+    """The states by name; `unmerged` and `unread` are there only when some story is in them."""
     return {**{name: states.count(name) for name in ("done", "build", "design", "blocked")},
-            **({"unread": unread} if unread else {})}
+            **{name: states.count(name) for name in ("unmerged", "unread") if name in states}}
 
 
 def _next_step(members: list[dict], rows: Mapping[str, dict]) -> dict[str, str]:
-    """The one move the epic waits for, from its members in order: unblock, approve, finish what runs, take the next
-    one that waits for nobody; with none of those, say which member's store was not read. An epic with every member
-    done waits to be closed."""
+    """The one move the epic waits for, from its members in order: merge what is archived and not merged, unblock,
+    approve, finish what runs, take the next one that waits for nobody; with none of those, say which member was not
+    read. An epic with every member done waits to be closed."""
     free = [m for m in members if not m["waiting_on"]]
-    for verb, wanted in (("Destravar", lambda m: m["state"] == "blocked"),
-                         ("Aprovar", lambda m: m["stage"] == "ready"),
-                         ("Concluir", lambda m: m["state"] == "build"),
-                         ("Definir", lambda m: m["state"] == "design")):
+    for move, wanted in ((noted("Fazer o merge de {title}"), lambda m: m["state"] == "unmerged"),
+                         (noted("Destravar {title}"), lambda m: m["state"] == "blocked"),
+                         (noted("Aprovar {title}"), lambda m: m["stage"] == "ready"),
+                         (noted("Concluir {title}"), lambda m: m["state"] == "build"),
+                         (noted("Definir {title}"), lambda m: m["state"] == "design")):
         found = next((m for m in free if m["state"] != "done" and wanted(m)), None)
         if found:
-            return {"text": f"{verb} {found['title']}", "spec": found["spec"] or ""}
+            return {"text": tr(move, title=found["title"]), "spec": found["spec"] or ""}
     unread = next((m for m in members if m["state"] == "unread"), None)
     if unread:
-        return {"text": f"Sem leitura: {unread['title']}", "spec": ""}
+        return {"text": tr("Sem leitura: {title}", title=unread['title']), "spec": ""}
     over = members and all(m["state"] in ("done", "dropped") for m in members)
-    return {"text": "Concluir o épico" if over else "", "spec": ""}
+    return {"text": tr("Concluir o épico") if over else "", "spec": ""}
 
 
 def _units(members: list[dict]) -> dict[str, tuple[str, bool]]:
@@ -146,27 +189,39 @@ def _risk(members: list[dict], slips: Mapping[str, int]) -> list[dict[str, Any]]
         if m["status"] == "done" or m.get("state") == "dropped":
             continue
         reasons = []
+        if m["status"] == "missing" and m["spec"]:
+            reasons.append(tr("a spec {id} não existe", id=m["spec"]))
         if _blocked(m):
-            reasons.append(f"bloqueado por {', '.join(m['waiting_on'])}" if m["waiting_on"] else "bloqueado")
+            reasons.append(tr("bloqueado por {list}", list=", ".join(m["waiting_on"])) if m["waiting_on"]
+                           else tr("bloqueado"))
         if m["spec"] and m["spec"] in slips:
-            reasons.append(f"atrasado {slips[m['spec']]} dias")
+            reasons.append(trn("atrasado {n} dias@@one", "atrasado {n} dias", slips[m["spec"]]))
         if reasons:
             found.append({"label": m["label"], "title": m["title"], "spec": m["spec"], "reason": "; ".join(reasons)})
     return found
+
+
+def _features(ids, rows: Mapping[str, dict]) -> list[str]:
+    """The features among `ids`, each once."""
+    return [s for s in dict.fromkeys(ids) if s and level_of(rows.get(s) or {}) == "feature"]
+
+
+#: The milestones the card of the home screen lists.
+NEXT_MILESTONES = 5
 
 
 class Portfolio(Panel):
     """Epics as rows with wave progress, and the Gantt of the store's schedule."""
 
     id = "portfolio"
-    title = "Portfólio"
+    title = noted("Portfólio")
     section = "work"
     order = 10
     icon = "portfolio"
-    links = (Link("", "Portfólio", "portfolio"), Link("projeto", "Projeto", "panel"), Link("marcos", "Marcos", "marcos"),
-             Link("gantt", "Gantt", "gantt"))
+    links = (Link("", noted("Portfólio"), "portfolio"), Link("projeto", noted("Projeto"), "panel"),
+             Link("marcos", noted("Marcos"), "marcos"), Link("gantt", noted("Gantt"), "gantt"))
     screen = True
-    source = "o store de specs deste projeto (cronograma e épicos, só leitura)"
+    source = noted("o store de specs deste projeto (cronograma e épicos, só leitura)")
     cli = f"{CQ} schedule --all --json"
 
     def __init__(self, loan=None) -> None:
@@ -182,7 +237,7 @@ class Portfolio(Panel):
 
     def available(self, ctx: PortalContext) -> str | None:  # noqa: ARG002
         if self.loan() is None or not hasattr(self.loan(), "verb"):
-            return "o módulo quenching-specs não está ligado aqui: não há store para ler"
+            return tr("o módulo quenching-specs não está ligado aqui: não há store para ler")
         return None
 
     def _verb(self, ctx: PortalContext, *argv: str) -> dict:
@@ -192,8 +247,8 @@ class Portfolio(Panel):
             message = str(payload.get("message") or payload.get("error") or name)
             # `sp-scope-conflict` and friends are bad requests, not a lost race.
             if any(m in name for m in CONFLICT_MARKERS) and name not in ("sp-scope-conflict", "sp-fields-conflict"):
-                raise Refused(409, name, f"o store mudou depois da leitura ({message}); recarregue e tente de novo")
-            raise Refused(422, name, message)
+                raise Refused(409, name, message, said_by(payload))
+            raise Refused(422, name, message, said_by(payload))
         return payload
 
     def _open_specs(self, ctx: PortalContext) -> dict[str, dict]:
@@ -211,7 +266,7 @@ class Portfolio(Panel):
         status = self._verb(ctx, "status", epic_id)
         comp = status.get("composition")
         if not comp:
-            raise Refused(422, "sp-portal-not-epic", f"a spec {epic_id} não lista membros")
+            raise Refused(422, "sp-portal-not-epic", tr("a spec {id} não lista membros", id=epic_id))
         progress = comp.get("progress") or {}
         return {"groups": [str(g.get("title", "")) for g in comp.get("groups") or ()],
                 "members": [_member(i) for i in comp.get("items") or ()],
@@ -234,38 +289,56 @@ class Portfolio(Panel):
 
     def _checking(self) -> int:
         """PRs the loan is still asking the provider about: their members read unverified meanwhile."""
-        pending = getattr(self.loan(), "pending_lookups", None)
-        return int(pending()) if pending else 0
+        return checking(self.loan())
+
+    def _closings(self, ctx: PortalContext) -> dict[str, str]:
+        """`{id: day}` each spec was archived; empty where the store has no activity feed to read."""
+        try:
+            return self._verb(ctx, "closings").get("closings") or {}
+        except Refused:
+            return {}
 
     def _milestones(self, ctx: PortalContext) -> marcos.Milestones:
         return marcos.Milestones(self._verb, ctx, self._verb(ctx, "config"))
 
     def _row(self, ctx: PortalContext, summary: Mapping[str, Any], nodes: Mapping[str, dict], spans: Mapping[str, dict],
              slips: Mapping[str, int], specs: Mapping[str, dict], position: int,
-             stories_of: Mapping[str, list[str]], releases: set[str], gone: set[str]) -> dict[str, Any]:
+             stories_of: Mapping[str, list[str]], releases: set[str], gone: set[str],
+             read: "dict[str, Any] | Refused", composed: Mapping[str, list[dict] | None], composites: Mapping[str, list[dict]],
+             declared: Callable[[], Mapping[str, Any]]) -> dict[str, Any]:
         epic_id, title = str(summary["id"]), str(summary.get("title", ""))
         tags = summary.get("tags") or []
         base = {"id": epic_id, "title": title, "position": position, "tags": [tags] if isinstance(tags, str) else tags,
                 "team": summary.get("team") or None, "team_id": summary.get("team") or "",
                 "person": person_of(summary)}
-        try:
-            epic = self._epic(ctx, epic_id)
-        except Refused as error:  # one unreadable epic is its own row, never the page's failure
+        if isinstance(read, Refused):  # one unreadable epic is its own row, never the page's failure
+            error = read
             return {**base, "error": error.message, "waves": [], "mix": {}, "at_risk": [], "dates": None,
                     "progress": None, "segments": _count([]), "health": "unread", "health_reason": error.message, "due": None,
                     "next": {"text": "", "spec": ""}, "members": []}
-        judged = []
-        members = [{**m, "state": "dropped" if m["spec"] in gone else "done" if m["spec"] and m["status"] == "dropped"
-                    else _state(m, specs), "release": m["spec"] in releases}
+        epic = read
+        judged, missed, inside, unsure, shut = [], [], [], set(), 0   # `inside`, `unsure`: what the next step reads of features
+        members = [{**m, "state": _state(m, specs, gone), "release": m["spec"] in releases}
                    for m in (*epic["members"], *epic["under"])]
         for m in members:
-            under = stories_of.get(m["spec"] or "", ())
-            states = {s: "dropped" if s in gone else "done" if s not in specs else _state(
-                {"status": None, "stage": specs[s].get("stage"), "spec": s}, specs) for s in under}
+            under = stories_of.get(m["spec"] or "", [])
+            states, found = self._stories(m["spec"], under, composed, composites, specs, gone) \
+                if under or m["spec"] in composed else ({}, {})
+            if found is None:
+                shut += 1        # it may list stories the index does not: every count is a floor
+                missed.append(tr("stories da feature #{id} não lidas", id=m["spec"]))
+            for s, state in states.items():
+                story = (found or {}).get(s)
+                if story and s not in gone and (state in ("unmerged", "unread") or story["status"] == "missing"):
+                    inside.append({**story, "state": state})
+            left = {state for s, state in states.items() if s not in gone and s not in releases}
+            if "unread" in left and left <= {"unread", "done"}:
+                unsure.add(m["label"])      # all it has left was not read: it is not a feature to define
             judged += [(m["spec"] or m["label"], m["state"]), *states.items()]
+            row = specs.get(m["spec"]) or {}      # a feature whose lines are unread has no story to count
             m["stories"] = ({s: (state, state == "blocked") for s, state in states.items()
                              if s not in releases and s not in gone}
-                            if under else None)
+                            if states or level_of(row) != row.get("level") else None)
             m["carried"] = {s: state for s, state in states.items() if s in releases}
         # The releases the epic holds, its own and those of its features: no count takes them, the health does.
         carried = {s: state for m in members for s, state in m["carried"].items()}
@@ -276,24 +349,67 @@ class Portfolio(Panel):
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
-        found = health(judged, nodes, due, [lines_unread(epic["malformed"])] if epic["malformed"] else [])
-        return {**base, "segments": segments, "health": found["key"], "health_reason": found["reason"],
+        # The epic's own unread task lines and those of its features: either makes every count of it a floor.
+        unread = epic["malformed"] + sum(len(specs[spec].get("malformedTasks") or ())
+                                         for spec in {m["spec"] for m in members}
+                                         if level_of(specs.get(spec) or {}) == "feature")
+        found = health(judged, nodes, due, [*([lines_unread(unread)] if unread else []), *missed], summary, declared)
+        over = ("done", "dropped")
+        unfinished = [m["spec"] for m in members if m["spec"] and m["state"] not in over
+                      # a feature with every story over is over for the milestones it serves, as on the epic page
+                      and not (m["stories"] and all(state in over for state, _ in m["stories"].values()))]
+        unfinished += [s for m in members for s, (state, _) in (m["stories"] or {}).items() if state not in over]
+        unfinished += [s for s, state in carried.items() if s and state not in over]
+        return {**base, "unfinished": unfinished, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
-                "due_is": "epic" if due else "member", "next": _next_step(members, specs),
+                "due_is": "epic" if due else "member", "next": _next_step([*({**m, "state": "unsure"} if m["label"] in unsure and m["state"] == "design" else m
+                                      for m in members), *inside], specs),
                 "members": [{k: m[k] for k in ("title", "spec", "group", "state")} for m in members],
                 "error": None, "waves": _waves(epic["groups"], members),
                 "mix": _mix(members), "at_risk": _risk(members, slips), "dates": dates,
-                "progress": epic["progress"]}
+                "progress": epic["progress"], **({"unread_lines": unread} if unread else {}),
+                **({"unread_features": shut} if shut else {})}
+
+    def _compositions(self, ctx: PortalContext, ids: list[str]) -> dict[str, list[dict] | None]:
+        """`{id: members}` of the composites `ids`, from one read and one PR lookup for all of them; None for each one
+        that was not read."""
+        if not ids:
+            return {}
+        try:
+            found = self._verb(ctx, "compositions", *ids)["compositions"]
+        except Refused:
+            found = {}
+        return {k: [_member(i) for i in found[k].get("items") or ()] if k in found else None for k in ids}
+
+    @staticmethod
+    def _stories(composite: str, listed: list[str], composed: Mapping[str, list[dict] | None],
+                 composites: Mapping[str, list[dict]], specs: Mapping[str, dict],
+                 gone: set[str]) -> tuple[dict[str, str], dict[str, dict] | None]:
+        """`({spec: state}, members)` of the specs `composite` lists, each by its verdict there. `listed` are the ones
+        the store's index names, which skips a spec it does not hold (missing, or of another repository): the
+        composition adds those. When it was not read `members` is None and an archived one is `unread`: the archive
+        alone says nothing."""
+        members = composed.get(composite)
+        found = None if members is None else {m["spec"]: m for m in members if m["spec"]}
+        held = found or {}
+        listed = [*listed, *(s for s in held if s not in composites and s not in listed)]
+        return {s: _state(held.get(s) or {
+            "spec": s, "stage": (specs.get(s) or {}).get("stage"),
+            "status": None if s in specs else "unverified" if found is None else "done"}, specs, gone)
+            for s in listed}, found
 
     # ── summary ──────────────────────────────────────────────────────────────────────────
     def summary(self, ctx: PortalContext) -> Summary:
         _, rows, _ = self._rows(ctx)
         checking = self._checking()
         risk = sum(len(r["at_risk"]) for r in rows)
-        text = f"{len(rows)} épicos · {risk} membros em risco"
+        text = trn("{n} épicos@@one", "{n} épicos", len(rows)) + " · " + \
+            trn("{n} membros em risco@@one", "{n} membros em risco", risk)
         if checking:
-            text += f" · consultando {checking} PRs"
-        return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows))
+            text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", checking)
+        short = any(r["error"] or r.get("unread_lines") or r.get("unread_features") or r["segments"].get("unread")
+                    or any(m["state"] == "unread" for m in r["members"]) for r in rows)
+        return Summary("attention" if risk else "ok", risk, text, self.source, metrics=self._metrics(rows), partial=short)
 
     @staticmethod
     def _metrics(rows: list[dict]) -> tuple[Metric, ...]:
@@ -301,19 +417,68 @@ class Portfolio(Panel):
         if not rows:
             return ()
         by_health = {name: sum(1 for r in rows if r["health"] == name) for name in HEALTH}
-        unread = f" · {by_health['unread']} sem poder julgar" if by_health["unread"] else ""
+        unread = " · " + tr("{n} sem poder julgar", n=by_health["unread"]) if by_health["unread"] else ""
         done = sum(r["segments"]["done"] for r in rows)
         total = sum(sum(r["segments"].values()) for r in rows)
-        found = [Metric(f"Portfólio · {len(rows)} {'épico' if len(rows) == 1 else 'épicos'}", str(by_health["risk"]),
-                        "em risco", f"{by_health['late']} em atraso · {by_health['on-time']} no prazo{unread}",
+        found = [Metric(trn("Portfólio · {n} épico", "Portfólio · {n} épicos", len(rows)), str(by_health["risk"]),
+                        tr("em risco"),
+                        tr("{late} em atraso · {on_time} no prazo", late=by_health["late"],
+                           on_time=by_health["on-time"]) + unread,
                         f"{CQ} schedule", "#/portfolio",
                         (("critical", by_health["late"]), ("attention", by_health["risk"]),
                          ("ok", by_health["on-time"]), ("unknown", by_health["undated"] + by_health["unread"])))]
+        lost = sum(1 for r in rows if r["error"])      # its stories are in no count: a floor, and no bar of the whole
+        unopened = trn("{n} épico não lido", "{n} épicos não lidos", lost)
+        lines = sum(r.get("unread_lines", 0) for r in rows)
+        shut = sum(r.get("unread_features", 0) for r in rows)
+        floor = lost or lines or shut
         if total:
-            found.append(Metric("Avanço dos épicos", f"{round(100 * done / total)}%", "",
-                                f"{done} de {total} stories concluídas", f"{CQ} status", "#/portfolio",
-                                (("running", done), ("unknown", total - done))))
+            missed = sum(r["segments"].get("unread", 0) for r in rows)
+            # A story that was not read may be done: the count of the done is a floor.
+            said = (tr("ao menos {n}", n=done) if done else "?") if floor or missed else done
+            text = trn("{done} de ao menos {total} stories concluídas@@one", "{done} de ao menos {total} stories concluídas",
+                       total, done=said, total=total) if floor else \
+                trn("{done} de {total} stories concluídas@@one", "{done} de {total} stories concluídas", total, done=said,
+                    total=total)
+            text += " · " + trn("{n} não lida", "{n} não lidas", missed) if missed else ""
+            text += " · " + unopened if lost else ""
+            found.append(Metric(tr("Avanço dos épicos"), f"{round(100 * done / total)}%",
+                                tr("nos épicos lidos") if lost else "",
+                                text, f"{CQ} status", "#/portfolio",
+                                () if floor else (("done", done), ("todo", total - done - missed), ("unknown", missed))))
+        elif floor:
+            why = unopened if lost else lines_unread(lines) if lines else tr("stories não lidas")
+            found.append(Metric(tr("Avanço dos épicos"), "?", "", why, f"{CQ} status", "#/portfolio"))
         return tuple(found)
+
+    # ── the search and the card of the home screen ───────────────────────────────────────
+    def _declared(self, ctx: PortalContext) -> list[tuple[str, str, str, bool]]:
+        """`(id, name, due, delivered)` of each milestone, from the list alone: no scope and no forecast of each."""
+        return [(str(m["id"]), str(m.get("name") or m["id"]), str(m.get("due") or ""), bool(m.get("delivered")))
+                for m in self._verb(ctx, "milestones").get("milestones") or ()]
+
+    @staticmethod
+    def _milestone_href(ident: str) -> str:
+        return f"#/portfolio/marcos/{quote(ident, safe='')}"
+
+    def search(self, ctx: PortalContext) -> Search:
+        return Search(tuple(SearchItem(self.id, ident, name, self._milestone_href(ident), due, tr("Marco"))
+                            for ident, name, due, _ in self._declared(ctx)))
+
+    def card(self, ctx: PortalContext) -> Card | None:
+        """The nearest dates of the milestones not delivered, by a person or by their stories, the overdue ones first.
+        Scopes are read in date order, only until the card is full."""
+        ahead = sorted((due, ident, name) for ident, name, due, delivered in self._declared(ctx)
+                       if due and not delivered)
+        today = marcos.today()
+        rows: list[CardRow] = []
+        while ahead and len(rows) < NEXT_MILESTONES:      # as many scopes as the card still misses, never every one
+            nearest, ahead = ahead[:NEXT_MILESTONES - len(rows)], ahead[NEXT_MILESTONES - len(rows):]
+            over = marcos.done_by_stories(self._verb, ctx, [ident for _, ident, _ in nearest])
+            rows += [CardRow(name, "attention" if due < today else "ok", self._milestone_href(ident),
+                             tr("venceu em {date}", date=due) if due < today else tr("até {date}", date=due))
+                     for due, ident, name in nearest if ident not in over]
+        return Card(tr("Próximos marcos"), tuple(rows)) if rows else None
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
@@ -329,15 +494,15 @@ class Portfolio(Panel):
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
                 "epic-team": Action(self.epic_team, action="scope"),
-                "rank": Action(self.rank, action="prioritize")}
+                "rank": Action(self.rank, action="prioritize", hosted="rank")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic, with
         level, type and the milestones each serves."""
-        specs, rows, gone = self._rows(ctx)
+        milestones = self._milestones(ctx)
+        specs, rows, gone = self._rows(ctx, milestones)
         config = self._verb(ctx, "config")
         labels = marcos.type_names(config)
-        milestones = self._milestones(ctx)
         composites = self._schedule(ctx).get("composites") or {}
         members = {m["spec"] for r in rows for m in r["members"]}
         everything = self._everything(ctx)
@@ -352,12 +517,11 @@ class Portfolio(Panel):
             own = [s for s in listed if s not in gone]
             below = [s for f in listed for s in stories_of.get(f, ()) if s not in gone]
             kinds = [specs[s].get("workItemType") for s in {*own, *below} - releases if s in specs]
-            stories = {*below, *(s for s in own if (specs.get(s) or {}).get("level") != "feature")} - releases
-            row["size"] = {"features": sum(1 for s in own if (specs.get(s) or {}).get("level") == "feature"),
-                           "stories": len(stories), "releases": len(releases.intersection((*own, *below)))}
+            row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
+                           "stories": sum(row["segments"].values()), "releases": len(releases.intersection((*own, *below)))}
             row["types"] = [{"id": k, "name": marcos.type_label(labels, k), "count": kinds.count(k)}
                             for k in sorted({k for k in kinds if k})]
-            row["next_milestone"] = milestones.next_of([row["id"], *own, *below])
+            row["next_milestone"] = milestones.next_of([row["id"], *row.pop("unfinished", ())])
             row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
         # A story of a feature that is itself outside every epic is counted inside its feature.
         outside = [s for s in specs.values() if s.get("level") != "epic" and s["id"] not in inside]
@@ -374,7 +538,7 @@ class Portfolio(Panel):
                 "lane": "blocked" if tarefas.blocked(s) else lane(s.get("stage"), marked(s.get("records"))),
                 "tasks": progress(s.get("tasks")), "team": s.get("team") or None, "person": person_of(s),
                 "due": _day(s.get("due")), "milestone": milestones.next_of([s["id"]]),
-                "stories": len(set(below) - releases - gone) if s.get("level") == "feature" else None,
+                "stories": len(set(below) - releases - gone) if level_of(s) == "feature" else None,
                 "releases": len(releases.intersection(below)),
             })
         project = query.get("project", "")
@@ -395,7 +559,7 @@ class Portfolio(Panel):
                 "projects": projetos.listing(self._verb, ctx), "filters": {"project": project},
                 "checking": self._checking(), "milestones": [milestones.chip(m["id"]) for m in milestones.list if not m["delivered"]],
                 "epics": [{"id": r["id"], "title": r["title"]} for r in rows],
-                "writable": not ctx.read_only, "cli": f"{CQ} status <épico> --json"}
+                "writable": not ctx.read_only, "cli": f"{CQ} status {tr('<épico>')} --json"}
 
     def marcos(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The milestones by date, and the one asked for: its forecast, "pronto quando", what it shares and every
@@ -408,7 +572,7 @@ class Portfolio(Panel):
                   "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "version": marcos.order_version(config.get("milestones") or []),
-                "specs": [], "cli": f"{CQ} milestones --json"}
+                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
         if current is None:
@@ -430,10 +594,12 @@ class Portfolio(Panel):
             full = everything.get(spec) or {}
             kind = full.get("workItemType")
             records = marked(full.get("records"))
-            step = "done" if row.get("done") else "blocked" if row.get("blocked") else lane(row.get("stage"), records)
+            step = row.get("verdict") or ("done" if row.get("done") else "blocked" if row.get("blocked") else
+                                          lane(row.get("stage"), records))
             waits = step != "blocked" and row.get("stage") == "ready" and "approved" not in records
             who = person_of(full)
-            place = [f"Feature · {titles.get(features[0], '#' + features[0])}" if features else "Sem feature"]
+            place = [tr("Feature · {title}", title=titles.get(features[0], "#" + features[0])) if features
+                     else tr("Sem feature")]
             if own:
                 place.append(titles.get(own[0], "#" + own[0]))
             rows.append({
@@ -444,10 +610,11 @@ class Portfolio(Panel):
                 "stage": row.get("stage"), "blocked": bool(row.get("blocked")),
                 "also": [milestones.chip(i) for i in row.get("otherMilestones") or () if i in milestones.index],
             })
-        order = {"blocked": 0, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
+        order = {"blocked": 0, "unmerged": 2, "unread": 2, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
         rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            "forecast_off": current["forecast_off"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
             "motive": current["motive"], "text": current["text"],
             "history": marcos.history(current, people), "impediments": marcos.impediments(current),
@@ -466,7 +633,7 @@ class Portfolio(Panel):
         if wanted:
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
-        return {"projects": listed, "selected": selected, "today": marcos.today(),
+        return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -505,23 +672,24 @@ class Portfolio(Panel):
         self._writable(ctx)
         chosen = body.get("specs")
         if not isinstance(chosen, list) or not chosen or len(chosen) > 100:
-            raise Refused(422, "sp-portal-bad-input", "`specs` é a lista dos épicos escolhidos")
+            raise Refused(422, "sp-portal-bad-input", tr("`specs` é a lista dos épicos escolhidos"))
         specs = [spec_ref(s, "specs") for s in chosen]
         team = str(body.get("team") or "")
         if team not in marcos.team_names(self._verb(ctx, "config")):
-            raise Refused(422, "sp-portal-bad-input", "`team` não é um time do store")
+            raise Refused(422, "sp-portal-bad-input", tr("`team` não é um time do store"))
         shown = body.get("shown")
         if shown is None:
-            raise Refused(409, "sp-team-shown-missing", "esta tela não informa o time que mostrou, e nada foi "
-                          "gravado: recarregue a página, confira e escolha de novo")
+            raise Refused(409, "sp-team-shown-missing", tr("esta tela não informa o time que mostrou, e nada foi "
+                          "gravado: recarregue a página, confira e escolha de novo"))
         if not isinstance(shown, dict) or not all(isinstance(shown.get(s), str) for s in specs):
-            raise Refused(400, "sp-portal-bad-type", "`shown` é o time que a tela mostrava em cada épico")
+            raise Refused(400, "sp-portal-bad-type", tr("`shown` é o time que a tela mostrava em cada épico"))
         # Every choice is checked before the first write, over what the remote holds now.
         board = tarefas.Tarefas(loan=self.loan())
         board._fetch(ctx)
         epics = {e["id"]: e for e in self._epics_of(self._open_specs(ctx))}
         if missing := [s for s in specs if s not in epics]:
-            raise Refused(422, "sp-portal-bad-input", f"não são épicos abertos: {', '.join('#' + s for s in missing)}")
+            raise Refused(422, "sp-portal-bad-input",
+                          tr("não são épicos abertos: {list}", list=", ".join("#" + s for s in missing)))
         if changed := [s for s in specs if str(epics[s].get("team") or "") != shown[s]]:
             raise self._team_moved(changed)
         for n, spec in enumerate(specs):
@@ -534,14 +702,14 @@ class Portfolio(Panel):
             except Refused as error:
                 if not n:
                     raise
-                raise partial(error, f"o time de {', '.join('#' + s for s in specs[:n])}") from None
+                raise partial(error, tr("o time de {list}", list=", ".join("#" + s for s in specs[:n]))) from None
         return {"specs": specs, "team": team}
 
     @staticmethod
     def _team_moved(ids: list[str]) -> Refused:
         named = ", ".join(f"#{i}" for i in ids)
-        return Refused(409, "sp-team-changed", f"o time de {named} mudou depois que esta tela o leu, e nada foi "
-                       "gravado nele: confira a tabela recarregada e escolha de novo")
+        return Refused(409, "sp-team-changed", tr("o time de {named} mudou depois que esta tela o leu, e nada foi "
+                       "gravado nele: confira a tabela recarregada e escolha de novo", named=named))
 
     def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """A drag on the table is the board's rank move, with the same version check."""
@@ -550,7 +718,7 @@ class Portfolio(Panel):
     @staticmethod
     def _writable(ctx: PortalContext) -> None:
         if ctx.read_only:
-            raise Refused(403, "sp-read-only", "as escritas estão desligadas neste portal")
+            raise Refused(403, "sp-read-only", tr("as escritas estão desligadas neste portal"))
 
     @staticmethod
     def _stories_of(composites: Mapping[str, list[dict]], rows: Mapping[str, dict]) -> dict[str, list[str]]:
@@ -571,7 +739,11 @@ class Portfolio(Panel):
         """`{id: row}` of every spec, open and archived, as the store holds it now."""
         return {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
-    def _rows(self, ctx: PortalContext) -> tuple[dict[str, dict], list[dict], set[str]]:
+    def _rows(self, ctx: PortalContext, milestones: marcos.Milestones | None = None,
+              ) -> tuple[dict[str, dict], list[dict], set[str]]:
+        # One reading of the milestones for every epic: the page's own, or one asked when a row needs a name.
+        declared = once((lambda: {"milestones": milestones.list}) if milestones else
+                        (lambda: self._verb(ctx, "milestones")))
         schedule = self._schedule(ctx)
         nodes = list(schedule.get("nodes") or ())
         spans, slips = self._spans(nodes), self._slips(nodes)
@@ -579,52 +751,75 @@ class Portfolio(Panel):
         releases = self._releases(schedule.get("composites") or {})
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
-        stories_of = self._stories_of(schedule.get("composites") or {}, everything)
-        return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases, gone)
-                       for n, e in enumerate(self._epics_of(specs), 1)], gone
+        composites = schedule.get("composites") or {}
+        stories_of = self._stories_of(composites, everything)
+        epics = self._epics_of(specs)
+        read: dict[str, Any] = {}
+        for e in epics:
+            try:
+                read[e["id"]] = self._epic(ctx, e["id"])
+            except Refused as error:
+                read[e["id"]] = error
+        held = (m["spec"] for e in read.values() if not isinstance(e, Refused) for m in (*e["members"], *e["under"]))
+        composed = self._compositions(ctx, _features(held, everything))
+        return specs, [self._row(ctx, e, {str(n["id"]): n for n in nodes}, spans, slips, specs, n, stories_of, releases,
+                                 gone, read[e["id"]], composed, composites, declared)
+                       for n, e in enumerate(epics, 1)], gone
 
-    def _flow(self, ctx: PortalContext) -> dict:
-        """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive."""
+    def _flow(self, ctx: PortalContext) -> tuple[dict, str]:
+        """`cq specs flow`, one reading for `FLOW_SECONDS`: it walks the whole archive. With why it was refused, "" when
+        it was not; a refusal is not held, so the next read asks again."""
         held = self._history.get(ctx.root)
         if held is None or time.monotonic() - held[0] > FLOW_SECONDS:
             try:
                 held = (time.monotonic(), self._verb(ctx, "flow"))
-            except Refused:
-                return {}
+            except Refused as error:
+                return {}, error.message
             self._history[ctx.root] = held
-        return held[1]
+        return held[1], ""
 
     def _indicators(self, ctx: PortalContext, specs: Mapping[str, dict]) -> list[dict[str, str]]:
-        """The numbers over the table. One the store has too little history for is left out."""
-        flow, found = self._flow(ctx), []
+        """The numbers over the table. One the store has too little history for is left out; one whose history was not
+        read keeps its place, with why."""
+        (flow, why), found = self._flow(ctx), []
+
+        def lost(label: str) -> dict[str, str]:
+            return {"label": label, "value": "—", "unread": why}
         weeks = (flow.get("throughput") or {}).get("perWeek") or []
+        if why:
+            found += [lost(tr("Entregas em 4 semanas")), lost(tr("Lead time mediano"))]
         if (flow.get("throughput") or {}).get("status") == "ok" and len(weeks) >= 8:
             last, before = sum(weeks[-4:]), sum(weeks[-8:-4])
-            found.append({"label": "Entregas em 4 semanas", "value": str(last),
-                          "text": f"{last - before:+d} sobre as 4 anteriores"})
+            found.append({"label": tr("Entregas em 4 semanas"), "value": str(last),
+                          "text": tr("{change} sobre as 4 anteriores", change=f"{last - before:+d}")})
         lead = (flow.get("production") or {}).get("leadTime") or {}
         cycle = flow.get("sle") or {}
         if lead.get("status") == "ok":
-            found.append({"label": "Lead time mediano", "value": f"{lead['percentiles']['50']} d",
-                          "text": "captura até produção"})
+            found.append({"label": tr("Lead time mediano"), "value": tr("{n} d", n=lead["percentiles"]["50"]),
+                          "text": tr("captura até produção")})
         elif cycle.get("status") == "ok":
-            found.append({"label": "Ciclo mediano", "value": f"{cycle['percentiles']['50']} d",
-                          "text": "aprovação até concluída"})
+            found.append({"label": tr("Ciclo mediano"), "value": tr("{n} d", n=cycle["percentiles"]["50"]),
+                          "text": tr("aprovação até concluída")})
         ready = sum(1 for s in specs.values() if s.get("stage") == "ready" and s.get("level") != "epic"
                     and "approved" not in marked(s.get("records")))
-        found.append({"label": "Espera por decisão", "value": str(ready),
-                      "text": "spec pronta sem aprovação" if ready == 1 else "specs prontas sem aprovação"})
+        found.append({"label": tr("Espera por decisão"), "value": str(ready),
+                      "text": tr("spec pronta sem aprovação") if ready == 1 else tr("specs prontas sem aprovação")})
         aging = flow.get("aging") or {}
-        if cycle.get("status") == "ok":
-            found.append({"label": "Acima do prazo habitual", "value": str(int(aging.get("overSle") or 0)),
-                          "text": f"de {int(aging.get('count') or 0)} em andamento · habitual {cycle.get('sleDays')} d"})
+        if why:
+            found.append(lost(tr("Acima do prazo habitual")))
+        elif cycle.get("status") == "ok":
+            found.append({"label": tr("Acima do prazo habitual"), "value": str(int(aging.get("overSle") or 0)),
+                          "text": tr("de {n} em andamento · habitual {days} d", n=int(aging.get("count") or 0),
+                                     days=cycle.get("sleDays"))})
         return found
 
     def gantt(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The dated bars, the edges between them, the critical path and the specs without dates, narrowed by `epic`."""
+        """The planned bars, the edges between them, the critical path and the specs without a plan, narrowed by `epic`;
+        each item of `items` also carries what was recorded of its time (`recorded`) and whether it is concluded (`concluded`)
+        and not to be drawn (`hidden`): `done=1` or `0` shows or hides the concluded for this read, else the setting does."""
         zoom = query.get("zoom", "week") or "week"
         if zoom not in ZOOMS:
-            raise Refused(422, "sp-portal-bad-input", f"zoom deve ser {' ou '.join(ZOOMS)}")
+            raise Refused(422, "sp-portal-bad-input", tr("zoom deve ser {list}", list=tr(" ou ").join(ZOOMS)))
         epic_id = query.get("epic", "").lstrip("#")
         schedule = self._schedule(ctx)
         nodes_all = [n for n in schedule.get("nodes") or () if n.get("kind") != "step"]
@@ -640,9 +835,14 @@ class Portfolio(Panel):
                 except Refused:   # the portfolio shows why; here the epic only has no row
                     continue
         inside = membership({key: {"items": e["members"]} for key, e in lists.items()}, epics)
-        states = {m["spec"]: _state(m, specs) for e in lists.values() for m in e["members"] if m["spec"]}
         everything = self._everything(ctx)
         gone = {i for i, r in everything.items() if abandoned(r)}
+        states, stories = self._states(ctx, [e["id"] for e in epics if epic_id in ("", e["id"])], lists,
+                                       schedule.get("composites") or {}, specs, everything, gone)
+        # A spec no open epic or feature lists has no verdict of a composition: its pull request is read here.
+        states.update(pr_verdicts(lambda *argv: self._verb(ctx, *argv), everything,
+                                  (n["id"] for n in nodes_all if n.get("phase") == "archive"
+                                   and str(n["id"]) not in states and str(n["id"]) not in gone)))
         project = query.get("project", "")
         within = projetos.scope(self._verb, ctx, project)
         if within is not None:
@@ -681,9 +881,9 @@ class Portfolio(Panel):
         bar_ids = {b["id"] for b in bars}
         reason = None
         if not nodes_all:
-            reason = "o store não deriva cronograma"
+            reason = tr("o store não deriva cronograma")
         elif not bars:
-            reason = "nenhuma spec desta vista tem data de início, meta ou fim"
+            reason = tr("nenhuma spec desta vista tem data de início, meta ou fim")
         groups = []
         for position, epic in enumerate(epics, 1):
             own = [b for b in bars if b["epic"] == epic["id"]]
@@ -693,6 +893,15 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         config = self._verb(ctx, "config")
         items = self._items(ctx, specs, nodes_all, states, milestones, config, gone, everything)
+        rule = done_rules.read(ctx.root, "gantt")
+        shown_done = {"1": True, "0": False}.get(query.get("done", ""), rule.show)
+        self._hide(items, everything, window(rule, everything.values()) if shown_done else None)
+        # A story with no row of the schedule (missing, or of another repository) has no bar, and still counts.
+        scheduled = {str(n["id"]) for n in schedule.get("nodes") or ()}
+        for feature, found in stories.items():
+            unlisted = [state for s, state in found.items() if s not in scheduled and s not in gone]
+            if unlisted and feature in items:
+                items[feature]["unlisted"] = unlisted
         labels, team_of = marcos.type_names(config), marcos.team_names(config)
         used = {i["type_id"] for i in items.values() if i["type_id"]}
         listed = milestones.list
@@ -715,11 +924,52 @@ class Portfolio(Panel):
                           [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
-            "today": datetime.now(timezone.utc).date().isoformat(),
+            "today": marcos.today(), "checking": self._checking(), "done": {"shown": shown_done},
             "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }
 
+
+    @staticmethod
+    def _hide(items: Mapping[str, dict], rows: Mapping[str, dict], held: Window | None) -> None:
+        """Mark `hidden` the concluded items the screen does not draw: all of them when `held` is None, else the ones
+        neither rule holds. Concluded is archived and not proven unmerged, whatever else its pull request says;
+        `concluded` marks those whose state does not say so. Both keys are absent otherwise. The day a spec was
+        concluded is the end of its recorded span; one with no recorded end is held by no rule."""
+        for spec, item in items.items():
+            row = rows.get(spec) or {}
+            if row.get("phase") != "archive" or item["state"] == "unmerged":
+                continue
+            if item["state"] not in ("done", "dropped"):    # those two states say it already, in every read
+                item["concluded"] = True
+            span = item["recorded"] or {}
+            closed = "" if span.get("unended") else str(span.get("said", span).get("end") or "")
+            if held is None or not held.holds(row, closed):
+                item["hidden"] = True
+
+    def _states(self, ctx: PortalContext, epics: list[str], lists: Mapping[str, dict],
+                composites: Mapping[str, list[dict]], specs: Mapping[str, dict], rows: Mapping[str, dict],
+                gone: set[str]) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+        """`({spec: state}, {feature: {story: state}})` of the members of `epics` and of the stories of their features.
+        `lists` are the epics that were read; of one that was not, the store's index says which specs it lists. A
+        member wins over a story."""
+        stories_of = self._stories_of(composites, rows)
+        direct, unread = {}, []
+        for epic in epics:
+            if epic in lists:
+                direct.update({m["spec"]: _state(m, specs, gone)
+                               for m in (*lists[epic]["members"], *lists[epic]["under"]) if m["spec"]})
+            else:
+                unread.append(epic)
+        listed = {epic: [s for s, held in composites.items() if any(str(c["epic"]) == epic for c in held)]
+                  for epic in unread}
+        features = _features([*direct, *(s for held in listed.values() for s in held)], rows)
+        composed = self._compositions(ctx, features)
+        for epic, held in listed.items():
+            direct.update(self._stories(epic, held, {}, composites, specs, gone)[0])
+        stories = {f: self._stories(f, stories_of.get(f, []), composed, composites, specs, gone)[0]
+                   for f in features}
+        return {**{s: state for found in stories.values() for s, state in found.items()}, **direct}, stories
 
     def _items(self, ctx: PortalContext, specs: Mapping[str, dict], nodes: list[dict], states: Mapping[str, str],
                milestones: marcos.Milestones, config: Mapping[str, Any], gone: set[str],
@@ -729,6 +979,7 @@ class Portfolio(Panel):
                                  marcos.team_names(config))
         composites = self._schedule(ctx).get("composites") or {}
         dated = {str(n["id"]): (n, span) for n in nodes if (span := _span(n)) is not None}
+        closed, today = self._closings(ctx), marcos.today()
         # A person's load is drawn once, under their own team in the directory.
         home = {str(p["id"]): teams.get(str(p["teams"][0]), p["teams"][0])
                 for p in config.get("people") or () if p.get("teams")}
@@ -750,20 +1001,22 @@ class Portfolio(Panel):
                              if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],
                 "epics": [str(c["epic"]) for c in listed if c["level"] == "epic"],
                 "start": span["start"] if span else None, "end": span["end"] if span else None,
+                "recorded": _recorded(row, node.get("phase") == "archive", closed.get(spec), today),
             }
         return found
 
     @staticmethod
     def _bar_state(node: Mapping[str, Any], states: Mapping[str, str], specs: Mapping[str, dict],
                    gone: set[str]) -> str:
-        """The bar's color: the member's state in its epic, else the spec's own step; a closed spec is `done`."""
+        """The bar's color: the state in its epic or feature, else the spec's own step. The archive says `done` only of
+        a spec no open epic or feature of one lists."""
         node_id = str(node["id"])
         if node_id in gone:
             return "dropped"
-        if node.get("phase") == "archive":
-            return "done"
         if node_id in states:
             return states[node_id]
+        if node.get("phase") == "archive":
+            return "done"
         row = specs.get(node_id) or {}
         return _state({"status": None, "stage": row.get("stage"), "spec": node_id}, specs)
 

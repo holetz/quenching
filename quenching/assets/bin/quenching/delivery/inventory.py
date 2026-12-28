@@ -15,6 +15,7 @@ from quenching.delivery.probe import probe_delivery, workflow_artifacts
 
 _TOP_LEVEL = re.compile(r"^[\"']?([A-Za-z_][A-Za-z0-9_.-]*)[\"']?:(?:\s*(.*?))?\s*$")
 _RUSTUP_SETUP = re.compile(r"(?:^|&&|\|\||;|\n)\s*rustup\s+(?:toolchain\s+install|default|show\s+active-toolchain)\b")
+_UV_SETUP = re.compile(r"\b(?:curl|wget|irm)\b[^\n|;]*astral\.sh/uv/(?:[\w.]+/)?install\.(?:sh|ps1)")
 _MAPPING = re.compile(r"^\s+([A-Za-z_][A-Za-z0-9_.-]*):(?:\s*(.*?))?\s*$")
 _LIST = re.compile(r"^\s*-\s*([^\s#]+)")
 _AZURE_JOB = re.compile(r"^\s*-\s*(?:job|deployment|phase):\s*([^\s#]+)")
@@ -159,14 +160,15 @@ def _azure_templates(lines: list[str],
     return found
 
 
-def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[str], set[str], list[str]]:
+def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[str], set[str], list[str], list[str]]:
     """What the stage and job templates of a pipeline bring, read transitively: the entries of the
     pipeline that bring jobs or could not be read, the stage and job names they declare, and the
     templates that could not be read (another repository's, an expression, a file that is not there,
-    or one whose names are not plain text)."""
+    or one whose names are not plain text), then those of them that were not read."""
     entries: list[str] = []
     names: set[str] = set()
     unread: list[str] = []
+    opaque: list[str] = []
     seen: set[str] = set()
 
     def visit(path: str, value: str) -> bool:
@@ -183,7 +185,10 @@ def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[s
         declared = [_strip_comment(name).strip(" '\"") for name in _AZURE_NAME.findall("\n".join(body))]
         names.update(name for name in declared if name and "${{" not in name)
         nested = [visit(ref, inner) for inner in _azure_templates(body)]
-        if any("${{" in name for name in declared) or not declared and classify(text) == UNKNOWN and not nested:
+        if any("${{" in name for name in declared):
+            opaque.append(value)
+            return True
+        if not declared and classify(text) == UNKNOWN and not nested:
             unread.append(value)
             return True
         return bool(declared) or any(nested) or bool(_block(body, "steps"))
@@ -191,7 +196,7 @@ def _azure_included(root: Path, relative: str, lines: list[str]) -> tuple[list[s
     for value in dict.fromkeys(_azure_templates(lines)):
         if visit(relative, value):
             entries.append(value)
-    return entries, names, sorted(set(unread))
+    return entries, names, sorted({*unread, *opaque}), sorted(set(unread))
 
 
 def _azure_runtime_values(lines: list[str]) -> list[str]:
@@ -239,6 +244,26 @@ def _azure_checkouts(root: Path, relative: str, lines: list[str], seen: set[str]
         found += nested
         unread = unread or missed
     return found, unread
+
+
+def _azure_step_setup(root: Path, relative: str, lines: list[str], seen: set[str]) -> tuple[bool, bool]:
+    """Whether a steps template of a job, read transitively, sets a runtime up, and whether one of
+    them could not be read."""
+    setup = unread = False
+    for value in _azure_templates(lines, ("steps",)):
+        ref = None if is_dynamic(value) else local_ref(relative, value)
+        if ref in seen:
+            continue
+        text = _read(root / ref)[0] if ref else None
+        if text is None:
+            unread = True
+            continue
+        seen.add(ref)
+        body = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+        nested, missed = _azure_step_setup(root, ref, body, seen)
+        setup = setup or nested or _job(body, "", "azure-pipelines").setup
+        unread = unread or missed
+    return setup, unread
 
 
 def _azure_has_source(root: Path, relative: str, lines: list[str]) -> bool | None:
@@ -372,6 +397,51 @@ def _unquote_scalar(value: str) -> str:
     return loaded if isinstance(loaded, str) else value
 
 
+def _property(lines: list[str], key: str) -> str | None:
+    """A job's own ``key``, its inline value and the deeper lines under it, or ``None``."""
+    lines = [line for line in lines if not line.lstrip().startswith("#")]
+    indent = min((len(line) - len(line.lstrip()) for line in lines[1:] if _MAPPING.match(line)),
+                 default=None)
+    for index, line in enumerate(lines[1:], 1):
+        found = _key_value(line, key)
+        if found is None or found[0] != indent:
+            continue
+        value = [] if re.fullmatch(r"[|>][+-]?", found[1]) else [found[1]]
+        for child in lines[index + 1:]:
+            if child.strip() and len(child) - len(child.lstrip()) <= indent:
+                break
+            value.append(_strip_comment(child.strip()))
+        return "\n".join(part for part in value if part)
+    return None
+
+
+def _cancels(value: str | None) -> bool:
+    """Whether a ``concurrency`` value cancels the run in progress. An expression that may say so
+    counts: what the file cannot say is not reported."""
+    if value is None:
+        return False
+    found = re.search(r"cancel-in-progress:\s*([^,}\n]+)", value)
+    if found:
+        return found.group(1).strip(" '\"").lower() != "false"
+    return value.startswith("${{")
+
+
+def _reruns_on_push(lines: list[str]) -> bool:
+    """A pull request trigger whose ``types``, when declared, keep ``synchronize``."""
+    block = _block(lines, "on")
+    names = _trigger_names(lines, "github-actions")
+    events = {"pull_request", "pull_request_target"}.intersection(names)
+    children = _mapping_children(block) if block else []
+    for position, (start, name) in enumerate(children):
+        if name not in events:
+            continue
+        end = children[position + 1][0] if position + 1 < len(children) else len(block)
+        types = _values_after(block[start:end], "types")
+        if types and "synchronize" not in {item.strip(" '\"") for item in types}:
+            events = events - {name}
+    return bool(events)
+
+
 def _job(lines: list[str], name: str, kind: str) -> Job:
     actions = tuple(sorted(set(match.group(1) for line in lines
                                 if (match := re.search(r"\buses:\s*([^\s#]+)", line)))))
@@ -448,7 +518,31 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
                          found[1], re.IGNORECASE)
         for line in job_conditions if (found := _key_value(line, "if")) is not None
     )
+    condition = time_limit = None
+    runner = cancels_older = has_concurrency = reads_results = outputs = False
+    if kind == "github-actions":
+        condition = _property(lines, "if")
+        time_limit = _property(lines, "timeout-minutes")
+        runner = _property(lines, "runs-on") is not None
+        concurrency = _property(lines, "concurrency")
+        cancels_older, has_concurrency = _cancels(concurrency), concurrency is not None
+        outputs = _property(lines, "outputs") is not None
+        # The job's own `if` gates it; only what its steps read makes it a summary of the results.
+        steps = _property(lines, "steps") or ""
+        reads_results = bool(re.search(r"needs\.(\*|[\w-]+)\.result|toJSON\(\s*needs\s*\)", steps))
+    elif kind == "azure-pipelines" and lines and lines[0].lstrip().startswith("- "):
+        indent = len(lines[0]) - len(lines[0].lstrip()) + 2
+        time_limit = next((found.group(1) for line in lines[1:]
+                           if (found := re.match(rf"^ {{{indent}}}timeoutInMinutes:\s*['\"]?(\d+)", line))),
+                          None)
     return Job(
+        runner=runner,
+        cancels_older=cancels_older,
+        has_concurrency=has_concurrency,
+        time_limit=time_limit,
+        condition=condition,
+        reads_results=reads_results,
+        outputs=outputs,
         name=name,
         needs=needs,
         commands=tuple(commands),
@@ -457,7 +551,7 @@ def _job(lines: list[str], name: str, kind: str) -> Job:
         checkout=any(action.startswith("actions/checkout@") for action in actions)
         or kind == "gitlab-ci",
         setup=any(re.match(r"^(?:[^/@]+/)?setup-", action) for action in actions)
-        or any(_RUSTUP_SETUP.search(command) for command in commands)
+        or any(_RUSTUP_SETUP.search(command) or _UV_SETUP.search(command) for command in commands)
         or kind == "gitlab-ci" and any(re.match(r"^\s*(?:image|before_script):", line)
                                         for line in lines)
         or kind == "azure-pipelines" and any(
@@ -531,19 +625,32 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
     assert text is not None
     lines = text.splitlines()
     job_blocks = _provider_job_blocks(lines, kind)
-    templates, included, unread = (_azure_included(root, relative, lines)
-                                   if kind == "azure-pipelines" else ([], set(), []))
+    templates, included, unread, missing = (_azure_included(root, relative, lines)
+                                            if kind == "azure-pipelines" else ([], set(), [], []))
     details = tuple(_job(block, name, kind) for name, block in job_blocks)
     if kind == "azure-pipelines":
         sources = [_azure_has_source(root, relative, block) for _name, block in job_blocks]
         details = tuple(replace(job, checkout=source is True, checkout_unknown=source is None)
                         for job, source in zip(details, sources))
+        setups = [_azure_step_setup(root, relative, block, set()) for _name, block in job_blocks]
+        details = tuple(replace(job, setup=job.setup or found, setup_unknown=unknown)
+                        for job, (found, unknown) in zip(details, setups))
     jobs = tuple(sorted([name for name, _ in job_blocks] + [f"template:{ref}" for ref in templates]))
+    concurrency = _block(lines, "concurrency")
     return Workflow(
         relative,
         provider,
         kind,
         "ok",
+        has_concurrency=bool(concurrency),
+        reruns_on_push=kind == "github-actions" and _reruns_on_push(lines),
+        cancels_older=bool(concurrency) and _cancels("\n".join(
+            [_strip_comment(concurrency[0].split(":", 1)[1])]
+            + [_strip_comment(line.strip()) for line in concurrency[1:]
+               if not line.lstrip().startswith("#")]).strip()),
+        keeps_older=kind == "azure-pipelines" and any(
+            re.search(r"(?i)\bautoCancel\s*:\s*['\"]?false\b", _strip_comment(line))
+            for line in _block(lines, "pr") if not line.lstrip().startswith("#")),
         triggers=_triggers(lines, kind),
         jobs=jobs,
         stages=_list_values(lines, "stages"),
@@ -552,6 +659,7 @@ def _workflow(root: Path, relative: str, provider: str, kind: str) -> Workflow:
         permission_grants=_permission_grants(lines),
         included=tuple(sorted(included)),
         unread_templates=tuple(unread),
+        missing_templates=tuple(missing),
     )
 
 

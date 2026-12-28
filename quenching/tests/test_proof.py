@@ -442,7 +442,9 @@ class ProofLayerBodyContracts(unittest.TestCase):
         assert_tool_call(self, steps[5]["body"], "proof_read", verb="doctor")
 
 
-class ProofFixtureTrees(unittest.TestCase):
+class ProofTarget(unittest.TestCase):
+    """A throwaway target with one proof root, built the way the doctor reads it."""
+
     @contextlib.contextmanager
     def _target(self, *, layers=None, measured=None, addopts="--strict-markers",
                 markers=("unit",), coverage_floor=80, ci=True,
@@ -509,6 +511,7 @@ class ProofFixtureTrees(unittest.TestCase):
     def _codes(self, **kwargs):
         return {item.code for item in self._findings(**kwargs)}
 
+class ProofFixtureTrees(ProofTarget):
     def test_clean_tree_has_no_findings(self):
         self.assertEqual(set(), self._codes())
 
@@ -586,6 +589,88 @@ class ProofFixtureTrees(unittest.TestCase):
                 "unit/test_run.py": "import scripts.run.extra\ndef test_run(): pass\n",
             },
         ))
+
+    def _untested(self, test: str, pyproject: str = "") -> list:
+        with self._target(ops=True, extra_tests={
+                "unit/test_entry.py": test + "\ndef test_entry(): pass\n"}) as built:
+            root = Path(built.repo_root)
+            (root / "tools/scripts").mkdir(parents=True)
+            (root / "tools/scripts/rotate.py").write_text("def main(): return 0\n")
+            config = root / ".claude/quenching.json"
+            data = json.loads(config.read_text())
+            data["ops"]["opsRoot"] = "tools/scripts"
+            config.write_text(json.dumps(data))
+            with (root / "pyproject.toml").open("a") as handle:
+                handle.write(pyproject)
+            inventory, err = build_inventory(str(root))
+            self.assertEqual({}, err)
+            return [(item.severity, item.message) for item in run_checks(inventory)
+                    if item.code == "pf-untested-entrypoint"]
+
+    def test_an_import_under_a_declared_package_root_is_evidence(self):
+        where = '\n[tool.setuptools.packages.find]\nwhere = [".", "tools"]\n'
+        self.assertEqual("error", self._untested("import scripts.rotate")[0][0])
+        for test in ("import scripts.rotate", "from scripts import rotate",
+                     "from scripts.rotate import main"):
+            with self.subTest(test):
+                self.assertEqual([], self._untested(test, where))
+
+    def test_a_test_that_names_or_loads_the_file_is_evidence(self):
+        for test in ('PATH = "tools/scripts/rotate.py"', 'NAME = "rotate.py"',
+                     'MODULE = "tools.scripts.rotate:main"',
+                     'import importlib\nimportlib.import_module("rotate")',
+                     'import runpy\ndef load(name): runpy.run_path(name)\nload("rotate")'):
+            with self.subTest(test):
+                self.assertEqual([], self._untested(test))
+
+    def test_a_stem_only_mentioned_is_one_warning_and_no_mention_is_an_error(self):
+        found = self._untested('TABLE = "the rotate table"')
+        self.assertEqual(["warning"], [severity for severity, _ in found])
+        self.assertIn("1 operations entry point(s)", found[0][1])
+        self.assertEqual(["error"], [severity for severity, _ in self._untested('X = "rotated"')])
+
+    def test_a_computed_import_puts_what_is_left_in_the_one_warning(self):
+        for test in ("import importlib\nfor name in FILES: importlib.import_module(name)",
+                     'import importlib\nimportlib.import_module(f"scripts.{NAME}")',
+                     "import importlib, pytest\n@pytest.fixture\ndef mod(request):\n"
+                     "    return importlib.import_module(request.param)",
+                     "import runpy\ndef load(name): runpy.run_path(name)\n"
+                     "for path in FILES: load(path)"):
+            with self.subTest(test):
+                found = self._untested(test)
+                self.assertEqual(["warning"], [severity for severity, _ in found])
+                self.assertIn("computed name", found[0][1])
+
+    def test_a_loader_given_a_spelled_module_keeps_the_error(self):
+        for test in ('import importlib\nimportlib.import_module("other")',
+                     'import runpy\nSCRIPT = ROOT / "other.py"\nrunpy.run_path(str(SCRIPT))',
+                     "import importlib.util\ndef load(name):\n"
+                     '    path = ROOT / f"{name}.py"\n'
+                     "    return importlib.util.spec_from_file_location(name, path)\n"
+                     'load("other")'):
+            with self.subTest(test):
+                self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
+
+    def test_a_load_from_a_temporary_place_keeps_the_error(self):
+        for test in ("import runpy\ndef test_x(tmp_path): runpy.run_path(tmp_path / NAME)",
+                     "import runpy, tempfile\nwith tempfile.TemporaryDirectory() as made:\n"
+                     "    runpy.run_path(made + NAME)",
+                     "import runpy\ndef load(path): runpy.run_path(path)\n"
+                     "def test_x(tmp_path_factory):\n    out = tmp_path_factory.mktemp(NAME)\n"
+                     "    load(out)"):
+            with self.subTest(test):
+                self.assertEqual(["error"], [severity for severity, _ in self._untested(test)])
+
+    def test_a_load_over_a_literal_list_is_evidence_only_for_what_it_names(self):
+        for head in ('import importlib\nfor name in ["%s"]: importlib.import_module(name)',
+                     'import importlib\nNAMES = ("%s",)\nfor n in NAMES:\n'
+                     '    importlib.import_module(f"scripts.{n}")',
+                     'import importlib, pytest\n@pytest.mark.parametrize("name", ["%s"])\n'
+                     "def test_x(name): importlib.import_module(name)"):
+            with self.subTest(head):
+                self.assertEqual([], self._untested(head % "rotate"))
+                self.assertEqual(["error"],
+                                 [severity for severity, _ in self._untested(head % "other")])
 
     def test_silent_untested_entrypoint_reports_not_applicable_without_ops(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -716,6 +801,27 @@ class ProofFixtureTrees(unittest.TestCase):
 
     def test_cost_is_not_asked_of_a_target_without_layers(self):
         self.assertNotIn("pf-cost-undeclared", self._codes(layers={}, cost=None))
+
+    def test_a_merge_that_may_rest_on_the_local_gate_asks_which_command_it_is(self):
+        def found(enforce, scopes=None, ci="npm test"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                proof = {"cost": {"scopes": scopes}} if scopes else {}
+                for name, text in {
+                        ".agents/quenching.json": json.dumps({"shared": {"ci": {"enforce": enforce}}, "proof": proof}),
+                        ".gitlab-ci.yml": f"test:\n  script:\n    - {ci}\n", "package.json": "{}", "tests/.keep": ""}.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text, encoding="utf-8")
+                inventory, error = build_inventory(directory)
+                self.assertFalse(error)
+                return [item.message for item in run_checks(inventory) if item.code == "pf-cost-undeclared"]
+        for enforce in ("off", "when-present"):
+            message, = found(enforce)
+            self.assertIn("missing: scopes.ci;", message)
+            self.assertIn("the CI runs `npm test`", message)
+        self.assertNotIn("candidate", found("off", ci="echo hi")[0])
+        self.assertEqual([], found("required"))
+        self.assertEqual([], found("off", {"ci": "npm test"}))
 
     def test_readme_carries_the_declared_cost_contract(self):
         with self._target() as inventory:
@@ -871,6 +977,249 @@ class ProofFixtureTrees(unittest.TestCase):
                         self.assertEqual(0, main(["--root", str(root), command, "--json"]))
 
 
+class ASkipOnAToolNoCiNames(ProofTarget):
+    MARK = "@pytest.mark.skipif(shutil.which('{}') is None, reason='x')\n"
+
+    def _skips(self, source, *, layer="unit", ci_text=None, template=None, ci=True, files=None,
+               **kwargs):
+        header = "import shutil\nimport pytest\n"
+        with self._target(extra_tests={f"{layer}/test_tool.py": header + source}, ci=ci,
+                          **kwargs) as inventory:
+            root = Path(inventory.repo_root)
+            for relative, text in (files or {}).items():
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_text(text, encoding="utf-8")
+            if ci_text is not None:
+                (root / ".github" / "workflows" / "extra.yml").write_text(ci_text, encoding="utf-8")
+            if template is not None:
+                (root / "steps").mkdir()
+                (root / "steps" / "setup.yml").write_text(template, encoding="utf-8")
+                (root / "azure-pipelines.yml").write_text(
+                    "steps:\n- template: steps/setup.yml\n", encoding="utf-8")
+            inventory, _ = build_inventory(str(root))
+            return [item for item in run_checks(inventory) if item.code == "pf-skip-tool"]
+
+    def _marked(self, tool="frobnicate"):
+        return self.MARK.format(tool) + "def test_a(): pass\n"
+
+    GUARD = "    if shutil.which('frobnicate') is None:\n        pytest.skip('x')\n"
+    FIXTURE = "@pytest.fixture\ndef tool():\n" + GUARD
+    HELPER = "def need():\n" + GUARD
+    NEEDS = "NEEDS = pytest.mark.skipif(shutil.which('frobnicate') is None, reason='x')\n"
+    PROBE = "found = shutil.which('frobnicate')\n"
+
+    def test_every_certain_form_is_one_warning(self):
+        forms = {
+            "decorator": self._marked(),
+            "keyword condition": "@pytest.mark.skipif(condition=not shutil.which('frobnicate'), "
+                                 "reason='x')\ndef test_a(): pass\n",
+            "pytestmark": "pytestmark = pytest.mark.skipif(not shutil.which('frobnicate'), "
+                          "reason='x')\ndef test_a(): pass\n",
+            "pytestmark list": self.NEEDS + "pytestmark = [NEEDS]\ndef test_a(): pass\n",
+            "named mark": "NEEDS = pytest.mark.skipif(shutil.which('frobnicate') is None or False, "
+                          "reason='x')\n@NEEDS\ndef test_a(): pass\n",
+            "annotated mark": self.NEEDS.replace("NEEDS =", "NEEDS: object =")
+                              + "@NEEDS\ndef test_a(): pass\n",
+            "opening the test": "def test_a():\n    '''Doc.'''\n" + self.GUARD,
+            "opening the module": "if shutil.which('frobnicate') is None:\n"
+                                  "    pytest.skip('x', allow_module_level=True)\n"
+                                  "def test_a(): pass\n",
+            "class": self.MARK.format("frobnicate") + "class TestA:\n    def test_a(self): pass\n",
+            "method": "class TestA:\n    @pytest.mark.skipif(shutil.which('frobnicate') is None, "
+                      "reason='x')\n    def test_a(self): pass\n",
+        }
+        for name, source in forms.items():
+            with self.subTest(name):
+                [found] = self._skips(source)
+                self.assertEqual("warning", found.severity)
+                self.assertEqual("`frobnicate`: 1 test(s) of a required layer skip when it is "
+                                 "absent, and no CI file names it", found.message)
+
+    def test_a_skip_that_is_not_certain_stays_silent(self):
+        guard, fixture, helper, needs = self.GUARD, self.FIXTURE, self.HELPER, self.NEEDS
+        fails = "    if shutil.which('frobnicate') is None and os.environ.get('CI'):\n"
+        test = "@NEEDS\ndef test_a(): pass\n"
+        cases = {
+            "method that skips, function of its name": "def need(): pass\nclass Other:\n"
+                "    def need(self):\n" + guard.replace("    ", "        ")
+                + "def test_a():\n    need()\n",
+            "local named like a helper": helper + "def test_a():\n    need = 1\n    assert need\n",
+            "helper only referenced": helper + "def test_a():\n    assert need\n",
+            "nested never called": "def test_a():\n    def inner():\n"
+                + guard.replace("    ", "        ") + "    assert True\n",
+            "parametrize over a fixture": fixture
+                + "@pytest.mark.parametrize('tool', [1])\ndef test_a(tool): pass\n",
+            "parameter shadows the probe": self.PROBE + "@pytest.mark.parametrize('found', [1])\n"
+                "def test_a(found):\n    if not found:\n        pytest.skip('x')\n",
+            "helper parameter shadows": self.PROBE + "def need(found):\n    if not found:\n"
+                "        pytest.skip('x')\ndef test_a():\n    need(1)\n",
+            "probe assigned after the if": "def test_a():\n    found = 1\n    if not found:\n"
+                "        pytest.skip('x')\n    found = shutil.which('frobnicate')\n",
+            "probe overwritten": "def test_a():\n    if True:\n        " + self.PROBE
+                + "    found = 1\n    if not found:\n        pytest.skip('x')\n",
+            "tuple rebinds": needs + "NEEDS, other = str, 1\n" + test,
+            "for rebinds": needs + "for NEEDS in [str]: pass\n" + test,
+            "annotation rebinds": needs + "NEEDS: object = str\n" + test,
+            "fail or skip": "def test_a():\n" + fails + "        pytest.fail('x')\n"
+                "    elif shutil.which('frobnicate') is None:\n        pytest.skip('x')\n",
+            "skip only outside CI": "def test_a():\n    if not os.environ.get('CI'):\n"
+                + guard.replace("    ", "        "),
+            "mark only outside CI": "@pytest.mark.skipif(shutil.which('frobnicate') is None and not "
+                "os.environ.get('CI'), reason='x')\ndef test_a(): pass\n",
+            "module fails in CI": needs + "if os.environ.get('CI'):\n    assert "
+                "shutil.which('frobnicate')\n" + test,
+            "fixture fails in CI": needs + "@pytest.fixture(autouse=True)\ndef strict():\n" + fails
+                + "        pytest.fail('x')\n" + test,
+            "fail opens, skip follows": "def test_a():\n" + fails + "        pytest.fail('x')\n"
+                + guard,
+            "guard after another statement": "def test_a():\n    return\n" + guard,
+            "guard in try": "def test_a():\n    try:\n" + guard.replace("    ", "        ")
+                + "    finally:\n        pass\n",
+            "guard in loop": "def test_a():\n    for _ in []:\n" + guard.replace("    ", "        "),
+            "guard in with": "def test_a():\n    with open(__file__):\n"
+                + guard.replace("    ", "        "),
+            "guard logs before skipping": "def test_a():\n" + guard.replace(
+                "        pytest", "        print()\n        pytest"),
+            "async body": "async def test_a():\n" + guard,
+            "walrus rebinds": needs + "(NEEDS := str)\n" + test,
+            "del": needs + test + "del test_a\n",
+            "global": needs + "def reset():\n    global NEEDS\n" + test,
+            "import as": needs + "from os import sep as NEEDS\n" + test,
+            "except as": needs + "try: pass\nexcept Exception as NEEDS: pass\n" + test,
+            "star import": needs + "from os.path import *\n" + test,
+            "test redefined": needs + test + "def test_a(): pass\n",
+            "shutil is another": "import os as shutil\n" + self._marked(),
+            "which patched": "shutil.which = str\n" + self._marked(),
+            "which of another place": "@pytest.mark.skipif(shutil.which('frobnicate', path='x') is "
+                "None, reason='x')\ndef test_a(): pass\n",
+            "not collected": needs + "class TestA:\n    __test__ = False\n    @NEEDS\n"
+                "    def test_a(self): pass\n",
+            "class with init": needs + "@NEEDS\nclass TestA:\n    def __init__(self): pass\n"
+                "    def test_a(self): pass\n",
+            **{f"probe name rebound by {how}": self.PROBE + line + "def test_a():\n"
+               "    if not found:\n        pytest.skip('x')\n" for how, line in (
+                   ("tuple", "found, other = 1, 2\n"), ("for", "for found in [1]: pass\n"),
+                   ("annotation", "found: int = 1\n"))},
+            "module fail or skip": fails.replace("    if", "if") + "    pytest.fail('x')\n"
+                "elif shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+            "module skip only outside CI": "if not os.environ.get('CI'):\n"
+                "    if shutil.which('frobnicate') is None:\n"
+                "        pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+            "fixture named like a test": needs + "@pytest.fixture\ndef test_data():\n" + guard,
+            "module guard after a raise": "if os.environ.get('CI'): raise RuntimeError\n"
+                "if shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n",
+            "module skip flag off": "if shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x', allow_module_level=False)\ndef test_a(): pass\n",
+            "imported which fails in CI": "from shutil import which as find\n" + needs
+                + "if os.environ.get('CI'):\n    assert find('frobnicate')\n" + test,
+            "unnamed probe fails in CI": needs + "for name in ['frobnicate']:\n"
+                "    assert shutil.which(name)\n" + test,
+            "module skip without the flag": "if shutil.which('frobnicate') is None:\n"
+                "    pytest.skip('x')\ndef test_a(): pass\n",
+        }
+        for name, source in cases.items():
+            with self.subTest(name):
+                self.assertEqual([], self._skips("import os\n" + source))
+
+    def test_a_conftest_that_asks_for_the_tool_silences_it(self):
+        self.assertEqual([], self._skips(
+            self._marked(), conftest="import shutil\nASKED = shutil.which('frobnicate')\n"))
+
+    def test_a_module_guard_below_anything_but_imports_is_silent(self):
+        guard = ("if shutil.which('frobnicate') is None:\n"
+                 "    pytest.skip('x', allow_module_level=True)\ndef test_a(): pass\n")
+        below = {"docstring and imports": ("'''Doc.'''\nimport os\nfrom os import sep\n", 1),
+                 "assignment": ("LIMIT = 1\n", 0),
+                 "definition": ("def helper(): pass\n", 0),
+                 "class": ("class Box: pass\n", 0),
+                 "call": ("print()\n", 0),
+                 "second string": ("'''Doc.'''\n'''More.'''\n", 0)}
+        for name, (above, found) in below.items():
+            with self.subTest(name):
+                source = above + "import shutil\nimport pytest\n" + guard
+                self.assertEqual(found, len(self._skips("", files={"tests/unit/test_tool.py": source})))
+
+    def test_a_conftest_that_could_change_the_skip_silences_it(self):
+        silent = {"names the tool": "# needs frobnicate\n",
+                  "skip": "import pytest\ndef pytest_runtest_setup(item): pytest.skip('x')\n",
+                  "skipif": "import pytest\nMARK = pytest.mark.skipif(False, reason='x')\n",
+                  "importorskip": "from pytest import importorskip\n",
+                  "xfail": "def pytest_runtest_setup(item): item.add_marker('xfail')\n",
+                  "collect_ignore": "collect_ignore = ['other.py']\n",
+                  "collect_ignore_glob": "collect_ignore_glob = ['o*']\n",
+                  "pytest_ignore_collect": "def pytest_ignore_collect(path): return False\n"}
+        for name, text in silent.items():
+            for where in ("conftest.py", "tests/conftest.py", "tests/unit/conftest.py"):
+                with self.subTest(name, where=where):
+                    self.assertEqual([], self._skips(self._marked(), files={where: text}))
+        kept = {"deselecting hook": {"tests/conftest.py":
+                    "def pytest_collection_modifyitems(config, items):\n    items[:] = items[:1]\n"},
+                "conftest of another folder": {"tests/other/conftest.py": "collect_ignore = []\n"}}
+        for name, files in kept.items():
+            with self.subTest(name):
+                self.assertEqual(1, len(self._skips(self._marked(), files=files)))
+
+    def test_a_helper_from_the_tests_root_silences_and_code_under_test_does_not(self):
+        naming, skipping = "TOOL = 'frobnicate'\n", "from pytest import skip\n"
+        silent = {"absolute": ("from tests.helpers import need\n", "tests/helpers.py", naming),
+                  "plain": ("import helpers\n", "tests/helpers.py", skipping),
+                  "submodule": ("from tests.kit import need\n", "tests/kit/need.py", skipping),
+                  "package": ("from tests.kit import x\n", "tests/kit/__init__.py", naming),
+                  "relative": ("from .need import x\n", "tests/unit/need.py", skipping),
+                  "relative parent": ("from .. import need\n", "tests/need.py", naming)}
+        for name, (line, path, text) in silent.items():
+            with self.subTest(name):
+                self.assertEqual([], self._skips(line + self._marked(), files={path: text}))
+        kept = {"code under test": ("from src.tool import run\n", "src/tool.py", naming),
+                "helper not imported": ("", "tests/helpers.py", naming)}
+        for name, (line, path, text) in kept.items():
+            with self.subTest(name):
+                self.assertEqual(1, len(self._skips(line + self._marked(), files={path: text})))
+
+    def test_a_skipif_without_a_reason_is_silent(self):
+        source = "@pytest.mark.skipif(shutil.which('frobnicate') is None)\ndef test_a(): pass\n"
+        self.assertEqual([], self._skips(source))
+
+    def test_one_line_per_tool_counts_its_tests(self):
+        source = (self._marked() + self.MARK.format("frobnicate") + "def test_b(): pass\n"
+                  + self.MARK.format("zetool") + "def test_c(): pass\n")
+        self.assertEqual([["`frobnicate`:", "2"], ["`zetool`:", "1"]],
+                         [item.message.split()[:2] for item in self._skips(source)])
+
+    def test_what_is_not_an_absent_literal_tool_stays_silent(self):
+        cases = {
+            "runner tool": self._marked("git"),
+            "not a literal": "NAME = 'frobnicate'\n@pytest.mark.skipif(shutil.which(NAME) is None, "
+                             "reason='x')\ndef test_a(): pass\n",
+            "and": "@pytest.mark.skipif(shutil.which('frobnicate') is None and False, reason='x')\n"
+                   "def test_a(): pass\n",
+            "present": "@pytest.mark.skipif(shutil.which('frobnicate') is not None, reason='x')\n"
+                       "def test_a(): pass\n",
+        }
+        for name, source in cases.items():
+            with self.subTest(name):
+                self.assertEqual([], self._skips(source))
+
+    def test_a_ci_file_that_names_the_tool_silences_it_and_a_comment_does_not(self):
+        named = "steps:\n  - run: apt-get install -y frobnicate\n"
+        self.assertEqual([], self._skips(self._marked(), ci_text=named))
+        self.assertEqual([], self._skips(self._marked(), template=named))
+        comment = "# frobnicate\nsteps:\n  - run: make  # frobnicate\n  - run: frobnicated\n"
+        self.assertEqual(1, len(self._skips(self._marked(), ci_text=comment)))
+
+    def test_no_ci_no_required_layer_or_another_runner_says_nothing(self):
+        self.assertEqual([], self._skips(self._marked(), ci=False))
+        self.assertEqual([], self._skips(self._marked(), layers={
+            "unit": {"reach": "nothing", "budget": 2, "required": False}}))
+        with self._target(extra_tests={"unit/test_tool.py": "import shutil\nimport pytest\n"
+                                       + self._marked()}) as inventory:
+            other = replace(inventory, runner="unittest")
+            self.assertNotIn("pf-skip-tool", {item.code for item in run_checks(other)})
+            self.assertIn("not-applicable", conditional_status(other)["pf-skip-tool"])
+
+
 class MeasuredRootNormalisation(unittest.TestCase):
     @staticmethod
     def _payload(name, covered, statements, total=55.0):
@@ -992,7 +1341,7 @@ class BandsMappingCoverage(unittest.TestCase):
         mapping = bands.split("## The complete mapping", 1)[1].split("<!--", 1)[0]
         rows = [line for line in mapping.splitlines()
                 if line.startswith(("| Mechanical |", "| Structural |", "| Judgement |"))]
-        emitted = set(re.findall(r'_error\(\s*"(pf-[a-z-]+)"', checks))
+        emitted = set(re.findall(r'(?:_error|Finding)\(\s*"(pf-[a-z-]+)"', checks))
         self.assertIn("pf-readme-stale", emitted)
         for code in sorted(emitted):
             # the order finding is the one the mapping splits, by a stated condition

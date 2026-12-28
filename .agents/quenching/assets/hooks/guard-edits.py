@@ -3,7 +3,7 @@ It denies, with the reason:
 
 * a path on the generated surface: what `cq deploy` writes, as listed in the
   `generated` key of the `rules.json` the deploy leaves beside this body. No `rules.json`, nothing is denied;
-* a path under `.specs/` while the repository declares `backend: git`;
+* a path under `.specs/` in a repository whose configuration file names no other store than git;
 * in a linked worktree that carries the primary-checkout marker `adopt-worktree` writes in its git
   dir, a path inside the primary checkout and outside the session's worktree;
 * in the primary checkout, a path edited by a session whose `session_id` is named by the lock of a
@@ -49,6 +49,9 @@ IMPORT_MEMORY = ("quenching/skills/quenching-knowledge/references/import-memory.
 # The minimal building cycle, the one command whose review lives in the PR.
 FORK_ALLOWED = (SKILL_SOURCES + "quenching-specs-cycle/SKILL.md",)
 FORK = re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
+# The same key in quotes or with a blank before the colon, counted apart: in one expression, a quoted key
+# already in the file would let the plain one in.
+FORK_KEYED = re.compile(r"""^[ \t]*(?:"context"|'context'|context(?=[ \t]))[ \t]*:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)
 HAIKU = re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)
 FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?)^---[ \t]*\r?$", re.M | re.S)
 PATCH_FILE = re.compile(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+?)[ \t\r]*$")
@@ -240,7 +243,7 @@ def git_backend(root: str) -> bool:
         path = os.path.join(root, name)
         if os.path.isfile(path):
             document = _json(path)
-            return isinstance(document, dict) and document.get("backend") == "git"
+            return isinstance(document, dict) and document.get("backend") in (None, "git")
     return False
 
 
@@ -255,8 +258,8 @@ def judge(path: str, change: dict) -> str | None:
                 "next deploy. Edit its source (the plugin source, or the repository's own "
                 "`.agents/skills/` or `.agents/rules/`) and run `cq deploy --write`.")
     if rel.startswith(".specs/") and git_backend(root):
-        return (f"quenching: `{rel}` is not the spec store: this repository declares `backend: "
-                "git`. Write specs through `cq specs` or the `quenching` MCP tools.")
+        return (f"quenching: `{rel}` is not the spec store: the spec store is the `quenching` "
+                "branch. Write specs through `cq specs` or the `quenching` MCP tools.")
     before, after, whole = texts_of(path, change)
     leaked = leak_reason(rel, before, after)
     if leaked:
@@ -270,7 +273,7 @@ def judge(path: str, change: dict) -> str | None:
                 "authorizes deleting a memory.")
     if whole:
         before, after = _frontmatter(before), _frontmatter(after)
-    if rel not in FORK_ALLOWED and introduces(FORK, before, after):
+    if rel not in FORK_ALLOWED and any(introduces(key, before, after) for key in (FORK, FORK_KEYED)):
         return (f"quenching: `{rel}` adds `context: fork`, and a forked context cannot ask "
                 "the human. Keep the command in the session, and delegate the reading to a "
                 "sub-agent when isolation is the goal.")

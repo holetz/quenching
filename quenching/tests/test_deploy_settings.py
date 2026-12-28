@@ -1,6 +1,7 @@
 """The pure merge of quenching's hooks and `attribution` into `.claude/settings.json`."""
 
 import _paths  # noqa: F401
+import fnmatch
 import json
 import os
 import pathlib
@@ -14,6 +15,7 @@ PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PLUGIN_ROOT / "assets" / "bin"))
 
 from quenching.common import modules  # noqa: E402
+from quenching.common import access  # noqa: E402
 from quenching.deploy import mcpfiles, settings  # noqa: E402
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -46,7 +48,7 @@ class TheSettingsMerge(unittest.TestCase):
         self.assertEqual(30, entry["hooks"][0]["timeout"])
         self.assertIn("'.agents/quenching/assets/hooks/dispatch.py'", entry["hooks"][0]["command"])
         self.assertTrue(entry["hooks"][0]["command"].startswith("python3 -I -c "))
-        self.assertTrue(entry["hooks"][0]["command"].endswith('" --deadline=25 deny-claude-coauthor'))
+        self.assertTrue(entry["hooks"][0]["command"].endswith('" --deadline=25 --merged=PreToolUse deny-claude-coauthor'))
         self.assertEqual({"commit": "", "pr": ""}, doc["attribution"])
         self.assertEqual(["commit", "pr"], merged.attribution)
 
@@ -91,13 +93,13 @@ class TheSettingsMerge(unittest.TestCase):
         narrowed = load(settings.merge(added.text, want(COAUTHOR)))
         commands = [h["command"] for g in narrowed["hooks"]["PreToolUse"] for h in g["hooks"]]
         self.assertEqual(1, len(commands))
-        self.assertTrue(commands[0].endswith('" --deadline=25 deny-claude-coauthor'))
+        self.assertTrue(commands[0].endswith('" --deadline=25 --merged=PreToolUse deny-claude-coauthor'))
 
     def test_one_matcher_gets_one_entry_running_every_body(self):
         doc = load(settings.merge(None, want({**COAUTHOR, "timeout": 7}, WARN)))
         group, = doc["hooks"]["PreToolUse"]
         hook, = group["hooks"]
-        self.assertTrue(hook["command"].endswith('" --deadline=25 deny-claude-coauthor warn-git-add-all'))
+        self.assertTrue(hook["command"].endswith('" --deadline=25 --merged=PreToolUse deny-claude-coauthor warn-git-add-all'))
         self.assertEqual(30, hook["timeout"])
         other = want(COAUTHOR, {**WARN, "matcher": "Edit"})
         self.assertEqual(["Bash", "Edit"], [e["matcher"] for e in other])
@@ -110,47 +112,65 @@ class TheSettingsMerge(unittest.TestCase):
             for name in ("deny-claude-coauthor", "warn-git-add-all")]}}
         first = settings.merge(json.dumps(legacy), want(COAUTHOR, WARN))
         group, = load(first)["hooks"]["PreToolUse"]
-        self.assertEqual([settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], deadline=25)],
+        self.assertEqual([settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], deadline=25,
+                                                    merged="PreToolUse")],
                          [h["command"] for h in group["hooks"]])
         self.assertEqual(first.text, settings.merge(first.text, want(COAUTHOR, WARN)).text)
 
-    def test_each_if_rule_gets_a_handler_running_exactly_the_bodies_that_declare_it(self):
+    def test_a_shell_pair_of_several_rules_gets_one_handler_with_no_if(self):
         git, pr = "Bash(git *)", "Bash(gh pr *)"
         plain = {**COAUTHOR, "name": "plain"}
         doc = load(settings.merge(None, want({**COAUTHOR, "if": [git, pr, git]},
                                              {**WARN, "if": [git], "timeout": 40}, plain)))
         group, = doc["hooks"]["PreToolUse"]
-        got = [(h.get("if"), h["command"].split('" ', 1)[1], h["timeout"]) for h in group["hooks"]]
-        self.assertEqual([
-            (None, "--deadline=25 plain", 30),
-            (git, "--deadline=35 deny-claude-coauthor warn-git-add-all", 40),
-            (pr, "--deadline=25 deny-claude-coauthor", 30)], got)
-        self.assertNotIn("if", group["hooks"][0])
-
-    def test_the_entry_without_if_is_rewritten_in_place_by_the_filtered_handlers(self):
-        old = settings.merge(json.dumps({"hooks": {"PreToolUse": [
-            {"matcher": "Bash", "hooks": [USER_HOOK]}]}}), want(COAUTHOR, WARN))
-        doc = load(old)
-        doc["hooks"]["PreToolUse"][1]["hooks"][0]["statusMessage"] = "mine"
-        doc["hooks"]["PreToolUse"].append({"matcher": "Edit", "hooks": [USER_HOOK]})
-        filtered = want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]},
-                        {**WARN, "if": ["Bash(git *)"]})
-        first = settings.merge(json.dumps(doc), filtered)
-        groups = load(first)["hooks"]["PreToolUse"]
-        self.assertEqual(["Bash", "Bash", "Edit"], [g["matcher"] for g in groups])
-        self.assertEqual([USER_HOOK], groups[0]["hooks"])
-        self.assertEqual(["Bash(git *)", "Bash(gh pr *)"], [h["if"] for h in groups[1]["hooks"]])
-        self.assertEqual("mine", groups[1]["hooks"][0]["statusMessage"])
-        self.assertEqual(first.text, settings.merge(first.text, filtered).text)
-
-    def test_a_rule_that_left_and_a_dropped_if_leave_no_stale_handler(self):
-        first = settings.merge(None, want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]}))
-        narrowed = load(settings.merge(first.text, want({**COAUTHOR, "if": ["Bash(gh pr *)"]})))
-        self.assertEqual(["Bash(gh pr *)"],
-                         [h["if"] for h in narrowed["hooks"]["PreToolUse"][0]["hooks"]])
-        plain = load(settings.merge(first.text, want(COAUTHOR)))
-        hook, = plain["hooks"]["PreToolUse"][0]["hooks"]
+        hook, = group["hooks"]
         self.assertNotIn("if", hook)
+        self.assertEqual(40, hook["timeout"])
+        self.assertTrue(hook["command"].endswith(
+            '" --deadline=35 --merged=PreToolUse deny-claude-coauthor warn-git-add-all plain'))
+
+    def test_a_pair_of_one_rule_and_a_pair_that_is_not_a_shell_keep_their_rules(self):
+        git = "Bash(git *)"
+        hook, = load(settings.merge(None, want({**COAUTHOR, "if": [git]})))["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertEqual(git, hook["if"])
+        self.assertNotIn("--merged", hook["command"])
+        edits = load(settings.merge(None, want({**COAUTHOR, "matcher": "Edit",
+                                                "if": ["Edit(*.py)", "Edit(*.ts)"]})))
+        self.assertEqual(["Edit(*.py)", "Edit(*.ts)"],
+                         [h["if"] for h in edits["hooks"]["PreToolUse"][0]["hooks"]])
+
+    def test_a_narrower_shell_matcher_joins_the_shared_handler(self):
+        wide = {**COAUTHOR, "matcher": "Bash|PowerShell"}
+        body = {**COAUTHOR, "name": "tools/x.py", "if": ["Bash(pytest *)"]}
+        entry, = want(wide, body)
+        self.assertEqual(("Bash|PowerShell", ["deny-claude-coauthor", "tools/x.py"]),
+                         (entry["matcher"], entry["hooks"]))
+        self.assertEqual({"PreToolUse": {"tools/x.py": {"if": ["Bash(pytest *)"], "tools": ["bash"]}}},
+                         settings.body_filters([wide, body]))
+        alone = {**body, "matcher": "Bash"}
+        self.assertEqual({}, settings.body_filters([alone]))  # one rule: it stays on the handler
+
+    def test_an_older_deploy_s_filtered_handlers_give_way_keeping_what_the_user_added(self):
+        def old(rule, **extra):
+            return {"type": "command", "timeout": 30, "if": rule, **extra,
+                    "command": settings.dispatch_command(["guard-shell"], deadline=25)}
+        current = json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            USER_HOOK, old("Bash(git *)", statusMessage="mine", once=True),
+            old("Bash(gh *)", note="too", **{"async": True})]}]}})
+        wanted = want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh *)"]})
+        first = settings.merge(current, wanted)
+        theirs, hook = load(first)["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertEqual(USER_HOOK, theirs)
+        self.assertEqual(("mine", "too"), (hook["statusMessage"], hook["note"]))
+        for key in ("if", "async", "once"):
+            self.assertNotIn(key, hook)
+        self.assertEqual(first.text, settings.merge(first.text, wanted).text)
+
+    def test_an_entry_of_a_left_rule_or_module_leaves_no_stale_handler(self):
+        first = settings.merge(None, want({**COAUTHOR, "if": ["Bash(git *)", "Bash(gh pr *)"]}))
+        narrowed, = load(settings.merge(first.text, want({**COAUTHOR, "if": ["Bash(gh pr *)"]}))
+                         )["hooks"]["PreToolUse"][0]["hooks"]
+        self.assertEqual("Bash(gh pr *)", narrowed["if"])
         self.assertEqual({}, load(settings.merge(first.text, [])))
 
     def test_a_name_a_shell_could_expand_is_refused(self):
@@ -165,7 +185,7 @@ class TheSettingsMerge(unittest.TestCase):
         group, = doc["hooks"]["PreToolUse"]
         hook, = group["hooks"]
         self.assertTrue(hook["command"].endswith(
-            '" --deadline=35 deny-claude-coauthor warn-git-add-all tools/hooks/deny-rm.py'))
+            '" --deadline=35 --merged=PreToolUse deny-claude-coauthor warn-git-add-all tools/hooks/deny-rm.py'))
         self.assertEqual(40, hook["timeout"])
         alone = want({**body, "matcher": "Edit"})
         self.assertEqual(["Edit"], [e["matcher"] for e in alone])
@@ -215,7 +235,7 @@ class TheSettingsMerge(unittest.TestCase):
             {"matcher": "Bash", "hooks": [USER_HOOK, {"type": "command", "command": legacy, "timeout": 5}]}]}})
         doc = load(settings.merge(current, want(COAUTHOR)))
         group, = doc["hooks"]["PreToolUse"]
-        self.assertEqual([USER_HOOK["command"], settings.dispatch_command(["deny-claude-coauthor"], deadline=25)],
+        self.assertEqual([USER_HOOK["command"], settings.dispatch_command(["deny-claude-coauthor"], deadline=25, merged="PreToolUse")],
                          [h["command"] for h in group["hooks"]])
 
     def test_a_widened_matcher_moves_the_entry_instead_of_duplicating_it(self):
@@ -320,7 +340,8 @@ class ThePolyglotCommand(unittest.TestCase):
         # The interpreter in its `/` spelling: bash would eat the `\` of `C:\...\python.exe`, and
         # every shell here reads `C:/.../python.exe` as the same program.
         python = pathlib.Path(sys.executable).as_posix()
-        command = settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], [python])
+        command = settings.dispatch_command(["deny-claude-coauthor", "warn-git-add-all"], [python],
+                                            deadline=25, merged="PreToolUse")
         attributed = json.dumps({"tool_name": "Bash", "tool_input": {
             "command": 'git add -A; git commit -m x -m "Co-Authored-By: Claude <noreply@anthropic.com>"'}})
         shells = [shell for shell, path in SHELLS.items() if path]
@@ -430,6 +451,72 @@ class ThePermissionsMerge(unittest.TestCase):
                            permissions=[self.RULE])
 
 
+class TheAskForTheSend(unittest.TestCase):
+    """`cq specs finding-return --write` publishes, so the deploy asks for it beside the allow."""
+
+    ASK = list(access.CLAUDE_ASK)
+
+    def merge(self, text, recorded=(), wanted=None):
+        return settings.merge(text, [], None, [], permissions=list(access.CLAUDE_BASH),
+                              ask=self.ASK if wanted is None else wanted,
+                              ask_recorded=list(recorded))
+
+    def test_one_ask_per_allowed_spelling_and_a_second_deploy_changes_nothing(self):
+        first = self.merge(None)
+        self.assertEqual(self.ASK, load(first)["permissions"]["ask"])
+        self.assertEqual(self.ASK, first.ask)
+        second = self.merge(first.text, recorded=first.ask)
+        self.assertEqual(first.text, second.text)
+        self.assertEqual(self.ASK, second.ask)
+
+    def test_it_matches_the_send_and_not_the_dry_run(self):
+        def asked(command):
+            return any(fnmatch.fnmatchcase(command, pattern) for pattern in access.RETURN_PATTERNS)
+
+        for prefix in access.CQ_PREFIXES:
+            self.assertTrue(asked(f"{prefix} specs finding-return --write --plan ab"))
+            self.assertTrue(asked(f"{prefix} --root /x specs finding-return --plan ab --write"))
+            self.assertFalse(asked(f"{prefix} specs finding-return --json"))
+            self.assertFalse(asked(f"{prefix} specs findings --write"))
+        self.assertEqual(len(access.CLAUDE_BASH), len(access.RETURN_PATTERNS))
+
+    def test_a_recorded_older_pattern_gives_way_to_the_new_one(self):
+        older = [rule.replace("*specs *", "*specs ") for rule in self.ASK]
+        self.assertNotEqual(older, self.ASK)
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *older]}})
+        merged = self.merge(text, recorded=older)
+        self.assertEqual(["Bash(git push:*)", *self.ASK], load(merged)["permissions"]["ask"])
+        self.assertEqual(self.ASK, merged.ask)
+
+    def test_the_users_entries_keep_their_values_and_order(self):
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)"], "deny": ["Read(~/.ssh/**)"],
+                                           "allow": ["Bash(git status)"]}})
+        doc = load(self.merge(text))["permissions"]
+        self.assertEqual(["ask", "deny", "allow"], list(doc))
+        self.assertEqual(["Bash(git push:*)", *self.ASK], doc["ask"])
+        self.assertEqual(["Read(~/.ssh/**)"], doc["deny"])
+        self.assertEqual(["Bash(git status)", *access.CLAUDE_BASH], doc["allow"])
+
+    def test_a_rule_of_the_users_for_the_verb_stays_alone(self):
+        own = "Bash(.agents/quenching/bin/cq specs finding-return:*)"
+        for name in ("allow", "ask", "deny"):
+            merged = self.merge(json.dumps({"permissions": {name: [own]}}))
+            self.assertEqual([], merged.ask, name)
+            self.assertEqual([own] if name == "ask" else [],
+                             load(merged)["permissions"].get("ask", []), name)
+
+    def test_only_a_recorded_ask_leaves(self):
+        text = json.dumps({"permissions": {"ask": ["Bash(git push:*)", *self.ASK]}})
+        out = settings.merge(text, [], None, [], ask_recorded=self.ASK)
+        self.assertEqual({"ask": ["Bash(git push:*)"]}, load(out)["permissions"])
+        kept = settings.merge(text, [], None, [], ask_recorded=[])
+        self.assertEqual(text, kept.text)
+
+    def test_an_ask_that_is_not_a_list_refuses(self):
+        with self.assertRaises(settings.SettingsRefusal):
+            self.merge('{"permissions": {"ask": "all"}}')
+
+
 class TheSettingsPlanCarriesTheAccessRules(unittest.TestCase):
     """`cli._settings_merge`: the deploy writes the `cq` rules only, the same on every machine, and
     takes out a path rule an earlier deploy recorded (the per-user bootstrap owns those)."""
@@ -479,12 +566,14 @@ class TheSettingsPlanCarriesTheAccessRules(unittest.TestCase):
         foreign = ["Read(~/elsewhere/repo-slot-*/**)", "Write(~/elsewhere/repo.*/**)"]
         (target / ".claude").mkdir(parents=True, exist_ok=True)
         (target / ".claude" / "settings.json").write_text(
-            json.dumps({"permissions": {"allow": recorded + foreign}}), encoding="utf-8")
+            json.dumps({"permissions": {"allow": recorded + foreign,
+                                        "ask": list(access.CLAUDE_ASK)}}), encoding="utf-8")
         derived = [rule for rule in access.claude_rules(self.tmp, os.path.expanduser("~"))
                    if rule not in recorded]
         self.assertTrue(derived)
         merged = self.cli._settings_merge(
-            target, self.built(), {"claudeSettings": {"permissions": recorded}})
+            target, self.built(), {"claudeSettings": {"permissions": recorded,
+                                                   "ask": list(access.CLAUDE_ASK)}})
         self.assertFalse(merged["changed"])
         text = merged["text"] or (target / ".claude" / "settings.json").read_text()
         self.assertFalse([rule for rule in derived if rule in text])

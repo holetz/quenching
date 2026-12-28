@@ -68,20 +68,19 @@ class Dispatch(unittest.TestCase):
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
         entries = self.entries()
-        hook = entries[("PreToolUse", SHELLS, "Bash(git *)")]
+        hook = entries[("PreToolUse", SHELLS, None)]
         self.assertEqual(30, hook["timeout"])
         self.assertTrue(hook["command"].endswith(
-            '" --deadline=25 deny-claude-coauthor warn-git-add-all guard-shell'), hook["command"])
-        other = entries[("PreToolUse", SHELLS, "Bash(gh pr *)")]
-        self.assertTrue(other["command"].endswith('" --deadline=25 deny-claude-coauthor guard-shell'),
-                        other["command"])
-        self.assertNotIn(("PreToolUse", SHELLS, None), entries)
+            '" --deadline=25 --merged=PreToolUse deny-claude-coauthor warn-git-add-all guard-shell'),
+            hook["command"])
+        self.assertEqual([None], [rule for event, matcher, rule in entries
+                                  if (event, matcher) == ("PreToolUse", SHELLS)])
 
     def test_the_declared_timeout_reaches_the_generated_settings(self):
         self.configure({"timeout": 45})
         self.assertEqual(0, self.deploy("--write")[0])
         hooks = self.entries()
-        pre = hooks[("PreToolUse", SHELLS, "Bash(git *)")]
+        pre = hooks[("PreToolUse", SHELLS, None)]
         self.assertEqual(45, pre["timeout"])
         self.assertIn('" --deadline=40 ', pre["command"])
         start = hooks[("SessionStart", "startup|resume|clear|compact", None)]
@@ -100,11 +99,9 @@ class Dispatch(unittest.TestCase):
         hooks = self.entries()
         self.assertEqual({"PreToolUse", "SessionStart", "SubagentStop"},
                          {event for event, _, _ in hooks})
-        # With no `if` of its own, the body gets the pair's unfiltered handler.
+        # The body joins the one shell handler of its pair.
         pre = hooks[("PreToolUse", SHELLS, None)]
-        self.assertTrue(pre["command"].endswith(f'" --deadline=25 {BODY}'), pre["command"])
-        git = hooks[("PreToolUse", SHELLS, "Bash(git *)")]
-        self.assertNotIn(BODY, git["command"])
+        self.assertTrue(pre["command"].endswith(f' guard-shell {BODY}'), pre["command"])
         edit = hooks[("PreToolUse", "Edit", None)]
         self.assertEqual(10, edit["timeout"])
         self.assertTrue(edit["command"].endswith('" --deadline=5 tools/hooks/edit.py'))
@@ -139,21 +136,25 @@ class Dispatch(unittest.TestCase):
                 self.assertEqual("ct-deploy-dispatch", payload["code"])
                 self.assertFalse((self.target / ".claude/settings.json").exists())
 
-    def test_a_repository_body_with_if_gets_a_handler_of_its_own_rule(self):
+    def test_a_repository_body_with_if_joins_the_shared_handler_and_its_rules_go_to_the_sidecar(self):
         (self.target / BODY).parent.mkdir(parents=True)
         (self.target / BODY).write_text("def decide(raw):\n    return {}\n", encoding="utf-8")
-        self.configure({"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "Edit",
-                                    "if": ["Edit(*.py)"]},
+        self.configure({"bodies": [{"path": BODY, "event": "PreToolUse", "matcher": "Bash",
+                                    "if": ["Bash(pytest *)"]},
                                    {"path": BODY, "event": "PostToolUse", "matcher": "Bash",
-                                    "if": ["Bash(*cq deploy *)", "Bash(*verify_repo.sh*)"]}]})
+                                    "if": ["Bash(*verify_repo.sh*)"]}]})
         code, payload = self.deploy("--write")
         self.assertEqual(0, code, payload)
         hooks = self.entries()
-        for key in (("PreToolUse", "Edit", "Edit(*.py)"), ("PostToolUse", "Bash", "Bash(*cq deploy *)"),
-                    ("PostToolUse", "Bash", "Bash(*verify_repo.sh*)")):
-            with self.subTest(key=key):
-                self.assertTrue(hooks[key]["command"].endswith(f" {BODY}"), hooks[key]["command"])
-        self.assertNotIn(("PostToolUse", "Bash", None), hooks)
+        self.assertTrue(hooks[("PreToolUse", SHELLS, None)]["command"].endswith(f" {BODY}"))
+        self.assertNotIn(("PreToolUse", "Bash", "Bash(pytest *)"), hooks)
+        # A pair of one rule keeps it: a call it does not name starts nothing.
+        post = hooks[("PostToolUse", "Bash", "Bash(*verify_repo.sh*)")]
+        self.assertNotIn("--merged", post["command"])
+        rules = json.loads((self.target / ".agents/quenching/assets/hooks/rules.json")
+                           .read_text(encoding="utf-8"))
+        self.assertEqual({"PreToolUse": {BODY: {"if": ["Bash(pytest *)"], "tools": ["bash"]}}},
+                         rules["dispatch"])
         self.assertEqual([], self.deploy("--check")[1]["changes"])
 
     def test_a_bad_if_is_refused_before_anything_is_written(self):

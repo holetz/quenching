@@ -7,6 +7,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import pathlib
 import tempfile
 import unittest
@@ -14,10 +15,10 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import
 from test_specs_git_backend import GitStoreFixture
+from quenching.specs import backends as backends_mod
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.activity import RECORD_KEYS
-from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import context as context_cmd
 from quenching.specs.commands import doctor as doctor_cmd
@@ -147,6 +148,96 @@ class TheCalendarKeys(unittest.TestCase):
                         '"shared": {}, "shared": {}}', encoding="utf-8")
         self.assertEqual(("low", {}), load_vulnerability_policy(root))
 
+    def test_a_policy_that_was_emptied_or_misspelled_is_not_an_undeclared_one(self):
+        """Spec 3098: each of these left the block off with no word."""
+        root = write_repo(self, None)
+        path = pathlib.Path(root, ".agents", "quenching.json")
+        for specs, said in (
+                ({"release": None}, "`specs.release` is null"),
+                ({"release": {"blockVulnerabilityFrom": None}}, "must be one of"),
+                ({"release": {"blockVulnerabiltyFrom": "low"}}, "is read by nothing"),
+                ({"release": {"block_vulnerability_from": "low"}}, "is read by nothing"),
+                ({"relase": {"blockVulnerabilityFrom": "low"}}, "`specs.relase.blockVulnerabilityFrom`")):
+            with self.subTest(specs=specs):
+                path.write_text(json.dumps({"specs": specs}), encoding="utf-8")
+                value, error = load_vulnerability_policy(root)
+                self.assertEqual((None, CODE_INVALID, 2),
+                                 (value, error.get("code"), error.get("exit")))
+                self.assertIn(said, error["message"])
+        for specs in ({}, {"release": {}}, {"release": {"maxAgeDay": 3, "window": None}}):
+            with self.subTest(specs=specs):
+                path.write_text(json.dumps({"specs": specs}), encoding="utf-8")
+                self.assertEqual((None, {}), load_vulnerability_policy(root))
+        path.write_text('{"specs": {"release": null}}', encoding="utf-8")
+        self.assertEqual({}, load_release_calendar(root)[1], "only the reader of the policy refuses")
+
+    def test_a_leftover_file_does_not_hide_the_policy(self):
+        """Spec 3098: `.claude/quenching.json` is the one read while it exists, even with `{}`."""
+        root = write_repo(self, {"blockVulnerabilityFrom": "low"})
+        legacy = pathlib.Path(root, ".claude", "quenching.json")
+        legacy.parent.mkdir()
+        legacy.write_text("{}", encoding="utf-8")
+        value, error = load_vulnerability_policy(root)
+        self.assertEqual((None, CODE_INVALID), (value, error.get("code")))
+        self.assertIn(".claude", error["message"])
+        legacy.write_text('{"specs": {"release": {"blockVulnerabilityFrom": "high"}}}', encoding="utf-8")
+        self.assertEqual(("high", {}), load_vulnerability_policy(root))
+        legacy.write_text("{}", encoding="utf-8")
+        pathlib.Path(root, ".agents", "quenching.json").write_text("{}", encoding="utf-8")
+        self.assertEqual((None, {}), load_vulnerability_policy(root))
+
+    def test_a_leftover_file_hides_no_policy_however_it_is_written(self):
+        """Spec 3098: only the exact text of the key was searched in the file the leftover hides."""
+        root = write_repo(self, None)
+        pathlib.Path(root, ".git").mkdir()
+        home, legacy = (pathlib.Path(root, name, "quenching.json") for name in (".agents", ".claude"))
+        legacy.parent.mkdir()
+        legacy.write_text("{}", encoding="utf-8")
+
+        def refused():
+            value, error = load_vulnerability_policy(root)
+            self.assertEqual((None, CODE_INVALID), (value, error.get("code")))
+            self.assertIn(".claude", error["message"])
+        for text in ('{"specs": {"release": {"blockVulnerabiltyFrom": "low"}}}',
+                     '{"specs": {"release": {"\\u0062lockVulnerabilityFrom": "low"}}}',
+                     '{"specs": {"release": {"\\u0062lockVulnerabilityFrom": "low"}, "release": {}}}',
+                     '{"specs": {"release": null}}', "{"):
+            with self.subTest(text=text):
+                home.write_text(text, encoding="utf-8")
+                refused()
+        home.write_text('{"specs": {"release": {}, "release": {}}}', encoding="utf-8")
+        self.assertEqual((None, {}), load_vulnerability_policy(root))
+        if os.name != "nt":     # a symbolic link needs a privilege on Windows
+            home.unlink()
+            home.parent.rmdir()
+            self.assertEqual((None, {}), load_vulnerability_policy(root))
+            home.parent.symlink_to("gone")
+            with self.subTest("the folder is a broken link"):
+                refused()
+            legacy.unlink()
+            with self.subTest("the folder is a broken link and there is no leftover"):
+                self.assertIn("cannot be read", load_vulnerability_policy(root)[1].get("message", ""))
+
+    def test_something_in_the_place_of_the_file_is_not_an_absent_file(self):
+        """Spec 3098: a directory, or a broken link, read as a repository with no policy."""
+        root = write_repo(self, None)
+        path = pathlib.Path(root, ".agents", "quenching.json")
+        pathlib.Path(root, ".git").mkdir()     # with no file to find, the repository is its top
+        path.unlink()
+        path.mkdir()
+        makes = [("directory", None)]
+        if os.name != "nt":     # a symbolic link needs a privilege on Windows
+            makes.append(("broken link", lambda: path.symlink_to(path.parent / "gone.json")))
+        for name, make in makes:
+            with self.subTest(name):
+                if make:
+                    path.rmdir()
+                    make()
+                value, error = load_vulnerability_policy(root)
+                self.assertEqual((None, CODE_INVALID, 2),
+                                 (value, error.get("code"), error.get("exit")))
+                self.assertIn("cannot be read", error["message"])
+
     def test_each_reader_judges_its_own_keys(self):
         root = write_repo(self, {"maxAgeDays": 0, "testIndex": "t/{id}.txt"})
         self.assertEqual({}, load_release_test_config(root)[1])
@@ -252,16 +343,16 @@ class OverAGitStore(GitStoreFixture):
     def test_the_alert_reaches_flow_context_and_doctor(self):
         """The three places of D2, off one real store: a bare remote and a clone."""
         root = self.clone("a")
-        # Written before the config: once it names the store, a write opens the shared backend,
-        # whose tip is memoized for a second.
-        store = GitBackend(root)
-        for title, waited, extra in TheAlert.DOCS:
-            store.create_spec("archive", shipped(title, waited, **extra))
         pathlib.Path(root, ".agents").mkdir()
         pathlib.Path(root, ".agents", "quenching.json").write_text(json.dumps(
             {"backend": "git", "specs": {"release": {
                 "maxAgeDays": 45, "cadence": {"days": 14, "anchor": "2026-12-01"}}}}),
             encoding="utf-8")
+        # The store the verbs below read: a second one would not show them its writes for a second.
+        self.addCleanup(backends_mod._BACKEND_CACHE.clear)
+        store, _ = backends_mod.open_backend(root)
+        for title, waited, extra in TheAlert.DOCS:
+            store.create_spec("archive", shipped(title, waited, **extra))
 
         def run(func, **flags) -> dict:
             buf = io.StringIO()

@@ -2,18 +2,25 @@
 
 Each function consumes the frozen inventory model and returns findings without opening a second
 interpretation of the target. The checks deliberately grade declarations and structure only; the
-suite itself remains outside this pillar's execution boundary.
+suite itself runs only through `cq proof run`, never from a check.
 """
 from __future__ import annotations
 
+import configparser
 import os
 import re
 import unicodedata
+from collections import Counter
+from pathlib import Path
 
+from quenching.config import ci as ci_config
 from quenching.ops.config import load_ops_config
 from quenching.common.front import register_checks
 from quenching.ops.inventory import build_inventory as build_ops_inventory
-from quenching.proof.model import Finding, ProofInventory
+from quenching.proof.ci import runs_declared
+from quenching.proof.inventory import _toml, has_manifest_file, manifest_languages
+from quenching.proof.model import Finding, ProofInventory, References
+from quenching.proof.ratchet import _coverage_candidates
 from quenching.proof.readme import ReadmeError, read_readme, readme_path, render_readme_document
 
 
@@ -29,6 +36,8 @@ def check_unlayered(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_unmarked(inventory: ProofInventory) -> list[Finding]:
+    if inventory.runner != "pytest":
+        return []
     findings: list[Finding] = []
     registered = set(inventory.gate.markers)
     if inventory.test_modules and not inventory.gate.strict_markers:
@@ -79,10 +88,26 @@ def check_unmeasured_surface(inventory: ProofInventory) -> list[Finding]:
             if surface not in measured and surface not in excluded]
 
 
+def _floor_undeclared(inventory: ProofInventory) -> bool:
+    return bool(inventory.measured_roots) and not (
+        inventory.gate.coverage_floor is not None or inventory.gate.ratchet_exists)
+
+
+def _ratchet_artifacts(inventory: ProofInventory) -> list:
+    return _coverage_candidates({"repoRoot": inventory.repo_root,
+                                 "proofRoot": inventory.proof_root})
+
+
+def _floor_out_of_reach(inventory: ProofInventory) -> bool:
+    """No Python at all and no coverage artifact: the ratchet has nothing it could ever read."""
+    if inventory.runner != "other" or not has_manifest_file(inventory.repo_root):
+        return False
+    return (not any(os.path.lexists(path) for path in _ratchet_artifacts(inventory))
+            and inventory.python_free)
+
+
 def check_no_floor(inventory: ProofInventory) -> list[Finding]:
-    if not inventory.measured_roots:
-        return []
-    if inventory.gate.coverage_floor is not None or inventory.gate.ratchet_exists:
+    if not _floor_undeclared(inventory) or _floor_out_of_reach(inventory):
         return []
     return [_error("pf-no-floor", "measured roots have no coverage floor or ratchet file",
                    path=inventory.gate.ratchet_path)]
@@ -95,6 +120,8 @@ def check_stop_first(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_empty_layer(inventory: ProofInventory) -> list[Finding]:
+    if inventory.runner == "other":
+        return []
     present = {item.layer for item in inventory.test_modules if item.layer}
     return [_error("pf-empty-layer", "required layer has no collected test module",
                    path=item.path, layer=item.name)
@@ -102,10 +129,40 @@ def check_empty_layer(inventory: ProofInventory) -> list[Finding]:
 
 
 def check_no_ci(inventory: ProofInventory) -> list[Finding]:
-    if any(item.runs_gate for item in inventory.ci):
+    """An error only with no CI definition at all. With definitions and no recognised command the
+    front cannot tell, and `conditional_status` says so."""
+    if inventory.ci:
         return []
-    return [_error("pf-no-ci", "no CI definition invokes the proof gate",
-                   path=inventory.ci[0].path if inventory.ci else None)]
+    return [_error("pf-no-ci", "no CI definition invokes the proof gate")]
+
+
+# What every hosted runner carries: a skip on the absence of one of these never happens there.
+HOSTED_TOOLS = frozenset({"az", "bash", "curl", "docker", "gh", "git", "jq", "node", "npm",
+                          "python", "python3", "sh"})
+
+
+def check_skip_tool(inventory: ProofInventory) -> list[Finding]:
+    """A required-layer test that skips without a tool no CI file names: a green pipeline may
+    hold a check that never ran. The tree shows the naming, not the run."""
+    if inventory.runner != "pytest" or not inventory.ci:
+        return []
+    required = {item.name for item in inventory.layers if item.required}
+    skipped: dict[str, list[tuple[str, str]]] = {}
+    for module in inventory.test_modules:
+        if module.layer in required:
+            for tool, test in module.tool_skips:
+                skipped.setdefault(tool, []).append((module.path, test))
+    # A conftest that asks for the tool may be what fails in CI without it.
+    asked = {tool for item in inventory.conftests for tool in item.probes}
+    findings: list[Finding] = []
+    for tool, tests in sorted(skipped.items()):
+        word = re.compile(rf"(?<!\w){re.escape(tool)}(?!\w)")
+        if "*" in asked or tool in HOSTED_TOOLS | asked or any(word.search(item.text) for item in inventory.ci):
+            continue
+        findings.append(Finding("pf-skip-tool", "warning",
+                                f"`{tool}`: {len(tests)} test(s) of a required layer skip when it "
+                                "is absent, and no CI file names it", path=tests[0][0]))
+    return findings
 
 
 def _ops_root_module(repo_root: str, operations_root: str) -> str | None:
@@ -117,15 +174,19 @@ def _ops_root_module(repo_root: str, operations_root: str) -> str | None:
 
 
 def check_order_unproven(inventory: ProofInventory) -> list[Finding]:
-    if any(item.randomizes_order for item in inventory.ci if item.runs_gate):
+    if inventory.order_proof or any(
+            item.randomizes_order for item in inventory.ci if item.runs_gate):
         return []
     return [_error("pf-order-unproven",
-                   "no proof-gate invocation declares randomized test order",
+                   "no proof-gate invocation declares randomized test order; where no flag can be "
+                   "read, declare how order is proven in `proof.orderProof`",
                    path=inventory.ci[0].path if inventory.ci else None)]
 
 
 def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
-    """Compare test imports with the ops inventory, or stay silent when ops is not configured."""
+    """Compare what the tests name with the ops inventory, or stay silent when ops is not configured."""
+    if inventory.runner == "other":
+        return []
     operations, err = build_ops_inventory(inventory.repo_root)
     if err:
         if err.get("code") == "op-config-missing":
@@ -133,22 +194,91 @@ def check_untested_entrypoint(inventory: ProofInventory) -> list[Finding]:
         return [_error("pf-untested-entrypoint",
                        f"ops inventory could not be read: {err.get('message', 'unknown error')}")]
     assert operations is not None
-    imported = {name for module in inventory.test_modules for name in module.imports}
+    refs = inventory.references
+    declared = _toml(Path(inventory.repo_root) / "pyproject.toml")
+    prefixes = _package_prefixes(inventory.repo_root, operations.root, declared)
     root_module = _ops_root_module(inventory.repo_root, operations.root)
+    if root_module:
+        prefixes.add(root_module)
+    consoles: dict[str, set[str]] = {}
+    for name, target in _table(declared, "project", "scripts").items():
+        consoles.setdefault(str(target).split(":", 1)[0], set()).add(name)
+    words = {word for text in refs.strings for word in re.findall(r"\w+", text)}
+    relative_root = os.path.relpath(operations.root, inventory.repo_root).replace(os.sep, "/")
+    basenames = Counter(entry.path.rsplit("/", 1)[-1] for entry in operations.entry_points)
     findings: list[Finding] = []
+    untold: list[str] = []
     for entry in operations.entry_points:
         if not entry.module:
             continue
-        candidates = {entry.module}
-        if root_module:
-            candidates.add(f"{root_module}.{entry.module}")
-        if any(name == candidate or name.startswith(candidate + ".")
-               for candidate in candidates for name in imported):
+        modules = {entry.module} | {f"{prefix}.{entry.module}" for prefix in prefixes}
+        if any(name == module or name.startswith(module + ".")
+               for module in modules for name in refs.names):
+            continue
+        if _spelled(entry.path, relative_root, modules, consoles, basenames, refs):
+            continue
+        stem = entry.module.rsplit(".", 1)[-1]
+        if any(text == stem or text.endswith("." + stem) and " " not in text for text in refs.loaded):
+            continue
+        if refs.computed or stem in words:
+            untold.append(entry.path)
             continue
         findings.append(_error("pf-untested-entrypoint",
                                f"operations entry point `{entry.module}` is not imported by a test",
                                path=entry.path))
+    if untold:
+        why = ("the tests import modules by a computed name, which may reach them" if refs.computed
+               else "their name is only mentioned in a string of the tests")
+        findings.append(Finding(
+            "pf-untested-entrypoint", "warning",
+            f"{len(untold)} operations entry point(s) cannot be told tested or not, since {why}: "
+            f"{', '.join(sorted(untold))}"))
     return findings
+
+
+def _table(data: object, *keys: str) -> dict:
+    for key in keys:
+        data = data.get(key) if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else {}
+
+
+def _package_prefixes(repo_root: str, operations_root: str, declared: dict) -> set[str]:
+    """What a module of the operations tree is called under each package root the project declares."""
+    roots: list[object] = [_table(declared, "tool", "setuptools", "package-dir").get("")]
+    for value in (_table(declared, "tool", "setuptools", "packages", "find").get("where"),
+                  _table(declared, "tool", "pytest", "ini_options").get("pythonpath")):
+        roots += value.split() if isinstance(value, str) else value if isinstance(value, list) else []
+    ini = configparser.ConfigParser(interpolation=None)
+    try:
+        ini.read(os.path.join(repo_root, "pytest.ini"), encoding="utf-8")
+        roots += ini.get("pytest", "pythonpath", fallback="").split()
+    except (configparser.Error, UnicodeDecodeError):
+        pass
+    prefixes = set()
+    for root in roots:
+        if isinstance(root, str):
+            prefix = _ops_root_module(os.path.join(repo_root, root), operations_root)
+            if prefix:
+                prefixes.add(prefix)
+    return prefixes
+
+
+def _spelled(path: str, relative_root: str, modules: set[str], consoles: dict[str, set[str]],
+             basenames: Counter, refs: References) -> bool:
+    """A string of the tests names the module, its file or its console script."""
+    base = path.rsplit("/", 1)[-1]
+    dotted = {module for module in modules if "." in module}
+    if any(text in dotted or text.split(":", 1)[0] in dotted for text in refs.strings):
+        return True
+    if any(consoles.get(module, set()) & refs.strings for module in modules):
+        return True
+    if base == "__init__.py":
+        return False
+    files = {f"{relative_root}/{path}"} | ({path} if "/" in path else set())
+    if basenames[base] == 1:
+        files.add(base)
+    return any(text == name or text.endswith("/" + name)
+               for name in files for text in refs.strings)
 
 
 COST_REQUIRED = ("tempRoot", "workers", "scopes.task", "scopes.close", "scopes.ci")
@@ -170,16 +300,27 @@ def _cost_missing(inventory: ProofInventory) -> list[str]:
     return missing
 
 
+# What a CI file writes before the command on its line.
+_CI_KEY = re.compile(r"^(?:-\s+)?(?:(?:run|script|bash|command):\s*)?")
+
+
 def check_cost_undeclared(inventory: ProofInventory) -> list[Finding]:
-    """Ask a target that declared layers what a run costs, like the generated README check."""
-    if not inventory.layers:
-        return []
+    """Ask a target that declared layers what a run costs, like the generated README check; and any
+    target whose merge may rest on the local gate which command that gate is."""
     missing = _cost_missing(inventory)
+    if not inventory.layers:
+        missing = [key for key in missing if key == "scopes.ci"
+                   and ci_config.read(inventory.repo_root)[0] != ci_config.DEFAULTS["enforce"]]
     if not missing:
         return []
-    return [_error("pf-cost-undeclared",
-                   f"the cost contract is undeclared; missing: {', '.join(missing)}",
-                   path=inventory.config_path)]
+    message = f"the cost contract is undeclared; missing: {', '.join(missing)}"
+    if not inventory.layers:
+        message += "; `shared.ci.enforce` lets a merge rest on the record of `cq proof run ci`, which has no command"
+    if "scopes.ci" in missing:
+        runs = next((item.command for item in inventory.ci if item.runs_gate), "")
+        if command := _CI_KEY.sub("", runs.split(" | ")[0]):
+            message += f"; the CI runs `{command}`, a candidate for `scopes.ci`"
+    return [_error("pf-cost-undeclared", message, path=inventory.config_path)]
 
 
 def check_temp_shared(inventory: ProofInventory) -> list[Finding]:
@@ -244,11 +385,48 @@ def check_readme_stale(inventory: ProofInventory) -> list[Finding]:
 
 
 def conditional_status(inventory: ProofInventory) -> dict[str, str]:
-    """State why the cross-front entry-point check did not run when ops is absent."""
+    """State, once per code, what did not run or could not be told, and why."""
+    result: dict[str, str] = {}
     _, err = load_ops_config(inventory.repo_root)
     if err.get("code") == "op-config-missing":
-        return {"pf-untested-entrypoint": "not-applicable — ops is not configured"}
-    return {}
+        result["pf-untested-entrypoint"] = "not-applicable — ops is not configured"
+    if inventory.runner == "unittest":
+        result["pf-unmarked"] = "not-applicable — the tests are unittest, with no pytest markers"
+        result["pf-skip-tool"] = "not-applicable — only pytest skips are read"
+    if inventory.runner == "other":
+        reason = ("not-applicable — no Python test under the proof root, and the root holds "
+                  "another language's manifest")
+        for code in ("pf-empty-layer", "pf-skip-tool", "pf-unmarked", "pf-untested-entrypoint"):
+            result[code] = reason
+        if inventory.measured_roots and not any(
+                path.is_file() for path in _ratchet_artifacts(inventory)):
+            result["pf-no-floor"] = (
+                "undetermined — `cq proof ratchet` reads only coverage.py output, so no run here "
+                "measures the floor; a floor file is taken as declared, not as met")
+            if _floor_undeclared(inventory) and _floor_out_of_reach(inventory):
+                floor_file = os.path.relpath(inventory.gate.ratchet_path, inventory.repo_root)
+                result["pf-no-floor"] = (
+                    "undetermined — no Python and no coverage artifact were found, and `cq proof "
+                    "ratchet` reads only coverage.py output, so no floor is required here. A floor "
+                    f"measured by another tool is declared in `{floor_file}` as "
+                    '`{"floors": {"<measured root>": <percent>}}`; it is taken as declared, not '
+                    "as met")
+        languages = manifest_languages(inventory.repo_root)
+        declared = inventory.cost.scopes.get("ci") if inventory.cost else None
+        gates = [item.command for item in inventory.ci if item.runs_gate]
+        if len(languages) > 1 and gates and not any(runs_declared(line, declared)
+                                                    for line in gates):
+            result["pf-no-ci"] = (
+                f"undetermined — the root holds manifests of {', '.join(languages)}, and which "
+                "suite the CI runs could not be told; declaring the `ci` scope settles it")
+    if inventory.ci and not any(item.runs_gate for item in inventory.ci):
+        known = "known test runner" if inventory.runner == "other" else "Python test runner"
+        result["pf-no-ci"] = (
+            f"undetermined — could not tell: no line of the {len(inventory.ci)} CI definition(s) "
+            f"runs the declared `ci` scope or a {known}")
+        if any(item.other_language for item in inventory.ci):
+            result["pf-no-ci"] += "; another runner was seen and does not count"
+    return result
 
 
 CHECK_REGISTRY = register_checks(
@@ -268,6 +446,7 @@ CHECK_REGISTRY = register_checks(
     ("scope-wide", check_scope_wide),
     ("task-wide", check_task_wide),
     ("readme-stale", check_readme_stale),
+    ("skip-tool", check_skip_tool),
 )
 
 

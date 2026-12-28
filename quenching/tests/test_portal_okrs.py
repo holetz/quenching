@@ -15,6 +15,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 import test_specs_okrs as okr_tests
+from _portal_words import alone
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import okrs
@@ -86,6 +87,16 @@ class Case(okr_tests.VerbFixture):
 
 
 class Screen(Case):
+    def test_the_search_lists_each_objective_and_names_what_was_not_read(self):
+        self.assertEqual(pm.Search(), self.panel.search(self.ctx))
+        self.declare()
+        self.fresh()
+        self.assertEqual(pm.Search((pm.SearchItem("okrs", "cadastro-rapido", "Cadastro rápido", "#/okrs/cadastro-rapido",
+                                                  "cadastro-rapido", "Objetivo"),)), self.panel.search(self.ctx))
+        answer = {"okrs": [], "unreadable": ["broken"]}
+        with mock.patch.object(self.panel, "_verb", return_value=answer):
+            self.assertEqual(("Objetivo broken",), self.panel.search(self.ctx).unread)
+
     def test_an_empty_store_answers_no_objective(self):
         data = self.read()
         self.assertEqual(([], [], True), (data["objectives"], data["unreadable"], data["writable"]))
@@ -121,12 +132,11 @@ class Screen(Case):
 
 #: Values that must survive the screen: it prefills them in pt-BR and reads them back.
 ROUND_TRIP = (0.5, 1.5, 1000, 1234567.89, -2.5, 10**15)
-NUMBERS_JS = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "js" / "numbers.js"
 
 
 def screen_formats(values):
     """What the screen writes in a field for each value: its own `formatNumber`, run by node."""
-    script = NUMBERS_JS.read_text("utf-8") + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(formatNumber)));"
+    script = alone("js/numbers.js") + f"\nconsole.log(JSON.stringify({json.dumps(values)}.map(formatNumber)));"
     run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
                          encoding="utf-8", check=True)
     return json.loads(run.stdout)

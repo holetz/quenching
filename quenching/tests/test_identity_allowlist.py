@@ -67,6 +67,24 @@ class Declaration(IdentityRepo):
             identity.load_allowlist(self.repo)
 
 
+    def test_an_unreadable_shape_says_in_one_line_the_file_and_what_to_fix(self):
+        path = pathlib.Path(self.repo, ".agents", "quenching.json")
+        path.parent.mkdir(exist_ok=True)
+        listed = '{"allowedEmails": ["a@b.c"]}'
+        for text, fix in (
+                ("{", "repair the JSON"),
+                ('{"shared": []}', "make it an object"),
+                ('{"shared": {"gitIdentity": null}}', "make it an object"),
+                ('{"shared": {"gitIdentity": %s}, "shared": {}}' % listed, "join the declarations")):
+            path.write_text(text, encoding="utf-8")
+            with self.subTest(text=text), self.assertRaises(identity.ConfigUnreadable) as caught:
+                identity.load_allowlist(self.repo)
+            message = str(caught.exception)
+            self.assertEqual(1, len(message.splitlines()))
+            self.assertTrue(message.startswith(".agents/quenching.json cannot be checked"), message)
+            self.assertIn(fix, message)
+
+
 class Matching(unittest.TestCase):
     def test_exact_glob_and_case(self):
         self.assertTrue(identity.allowed("dev@example.org", ALLOWED))

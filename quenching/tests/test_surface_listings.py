@@ -38,7 +38,7 @@ def _commands_on_disk() -> set[str]:
         found.update(f"{skill['command']} {flow}" for flow in router_flows(skill))
     # Since spec 676 a front is an argument of the align conductor, not a router of its own.
     for front in ("knowledge", "components", "design", "ops", "proof", "toolchain",
-                  "delivery", "opensource", "security"):
+                  "delivery", "opensource", "flows", "security"):
         if front != "security":  # the security front has no align, only status
             found.add(f"/quenching-align {front}")
     return found
@@ -77,7 +77,7 @@ class ManifestSurfaceTests(unittest.TestCase):
         commands = _commands_on_disk()
         expected = {
             "knowledge": 8,
-            "specs": 13,
+            "specs": 14,
             "components": 10,
             "git": 15,
             # The fronts are arguments of `/quenching-align` since spec 676: no skill of their own.
@@ -111,8 +111,8 @@ class ListingSurfaceTests(unittest.TestCase):
             (DOCS / "standards" / "architecture" / "index.md").read_text(encoding="utf-8"),
         ]
         combined = "\n".join(texts).lower()
-        self.assertGreaterEqual(combined.count("seven"), 1)
-        for stale in ("five local fronts", "five fronts", "five-front order", "develop` → `main",
+        self.assertGreaterEqual(combined.count("eight local"), 4)
+        for stale in ("five local fronts", "seven local fronts", "five fronts", "five-front order", "develop` → `main",
                        "develop` carries"):
             self.assertNotIn(stale, combined)
 
@@ -162,9 +162,9 @@ class ListingSurfaceTests(unittest.TestCase):
         needed = re.search(r"(?m)^    needs: \[(.*)\]$", notice).group(1).split(", ")
         self.assertEqual(sorted(jobs), sorted(needed))
         self.assertIn("always() && github.ref == 'refs/heads/develop'", notice)
-        self.assertIn('select(.value.result != "success")', notice)
+        self.assertIn('$2 != "success"', notice)
 
-    @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("jq"), "needs bash and jq")
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"), "needs bash")
     def test_a_refused_read_of_the_jobs_leaves_the_notice_with_the_jobs_only(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         script = textwrap.dedent(declared.split("\n  notice:\n", 1)[1].split("\n        run: |\n", 1)[1])
@@ -183,7 +183,7 @@ class ListingSurfaceTests(unittest.TestCase):
             gh.chmod(0o755)
             for page in ("", "- Gate: a step\n"):
                 env = dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"], STUB_PAGE=page,
-                           NEEDS='{"gate": {"result": "failure"}}', RUN="run-url", GH_REPO="o/r", GITHUB_RUN_ID="1")
+                           NEEDS="gate failure\n", RUN="run-url", GH_REPO="o/r", GITHUB_RUN_ID="1")
                 done = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True)
                 self.assertEqual(0, done.returncode, done.stderr)
                 self.assertIn("issue create", done.stdout)
@@ -198,29 +198,32 @@ class ListingSurfaceTests(unittest.TestCase):
                 self.assertRegex(use, r"@[0-9a-f]{40}$")
 
     def test_windows_job_fails_a_step_that_runs_zero_tests(self):
-        declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?ms)^  windows:\n(.*?)(?=^  \S)", declared).group(1)
-        self.assertRegex(job, r"(?m)^    defaults:\n      run:\n        shell: bash$")
-        runs = [line for line in job.splitlines() if "unittest discover" in line]
-        self.assertGreaterEqual(len(runs), 4)
-        for line in runs:
-            self.assertIn('2>&1 | tee "$RUNNER_TEMP/unit.log" && ! grep -q \'^Ran 0 tests\' "$RUNNER_TEMP/unit.log"',
-                          line)
+        # The refusal of "Ran 0 tests" lives in the module both workflows call
+        # (test_toolchain_windows_job proves it); here, that they call it, under bash.
+        for name in ("ci.yml", "ci-develop.yml"):
+            declared = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
+            job = re.search(r"(?ms)^  windows:\n(.*?)(?=^  \S)", declared).group(1)
+            self.assertRegex(job, r"(?m)^    defaults:\n      run:\n        shell: bash$", name)
+            self.assertRegex(job, r"(?m)^        run: python -m scripts\.toolchain\.windows_job run$",
+                             name)
 
     def test_gate_measures_on_the_newest_python_and_the_floor_runs_the_whole_suite(self):
         declared = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        job = re.search(r"(?ms)^  gate:\n(.*?)(?=^  \S)", declared).group(1)
-        self.assertIn("python-version: ['3.11', '3.13']", job)
-        self.assertNotIn("github.event_name", job)
-        steps = re.split(r"(?m)^      - ", job)
-        gate = [s for s in steps if "scripts/verify_repo.sh" in s]
-        self.assertEqual(len(gate), 1)
-        self.assertIn("if: matrix.python-version == '3.13'", gate[0])
-        self.assertIn('QUENCHING_TEST_SLOTS="$(nproc)"', gate[0])
-        floor = [s for s in steps if "pytest quenching/tests" in s]
-        self.assertEqual(len(floor), 1)
-        self.assertIn("if: matrix.python-version == '3.11'", floor[0])
-        self.assertNotIn("--cov", floor[0])
+        jobs = dict(re.findall(r"(?ms)^  ([a-z-]+):\n(.*?)(?=^  [a-z-]+:\n|\Z)",
+                               declared.split("\njobs:\n", 1)[1]))
+        gate = [name for name, job in jobs.items() if "bash scripts/verify_repo.sh\n" in job]
+        self.assertEqual(["suite"], gate)
+        self.assertIn("python-version: '3.13'", jobs["suite"])
+        self.assertIn('QUENCHING_TEST_SLOTS="$(nproc)"', jobs["suite"])
+        self.assertIn("QUENCHING_GATE_PART_COVERAGE:", jobs["suite"])
+        self.assertNotIn("QUENCHING_TEST_SCOPE", declared)
+        floor = [name for name, job in jobs.items() if "uv run pytest" in job]
+        self.assertEqual(["suite-floor"], floor)
+        self.assertIn("python-version: '3.11'", jobs["suite-floor"])
+        self.assertIn('--seed "$SEED" quenching/tests >', jobs["suite-floor"])
+        self.assertNotIn("--cov", jobs["suite-floor"])
+        for name in ("suite", "suite-floor", "gate", "gate-floor"):
+            self.assertNotIn("github.event_name", jobs[name])
 
     def test_windows_gate_is_a_manual_workflow_outside_push_ci(self):
         ci = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")

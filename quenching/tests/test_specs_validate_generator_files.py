@@ -48,6 +48,16 @@ class GeneratorWithoutFiles(unittest.TestCase):
                         {"files": _split_files(files), "operational": False}, "1.1")],
                     ["sp-task-no-files"])
 
+    def test_the_bridge_is_a_generator(self):
+        for body in ("- [ ] 1.1 Run components bridge --write\n",
+                     "- [ ] 1.1 Atualizar\n      verify: cq components bridge --write\n",
+                     "- [ ] 1.1 Run components bridge\n      verify: cq components bridge --check\n"):
+            with self.subTest(body=body):
+                self.assertEqual(len(_findings(body)), 1)
+
+    def test_a_bridge_check_writes_nothing(self):
+        self.assertEqual(_findings("- [ ] 1.1 Conferir\n      verify: cq components bridge --check\n"), [])
+
     def test_declared_files_clear_the_warning(self):
         found = _findings("- [ ] 1.1 Regenerar os espelhos\n      files: plugins/a.md\n")
         self.assertEqual(found, [])

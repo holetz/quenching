@@ -12,7 +12,9 @@ probe carries the `reason` git's stderr names — `read-only` or `no-credentials
 on Azure DevOps `ci` is `unknown`), and no hook is
 ever disabled or skipped. On Azure DevOps with `shared.git.integrationBranch`, `ci` also carries
 `buildPolicy` (`git/build_policy.py`, two `az` reads) and anything but `present` lands in
-`warnings`; no status and no `mergesAllowed` changes with it. Each check is `{id, status, message}` with status `ok`, `fail`,
+`warnings`; no status and no `mergesAllowed` changes with it. On GitHub `ci` carries
+`requiredChecks` (`git/required_checks.py`, two reads per branch): the checks the base and the
+primary require, or why that cannot be told; it changes no status, warning or exit either. Each check is `{id, status, message}` with status `ok`, `fail`,
 `unknown` (could not answer, never promoted to ok) or `skipped`. `ci` also answers
 `unavailable` when the latest finished run has jobs with no steps (a blocked runner or billing).
 
@@ -27,14 +29,15 @@ import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from quenching.common.config import azure_repository, declared_flow, find_repo_root
+from quenching.common.config import (azure_repository, declared_flow, find_repo_root,
+                                      origin_remote)
 from quenching.common.config import load_config as load_envelope
-from quenching.common.git import git_timeout_s, timeout_message
+from quenching.common.git import git_timeout_s, origin_head_branch, timeout_message
 from quenching.common.leak import shown_error
 from quenching.common.output import FINDINGS, OK, emit, refuse
-from quenching.common.remote import without_credentials
+from quenching.common.remote import other_forge, without_credentials
 from quenching.common.tools import spawn_argv
-from quenching.git import build_policy
+from quenching.git import build_policy, required_checks
 from quenching.git.base import resolve_base
 from quenching.git.push import remote_probe
 from quenching.specs.backends.base import BackendRefusal
@@ -197,6 +200,11 @@ def _gh_auth(cwd: str, provider: str | None) -> dict:
         return _check("ghAuth", "ok" if code == 0 else "fail",
                       "az reaches the Azure DevOps PRs" if code == 0
                       else f"az does not reach the Azure DevOps PRs: {err.strip()}".rstrip(": "))
+    # Skip only for a host that is certainly another one: an unknown host may be an SSH alias or a
+    # GitHub Enterprise server, and the PR flows call `gh` for it.
+    if provider is None and other_forge(origin_remote(cwd)):
+        return _check("ghAuth", "skipped", "the origin's host is neither GitHub nor Azure DevOps: "
+                                           "there is no PR route to authenticate")
     code, _out, err = _tool(cwd, _gh(), "auth", "status")
     if code in (124, 127):
         return _check("ghAuth", "unknown", err.strip() or "gh unavailable")
@@ -314,6 +322,13 @@ def _ci_and_auth(cwd: str, base: str, provider: str | None, integration: str | N
     return ci, _gh_auth(cwd, provider)
 
 
+def _required(cwd: str, provider: str | None, branches: list[str]) -> list[dict]:
+    """Only a GitHub origin is asked: elsewhere `gh` would answer for some other repository."""
+    if provider != "github":
+        return []
+    return [required_checks.read(_tool, cwd, _gh(), branch) for branch in branches]
+
+
 def cmd_preflight(args) -> int:
     cwd = os.getcwd()
     if remote_probe(cwd, args.remote) is not True:
@@ -322,16 +337,21 @@ def cmd_preflight(args) -> int:
     root = find_repo_root(cwd)
     cfg = load_config(root)
     # the specs section carries no `shared`: the branch flow is read off the envelope
-    integration = declared_flow(load_envelope(root, detect_provider_info=False))[0]
+    integration, release = declared_flow(load_envelope(root, detect_provider_info=False))
+    primary = release or origin_head_branch(cwd)
     backend = cfg.get("backend") or "git"
     base, _default = resolve_base(cwd, host_default=False)
     provider = cfg.get("provider")
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         store = pool.submit(_store, cwd, args.remote, backend)
         push = pool.submit(_push, cwd, args.remote)
         ci_auth = pool.submit(_ci_and_auth, cwd, base, provider, integration, args.remote)
         reserve = pool.submit(_claims_or_skipped, cwd, args.remote, args.probe_claims)
+        required = pool.submit(_required, cwd, provider,
+                               list(dict.fromkeys(b for b in (base, primary) if b)))
         ci, auth = ci_auth.result()
+        if provider == "github":
+            ci["requiredChecks"] = required.result()
         checks = [store.result(), _types(backend), push.result(), auth, ci, reserve.result()]
     bad = [c["id"] for c in checks if c["status"] in BAD]
     ci = next(c for c in checks if c["id"] == "ci")
@@ -343,6 +363,7 @@ def cmd_preflight(args) -> int:
     merges = ci["status"] != "unavailable" or enforce == "off"
     lines = [f"{c['id']}: {c['status']} — {c['message']}" for c in checks]
     warnings = [c["warning"] for c in checks if c.get("warning")]
+    lines += [required_checks.describe(row) for row in ci.get("requiredChecks", [])]
     lines += [f"warning: {w}" for w in warnings]
     lines.append(f"ciEnforce: {enforce}")
     lines.append("merges: " + ("allowed" if merges else "none planned (CI unavailable)"))

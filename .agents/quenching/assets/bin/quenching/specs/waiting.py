@@ -1,8 +1,9 @@
 """What waits for each person: one rule for `cq specs waiting` and the portal (spec 2802).
 
-Five things wait: a human step nobody has closed (`step`, for its owner), a spec ready and not approved (`approval`), a blocked task, an open block or a task line nothing
+Six things wait: a human step nobody has closed (`step`, for its owner), a spec ready and not approved (`approval`), a blocked task, an open block or a task line nothing
 reads (`blocked`), and a `question` or `decision` note no person has replied to — what closes one is
-`notes.open_ids`, not a rule of this module. An approval waits for who holds a role that approves;
+`notes.open_ids`, not a rule of this module — and a `finding` that asks a person something or went
+30 days with no destination (`findings.overdue`), whose texts stay under `reported`. An approval waits for who holds a role that approves;
 everything else for the spec's owner, else every assignee (a milestone's owner for a note on it).
 
 A person's `minutes` are the human attention recorded on the specs listed for them, each spec once;
@@ -14,8 +15,9 @@ from quenching.common.output import shell_line
 from quenching.specs.areas import resolve_person, spec_scope
 from quenching.specs.effort import human_view
 from quenching.specs.notes import open_ids
-from quenching.specs.parse.epics import open_block, presentation_level, unblock_command
+from quenching.specs.parse.epics import block_of, block_said, presentation_level
 from quenching.specs.parse.fields import redact_email
+from quenching.specs.parse.records import is_revoked, revoked_line
 from quenching.specs.parse.tasks import malformed_tasks
 from quenching.specs.projects import links
 
@@ -42,7 +44,7 @@ def _approvers(cfg: dict) -> list[str]:
     return [p["id"] for p in cfg.get("people") or [] if allowed & set(p.get("roles") or ())]
 
 
-def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
+def spec_waits(info: dict, inherited: dict | None = None) -> list[tuple[str, str, dict]]:
     """`(kind, reason, extra)` an open spec's own document asks for; a blocked one asks for
     nothing else, and an open block is said beside whatever else blocks it."""
     malformed = malformed_tasks(info.get("text") or "")
@@ -53,15 +55,16 @@ def spec_waits(info: dict) -> list[tuple[str, str, dict]]:
         reasons, extra = [f"line {line['line']} is not read as a task: {line['text']}"], {"malformed": line}
     elif blocked:
         reasons = [f"task {blocked[0]['id']} is blocked: {blocked[0]['reason'] or ''}"]
-    if (why := open_block(info)) is not None:
-        reasons.append(f"blocked: {why} — once answered: `{unblock_command(info['id'])}`")
-        extra["openBlock"] = _text(why)
+    if held := block_of(info, inherited or {}):
+        reasons.append(block_said(*held))
+        extra["openBlock"] = _text(held[1])
     if reasons:
         return [("blocked", "; ".join(reasons), extra)]
     fm = info.get("frontmatter") or {}
     if info.get("stage") == "ready" and not fm.get("approved") \
             and presentation_level(info) != "epic":
-        return [("approval", "ready and not approved", {})]
+        why = f": the approval was {revoked_line(fm)}" if is_revoked(fm) else ""
+        return [("approval", f"ready and not approved{why}", {})]
     return []
 
 
@@ -88,16 +91,39 @@ def _step(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
             "people": [resolve_person(owner, cfg.get("people") or [])] if owner else []}
 
 
-def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=()) -> list[dict]:
-    """One entry per thing that waits: `{spec|milestone|project|step, title, kind, since, reason,
-    minutes, people}`, oldest first. `infos` holds the open specs and those a note names; `steps` the open steps."""
+def _finding(row: dict, cfg: dict, infos: dict[str, dict]) -> dict:
+    """The entry of one row of `findings.row`. It waits for who answers for the spec it was seen in,
+    while that is open. What an agent wrote is under `reported` alone."""
+    info = infos.get(str(row["source"]["spec"])) or {}
+    seen = f" of spec {row['source']['spec']}" if row["source"]["spec"] else ""
+    asked = "asks a person" if row["status"]["state"] == "waiting" else \
+        f"went {row['ageDays']} days with no destination that leads somewhere"
+    return {"finding": row["id"], "title": f"finding {row['id']}", "kind": "finding",
+            "since": row["status"]["at"][:10], "minutes": None,
+            "reason": f"a {row['severity']} finding{seen} {asked} — "
+                      f"`{shell_line(['cq', 'specs', 'findings', row['id']])}`",
+            **{k: row[k] for k in ("severity", "theme", "source", "status", "from", "ageDays",
+                                   "overdue", "settle", "next")},
+            "reported": {k: v for k, v in row["reported"].items()
+                         if k in ("title", "recommendation", "question")},
+            "people": _responsible(info, cfg) if info.get("phase") == "plans" else []}
+
+
+def entries(infos: dict[str, dict], notes: list[dict], cfg: dict, steps=(),
+            findings=(), inherited: dict | None = None) -> list[dict]:
+    """One entry per thing that waits: `{spec|milestone|project|step|finding, title, kind, since,
+    reason, minutes, people}`, oldest first. `infos` holds the open specs and those a note names;
+    `steps` the open steps, `findings` the rows of the open findings, `inherited` the blocks
+    `parse.epics.inherited_blocks` answers."""
     found = [_step(row, cfg, infos) for row in steps]
+    found += [_finding(row, cfg, infos) for row in findings
+              if row["overdue"] or row["status"]["state"] == "waiting"]
     people_of = {}
     for key, info in infos.items():
         fm = info.get("frontmatter") or {}
         if info.get("phase") != "plans":
             continue
-        for kind, reason, extra in spec_waits(info):
+        for kind, reason, extra in spec_waits(info, inherited):
             people_of[key, kind] = _approvers(cfg) if kind == "approval" \
                 else _responsible(info, cfg)
             found.append({"spec": key, "kind": kind, "since": str(info.get("date") or ""),

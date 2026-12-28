@@ -17,8 +17,9 @@ for Impeccable and editorial media, and a human-arbitrated import path for an Im
 projection, genres, and non-web adapters.
 
 **Core fronts** (maintained actively): `knowledge`, `specs`, `git` and `components`. **Non-core
-fronts** (`design`, `ops`, `proof`, `toolchain`, `delivery`, `security`): human-only commands under
-the same names, with reduced maintenance — defect fixes, no new features. quenching is not a
+fronts** (`design`, `ops`, `proof`, `toolchain`, `delivery`, `security`, `opensource`): arguments of
+`/quenching-align`, not skills of their own (`security` through `status` only), with reduced
+maintenance — defect fixes, no new features. quenching is not a
 security boundary: the documentation makes no claim that an assistant cannot write through an
 available shell or Python interpreter.
 
@@ -47,9 +48,10 @@ and one root command spans the eight aligned fronts. The `security` and `git` ax
 | target-declared toolchain surface | `quenching-toolchain` | `/quenching-align toolchain` |
 | target-declared delivery surface | `quenching-delivery` | `/quenching-align delivery` |
 | license, community and governance artifacts | `quenching-opensource` | `/quenching-align opensource` |
+| the git, release and specs flows — a check over live answers, no tree of its own | `quenching-specs` | `/quenching-align flows` |
 | *(pillar)* — read-only security questions | `quenching-security` | **none** |
 | *(pillar)* — a repository's own git facts | `/quenching-git` | **none** |
-| **all eight aligned fronts** | *(root)* | **`/quenching-align`** |
+| **all eight aligned fronts, then `flows`** | *(root)* | **`/quenching-align`** |
 
 **The probe comes before the inventory.** Each implemented align opens by running its front's own verifier
 (`cq knowledge validate`, `cq design doctor`, `cq components doctor`/`lint`, `cq ops doctor`, `cq proof doctor`, `cq toolchain doctor`, `cq delivery doctor`, `cq opensource doctor`); a clean
@@ -68,8 +70,9 @@ the probe found it work:
 | `toolchain` | probes manifests, locks, language pins and tool configuration, applies only bounded repairs, and leaves build policy with the target owner; status is the read-only view |
 | `delivery` | probes provider-equivalent workflows, reports pipeline reachability and provenance, and leaves provider, environment, promotion, publication and permission policy with the target owner; status is the read-only view |
 | `opensource` | aggregates every owner's catalog answers into the baseline level, writes only the license, community and governance artifacts it owns from pinned templates, and leaves the license, maintainers, contact and funding to the owner; status is the read-only view |
+| `flows` | reads what `cq git`, `cq config` and `cq specs` already answer: checks required to merge, the CI proving one tree twice, guards and hooks off, a release stuck half way, keys nothing reads; says which answers the host refused, and asks for most changes one by one |
 
-The cross-front `/quenching-align` conducts the eight aligned fronts in dependency order on one nested OK and **loops
+The cross-front `/quenching-align` conducts the eight aligned fronts and then `flows` in dependency order on one nested OK and **loops
 across fronts**, because they feed each other: a spec's distillation is glossary work the
 `docs` front must then index; the design front installs product/design standards; the components front creates the rule and registry that the `docs`
 listings must carry.
@@ -87,7 +90,7 @@ That contract lives once, in
 
 **One folder per skill** — each `skills/<name>/SKILL.md` carries both the description that routes to
 it and the body that runs. A router (`quenching-specs`, `quenching-git`, `quenching-knowledge` and `quenching-components`) keeps its flows in its own `references/`, so its rows below are flows, not
-extra skills. A front (`design`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`, `security`) is no skill: it is an argument of `/quenching-align`, and its text lives in `references/<front>-align/`, published by the front's own module. The tables below are the manual, and the count is a property of their rows rather than a
+extra skills. A front (`design`, `ops`, `proof`, `toolchain`, `delivery`, `opensource`, `flows`, `security`) is no skill: it is an argument of `/quenching-align`, and its text lives in `references/<front>-align/`, published by the front's own module (`flows` by `quenching-specs`). The tables below are the manual, and the count is a property of their rows rather than a
 second structural inventory: the `5` in this heading is the manual's canonical displayed total, while
 [`tests/test_readme_surface.py`](tests/test_readme_surface.py) reads it and fails the suite whenever
 these tables and `skills/**` disagree
@@ -191,6 +194,13 @@ Actions pinned by SHA. A release shows it before the tests, and it runs on deman
 | `/quenching-align status opensource` | Reports every owner's catalog answers, the OSPS baseline level reached and `os-*` findings without writing. |
 | the readiness part of `/quenching-align status opensource` | Assesses secrets in tree and history, internal identifiers (SaaS tenants included), the owner's declared terms, attribution and the owner's license, consent and provenance evidence before a repository goes public, read-only; reports blockers, warnings and unmeasured coverage and never approves publication. |
 
+### The flows check — how the target branches, checks, releases and tracks work
+
+| Command | Does |
+| --- | --- |
+| `/quenching-align flows` | Compares the target's git, release and specs flows with what quenching recommends, over reads that already exist. A configuration key goes under the one OK; a guard, a rename, a branch rule, a hook or a release asks for its own yes. Edits no workflow. |
+| `/quenching-align status flows` | The same table, read-only: finding, conformant, not applicable or not answered, with the host's reason. |
+
 ### The security pillar — read-only repository security questions
 
 | Command | Does |
@@ -213,7 +223,7 @@ Actions pinned by SHA. A release shows it before the tests, and it runs on deman
 | `/quenching-git conflict-resolve` | Finishes a merge or rebase already stopped on a conflict: reads each side's intention in the sources, resolves hunk by hunk keeping both, runs the target's gate, and ends the operation — stopping uncommitted when the gate fails because of the resolution. |
 | `/quenching-git merge` | Merges a branch home on one of four strategies, offered and never chosen for the human. |
 | `/quenching-git sync` | Rebases a work branch onto the latest base, with `--update-refs` so a stacked branch is not orphaned. |
-| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk — nothing pruned the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and deletes only the paths the human confirms. |
+| `/quenching-git cleanup` | Prunes branches merged or gone and worktrees git still registers with no directory on disk. It also assesses the live worktrees and slots: an eligible worktree is removed, and the slot of an archived spec, or of a parked one with no commit of its own, released, only after the human picks it and confirms it is inactive. Nothing is pruned that the human did not pick from that report. It also lists the build folders `shared.buildDirs` declares and the old entries of the shared work area, and deletes only the paths the human confirms. |
 | `/quenching-git release` | Conducts one release by stages the configuration turns on: selects the specs, tests them behind a cost gate and the release window, promotes them by PR, publishes the `## X.Y.Z` changelog entry, the annotated tag and the provider's release (a GitHub Release, or on Azure DevOps the tag and its link), and returns the primary to the integration branch. `cq git release status` says where it stands, so any session resumes it. The merge into the primary asks for its own declaration. Runs only when named. |
 | `/quenching-git promote` | The promote stage of a release, alone: under the integration flow, carries the integration branch to the primary by one PR merged under the full CI, then back-merges the primary by PR when it carries what the integration branch lacks; under `shared.git.promotion: selective`, carries only the chosen specs, cherry-picked onto a promotion branch cut from the primary (`cq git inventory`, `cq git promotion-branch`); refuses under the trunk flow. |
 | `/quenching-git pr-review` | Works through a PR's unresolved review threads, one confirmation per thread. |
@@ -257,7 +267,7 @@ all run it.
 
 | Command | Does |
 | --- | --- |
-| `/quenching-align` | The one door of every front: `align [front]` converges the eight aligned fronts on ONE confirmation, or only the named one, in dependency order; `status [front]` reads a front or all of them and ends on the security audit. It never reimplements a front's verifier. |
+| `/quenching-align` | The one door of every front: `align [front]` converges the eight aligned fronts and the `flows` check on ONE confirmation, or only the named one, in dependency order; `status [front]` reads a front or all of them and ends on the security audit. It never reimplements a front's verifier. |
 
 The `specs` front has ten commands and a flow worth reading as a whole, so it gets its own section
 below.
@@ -265,15 +275,19 @@ below.
 ## The `specs` flow — the ten `/quenching-specs` flows
 
 The plugin's **spec-driven plan cycle** keeps each spec as a canonical document on the `quenching`
-branch of the code repository's remote (`"backend": "git"`), with a thin GitHub or Azure Boards
-**card** beside it as the human-facing projection. The conceptual model (thirteen sections, seven
-frontmatter records, derived stages) is identical on every backend, which is why every command
-drives `assets/bin/cq specs` (uniform `--json`, strict exit codes `0` ok · `1` findings · `2`
-refusal) rather than a repository path. The `github` and `azure-boards` backends, which keep the
-document in the tracker item, still work but are deprecated: `cq specs doctor` flags them and
-`cq specs migrate --to git` (a dry run unless `--write`) moves a repository onto the branch. Every
-command on this front reads the `/docs/` bundle as context going in and distils durable
-knowledge back out when a spec closes.
+branch of the code repository's remote, the only spec store. GitHub and Azure Boards are optional
+mirrors: a thin **card** beside the spec as the human-facing projection, off unless
+`specs.card.provider` is declared. The conceptual model (thirteen sections, seven frontmatter
+records, derived stages) does not depend on the card, and every command drives
+`assets/bin/cq specs` (uniform `--json`, strict exit codes `0` ok · `1` findings · `2` refusal)
+rather than a repository path. Every command on this front reads the `/docs/` bundle as context
+going in and distils durable knowledge back out when a spec closes.
+
+A repository whose `backend` still names a tracker, `github` or `azure-boards`, is refused
+(`sp-store-tracker-retired`). `cq specs migrate --to git` (a dry run unless `--write`) moves its
+specs onto the branch: it only reads the tracker and sets `backend` to `git` last. `cq specs
+tracker-store` answers whether specs are still kept in a tracker (exit 1 yes, 0 no, 2 when nobody
+can say).
 
 The **unit of work is a spec** — ONE canonical markdown document for its whole lifecycle. It is
 `specs/<id>.md` on the branch (`specs/archive/<id>.md` once closed), written without a checkout into
@@ -289,12 +303,11 @@ none` configures it, and `cq specs new --card <n>` adopts an existing issue. **F
 `approved`, `branch`, `reviewed`, `merge`, `outcome`); the store, git and section state record
 everything else — `ready` is a *derived* stage, and the OK to build is the
 `approved: {date, by}` stamp, where `by` is `human-in-context` (the go given in the conversation), `human` (confirmed by the client), `session`, `orchestrator-forced` or the historical `low-gear`. Four more frontmatter keys — `tags`, `assignee`, `start`, `target` — are
-**state, never records**: first-level frontmatter keys (a deprecated tracker backend stores them
-natively instead). A fifth key, `summary:`, is neither a record nor one of those four — one line
+**state, never records**: first-level frontmatter keys. A fifth key, `summary:`, is neither a record nor one of those four — one line
 saying what the spec is, written at capture and refreshed by every
 `/quenching-specs develop` pass, and it is what
 `cq specs next --front --table` prints as its `Summary` column. `.agents/quenching.json` (or the legacy `.claude/quenching.json`) is where a target declares
-`backend`, the `card`, the Azure placement (`azureStates`, `azurePlacement`, `azureColumns`) and the
+the `card`, the Azure placement (`azureStates`, `azurePlacement`, `azureColumns`) and the
 project's own `subjects`/`tagCatalog` — the closed sets `/quenching-specs create` proposes a spec's subject
 and tags from, confirmed by a human, never picked silently. Because a spec writes its durable rule
 **directly into `/docs/standards/`** (honestly `authority`-graded), there is no second store to
@@ -305,35 +318,32 @@ with its sha on the task line; step 5g never writes `origin/HEAD` and aims a dec
 write-only, nothing reads it back, so it is never a second store.
 `cq specs serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` is an alias of `cq portal serve` (below), over the root `cq specs` resolved. The old portal it served, with `--sessions`, `--chat` and the `specs.chat` keys, was removed (spec 2695, [ADR 0028](../docs/decisions/0028-aposentar-o-portal-antigo.md)). `/quenching-specs board` launches the portal.
 
-`cq config show --effective [--json]` prints every configuration key with its effective value and the layer it came from (`default`, `user`, `repository`, `branch`), plus the path and state of each layer; it only reads.
+`cq specs findings [<id>]` lists the **registry of findings**: what a review or a build saw and nobody corrected on the spot, one file each on the `quenching` branch. `cq specs finding-new` registers one, after comparing it with those already there (exit 1 shows the similar ones and writes nothing); `cq specs finding-set` gives it a destination (a question to a person, a repair, a spec), closes it or reopens it, and the first to reach the remote stands. Several ids, comma-separated, take one `--spec`, `--repair`, `--resolve` or `--dismiss` in one commit sent once; each is judged alone and named with its result. An agent does not dismiss or lower a `high` one, and resolves it only with a commit that exists, a spec archived as `done` or the person's word. `cq specs waiting` lists those that ask a person something and those 30 days without a destination. The candidates are the ones of a nearby line (10 at most) in the same file, of nearly the same words or of the same quenching code; a shared file alone is none. `/quenching-specs findings import` judges the lines of old `## Discoveries` in waves until none is left, on one yes, and `findings group` then proposes few specs for what it registered, on another. Autopilot, triage and conclude read or feed it; the rules are in [findings.md](../docs/standards/workflows/findings.md).
 
-`cq config init [--write]` seeds `.agents/quenching.json` with every adjustable default spelled out (preview without `--write`; an existing file is refused, never merged), and `cq config check [--json]` lists the seeded keys the file lacks and the leaves inside a known namespace that nothing reads, such as a typo like `shared.autonomy.maxWorker` (exit 1; `cq specs doctor` warns on the same leaves as `sp-config-unknown-leaf`). `cq doctor` prints the same list in a `config` block and only reports it; `/quenching-align` runs the check and seeds an absent file under its one authorization.
+`cq specs finding-return` sends the findings about quenching itself, seen in another repository, to quenching's own registry, **which is public**. Only `/quenching-align` calls it, and only a run by a person sends: it shows the exact file of each one and the destination, asks a yes of its own, and an unattended run only lists what waits. Seven closed values leave (the id, the severity, the flow, the step, the code, the kind of defect and the version), under a neutral author and with the day alone; no sentence somebody wrote does. Whoever may not push to quenching, by the answer of `gh`, sends nothing and nothing fails.
 
-`cq doctor` exits 1 when the repository declares a git control that does not run in this clone — `shared.git.protectBranches`, `shared.git.subjectPatterns` or `shared.gitIdentity.allowedEmails` with `core.hooksPath` unset or holding no shipped githook, or the `opencode` harness deployed without the `quenching-guard` plugin. Its JSON carries a `governance` block (`declared`, `active`, `findings`) and each finding names the command that activates the control; a repository that declares nothing has no finding. The JSON `ok` is `false` whenever a finding exists, so a script that read `cq doctor` by exit code now sees 1 where the declared governance is inert (a breaking change). `cq git hooks [--write] [--json]` activates the githooks in a clone: it previews by default, `--write` sets the local `core.hooksPath` to `.agents/quenching/assets/githooks`, and a `core.hooksPath` that already points elsewhere is refused (exit 2) and never overwritten, with what those hooks must call. The deploy still writes no git configuration.
+`cq specs repair-set <id>` writes a **repair**, the one spec that closes the reproduced findings of one review on one branch. `/quenching-specs develop repair <finding id>...` opens it, and the autopilot opens one for the findings of its own review. Each finding gets a failing test and neighbours on both sides, what must be refused and what must pass; the reviewer reads the fix again before the gate; a second defect in the same files stops the repair and sends the findings to a full spec. `cq git pr create` and `pr merge` with `--spec` refuse a repair whose review does not cover the head (`git-pr-repair-unreviewed`). `cq` checks that the cases exist, not that they are enough.
+
+`cq config show --effective [--json]` prints every configuration key with its effective value and the layer it came from (`default`, `user`, `repository`, `branch`, `local`), plus the path and state of each layer; it only reads.
+
+`cq config init [--write]` seeds `.agents/quenching.json` with every adjustable default spelled out (preview without `--write`; an existing file is refused, never merged), and `cq config check [--json]` lists the seeded keys the file lacks and the leaves inside a known namespace that nothing reads, such as a typo like `shared.autonomy.maxWorker` (exit 1; `cq specs doctor` warns on the same leaves as `sp-config-unknown-leaf`). `cq config check <key>` says only whether the file declares that key (exit 0 yes, 1 no), and `cq config unset <key> --layer <layer>` also removes a key `check` reports as unknown in that layer. `cq doctor` prints the same list in a `config` block and only reports it; `/quenching-align` runs the check and seeds an absent file under its one authorization.
+
+`cq doctor` exits 1 when the repository declares a git control that does not run in this clone — `shared.git.protectBranches`, `shared.git.subjectPatterns`, `shared.git.leakCheck: block` or `shared.gitIdentity.allowedEmails` with `core.hooksPath` unset or holding no shipped githook, or the `opencode` harness deployed without the `quenching-guard` plugin. Its JSON carries a `governance` block (`declared`, `active`, `findings`) and each finding names the command that activates the control; a repository that declares nothing has no finding. The JSON `ok` is `false` whenever a finding exists, so a script that read `cq doctor` by exit code now sees 1 where the declared governance is inert (a breaking change). `cq git hooks [--write] [--json]` activates the githooks in a clone: it previews by default, `--write` sets the local `core.hooksPath` to `.agents/quenching/assets/githooks`, and a `core.hooksPath` that already points elsewhere is refused (exit 2) and never overwritten, with what those hooks must call. The deploy still writes no git configuration.
 
 `cq doctor --antivirus [--json]` lists the paths and processes an on-access antivirus (Defender, Trend Micro) should spare for this repository — the repository (its primary worktree, never the folder that holds a separate git dir), its `<repo>-slot-*` worktrees, the quenching cache (one root: `$XDG_CACHE_HOME/quenching`, else `%LOCALAPPDATA%\quenching` on Windows, else `~/.cache/quenching`), the `.venv` and the `uv` cache — as `Add-MpPreference` commands and a plain list for a central console. It applies nothing: the exclusion is your or your IT's decision, and Tamper Protection refuses it on managed machines. It refuses outside a git repository (exit 2, `cq-antivirus-no-repo`) and when the repository root is itself a disk root, the home, the system temp or an ancestor of one (`cq-antivirus-unsafe-root`); any other listed path that broad moves to "Not listed" instead of becoming an exclusion.
 
 The repository layer is read through a configuration provider. `file` is the default and the compatibility read: with nothing declared, every value, refusal and `cq config show --effective` row is what it was, `.agents/quenching.json` included (and the legacy `.claude/quenching.json`). `QUENCHING_CONFIG_PROVIDER=<name>` (read from the environment, never from the file) selects another registered provider; a name nothing answers to is a refusal (exit 2) naming the registered providers, never a fallback to the file. Under a non-file provider the repository needs no `.agents/quenching.json`, `cq doctor` stops asking for it, `cq config show --effective` names the provider as the repository layer's source, and `cq config init` and `cq config check` refuse, because a write the provider did not receive would be a silent divergence. `cq config export [--json]` prints the repository layer as the envelope a service would hold, so the file can be loaded there and then deleted; it only reads. No service provider ships yet: this release delivers the seam.
 
-### Azure Boards sync — a local cache kept in step by service hooks
-
-With `QUENCHING_SPECS_SYNC=1` and the `azure-boards` backend, every read is answered from a per-machine cache and every write still goes through the adapter. It is off by default and wraps no other backend. The cache is not a store: Azure Boards stays the source of truth, and deleting the cache loses nothing.
-
-- **Cache location.** `<user cache dir>/quenching/azure-sync/<hash of org and project>/` (`$XDG_CACHE_HOME` or `~/.cache`), one JSON file per work item plus `meta.json`, outside the repository. No credential is stored.
-- **Staleness.** Each entry carries the `rev` it was read at. A service-hook event or a reconciliation that names a higher `rev` marks it stale and the next read refetches it. Without a receiver, the staleness bound is `QUENCHING_SYNC_RECONCILE_S` (default `300` seconds): a read past it reconciles first. With a receiver, a change is seen on the next read after the event arrives. A write based on a stale read is refused by the adapter's `rev` test, never applied.
-- **Verbs.** `cq specs sync status` (path, items, stale count, last reconciliation), `cq specs sync reconcile` (diff every id and `rev` against Azure, refetch what changed, drop what left), `cq specs sync apply` (one service-hook event on stdin, for any receiver that is not ours) and `cq specs sync serve [--host 127.0.0.1] [--port N]`.
-- **Receiver.** `cq specs sync serve` listens on loopback only (any other host is refused) at `POST /hooks/azure`, reconciles in the background every `QUENCHING_SYNC_RECONCILE_S`, and answers `401` without the secret, `405` off POST, `400` for an unreadable event, `413` past 1 MiB. Reaching it from Azure DevOps (a tunnel, a reverse proxy) is the operator's.
-- **Hook payload and secret.** Create a service hook for `Work item created`, `updated`, `deleted` and `restored` with the Web Hooks consumer, basic authentication (any user name; the password is the secret), resource details `All`. The server reads the secret from `QUENCHING_SYNC_HOOK_SECRET` in its environment: it is never an argument, never logged and compared in constant time. The event is read as `resource.workItemId` (updated) or `resource.id`, and `resource.rev` or `resource.revision.rev`; the shape follows the public documentation and the first real delivery is yours to check.
-
-**The project portal is the interface of configuration and board (the *única interface*):** `cq portal serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` serves the repository holding the current directory: the shell ported from bricksmith (side navigation, top bar, `Ctrl+K` palette, hash routes, light and dark themes) over that project's store, with the panels Início, Tarefas, Portfólio, Configuração and Deploy. The Configuração panel edits the keys through `cq config set|unset`, with a preview and a confirmation. Loopback only, a per-run token on every call, `Host`/`Origin` validated, `--read-only` disables writes on the server; writes go through the CLI's own verbs, so refusals keep the CLI's code. The multi-project central server and `cq portal add|remove|list|recent|info|bench` were removed (spec 2691).
+**The project portal is the interface of configuration and board (the *única interface*):** `cq portal serve [--port N] [--host 127.0.0.1] [--read-only] [--open] [--json]` serves the repository holding the current directory: the shell ported from bricksmith (side navigation, top bar, `Ctrl+K` palette, hash routes, light and dark themes) over that project's store, with the panels Início, Tarefas, Portfólio, Configuração, Deploy and Ajuda. The Configuração screen shows every key by section, with what it changes, its value in each layer (default, user, project, branch and local) and which one wins; it edits all of them, structured catalogs included, and shows the lines that change in each file before writing. A project's own extension declares its settings to the same screen. The Ajuda screen documents what quenching delivers, with a page for each vertical, a search, frequent questions and a glossary, in Portuguese and in English; an extension adds its own pages to it. Loopback only, a per-run token on every call, `Host`/`Origin` validated, `--read-only` disables writes on the server; writes go through the CLI's own verbs, so refusals keep the CLI's code. The multi-project central server and `cq portal add|remove|list|recent|info|bench` were removed (spec 2691).
 
 | Command | Role |
 | --- | --- |
 | `/quenching-specs` | The single entry point of the specs flows: picks `create`, `develop`, `execute`, `conclude`, `triage`, `status`, `orchestrate`, `handoff` or `po` by the flow you name or the spec's stage, and loads that flow's reference. No alias entry stands for a flow. |
+| `/quenching-specs findings` | The one place that asks about findings: groups them by theme, most severe first, asks through the client's question tool with the recommended option first, and records each answer as repair, spec or dismissed. `conclude`, `autopilot` and `align` only count the ones waiting. |
 | `/quenching-specs status` | The front's only **read-only** view: specs by derived stage with task progress, the frontmatter records as the history they narrate, the verifier results, and provider configuration findings. |
 | `/quenching-specs create` | ONE spec in `plans/`, ONE call, ONE closing screen — effort proportional to input, never an interrogation. A sentence becomes `## Problem` and `summary:`; a Claude Code plan file becomes every section it actually supports, mapped and never invented. Subject, type, tags and `complexity` are resolved and written with the capture, then shown — corrected or not — on the one screen at the end, which also offers to hand straight into `/quenching-specs develop` — whether that pass asks anything is the `complexity` the same screen shows. |
 | `/quenching-specs develop` | Two operations in ONE pass, both derived and neither offered as a choice: **compose** takes the spec from wherever its derived stage leaves it to a closed ten-section ready set, and **refine** argues with the composed spec and may overturn anything in it, the proposal included. Discovery resolution opens the pass, the approval close ends it — recommending approve, refine, or refine with the premortem against the spec's own signals. Questions grouped by dependency, each with an inline recommendation; one edit per pass, records `refined:`. Never edits code. |
-| `/quenching-specs execute` | Builds `## Tasks` one verified commit at a time: clean tree required, a worktree taken inline when it starts from the base branch, `verify:` run under the spec's declared policy, four-item diff self-review, then the box ticked with the subject of the commit it is about to make (`cq specs task --check --subject`) so code and box land in ONE commit. Writes only the `/docs/standards/` a task explicitly names; everything else is one `cq specs discover` line. Marks an isolated branch's own description with the slug(s) it built there — never on the base — so `conclude` can self-discover it later. Stops at the last commit. |
+| `/quenching-specs execute` | Builds `## Tasks` one verified commit at a time: clean tree required, a worktree taken inline when it starts from the base branch, `verify:` run under the spec's declared policy, four-item diff self-review, then the box ticked with the subject of the commit it is about to make (`cq specs task --check --subject`) so code and box land in ONE commit. Writes only the `/docs/standards/` a task explicitly names; everything else is one finding in the registry (`cq specs finding-new`). Marks an isolated branch's own description with the slug(s) it built there — never on the base — so `conclude` can self-discover it later. Stops at the last commit. |
 | `/quenching-specs conclude` | Closes a spec out, resumable, **merging last**: whole-branch review (`reviewed:`), the emergent `/docs/`, the archive with `outcome: done` (refuses on open boxes unless forced) or `abandoned` (always allowed), ONE distillation pass, the flow sweep that captures each defect of the project's own automation as its own spec — never developed in this run —, the release obligations your standards attach to the merge itself (a version bump, a changelog entry — never a spec task) — all on the work branch — and only then the merge, stamped as `merge: {strategy, subject, pr}` once it is confirmed, by the **route** you chose alongside the strategy: local, or a pull request where `gh` resolves the repo (pushed, opened and merged in one consented block, with `pr:` recorded). Called with no `--spec`, reads the branch's own marking first — one valid slug resolves silently, several ask, none falls to a diff-measured offer to materialize a minimal spec — before falling back to a plain list-and-ask. Nothing is committed to the base after it. |
 | `/quenching-specs improve` | **Typed only.** Maps a repository's genuinely relevant improvement opportunities with read-only scouts (evidence, consequence, no duplicate of an open spec, at most 15), settles the owner's decisions in rounds (the epic's autonomy policy among them, written into its `## Design`), and turns the approved part of the plan into an epic with member specs. Never builds. |
 | `/quenching-specs orchestrate` | Launches the `spec-orchestrator` agent over an epic id or a list of spec ids: dependency waves, at most 3 workers, a result accepted only on a `spec-verifier` PASS. A pre-check separates the specs that run alone from those that need a human (develop now, launch the independent subset, or `--autonomous`, which stamps `by=orchestrator-forced`); without `--autonomous` a `medium`+ spec with no `approved` comes back `blocked` as `needs-approval`. A thin launcher; the protocol lives in `agents/spec-orchestrator.md`. A spec is accepted as done only when archived with an Outcome, and a worker `blocked` with a `needs-human:` note is never re-spawned: its question goes to the human. |
@@ -341,7 +351,7 @@ With `QUENCHING_SPECS_SYNC=1` and the `azure-boards` backend, every read is answ
 | `/quenching-specs autopilot` | **Typed only.** The invocation is the human's delegation for an unattended run: rounds of health, queue (each loose spec proves relevance or is abandoned with evidence), the `/quenching-specs improve` map decided by the conductor as delegated owner, an epic with the dated autonomy policy in its `## Design`, the `spec-orchestrator` with `autonomous`, a read-only correctness review per epic, whose reproduced findings become next-round specs, then the gate. Never forces a decision that widens a grant or an executing surface — those go to a human epic. Runs ONE round by default; `--until-dry` or `--until` repeat rounds (a resumable round record, the next round in a fresh context) until the deadline or a whole round produces no spec with evidence and consequence, and `--max-launches` (provisional 40) caps the launches of the whole tree. |
 | `/quenching-specs triage` | Ranks the whole front in ONE confirmed table, writing `priority: {level, criticality, complexity, date}` per spec and nothing else — merging, never clobbering a human's ranking. |
 | `/quenching-specs po` | The digital PO agent: opens on the `specs_read(verb="context")` snapshot and runs one playbook — critical demands (class of service, cost of delay, expedite WIP, duplicates), deadlines (the Monte Carlo `forecast` p85 as the proposed due, percentiles in plain words, `insufficient-history` said as such), preparation (epic splits, scope per team and person, the next items of the ranking made ready to build), the weekly review, or a chat — and shows every write as ONE proposal table with its evidence and role. Writes only what the human approved; never `priority` (triage's) or `approved` (develop's), never an invented override. |
-| `/quenching-specs board` | Human-only. Starts `cq portal serve` in the background and prints the URL: the project portal (board by derived stage with rank moves, spec detail, epics with waves, Esperando, portfolio and Gantt, capture, note) over the same backend as the CLI. An agent-opened one never approves: the person opens their own. `--read-only` disables writes on the server. |
+| `/quenching-specs board` | Runs only when the request names it. Starts `cq portal serve` in the background and prints the URL: the project portal (board by derived stage with rank moves, spec detail, epics with waves, Esperando, portfolio and Gantt, capture, note) over the same backend as the CLI. An agent-opened one never approves: the person opens their own. `--read-only` disables writes on the server. |
 
 ### The quenching MCP server — the CLI catalog and references
 
@@ -401,11 +411,11 @@ Write verbs (`specs_write`) run the same CLI verbs, in the same process, and add
 | Verb (`specs_write`) | Arguments | Does |
 |---|---|---|
 | `create` | `name`, `title`, `type`, `tags`, `complexity`, `verification`, `level`, `sections` | captures a spec into `plans/`, its first bodies (`## Problem` among them) in the same write |
-| `section_write` | `spec`, `heading`, `body`, `scope`, `sections` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call) |
+| `section_write` | `spec`, `heading`, `body`, `scope`, `sections`, `append` | replaces ONE section, or several in one atomic write (up to 200,000 characters per call); `append` adds to the section instead, and a replacement that drops lines answers the way back |
 | `record` | `spec`, `name`, `fields` | merges fields into a record; only `approved` is gated |
 | `task` | `spec`, `action` (check, uncheck, block, descope), `task`, `reason`, `subject`, `commit` | moves one checkbox |
 | `epic_add` | `epic`, `spec`, `after`, `group`, `label`, `move` | lists a spec as an epic item |
-| `discover` | `spec`, `text` | appends one line to `## Discoveries` |
+| `discover` | `spec`, `text` | appends a `blocked:`, `unblocked:`, `decision:` or `claim:` line to the spec |
 | `level` | `spec`, `value` (`epic`), `clear` | reads one spec's level, declares it an epic or withdraws the declaration |
 | `promote` | `spec`, `to`, `outcome`, `dry_run` | moves between `plans/` and `archive/`, stamping the outcome; `dry_run` reports the move or the gate that refuses it and writes nothing; never forced |
 
@@ -417,7 +427,8 @@ changes. The server writes `approved`'s `date` and `by=human` after the accept (
 repeat `by` or today's `date`), and only on a spec that met the ready gate (`mcp-not-ready`
 otherwise, before the question). `by=human-in-context`
 is the go the human already gave in the conversation (develop's closing sheet, execute's inline yes):
-it writes without asking, so the same go is never asked twice, still only on a ready spec.
+it writes without asking, so the same go is never asked twice, still only on a ready spec. `cq specs record <id> approved` refuses
+an unready spec with the same `mcp-not-ready`.
 
 What the flow concludes after that approval writes without asking: the `reviewed`, `merge` and
 `outcome` records and the `promote` verb run as the CLI verbs do. The archive is refused (exit 2) only
@@ -533,7 +544,7 @@ model. Develop, triage, conclude, the spec-orchestrator, spec-verifier, spec-rev
 | `/quenching-specs triage` | **`model: opus`**, no `effort` override — the *reading* is cheap (a few small frontmatter blocks) but the *output* is a ranking grounded in `vision/`, which is exactly the judgment the top tier exists for; the human plan-gate contains misjudgment but should not have to catch it. No sub-agents |
 | `/quenching-specs status` | **no pin**, no sub-agents, **no `Write`/`Edit` in `allowed-tools`** — it classifies against a fixed finding vocabulary it does not own, and `cq specs status` is scoped to full-progress plans rather than run per plan. The former `effort: low` was dropped for the cache trap: a read-only view is not worth invalidating the session's prompt cache |
 | `/quenching-knowledge status` | **no pin**, no sub-agents, **no `Write`/`Edit` in `allowed-tools`** — the `docs` counterpart of the row above, and its `effort: low` was dropped for the same reason. Both bodies also forbid `context: fork` by name: each doubles as a sweep's preview, and the report has to land in the conversation where the OK will be given |
-| `/quenching-specs board` | **no pin**, `disable-model-invocation: true`, `Bash(cq:*)` only — a launcher over `cq portal serve`; the server is stdlib Python and its assets live in `assets/portal/shell/` (Preact and htm vendored and pinned, no build, no CDN) |
+| `/quenching-specs board` | **no pin**, runs only when the request names it, `Bash(cq:*)` only — a launcher over `cq portal serve`; the server is stdlib Python and its assets live in `assets/portal/shell/` (Preact and htm vendored and pinned, no build, no CDN) |
 | `/quenching-specs orchestrate` | **no pin**, no `Write`/`Edit` in `allowed-tools` — a launcher; the plugin ships five agents in `agents/` that carry the pins: `spec-orchestrator` opus/medium, `spec-runner` sonnet/medium (opus when `complexity: high`, passed by the orchestrator), `spec-verifier` and `spec-scout` sonnet/low, `spec-reviewer` opus/high (read-only, once per epic, launched by the autopilot conductor, not by the orchestrator). No spec route runs on haiku: the small-tier rung is per task, inside execute. |
 | `/quenching-specs conclude` | **`model: opus`** when a human invokes it directly (under the `spec-runner` it runs on the runner's model, sonnet or opus by `complexity`, because the pin does not switch the runner's session), no sub-agents — the branch review, the merge choice, the outcome, and the distillation are all judgment; there is nothing mechanical here to downgrade, and the review reads a whole branch diff for coherence rather than one task's |
 | `/quenching-knowledge glossary-backfill` | **no pin** on the orchestrator (the former inline `effort: medium` charged the cache trap); slice sub-agents `model: haiku` + `effort: low` (pure extraction, cross-checked by the orchestrator) — a sub-agent's pin is cache-safe, it has its own context. `Bash` scoped to `python3`/`py`: its reading is `Grep`/`Glob`/`Task`, and the checker is the only shell it runs |
@@ -654,9 +665,11 @@ the deployed one for the same command names. Migrate a target once:
    `AGENTS.md` (legacy `CLAUDE.md`), hooks and scripts — from `/quenching-<module>:<front>:<verb>`
    to `/quenching-<vertical> <flow>`.
 
-The accessory plugins (the HUD, the Specs panes, the prompt-cache band and the quota band, for
-Claude Code and OpenCode) are retired too: the per-user bootstrap installs none of them, and `.quenching/bootstrap/bootstrap.sh --cleanup-plugins` (`--write` to apply)
-unregisters the ones still installed.
+The accessory plugins for Claude Code, and the HUD and the Specs panes for OpenCode, are retired too:
+`.quenching/bootstrap/bootstrap.sh --cleanup-plugins` (`--write` to apply) unregisters the ones still
+installed. For OpenCode, the same script installs the prompt-cache and quota bands:
+`.quenching/bootstrap/bootstrap.sh` says what each one reads and does, `--write` installs them, and
+`--without-plugin <name>` leaves one out for good.
 
 Nothing in the target's `/docs/`, `.agents/quenching.json` (or legacy `.claude/quenching.json`) or
 spec store changes. A project that only read another project's specs through the retired reader
@@ -689,10 +702,18 @@ them, and `cq deploy --target <repo> --check` reports drift in between. Going ba
 git checkout, to a source that lacks the commit the target was deployed from, needs
 `--allow-regress`; without it `--write` refuses and lists the commits that would be taken back.
 
+A release may ask something of the repository itself. The deploy reads the installed version, asks
+each upgrade action's read-only checks and prints what is pending, in order; it runs none of them.
+The pending ids stay in `.agents/.quenching-upgrade.json`, `cq doctor` names them and
+`/quenching-align` handles them before its first front. `cq deploy --actions` lists them again, with
+the command line or the steps of each, and `cq deploy --settle-actions` drops what is done. See
+[`architecture/upgrade-actions.md`](../docs/standards/architecture/upgrade-actions.md).
+
 The release history is kept in the root [`CHANGELOG.md`](../CHANGELOG.md). The plugin version is
 updated only by a deliberate release; `cq specs release <version>` checks the changelog entry,
 updates the published artifacts in lockstep and annotates the tag with the entry, and
-`cq git release push <version>` sends the primary branch and the tag together, and
+`cq git release push <version>` sends the primary branch and the tag together (an agent's call takes a
+person's confirmation, unless the remote's default branch declares `shared.git.agentRelease: true`), and
 `cq git release publish <version>` turns the pushed tag into the GitHub Release. See
 [`ci-cd/versioning-release.md`](../docs/standards/ci-cd/versioning-release.md) for the release
 contract.

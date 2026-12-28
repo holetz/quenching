@@ -1,0 +1,10 @@
+{
+  "version": "13.1.0",
+  "title": "Remove shared.guidance.develop, a key no flow reads",
+  "runner": "agent",
+  "applies": {"cq": ["config", "check", "shared.guidance.develop"], "yes": 0},
+  "done": {"cq": ["config", "check", "shared.guidance.develop"], "yes": 1},
+  "do": [
+    "Show the value `.agents/quenching.json` declares for shared.guidance.develop to the person, then run `cq config unset shared.guidance.develop --layer project`."
+  ]
+}

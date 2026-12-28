@@ -115,7 +115,7 @@ class Patterns(LeakEnv):
     def test_slug_of_a_root_home_ignores_a_flag_and_a_word_ending_in_it(self):
         slug = "-" + "root"
         text = f"run cq --root . then temp{slug} and {slug}-repo\n"
-        with mock.patch.dict(os.environ, {"HOME": "/root"}):
+        with mock.patch.dict(os.environ, {"HOME": "/" + "root"}):
             pat = leak.path_patterns()["home-slug"]
             self.assertEqual([m.group() for m in pat.finditer(text)], [slug])
             self.assertEqual(leak.normalize_paths(f"run cq --root . then temp{slug}\n"),
@@ -138,6 +138,16 @@ class Patterns(LeakEnv):
 
 
 class Normalize(LeakEnv):
+    def test_a_root_home_finds_a_real_path_and_nothing_in_the_tracked_tree(self):
+        home = "/" + "root"
+        repo = str(pathlib.Path(__file__).resolve().parents[2])
+        with mock.patch.dict(os.environ, {"HOME": home}):
+            pats = leak.path_patterns()
+            self.assertEqual(["home-path"], [f.label for f in leak.scan_text(
+                "f", f"see {home}/.ssh/id", pats)])
+            self.assertEqual(["home-path"], [f.label for f in leak.scan_text("f", home, pats)])
+            self.assertEqual([], [f.render() for f in leak.scan_all(repo, pats)])
+
     def test_scratchpad_root_home_and_slug_get_their_relative_form(self):
         scratch = "/tmp/claude-1000/-home-alice-repo/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b/scratchpad"
         text = (f"a {scratch}/out.txt\nb {HOME}/repo/docs/index.md\nc {HOME}/repo\n"
@@ -191,6 +201,17 @@ class Scans(LeakEnv):
         found = leak.scan_staged(self.repo, leak.patterns())
         self.assertEqual({(f.where, f.line, f.label) for f in found},
                          {("git config user.email", 1, "denylist:3"), ("b.txt", 2, "azure-databricks-host")})
+
+    def test_staged_reads_each_file_whole_and_a_term_anchored_to_a_line(self):
+        self.denylist.write_text("^acme$\n", encoding="utf-8")
+        for name, body in (("a b.txt", "one\nacme\n"), ("c.txt", ""), ("d.bin", "\0acme\n"),
+                           ("e.txt", f"x\n{DATABRICKS_HOST}\ny")):
+            pathlib.Path(self.repo, name).write_text(body, encoding="utf-8")
+        git(self.repo, "add", ".")
+        found = leak.scan_staged(self.repo, leak.patterns())
+        self.assertEqual([("a b.txt", 2, "denylist:1"), ("d.bin", 1, "denylist:1"),
+                          ("e.txt", 2, "azure-databricks-host")],
+                         [(f.where, f.line, f.label) for f in found])
 
     def test_push_scans_headers_and_added_lines_of_unpublished_commits(self):
         base = git(self.repo, "rev-parse", "HEAD").strip()
@@ -298,12 +319,13 @@ class Scans(LeakEnv):
         found = leak.scan_staged(self.repo, leak.patterns(generic_only=True))
         self.assertEqual([(f.where, f.label) for f in found], [("a.txt", "home-path")])
 
-    def test_all_scans_tracked_files_and_skips_binaries(self):
+    def test_all_scans_tracked_files_one_holding_a_nul_byte_included(self):
         pathlib.Path(self.repo, "bin.dat").write_bytes(b"\0" + DATABRICKS_HOST.encode())
         pathlib.Path(self.repo, "c.md").write_text(f"{HOME}/secret\n", encoding="utf-8")
         git(self.repo, "add", ".")
         found = leak.scan_all(self.repo, leak.patterns(generic_only=True))
-        self.assertEqual([(f.where, f.label) for f in found], [("c.md", "home-path")])
+        self.assertEqual([(f.where, f.label) for f in found],
+                         [("bin.dat", "azure-databricks-host"), ("c.md", "home-path")])
 
 
 if __name__ == "__main__":

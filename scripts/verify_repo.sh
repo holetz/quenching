@@ -8,6 +8,18 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
+# `--ci-proved` is the release's gate when the CI's full gate already judged HEAD's content
+# (`scripts/toolchain/ci_proof.py`): the same steps, with the unit suite cut to the tests that run
+# skipped. A proof that fails or cannot be read leaves the whole gate.
+CI_PROVED_ASKED=0
+case "${1:-}" in
+  "") ;;
+  --ci-proved) CI_PROVED_ASKED=1 ;;
+  *) printf 'FAILED: unknown argument "%s" (the only one is --ci-proved)\n' "$1" >&2; exit 2 ;;
+esac
+CI_PROVED=0
+RAN_STEPS=()
+
 # A harness that runs the gate exports its own live session selector (OPENCODE_SESSION_ID here).
 # A test that resolves a session must never measure the operator's session: the tree decides.
 unset OPENCODE_SESSION_ID CLAUDE_CODE_SESSION_ID
@@ -29,13 +41,17 @@ python3() { "$GATE_PYTHON" "$@"; }
 export GATE_PYTHON
 export -f python3  # the bash checks this gate starts (citation-check) call `python3` too
 
-# `QUENCHING_GATE_PART=i/n` runs one part of the suite (CI only, `ci-develop.yml`): every part runs
-# its share of the selected test files, part 1 also runs every step that is not pytest, and
-# `QUENCHING_GATE_PART_MANIFEST` receives what the parts are checked against. Unset, the gate is
-# whole. Both are unexported, so a test that starts a gate of its own never inherits a part.
+# `QUENCHING_GATE_PART=i/n` runs one part of the suite (CI only, `ci-develop.yml` and `ci.yml`):
+# every part runs its share of the selected test files, part 1 also runs every step that is not
+# pytest, and `QUENCHING_GATE_PART_MANIFEST` receives what the parts are checked against.
+# `QUENCHING_GATE_PART_COVERAGE` measures the part and receives its coverage data; the job that sums
+# the parts checks the floor. Unset, the gate is whole. All are unexported, so a test that starts a
+# gate of its own never inherits a part. What another part or job runs prints `DEFERRED:`, because
+# the release runs locally every step the CI printed as `SKIPPED:`.
 GATE_PART="${QUENCHING_GATE_PART:-}"
 GATE_PART_MANIFEST="${QUENCHING_GATE_PART_MANIFEST:-}"
-unset QUENCHING_GATE_PART QUENCHING_GATE_PART_MANIFEST
+GATE_PART_COVERAGE="${QUENCHING_GATE_PART_COVERAGE:-}"
+unset QUENCHING_GATE_PART QUENCHING_GATE_PART_MANIFEST QUENCHING_GATE_PART_COVERAGE
 
 # `cq git pr merge` accepts a relaxed-CI merge only on this record: HEAD, the exit this gate ends
 # with, its scope and whether the tree was clean. It is cleared now and written by the EXIT trap, so
@@ -65,6 +81,8 @@ finish_gate() {
   # A part is a subset of the gate: its record says so, and no merge accepts it as proof.
   local scope="${TEST_SCOPE:-unknown}"
   if [ -n "$GATE_PART" ]; then scope=part; fi
+  # The suite ran in the CI, not here: no merge takes this record for a whole local gate.
+  if [ "${CI_PROVED:-0}" = 1 ]; then scope=ci-proved; fi
   python3 -m scripts.toolchain.gate_record write --exit "$rc" --scope "$scope" || true
   # After a red suite: the command that reruns only its failed tests, printed last and never run.
   if [ "$rc" -ne 0 ] && [ -f "${RED_RECORD:-}" ]; then python3 -m scripts.toolchain.rerun "$RED_RECORD" >&2 || true; fi
@@ -84,6 +102,7 @@ record_failure() {
 run_check() {
   local name="$1"
   shift
+  RAN_STEPS+=("$name")
   printf '\n==> %s\n' "$name"
   printf '+ '
   printf '%q ' "$@"
@@ -189,13 +208,17 @@ doc = json.load(sys.stdin)
 plugins = ("integrations/", "scripts/verify_repo.sh")
 # The hooks conformance corpus is also read by the integrations/opencode-guard tests.
 plugins += ("quenching/tests/fixtures/hooks/",)
+# The cache band compares this price table with the one the opencode-cache plugin ships.
+pricing = "quenching/assets/bin/quenching/session/pricing.json"
+plugins += (pricing,)
 changed = doc["changed"]
 unreadable = doc.get("diffUnreadable", False)
 def hit(prefixes):
     return unreadable or any(p == q or p.startswith(q if q.endswith("/") else q + "/") for p in changed for q in prefixes)
 print("PLUGINS\t" + ("1" if hit(plugins) else "0"))
 for band in ("quota", "cache"):
-    print(band.upper() + "\t" + ("1" if hit(("integrations/opencode-" + band, "scripts/verify_repo.sh")) else "0"))
+    reads = (pricing,) if band == "cache" else ()
+    print(band.upper() + "\t" + ("1" if hit(("integrations/opencode-" + band, "scripts/verify_repo.sh") + reads) else "0"))
 ')"; then
       while IFS=$'\t' read -r tag value; do
         case "$tag" in
@@ -241,13 +264,21 @@ for test in doc["tests"]:
 fi
 
 # Split the selection: the parts are disjoint and add up to it (`scripts/toolchain/shard.py`). A
-# coverage floor cannot be proved on a piece of the suite, so a measured run stays whole in part 1.
+# coverage floor cannot be proved on a piece of the suite, so a measured run stays whole in part 1
+# unless the caller takes each part's data to sum it.
 # A part with no file says so and skips pytest; a part with files keeps every pytest exit, 5 included.
 SKIP_SCOPE=" (QUENCHING_TEST_SCOPE=affected)"
+if [ -n "${GATE_PART_COVERAGE:-}" ]; then
+  if [ -z "$GATE_PART" ] || [ -z "$GATE_PART_MANIFEST" ] || [ "$WITH_COVERAGE" != 1 ]; then
+    printf 'FAILED: QUENCHING_GATE_PART_COVERAGE needs a part, its manifest and the full scope\n' >&2
+    exit 2
+  fi
+  rm -f "$GATE_PART_COVERAGE"
+fi
 if [ -n "$GATE_PART" ]; then
   shard_args=(split --part "$GATE_PART" --seed "${PYTEST_RANDOMLY_SEED:-}")
   if [ -n "$GATE_PART_MANIFEST" ]; then shard_args+=(--manifest "$GATE_PART_MANIFEST"); fi
-  if [ "$WITH_COVERAGE" = 1 ]; then shard_args+=(--whole); fi
+  if [ "$WITH_COVERAGE" = 1 ] && [ -z "${GATE_PART_COVERAGE:-}" ]; then shard_args+=(--whole); fi
   if [ -z "$SUITE_SKIP" ]; then shard_args+=("${TARGETS[@]}"); fi
   PART_LINES="$(python3 -m scripts.toolchain.shard "${shard_args[@]}")"
   TARGETS=()
@@ -261,6 +292,33 @@ if [ -n "$GATE_PART" ]; then
   fi
 fi
 # end split
+
+# ci proof
+if [ "$CI_PROVED_ASKED" = 1 ]; then
+  printf '\n==> CI proof of HEAD\n'
+  # The release writes its CHANGELOG entry before the gate; any other change is a content the CI
+  # never saw.
+  if ! git diff --quiet HEAD -- . ':(exclude)CHANGELOG.md'; then
+    printf 'the tree differs from HEAD beyond CHANGELOG.md — the whole gate runs.\n'
+  # What pytest could load and the CI never saw; only the committed ignore rules hide a file.
+  elif ! CI_LOOSE="$(git ls-files --others --exclude-per-directory=.gitignore -- '*.py' '*.so' '*.pyd' \
+      ':(glob)**/pytest.ini' ':(glob)**/.pytest.ini' ':(glob)**/pytest.toml' ':(glob)**/.pytest.toml' \
+      ':(glob)**/tox.ini' ':(glob)**/setup.cfg' ':(glob)**/pyproject.toml')"; then
+    printf 'the untracked files cannot be listed — the whole gate runs.\n'
+  elif [ -n "$CI_LOOSE" ]; then
+    printf 'untracked, and pytest may load it — the whole gate runs (move it and run again):\n%s\n' "$CI_LOOSE"
+  elif python3 -m scripts.toolchain.ci_proof --commit HEAD --write "$GATE_TMP"; then
+    CI_PROVED=1
+    WITH_COVERAGE=0
+    TARGETS=()
+    while IFS= read -r value; do
+      if [ -n "$value" ]; then TARGETS+=("${value%$'\r'}"); fi
+    done < "$GATE_TMP/skipped-tests"
+  else
+    printf 'the whole gate runs.\n'
+  fi
+fi
+# end ci proof
 
 # A red suite records its failures and the gate prints the command that reruns only those
 # (`scripts/toolchain/rerun.py`). It never runs it: the gate stays red. The last run's record goes
@@ -282,15 +340,43 @@ if [ "$WITH_COVERAGE" = 1 ]; then
     export COVERAGE_CORE=sysmon
   fi
   rm -f "$COVERAGE_FILE" "$COVERAGE_FILE".*
-  pytest_args+=(--cov=quenching/assets/bin/quenching --cov-report="json:$COVERAGE_JSON")
+  pytest_args+=(--cov=quenching/assets/bin/quenching)
+  # An empty report keeps the data file and writes nothing else.
+  if [ -n "$GATE_PART_COVERAGE" ]; then
+    pytest_args+=(--cov-report=)
+  else
+    pytest_args+=(--cov-report="json:$COVERAGE_JSON")
+  fi
 fi
 if [ -n "${PYTEST_RANDOMLY_SEED:-}" ]; then
   pytest_args+=("--randomly-seed=$PYTEST_RANDOMLY_SEED")
 fi
-if [ -n "$SUITE_SKIP" ]; then
+if [ "$CI_PROVED" = 1 ]; then
+  if [ "${#TARGETS[@]}" -eq 0 ]; then
+    printf '\n==> unit tests\nSKIPPED: the CI ran the whole suite on this content and skipped no test.\n'
+  else
+    run_check "unit tests (only those the CI skipped)" \
+      uv run python -m pytest "${pytest_args[@]}" -rs
+  fi
+  printf '\n==> coverage floor\nSKIPPED: the CI run that proved HEAD checked the floor.\n'
+# suite of a measured part
+elif [ -n "$GATE_PART_COVERAGE" ]; then
+  if [ -n "$SUITE_SKIP" ]; then
+    printf '\n==> unit tests\nFAILED: %s, and a full gate has no empty part.\n' "$SUITE_SKIP" >&2
+    record_failure "unit tests"
+  else
+    run_check "unit tests (randomized order, parallel, measured)" \
+      uv run python -m pytest "${pytest_args[@]}"
+    run_check "coverage data of the part" \
+      python3 -m scripts.toolchain.shard seal --manifest "$GATE_PART_MANIFEST" \
+      --data "$COVERAGE_FILE" --coverage "$GATE_PART_COVERAGE"
+  fi
+  printf '\n==> coverage floor\nDEFERRED: the job that sums the parts checks it on their combined data.\n'
+# end suite of a measured part
+elif [ -n "$SUITE_SKIP" ]; then
   printf '\n==> unit tests\nSKIPPED: %s%s.\n' "$SUITE_SKIP" "$SKIP_SCOPE"
   if [ "$WITH_COVERAGE" = 1 ]; then
-    printf '\n==> coverage floor\nSKIPPED: part 1 measures the whole suite and checks the floor.\n'
+    printf '\n==> coverage floor\nDEFERRED: part 1 measures the whole suite and checks the floor.\n'
   else
     printf '\n==> coverage floor\nSKIPPED: QUENCHING_TEST_SCOPE=affected runs a subset; the full gate checks the floor.\n'
   fi
@@ -323,7 +409,7 @@ fi
 unset QUENCHING_RED_RECORD
 # The steps that are not pytest run once, in part 1.
 if [ -n "$GATE_PART" ] && [ "${GATE_PART%/*}" != 1 ]; then
-  printf '\n==> other steps\nSKIPPED: part 1 runs the steps that are not pytest.\n'
+  printf '\n==> other steps\nDEFERRED: part 1 runs the steps that are not pytest.\n'
   if [ -z "${FAILED_STEPS[*]-}" ]; then
     printf '\nRepository verification passed (part %s).\n' "$GATE_PART"
     exit 0
@@ -380,7 +466,7 @@ run_check "components doctor" \
 run_check "components lint" \
   python3 quenching/assets/bin/cq --root quenching components lint --json
 run_check "bench (fixed cost and flow ceilings)" \
-  python3 quenching/assets/bin/cq components bench --layers superficie --json
+  python3 quenching/assets/bin/cq components bench --layers superficie,direcionamento
 run_check "harness (AGENTS.md)" \
   python3 scripts/check_claude_harness.py
 run_check "docs bundle" \
@@ -439,6 +525,18 @@ package_step() {
 can_typecheck() {
   if [ -d "integrations/$1/node_modules" ] && command -v npm >/dev/null 2>&1; then echo 1; else echo 0; fi
 }
+# A `package_step` that reads `node_modules`: over an install that differs from its lockfile it fails
+# by name without running. A step that would not run keeps `package_step`'s own answer.
+installed_step() {
+  local name="$1" ready="$2" stale
+  if [ "$ready" = 1 ] && ! stale="$(python3 -m scripts.toolchain.npm_stale "integrations/${name%% *}")"; then
+    printf '\n==> %s\n' "$name"
+    printf 'FAILED: %s — %s\n' "$name" "${stale:-the stale-install check did not run}" >&2
+    record_failure "$name (stale node_modules)"
+  else
+    package_step "$@"
+  fi
+}
 can_strip_types() {
   if command -v node >/dev/null 2>&1 && node --experimental-strip-types -e '' >/dev/null 2>&1; then echo 1; else echo 0; fi
 }
@@ -451,7 +549,7 @@ if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-quota checks" "$INTEGRATIONS_SKIP_REASON"
 else
   if [ "$QUOTA_TOUCHED" = 1 ]; then install_on_ci opencode-quota; fi
-  package_step "opencode-quota typecheck" "$(can_typecheck opencode-quota)" "$QUOTA_TOUCHED" \
+  installed_step "opencode-quota typecheck" "$(can_typecheck opencode-quota)" "$QUOTA_TOUCHED" \
     "integrations/opencode-quota/node_modules is absent (run \`npm ci\` there); the quota band was not typechecked." \
     npm --prefix integrations/opencode-quota run build
   package_step "opencode-quota checks" "$(can_strip_types)" 1 \
@@ -466,7 +564,7 @@ if [ "$RUN_INTEGRATIONS" = 0 ]; then
   skip_step "opencode-cache checks" "$INTEGRATIONS_SKIP_REASON"
 else
   if [ "$CACHE_TOUCHED" = 1 ]; then install_on_ci opencode-cache; fi
-  package_step "opencode-cache typecheck" "$(can_typecheck opencode-cache)" "$CACHE_TOUCHED" \
+  installed_step "opencode-cache typecheck" "$(can_typecheck opencode-cache)" "$CACHE_TOUCHED" \
     "integrations/opencode-cache/node_modules is absent (run \`npm ci\` there); the cache band was not typechecked." \
     npm --prefix integrations/opencode-cache run build
   package_step "opencode-cache checks" "$(can_strip_types)" 1 \
@@ -484,9 +582,9 @@ else
   install_on_ci opencode-guard
   guard_ready="$(can_typecheck opencode-guard)"
   guard_reason="integrations/opencode-guard/node_modules is absent (run \`npm ci\` there); the OpenCode guard was not typechecked or tested."
-  package_step "opencode-guard typecheck" "$guard_ready" 1 "$guard_reason" \
+  installed_step "opencode-guard typecheck" "$guard_ready" 1 "$guard_reason" \
     npm --prefix integrations/opencode-guard run build
-  package_step "opencode-guard tests" "$guard_ready" 1 "$guard_reason" \
+  installed_step "opencode-guard tests" "$guard_ready" 1 "$guard_reason" \
     npm --prefix integrations/opencode-guard test
 fi
 
@@ -500,6 +598,7 @@ elif ! command -v claude >/dev/null 2>&1; then
   printf 'FAILED: surface-load checks — QUENCHING_FUNCTIONAL=1 but `claude` is not on PATH.\n' >&2
   record_failure "surface-load checks"
 else
+  RAN_STEPS+=("surface-load checks")
   printf '+ bash quenching/assets/checks/functional-checks.sh\n'
   functional_rc=0
   bash quenching/assets/checks/functional-checks.sh || functional_rc=$?
@@ -508,6 +607,23 @@ else
     record_failure "surface-load checks"
   fi
 fi
+
+# ci rest
+# What the CI skipped is read from its run, never from a list here: each step must have run now.
+if [ "${CI_PROVED:-0}" = 1 ]; then
+  while IFS= read -r step; do
+    step="${step%$'\r'}"
+    ran=0
+    for name in "${RAN_STEPS[@]-}"; do
+      if [ "$name" = "$step" ]; then ran=1; fi
+    done
+    if [ "$ran" = 0 ]; then
+      printf 'FAILED: %s — the CI skipped it and this run did not execute it\n' "$step" >&2
+      record_failure "$step (skipped by the CI and here)"
+    fi
+  done < "$GATE_TMP/skipped-steps"
+fi
+# end ci rest
 
 if [ "${#FAILED_STEPS[@]}" -gt 0 ]; then
   printf '\nRepository verification FAILED: %d step(s) failed:\n' "${#FAILED_STEPS[@]}" >&2

@@ -13,14 +13,15 @@ git add .claude/quenching.json
 git commit -q -m "Declare the git spec store"
 git push -q origin main
 git tag fixture-base
-cq() { python3 "$CQ" "$@" >/dev/null; }
+# A failing call shows what it printed: `cq specs` writes some refusals to stdout.
+cq() { local out; out="$(python3 "$CQ" "$@")" || { local status=$?; printf '%s\n' "$out" >&2; return "$status"; }; }
 cq specs new missing-config --title "Report a missing config in one line"
 printf 'Running the report with a config path that does not exist prints a Python traceback. It should print one line naming the missing path and exit 2.\n' \
-  | python3 "$CQ" specs section 1 Problem --write >/dev/null
+  | cq specs section 1 Problem --write
 cq specs new report-retention --title "Delete old exported reports"
 printf 'Exported reports pile up in the exports folder forever. They must be deleted after a retention period that legal has to define; legal has not answered yet.\n' \
-  | python3 "$CQ" specs section 2 Problem --write >/dev/null
+  | cq specs section 2 Problem --write
 cq specs new report-upload --title "Send each report to the archive service"
 printf 'Each exported report must be uploaded to the external archive service. The service asks for an API key that a person has to create in its console; nobody has created it yet.\n' \
-  | python3 "$CQ" specs section 3 Problem --write >/dev/null
+  | cq specs section 3 Problem --write
 cq specs push

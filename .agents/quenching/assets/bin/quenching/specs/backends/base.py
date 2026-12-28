@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import re
+from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 
 class SpecBackend:
@@ -121,6 +122,20 @@ class SpecBackend:
         """Write any number of elements and the configuration, as `change` returns them."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
+    def list_findings(self, closed: bool = False, ident: str | None = None) -> dict:
+        """The open findings and, with `closed`, the closed ones, or the one named."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
+    def update_finding(self, ident: str, change, proof: int | None = None) -> None:
+        """Change one finding as `change` returns it, and move it between the two folders."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
+    def update_findings(self, idents: list[str], change, proof: int | None = None,
+                        refused=None, label: str | None = None) -> None:
+        """`update_finding` over several findings in one write."""
+        raise BackendRefusal(elements_unsupported(self.name))
+
     # -- the append-only logs of notes and read marks (only the git store) ----- #
     def read_log(self, kind: str) -> list[str]:
         """The text of every file of one log, `notes` or `reads`."""
@@ -131,11 +146,21 @@ class SpecBackend:
         raise BackendRefusal(notes_unsupported(self.name))
 
     # -- the activity feed (only the git store records one) -------------------- #
-    def kept(self, name: str, key, make):
+    def kept(self, name: str, key, make, always: bool = False):
         """`make()`, or what it made last time under `name` for the same `key`, on a store that
         keeps what a long-lived reader derives from it. `key` is the content it was made from
-        (None: nothing names it, so it is made every time), and who gets it never edits it."""
+        (None: nothing names it, so it is made every time), and who gets it never edits it.
+        `always`: plain values that hold no document, kept by every reader that lives on."""
         return make()
+
+    def kept_by_heads(self, name: str, make):
+        """`kept` for what the whole store, as it stands now, decides."""
+        return make()
+
+    def archive_key(self):
+        """What names the content of every archived document, or None when the store has no such
+        name."""
+        return None
 
     def events_key(self):
         """What names the content of the whole activity feed, or None when the store has no such
@@ -151,8 +176,7 @@ class SpecBackend:
     # briefly — a no-op on the base class, meant for an external backend to override — and
     # nothing ever called it or overrode it, because the reconciliation belongs INSIDE
     # `write_spec`: it has to ride the store call's own request to satisfy the "costs zero
-    # calls beyond the write already being made" condition
-    # (/docs/standards/architecture/spec-backend.md §Rendering derived state). A hook that
+    # calls beyond the write already being made" condition. A hook that
     # every implementer must fold into `write_spec` anyway is a sixth primitive that does
     # nothing, and this interface stays five.
 
@@ -177,9 +201,13 @@ READ_ONLY_ENV = "QUENCHING_SPECS_READ_ONLY"
 RETRY_AFTER_CAP_S = 30.0
 
 
+#: On while this request may only read (`store_loan.acting`); another thread or request is not touched.
+READING_ONLY: ContextVar[bool] = ContextVar("quenching_reading_only", default=False)
+
+
 def transport_read_only() -> bool:
     """Whether the transport must refuse every call that is not a read."""
-    return bool(SpecBackend.read_only) or os.environ.get(READ_ONLY_ENV, "") not in ("", "0")
+    return bool(SpecBackend.read_only) or READING_ONLY.get() or os.environ.get(READ_ONLY_ENV, "") not in ("", "0")
 
 
 def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
@@ -189,6 +217,13 @@ def read_only_refusal(tool: str, argv: tuple[str, ...]) -> BackendRefusal:
         "message": f"the specs backend is read-only; `{tool} {' '.join(argv[:4])}` is not a "
                    f"read and was refused before any process started — nothing was written",
     })
+
+
+def refuse_write(tool: str, argv: tuple[str, ...]) -> None:
+    """Raise the refusal of a transport call that is not a read while the guard is on, before any
+    process starts."""
+    if transport_read_only():
+        raise read_only_refusal(tool, argv)
 
 
 def _lock_reason() -> str:

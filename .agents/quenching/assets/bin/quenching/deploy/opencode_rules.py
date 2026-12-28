@@ -216,6 +216,25 @@ def refused_whole(documents: list[dict], pattern: str, home: str,
     return list(dict.fromkeys(found))
 
 
+def _covering(documents: list[dict], pattern: str, home: str) -> list[str] | None:
+    """The refusals that still answer part of a `pattern` some broader `allow` covers whole: those
+    read after that allow in its file, and any of another file, whose merge order is unknown.
+    `None` when no allow covers it."""
+    wanted, found = _absolute(pattern, home), None
+    for document in documents:
+        rules = _external(document, home)
+        at = [index for index, rule in enumerate(rules) if rule[3] == "allow"
+              and _covers(rule[1], "external_directory") and _covers(rule[2], wanted)]
+        if at:
+            others = [rule for other in documents if other is not document
+                      for rule in _external(other, home)]
+            refusals = _refusing([*rules[at[-1] + 1:], *others], pattern, home)
+            if not refusals:
+                return []
+            found = found or refusals
+    return found
+
+
 def external_access(configs: list[tuple[bool, dict]], target: dict, wanted: list[str],
                     home: str) -> tuple[list[str], dict[str, list[str]]]:
     """`(missing, lost)` for the `external_directory` allows of `wanted` in the user's global
@@ -224,7 +243,8 @@ def external_access(configs: list[tuple[bool, dict]], target: dict, wanted: list
     document of that file.
 
     A `deny` or `ask` of the user's is never turned into `allow`: not on the pattern itself, not
-    from an earlier rule of the target, and not from another file, whose merge order is unknown."""
+    from an earlier rule of the target, and not from another file, whose merge order is unknown.
+    A pattern that a broader allow already covers is not missing."""
     documents = [document for _mine, document in configs]
     held = [p for document in documents for p in external_allowed(document)]
     others = [rule for mine, document in configs if not mine for rule in _external(document, home)]
@@ -233,7 +253,7 @@ def external_access(configs: list[tuple[bool, dict]], target: dict, wanted: list
         if pattern in held:
             refusals = (_named_by_the_user(documents, pattern, home)
                         + [rule for each in documents for rule in _overriding(each, pattern, home)])
-        else:
+        elif (refusals := _covering(documents, pattern, home)) is None:
             refusals = (_named_by_the_user(documents, pattern, home)
                         or _refusing(others + _read_before(target, home), pattern, home))
             if not refusals:

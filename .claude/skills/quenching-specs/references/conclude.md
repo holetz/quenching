@@ -140,14 +140,14 @@ acceptance line and the next-step block are all reported.
   it, and a defect an open spec already covers gets no second one.
 - **The sweep judges the automation.** The product's defects are the branch's, and
   the review owns them; a candidate that is really the change's own defect goes to
-  `## Discoveries`.
+  the registry (`finding-new`).
 - A stage whose signal is already set is re-run when the human asks.
 - A rule a task already wrote into `/docs/standards/` during execution stays as written: concluding
   syncs nothing.
 - A release obligation is settled for a `done` spec and only the ones a standard states.
 - Only what outlives a spec crosses into `/docs/`.
 - An abandoned spec's decisions are distilled at the `background` ceiling.
-- A spec already in `archive/` is read-only here, its key-result contribution aside; the distillation's
+- A spec already in `archive/` is read-only here, its key-result contribution and a hotfix's `released` aside; the distillation's
   `## Outcome` append lands before step 8 archives the spec this run is closing.
 - History stays as written: the commits this command makes carry no amend, no force-push, no `--no-verify` and no
   `--no-gpg-sign`.

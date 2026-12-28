@@ -27,13 +27,19 @@ HOW the work is built, complementing the spec's own sections (WHAT to build). A 
 contradicts one is surfaced (step 5), never silently resolved. No bundle → skip silently.
 
 A declared bullet may carry a `§`address beside its path — `/docs/standards/automation/skills.md
-§Invocation and permission are authored decisions §The admission criterion`. With one, read
+§Invocation and permission §The verifier`. With one, read
 exactly those sections (`components_read(verb="read", path=<path>, sections=["§A", "§B"])`); with none,
 read the file whole. Reading less is the spec author's assertion, never the executor's economy.
 
 **Nothing scans the folder for a contract nobody declared**
 ([execution-tooling.md](.agents/quenching/references/specs-execute/execution-tooling.md)
-§Tooling asides). The gap costs one line when it shows up — `specs_write(verb="discover")` records it while
+§Tooling asides). The gap costs one finding when it shows up — `specs_write(verb="finding_new")` registers it while
 building, and `/quenching-specs develop` repairs `## Impact`.
+
+**What may leave a real target** (a repository other than the one you write), for conductor and
+worker: only counts and quenching's own codes and versions. No name, path, text or copied fixture of
+it goes into a spec, commit message, PR text, finding, changelog fragment, report, code or test;
+invent fixtures. A brief that sends anyone there carries this rule. Target content already
+committed: stop before any push and report.
 
 **Done when:** the spec's sections and the declared binding standards are read.

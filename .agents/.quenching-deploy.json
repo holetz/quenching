@@ -1,6 +1,6 @@
 {
   "generator": "cq deploy",
-  "version": "12.2.0",
+  "version": "13.2.0",
   "source": "quenching",
   "modules": [
     "quenching-specs",
@@ -74,11 +74,15 @@
 
     ".agents/quenching/assets/bin/quenching/common/governance.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/home.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/identity.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/io.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/jsonc.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/language.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/leak.py": "source",
 
@@ -89,6 +93,8 @@
     ".agents/quenching/assets/bin/quenching/common/links.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/loopback.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/machine.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/modules.py": "source",
 
@@ -104,6 +110,12 @@
 
     ".agents/quenching/assets/bin/quenching/common/remote.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/revision.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/scopes.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/shell_words.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/slot_paths.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/surface_version.py": "source",
@@ -111,6 +123,10 @@
     ".agents/quenching/assets/bin/quenching/common/text.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/turn.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/common/upgrade.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/version.py": "source",
 
@@ -164,9 +180,23 @@
 
     ".agents/quenching/assets/bin/quenching/config/ci.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/done.py": "source",
+
     ".agents/quenching/assets/bin/quenching/config/effective.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/guide.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/layout.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/layers.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/review.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/schema.py": "source",
 
@@ -212,6 +242,8 @@
 
     ".agents/quenching/assets/bin/quenching/deploy/tree.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/deploy/upgrade.py": "source",
+
     ".agents/quenching/assets/bin/quenching/design/align.py": "source",
 
     ".agents/quenching/assets/bin/quenching/design/build.py": "source",
@@ -241,6 +273,8 @@
     ".agents/quenching/assets/bin/quenching/git/build_policy.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/builds.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/carried.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/commit.py": "source",
 
@@ -282,7 +316,17 @@
 
     ".agents/quenching/assets/bin/quenching/git/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/git/release_files.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/release_parser.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/release_proof.py": "source",
+
     ".agents/quenching/assets/bin/quenching/git/release_status.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/repair_head.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/git/required_checks.py": "source",
 
     ".agents/quenching/assets/bin/quenching/git/slots.py": "source",
 
@@ -364,9 +408,25 @@
 
     ".agents/quenching/assets/bin/quenching/portal/deploy_data.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/extension.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pages.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pt-BR.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/host.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/achados.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/ajuda.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/configuracao.py": "source",
 
@@ -392,7 +452,11 @@
 
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/settings.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/settings_data.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/words.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/checks.py": "source",
 
@@ -411,6 +475,8 @@
     ".agents/quenching/assets/bin/quenching/proof/ratchet.py": "source",
 
     ".agents/quenching/assets/bin/quenching/proof/readme.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/proof/run.py": "source",
 
     ".agents/quenching/assets/bin/quenching/security/__init__.py": "source",
 
@@ -482,8 +548,6 @@
 
     ".agents/quenching/assets/bin/quenching/specs/backends/github.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/backends/hybrid.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/backends/lean_cache.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/backends/memory.py": "source",
@@ -497,6 +561,8 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/agent_time.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/artifacts.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/card_choice.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/claim.py": "source",
 
@@ -521,6 +587,12 @@
     ".agents/quenching/assets/bin/quenching/specs/commands/fields.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/find.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/finding_return.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/findings.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/findings_import.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/forecast.py": "source",
 
@@ -556,6 +628,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/release.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/repair.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/roles.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/runset.py": "source",
@@ -570,13 +644,15 @@
 
     ".agents/quenching/assets/bin/quenching/specs/commands/steps.py": "source",
 
-    ".agents/quenching/assets/bin/quenching/specs/commands/sync.py": "source",
-
     ".agents/quenching/assets/bin/quenching/specs/commands/task.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/commands/testcost.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/commands/tracker_store.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/commands/validate.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/commands/verify_ran.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/completeness.py": "source",
 
@@ -592,9 +668,25 @@
 
     ".agents/quenching/assets/bin/quenching/specs/elements.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/finding_return.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/findings.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/findings_import.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/forecast.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/iterations.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/azure.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/github.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/hybrid.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/legacy/probe.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/mcp.py": "source",
 
@@ -622,6 +714,8 @@
 
     ".agents/quenching/assets/bin/quenching/specs/parse/epics.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/specs/parse/execution.py": "source",
+
     ".agents/quenching/assets/bin/quenching/specs/parse/fields.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/handoff.py": "source",
@@ -629,6 +723,8 @@
     ".agents/quenching/assets/bin/quenching/specs/parse/records.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/refs.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/parse/run_counts.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/parse/sections.py": "source",
 
@@ -641,6 +737,8 @@
     ".agents/quenching/assets/bin/quenching/specs/projects.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/release.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/specs/repair.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/roles.py": "source",
 
@@ -655,8 +753,6 @@
     ".agents/quenching/assets/bin/quenching/specs/store.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/store_loan.py": "source",
-
-    ".agents/quenching/assets/bin/quenching/specs/sync.py": "source",
 
     ".agents/quenching/assets/bin/quenching/specs/waiting.py": "source",
 
@@ -776,6 +872,48 @@
 
     ".agents/quenching/assets/modules.json": "source",
 
+    ".agents/quenching/assets/opencode-cache/LICENSE": "source",
+
+    ".agents/quenching/assets/opencode-cache/NOTICE.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/README.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/gui/init.js": "source",
+
+    ".agents/quenching/assets/opencode-cache/gui/plugin.toml": "source",
+
+    ".agents/quenching/assets/opencode-cache/package.json": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/autocompact.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff-brief.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff-template.md": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/handoff.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/i18n.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/logic.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/message.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/prices.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/core/types.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/cq.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/handoff.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/rpc.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/track.ts": "source",
+
+    ".agents/quenching/assets/opencode-cache/src/tui.tsx": "source",
+
     ".agents/quenching/assets/opencode-guard/README.md": "source",
 
     ".agents/quenching/assets/opencode-guard/package.json": "source",
@@ -792,6 +930,32 @@
 
     ".agents/quenching/assets/opencode-guard/src/shell.ts": "source",
 
+    ".agents/quenching/assets/opencode-quota/LICENSE": "source",
+
+    ".agents/quenching/assets/opencode-quota/NOTICE.md": "source",
+
+    ".agents/quenching/assets/opencode-quota/README.md": "source",
+
+    ".agents/quenching/assets/opencode-quota/gui/init.js": "source",
+
+    ".agents/quenching/assets/opencode-quota/gui/plugin.toml": "source",
+
+    ".agents/quenching/assets/opencode-quota/package.json": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/core/usage.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/cq.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/fetch.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/index.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/rpc.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/token.ts": "source",
+
+    ".agents/quenching/assets/opencode-quota/src/tui.tsx": "source",
+
     ".agents/quenching/assets/opensource/controls.json": "source",
 
     ".agents/quenching/assets/portal/shell/index.html": "source",
@@ -802,9 +966,23 @@
 
     ".agents/quenching/assets/portal/shell/js/shell.js": "source",
 
+    ".agents/quenching/assets/portal/shell/js/words.js": "source",
+
+    ".agents/quenching/assets/portal/shell/lang/en.json": "source",
+
     ".agents/quenching/assets/portal/shell/portal.css": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/ajuda.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/ajuda/model.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/editors.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/model.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/review.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
 
@@ -831,6 +1009,8 @@
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/tarefas/findings.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 
@@ -892,13 +1072,25 @@
 
     ".agents/quenching/assets/templates/vision/area.md": "source",
 
+    ".agents/quenching/assets/upgrades/3119-specs-to-git.json": "source",
+
+    ".agents/quenching/assets/upgrades/3127-extract-old-findings.json": "source",
+
+    ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
+
+    ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
 
+    ".agents/quenching/references/align/conduct.md": "source",
+
     ".agents/quenching/references/align/convergence.md": "source",
 
     ".agents/quenching/references/align/evidence-doctrine.md": "source",
+
+    ".agents/quenching/references/align/findings-return.md": "source",
 
     ".agents/quenching/references/align/sweep-doctrine.md": "source",
 
@@ -917,6 +1109,10 @@
     ".agents/quenching/references/components-command-new/doctrine.md": "source",
 
     ".agents/quenching/references/components-command-new/taxonomy.md": "source",
+
+    ".agents/quenching/references/flows-align/align.md": "source",
+
+    ".agents/quenching/references/flows-align/status.md": "source",
 
     ".agents/quenching/references/front-align/mold.md": "source",
 
@@ -975,6 +1171,8 @@
     ".agents/quenching/references/specs-execute/execution-tooling.md": "source",
 
     ".agents/quenching/references/specs-execute/execution.md": "source",
+
+    ".agents/quenching/references/specs-execute/repair.md": "source",
 
     ".agents/skills/quenching-align/SKILL.md": "source",
 
@@ -1088,6 +1286,8 @@
 
     ".agents/skills/quenching-specs/references/execute.md": "source",
 
+    ".agents/skills/quenching-specs/references/findings.md": "source",
+
     ".agents/skills/quenching-specs/references/handoff.md": "source",
 
     ".agents/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1181,6 +1381,10 @@
     ".agents/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
     ".agents/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
+    ".agents/skills/quenching-specs/references/specs-findings/group.md": "source",
+
+    ".agents/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".agents/skills/quenching-specs/references/status.md": "source",
 
@@ -1310,6 +1514,8 @@
 
     ".claude/skills/quenching-specs/references/execute.md": "source",
 
+    ".claude/skills/quenching-specs/references/findings.md": "source",
+
     ".claude/skills/quenching-specs/references/handoff.md": "source",
 
     ".claude/skills/quenching-specs/references/handoff/template.md": "source",
@@ -1404,6 +1610,10 @@
 
     ".claude/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
 
+    ".claude/skills/quenching-specs/references/specs-findings/group.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
+
     ".claude/skills/quenching-specs/references/status.md": "source",
 
     ".claude/skills/quenching-specs/references/triage.md": "source",
@@ -1486,6 +1696,9 @@
       "warn-deploy-health",
       "spec-pointer",
       "report-check",
+      "test-required",
+      "test-required",
+      "test-required",
       "warn-git-add-all",
       "guard-shell",
       "scripts/hooks/guard-test-scope.py",
@@ -1503,6 +1716,12 @@
       "Bash(.agents/quenching/bin/cq:*)",
       "Bash(python .agents/quenching/bin/cq:*)",
       "Bash(python3 .agents/quenching/bin/cq:*)"
+    ],
+    "ask": [
+      "Bash(./.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(.agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python .agents/quenching/bin/cq *specs *finding-return*--write*)",
+      "Bash(python3 .agents/quenching/bin/cq *specs *finding-return*--write*)"
     ]
   },
   "opencodeConfig": {
@@ -1515,6 +1734,12 @@
       "./.agents/quenching/bin/cq *",
       "python3 .agents/quenching/bin/cq *",
       "python .agents/quenching/bin/cq *"
+    ],
+    "ask": [
+      ".agents/quenching/bin/cq *specs *finding-return*--write*",
+      "./.agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python3 .agents/quenching/bin/cq *specs *finding-return*--write*",
+      "python .agents/quenching/bin/cq *specs *finding-return*--write*"
     ]
   }
 }

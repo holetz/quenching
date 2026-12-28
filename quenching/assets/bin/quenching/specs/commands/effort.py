@@ -6,7 +6,7 @@ reason; where the history has a base, an agent's minutes also cite, as `#<id>`, 
 measured time, and where it has none they are recorded with `basis: none`.
 One a person fixed is not replaced by an agent run, unless the
 person said it in the conversation (`--by human-in-context`), and it is withdrawn only with a
-reason, leaving in `## Discoveries` who, when, why and the value removed."""
+reason, leaving in `## Execution` who, when, why and the value removed."""
 from __future__ import annotations
 
 import re
@@ -17,7 +17,8 @@ from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter, read_one
 from quenching.specs.config import load_config
-from quenching.specs.parse.edit import upsert_section
+from quenching.specs.parse import execution
+from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, redact_email,
                                           scalar_break, set_frontmatter_record)
 from quenching.specs.parse.records import unreadable_reason
@@ -71,21 +72,71 @@ def _removal(name: str, held: dict, by: str, why: str) -> str:
             f"by {by} on {iterations.today()}: {why}")
 
 
-def _with_discoveries(info: dict, lines: list[str]) -> str:
-    sec = info["sections"].get("Discoveries")
-    held = f"{sec['body'].rstrip()}\n" if sec and sec["filled"] else "\n"
-    block = f"## Discoveries\n{held}" + "".join(f"{line}\n" for line in lines)
-    return upsert_section(info, "Discoveries", block)[0]
+def _with_trail(info: dict, lines: list[str]) -> str:
+    for line in lines:
+        info = derive_info(info, execution.append(info, "Execution", line.removeprefix("- ")))
+    return info["text"]
+
+
+class _Unkept(Exception):
+    """A history that answers this call and is not to be kept: `kept` stores nothing when `make`
+    raises."""
+
+    def __init__(self, made: tuple[list[dict], dict]) -> None:
+        super().__init__()
+        self.made = made
+
+
+def _history_key(backend):
+    archive = backend.archive_key()
+    return None if archive is None else (archive, backend.events_key())
+
+
+def _events(backend) -> tuple[dict, bool]:
+    """`(events by spec, read)`: a refused feed is an empty one, and `read` is False."""
+    try:
+        return forecast.feed_events(backend), True
+    except BackendRefusal:
+        return {}, False
+
+
+def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]:
+    """`(rows, replay memo)`: the measured specs and what their backtest answered. A long-lived
+    reader makes them once per content of the archive and of the feed, and keeps only a complete
+    read of one content. `infos` are documents already read, the whole archive among them; with
+    none, only the archived documents that carry a measure are parsed."""
+    key = _history_key(backend)
+
+    def make():
+        events, complete = _events(backend)
+        if infos is None:
+            archived = backend.read_archived_marked("agentTime")
+        else:
+            archived = [i for i in infos.values() if i.get("phase") == "archive"]
+        made = effort.measured(archived, events), {}
+        if key is None:
+            return made
+        # Documents handed in were read before the key: kept only if they are what it names.
+        if complete and infos is not None:
+            complete = {(str(i["id"]), i.get("_git_blob")) for i in archived} \
+                == {(str(spec_id), blob) for spec_id, blob in key[0]}
+        try:
+            complete = complete and _history_key(backend) == key
+        except BackendRefusal:
+            complete = False
+        if not complete:
+            raise _Unkept(made)
+        return made
+
+    try:
+        return backend.kept("history", key, make, always=True)
+    except _Unkept as unkept:
+        return unkept.made
 
 
 def _history(backend) -> list[dict]:
-    """The measured specs, parsing only the archived documents that carry a measure."""
-    try:
-        events, _ = backend.list_events(None, None)
-    except BackendRefusal:
-        events = []
-    return effort.measured(backend.read_archived_marked("agentTime"),
-                           forecast.events_by_spec(events))
+    """The measured specs of the store."""
+    return _held_history(backend)[0]
 
 
 def agent_history(backend):
@@ -101,16 +152,15 @@ def store_history(store: dict):
 
 def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:
     """`(total, {id: spec_minutes})` of the stories of one scope, over the documents already read:
-    the history is the archived ones among them, replayed only if an open spec needs it."""
-    def history_rows():
-        try:
-            events, _ = backend.list_events(None, None)
-        except BackendRefusal:
-            events = []
-        return effort.measured([i for i in infos.values() if i.get("phase") == "archive"],
-                               forecast.events_by_spec(events))
+    the history is the archived ones among them, made only if an open spec needs it and shared by
+    every scope of the same content."""
+    made: list = []
 
-    history = effort.estimator(history_rows)
+    def history(info: dict) -> dict:
+        if not made:
+            made.append(effort.estimator(*_held_history(backend, infos)))
+        return made[0](info)
+
     held = {key: effort.spec_minutes(infos[key], history) for key in stories}
     return effort.totals(list(held.items())), held
 
@@ -122,11 +172,7 @@ def _read(backend, info: dict) -> tuple[dict, dict | None]:
                                    "human": effort.default_attention(info)})
     if info.get("phase") != "archive" or not is_done(info.get("frontmatter") or {}):
         return held, None
-    try:
-        events, _ = backend.list_events(None, None)
-    except BackendRefusal:
-        events = []
-    mine = forecast.events_by_spec(events).get(str(info["id"]), [])
+    mine = _events(backend)[0].get(str(info["id"]), [])
     return held, effort.concluded(rows, info, mine)
 
 
@@ -226,7 +272,7 @@ def cmd_effort(args, root: str, out: Emitter) -> int:
         trail = [_removal(name, fm[name], by, why) for name in touched
                  if effort.fixed(fm.get(name)) and (why or effort.pinned(fm[name]))]
         if trail:
-            text = _with_discoveries(info, trail)
+            text = _with_trail(info, trail)
         for name in touched:
             text = drop_frontmatter_record(text, name)
     else:
@@ -301,6 +347,28 @@ def _open_steps(backend) -> list[dict]:
     return steps.holding(read_steps(backend)[0])
 
 
+def _open_findings(backend) -> list[dict]:
+    """The rows of the open findings; none on a store that keeps none."""
+    from quenching.specs import activity, findings
+    try:
+        held = findings.sift(backend.list_findings())
+    except BackendRefusal:
+        return []
+    now = activity.now_utc()
+    return [findings.row(f, False, held["phases"], now) for f in held["open"]]
+
+
+def _finding_lines(item: dict) -> list[str]:
+    """What an agent wrote in a finding, each text quoted."""
+    from quenching.specs.findings import quoted
+    said = item["reported"]
+    asks = said["question"]
+    return [f"title: {quoted(said['title'])}", f"question: {quoted(asks['text'])}",
+            *(f"  {n}. {quoted(o)}{' (recommended)' if n == asks.get('recommended') else ''}"
+              for n, o in enumerate(asks["options"], 1)),
+            f"recommendation: {quoted(said['recommendation'])}"]
+
+
 def cmd_waiting(args, root: str, out: Emitter) -> int:
     """What waits for each person, with the attention it asks for (`quenching.specs.waiting`)."""
     from quenching.specs import notes as notes_model, waiting
@@ -318,6 +386,7 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
         notes = notes_model.parse_notes(backend.read_log("notes"))
     except BackendRefusal:
         notes = []      # only the git store holds notes
+    from quenching.specs.members import open_blocks
     listed = backend.list_specs("plans")
     held = {str(s["id"]): s for s in listed}
     # A question may sit on a spec already archived.
@@ -328,7 +397,9 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
                      if str(s["id"]) in named})
     batch = backend.read_specs([s["id"] for s in held.values()])
     infos = {key: batch.get(str(s["id"])) or derive_info(s, "") for key, s in held.items()}
-    found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend)), cfg, person)
+    found = waiting.groups(waiting.entries(infos, notes, cfg, _open_steps(backend),
+                                           _open_findings(backend), open_blocks(backend)),
+                           cfg, person)
     if getattr(args, "versions", False):
         for item in (i for group in found for i in group["items"] if i["kind"] == "approval"):
             info = infos[str(item["spec"])]
@@ -336,6 +407,10 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
                                                filled_bodies(info["sections"]), root)
     obj = {"ok": True, "people": len(cfg["people"]), "groups": found}
     lines = []
+    if any(i["kind"] == "finding" for group in found for i in group["items"]):
+        from quenching.specs.findings import NOTICE
+        obj["notice"] = NOTICE
+        lines.append(NOTICE)
     if not cfg["people"]:
         obj["hint"] = "declare `specs.people` in the store's quenching.json to split by person"
     for group in found:
@@ -344,10 +419,12 @@ def cmd_waiting(args, root: str, out: Emitter) -> int:
                      f"({effort.NO_BASIS} in {group['noBasis']})")
         for item in group["items"]:
             target = item.get("spec") or item.get("milestone") or item.get("project") \
-                or f"step {item['step']}"
+                or (f"step {item['step']}" if item.get("step") else "")
             held_minutes = effort.NO_BASIS if item["minutes"] is None else f"{item['minutes']} min"
-            lines.append(f"  {target}  [{item['kind']}] {item['title'][:48]} · {held_minutes}\n"
+            lines.append(f"  {target + '  ' if target else ''}[{item['kind']}] {item['title'][:48]} · {held_minutes}\n"
                          f"       {item['reason']}")
+            if item["kind"] == "finding":
+                lines += [f"       {line}" for line in _finding_lines(item)]
     if not found:
         lines.append("nothing waits for anyone")
     if "hint" in obj:

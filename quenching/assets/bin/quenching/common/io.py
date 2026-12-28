@@ -9,13 +9,11 @@ about.
 Moved verbatim out of the pre-refactor specs script."""
 from __future__ import annotations
 
-import difflib
 import json
 import os
 import pathlib
 import re
 import stat
-import tempfile
 
 from quenching.common.output import printable
 
@@ -55,6 +53,7 @@ def keep_eol(path: str | pathlib.Path, text: str) -> str:
         return text
     if not re.search(r"(?<!\r)\n", raw):
         return text.replace("\n", "\r\n")
+    import difflib   # this and `tempfile` below: a call that writes nothing loads neither
     from quenching.deploy.keep import eol_of   # local: the deploy package imports this module
     old, new = raw.split("\n"), text.split("\n")
     ends = [eol_of(raw)] * (len(new) - 1) + [""]
@@ -81,6 +80,7 @@ def write_text(path: str, text: str) -> None:
 
     A file that exists keeps its mode bits. A new one keeps `mkstemp`'s 0600, which the caches,
     handoffs and dumps of private content rely on."""
+    import tempfile
     p = pathlib.Path(path)
     try:
         # Windows has only a read-only bit, and a read-only temp file could not be cleaned up
@@ -116,7 +116,23 @@ class _Pairs(list):
     """One object as read, so a list of the document is never mistaken for an object."""
 
 
-def loads_noting_duplicates(text: str) -> tuple[object, list[str]]:
+class Duplicates(list):
+    """The path of each repeated key, beside the document as read: every pair, dropped ones too."""
+
+    def __init__(self, paths, raw):
+        super().__init__(paths)
+        self._raw = raw
+
+    def declares(self, key: str) -> bool:
+        """Whether any declaration, the dropped ones included, holds the dotted `key`."""
+        nodes = [self._raw]
+        for part in key.split("."):
+            nodes = [value for node in nodes if isinstance(node, _Pairs)
+                     for name, value in node if name == part]
+        return bool(nodes)
+
+
+def loads_noting_duplicates(text: str) -> tuple[object, Duplicates]:
     """`(document, duplicates)`: what `json.loads(text)` returns, and each repeated key as a full
     path (`shared.dispatch`, `shared.dispatch.bodies[1].path`), its control characters escaped.
     Raises `json.JSONDecodeError` for every document the parser cannot read: one nested too deeply
@@ -152,7 +168,7 @@ def loads_noting_duplicates(text: str) -> tuple[object, list[str]]:
             built = node
         into[slot] = built
         pending.extend(reversed(children))
-    return holder[0], list(found)
+    return holder[0], Duplicates(found, raw)
 
 
 def _path(link) -> str:

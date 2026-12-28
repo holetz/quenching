@@ -8,12 +8,14 @@ from __future__ import annotations
 import json
 import os
 
-from quenching.common.config import load_config
+from quenching.common.output import answer_json, say as print
+from quenching.common.config import keeps_git_store, repository_document
 from quenching.common.io import write_text
 from quenching.specs import claims
 from quenching.specs.areas import resolve_person, scope_matches, spec_scope
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
+from quenching.specs.backends.git import open_git_backend
 from quenching.specs.config import load_config as load_specs_config
 from quenching.specs.contract import CONTRACTS, envelope
 from quenching.specs.directory import resolve_actor
@@ -23,13 +25,13 @@ from quenching.specs.service import spec_service
 from quenching.specs.commands.epic import cmd_epic_status, composition_view, open_rows, pr_states
 from quenching.specs.completeness import derive
 from quenching.specs.commands.output import Emitter, display_locator, front_fields, read_one
-from quenching.specs.members import read_members
-from quenching.specs.parse import PHASES, derive_info, spec_handle
+from quenching.specs.members import open_blocks, read_members
+from quenching.specs.parse import PHASES, derive_info, execution, spec_handle
 from quenching.specs.parse.epics import (derive_composition, has_links, is_declared_epic,
-                                         open_block, parse_items, presentation_level,
+                                         block_of, hold_blocked, open_block, parse_items, presentation_level,
                                          unblock_command)
-from quenching.specs.parse.records import (spec_item, spec_records, sweep_owed,
-                                           unreadable_evidence, unreadable_reason)
+from quenching.specs.parse.records import (is_revoked, revoked_line, spec_item, spec_records,
+                                           spec_tags, sweep_owed, unreadable_evidence, unreadable_reason)
 from quenching.specs.parse.sections import (gate_report, ready_report, section_state,
                                             stray_headings)
 from quenching.specs.parse.spec import LEGACY_PHASES, PHASE_DIRS, scan_phase
@@ -204,7 +206,8 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     flt = scope_filters(args, root, cfg)
     pflt = plan_filters(args, cfg)
     reach = None
-    history = _agent_history(backend)
+    # The text form prints no agent time, so it never reads the history.
+    history = _agent_history(backend) if args.json else None
     # `--json` is lean unless `--full` asks for the document-derived shape: the full front is
     # megabytes, and the MCP's `specs_list` is already lean.
     if getattr(args, "lean", False) or (args.json and not getattr(args, "full", False)):
@@ -241,7 +244,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         obj = {"ok": True, **front_fields(root), "lean": True, "count": total,
                "specs": rows, "unavailable": unavailable, **page}
         if args.json:
-            print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
+            print(answer_json(_contracted(obj, "specList", args)))
             return 0
         print(f"specs — {backend.name} lean front ({len(rows)})")
         for row in rows:
@@ -262,7 +265,6 @@ def cmd_list(args, root: str, out: Emitter) -> int:
                                               cfg, flt, pflt, reach)]
     total = len(specs)
     specs, page = _window(specs, args)
-    from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     rows, seen = [], {}
     snap = (claims.snapshot(root, max_age=claims.LIST_TTL)
             if specs and not no_fetch else None)
@@ -270,6 +272,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     if not (flt or pflt):
         batch = backend.read_specs([s["id"] for s in specs])
         reach = load_scope(backend, cfg)
+    inherited = open_blocks(backend) if specs else {}
     for s in specs:
         # ASKED OF THE BACKEND, never of the path. This was the last command reading
         # `read_text(s["path"])` directly, which worked only because the files backend's
@@ -303,7 +306,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "unreadable": unreadable,
             "tasks": {"checked": checked, "blocked": blocked, "total": task_total},
             **malformed_field(info),
-            **_open_block(info),
+            **_open_block(info, inherited),
             "path": display_locator(s["path"], root),
             **epic_meta(s["id"], info["frontmatter"]),
             "level": None if unreadable else presentation_level(info),
@@ -316,7 +319,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
     mark_waits(backend, rows, seen)
     if args.json:
         obj = {"ok": True, **front_fields(root), "count": total, "specs": rows, **page}
-        print(json.dumps(_contracted(obj, "specList", args), indent=2, ensure_ascii=False))
+        print(answer_json(_contracted(obj, "specList", args)))
         return 0
     if not rows:
         print(f"no specs on the {backend.name} front")
@@ -350,21 +353,15 @@ def _next_phase(phase: str, schema: dict | None = None) -> str | None:
 
 
 def _no_fetch_refusal(args, root: str, backend) -> dict | None:
-    """What `--no-fetch` refuses, for `status` and `list`. Without a backend: the config alone
-    decides (opening a github backend resolves the repo through the API and writes its cache,
-    and `--no-fetch` promises neither); with one: the local ref must already exist."""
+    """What `--no-fetch` refuses, for `status` and `list`: the local ref must already exist. Asked
+    before the store is opened too, because the open of a store nobody declared asks the remote."""
     if not getattr(args, "no_fetch", False):
         return None
     if backend is None:
-        cfg = load_config(root)
-        declared_git = cfg.get("data", {}).get("backend") == "git"
-        if not declared_git and not cfg.get("unknownBackend") \
-                and cfg.get("provider") in ("github", "azure-boards"):
-            return {"code": "sp-no-local-read", "exit": 2,
-                    "message": f"--no-fetch needs the git store; the '{cfg['provider']}' backend has "
-                               "no local copy to read, so it would have to use the network"}
-        return None
-    if not backend.has_local_ref():
+        if not keeps_git_store(repository_document(root)[0]):
+            return None             # refused by the open, which asks nobody
+        backend = open_git_backend(root)[0]
+    if backend is not None and not backend.has_local_ref():
         return {"code": "sp-no-local-ref", "exit": 2,
                 "message": f"--no-fetch reads the local ref '{backend.tracking_ref}', which does not "
                            "exist here; run a command without --no-fetch once to fetch the store"}
@@ -397,12 +394,13 @@ def _brief_row(info: dict) -> dict:
 
 # Every top-level key of the `status` payload, so `--fields` refuses a typo even when no spec
 # of the batch was found (`composition` exists only on a composite, `objectives` and `notes` only
-# where the store holds one).
+# where the store holds one, `repair` only on a spec with that record).
 STATUS_FIELDS = ("ok", "id", "title", "phase", "folder", "legacy", "stage", "date", "verification",
                  "tags", "level", "records", "item", "ready", "sections", "strays", "tasks",
                  "promote", "team", "teamVia", "area", "areaVia", "owner", "assignees",
                  "areaCandidates", "milestone", "milestoneDue", "milestones", "service", "effort", "path", "pending",
-                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock")
+                 "pendingReason", "claim", "composition", "objectives", "notes", "openBlock", "repair", "afterApproval",
+                 "revoked")
 
 
 def _effort(info: dict, history=None) -> dict:
@@ -419,6 +417,17 @@ def _effort(info: dict, history=None) -> dict:
     none = dict.fromkeys(("origin", "by", "why", "date"))
     return {"agent": {"minutes": None, **none},
             "human": {**dict.fromkeys(("decide", "review", "act", "total")), **none}}
+
+
+# The top-level keys `_identity` answers from the document alone.
+IDENTITY_FIELDS = frozenset(("id", "title", "phase", "stage", "records"))
+
+
+def _identity(info: dict) -> dict:
+    """What a spec's own document says of itself: no other read of the store, of git or of the
+    provider. `_status_object` builds these keys from here."""
+    return {"id": info["id"], "title": info["frontmatter"].get("title", ""), "phase": info["phase"],
+            "stage": info["stage"], "records": spec_records(info["frontmatter"])}
 
 
 def _project(obj: dict, fields: list[str]) -> dict:
@@ -465,19 +474,28 @@ def _cmd_status_brief(args, root: str, out: Emitter, fields: list[str] | None) -
         return out.emit_err(args.json, err)
     got = backend.read_specs(ids)
     if fields:
-        no_fetch = getattr(args, "no_fetch", False)
-        snap = None if no_fetch or not any(f.split(".")[0] == "claim" for f in fields) \
-            else claims.snapshot(root)
-        history = _agent_history(backend)
-        rows = [_project(_status_object(got[i], backend, root, snap, history), fields) if got.get(i)
-                else {"id": i, "found": False} for i in ids]
+        roots = {f.split(".")[0] for f in fields}
+        answer = _identity
+        if not roots <= IDENTITY_FIELDS:
+            no_fetch = getattr(args, "no_fetch", False)
+            snap = None if no_fetch or "claim" not in roots else claims.snapshot(root)
+            history = _agent_history(backend)
+            inherited = open_blocks(backend)
+            once = _once(backend, root)
+
+            def answer(info: dict) -> dict:
+                return _status_object(info, backend, root, snap, history, inherited,
+                                      once)
+
+        rows = [_project(answer(got[i]), fields) if got.get(i) else {"id": i, "found": False}
+                for i in ids]
         # one JSON document, one spec per line
         print('{"ok":true,"specs":[\n' + ",\n".join(map(_line, rows)) + "\n]}")
         return 0
     rows = [_brief_row(got[i]) if got.get(i) else {"id": i, "found": False} for i in ids]
     obj = {"ok": True, "specs": rows}
     if args.json:
-        print(json.dumps(out.announced(obj), indent=2, ensure_ascii=False))
+        print(answer_json(out.announced(obj)))
         return 0
     print(out.receipt_line(), end="")
     for row in rows:
@@ -528,10 +546,10 @@ def mark_waits(backend, rows: list[dict], infos: dict[str, dict]) -> None:
             row["waitsFor"] = waits[str(row["id"])]
 
 
-def _open_block(info: dict) -> dict:
-    """`{openBlock: {reason, close}}`, or `{}`."""
-    why = open_block(info)
-    return {} if why is None else {"openBlock": {"reason": why, "close": unblock_command(info["id"])}}
+def _open_block(info: dict, inherited: dict) -> dict:
+    """`{openBlock: {reason, close}}`, its own or inherited, or `{}`."""
+    held = block_of(info, inherited)
+    return {} if held is None else {"openBlock": {"reason": held[1], "close": unblock_command(held[0])}}
 
 
 def _objectives(backend, cfg: dict) -> dict:
@@ -547,8 +565,68 @@ def _objectives(backend, cfg: dict) -> dict:
     return {"objectives": count} if count or refused else {}
 
 
-def _status_object(info: dict, backend, root: str, snap: dict | None, history=None) -> dict:
-    """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim."""
+def _repair(backend, info: dict) -> dict:
+    """`{repair: …}` of a spec with that record, or `{}` with no read: the artifact is opened, and
+    the rules imported, only for a repair."""
+    if not info["frontmatter"].get("repair"):
+        return {}
+    from quenching.specs import repair
+    held = repair.held_by(info["frontmatter"])
+    if held is None:
+        return {"repair": {"state": None, "problems": ["the `repair` record cannot be read"]}}
+    try:
+        doc = repair.read(backend.read_artifact(info["id"], repair.ARTIFACT))
+    except BackendRefusal as refused:
+        doc = repair.read(None) if refused.err.get("code") == "sp-artifact-unknown" else None
+    return {"repair": repair.shown(held, doc)}
+
+
+def _revoked(info: dict) -> dict:
+    """`{revoked: …}` while the approval stands taken back, or `{}`: after a new approval the
+    record is history, under `records` alone."""
+    fm = info["frontmatter"]
+    return {"revoked": fm["revoked"]} if is_revoked(fm) else {}
+
+
+def _events_of(backend, spec: str, since: str) -> list[dict]:
+    """The feed events of `spec` from the day `since` on. A reader that lives on (the portal) takes
+    them from the one parse of the whole feed per content (`forecast.feed_events`); a single run
+    parses the asked days only, which costs less than the whole feed."""
+    if getattr(backend, "keep_derived", False):
+        from quenching.specs import forecast
+        try:
+            held = forecast.feed_events(backend).get(spec, ())
+        except BackendRefusal:
+            pass        # an older day that cannot be read is not one of the asked days
+        else:
+            return [e for e in held if e["at"][:10] >= since]
+    return [e for e in backend.list_events(since)[0] if str(e.get("spec")) == spec]
+
+
+def _after_approval(backend, info: dict, approved) -> dict:
+    """`{afterApproval: {count, decisions}}`, or `{}`. The feed is read only for an approved spec
+    that holds decision lines; a store with no feed leaves the dates alone to say."""
+    day = str((approved.get("date") if isinstance(approved, dict) else approved) or "")[:10]
+    lines = execution.decision_lines(info) if day else []
+    if not lines:
+        return {}
+    from datetime import date, timedelta
+    try:
+        # From the day before: the feed's days are UTC, the approval's is the writer's own.
+        since = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        events = _events_of(backend, str(info["id"]), since)
+    except (ValueError, BackendRefusal):
+        events = []
+    rows = execution.added_after(lines, events, day)
+    return {"afterApproval": {"count": len(rows), "decisions": rows}} if rows else {}
+
+
+def _status_object(info: dict, backend, root: str, snap: dict | None, history=None,
+                   inherited: dict | None = None, once: dict | None = None) -> dict:
+    """One spec's whole `status` payload; `snap` is the claims snapshot, None to skip the claim;
+    `inherited` the blocks `open_blocks` read once for several specs, and `once` what `_once`
+    read for them."""
+    inherited = open_blocks(backend) if inherited is None else inherited
     comp = derived = None
     if has_links(info) or is_declared_epic(info):
         # `status` answers the composition question when the document asks it, without
@@ -558,6 +636,7 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         members_state, unreadable = read_members(backend, ids, root)
         derived = derive(backend, info, members_state, unreadable, root,
                          pr_states(members_state, root))
+        derived = hold_blocked(info, derived, inherited)
         if derived["ready"]:
             from quenching.specs.commands.steps import unheld
             # No snapshot under `--no-fetch`: an empty one, so nothing is fetched for it.
@@ -586,27 +665,29 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
                        and not gates["unswept"] and not gates["unreadable"])
         if (why := open_block(info)) is not None:     # `promote` refuses `sp-open-block`
             gates.update(openBlock=why, ok=False)
-    from quenching.specs.cards import spec_tags   # deferred: cards imports the trackers
     ready = ready_report(info) if info["phase"] == "plans" else None
     sections = [{"heading": h, "state": section_state(info["sections"], h)}
                 for h in canonical_headings()]
-    records = spec_records(info["frontmatter"])
-    specs_cfg = load_specs_config(root)
+    own = _identity(info)
+    records = own["records"]
+    once = once or _once(backend, root)
+    specs_cfg = once["config"]
     scope = spec_scope(info, specs_cfg)
     reach = load_scope(backend, specs_cfg)
     plan = spec_plan(info, specs_cfg, scope=reach)
     history = history or _agent_history(backend)
     service = spec_service(info, specs_cfg, scope=reach, history=history)
     obj = {
-        "ok": True, "id": info["id"], "title": info["frontmatter"].get("title", ""),
+        "ok": True, "id": own["id"], "title": own["title"],
         # The one line that answers "what is this spec" without opening it.
-        "phase": info["phase"], "folder": info["folder"], "legacy": info["legacy"],
-        "stage": info["stage"],
+        "phase": own["phase"], "folder": info["folder"], "legacy": info["legacy"],
+        "stage": own["stage"],
         "date": info["date"], "verification": info["verification"], "tags": spec_tags(info),
         "level": presentation_level(info),
         # every human-judgment record in one place and in schema order, so `conclude` and
         # `continue` read state instead of re-parsing the file
         "records": records,
+        **_revoked(info),
         # The tracker item the spec provably owns, or null (`cards.spec_item`): the one fact
         # `pr-create` reads for `Closes #<n>` / `work_item`, never its own guess from `path`.
         "item": spec_item(info, backend.name),
@@ -633,9 +714,11 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         # The questions still open on it and the replies it received; absent when none.
         **_notes(backend, info["id"]),
         **_steps(backend, info["id"]),
-        **_open_block(info),
+        **_open_block(info, inherited),
+        **_repair(backend, info),
+        **_after_approval(backend, info, records.get("approved")),
         **_objectives(backend, specs_cfg),
-        **_pending(backend),
+        **once["pending"],
         # The reservation another machine may hold; `--no-fetch` promises no network, so none.
         "claim": None if snap is None else _claim(info, root, snap),
     }
@@ -643,6 +726,11 @@ def _status_object(info: dict, backend, root: str, snap: dict | None, history=No
         obj["level"] = comp.pop("level")
         obj["composition"] = comp
     return obj
+
+
+def _once(backend, root: str) -> dict:
+    """What every row of one answer shares: the config and the unsent writes, each a `git` call."""
+    return {"config": load_specs_config(root), "pending": _pending(backend)}
 
 
 def cmd_status(args, root: str, out: Emitter) -> int:
@@ -680,8 +768,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
         print(_line(_project(out.announced(obj), fields)))
         return 0
     if args.json:
-        print(json.dumps(_contracted(out.announced(obj), "specStatus", args), indent=2,
-                         ensure_ascii=False))
+        print(answer_json(_contracted(out.announced(obj), "specStatus", args)))
         return 0
     scope = plan = obj
     service, sections, records, ready = (obj["service"], obj["sections"], obj["records"],
@@ -741,6 +828,11 @@ def cmd_status(args, root: str, out: Emitter) -> int:
               else f"  step {row['id']} {row['state']}: {row.get('result')}")
     if held := obj.get("openBlock"):
         print(f"  blocked: {held['reason']} — once answered: `{held['close']}`")
+    if held := obj.get("repair"):
+        print(f"  repair: {held['state']} · round {held.get('round')} · "
+              f"{len(held.get('findings', ()))} finding(s)")
+        for why in held["problems"]:
+            print(f"    problem: {why}")
     if obj.get("stepsUnread"):
         print(f"  warning: {obj['stepsUnread']['message']}")
     if obj["strays"]:
@@ -755,6 +847,9 @@ def cmd_status(args, root: str, out: Emitter) -> int:
     if ready:
         if not ready["ok"]:
             print(f"  ready gate: missing {', '.join(ready['missing'] + ready['malformed'])}")
+        elif is_revoked(info["frontmatter"]):
+            print(f"  ready gate: met — approval {revoked_line(info['frontmatter'])} (only a "
+                  "person approves it again)")
         elif not records.get("approved"):
             print("  ready gate: met — not approved (execute stamps `approved:` inline)")
         else:
@@ -811,7 +906,7 @@ def cmd_status(args, root: str, out: Emitter) -> int:
 
 def _pending(backend) -> dict:
     """`{pending}`: the git store's unsent local writes, `{specs, artifacts, since}`, or None
-    (nothing pending, or a tracker backend). When git does not say, `pending` is `unknown` and
+    (nothing pending, or a backend that holds no pending write). When git does not say, `pending` is `unknown` and
     `pendingReason` tells why."""
     try:
         state = getattr(backend, "pending_state", lambda: None)()

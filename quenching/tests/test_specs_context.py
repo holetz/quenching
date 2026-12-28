@@ -3,6 +3,7 @@
 import json
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,13 +15,14 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 from test_specs_forecast import FeedBackend, run_verb, write_repo
+from quenching.common.dates import local_day
 from quenching.specs import context as ctx_mod
 from quenching.specs import contract
 from quenching.specs import forecast as fc
 from quenching.specs import iterations as iterations_mod
-# Imported here, not on first use inside a patch of `backends.open_backend`: a module first
-# imported under that patch keeps the mock for every later test in the process.
-from quenching.specs.commands import notes as _notes, read as _read  # noqa: F401
+import _preimport
+
+_preimport.command_modules()  # before the fixture patches `backends.open_backend`
 
 TODAY = "2026-11-29"
 ANA = {"id": "ana", "name": "Ana", "handles": {"github": "ana-gh"}, "roles": ["po"]}
@@ -296,7 +298,7 @@ class TheVerb(Fixture):
     def test_the_activity_window_follows_the_snapshot_day_not_the_clock(self):
         _, obj = self.call()
         self.assertEqual((TODAY, fc.add_days(TODAY, -7)),
-                         (obj["day"], obj["activity"]["since"][:10]))
+                         (obj["day"], local_day(obj["activity"]["since"])))
 
     def test_a_small_budget_cuts_with_markers(self):
         _, obj = self.call(budget=500)
@@ -320,6 +322,31 @@ class TheVerb(Fixture):
         self.assertIn("actor: ana (po)", text)
         self.assertIn("expedite 2/1", text)
         self.assertEqual("read", CATALOG["specs_context"].cls)
+
+
+class TheFixtureLeavesNoMock(unittest.TestCase):
+    """A module first imported while a name is patched takes the mock by `from ... import` and
+    keeps it after the patch stops, so the scan starts from a process that imported none."""
+
+    SCAN = """
+import sys, unittest
+from unittest import mock
+sys.path.insert(0, sys.argv[1])
+import test_specs_context
+suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_specs_context.TheVerb)
+if not unittest.TextTestRunner().run(suite).wasSuccessful():
+    sys.exit("TheVerb failed")
+left = sorted(f"{name}.{key}" for name, module in list(sys.modules.items())
+              if name.startswith("quenching.") for key, value in list(vars(module).items())
+              if isinstance(value, mock.NonCallableMock))
+sys.exit(", ".join(left) or 0)
+"""
+
+    def test_no_quenching_module_holds_a_mock_after_the_fixture(self):
+        here = str(pathlib.Path(__file__).resolve().parent)
+        run = subprocess.run([sys.executable, "-c", self.SCAN, here], capture_output=True,
+                             text=True, timeout=300)
+        self.assertEqual(0, run.returncode, run.stderr[-2000:])
 
 
 def setUpModule():

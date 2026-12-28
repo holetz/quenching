@@ -4,10 +4,10 @@ title: Scoped hooks
 description: Where a hook may be installed, what each scope and handler costs, and the policy defaults every hook obeys
 resource: .claude/settings.json, integrations/opencode-guard/**, quenching/assets/githooks/**, quenching/assets/hooks/protect-branches.py, scripts/githooks/**, quenching/skills/**, quenching/assets/bin/quenching/components/**, quenching/tests/test_hook_prefix.py
 tags: [automation, hooks, performance, budget]
-timestamp: 2026-12-25
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); lineage in ADR 0004
+source: 2026-07-27, 2026-08-03, enxugar-create-e-eliminar-o-rung-hooks, 2026-08-06; the SessionStart adoption hook, spec 458 (2026-11-25); spec 2588 (when a prohibition becomes a mechanism); spec 3159 (branch creation in the primary checkout); lineage in ADR 0004
 maintainer: quenching
 ---
 
@@ -176,6 +176,62 @@ It judges only where `shared.git.testRequired` is declared
 It runs no test and judges no coverage or quality. A malformed value warns and judges nothing, and
 the hook fails open like its neighbours.
 
+## The test reminder and the wide-run warning
+
+<!-- rules -->
+
+**Where a repository declares `proof.cost.scopes`, its sessions are reminded of them; nothing is
+blocked.** The same `assets/hooks/test-required.py` answers the dispatcher through `decide`, and
+`opencode-guard` applies the same rules (`testRun` in `judge.ts`). Both read the `tests.scopes`
+block `cq deploy` writes into [`rules.json`](#the-declarative-rules) from the repository's own
+configuration, so a changed scope takes effect at the next `cq deploy --write` and `--check` reports
+the difference. `modules.json` declares the three hooks with `"when": "testScopes"`: a target
+with no scope gets none. On a shell call the body reads the command only when it names `proof` or
+the last plain word of a scope (quotes and backslashes set aside).
+
+- **A test run** is a shell segment that runs a declared scope (assignments, wrappers, `bash`, `sh`,
+  `./` and the interpreter's version set aside; the slot takes one argument that is not an option, or
+  `--affected`, `--lf`, `--last-failed`), or `cq proof run <task|close|ci>`. Quoted text and
+  `bash -n` are not runs. A scope that starts with the slot is not written to `rules.json`.
+- **A wide run** is a `close` or `ci` run, or `cq proof run close|ci`, while a different `task` scope
+  is declared. It is warned, never denied, and the text says the run is right at the close.
+- **The reminder.** An edit of a code file leaves `quenching-test-pending` in the worktree's git dir,
+  a test run removes it, and `Stop` removes it and tells the agent once through
+  `additionalContext`, never `decision: block`. Code is what `shared.git.testRequired.code` or
+  `.tests` matches where declared, else anything but `.md`, `.mdx`, `.txt`, `.rst`, `.git/` and
+  `.quenching/`.
+- **In OpenCode** there is no end-of-turn event: both are instruction entries, the reminder
+  (`quenching.pending`) cleared by a test run and the warning (`quenching.wide-run`) by the next run
+  that fits one task.
+
+It does not see an edit made through the shell, it is not wired to `SubagentStop`, and a red run
+counts as a run.
+
+## The leak check of the shipped githooks
+
+<!-- rules -->
+
+**What is being committed or pushed is searched for leaked secrets.** The shipped `pre-commit` and
+`pre-push` look for leaks after the identity check. It judges the staged version of each staged
+file, or the added lines, messages and emails of the commits the push publishes, and never the whole
+tree. With `shared.git.leakCheck` at `warn`, the default, a finding is printed and the operation goes
+on; at `block` it is refused. The hook refuses on exit 10 alone: a check that is missing, fails or
+passes 60 seconds is one line on stderr, under `block` too.
+
+**A configuration that cannot be read counts as `block`**, because it may declare it: the file is
+there and unreadable, or `shared` or `shared.git` is not an object. The warning and the refusal name
+that file as the cause, and `cq doctor` reports no `leakCheck` control for it. The scan still refuses
+on a finding alone. In the shipped hooks the identity check reads the same file first and stops the
+hook with its own one line, so the leak check says nothing there; `cq git leak` called by a
+repository's own hooks is where the `block` shows.
+
+**`pre-commit` starts `cq` once for both.** `cq git identity --staged --leak` judges the identity
+first and, when it is clean, runs `cq git leak --staged`: 0 goes on, 1 or 2 is the identity refusal and
+10 the leak one. Any other code is no answer (a `cq` without the flag, a killed process), and the hook
+makes the two calls one at a time: the identity refuses when it cannot run, the leak check does not.
+`pre-push` keeps the two calls. What counts as a leak is owned by
+[security-pillar.md](../architecture/security-pillar.md) §The leak gate.
+
 ## The branch protection githooks
 
 <!-- rules -->
@@ -183,8 +239,8 @@ the hook fails open like its neighbours.
 **A long-lived branch is guarded where every client writes it.** `/quenching-git push` refuses one,
 but a plain `git push` or a local commit never passes through it. `cq deploy` ships the guard as
 `assets/hooks/protect-branches.py`, run by the shipped `pre-commit` and `pre-push` after the
-identity check. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
-the leak scan and then the shipped ones.
+identity and leak checks. This repository points `core.hooksPath` at `scripts/githooks/`, whose two hooks run
+the shipped ones, `pre-push` after its own leak scan.
 
 It judges only where `shared.git.protectBranches` is `true`
 ([plugin-configuration.md](../workflows/plugin-configuration.md)). Then:
@@ -224,62 +280,18 @@ excerpts, so a field they do not mention is **inconclusive**, never "ignored".
 counts as such an error is **inconclusive**. VS Code also reads `.claude/settings.json`, and its
 Local harness gates the Claude files behind `chat.useClaudeHooks`. So neither `args` nor `mcp_tool`
 enters the deployed entry on the strength of this survey: each needs a run on a real Copilot first.
-**`if` is the exception, by the owner's decision (2026-12-03, spec 2291):** it is published in
-`.claude/settings.json` and the Claude-family settings before a Copilot run is measured, risk
-accepted. A Copilot that ignored it would run every handler on every shell call; what one that
-rejected it would do stays **inconclusive**.
+**`if` is the exception** (owner, 2026-12-03, spec 2291): it is published in `.claude/settings.json`
+before a Copilot run is measured. **Protection never depends on a runtime honouring it** (2026-12-13,
+spec 2316): every shipped body refilters on its own (`test_hook_rules_cost.py`), and since spec 3245
+the deploy writes no `if` for a shipped shell body. **Residual risk:** a runtime that refuses the
+whole hooks file because of an `if` field would switch every hook off; nothing detects that today.
 
-**Decision of 2026-12-13 (spec 2316, epic 2443) replaces that accepted risk.** Protection never
-depends on a runtime honouring `if`: every hook with `if` in `quenching/assets/modules.json`
-refilters in its own body (a `FAST` pre-check, as `guard-shell.py` does), and
-`quenching/tests/test_hook_rules_cost.py` (`IfIsRefilteredInTheBody`) fails when one does not — a call its
-rules do not name gets `{}` with no file read and no process. A runtime that ignores `if` therefore
-only pays cost. No live Copilot proof is required. **Residual risk:** a runtime that refuses the
-whole hooks file because of the `if` field would switch every hook off; nothing detects that today.
-`cq doctor` is where to flag it when a detection exists.
-
-**Measured on Claude Code.** A throwaway project outside the repository declared five `PreToolUse`
-`Bash` handlers, each appending a marker, and ran
-`claude -p "Run exactly this bash command once and then reply DONE: echo probe" --setting-sources project --mcp-config <probe.json> --strict-mcp-config --allowedTools "Bash(echo:*)" --debug-file <log>`.
-The handler with `"if": "Bash(git *)"` left no marker and the log reads
-`Skipping hook due to if condition "Bash(git *)" not matching`: **a non-matching `if` starts no
-process**. The handler with `"if": "Bash(echo *)"`, the one with none, the exec form and the
-`mcp_tool` one all ran.
-
-**Measured on `PostToolUse` too** (2026-12-04, CLI 2.1.336, Linux, spec 2321). A throwaway project
-declared five `PostToolUse` `Bash` handlers, each appending its hook input to a marker file, and
-ran `claude -p` with `--setting-sources project --strict-mcp-config --allowedTools "Bash" --debug-file <log>`.
-On `ls` the handler with `"if": "Bash(nomatch-zzz *)"` left no marker and the log reads
-`Skipping hook due to if condition "Bash(nomatch-zzz *)" not matching`: **a non-matching `if`
-starts no process here either**. On `.agents/quenching/bin/cq deploy --check` the handler with
-`"if": "Bash(*cq deploy *)"` wrote the command to its marker and the log reads
-`Hooks: PostToolUse:Bash [cat >> "$CLAUDE_PROJECT_DIR"/marker-deploy.jsonl; …] finished with status 0`;
-the one with none ran on every call. The full `settings.json`, prompts and log lines are in spec
-2321 `## Validation`. With the rules 2321 declared for `pending` (`Bash(*cq deploy *)`,
-`Bash(*scripts.toolchain.test*)`, `Bash(*verify_repo.sh*)`), `cd <repo> && python3
-quenching/assets/bin/cq deploy --target . --write`, `.agents/quenching/bin/cq deploy --check`,
-`QUENCHING_TEST_SCOPE=affected bash scripts/verify_repo.sh` and `python3 -m scripts.toolchain.test
---affected` each matched its rule, and `ls`, `git status --short` and `echo cq deploy` matched none.
-Spec 2327 replaced the deploy rule with `Bash(*cq*deploy*--write*)`: the literal space missed
-`cq.cmd deploy`, a doubled space and a tab, all of which the body clears, and the `Stop` then
-charged a deploy already done. With no literal space the rule matches every launcher and spacing
-the body's `DEPLOYED` accepts, and `--write` still keeps `cq deploy --check` and `echo cq deploy`
-out (`quenching/tests/test_pending_hook.py`, `fnmatch` standing in for the harness wildcard).
-`PostToolUse` fires only when the command succeeded, so a failed command reaches no handler at all.
-
-**The cost it would save** is one dispatcher run per shell call: **median 70 ms** (min 50, max 91,
-30 runs, Linux, Python 3.12.3) for an event neither body acts on. Reproduce from the repository
-root; the key is `median_ms`:
-
-```bash
-python3 -I -c "import json,os,subprocess,time,statistics
-c=json.load(open('.claude/settings.json'))['hooks']['PreToolUse'][0]['hooks'][0]['command']
-e=json.dumps({'hook_event_name':'PreToolUse','tool_name':'Bash','tool_input':{'command':'ls -la'}})
-v=dict(os.environ,CLAUDE_PROJECT_DIR=os.getcwd());t=[]
-for _ in range(30):
-    s=time.perf_counter();subprocess.run(['bash','-c',c],input=e,capture_output=True,text=True,env=v);t.append((time.perf_counter()-s)*1000)
-print('median_ms=%.0f'%statistics.median(t))"
-```
+**Measured on Claude Code** (CLI 2.1.334 and 2.1.336, Linux, a throwaway project whose handlers
+appended to a marker, `claude -p` with `--debug-file`): a handler whose `if` does not match starts no
+process (the log reads `Skipping hook due to if condition … not matching`), on `PreToolUse` and on
+`PostToolUse`; `PostToolUse` fires only when the command succeeded. A rule that names more than the
+program also starts its handler on a command holding `$(…)`, a backtick or `$VAR`, and one handler
+takes one rule, so a list of rules is a list of processes (spec 3245, below).
 
 ## What this repo's own surface does under it
 
@@ -310,43 +322,77 @@ dispatcher is not installed — the absence guard, inside Python — and otherwi
 the cwd the walk has nowhere to go, so the guard answers `{}` rather than a `.agents` outside the
 project.
 
-**One process per `(event, matcher)` and `if` rule, never one per hook.** Claude Code starts every
-matching hook handler in parallel, so one handler per body costs one interpreter start per body.
-The deploy writes **one** group per `(event, matcher)` pair declared in `owned.hooks`: the bodies
-with no `if` share one handler, and each distinct `if` rule gets a handler of its own running the
-same polyglot line over only the bodies whose list holds that rule, its `timeout` the widest of
-those bodies. `dispatch.py` reads stdin once and calls each body's `decide(raw) -> dict` in
-declaration order. The answers combine: the first `permissionDecision: deny` wins and every deny
-reason is kept; `systemMessage` joins with `"; "`, `additionalContext` with `" "`; a body that answers
-`{"decision": "block", "reason": …}` (`Stop`, `SubagentStop`, `PostToolUse`) blocks the event and the
-reasons join with `" "`. A body that is not
-installed, has no `decide` or raises is skipped; an error of the dispatcher itself prints `{}`; it
-always exits 0. A body stays runnable alone as `__main__`. An entry of the older one-per-body
-layout, or an entry without the `if` a body now declares, is still recognised as quenching's by its
-marker path, so `cq deploy --check` reports it as `settings` drift and one `--write` replaces it, in
-place, by the pair's handlers; a key the user added to a handler of the same rule stays. A body's `SystemExit`
-— at import or inside `decide` — skips that body like an exception does, and the others still
-answer.
+**One process per shell call, whatever the command.** Claude Code starts every matching handler in
+parallel, so the deploy writes one group per `(event, matcher)` pair of `owned.hooks` and, for a
+shell pair (matcher of `Bash`, `PowerShell`, `bash`, `powershell` only, on `PreToolUse` or
+`PostToolUse`), **one handler with no `if`** over every body. A narrower shell matcher of the same
+event joins the wider one. Two cases keep `if`: a pair whose bodies all declare the same single rule
+(it starts nothing on other calls, and one process on those), and a pair that is not a shell's, which
+gets one handler per rule as before. `dispatch.py` reads stdin once, calls each body's
+`decide(raw) -> dict` and combines the answers in declaration order: the first
+`permissionDecision: deny` wins and every deny reason is kept; `systemMessage` joins with `"; "`,
+`additionalContext` with `" "`; a `{"decision": "block", "reason": …}` (`Stop`, `SubagentStop`,
+`PostToolUse`) blocks and the reasons join. A body that is not installed, has no `decide`, raises or
+calls `sys.exit` is skipped; an error of the dispatcher itself prints `{}`; it always exits 0. A body
+stays runnable alone as `__main__`. An older layout (one handler per body, or per rule) is still
+recognised as quenching's by its marker path, so `cq deploy --check` reports `settings` drift and one
+`--write` replaces it in place; a key the user added to any handler it replaces stays (`async`,
+`asyncRewake` and `once` only where all of them had it).
 
-**The `if` filter.** `if` is a nonempty list of permission rules (`Tool` or `Tool(pattern)`, such
-as `Bash(git *)`). Claude Code takes exactly one rule per handler and starts no process for a
-handler whose rule does not match, so a body declares the calls it has something to say about and
-every other call pays nothing. A rule holding `$`, a backtick, `%`, `!`, a double quote or a line
-break is refused, and so is `if` on any event but `PreToolUse` and `PostToolUse`, the two where the
-skip was measured (below): on `SessionStart` a handler carrying it never runs. The filter is best-effort and saves cost, it is not a boundary: Claude Code matches each
-subcommand and runs the handler anyway on a command it cannot split, but a program invoked in a
-form no rule names (`/usr/bin/git commit`, `bash -c "git commit …"`) reaches no body. A command that
-matches two rules starts two processes, whose identical denies the harness combines. A body whose
-check cannot be written as such rules declares no `if`. A harness that ignored the field would run
-every handler on every call.
+**No pattern may backtrack over a long run.** A hook past the harness timeout lets the call through,
+so the patterns the dispatcher and the shell bodies read a command with, `guard-shell`'s `FAST`
+among them, are timed on 20,000 hostile characters (`test_hook_dispatch.py`). `guard-shell`'s own
+parsing reads each nested text and judges each token list once per command, in Python and in
+`judge.ts`; a hostile command of many thousand characters can still take it past the deadline.
+
+**A body is loaded only if it may have something to say.** Compiling and running `guard-shell.py`
+costs about 10 ms, the other bodies under 1 ms each, so the dispatcher loads `guard-shell` only when
+its own `FAST` pattern matches the command, and `test-required` reaches the shell tokenizer only when
+a word of a scope is there. Every shipped body refilters on its own (`test_hook_rules_cost.py`).
+
+**Repository bodies with `if`.** A body of `shared.dispatch.bodies` may not refilter, so its rules
+still hold: the deploy writes them to `rules.json` (`dispatch`), with the shells of a narrower
+matcher, and the dispatcher skips the body only when it reads the command as matching none. The reading is
+meant to start at least where Claude Code does: a body is skipped only for a command of plain shape
+(programs written plainly, words, quoted strings, `$(…)` of plain words, joined by operators) that
+holds none of a rule's literal words. It runs whenever the answer is not sure: a shell keyword,
+braces, a subshell, a trailing operator or redirection, a redirection to a variable, `$[`, `$"`, a
+program that is a variable, a substitution or variable on a rule that names more than the program, a
+command of more than 4,000 characters, a heredoc, a PowerShell alias, no `CLAUDE_CODE_ENTRYPOINT`,
+a tool other than `Bash` and `PowerShell`. A harness that ignores `if` keeps running it.
+
+**A repository body is meant not to cancel a denial of quenching's own.** The dispatcher runs
+quenching's bodies first and, when one denies, writes the answer without reading the repository
+bodies' rules or loading one (its own denial would only add a reason; a body that records refused
+calls does not see that one). stdout is the dispatcher's: before any body loads, fd 1 and
+`sys.stdout` point at stderr, and the answer goes
+to a copy of the original, so a `print`, a closed or swapped `sys.stdout` and a child process change
+nothing. What a repository body can still take away, by ending the process or by holding the
+interpreter lock past the deadline, is an `ask`, a warning or another repository body's denial. It
+also runs after quenching's bodies, on what they left of the deadline.
+
+**What one start costs, and why one.** Measured on 2026-12-27 (CLI 2.1.358, Linux, Python 3.12.3, 12
+cores, loaded). With a handler per rule, a command holding `$(…)`, a backtick or `$VAR` started every
+rule that names more than the program: 20 handlers here, 148 ms wall and 1,057 ms of CPU, against
+52 ms and 51 ms for one process that runs every body. Every round that closed a gap of the filter
+added rules. In a sample of one machine's shell commands, 73% would have started no
+hook, 16% one and 10% sixteen or more (they hold `$` or a backtick). **One start on every call is a
+trade, not a saving on both counts:** the average CPU per call falls from about 110 ms to about
+47 ms, and the average wall time grows by about 20 ms, because a plain command now pays 30 to 48 ms
+and only one command in ten saves about 110. Wall time would break even with `$` or a backtick in
+one command in five to one in three; CPU breaks even at about one in twenty-five.
+The entry imports the dispatcher, so its cached bytecode is used (29 ms
+against 38 ms through `runpy`). `-S` is not used: it saves about 2 ms and takes site-packages from
+repository bodies.
 
 **The deadline.** The harness kills a hook at its `timeout`, but on Windows that kills the shell and
 leaves the Python child blocked on its stdin read: 62 dispatchers measured alive two days after
 their parent died. So the dispatcher bounds itself: stdin and every body run on a worker thread,
 and the main thread waits `--deadline=<seconds>` — the entry's `timeout` minus 5 s, at least 1 —
-then prints `{}` and ends the process with `os._exit(0)`. **The deadline fails open**, exactly like
+then prints what is in (`{}` when nothing is) and ends the process with `os._exit(0)`. **The deadline fails open**, exactly like
 the harness timeout it precedes: a body that would have denied but had not answered yet is cut, and
-the call goes through. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
+the call goes through. In a shared shell handler each body runs in a thread of its own and the
+deadline prints the answers already in, so a slow body takes no other's denial. `PreToolUse` waits **30 s** (`modules.json`), sized to a Windows machine
 under an on-access antivirus where the chain takes 10–30 s; the repository changes it with
 `shared.dispatch.timeout` (integer ≥ 6), and `SessionStart` keeps its own 300 s.
 
@@ -356,28 +402,28 @@ document only — and shares the interpreter start of its handler instead of pay
 `.py` relative to the repository root in letters, digits, `_`, `.`, `-` and `/`, with no `..`
 segment; `event` is `PreToolUse`, `PostToolUse`, `SessionStart`, `Stop` or `SubagentStop`; anything else refuses the deploy
 (`ct-deploy-dispatch`) before a file is written, and a missing file only warns. The body exposes
-the same `decide(raw) -> dict`, joins the handlers of its `(event, matcher)` by the same `if` rule,
-after quenching's bodies — the handler without `if` when it declares none, and a pair quenching does
-not declare gets a group of its own — and the
+the same `decide(raw) -> dict`, joins the handler of its `(event, matcher)` after quenching's bodies — a
+pair quenching does not declare gets a group of its own — and the
 dispatcher resolves it against the root four levels above `.agents/quenching/assets/hooks/`,
 skipping a path that resolves outside it (a symlink included). It runs with the same trust as a
 hook the repository writes into its own `.claude/settings.json`: the declaration is versioned and
 reviewed like that file, so no new grant is involved. The repository's own older entries stay
 its own; removing them is its change.
 
-**End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three bodies. In this
-repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty markers
+**End-of-turn reminders.** `PostToolUse`, `Stop` and `SubagentStop` carry three kinds of body.
+`test-required` is the shipped one ([above](#the-test-reminder-and-the-wide-run-warning)). In this
+repository `scripts/hooks/pending.py` (declared in `shared.dispatch.bodies`) writes the empty marker
 `.quenching/hooks/deploy-pending` (a source under `quenching/skills|references|assets` was edited)
-and `gate-pending` (any edit) on `PostToolUse` of Edit/Write, clears them when the shell finishes a
-`cq deploy … --write` or a test lane (`PostToolUse` of the shell fires only on success, so no exit
-code is read), and `Stop` blocks **once**: it deletes the markers as it blocks and answers `{}` under
-`stop_hook_active`, so the turn after the reminder is never blocked again. The quiet path costs one
-`os.path.exists` per marker. Its `PostToolUse` is declared twice: Edit/Write and PowerShell with no
-`if`, and Bash with one `if` rule per command form it clears — `Bash(*cq*deploy*--write*)`,
-`Bash(*scripts.toolchain.test*)` and `Bash(*verify_repo.sh*)` — so any other Bash call starts no
-process. The rules only save cost: the body still matches the command itself, so a harness that
-ignores `if` gets the same result, and the PowerShell tool, never measured, keeps the unfiltered
-handler. Shipped with `quenching-specs`: `spec-pointer` shares the
+on `PostToolUse` of Edit/Write, clears it when the shell finishes a `cq deploy … --write`
+(`PostToolUse` of the shell fires only on success, so no exit code is read), and `Stop` blocks
+**once**: it deletes the marker as it blocks and answers `{}` under `stop_hook_active`, so the turn
+after the reminder is never blocked again. The quiet path costs one `os.path.exists`. Its
+`PostToolUse` is declared twice: Edit/Write and PowerShell with no `if`, and Bash with the one rule
+`Bash(*cq*deploy*--write*)` — the one rule of its pair, so it stays on the handler and any other
+`Bash` call starts no process. It names every launcher and spacing the body's `DEPLOYED` accepts
+(`test_pending_hook.py`), and `--write` keeps `cq deploy --check` out. The rule only saves cost:
+the body still matches the command itself, so a harness that ignores `if` gets the same result, and
+the PowerShell tool, never measured, keeps the unfiltered handler. Shipped with `quenching-specs`: `spec-pointer` shares the
 `SessionStart` pair of `adopt-worktree` and, on `source: compact` only, reads `.git/HEAD` and answers
 a constant pointer to `cq specs status <id>` for a `plan/<id>-…` or semantic `<type>/<id>-…` branch (`{}` elsewhere);
 `report-check` runs on `SubagentStop` of the spec runner and verifier and, when the event carries
@@ -424,9 +470,9 @@ names. The identities are one constant (`AGENTS`), never a branch per client: a 
 one entry and one test case. A `Co-Authored-By:` naming a person passes. The body's name is
 historical — the declaration, the matcher and the settings entry stay stable while the scope widens.
 Rung 1 does not suffice: a skill-scoped hook misses every commit made outside
-`/quenching-git commit`. Its `if` names `git *`, `gh pr *` and `*cq git *` for `Bash` and
-`PowerShell`. Cost claim: every shell call matching one of those rules × one regex over the raw input
-inside the shared dispatcher process, zero tokens on no-match; any other call starts no process; the JSON is parsed only when that regex names a co-author. It denies rather than
+`/quenching-git commit`. Cost claim: every shell call × one regex over the raw input inside the
+shared dispatcher process, zero tokens on no-match; the JSON is parsed only when that regex names a
+co-author. It reads `gh` also as `gh.exe`, by path and with `-R`/`--repo` before `pr`. It denies rather than
 rewrites, because `updatedInput` applies only paired with `allow`, which would auto-approve the
 whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 `QUENCHING_ALLOW_CLAUDE_COAUTHOR=1` stays accepted.
@@ -436,13 +482,15 @@ whole command. Opt-out: `QUENCHING_ALLOW_AGENT_COAUTHOR=1`; the historical
 command that skips the git hooks — `--no-verify`, `git commit -n`, `git -c core.hooksPath=` — since
 the leak and identity gates only exist while those hooks run. Both rules share one body, so a shell
 call runs them in one body; the file keeps its first rule's name because the dispatcher is handed
-it by name. Its `if` names `git *` for `Bash` and `PowerShell`. Cost claim: every `git` shell call × one
+it by name. Cost claim: every shell call × one
 pass over the raw input per rule inside the shared dispatcher process — each rule's fast path is
 `git` then the rest, searched from the first `git` of each stretch the rule reads (between
 separators for staging, between newlines for the bypass), since read as one regex it rescanned the
 text once per `git` and took 45 s on 10,000 lines, past the dispatcher's deadline — zero tokens on
-no-match, and no process on any other call; a fast-path hit is confirmed on the tokenized
-command, so a quoted commit message or an `echo` that only mentions a flag stays silent. It reads the command text only — a hook path
+no-match; a fast-path hit is confirmed on the tokenized
+command, so a quoted commit message or an `echo` that only mentions a flag stays silent, and so
+does the source a `python3` or `node` here-document with a quoted delimiter holds (only where its
+opening is outside quotes, comments and other here-documents). It reads the command text only — a hook path
 set by `git config` beforehand, a variable or an alias goes unseen — so it is a reminder, not a
 boundary. A skill-scoped rung 1 does not exist for it: the skill bridge is a byte copy and carries
 no frontmatter hook.
@@ -490,7 +538,9 @@ both guards replace the rules above by one: they deny `gh pr create`, `gh pr new
 `origin/HEAD` points at (`main` and `master` when the clone does not say), except the declared `integrationBranch`,
 and the declared `releaseBranch` (`main` when that is not a name), compared without `refs/heads/` on either side; a new PR naming no base goes into the default
 branch and is denied too. A PR into any other branch, a commit and a push pass, and the denial lifts once the key is
-corrected and `cq deploy --write` rewrites `rules.json`. The denial names the configuration file the deploy reads,
+corrected and `cq deploy --write` rewrites `rules.json`. **A padded name.** An `integrationBranch`, `releaseBranch`
+or `promotion` with blanks around it is judged twice by the PR rules, as written and trimmed (as `cq` reads it), and one
+refusal is enough: until the key is corrected, a PR only one of the two readings refuses is refused. The denial names the configuration file the deploy reads,
 the legacy `.claude/quenching.json` while it exists. In the hook, a brace expansion among the words of a new PR is
 also denied while the flow cannot be read. It **warns** on a raw `gh pr merge`, a raw `az repos pr update --status completed`
 or `--auto-complete true`, a branch created outside
@@ -502,29 +552,75 @@ with `sleep` and no `timeout`). **The pool rule**: a raw `git worktree add` (als
 `--detach`/`-d`, are **denied** when `shared.git.worktreeGuard` is `true` and **warned** otherwise,
 pointing at `/quenching-git branch` (the one exemption is the base worktree `<checkout>/.quenching/red`, where a regression test's RED proof is measured); the primary is read from `.git` and `commondir` without a
 process, the slot rule is a copy of `common/slot_paths.slot_number` that a conformance test ties to it, and a
-destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command` or `timeout`, called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. An option before the program (`env -i`) still hides it from every rule but the push, the branch deletion, the clean one and, when the option is `-C` or `--chdir`, the branch-switch one. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). **In Claude Code the wrapped half does not reach the hook yet**: no `if` rule names `clean`, so `bash -c '… git clean -ff'` starts no body unless another rule matches it (spec 2966 holds that decision); OpenCode reads every shell command and applies it. `--git-dir`, `--work-tree` and `GIT_DIR` are not followed. For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
+destination the text does not fix (`$`, a backtick) passes. **The wrapper reading**: every rule reads the command run by `env`, `sudo`, `nohup`, `time`, `command`, `timeout`, `nice`, `ionice`, `setsid` or `stdbuf` (the last four with the options they are known to take), called by name, by path (`/usr/bin/env`) or as `.exe`, as the command itself; a shell keyword and `exec` count only as written. Two by-path forms never loosen a verdict: a `cd` they run does not move the directory the next command is judged in, and a `timeout` called so does not lift the loop warning. The options of `env` are read too (`env -i`, `env -u X`, `env -C dir`, in the directory `-C` moves to), except by the background rule; the push and the branch deletion rules read `env -S` only when the command after it is written as separate unquoted words (`env -S git push -f`): written as one quoted word (`env -S "git push -f"`, `--split-string="…"`) it goes unread; the clean rule refuses an `env -S` naming that clean in either form. A program behind an option of `sudo` is read only by the push, the branch deletion and the clean rules. **The clean rule**: a `git clean` with `-f` twice and no `-n`, run in a primary checkout that holds slots in `.worktrees/`, is **denied**: it deletes them, locked or not. The same command run by `env`, `sudo`, `xargs`, `nice` and their like, called by name or by path (`/usr/bin/env`), or inside `sh -c`, `eval`, `pwsh -Command` and `cmd /c`, is read from the directory it moves to (`env -C`, `sudo -D`, a `cd` in the text), and denied in any repository when that directory or the text cannot be read (a variable, `xargs -I`, `env -S`, an unclosed quote, nesting past four). `--git-dir`, `--work-tree` and `GIT_DIR` are not followed (the branch-switch rule reads them, below). For the clean and pool rules the primary is recognised by the path as written or with its links followed, or by a `.git` file whose git directory has no `commondir` and is not under another one's `modules/` (`git init --separate-git-dir`; a submodule is not a primary), a `.worktrees/` that cannot be listed counts as holding slots. Known limit of the primary protection: where `.worktrees/` is a symlink out of the primary, a session in a slot can edit its neighbours' files there. **The secret rule**: `cp`, `ln`, `rsync`,
 `install` or `mv` of a `.env*` file (not an `.example`, `.sample`, `.template` or `.dist`) to a place
 outside the current checkout is only **warned**, naming `shared.sharedPaths` and `worktreeSetup`; a
-copy by variable, alias or script goes unseen. Its `if` names `git *`, `gh pr *` and `az repos pr *` for both shells,
-plus `*nohup *`, `*sleep *`, `*&`, `*worktree add*` and `*.env*` for `Bash` and `*worktree add*` for
-`PowerShell`; the body's pre-filter adds `\.env`. Cost claim: every matching shell call × one regex and a tokenize
-inside the shared dispatcher process; zero tokens on no-match and no process on any other call. It
+copy by variable, alias or script goes unseen. Cost claim: every shell call × one regex (the
+dispatcher's copy of the body's `FAST`, so the body is not even compiled) and, on a hit, a tokenize
+inside the shared dispatcher process; zero tokens on no-match. It
 reads the command text, so an alias or a variable goes unseen: a guard, not a boundary.
 
 **The branch of the primary checkout.** Under `shared.git.worktreeGuard: true` only, `guard-shell`
 **denies** a `git switch` or `git checkout` that moves the primary checkout (git directory equal to the
-common one, `cd`, `git -C` and `env -C`/`--chdir` followed; a directory `env` is given that the text does not fix, as a variable, a substitution or a glob, counts as the primary of the directory `env` is called from) off what it has checked out, because every session working
+common one, `cd`, `git -C` and `env -C`/`--chdir` followed; a directory `env` is given or a `cd` goes to that the text does not fix, as a variable, a substitution or a glob, counts as the primary; so does a call given `--git-dir`, `--work-tree`, `GIT_DIR` or `GIT_WORK_TREE`, whatever directory it runs in) off what it has checked out, because every session working
 there shares it, and points at `/quenching-git branch` (`cq git worktree acquire`). Free: the branch
 already checked out, the one `origin/HEAD` names, `integrationBranch`, `releaseBranch` (`main` and
-`master` when neither `origin/HEAD` nor `releaseBranch` says the default), a new branch (`-b`, `-c`,
-`--orphan`, `--track`, or `-B`, `-C`, `--force-create` with a name no local branch has), every file restore and everything in a linked worktree or a
+`master` when neither `origin/HEAD` nor `releaseBranch` says the default), every file restore and everything in a linked worktree or a
 submodule. `-B`, `-C`
 and `--force-create` over an existing local branch other than the free ones are denied, since they
 switch to it and rewrite it; `--force` creates nothing. `git switch` takes no path, so every other target is denied, `-` included; `git checkout` is
 denied only when the files name a commit (a local or remote branch, a tag, a sha that is no path, an
 ancestor, `-`) or with `--detach`. A directory or ref the guard cannot read passes, refs in the
-reftable format included, and so do `gh pr checkout`, `git bisect`, `git stash branch` and a switch
-inside `sh -c`.
+reftable format included, and so do `gh pr checkout`, `git bisect` and `git stash branch`.
+
+**Creating and entering a branch.** Under the same key, the same primary checkout is also refused a
+call that creates a branch and moves onto it: `checkout -b`/`--orphan`/`-t`/`--track`, `switch
+-c`/`--create`/`--orphan`/`-t`/`--track`, and `-B`, `-C`, `--force-create` with a name no local
+branch has. It applies only where the repository uses slots: a `<repo>-slot-N` worktree is registered
+in `<git directory>/worktrees/*/gitdir`, read from the files; no slot, or a list that cannot be read,
+passes. `git branch <name>` moves nothing and stays free, as do the free branches above. Two passes:
+a name starting with `back-merge/` (the recipe `cq git back-merge` prints on a conflict), and a call
+prefixed `QUENCHING_PRIMARY_BRANCH=1`, the person's request for a plain branch, which lifts this
+refusal alone, never the switch to an existing branch. The prefix is written by the flow text
+([isolation.md](../../../quenching/references/git/isolation.md)) and never by the refusal; anything
+that writes a command can write it, and PowerShell has no such prefix form.
+
+**A creation is refused only where the folder is read.** Unlike the switch to an existing branch,
+which takes an unreadable folder for the primary checkout, a creation passes when the folder of the
+call cannot be read: a `cd`, `git -C` or `env -C` to a variable, a substitution or a directory that
+does not exist yet, or a `GIT_DIR`/`--git-dir` that cannot be read. It guards against accidents, not
+intent, so `eval`, `xargs`, `find -exec`, `sudo -u`, `git symbolic-ref` and a folder hidden in a
+variable pass. A slot deleted but not pruned still counts as registered.
+
+**Where the switch runs.** A `cd` inside `( )` or `$( )` ends with them (where a parenthesis is
+quoted on its own, or a `case` or an unbalanced one makes the grouping unsure, the leaked `cd` is
+judged too). After a `cd` to a directory that does not exist, a switch joined by anything but `&&`
+is also judged where the shell stayed. A `~user` is that user's home; the OpenCode guard finds it in
+`/etc/passwd` and also judges the text with the name left as written, so it may refuse a switch the
+hook lets pass. A constant text given to `sh -c` or `bash -c` is judged as a
+command, from the directory of its segment, its denials only. The body of a here-document whose
+group is piped to a shell is that shell's input. Known limits, both bodies: a script written and run
+in the same call; a `"$( )"` or a backtick is read where the call starts, not after its `cd`; a
+branch named by a substitution (`git checkout $(…)`); `eval`, `xargs`, `coproc`, `find -exec`,
+`env -S`, a process substitution. A guard against accidents, not against a way around.
+
+**Text bodies.** The search for substitutions inside double quotes skips the body of a closed
+here-document with a quoted delimiter only where its reader is known not to run it: it is written to a
+file (`cat > f`, `tee f`, at the top level, not piped on, with no process substitution, backtick,
+group or `exec` in the call), or it is the text of a message (a `"$(cat <<'E' … )"` that is an
+argument, after the subcommand, of `git commit`, `git tag`, `git notes`, `gh pr`, `gh issue` or
+`gh release`). Everywhere else the body is judged: no list of readers that run it is kept. A call with
+`$'`, a CR or more than 16 such bodies keeps them all judged. Limits: what a later command does with
+the file or the message is not followed, so a script or hook written and run in the same call passes;
+nor is a redefined `cat`, `git` or `gh`, or a shell set as the editor, so those calls pass too.
+In OpenCode, a permission request that lists the `cat` of a message substitution as a resource of its
+own would have it judged alone and refused; whether it does was not measured.
+
+**`cd` with options.** A `cd` with `--`, `-P`, `-L` or `-e` is followed in a walk of its own that only
+adds denials. One shape lifts a refusal: a command starting `cd [options] <target> && git …`, the
+target an existing directory, its `cd` with one of those options or its target under
+`$HOME`/`${HOME}`, has that switch judged in the folder the `cd` lands in, links resolved. `&&` keeps
+a failed `cd` from moving anything; every other shape, a `;` included, keeps its refusal.
 
 <a id="the-declarative-rules"></a>
 **The declarative rules.** The rules the hook bodies judge by live in one generated file, never in
@@ -556,7 +652,8 @@ only when a decision needs a rule, so a call that matches nothing reads no file 
 **`guard-edits`.** `quenching-specs` declares a rung-2 `PreToolUse` hook on the editing tools
 (`Edit|Write|MultiEdit|NotebookEdit` and Copilot's own names), running `assets/hooks/guard-edits.py`
 (30-second timeout). It **blocks** a write to: a path on the generated surface, naming the source
-and `cq deploy --write`; a path under `.specs/` when the repository declares `backend: git`;
+and `cq deploy --write`; a path under `.specs/` when the repository has a configuration file that
+names no other store than `git` (no `backend` key counts as git; with no file, `.specs/` may belong to another tool);
 `context: fork` introduced in a `quenching/skills/**/*.md` source (the frontmatter of a whole
 result, or a line of its own in a fragment) outside the `FORK_ALLOWED` constant; and a `haiku` model
 introduced in the import-memory sources; and content that introduces a match of a generic leak
@@ -664,13 +761,13 @@ answer, and the runner and the orchestrator detect the worktree from git, so ado
 on the message.
 
 **`guard-test-scope`.** This repository's own body, `scripts/hooks/guard-test-scope.py`, declared in
-`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on
-`scripts/verify_repo.sh` without a `QUENCHING_TEST_SCOPE` assignment and on `pytest` with no target,
-the narrowest test range `AGENTS.md` asks for. Its `if` names `*verify_repo.sh*` and `*pytest*` for
-`Bash` and `PowerShell`. It reads the command through the tokenizer of
-`quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent. Cost claim: every shell
-call matching one of those rules × one regex and, on a hit, one tokenize inside the dispatcher
-process; zero tokens on no-match and no process on any other call.
+`shared.dispatch.bodies` and never shipped: a rung-2 `PreToolUse` warn (never a block) on `pytest`
+with no target, which no declared scope expresses; the `verify_repo.sh` runs are the shipped
+`test-required`'s. It declares `if` `*pytest*` for `Bash` and `PowerShell`, which the dispatcher of
+the shared handler applies. It reads the command
+through the tokenizer of `quenching/assets/hooks/guard-shell.py`, so a quoted mention stays silent.
+Cost claim: every shell call matching the rule × one regex and, on a hit, one tokenize inside the
+dispatcher process; zero tokens on no-match; on any other call the body is not loaded.
 
 **Before it, this repo wired no hook of its own.** It once wired the OKF checker itself, at rungs 2 and
 3, via a `hooks.json` shipped under this plugin's own `hooks/` — a `PostToolUse` hook matched to `Write|Edit` and a
@@ -732,7 +829,7 @@ Both are also read inside `sh -c`, `pwsh -Command`, `cmd /c`, `eval`, `env`, `xa
 
 `dispatch.py` forwards an `ask`: a `deny` of any body beats it, and it beats a notice. The deploy wires `guard-shell` on `*git *push*` and `*git *branch*` besides `git *`, so a wrapped command reaches it. The verdicts are identical in `guard-shell.py` and in `judge.ts`; the shared corpus `quenching/tests/fixtures/hooks/cases.json` pins both.
 
-No shipped flow types either command (`quenching/tests/test_surface_typed_git.py` walks the texts). `cq git push` refuses the base and the primary, as `/quenching-git push` does, unless the repository declares `shared.git.protectBranches: false` or the remote has no such branch yet; the flows publish only work, promotion, back-merge and revert branches with it, and the primary leaves by `cq git release push`. `cq git push --lease` takes only the checked-out branch, never the primary, the integration or the store branch, over the full sha the remote still holds. `cq git release push` takes only the clean primary with the entry, an annotated tag on HEAD, the versions in lockstep and a fast-forward, and pushes both `--atomic`. `cq git release push` also asks a person when the caller is an agent (`is_agent_run`): over MCP through `elicitation`, pushing only on an accept; declined, unaskable or from the CLI, nothing is pushed and the answer names the command for the person's terminal. Neither `autonomous` nor the flow's sheet answers it. The lease push asks nothing on its own: its confirmation is the flow's decision sheet.
+No shipped flow types either command (`quenching/tests/test_surface_typed_git.py` walks the texts). `cq git push` refuses the base and the primary, as `/quenching-git push` does, unless the repository declares `shared.git.protectBranches: false` or the remote has no such branch yet; the flows publish only work, promotion, back-merge and revert branches with it, and the primary leaves by `cq git release push`. `cq git push --lease` takes only the checked-out branch, never the primary, the integration or the store branch, over the full sha the remote still holds. `cq git release push` takes only the clean primary with the entry, an annotated tag on HEAD, the versions in lockstep and a fast-forward, and pushes both `--atomic`. `cq git release push` also asks a person when the caller is an agent (`is_agent_run`): over MCP through `elicitation`, pushing only on an accept; declined, unaskable or from the CLI, nothing is pushed and the answer names the command for the person's terminal. Neither `autonomous` nor the flow's sheet answers it. The one exception is the repository's own `shared.git.agentRelease: true` on the remote's default branch ([versioning-release.md](../ci-cd/versioning-release.md)): the push then asks nobody. The lease push asks nothing on its own: its confirmation is the flow's decision sheet.
 
 ## OpenCode: the `quenching-guard` plugin
 
@@ -741,11 +838,19 @@ applies the same rules in process through the V2 plugin API, and nothing in a ta
 changes. It judges by the `rules.json` the deploy writes beside the bodies (the same file the Python
 bodies read), never by a copy of the values.
 
-- **Denial goes through `permission.hook("evaluate")`** (`effect: "deny"` with a `message`), the shell
-  and edit rules of `guard-shell` (the pool and secret rules included), `deny-claude-coauthor` and
-  the path rules of `guard-edits` (the generated surface, the primary checkout).
+- **The shell rules run on `tool.hook("execute.before")`, over the raw command** (`guard-shell`, the
+  pool and secret rules included, and `deny-claude-coauthor`): `input.command` as the model wrote it,
+  in `input.workdir` or the session's directory, and a refusal is thrown with the rule's message. The
+  hook sees the model's calls, a subagent's and those made through Code Mode (OpenCode 2.6.7, proved
+  live on 2026-12-26). `shell.hook("create.before")` sees them too and also the command a person types
+  with `!`, where a throw answers 500, so nothing is refused there. **Never judge a text rebuilt from
+  the permission's `resources`**: they are one per command, without the `cd`, the pipe and the
+  grouping, and joining them hid a guarded command behind any other (spec 3103). A shell permission
+  that `execute.before` did not judge has each resource judged as a command of its own.
+- **The path rules of `guard-edits`** (the generated surface, the primary checkout) deny through
+  `permission.hook("evaluate")` (`effect: "deny"` with a `message`).
 - **The content rules of `guard-edits` run on `tool.hook("execute.before")`**, the only hook that
-  hands over the tool's `input`: a write under `.specs/` with `backend: git`, `context: fork` or a
+  hands over an edit tool's `input`: a write under `.specs/` in a git store, `context: fork` or a
   `haiku` model introduced in the skill sources, and a leak pattern introduced (in tests and
   fixtures, only one marked as an example passes). The edit tools are matched with or without a namespace prefix, their arguments read as
   `guard-edits.py` reads them (`filePath`, `content`, `oldString`/`newString`, `edits`, the
@@ -783,8 +888,15 @@ bodies read), never by a copy of the values.
   declared activates them.
 - **Session surfaces**: no session permission rule is written — one is read after the agent's and the
   last match wins, so an `allow` for the work area would override a declared `edit: ask` or `deny`;
-  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer and the deploy and
-  gate pendings; the `compaction` hook writes the pointer again.
+  the permission hook denies the primary checkout on each edit. `session.instructions.entry.put` carries the spec pointer, the deploy and
+  test pendings, the wide-run warning and the held warnings; the `compaction` hook writes the pointer again.
+- **A held warning is delivered in `quenching.warning`** (the notices of `guard-shell` and of the
+  native `worktree_create` without `worktreeGuard`). The calls of one message add up, without repeats;
+  the first call that passes in a later message removes the entry or replaces it with its own. The
+  entry is written only when its value changes, so the same warning in calls in a row is announced
+  once, and again after it was removed; a failed write is retried by the next call and never refuses
+  one. A call with no message id only adds. Delivery was read from the OpenCode sources and is tested
+  on a fake host, not seen in a real client.
 - **The deploy installs the plugin.** With the `opencode` harness, `cq deploy` copies the package
   (`package.json`, `README.md`, `src/`; never `node_modules` or tests) into the target's
   `.opencode/plugins/quenching-guard/`, the folder OpenCode loads on its own, so the user's

@@ -22,7 +22,17 @@ PACKAGE_CEILING = 62
 STATUS_MODULE_CEILING = 200
 STATUS_PACKAGE_CEILING = 63
 FORBIDDEN = ("http.server", "http.client", "email", "socket", "statistics", "decimal",
-             "quenching.mcp.catalog")  # the verb suggestion's, on a usage error alone
+             "quenching.mcp.catalog",  # the verb suggestion's, on a usage error alone
+             "contextvars")  # `_contextvars`, the built-in, exports the same `ContextVar`
+
+# What a git hook and `cq git --help` pay: `(module ceiling, package ceiling)`, the same worst
+# measure of the four plus 1.
+HOOK_CEILINGS = {"identity": (126, 15), "hooks": (128, 17), "help": (119, 12)}
+LEAK_PACKAGE_CEILING = 22   # the verb and the scan it starts, together
+HOOK_FORBIDDEN = ("typing", "difflib", "tempfile", "quenching.common.doctor", "quenching.common.brand",
+                  # 3.14's `argparse` loads both itself
+                  *(("dataclasses", "inspect") if sys.version_info < (3, 14) else ()))
+HOOK_FORBIDDEN_PACKAGES = ("quenching.specs", "quenching.mcp")
 
 
 def base_env() -> dict[str, str]:
@@ -51,11 +61,12 @@ def scratch_store(tmp: str) -> tuple[str, dict[str, str]]:
     return work, env
 
 
-def imported_modules(*argv: str, exit_code: int = 0, env: dict[str, str] | None = None) -> set[str]:
+def imported_modules(*argv: str, exit_code: int = 0, env: dict[str, str] | None = None,
+                     cwd: str | None = None) -> set[str]:
     # `-S` skips `site`: a bare interpreter loads `_distutils_hack`, `apport_python_hook` and
     # `usercustomize` that the gate's venv python does not, which moved the count by 2 (232 vs 230).
     result = subprocess.run([sys.executable, "-S", "-X", "importtime", str(CQ), *argv],
-                            capture_output=True, env=env or base_env(), timeout=120)
+                            capture_output=True, env=env or base_env(), timeout=120, cwd=cwd)
     # The exit says which path was measured: a refusal imports less than an answer.
     if result.returncode != exit_code:
         raise AssertionError(f"`cq {' '.join(argv)}` exited {result.returncode}, not {exit_code}: "
@@ -91,6 +102,42 @@ class CqImportBudget(unittest.TestCase):
             modules = imported_modules("specs", "status", "--spec", "1", "--root", work, "--json",
                                        env=env)
         self.assert_budget(modules, STATUS_MODULE_CEILING, STATUS_PACKAGE_CEILING)
+
+    def assert_git_budget(self, modules: set[str], verb: str | None, package_ceiling: int) -> None:
+        """Of the `git` package, only the pillar, its release parser and the verb's own module."""
+        own = {"quenching.git", "quenching.git.release_parser"} | ({f"quenching.git.{verb}"} if verb else set())
+        # `-X importtime` prints no line for a package `importlib.import_module` was asked for.
+        self.assertEqual({m for m in modules if m.startswith("quenching.git")} | {"quenching.git"}, own)
+        package = [m for m in modules if m.split(".")[0] == "quenching"]
+        self.assertLessEqual(len(package), package_ceiling, f"{len(package)} package modules imported")
+        heavy = sorted(m for m in modules if m.startswith(HOOK_FORBIDDEN_PACKAGES))
+        self.assertEqual(heavy, [], f"imported on a git hook: {heavy}")
+
+    def test_git_help_stays_inside_the_budget(self):
+        modules = imported_modules("git", "--help")
+        ceiling, package = HOOK_CEILINGS["help"]
+        self.assertLessEqual(len(modules), ceiling, f"{len(modules)} modules imported")
+        self.assert_git_budget(modules, None, package)
+        self.assertEqual(sorted(modules & set(HOOK_FORBIDDEN)), [])
+
+    def test_the_hook_verbs_stay_inside_the_budget(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            work, env = scratch_store(tmp)
+            for verb, argv, exit_code in (("identity", ["identity", "--staged", "--root", work], 0),
+                                          ("hooks", ["hooks", "--json"], 2)):
+                with self.subTest(verb=verb):
+                    # `hooks` takes no `--root`: it answers for the directory it runs in.
+                    modules = imported_modules("git", *argv, exit_code=exit_code, env=env, cwd=work)
+                    ceiling, package = HOOK_CEILINGS[verb]
+                    self.assertLessEqual(len(modules), ceiling, f"{len(modules)} modules imported")
+                    self.assert_git_budget(modules, verb, package)
+                    self.assertEqual(sorted(modules & set(HOOK_FORBIDDEN)), [])
+            # `leak` scans in a process of its own, which `-X importtime` does not reach; the variable
+            # does. That child runs `site`, so only the package's modules are judged.
+            modules = imported_modules("git", "leak", "--staged", "--root", work,
+                                       env={**env, "PYTHONPROFILEIMPORTTIME": "1"})
+            self.assertIn("quenching.common.leak", modules)
+            self.assert_git_budget(modules, "identity", LEAK_PACKAGE_CEILING)
 
     def test_dispatch_resolves_each_row_to_a_function(self):
         sys.path.insert(0, str(CQ.parent))

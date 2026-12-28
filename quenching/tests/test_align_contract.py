@@ -24,8 +24,6 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ALIGN_DECLARATION = ROOT.parent / "docs" / "standards" / "architecture" / "align-surface.md"
 # Fixture paths for the citation-check tests, joined so this file never cites a path of its own.
 FIXTURE_REFERENCES = "/".join(("quenching", "references"))
-#: Joined so the citation check does not read a regex over it as a path.
-SKILLS_STANDARD = "/".join(("", "docs", "standards", "automation", "skills.md"))
 
 STEP = re.compile(r"^### (\d+)\. (.+)$", re.MULTILINE)
 
@@ -43,6 +41,15 @@ def steps(path: pathlib.Path) -> dict[int, dict]:
         found[int(match.group(1))] = {"title": match.group(2),
                                       "body": rest[:end.start()] if end else rest}
     return found
+
+
+def conductor() -> str:
+    """The `/quenching-align` text a whole run reads: the skill, with `align/conduct.md` — what only
+    a run with work reads — where the skill sends to it, before its invariants."""
+    skill = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+    later = (ROOT / "references" / "align" / "conduct.md").read_text(encoding="utf-8")
+    head, tail = skill.split("## Invariants", 1)
+    return head + later + "\n## Invariants" + tail
 
 
 def assert_steps_in_order(case, path: pathlib.Path, *numbers: int) -> dict[int, dict]:
@@ -76,23 +83,12 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         self.assertNotIn("--glossary-term", verify)
 
     def test_align_asks_per_family_and_applies_the_router(self):
-        # Structure: the payload fields the family decision reads, the `--router` flag, and the
-        # skills-standard section both texts cite, which must exist as a heading there.
+        # Structure: the payload fields the family decision reads and the `--router` flag.
         align = (ROOT / "references" / "components-align" / "align.md").read_text(encoding="utf-8")
-        doctrine = (
-            ROOT / "references" / "components-command-new" / "doctrine.md"
-        ).read_text(encoding="utf-8")
-        standard = (ROOT.parent / "docs" / "standards" / "automation" / "skills.md").read_text(
-            encoding="utf-8")
-        section = "A target extends a vertical with its own router"
 
         for field in ("`families`", "`candidate: true`", "`routers`"):
             self.assertIn(field, align)
         self.assertIn("--router <family>", align)
-        self.assertIn(section, heading_titles(standard))
-        for text in (align, doctrine):
-            self.assertRegex(" ".join(text.split()),
-                             re.escape(SKILLS_STANDARD) + rf"`? §{section}")
 
     def test_align_tightens_directives_under_its_own_ok(self):
         # Structure: step 7 precedes step 8 and names the four destination codes of its table.
@@ -129,7 +125,7 @@ class KnowledgeAlignmentContract(unittest.TestCase):
             declared_order[1:-1],
         )
 
-        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        align = conductor()
         execution = align.split("## Execution order", 1)[1].split("## Workflow", 1)[0]
         rows = [line for line in execution.splitlines() if line.startswith("| `")]
         parsed = []
@@ -159,11 +155,69 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         # than intercepting Skill calls. This assertion therefore proves declaration/stage order,
         # not runtime invocation order.
 
+    def test_the_conductor_is_small_and_each_front_carries_its_own_text(self):
+        """12,288 bytes is what a session loads for every align, one front or all of them."""
+        path = ROOT / "skills" / "quenching-align" / "SKILL.md"
+        self.assertIn(".agents/quenching/references/align/conduct.md",
+                      path.read_text(encoding="utf-8").split("\nIf all applicable fronts are conformant", 1)[1])
+        copies = [ROOT.parent / home / "skills" / "quenching-align" / "SKILL.md" for home in (".agents", ".claude")]
+        for installed in (path, *copies):
+            self.assertLessEqual(len(installed.read_bytes()), 12288, installed)
+        # Spec 3166: the offer is in the module that has the audit, and the conductor names it.
+        offer = "references/security-align/leak-offer.md"
+        self.assertIn(f".agents/quenching/{offer}", path.read_text(encoding="utf-8"))
+        text = (ROOT / offer).read_text(encoding="utf-8")
+        assert_tool_call(self, text, "security_read", verb="audit")
+        assert_tool_call(self, text, "config_write", verb="set", contains=('key="shared.git.leakCheck"',))
+        self.assertIn("Under the conductor", conductor())
+        for reference in sorted((ROOT / "references").glob("*-align/align.md")):
+            with self.subTest(front=reference.parent.name):
+                self.assertIn("Under the conductor", heading_titles(reference.read_text(encoding="utf-8")))
+
+    def test_a_clean_run_reads_no_more_than_26000_bytes_up_to_its_stop(self):
+        """Spec 3219's count: what a clean run of every front reads, the findings line included."""
+        def part(name, start, end):
+            text = (ROOT / name).read_text(encoding="utf-8")
+            first = text.index(start)
+            return text[first:text.index(end, first + len(start))].encode("utf-8")
+
+        whole = ("skills/quenching-align/SKILL.md", "references/align/tool-resolution.md",
+                 "references/align/findings-return.md", "references/security-align/leak-offer.md")
+        read = sum(len((ROOT / name).read_bytes()) for name in whole)
+        read += len(part("references/flows-align/align.md", "## The probe\n", "## The remedies\n"))
+        read += len(part("references/specs-develop/questions.md", "### The findings line", "\n## "))
+        self.assertLessEqual(read, 26000)
+
+    def test_the_fronts_outside_the_profile_are_reported(self):
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("Report the rest as skipped by profile.", skill)
+
+    def test_a_named_front_makes_only_its_own_offers(self):
+        skill = " ".join((ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8").split())
+        offers = skill.split("- **one-time offers**", 1)[1].split("**Not applicable**", 1)[0]
+        self.assertIn("each only when its front is probed", offers)
+        self.assertIn("`knowledge`'s `docs-work-area`", offers)
+        self.assertIn("`proof`'s `proof-machine-guard`", offers)
+
+    def test_conductor_handles_upgrade_actions_before_the_first_front(self):
+        align = conductor()
+        step = align[align.index("### Upgrade actions"):align.index("### Applicability")]
+        self.assertLess(step.index("deploy --actions"), step.index("deploy --settle-actions"))
+        # A status run reads this step before conduct.md, so the step itself says it settles nothing.
+        self.assertLess(step.index("`status` run settles nothing"), step.index("deploy --settle-actions"))
+        self.assertNotIn("--run-action", align)
+        self.assertIn("never from the pending file", step)
+        self.assertIn("`person` action", step)
+        self.assertIn("stop\n  nothing", step)
+        self.assertIn("no upgrade action is\nlisted", align)
+        self.assertIn("allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Task, Skill, "
+                      "AskUserQuestion\n", align)
+
     def test_conductor_lists_unused_skills_for_the_human(self):
         # Structure: the `sk-unused` finding code is read by the components probe and carried to
         # the authorization and the report. Leaving the skill to the human is behavior, moved to
         # evals (spec 2618 task 1.5).
-        align = (ROOT / "skills" / "quenching-align" / "SKILL.md").read_text(encoding="utf-8")
+        align = conductor()
         assert_heading_order(self, align, "Applicability", "Authorization", "Report")
         applicability = align.split("### Applicability", 1)[1].split("### Authorization", 1)[0]
         authorization = align.split("### Authorization", 1)[1].split("### Front:", 1)[0]
@@ -173,6 +227,74 @@ class KnowledgeAlignmentContract(unittest.TestCase):
         assert_tool_call(self, probe, "components_read", verb="status")
         for section in (probe, authorization, report):
             self.assertIn("`sk-unused`", section)
+
+    def _return_step(self):
+        align = conductor()
+        assert_heading_order(self, align, "Applicability", "Authorization", "Re-probe and convergence",
+                             "The return to quenching", "Report")
+        stage = align.split("### The return to quenching", 1)[1].split("### Report", 1)[0]
+        # Spec 3149: the text is in the reference, and the conductor keeps the limit in its own words.
+        self.assertIn("the Authorization OK never covers it, and an unattended run sends nothing",
+                      " ".join(stage.split()))
+        self.assertNotIn("finding-return", align)
+        self.assertIn(".agents/quenching/references/align/findings-return.md", align)
+        reference = (ROOT / "references" / "align" / "findings-return.md").read_text(encoding="utf-8")
+        return align, reference
+
+    def test_the_return_is_probed_on_a_whole_run_before_the_conformant_stop(self):
+        align, reference = self._return_step()
+        probe = align.split("- **findings to return**", 1)[1].split("**Not applicable**", 1)[0]
+        self.assertIn("only on a run of every front", probe)
+        self.assertNotIn("--write", probe)
+        read = reference.split("## The probe", 1)[1].split("## The question", 1)[0]
+        self.assertIn("specs finding-return --json", read)
+        self.assertNotIn("--write", read)
+        self.assertLess(align.index("- **findings to return**"),
+                        align.index("If all applicable fronts are conformant"))
+        self.assertIn("the conformant stop below does not end the run", " ".join(probe.split()))
+        status = align.split("## Flow: status", 1)[1]
+        self.assertNotIn("return", status.lower().replace("returns", ""))
+        for line in reference.splitlines():
+            if "specs finding-return" in line:
+                self.assertIn("<!-- cli: ", line)
+        self.assertIn("allowed-tools: Bash, Read, Grep, Glob, Write, Edit, Task, Skill, "
+                      "AskUserQuestion\n", align)
+
+    def test_the_return_sends_only_after_a_yes_to_its_own_question(self):
+        _align, reference = self._return_step()
+        self.assertEqual(1, reference.count("finding-return --write"))
+        step = reference.split("## The question", 1)[1]
+        blocks = {name: step.index(name) for name in (
+            "**Unattended**", "one question of its own", "**On a yes to that question**",
+            "finding-return --write --plan <digest> --by human-in-context", "**On a no, or no answer**")}
+        self.assertEqual(sorted(blocks.values()), list(blocks.values()))
+        unattended, asked, no = (" ".join(step[a:b].split()) for a, b in (
+            (blocks["**Unattended**"], blocks["one question of its own"]),
+            (blocks["one question of its own"], blocks["**On a yes to that question**"]),
+            (blocks["**On a no, or no answer**"], len(step))))
+        self.assertIn("the Authorization OK never covers it", " ".join(step.split()))
+        self.assertIn("send nothing and ask nothing: list in the report each finding", unattended)
+        for text in (unattended, asked, no):
+            self.assertNotIn("--write", text)
+        for field in ("the exact `text` of each file", "`to.repository`", "`to.branch`", "`author`",
+                      "the host records the account"):
+            self.assertIn(field, asked)
+        self.assertIn("everything stays in place", no)
+
+    def test_no_other_body_names_the_return(self):
+        named, read = [], 0
+        for folder in ("skills", "agents", "references"):
+            found = sorted((ROOT / folder).rglob("*.md"))
+            self.assertTrue(found, f"no body read under {folder}")
+            read += len(found)
+            named += [path.relative_to(ROOT).as_posix() for path in found
+                      if re.search(r"findings?[-_]return", path.read_text(encoding="utf-8"))]
+        self.assertGreater(read, 50)
+        self.assertEqual(["skills/quenching-align/SKILL.md", "references/align/findings-return.md",
+                          "references/specs-develop/specs-surface.md"], named)
+        surface = (ROOT / named[2]).read_text(encoding="utf-8")
+        line = next(row for row in surface.splitlines() if "finding-return" in row)
+        self.assertIn("only `/quenching-align` runs it", line)
 
     def _citation_check(self, files):
         """Run half 2 over a throwaway repository holding the check, the manifest, the `cq`

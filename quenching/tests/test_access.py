@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import pathlib
 import subprocess
 import sys
@@ -78,10 +79,22 @@ class DeclarationsTest(unittest.TestCase):
     def test_vscode_block_approves_the_entry_and_stops_the_write_block(self):
         block = access.vscode_block()
         self.assertEqual("never", block[access.BLOCK_WRITES])
-        self.assertEqual({True}, set(block[access.AUTO_APPROVE].values()))
+        self.assertEqual([True, True, True, False], list(block[access.AUTO_APPROVE].values()))
         snippet = access.vscode_snippet()
         self.assertIn("chat.tools.terminal.autoApprove", snippet)
         self.assertIn("blockDetectedFileWrites", snippet)
+
+    def test_vscode_asks_before_the_send_under_every_spelling(self):
+        approve = access.vscode_block()[access.AUTO_APPROVE]
+        deny = [re.compile(key[1:-1]) for key, value in approve.items() if value is False]
+        for prefix in access.CQ_PREFIXES:
+            for tail in ("specs finding-return --write", "specs --json finding-return --plan x --write"):
+                with self.subTest(command=f"{prefix} {tail}"):
+                    self.assertTrue(any(rule.search(f"{prefix} {tail}") for rule in deny))
+            for tail in ("specs finding-return --json", "specs status 1"):
+                with self.subTest(command=f"{prefix} {tail}"):
+                    self.assertFalse(any(rule.search(f"{prefix} {tail}") for rule in deny))
+        self.assertIn("a safeguard, not a barrier", access.vscode_snippet())
 
     def test_copilot_invocation_lists_existing_siblings_only(self):
         os.makedirs(os.path.join(self.tmp, "proj-slot-1"))
@@ -242,6 +255,43 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(self.family(), item["missingPatterns"])
         self.assertEqual(({}, {}), (item["userRules"], item["partialRules"]))
 
+    ANY = {"action": "*", "resource": "*", "effect": "allow"}
+
+    def over(self, *documents):
+        """`external_access` over the global files, the first one the file written."""
+        return opencode_rules.external_access(
+            [(at == 0, document) for at, document in enumerate(documents)], documents[0],
+            self.family(), self.home)
+
+    def test_an_allow_that_covers_the_pattern_leaves_nothing_missing(self):
+        for document in ({"permissions": [self.ANY]}, {"permission": "allow"},
+                         {"permission": {"external_directory": "allow"}},
+                         {"permission": {"external_directory": {"~/*": "allow", "/*": "allow"}}},
+                         {"permissions": [{**self.ANY, "effect": "deny"}, self.ANY]}):
+            with self.subTest(document=document):
+                self.assertEqual(([], {}), self.over(document))
+                self.assertEqual(([], {}), self.over({}, document))
+
+    def test_a_deny_or_ask_read_after_the_covering_allow_still_wins(self):
+        slots, _inside, _store = self.family()
+        for effect in ("deny", "ask"):
+            whole = {"action": "external_directory", "resource": "*", "effect": effect}
+            part = {**whole, "resource": slots.replace("*", "1/*")}
+            with self.subTest(effect=effect):
+                missing, lost = self.over({"permissions": [self.ANY, whole]})
+                self.assertEqual(([], self.family()), (missing, list(lost)))
+                missing, lost = self.over({"permissions": [self.ANY, part]})
+                self.assertEqual(([], [slots]), (missing, list(lost)))
+                # The order two files merge in is unknown, so a refusal of the other one counts.
+                missing, lost = self.over({"permissions": [self.ANY]}, {"permissions": [whole]})
+                self.assertEqual(([], self.family()), (missing, list(lost)))
+
+    def test_an_allow_that_covers_less_or_another_action_changes_nothing(self):
+        slots, _inside, _store = self.family()
+        for rule in ({**self.ANY, "action": "edit"}, {**self.ANY, "resource": slots.replace("*", "1")}):
+            with self.subTest(rule=rule):
+                self.assertEqual((self.family(), {}), self.over({"permissions": [rule]}))
+
     def test_no_deny_leaves_every_pattern_missing(self):
         item, text = self.opencode_under({})
         self.assertEqual(self.family(), item["missingPatterns"])
@@ -337,6 +387,13 @@ class ReportTest(unittest.TestCase):
         self.assertEqual("absent", value["claude"]["state"])
         self.assertEqual("absent", value["vscode"]["state"])
         self.assertIn("opencode", access.summary(value))
+
+    def test_a_snippet_pasted_before_the_deny_rule_is_incomplete(self):
+        block = access.vscode_block()
+        block[access.AUTO_APPROVE] = {key: value for key, value in block[access.AUTO_APPROVE].items()
+                                      if value}
+        self.write(access.VSCODE, block)
+        self.assertFalse(access.report(self.repo)["vscode"]["keys"][access.AUTO_APPROVE])
 
     def test_a_stale_pattern_is_reported_with_its_remedy(self):
         self.complete()

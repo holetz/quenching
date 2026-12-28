@@ -12,6 +12,10 @@ ids, and optionally `--autonomous`. Empty or ambiguous → run
 This command is a launcher. The protocol (waves, routing, budgets, acceptance, audit) lives in the
 `spec-orchestrator` agent definition, `agents/spec-orchestrator.md`; do not restate it.
 
+**What may leave a real target** (a repository other than the one you write), in PR texts, findings,
+spec text and prompts to workers: only counts, quenching's own codes and versions; no name, path,
+text or copied fixture of it. The rest: [execute step 4](.agents/skills/quenching-specs/references/specs-execute/step-4-read-what-tasks-satisfy.md).
+
 ## Workflow
 
 ### 1. Resolve the set
@@ -23,7 +27,7 @@ Resolve `cq` per [align/tool-resolution.md](.agents/quenching/references/align/t
 **The set of an epic or a milestone is `cq`'s, never this text's.** For `milestone:<id>` or a declared
 epic (`level: epic`) read `specs_read(verb="next", milestone=<id>)` or `specs_read(verb="next", epic=<id>)`
 (`autonomous=true` only under `--autonomous`): `order` is the set to run and `leftOut` names what stays
-out and why (`needs-design`, `needs-approval`, `blocked`, `waiting`). Exit 2 stops with its message; an
+out and why (`needs-design`, `needs-approval`, `revoked`, `blocked`, `waiting`). Exit 2 stops with its message; an
 empty `order` skips to step 4 with `leftOut` as the report. A feature or a list keeps its members.
 **Done when:** the composite, milestone or list is verified to exist and its set is read.
 
@@ -37,7 +41,13 @@ a `complexity` at or below `runAloneUpTo` (`none` leaves only the approved ones)
 is any other spec with no `approved`. For an epic or a milestone, `order` already holds only what may
 run: `runAloneUpTo` adds nothing to it and no sheet is asked — the `needs-design` and
 `needs-approval` rows of `leftOut` are reported. Nothing needs a
-human → go to step 3. Otherwise ask once on a decision sheet, naming the specs on each side:
+human → go to step 3.
+
+**A spec whose `status` carries `revoked` needs a person**, whatever its `complexity`, and
+`--autonomous` does not cover it: leave it out of the set launched, `order` rows included, and list
+it in step 4 with the reason. It runs after a person approves it again.
+
+Otherwise ask once on a decision sheet, naming the specs on each side:
 
 - **Develop now** — run `/quenching-specs develop <id>` in this session, one spec after another,
   for the specs that need a human, then launch everything. A develop of a `medium` spec costs about
@@ -59,8 +69,8 @@ carries its own protocol, and without `autonomous` it blocks a spec that still n
 **Done when:** the orchestrator has returned its fixed report.
 
 ### 4. Relay
-Show its per-spec blocks, `LEFT OUT:` lines and totals line unchanged. An epic is never closed and a
-milestone never marked delivered by this flow. A spec in state `blocked`, `failed` or
+Show its per-spec blocks, `LEFT OUT:` lines and totals line unchanged. A declared epic is never closed and a
+milestone never marked delivered by this flow. A `blocked`, `failed` or
 `continue` is named with its note and left for the human; never retry it here. Then print
 `report-mold.md` §The residual sheet: each such spec, each `needs-human:`/`needs-merge:` NOTE (already
 in its compact `D1 …` form, per

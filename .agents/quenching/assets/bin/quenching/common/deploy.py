@@ -14,7 +14,7 @@ from pathlib import Path
 
 from quenching.common.links import _is_link
 
-MANIFEST = os.path.join(".agents", ".quenching-deploy.json")
+MANIFEST = ".agents/.quenching-deploy.json"  # `/` on every platform: the deploy's JSON names it
 PAYLOAD = os.path.join(".agents", "quenching")
 SKILLS = os.path.join(".agents", "skills")
 # Beside the payload's `cq` while a deploy writes: a stale MCP server starts no child then.
@@ -44,7 +44,7 @@ def drop_bytecode(source: Path) -> None:
 
 
 def manifest_path(root: str) -> str:
-    return os.path.join(os.path.abspath(root), MANIFEST)
+    return os.path.join(os.path.abspath(root), *MANIFEST.split("/"))
 
 
 def read_manifest(root: str) -> dict | None:

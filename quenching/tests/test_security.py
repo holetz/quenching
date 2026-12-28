@@ -25,6 +25,7 @@ from quenching.security.probe import (
     advisory_dependency_configuration,
     agent_grants,
     build_report,
+    leak_check,
     secret_ignore_coverage,
     workflow_permissions,
 )
@@ -43,10 +44,51 @@ class SecurityQuestions(unittest.TestCase):
             self.assertEqual(
                 {"workflow-permissions", "secret-ignore-coverage",
                  "advisory-dependency-configuration", "access-ownership", "agent-grants",
-                  "ci-enforcement"},
+                  "ci-enforcement", "leak-check"},
                 {item["key"] for item in report["questions"]},
             )
             self.assertEqual(before, sorted(root.iterdir()))
+
+    def test_the_leak_check_names_hooks_that_are_off_only_warn_or_block(self):
+        shipped = ".agents/quenching/assets/githooks"
+        source = pathlib.Path(__file__).resolve().parent.parent / "assets" / "githooks"
+        with tempfile.TemporaryDirectory() as raw, mock.patch.dict(os.environ, {
+                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}):
+            root = pathlib.Path(raw)
+
+            def hooks_path(value):
+                subprocess.run(["git", "-C", raw, "config", "core.hooksPath", value], check=True)
+
+            subprocess.run(["git", "init", "-q", raw], check=True)
+            self.assertEqual("not-measured", leak_check(root).state)
+            shutil.copytree(source, root / shipped)
+            off = leak_check(root)
+            self.assertEqual("missing", off.state)
+            self.assertIn("cq git hooks --write", off.details["remedy"])
+            hooks_path(shipped)
+            self.assertEqual(("relaxed", "warn"),
+                             (leak_check(root).state, leak_check(root).details["leakCheck"]))
+            self.assertFalse(leak_check(root).details["declared"])
+            config = root / ".agents" / "quenching.json"
+            for value, declared in (("warn", True), ("wrn", False)):
+                config.write_text(f'{{"shared": {{"git": {{"leakCheck": "{value}"}}}}}}', encoding="utf-8")
+                got = leak_check(root)
+                self.assertEqual(("relaxed", declared), (got.state, got.details["declared"]), value)
+            (root / ".agents" / "quenching.json").write_text(
+                '{"shared": {"git": {"leakCheck": "block"}}}', encoding="utf-8")
+            self.assertEqual("present", leak_check(root).state)
+            own = root / "own"
+            own.mkdir()
+            for name in ("pre-commit", "pre-push"):
+                (own / name).write_text("#!/bin/sh\n# cq git leak\nexit 0\n", encoding="utf-8")
+                (own / name).chmod(0o755)
+            hooks_path("own")
+            foreign = leak_check(root)
+            self.assertEqual("missing", foreign.state)
+            self.assertNotIn("--write", foreign.details["remedy"])
+            for name in ("pre-commit", "pre-push"):
+                (own / name).write_text(f'#!/bin/sh\nexec {shipped}/{name} "$@"\n', encoding="utf-8")
+            self.assertEqual("present", leak_check(root).state)
 
     def test_workflow_permissions_counts_workflow_and_job_declarations(self):
         with tempfile.TemporaryDirectory() as raw:
@@ -350,10 +392,14 @@ class SecurityQuestions(unittest.TestCase):
     def test_agent_grants_reads_an_env_and_flag_values_as_one_interpreter(self):
         whole = ["Bash(env --unset HOME python3:*)", "Bash(env -C /tmp python3:*)",
                  "Bash(env FOO=1 python3 -c:*)", "Bash(env -S python3 -c:*)", "Bash(node -e:*)",
-                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)"]
+                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)",
+                 "Bash(env:*)", "Bash(env *)", "Bash(/usr/bin/env -i:*)", "Bash(env FOO=1:*)",
+                 "Bash(env -u HOME *)", "Bash(FOO=1 python3:*)", "Bash(A=1 B=2 bash -c:*)",
+                 "Bash(FOO=1 env:*)", "Bash(FOO=1 env python3:*)", "Bash(FOO=1 *)"]
         bounded = ["Bash(python3 -W ignore scripts/x.py:*)", "Bash(perl -W scripts/x.pl:*)",
                    "Bash(python3 -m pytest:*)", "Bash(env | sort)", "Bash(environment:*)",
-                   "Bash(env:*)", "Bash(python3 :*)"]
+                   "Bash(python3 :*)", "Bash(FOO=1 make:*)", "Bash(FOO=1 env BAR=2 make:*)",
+                   "Bash(FOO=1 python3 scripts/x.py:*)", "Bash(env)", "Bash(FOO=1)"]
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()

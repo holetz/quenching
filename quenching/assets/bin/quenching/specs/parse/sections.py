@@ -143,18 +143,23 @@ def filled_bodies(sections: dict) -> dict[str, str]:
 
 def approval_version(spec_id: object, title: object, bodies: dict[str, str], root: str) -> dict:
     """What an approval covers: the spec, the title and the version of each filled section.
-    `## Discoveries` collects notes, not what a person approves. `bodies` are the STORED ones
+    `## Execution` and `## Discoveries` record the build, not what a person approves. `bodies` are the STORED ones
     (`filled_bodies`, or what `section` answers), never a text trimmed to be shown: the reader
-    and the write both come here, so one text has one version."""
+    and the write both come here, so one text has one version. A revocation is the one line of
+    `## Execution` that counts (`revoked`, how many): a person who read the spec before it has
+    not read that the approval was taken back."""
     filled = {h: {"body": body} for h, body in bodies.items()}
-    return {"spec": str(spec_id), "title": str(title or ""),
+    taken = sum(line.startswith("- approval revoked:")
+                for line in bodies.get("Execution", "").splitlines())
+    return {"spec": str(spec_id), "title": str(title or ""), **({"revoked": str(taken)} if taken else {}),
             "sections": {h: section_version(filled, h, root)
-                         for h in canonical_headings() if h in filled and h != "Discoveries"}}
+                         for h in canonical_headings() if h in filled and h not in ("Execution", "Discoveries")}}
 
 
 def approval_changes(read: dict, now: dict) -> list[str]:
-    """What differs between two `approval_version`s: `spec`, `title` and section headings."""
-    changed = [k for k in ("spec", "title") if read.get(k) != now[k]]
+    """What differs between two `approval_version`s: `spec`, `title`, `revoked` and section
+    headings."""
+    changed = [k for k in ("spec", "title", "revoked") if read.get(k) != now.get(k)]
     held = read.get("sections") or {}
     return changed + [h for h in canonical_headings() if held.get(h) != now["sections"].get(h)]
 
@@ -262,9 +267,19 @@ def ready_gate(schema: dict | None = None) -> dict:
     return {"sections": [], "warnWhenEmpty": []}
 
 
+def approval_not_ready(phase: str, ready: dict) -> dict | None:
+    """Why `approved` is not stamped on a spec below the ready gate, on the CLI and the MCP. A
+    declared epic has no ready gate: its own refusal says why it takes no approval."""
+    if phase != "plans" or not ready.get("applies", True) or ready.get("ok"):
+        return None
+    return {"code": "mcp-not-ready",
+            "message": "the ready gate is not met; fill the missing sections first",
+            "missing": ready.get("missing"), "malformed": ready.get("malformed")}
+
+
 def ready_report(info: dict, schema: dict | None = None) -> dict:
-    """The ready gate applied to one spec. A FLOOR, not a verdict: nothing refuses on it
-    any more — `execute` reports it and asks for the `approved` stamp inline.
+    """The ready gate applied to one spec. A FLOOR, not a verdict: the `approved` stamp
+    (`approval_not_ready`) is what refuses on it; `execute` reports it and asks for that stamp inline.
 
     A declared epic is not built, so the gate does not apply to it: `applies: False`, never ok."""
     if str((info.get("frontmatter") or {}).get("level") or "").strip() == "epic":

@@ -220,7 +220,9 @@ class Unclosed(GitStoreFixture):
         self.append(1, "sent")
         with _git_spawns() as spawns:
             self.backend.push()
-        self.assertEqual(2, spawns.count("update-ref"), spawns)    # tracking ref, pending ref
+        # What is sent is written down before the push; then the tracking ref and the pending ref.
+        self.assertEqual(["update-ref", "push", "update-ref", "update-ref"],
+                         [s for s in spawns if s in ("update-ref", "push")], spawns)
         self.assertEqual(1, spawns.count("push"), spawns)
 
     def test_two_pushes_at_once_send_the_text_once(self):

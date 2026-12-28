@@ -49,8 +49,10 @@ import posixpath
 import re
 import shlex
 import subprocess
+from quenching.common import scopes as declared_scopes
 from quenching.common.azure_yaml import (PIPELINE, UNKNOWN, classify, dynamic_refs, is_yaml, may_name,
                                          template_refs)
+from quenching.common.config import CLAUDE_CONFIG_FILE, CONFIG_FILE, posix_path
 from quenching.common.git import SAFE, git_timeout_s, path_text, status_lines, _git_run
 from quenching.common.jsonc import jsonc_loads, jsonc_significant
 from quenching.common.opencode_guard import (GUARD_FILES, GUARD_PAYLOAD, GUARD_SOURCES,
@@ -1301,7 +1303,8 @@ def _swap(text: str, mapping: dict[str, str]) -> str:
 
 
 def _origin(path: str, view: tuple[str, list[str], dict[str, str]] | None) -> str | None:
-    """The same relative path under the source, for a path inside a declared module root."""
+    """The same relative path under the source, for a path inside a declared module root. Comparing
+    with it only adds rows: it clears nothing."""
     if view:
         source, roots, _map = view
         for root in roots:
@@ -1343,7 +1346,8 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
     itself when it changed; a plugin copy under `.opencode/plugins/` is the exception, since OpenCode
     runs the copy, whenever its source changed; and a `tools:` entry that is exactly the namespace rewrite
     (`quenching:<head>` -> `<module>:<head>`, by the BASE manifest) of an entry the old file held is not
-    added. The old file of a new path in a module is its same relative path under the source at the fork."""
+    added. A new path under a published module root of a schema-1 manifest is read as new, and its
+    same relative path under the source at the fork is compared too, only to add rows."""
     if cache is None:
         cache = {}
     code, out, err = _read(cwd, env, cache, "merge-base", base, tip)
@@ -1414,37 +1418,39 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
             found.append({"path": path, "kind": "unknown", "added": ["(deleted)"]})
             continue
         old = show(fork, path)
+        # A path new under a published module root (a schema-1 manifest) is read as new, so no grant is
+        # cleared, and also against its source copy, which adds what the copy drops.
         origin = _origin(path, view) if old is None else None
-        if origin:
-            old = show(fork, origin)
-        unparsed = False
-        if frontmatter:
-            agent = bool(AGENT.search(path)) or agent_by_root
-            old_fm, new_fm = _block(old), _block(new)
-            (old_keys, old_ok, old_raw), (new_keys, new_ok, new_raw) = (
-                old_fm or ({}, True, ()), new_fm or ({}, True, ()))
-            if old_raw != new_raw and not (old_ok and new_ok):
-                unparsed = True
-                found.append({"path": path, "kind": "unknown", "added": ["(unparsed frontmatter)"]})
-            else:
-                old_grants = _grant_entries(old, old_fm, agent)
-                new_grants = _grant_entries(new, new_fm, agent)
-                swapped = {_swap(e, mapping) for e in old_grants - new_grants}
-                added = [] if "*" in old_grants else sorted(new_grants - old_grants - swapped)
-                if added:
-                    found.append({"path": path, "kind": "tools", "added": added})
-                unknown = _unknown_keys(old_keys, new_keys)
-                if unknown:
-                    found.append({"path": path, "kind": "unknown", "added": unknown})
-        if (frontmatter and not unparsed) or SETTINGS.search(path):
-            for kind in ("deny", "ask"):
-                try:
-                    removed = sorted(_deny_entries(path, old, kind) - _deny_entries(path, new, kind))
-                except ValueError as exc:
-                    errors.append(_error(("show", path), 0, f"settings unreadable: {exc}"))
-                    removed = []
-                if removed:
-                    found.append({"path": path, "kind": kind, "added": removed})
+        befores = [old] + ([show(fork, origin)] if origin else [])
+        for before in befores:
+            unparsed = False
+            if frontmatter:
+                agent = bool(AGENT.search(path)) or agent_by_root
+                old_fm, new_fm = _block(before), _block(new)
+                (old_keys, old_ok, old_raw), (new_keys, new_ok, new_raw) = (
+                    old_fm or ({}, True, ()), new_fm or ({}, True, ()))
+                if old_raw != new_raw and not (old_ok and new_ok):
+                    unparsed = True
+                    found.append({"path": path, "kind": "unknown", "added": ["(unparsed frontmatter)"]})
+                else:
+                    old_grants = _grant_entries(before, old_fm, agent)
+                    new_grants = _grant_entries(new, new_fm, agent)
+                    swapped = {_swap(e, mapping) for e in old_grants - new_grants}
+                    added = [] if "*" in old_grants else sorted(new_grants - old_grants - swapped)
+                    if added:
+                        found.append({"path": path, "kind": "tools", "added": added})
+                    unknown = _unknown_keys(old_keys, new_keys)
+                    if unknown:
+                        found.append({"path": path, "kind": "unknown", "added": unknown})
+            if (frontmatter and not unparsed) or SETTINGS.search(path):
+                for kind in ("deny", "ask"):
+                    try:
+                        removed = sorted(_deny_entries(path, before, kind) - _deny_entries(path, new, kind))
+                    except ValueError as exc:
+                        errors.append(_error(("show", path), 0, f"settings unreadable: {exc}"))
+                        removed = []
+                    if removed:
+                        found.append({"path": path, "kind": kind, "added": removed})
         if surface and old is not None and (manifest := MANIFEST.search(path)):
             try:
                 if _prose_only(json.loads(old), json.loads(new), manifest.group(1) == "marketplace"):
@@ -1452,10 +1458,10 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
             except ValueError:
                 pass           # unparseable on either side: the line reading below, as before
         if OPENCODE_CONFIG.search(path):
-            change = _config_change(old, new)
-            if change == "unreadable":
+            changes = {_config_change(before, new) for before in befores}
+            if "unreadable" in changes:
                 found.append({"path": path, "kind": "unknown", "added": ["(unreadable config)"]})
-            elif change == "quiet" and not (listed or run):
+            elif changes == {"quiet"} and not (listed or run):
                 continue           # only inert keys, comments or layout changed
         if surface:
             # `--text`: a `-diff`/`binary` attribute (the base's or the branch's) would print no line
@@ -1479,7 +1485,9 @@ def _grants(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, st
 TEST_PATH = re.compile(r"(^|/)(tests?|__tests__)/|(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
 TEST_NAME = re.compile(r"(^|/)test_[^/]*$|_test\.[^/]+$|\.(test|spec)\.[^/]+$")
 ASSERT = re.compile(r"\bassert\w*\b|\bexpect\s*\(")
-GATE_PATH = re.compile(r"^scripts/verify_repo\.sh$|^scripts/toolchain/|^quenching/assets/checks/")
+GATE_PATH = re.compile(r"^scripts/toolchain/|^quenching/assets/checks/")
+# Where `proof.cost.scopes` is declared, in the order `common.config.config_path` reads them.
+GATE_DECLARATIONS = (posix_path(CLAUDE_CONFIG_FILE), posix_path(CONFIG_FILE))
 CODE_EXT = re.compile(r"\.(py|sh|js|jsx|ts|tsx|rb|go|rs|java|kt|cs)$")
 TEST_DIRECT = re.compile(r"(^|/)(tests?|__tests__)/[^/]+$")
 DISCOVER_WORD = re.compile(r"\b(discover|pytest|nosetests?|tox)\b")
@@ -1535,6 +1543,35 @@ def _read_discover(script: str) -> tuple[str, str] | None | bool:
     return False if named else None
 
 
+def _declared_gate(show, rev: str) -> tuple[str, dict[str, str]]:
+    """`(configuration file, its close and ci commands)` at `rev`; one that does not parse has none."""
+    path, text = next(((p, t) for p in GATE_DECLARATIONS if (t := show(rev, p))), (GATE_DECLARATIONS[-1], ""))
+    try:
+        commands = declared_scopes.of_document(json.loads(text))
+    except ValueError:
+        commands = {}
+    return path, {name: commands[name] for name in declared_scopes.RECORDED_AS if name in commands}
+
+
+def _gate_scripts(command: str) -> list[str]:
+    """The repository scripts a declared command names, one level into a quoted `bash -c` line. A test
+    file it aims at is a test, and a data file (`requirements.txt`) is not a script."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return []
+    found = []
+    for word in words:
+        if " " in word.strip():
+            found += _gate_scripts(word)
+            continue
+        path = posixpath.normpath(word.strip(";"))
+        script = CODE_EXT.search(path) or ("/" in path and not posixpath.splitext(path)[1])
+        if script and not path.startswith(("/", "../", "-")) and "=" not in path and not TEST_NAME.search(path):
+            found.append(path)
+    return found
+
+
 def _asserts(text: str) -> int:
     """Real assertions in `text`: a match outside a comment, and not `assert True`/`expect(true)`."""
     n = 0
@@ -1559,7 +1596,8 @@ def _lowered(cwd: str, base: str, tip: str, env: dict[str, str], errors: list[di
              cache: dict | None = None) -> list[dict]:
     """The ways the branch lowers the bar a gate measures, read from `base...tip`, never judged for
     justification. `severity: fail` — a test file deleted, a test file left with no assert it had at
-    the base, a gate file (`scripts/verify_repo.sh`, `quenching/assets/checks/**`) deleted or
+    the base, a `close` or `ci` scope the base declares in `proof.cost.scopes` changed or removed, a
+    gate file (a script those commands name at the base, `quenching/assets/checks/**`) deleted or
     with a removed non-comment line that no added line of that file repeats; `severity: warn` — a
     `noqa`, `type: ignore`, `skip`, `skipIf`, `skipUnless` or `xfail` added to a code file. A reworded
     gate step reads as shrunk: the conductor settles it, except a line whose `quenching:<head>`
@@ -1586,15 +1624,29 @@ def _lowered(cwd: str, base: str, tip: str, env: dict[str, str], errors: list[di
 
     view = _modules(cwd, base, env, errors, cache)
     mapping = view[2] if view else {}
-    _prefetch(cwd, env, cache, [f"{rev}:{p}" for _s, p in pairs
-                                if TEST_PATH.search(p) or GATE_PATH.search(p) for rev in (base, tip)])
-    disc = _read_discover(show(tip, "scripts/verify_repo.sh"))
+    _prefetch(cwd, env, cache, [f"{rev}:{p}" for rev in (base, tip) for p in GATE_DECLARATIONS])
+    declaration, commands = _declared_gate(show, base)
+    scripts = list(dict.fromkeys(p for command in commands.values() for p in _gate_scripts(command)))
+
+    def is_gate(path: str) -> bool:
+        return path in scripts or bool(GATE_PATH.search(path))
+
+    _prefetch(cwd, env, cache, [f"{tip}:{p}" for p in scripts]
+              + [f"{rev}:{p}" for _s, p in pairs if TEST_PATH.search(p) or is_gate(p) for rev in (base, tip)])
+    if commands:
+        held = _declared_gate(show, tip)[1]
+        lost = [f"{name}: {command} -> {held.get(name, '(removed)')}" for name, command in commands.items()
+                if held.get(name, "").split() != command.split()]
+        if lost:
+            found.append({"path": declaration, "severity": "fail", "kind": "gate-shrunk", "detail": lost})
+    whole = commands.get("ci") or commands.get("close") or ""
+    disc = _read_discover("\n".join([whole, *(show(tip, p) for p in _gate_scripts(whole))]))
     root, pattern = disc if disc else (None, "test*.py")
     inconclusive = disc is False
 
     def discovered(path: str) -> bool:
         """Where the gate finds a test: a `.py` file the `unittest discover -s <root> -p <pattern>` of
-        `scripts/verify_repo.sh` at the tip reaches; with no recognised command (or no gate), a test file of any language directly
+        the declared gate, its scripts read at the tip, reaches; with no recognised command (or no gate), a test file of any language directly
         under a tests dir (and the result is declared inconclusive)."""
         if root is not None:
             if not path.endswith(".py"):
@@ -1635,11 +1687,12 @@ def _lowered(cwd: str, base: str, tip: str, env: dict[str, str], errors: list[di
         place(g, set())
     paired = set(owner.values())
     if inconclusive and paired:
-        found.append({"path": "scripts/verify_repo.sh", "severity": "warn", "kind": "discover-unrecognized",
+        found.append({"path": (_gate_scripts(whole) or [declaration])[0], "severity": "warn",
+                      "kind": "discover-unrecognized",
                       "detail": "the test-discovery command was not recognised; a moved test was judged "
                                 "by folder name, not by what the gate runs"})
     for status, path in pairs:
-        gate = bool(GATE_PATH.search(path))
+        gate = is_gate(path)
         deleted = status.startswith("D")
         test = path in gone if deleted else is_test(path)
         if deleted and test:                      # a move reads D plus A under --no-renames
@@ -1735,28 +1788,19 @@ def _guard_copies(cwd: str, base: str, source: str, changed: list[str],
 def _generated(cwd: str, base: str, tip: str, changed: list[str], env: dict[str, str],
                errors: list[dict], cache: dict | None = None) -> dict[str, str]:
     """`{path: source path}` of the changed paths that are a byte-for-byte, same-mode copy of their
-    source: a file of a declared module, or of the `quenching-guard` package. The manifest is read
-    from the BASE, so the branch cannot declare its own outputs."""
+    source: a file of the `quenching-guard` package. The manifest that names the source folder is
+    read from the BASE, so the branch cannot declare its own outputs."""
     if not changed:
         return {}
     code, out, err = _read(cwd, env, cache, "show", "--no-textconv", f"{base}:{MODULES}")
     if code != 0:
         return {}                         # no manifest at the base: nothing is declared generated
     try:
-        manifest = json.loads(out)
-        source = manifest["source"].strip("/")
-        # A schema-1 manifest (a base before spec 2160) still names published module trees.
-        roots = [m["path"].strip("/") for m in manifest["modules"]
-                 if m.get("published") and m.get("path") and ("generated" in m or "owned" in m)]
+        source = json.loads(out)["source"].strip("/")
     except (ValueError, KeyError, TypeError, AttributeError) as exc:
         errors.append(_error(("show", MODULES), 0, f"unreadable module manifest: {exc}"))
         return {}
     sides = _guard_copies(cwd, base, source, changed, env, cache)
-    for path in changed:
-        for root in roots:
-            if root != source and path.startswith(root + "/"):
-                sides[path] = f"{source}/{path[len(root) + 1:]}"
-                break
     files = _tree(cwd, tip, env, errors) if sides else {}
     if files is None:
         return {}
@@ -1924,7 +1968,7 @@ def cmd_audit(args) -> int:
     base, tip = resolved[args.base], resolved[f"refs/heads/{branch}"]
     cache: dict = {}   # what several checks read, read once
     raw = _raw(worktree, f"{base}...{tip}", env, cache)
-    _prefetch(worktree, env, cache, [f"{base}:{MODULES}", f"{tip}:scripts/verify_repo.sh"] + [
+    _prefetch(worktree, env, cache, [f"{base}:{MODULES}"] + [f"{rev}:{p}" for rev in (base, tip) for p in GATE_DECLARATIONS] + [
         f"{rev}:{p}" for _h, p in raw or [] if TEST_PATH.search(p) or GATE_PATH.search(p) for rev in (base, tip)])
     _prime_ancestry(worktree, env, cache, [f"refs/heads/{branch}", "HEAD"])
 

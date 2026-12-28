@@ -28,10 +28,8 @@ from quenching.specs import backends as backends_mod
 from quenching.common.output import shell_line
 from quenching.specs import config as config_mod
 from quenching.specs.backends import git as git_mod
-from quenching.specs.backends import github as gh_mod
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import COUNTER_PATH, GitBackend
-from quenching.specs.backends.github import GitHubBackend
 from quenching.specs.backends.memory import MemoryBackend
 
 
@@ -108,26 +106,27 @@ class GitStoreFixture(unittest.TestCase):
                              capture_output=True, check=True)
         return run.stdout.decode("utf-8")
 
+    @staticmethod
+    def unsent(backend) -> tuple:
+        """The pending commit's base and files, without what a push notes in it of what it sent."""
+        pending = backend._pending()
+        return backend._parent(pending), {path: blob for path, blob in backend._snapshot(
+            pending).blobs.items() if not path.startswith(git_mod.SENT_DIR)}
+
 
 class CanonicalEquivalence(GitStoreFixture):
-    """The shared five-primitive sequence observes the same thing through every store."""
+    """The shared five-primitive sequence observes the same thing through the store and the fake."""
 
-    def test_git_agrees_with_the_memory_fake_and_the_github_fixture(self):
+    def test_git_agrees_with_the_memory_fake(self):
         git_result = canonical._external_sequence(GitBackend(self.clone("a")))
         memory_result = canonical._external_sequence(MemoryBackend())
-        transport = canonical.GithubRemoteFixture()
-        github = GitHubBackend("owner/repo", os.getcwd(), types={"incidente": "Bug"},
-                               open_issues=0)
-        with mock.patch.object(gh_mod, "_gh_run", side_effect=transport):
-            github_result = canonical._external_sequence(github)
         self.assertEqual(set(git_result), set(memory_result))
         for step in git_result:
             if step == "allocatedId":
                 continue
-            for other in (memory_result, github_result):
-                with self.subTest(step=step):
-                    self.assertEqual(json.dumps(git_result[step], sort_keys=True, default=str),
-                                     json.dumps(other[step], sort_keys=True, default=str))
+            with self.subTest(step=step):
+                self.assertEqual(json.dumps(git_result[step], sort_keys=True, default=str),
+                                 json.dumps(memory_result[step], sort_keys=True, default=str))
         self.assertEqual(git_result["allocatedId"], 1)
 
     def test_the_document_round_trips_byte_for_byte(self):
@@ -280,6 +279,25 @@ class PushTransportRetry(GitStoreFixture):
         self.assertIn("http.postBuffer=1048576000", calls[1])
         self.assertIn("http.version=HTTP/1.1", calls[1])
 
+    def test_a_localized_git_is_still_retried(self):
+        backend = self._backend()
+        real, pushes = git_mod.common_git.run_network, []
+
+        def run(argv, **kw):
+            if "push" not in argv:
+                return real(argv, **kw)
+            pushes.append(argv)
+            if len(pushes) > 1:
+                return subprocess.CompletedProcess(argv, 0, b"", b"")
+            english = (kw.get("env") or os.environ).get("LC_ALL") == "C"
+            said = "the remote end hung up unexpectedly" if english else "a conexao caiu"
+            return subprocess.CompletedProcess(argv, 128, b"", f"fatal: {said}".encode())
+
+        with mock.patch.dict(os.environ, {"LC_ALL": "pt_BR.UTF-8"}), \
+                mock.patch.object(git_mod.common_git, "run_network", side_effect=run):
+            code, _said = backend._push(None, "0" * 40)
+        self.assertEqual((0, 2), (code, len(pushes)))
+
     def test_a_second_transport_failure_names_the_retry(self):
         backend = self._backend()
         failure = (128, b"", "fatal: the remote end hung up unexpectedly")
@@ -336,7 +354,7 @@ class CompareAndSwap(GitStoreFixture):
         a.write_spec(info_a, info_a["text"] + "\nfrom a\n")
         b.write_spec(info_b, info_b["text"] + "\nfrom b\n")   # local: nothing to collide with
         a.push()
-        pending = b._pending()
+        pending = self.unsent(b)
         with mock.patch.object(git_mod, "FETCH_TTL_S", 0):
             with self.assertRaises(BackendRefusal) as caught:
                 b.push()
@@ -346,7 +364,7 @@ class CompareAndSwap(GitStoreFixture):
         local_blob, remote_blob = err["conflicts"][0]["localBlob"], err["conflicts"][0]["remoteBlob"]
         self.assertIn(local_blob[:12], err["message"])
         self.assertIn(remote_blob[:12], err["message"])
-        self.assertEqual(pending, b._pending())    # the local side is kept for recovery
+        self.assertEqual(pending, self.unsent(b))    # the local side is kept for recovery
         self.assertTrue(_sh(self.tmp, "--git-dir", os.path.join(b.repo_root, ".git"), "cat-file",
                             "-p", local_blob).endswith("from b\n"))
         self.assertTrue(b.read_spec(1)[0]["text"].endswith("from b\n"))   # reads keep local

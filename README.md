@@ -82,18 +82,20 @@ installs into no repository sits beside it: the OpenCode guard
 
 **Core fronts** — maintained actively, with reliability, adoption and cost as priorities:
 `knowledge`, `specs`, `git` and `components`. **Non-core fronts** — `design`, `ops`, `proof`,
-`toolchain`, `delivery` and `security`: they stay in the surface under the same names, are
-human-only (`disable-model-invocation: true`) and receive reduced maintenance, meaning defect fixes
-but no new features. Type the command name to use one.
+`toolchain`, `delivery`, `security` and `opensource`: they have no skill of their
+own, each is an argument of `/quenching-align` (`/quenching-align design`; `security` through
+`status` only), and they receive reduced maintenance, meaning defect fixes but no new features.
 
 ### Fronts
 
-The command surface acts on seven local fronts of a target repository: the `/docs/` OKF bundle
+The command surface acts on eight local fronts of a target repository: the `/docs/` OKF bundle
 (`knowledge`), the `/.design/` DTCG design source (`design`), the `.claude/` automation surface
 (`components`), the declared operations root (`ops`), the declared verification root (`proof`),
-the declared toolchain surface (`toolchain`), and the declared delivery surface (`delivery`),
-alongside provider-owned `specs` and the read-only `security` and `git` pillars. Root `/align`
-spans the seven local aligned fronts on one confirmation. Every aligned front has exactly one
+the declared toolchain surface (`toolchain`), the declared delivery surface (`delivery`), and the
+license and community artifacts (`opensource`), alongside provider-owned `specs` and the read-only
+`security` and `git` pillars. A last check, `flows`, compares how the target branches, checks,
+releases and tracks work with what quenching recommends. Root `/quenching-align` spans them all on one
+confirmation; most changes of `flows` ask for a yes of their own. Every aligned front has exactly one
 **align**: probe-first, so a conformant front costs a couple of tool calls and stops.
 
 There is no background write hook in the current artifact. Conformance is evaluated explicitly by

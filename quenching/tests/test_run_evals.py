@@ -1243,6 +1243,37 @@ class Grades(unittest.TestCase):
         self.assertEqual(runner.grade_reply(["a"], reply, "two\n   words")[0]["result"], "fail")
 
 
+def provisioned(test: unittest.TestCase, suite: Path, case: str, parent: Path, **options) -> tuple[Path, dict]:
+    """`runner.provision`, failing with what the script printed: the exit status alone names no cause."""
+    try:
+        return runner.provision(suite, case, parent, **options)
+    except subprocess.CalledProcessError as failed:
+        test.fail(f"{failed}\n--- stdout ---\n{failed.stdout}\n--- stderr ---\n{failed.stderr}")
+
+
+class SetupFailure(unittest.TestCase):
+    """A fixture's setup that fails on purpose shows what it printed."""
+
+    def test_both_streams_of_the_script_are_shown(self):
+        with tempfile.TemporaryDirectory() as parent:
+            suite = Path(parent) / "suite"
+            suite.mkdir()
+            script(suite / "setup.sh", "echo said-on-stdout\necho said-on-stderr >&2\nexit 2\n")
+            with self.assertRaises(AssertionError) as raised:
+                provisioned(self, suite, "c1", Path(parent))
+        for text in ("exit status 2", "said-on-stdout", "said-on-stderr"):
+            self.assertIn(text, str(raised.exception))
+
+    def test_a_refusal_cq_prints_on_stdout_is_shown(self):
+        for flow in ("conclude", "develop", "execute"):
+            with self.subTest(flow=flow), tempfile.TemporaryDirectory() as parent:
+                cq = Path(parent) / "cq.py"
+                script(cq, 'print("refused-on-stdout")\nraise SystemExit(2)\n')
+                with self.assertRaises(AssertionError) as raised:
+                    provisioned(self, REPO / "quenching/assets/evals/specs" / flow, "c1", Path(parent), cq=cq)
+                self.assertIn("refused-on-stdout", str(raised.exception))
+
+
 class TheSpecsFlowFixtures(unittest.TestCase):
     """The state each case's setup.sh leaves: its assertions read nothing true over another one."""
 
@@ -1276,7 +1307,7 @@ class TheSpecsFlowFixtures(unittest.TestCase):
         self.assertEqual({case["id"] for case in data["cases"]}, set(states))
         for case, expected in states.items():
             with self.subTest(case=case), tempfile.TemporaryDirectory() as parent:
-                workspace, env = runner.provision(suite, case, Path(parent))
+                workspace, env = provisioned(self, suite, case, Path(parent))
                 options = {"cwd": workspace, "env": env, "text": True, "capture_output": True}
                 status = subprocess.run([sys.executable, env["CQ"], "specs", "status", "1", "--json"], **options)
                 tests = subprocess.run([sys.executable, "-m", "unittest"], **options)

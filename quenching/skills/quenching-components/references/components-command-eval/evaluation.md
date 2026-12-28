@@ -134,7 +134,7 @@ Each case runs **twice**, each arm in a **separate process** (`claude -p`):
 | `with` | the settings enable the component (skill, rule, hook, agent or `AGENTS.md` line) |
 | `without` | the same prompt and settings with the component omitted, and no path to its body |
 
-When a run can only dispatch `Task` subagents, they inherit the session's plugin registry and the `without` arm is not isolated: the run is **downgraded**, the report carries `ARMS: task-subagent — downgraded: <reason>`, and no number is reported as if the isolation held. A process-isolated run reports `ARMS: separate-process`. See `docs/standards/automation/skill-evaluation.md` §Two arms or no claim.
+When a run can only dispatch `Task` subagents, they inherit the session's plugin registry and the `without` arm is not isolated: the run is **downgraded**, the report carries `ARMS: task-subagent — downgraded: <reason>`, and no number is reported as if the isolation held. A process-isolated run reports `ARMS: separate-process`. Without two isolated arms there is no claim.
 
 Both arms are pinned to the **session model**. Never `haiku` for either: a delta between arms on
 different models measures the models. The arms are independent, so dispatch them concurrently.

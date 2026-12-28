@@ -10,13 +10,15 @@ Warns (exit 0 + context); never blocks. It is not a security boundary: it reads 
 so a hook path set through a variable, an alias or `git config` before the call goes unseen.
 
 Each regex is a fast path; a hit is confirmed on the parsed command, so text that only mentions
-a blanket `git add` or a bypass flag (an echo, a quoted message, a heredoc line that is not `git`)
-stays silent. Lines are split on newlines when each parses alone, else the whole command is one
+a blanket `git add` or a bypass flag (an echo, a quoted message, a heredoc line that is not `git`,
+the source a `python3` or `node` here-document holds) stays silent. Lines are split on newlines when each parses alone, else the whole command is one
 stream; input that is not JSON or does not tokenize keeps the regex's verdict.
 
 Runs under Claude Code and the GitHub Copilot harness, from bash, PowerShell or cmd — the deploy
 launches it through one polyglot `python -c` line. Fails open: any crash prints `{}`.
 """
+import bisect
+import io
 import json
 import re
 import shlex
@@ -33,6 +35,74 @@ BYPASS_STRETCH = re.compile(r"[^\n]+")
 GIT = re.compile("git")
 GIT_ANY_CASE = re.compile("git", re.I)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# A here-document with a quoted delimiter that Python or Node reads: its lines are that program's
+# source, which the shell never runs. Read line by line and segment by segment, so no pattern runs
+# over more than one of them.
+SOURCE_WORD = re.compile(r"(?:^|\()[ \t]*(?:[\w./-]*/)?(?:python[0-9.]*|node)(?=[ \t<])")
+QUOTED_HEREDOC = re.compile(r"""<<-?[ \t]*(['"])(\w+)\1""")
+
+
+def _quote_after(text: str, quote: str) -> str:
+    """The quote open after `text`, given the one open before it; "#" inside a comment."""
+    at = 0
+    while at < len(text):
+        char = text[at]
+        if char == "\\" and quote != "'":
+            at += 1
+        elif quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and (at == 0 or text[at - 1] in " \t;&|("):
+            return "#"
+        at += 1
+    return quote
+
+
+def _source_opening(line: str) -> tuple[int, str] | None:
+    """Where in `line` a Python or Node here-document opens, and its delimiter."""
+    offset = 0
+    for segment in re.split(r"[;&|]", line):
+        word = SOURCE_WORD.search(segment)
+        found = None
+        if word:
+            for found in QUOTED_HEREDOC.finditer(segment, word.end()):
+                pass
+        if found:
+            return offset + found.start(), found.group(2)
+        offset += len(segment) + 1
+    return None
+
+
+def _without_sources(command: str) -> str:
+    """The command less the bodies of those here-documents, only where the shell reads the opening
+    as one: outside quotes and comments, with no `$'...'` (whose `\\'` does not close it) and no
+    other here-document before it."""
+    if "<<" not in command:
+        return command
+    lines = command.split("\n")
+    closers: dict[str, list[int]] = {}
+    for number, line in enumerate(lines):
+        closers.setdefault(line.lstrip(" \t"), []).append(number)
+    kept, quote, clean, at = [], "", True, 0
+    while at < len(lines):
+        line, end = lines[at], None
+        kept.append(line)
+        opening = _source_opening(line) if clean else None
+        if opening:
+            start, delimiter = opening
+            before, later = line[:start], closers.get(delimiter, [])
+            found = bisect.bisect_right(later, at)
+            if found < len(later) and "<<" not in before and "$'" not in before \
+                    and not _quote_after(before, quote):
+                end = later[found]
+        quote = _quote_after(line, quote)
+        quote = "" if quote == "#" else quote
+        clean = clean and "$'" not in line and line.count("<<") == (end is not None)
+        at = at + 1 if end is None else end + 1
+    return "\n".join(kept)
+
+
 # git's global options that take their value as the next word; every other `-x`/`--x` is a flag.
 GLOBAL_VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix",
                         "--config-env")
@@ -52,42 +122,55 @@ RULES = {
 }
 
 
-def _tokens(text: str) -> list[str]:
-    lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+# A line with no quote, backslash or comment reads the same by this pattern as by `shlex`, whose
+# lexer costs more to build than such a line does to read.
+PLAIN_TOKEN = re.compile(r"[();<>|&]+|[^ \t\r\n();<>|&]+")
+NOT_PLAIN = re.compile(r"""['"\\#]""")
+
+
+def _reader():
+    """`text -> its tokens`, over one `shlex` lexer: building one costs more than a short line."""
+    lexer = shlex.shlex("", posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
-    return list(lexer) + [";"]
+
+    def tokens(text: str) -> list[str]:
+        if not NOT_PLAIN.search(text):
+            return [*PLAIN_TOKEN.findall(text), ";"]
+        lexer.instream, lexer.state = io.StringIO(text), " "
+        return [*lexer, ";"]
+
+    return tokens
 
 
 def _streams(command: str) -> list[list[str]]:
+    tokens = _reader()
     try:
-        return [_tokens(line) for line in command.splitlines()]
+        return [tokens(line) for line in command.splitlines()]
     except ValueError:
-        return [_tokens(command)]
+        return [_reader()(command)]  # a new lexer: the failed one holds half a token
 
 
 def _git_words(words: list[str]) -> tuple[list[str], list[str]] | None:
     """The config settings (`-c`, `--config-env`) and the subcommand words of one `git`
     invocation, else None. Any global option before the subcommand is skipped."""
-    while words and ASSIGNMENT.match(words[0]):
-        words = words[1:]
-    if not words or words[0] != "git":
+    at = 0  # an index, not a slice per word: thousands of them would be quadratic
+    while at < len(words) and ASSIGNMENT.match(words[at]):
+        at += 1
+    if at == len(words) or words[at] != "git":
         return None
-    rest, configs = words[1:], []
-    while rest and rest[0].startswith("-"):
-        option = rest[0]
+    at, configs = at + 1, []
+    while at < len(words) and words[at].startswith("-"):
+        option = words[at]
+        at += 1
         if option in GLOBAL_VALUE_OPTIONS:
-            if option in ("-c", "--config-env") and len(rest) > 1:
-                configs.append(rest[1])
-            rest = rest[2:]
+            if option in ("-c", "--config-env") and at < len(words):
+                configs.append(words[at])
+            at += 1
         elif option.startswith("-c") and not option.startswith("--"):
             configs.append(option[2:])
-            rest = rest[1:]
         elif option.startswith("--config-env="):
             configs.append(option.split("=", 1)[1])
-            rest = rest[1:]
-        else:
-            rest = rest[1:]
-    return configs, rest
+    return configs, words[at:]
 
 
 def _blanket(words: list[str]) -> bool:
@@ -137,12 +220,16 @@ def _bypass(words: list[str]) -> bool:
 def _fast(raw: str, stretch: re.Pattern, rest: re.Pattern, git: re.Pattern) -> bool:
     """Whether some stretch of `raw` holds `git` followed by `rest`, which may run one character
     past the stretch (the separator that ends it) and reads `$` only at the end of `raw`."""
+    match = None
     for found in stretch.finditer(raw):
         first = git.search(raw, found.start(), found.end())
         if first is None:
             continue
-        match = rest.search(raw, first.end())
-        if match and match.start() <= found.end():
+        if match is None or match.start() < first.end():  # else it is still the next one
+            match = rest.search(raw, first.end())
+            if match is None:
+                return False
+        if match.start() <= found.end():
             return True
     return False
 
@@ -155,7 +242,7 @@ def _hits(raw: str) -> set[str]:
         return set()
     try:
         command = json.loads(raw)["tool_input"]["command"]
-        streams = _streams(command)
+        streams = _streams(_without_sources(command))
     except (ValueError, KeyError, TypeError):
         return fast
     confirmed: set[str] = set()
@@ -176,7 +263,8 @@ def stages_everything(raw: str) -> bool:
 
 
 def decide(raw: str) -> dict:
-    hits = [RULES[name] for name in ("blanket", "bypass") if name in _hits(raw)]
+    found = _hits(raw)
+    hits = [RULES[name] for name in ("blanket", "bypass") if name in found]
     if not hits:
         return {}
     return {

@@ -425,7 +425,7 @@ class RevertOfAnArchivedSpec(Recipe):
         self.git("merge", "-q", "--no-ff", "plan/1-again", "-m", "plan/1-again: merge")
         self.git("push", "-q", "origin", "main")
         self.assertEqual([("1", "archived")], self.reconcile())
-        self.assertIn("work: plan/1-x", self.cq("section", "1", "Discoveries"))
+        self.assertIn("work: plan/1-x", self.cq("section", "1", "Execution"))
 
     def test_with_nothing_to_redo_the_printed_commands_archive_again(self):
         got = self.reopened(isolated=True)["next"]

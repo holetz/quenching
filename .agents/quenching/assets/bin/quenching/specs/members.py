@@ -15,13 +15,14 @@ import sys
 import threading
 import time
 
+from quenching.common.output import say as print
 from quenching.common.git import unattended
 from quenching.common.cache import cache_path
 from quenching.common.config import find_repo_root
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.backends.git import NO_FETCH_ENV, GitBackend
 from quenching.specs.backends.git import origin_url as _origin_url
-from quenching.specs.parse.epics import local_key, split_ref
+from quenching.specs.parse.epics import inherited_blocks, local_key, split_ref
 
 # `<owner>/<repo>[.git][/]` at the end of a URL, after `/` or the scp-like `:`; a local-path
 # remote on Windows (`C:\stores\owner\repo.git`) separates with `\`.
@@ -195,7 +196,7 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
     no_fetch = fetching_off()
     for repo, wanted in foreign.items():
         target = sibling_url(url, repo)
-        # A tracker backend resolves nothing: its foreign members are unreadable by contract.
+        # Only a store kept on a branch resolves them: elsewhere they are unreadable by contract.
         if getattr(backend, "name", "git") not in _STORE_BACKENDS:
             target = None
         store = _foreign(find_repo_root(root or os.getcwd()), target) if target else None
@@ -227,3 +228,25 @@ def read_members(backend, keys, root: str | None = None) -> tuple[dict, set[str]
             unreadable.update(wanted)
         members.update({key: (got or {}).get(spec_id) for key, spec_id in wanted.items()})
     return members, unreadable
+
+
+def open_blocks(backend, infos: dict[str, dict] | None = None) -> dict[str, tuple[str, str]]:
+    """`inherited_blocks` over the store. `infos`: every open spec, when the caller read them; a
+    member outside them is read only below a blocked one. A kept answer is not edited."""
+    if infos is None:
+        return backend.kept_by_heads("open_blocks", lambda: _inherited_over(backend, None))
+    return _inherited_over(backend, infos)
+
+
+def _inherited_over(backend, infos: dict[str, dict] | None) -> dict[str, tuple[str, str]]:
+    def batch(ids: list) -> dict:
+        return backend.read_specs([int(i) if str(i).isdigit() else i for i in ids]) if ids else {}
+
+    if infos is None:
+        got = batch([s["id"] for s in backend.list_specs("plans")])
+        infos = {str(k): v for k, v in got.items() if v}
+
+    def read(ids: list[str]) -> dict:
+        return {**{i: infos[i] for i in ids if i in infos}, **batch([i for i in ids if i not in infos])}
+
+    return inherited_blocks(infos, read)

@@ -82,7 +82,9 @@ class Base(unittest.TestCase):
         return str(self.backend.create_spec("plans", SPEC.format(extra=extra, tasks=tasks)))
 
     def run_pr(self, gh, *, action="merge", url=URL, wait=0, spec=None):
+        # No remote of this checkout holds the simulated head.
         with mock.patch.object(pull, "_gh", side_effect=gh), \
+                mock.patch.object(pull, "_head_on_remote", return_value={}), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
             code = pull.cmd_pr(SimpleNamespace(action=action, url=url, wait=wait, json=True,
                                                spec=spec, number=None))

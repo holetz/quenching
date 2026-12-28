@@ -7,16 +7,17 @@ import platform
 
 from quenching.common.version import VERSION
 from quenching.portal.panel import Panel, PortalContext, Summary
+from quenching.portal.words import noted
 
 
 class Sobre(Panel):
     id = "sobre"
-    title = "Sobre"
+    title = noted("Sobre")
     section = "settings"
     icon = "help"
     order = 900
     screen = True
-    source = "o store de specs deste projeto"
+    source = noted("o store de specs deste projeto")
     cli = "cq specs config"
 
     def summary(self, ctx: PortalContext) -> Summary:
@@ -27,7 +28,8 @@ class Sobre(Panel):
 
     @staticmethod
     def info(ctx: PortalContext, _query) -> dict:
-        return {"project": ctx.project, "path": ctx.root, "version": VERSION,
+        # where the project is on disk is for the person at this machine, not for a host's callers
+        return {"project": ctx.project, "path": "" if ctx.caller else ctx.root, "version": VERSION,
                 "backend": getattr(ctx.store, "name", "") or "",
                 "readOnly": ctx.read_only, "python": platform.python_version()}
 

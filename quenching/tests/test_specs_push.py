@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import os
+import pathlib
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -83,21 +84,25 @@ class PushVerb(GitStoreFixture):
         info, _ = other.read_spec(1)
         other.write_spec(info, info["text"] + "\nremote\n")
         other.push()
-        pending = self.backend._pending()
+        pending = self.unsent(self.backend)
         with mock.patch("quenching.specs.backends.git.FETCH_TTL_S", 0):
             from quenching.specs.backends.base import BackendRefusal
             with self.assertRaises(BackendRefusal) as caught:
                 self.run_push()
         self.assertEqual("sp-git-stale-write", caught.exception.err["code"])
-        self.assertEqual(pending, self.backend._pending())
+        self.assertEqual(pending, self.unsent(self.backend))
 
-    def test_a_repository_without_the_git_store_refuses(self):
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            code = push_mod.cmd_push(argparse.Namespace(json=True, drop=None),
-                                     self.clone("plain"), Emitter())
-        self.assertEqual(2, code)
-        self.assertEqual("sp-push-no-store", json.loads(buf.getvalue())["code"])
+    def test_a_repository_that_names_another_store_refuses(self):
+        plain = pathlib.Path(self.clone("plain"))
+        (plain / ".agents").mkdir()
+        for named, code in (("github", "sp-store-tracker-retired"), ("files", "sp-backend-removed"),
+                            ("nowhere", "sp-config-unknown-backend")):
+            (plain / ".agents" / "quenching.json").write_text(json.dumps({"backend": named}), encoding="utf-8")
+            with self.subTest(named), contextlib.redirect_stdout(io.StringIO()) as buf:
+                self.assertEqual(2, push_mod.cmd_push(argparse.Namespace(json=True, drop=None),
+                                                      str(plain), Emitter()))
+                self.assertEqual(code, json.loads(buf.getvalue())["code"])
+                self.assertEqual((False, code), tuple(push_mod.sync_store(str(plain)).get(k) for k in ("ok", "code")))
 
     def test_status_reports_the_pending_specs_and_since_when(self):
         self.write(2, "pending")
@@ -283,8 +288,7 @@ class ArtifactOnlyPending(PushVerb):
         before = self.remote_tip()
         code, got = self.run_push()
         self.assertEqual(0, code, got)
-        self.assertEqual(([], ["_handoffs/handoff-2026-11-01-x.md"]),
-                         (got["sent"], got["artifacts"]))
+        self.assertEqual(([], 1), (got["sent"], got["artifacts"]))
         self.assertNotEqual(before, self.remote_tip())
         self.assertEqual("the handoff\n",
                          self.remote_file("specs/artifacts/_handoffs/handoff-2026-11-01-x.md"))
@@ -298,6 +302,80 @@ class ArtifactOnlyPending(PushVerb):
                                      Emitter())
         self.assertEqual(0, code, buf.getvalue())
         self.assertIn("pushed 0 spec(s) and 1 artifact(s)", buf.getvalue())
+
+    def test_nothing_pending_says_the_writes_are_on_the_remote(self):
+        self.run_push()
+        code, got = self.run_push()
+        self.assertEqual((0, True, 0), (code, got["onRemote"], got["artifacts"]), got)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            push_mod.cmd_push(argparse.Namespace(json=False, drop=None), self.path, Emitter())
+        self.assertIn("every write is already on the remote", buf.getvalue())
+
+    def _push_while_writing(self, step):
+        """`cq specs push` while another session writes spec 1 during `GitBackend.<step>`."""
+        real, late = getattr(GitBackend, step), []
+
+        def writing(this, *args, **kwargs):
+            out = real(this, *args, **kwargs)
+            if this is self.backend and not late:
+                late.append(True)
+                other = GitBackend(self.path)
+                info, _ = other.read_spec(1)
+                other.write_spec(info, info["text"] + "\nin flight\n")
+            return out
+
+        with mock.patch.object(GitBackend, step, writing):
+            code, got = self.run_push()
+        self.assertEqual((0, [True]), (code, late), got)
+        self.assertEqual([1], self.backend.pending_state()["specs"])
+        return got
+
+    def _refuse_the_rewrite(self):
+        """A branch of more than one commit whose remote refuses to rewrite it."""
+        _sh(self.remote, "config", "receive.denyNonFastForwards", "true")
+        self.write(2, "history")
+        self.assertEqual("appended", self.run_push()[1]["history"])
+
+    def _human_push(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            push_mod.cmd_push(argparse.Namespace(json=False, drop=None), self.path, Emitter())
+        return buf.getvalue()
+
+    def test_a_refused_rewrite_with_nothing_pending_says_the_writes_are_on_the_remote(self):
+        self._refuse_the_rewrite()
+        code, got = self.run_push()
+        self.assertEqual((0, True, True), (code, got["collapseRefused"], got["onRemote"]), got)
+        self.assertIn("every write is already on the remote", self._human_push())
+
+    def test_a_write_in_flight_during_a_refused_rewrite_is_not_claimed_as_sent(self):
+        self._refuse_the_rewrite()
+        got = self._push_while_writing("_push")
+        self.assertTrue(got["collapseRefused"], got)
+        self.assertNotIn("onRemote", got)
+
+    def test_a_write_in_flight_on_a_one_commit_branch_is_not_claimed_as_sent(self):
+        self.run_push()
+        self.assertNotIn("onRemote", self._push_while_writing("_close"))
+
+    def test_the_human_line_names_what_a_write_in_flight_left_pending(self):
+        self._refuse_the_rewrite()
+        left = {"specs": [1], "artifacts": ["h.md"]}
+        refused = {"commit": None, "history": "unchanged", "collapseRefused": True}
+        with mock.patch.object(self.backend, "pending_state", side_effect=[None, left]), \
+                mock.patch.object(self.backend, "push", return_value=refused):
+            said = self._human_push()
+        self.assertNotIn("already on the remote", said)
+        self.assertIn("still pending: spec 1, h.md; another `cq specs push` sends it", said)
+
+    def test_an_unclosed_push_claims_nothing(self):
+        unclosed = {"code": "sp-git-pending-unclosed", "message": "kept"}
+        for extra in ({"collapseRefused": True}, {}):
+            result = {"commit": None, "history": "unchanged", "unclosed": unclosed, **extra}
+            with self.subTest(extra), mock.patch.object(self.backend, "push", return_value=result):
+                self.assertNotIn("onRemote", self.run_push()[1])
+                self.assertNotIn("already on the remote", self._human_push())
 
     def test_status_reports_the_artifact_beside_the_empty_spec_list(self):
         self.backend.write_artifact(1, "h.md", "attached\n")
@@ -322,8 +400,17 @@ class ArtifactOnlyPending(PushVerb):
         self.backend.write_artifact(None, "h.md", "text\n")
         got = push_mod.sync_store(self.path)
         self.assertTrue(got["ok"], got)
-        self.assertEqual(([], ["_handoffs/h.md"]), (got["sent"], got["artifacts"]))
+        self.assertEqual(([], 1), (got["sent"], got["artifacts"]))
         self.assertEqual("text\n", self.remote_file("specs/artifacts/_handoffs/h.md"))
+
+    def test_both_answers_count_the_artifacts_with_one_pending_and_with_none(self):
+        answers = (lambda: self.run_push()[1], lambda: push_mod.sync_store(self.path))
+        for number, answer in enumerate(answers):
+            self.backend.write_artifact(None, f"h{number}.md", "text\n")
+            one = answer()["artifacts"]
+            self.write(1, f"no artifact {number}")
+            none = answer()["artifacts"]
+            self.assertEqual([(int, 1), (int, 0)], [(type(n), n) for n in (one, none)])
 
     def test_the_human_status_says_what_is_waiting_without_naming_a_spec(self):
         self.backend.write_artifact(None, "h.md", "text\n")

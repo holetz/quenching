@@ -13,13 +13,14 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.common import lent
 from quenching.common.config import find_repo_root
+from quenching.portal import panel as pm
 from quenching.portal import server as srv
+from quenching.portal.panels import tarefas
 from quenching.specs import backends as backends_mod
 from quenching.specs import mcp as specs_mcp
 from quenching.specs import roles, store_loan
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import cli as specs_cli
-from quenching.specs.schema import canonical_headings
 
 TOKEN, PORT = "t0ken", 4321
 AUTH = {"Host": f"127.0.0.1:{PORT}", "X-Quenching-Token": TOKEN}
@@ -139,6 +140,9 @@ class Rights(unittest.TestCase):
                              ("id", {"people": [{**PEOPLE[1], "id": 7}]}),
                              ("one id of two", {"people": [PEOPLE[0], {**PEOPLE[1], "id": 7}]}),
                              ("name", {"people": [{**PEOPLE[1], "name": ["Bruno"]}]}),
+                             ("handles list", {"people": [{**PEOPLE[1], "handles": ["login"]}]}),
+                             ("handles text", {"people": [{**PEOPLE[1], "handles": "login"}]}),
+                             ("one handle", {"people": [{**PEOPLE[1], "handles": {"github": 7}}]}),
                              ("policy", {"people": PEOPLE, "rolePolicy": "enforce"}),
                              ("mode", {"people": PEOPLE, "rolePolicy": {"mode": False}}),
                              ("agents", {"people": PEOPLE, "rolePolicy": {"agents": 1}}),
@@ -147,6 +151,28 @@ class Rights(unittest.TestCase):
             with self.subTest(label):
                 self.configure(specs)
                 self.assert_every_write_refused(".agents/quenching.json")
+
+    def test_a_person_nobody_can_be_matched_to_refuses(self):
+        """Spec 3105: the entry was dropped, and its person then wrote as an unknown actor."""
+        bruno = PEOPLE[1]
+        for label, entry in (("no name", {"id": "bruno", "roles": ["dev"]}), ("blank id", {**bruno, "id": " "}),
+                             ("null id", {**bruno, "id": None}), ("e-mail name", {**bruno, "name": "b@x.test"}),
+                             ("e-mail handle", {**bruno, "id": "b1", "name": "B", "handles": {"github": "b@x.test"}}),
+                             ("used id", {**bruno, "id": "ana"})):
+            with self.subTest(label):
+                self.configure({"people": [PEOPLE[0], entry]})
+                self.assert_every_write_refused(".agents/quenching.json")
+                error, = [f for f in self.cli("doctor")[1]["findings"] if f["severity"] == "error"]
+                self.assertEqual("sp-role-policy-unread", error["code"])
+                self.assertIn("people[1]", error["message"])
+                self.assertNotIn("b@x.test", error["message"])
+
+    def test_handles_of_the_right_type_or_absent_change_nothing(self):
+        for label, handles in (("none", None), ("empty", {}), ("null handle", {"github": None}),
+                               ("blank handle", {"github": ""}), ("login", {"github": "bruno-gh", "azure": "Bruno"})):
+            with self.subTest(label):
+                self.configure({"people": [PEOPLE[0], {**PEOPLE[1], "handles": handles}]})
+                self.assertEqual(FOR_PO, set(self.get("/api/frame")["denied"]))
 
     def personal(self, specs):
         path = os.path.join(self.root, "user.json")
@@ -158,7 +184,8 @@ class Rights(unittest.TestCase):
 
     def test_a_mistyped_personal_file_does_not_stop_a_repository_with_no_policy(self):
         self.configure({})
-        for number, specs in enumerate(({"people": "x"}, {"people": [{"id": 7}]}, {"rolePolicy": "x"},
+        for number, specs in enumerate(({"people": "x"}, {"people": [{"id": 7}]}, {"people": [{"id": "x"}]},
+                                        {"rolePolicy": "x"},
                                         {"rolePolicy": {"actions": []}})):
             with self.subTest(specs):
                 self.personal(specs)
@@ -235,17 +262,14 @@ class Rights(unittest.TestCase):
         self.assertNotIn("denied", self.get("/api/panels/tarefas/board", read_only=True))
 
     def test_the_inbox_offers_no_action_the_role_is_refused(self):
-        spec = "---\ntitle: Beta\ndate: 2026-01-01\n---\n\n" + "".join(
-            f"## {h}\n\n{'- [ ] 1.1 build it' if h == 'Tasks' else h + ' text.'}\n\n"
-            for h in canonical_headings())
-        backends_mod._BACKEND_CACHE[self.root].create_spec("plans", spec)
+        def offering(panel, ctx):   # the queues of `tarefas` offer no write (spec 3155): another panel's may
+            return [pm.InboxItem(panel.id, "1", "Beta", action={"label": "Aprovar", "write": "approve"})]
+
         for who, offered in (("ana", True), ("bruno", False)):
-            with self.subTest(who):
+            with self.subTest(who), mock.patch.object(tarefas.Tarefas, "inbox", offering):
                 self.actor(who)
-                store_loan._ANSWERS.clear()
-                found = [i for i in self.get("/api/shell")["inbox"] if i["kind"] == "approval"]
-                self.assertEqual(1, len(found))
-                self.assertEqual(offered, bool(found[0]["action"]))
+                found = [i for i in self.get("/api/shell")["inbox"] if i["panel"] == "tarefas"]
+                self.assertEqual([offered], [bool(i["action"]) for i in found])
 
 
 if __name__ == "__main__":

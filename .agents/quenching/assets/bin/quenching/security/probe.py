@@ -349,6 +349,7 @@ _SHELL_RULE = re.compile(r"(Bash|PowerShell)\((.*)\)", re.S)
 _INTERPRETER = re.compile(
     r"(python(\d+(\.\d+)?)?|py|node|deno|bun|ruby|perl|bash|sh|zsh|pwsh|powershell)(\.exe)?")
 _ENV_FLAG = re.compile(r"-[A-Za-z0-9-]*(=.*)?|[A-Za-z_]\w*=.*")
+_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=.*")
 _ENV_VALUE_FLAGS = {"-u", "--unset", "-C", "--chdir"}
 _FLAG = re.compile(r"-[A-Za-z]*")
 _NETWORK_HOOK = re.compile(r"\b(curl|wget|Invoke-WebRequest|iwr)\b", re.I)
@@ -390,8 +391,9 @@ def _program(word: str) -> str:
 
 
 def _hands_over_interpreter(rule: str) -> bool:
-    """An interpreter, bare or by path, alone or behind `env`, followed only by its option letters
-    and then the wildcard: `x:*`, `x *`, `x*`, `x -I -c:*`. A script or subcommand bounds it."""
+    """An interpreter, bare or by path, alone or behind variable assignments and `env`, followed only
+    by its option letters and then the wildcard: `x:*`, `x *`, `x*`, `x -I -c:*`. A script or
+    subcommand bounds it. Assignments or `env` with no program after them (`env:*`) hand over any."""
     match = _SHELL_RULE.fullmatch(rule)
     if not match or not match.group(2).endswith("*"):
         return False
@@ -404,6 +406,10 @@ def _hands_over_interpreter(rule: str) -> bool:
         head = inner[:-1]
     words = iter(head.split())
     word = next(words, "")
+    while _ASSIGNMENT.fullmatch(word):
+        word = next(words, None)
+        if word is None:
+            return True
     if _program(word) in ("env", "env.exe"):
         for word in words:
             if word in _ENV_VALUE_FLAGS:
@@ -411,7 +417,7 @@ def _hands_over_interpreter(rule: str) -> bool:
             elif not _ENV_FLAG.fullmatch(word):
                 break
         else:
-            return False
+            return True
     name = _program(word)
     if not _INTERPRETER.fullmatch(name):
         return False
@@ -523,6 +529,34 @@ def ci_enforcement(root: Path) -> QuestionResult:
                           details)
 
 
+_LEAK_QUESTION = "Do this clone's git hooks look for leaked secrets, and refuse them?"
+
+
+def leak_check(root: Path) -> QuestionResult:
+    """Report the leak check of the git hooks: `missing` when the hooks git runs here do not call
+    it, `relaxed` when they only warn, `present` when `shared.git.leakCheck: block` makes them
+    refuse. The hooks are read, never run."""
+    from quenching.common.governance import LEAK_KEY, leak_hooks
+
+    found = leak_hooks(str(root))
+    evidence: list[dict[str, object]] = [{"path": ".agents/quenching.json", "key": LEAK_KEY}]
+    if found["hooksPath"]:
+        evidence.append({"path": found["hooksPath"], "key": "core.hooksPath"})
+    details: dict[str, object] = {"leakCheck": found["mode"], "declared": found["declared"]}
+    if found["warnings"]:
+        details["warnings"] = found["warnings"]
+    if found["active"]:
+        state = "present" if found["mode"] == "block" else "relaxed"
+    elif found["active"] is None or not found["deployed"]:
+        state = "not-measured"
+        details["reason"] = ("git could not say which hooks it runs" if found["active"] is None
+                             else "the git hooks are not deployed here")
+    else:
+        state = "missing"
+        details["remedy"] = found["command"]
+    return QuestionResult("leak-check", _LEAK_QUESTION, state, tuple(evidence), details)
+
+
 def build_report(root: str) -> SecurityReport:
     """Build all security answers from static files under ``root``."""
     repository = Path(root).resolve()
@@ -533,5 +567,6 @@ def build_report(root: str) -> SecurityReport:
         access_ownership(repository),
         agent_grants(repository),
         ci_enforcement(repository),
+        leak_check(repository),
     )
     return SecurityReport(str(repository), questions)

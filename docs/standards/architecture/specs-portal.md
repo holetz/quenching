@@ -1,13 +1,13 @@
 ---
 type: standard
 title: The specs portal reads one store and widens nothing without a decision
-description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts a fixed set of panels behind loopback, token, Host/Origin, read-only and CSP gates, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
-resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py
+description: The project portal (cq portal serve, and its alias cq specs serve) reads only the specs store of the current project through the verbs the specs pillar lends, mounts the core's panels behind loopback, token, Host/Origin, read-only and CSP gates, takes panels of the project only from a host, under a versioned contract, renders every node through Preact and htm with no HTML sink, shows the line the task grammar does not read, and redeploys the surface with every change
+resource: quenching/assets/portal/**, quenching/assets/bin/quenching/portal/**, quenching/assets/bin/quenching/specs/store_loan.py, quenching/assets/bin/quenching/specs/commands/serve.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/common/loopback.py, quenching/assets/bin/quenching/common/lent.py, quenching/assets/bin/quenching/common/brand.py, quenching/assets/bin/quenching/common/language.py
 tags: [architecture, portal, specs, security, ux]
-timestamp: 2026-12-25
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031; decisions B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128, 3250; epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -28,7 +28,8 @@ describes what exists and fixes the limits.
 The portal reads exactly what `open_backend` reads, through the same layer the CLI uses: every read
 and write is a `cq specs` verb run in process (`store_loan.verb`). Nothing else is read: no
 `~/.claude`, no session, no other file tree, and no process is started. A change that needs data
-outside the store is not a portal change until a human decides it.
+outside the store is not a portal change until a human decides it. What an extension reads is the host's
+own decision (§The extension contract): the core gives its panels no store.
 
 `quenching/portal/` never imports `specs`: the store is lent to it. `cq` declares the loan in its
 `LOANS` table (`portal.store` from `quenching.specs.store_loan`, under both `LOANS["portal"]` and
@@ -42,7 +43,7 @@ exit 2) when nothing is lent. A new cross-pillar capability takes the same route
 No page waits on the network (spec 2753). `cq portal serve` turns three things on through the loan's
 `serve_in_background`; the CLI and the MCP server keep asking inline.
 
-- **Fetch.** Only a person brings the store up to date: "Atualizar", at the foot of the navigation, posts
+- **Fetch.** Only a person brings the store up to date: "Atualizar", at the right of the top bar, posts
   `/api/refresh`, which fetches the store branch, the reservations and the foreign stores in use
   (`store_loan.refresh`) and waits for them; the page reads its screen again when it answers. No timer, in the
   server or in the page, fetches or reads anything. One refresh runs at a time and who asks meanwhile waits
@@ -63,7 +64,7 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
   `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
   others answer from the same ones. The next page resolves them again. A write never runs inside it.
-- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `findings`, `flow`, `forecast`, `list`, `milestones`,
   `notes`, `okrs`,
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations and the `.agents/quenching*.json` mtimes stand (a `notes`
@@ -116,25 +117,53 @@ the same machine at the same load (about 9 on 12 threads), and 1.5 s after one s
 at three times its capacity the same start took 12 to 18 s: the time is CPU, not the network.
 
 The portal is the interface of configuration and board: the Configuração panel edits every key of
-the registry through `cq config set|unset` in process, with a preview and a confirmation, and
-`cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
+the registry, in every layer the key takes, and the settings an extension declares, with a review of the lines that change
+before anything is written, through the writer of `cq config set`. The portal runs on demand from the CLI; nothing
 starts it by itself, and no daemon or service keeps it alive.
 
 ## A read that failed or came back incomplete
 
-No screen shows old or partial data as if it were current and whole (spec 3027).
+No screen shows old or partial data as if it were current and whole (spec 3027), and no failed read takes an open screen
+down (spec 3069).
 
+- **A refusal is said in a sentence of the portal, never in its own words** (spec 3150). `panel.shown_reason` is the one
+  filter: `Refused` passes every message through it, so the role guard, a verb, an exception of the store and a panel
+  that forgets are all hidden alike. A sentence written with `tr` stays; any other text is printed on the portal's
+  terminal and the screen gets the one sentence of its code, which says what to correct and ends "o detalhe está no
+  terminal do portal"; a code with no sentence gets the general one. Of `extra` only what the page acts on stays
+  (`created`, `changed`, `conflicts`, `plan`, `unknown` and the role's fields). Words quenching wrote for a code with a
+  sentence are shown: the roles that may act, named in the role refusal, and the `remedy`, through `shown_error`. The
+  words of a project's own panel or host go as written. A panel's own `storeRead` never leaves the server, which says
+  its own. `tests/test_portal_no_leak.py` sends every write of the server's table with a remote that does not answer and
+  holds each to the code of the refusal it must reach.
 - **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
   of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
-  `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.
+  `Stale` itself. A notice of the page says the same of the counts of the shell, and a refresh that failed keeps its
+  reason in another (`role="alert"`). A first read that fails is still an error.
+- **An open screen outlives the frame.** Once the shell drew the screen of a panel, a summary that comes back failed, or
+  a panel that stopped being set up, is a notice above it: what failed, since when, why and "Tentar de novo". The panel
+  that was not open yet says "indisponível" in its place. A first `/api/shell` that fails keeps the navigation and the
+  screen opened over `/api/frame`, and the bell says that the notices were not read.
+- **One "Tentar de novo" asks for everything that failed.** `useResource` keeps the reads of the page that stand failed;
+  the button of `Stale`, of `ResourceView` or of the frame reads all of them and the frame again. The button of the frame
+  also moves the `tick`, so an extension's screen that reads by itself is told. No write is sent again.
+- **A refresh, good or failed, takes no text being typed**, its focus or its cursor. A form about an item of a list keeps
+  the item it was opened for: the row of Esperando stays, marked as out of the queue, and the reply to a note is drawn
+  outside the list (`NoteReply`). What the text answers does not change either: a change asked of a spec is still one when
+  the spec was approved meanwhile, and the reason for a date stays with its milestone. A row that changes place gives the
+  focus back (`useKeptFocus`). Leaving the screen, or a tab of it, still drops the text.
 - **What was not read is named where it would be**, with the reason and "Ler de novo" (`NotRead`), never as empty and
   never as zero. `spec` asks its sections in one call and, only when that is refused, one by one: it answers `unread`,
   `{heading: reason}`, and the rest of the page. With a section unread, `version` is null and `can_approve` false:
   nobody approves a text the screen did not show.
+  `epic` does the same with the sections it quotes. A feature that does not open has `unread`, why, and no stories; one of
+  its sections is named in its `unread_sections`. The health names the feature, and each count of stories without it reads
+  "ao menos N", in the label and the title of its bar too. An epic whose own `status` is refused is still an error.
+  The home number of the epics' progress is a floor over the epics read, names how many were not, and draws no bar.
 - **An epic that cannot be read is named on the board** (`epics_unread`: `id`, `title`, `reason`). The specs the store's
   index (`composites`) puts under it keep its name, without the wave. A board filtered by an epic not read whole
   (refused, or with a member line the grammar does not read) answers `partial`, and its counts read "ao menos N"; a
-  floor of zero is "não se sabe".
+  floor of zero is "não se sabe". The label of a column (`aria-label`) says the count the column shows.
 - **A GET cut by the network is asked once more**, after 200 ms, whether the request or the body was cut. An answer,
   even a 500, is not asked again, and a write never is: the first one may have reached the server. This is no timer:
   nothing is read that a person or a screen did not ask for.
@@ -149,7 +178,7 @@ other clones without `cq specs push`.
   instance of its own, so no read waits on the network; a concurrent `cq specs push` or an agent's is settled by the
   store itself (compare-and-swap on the pending ref, `--force-with-lease` with retry).
 - **Only the store branch**, never a code branch. The push adds no permission: it carries what was already written
-  under the role policy. A read-only portal, a tracker backend and a clone with no `origin` send nothing and say nothing.
+  under the role policy. A read-only portal and a clone with no `origin` send nothing and say nothing.
 - **A failure loses nothing.** The writes stay pending; `/api/shell` carries `unsent` (`{sending, since, code,
   message}`) and the shell says they are only in this clone, why in one line, and offers to try again
   (`POST /api/send`, same token, Origin, content type and read-only gates). What is pending is read from the store,
@@ -182,8 +211,8 @@ Configuração), `order`, whether it has a screen, its `source` and its equivale
 the home screen shows. A panel also names its `icon` and, when it is more than one entry of the side
 navigation, its `links` (`view`, `title`, `icon`). A write is an `Action` naming one action of
 the role policy (`specs/roles.py` `ACTIONS`), or an empty action for a write the policy does not
-cover (the Configuração and Deploy panels below). A read or write refuses by raising `Refused(status,
-code, message, extra)`, whose `extra` fields (`remedy`, `plan`, `conflicts`) are merged into the error body. `portal/panels/__init__.py` lists the mounted panels; each must pass `check`, or the
+cover (the Configuração and Deploy panels below); an extension's names its own actions. A read or write refuses by raising `Refused(status,
+code, message, extra)`, whose `extra` fields (`remedy`, `plan`, `conflicts`) are merged into the error body. `portal/panels/__init__.py` lists the core's panels; each must pass `check`, or the
 server refuses to start. A summary that raises is that panel's `unknown` state with the exception's
 name, never the shell's failure.
 
@@ -191,10 +220,19 @@ name, never the shell's failure.
 old portal onto the panel model (spec 2694). Their payloads are the old portal's, moved to
 `quenching/portal/settings_data.py` and `deploy_data.py`. Neither write is covered
 by the role policy (`Action(run, action="")`), as before: the token, `Origin` and `--read-only` guard
-them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit and render pt-BR text.
+them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit and, in `configuracao/`, the modules of the
+first.
 
 - `configuracao` (`#/configuracao`): the read `schema[?category=&key=]` is the carrier of `cq config schema
-  --values` (an unknown category is `404 cq-config-category-unknown`). The write `set` takes `{key,
+  --values` (an unknown category is `404 cq-config-category-unknown`), and `guide` answers the groups, sections, parts,
+  editors and words of the keys in the portal's language, those of the extensions after them. **The screen writes with
+  `apply`** `{changes: [{key, layer, action, value}], confirm, versions}`, in the layers `user`, `project`, `branch` and
+  `local`. Without `confirm: true` it judges every change, writes nothing and answers `errors`, one per refused change, and
+  `files`, one per layer that moves, each with its path, its `version` and the lines of the diff; a private value of a
+  versioned file is masked there. With it, one error refuses the whole set, `versions` must repeat the ones the review
+  showed (`409 sp-settings-version-missing`), and a layer that moved since is `409 cq-config-changed` with nothing
+  written. The branch is written first, because it is the write a remote can refuse; a layer that fails after another was
+  written answers `409` with `changed`, the layers already on disk. The older write `set` takes `{key,
   layer, action, value, confirm, expected}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
   `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
   (`dryRun`, `previous`, `value`, `path`) and writes nothing; with it and `expected` (the `previous` the screen
@@ -211,6 +249,13 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
   portal has no hot-reload notice: after a deploy the screen tells the person to restart `cq portal
   serve`. The summary is `attention` (and an inbox item) without a deploy or with an update,
   `critical` when the installed major differs, `ok` otherwise.
+- `ajuda` (`#/ajuda/<page>[/<section>]`): the read `content` answers the whole help in the portal's language, and the screen
+  searches what it already read. The pages are data in `quenching/portal/help/`: `pages.json` holds what does not depend on
+  the language (the order, the group, the module, the links to other pages and to settings) and `pt-BR.json` and `en.json`
+  hold the words. Text between backquotes is code; no markup is read. **A page never names what does not exist**:
+  `test_portal_help.py` compares the commands, the flows, the fronts, the settings and the modules the pages name with what
+  is shipped, and the two languages piece by piece. Every vertical has a page, which says whether its module is in the
+  deploy manifest of the project.
 - Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
   because the verbs print to the captured stdout.
 
@@ -220,16 +265,17 @@ and is refused with `409`, nothing written, when the store says something else. 
 verb that writes, on the document it writes, never on an earlier read.
 
 - **Approval.** The reads answer `version`: the spec id, the title and one `section_version` per filled section,
-  without `## Discoveries`. One function (`approval_version`) makes it on every side, from the STORED bodies the
-  answer was built from, never from a text trimmed for the screen. `spec` answers it, and so does each approval
-  of `decide` and of the home queue (`waiting --versions`). `approve` takes `{spec, version}` and runs
+  without `## Execution` and without `## Discoveries`, where the `blocked:` lines are. One function (`approval_version`) makes it on every side, from the STORED bodies the
+  answer was built from, never from a text trimmed for the screen. Only the page of a spec approves (spec 3155), so
+  only `spec` answers it: a spec waiting for approval in `decide` or in the home queue carries neither the `approve`
+  action nor a version, and its row is the link "Ler e aprovar" to that page. `approve` takes `{spec, version}` and runs
   `record <id> approved --expect=<version>`: `409 sp-approve-changed` names what changed in `changed`,
   `409 sp-approve-version-missing` is a call without one, `422` a wrong shape. A record, event or note alone refuses
-  nothing. The spec screen reloads and the person approves the current text; a queue shows no text, so the refused
-  row offers "Ler a spec" in place of the button.
+  nothing. The spec screen reloads and the person approves the current text.
 - **Effort.** `effort?id=` answers `version` over the fixed values (an estimate moves with the history and is left
   out); the write takes it and runs `effort --expect`: `409 sp-effort-changed` or `sp-effort-version-missing`.
-- **Configuration.** The confirmation takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
+- **Configuration.** The confirmation of `apply` takes `versions`, one per file the review showed, and that of `set`
+  takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
 - **Epic team.** `epic-team` takes `shown`, the team the table showed for each chosen epic (empty: none):
   `409 sp-team-changed` or `sp-team-shown-missing`. Every choice is compared before the first write, and each write
   runs `team <id> <team> --expect=<shown>`. A second approval of an approved spec is `409 sp-record-write-once`,
@@ -241,15 +287,19 @@ verb that writes, on the document it writes, never on an earlier read.
 **Routes.**
 
 - `GET /` — the shell page, with the token; the `?nonce=` trade as below.
+- `GET /screens/<id>.css`, `GET /extensions/<name>/<file>` — what an extension declared; need the token.
 - `GET /static/<file>` — the shell's assets under `quenching/assets/portal/shell/`; no token.
 - `GET /screens/<id>.js` — `shell/screens/<id>.js`, only for a mounted panel that declares a screen; no token.
 - `GET /api/frame` — the same shell with nothing counted (§The first paint and the way back).
 - `POST /api/refresh` — brings the store up to date and waits; no write, so `--read-only` and the role policy do not
   refuse it, and the token, `Origin` and `application/json` do. `storeRead` in the answer says the remote did not answer.
 - `GET /api/send` — `unsent` alone; `POST /api/send` tries the sending again.
+- `GET /api/search` — `items` and `unread`, what the panels list for the search and what was not searched (§The
+  extension contract); asked when the palette opens.
 - `GET /api/shell` — `project`, `root`, `sections`, `refreshing`, `refreshedAt` (ms, null before the first), `read_only`, every panel's
-  declaration with its `summary`, `inbox`, the items of every available panel, `today`, the 7 newest
-  events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
+  declaration with its `summary`, `inbox`, the items of every available panel, `cards`, `today`, the 7 newest
+  events of the day, `brand` (`name`, and `logo`, a path or empty), `store`, the backend's name, and `user` (§The
+  user; `GET /api/frame` carries it too, without the person of the directory).
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
@@ -274,7 +324,7 @@ drops the action of a listed write. The refusal of the write stays the protectio
 only (`sp-serve-host`); the token in the `qtoken` cookie or the `X-Quenching-Token` header, never in a
 URL (`sp-portal-token`); the printed URL holds a one-use nonce that `GET /?nonce=` trades for the
 cookie; `Host` must name the bound address (`sp-portal-bad-host`); `Origin`, when sent, must be this
-server and every POST sends it (`sp-portal-bad-origin`); writes need `application/json` (415),
+server and every POST sends it (`sp-portal-bad-origin`); writes need the media type `application/json` itself, whatever its parameters say (415),
 at most `MAX_BODY` bytes (413, and the connection closes: what was not read would be taken for the next request),
 a JSON object nested at most `MAX_DEPTH` deep holding only UTF-8 text (400), a text field of another type being
 `400 sp-portal-bad-type`, and are refused `403 sp-read-only` under
@@ -283,7 +333,7 @@ a JSON object nested at most `MAX_DEPTH` deep holding only UTF-8 text (400), a t
 img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`, `nosniff`, `no-referrer`
 and `no-store`.
 
-**Shell.** `shell/index.html` (`lang="pt-BR"`, no inline script or style) loads `portal.css`, then
+**Shell.** `shell/index.html` (`lang` is the portal's language, no inline script or style) loads `portal.css`, then
 `/brand/brand.css`, and the module `js/shell.js`. §The frame and the components describes what it draws.
 The palette (`Ctrl+K` or `/`, arrows and Enter, focus trapped) finds the screens and, from the board read,
 the open specs and the epics. A typed query shows 12 results and, when more matched, says "Mostrando 12 de M".
@@ -298,24 +348,24 @@ or `new Function`.
 
 **Tarefas.** The panel `tarefas` (`portal/panels/tarefas.py`, section `work`, spec 2692, ported from
 bricksmith's `panels/tasks.py`) reads and writes through `store_loan.verb(root, argv, stdin)`, which
-runs `cq specs <verb> --json` in this process under one lock on the process's stdio, as the MCP server
-does; so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
+runs `cq specs <verb> --json` in this process, one verb at a time and on streams of its own (§A host that answers for
+other people); so each read answers what the verb answers and a refusal keeps the verb's `code` (an unknown id
 404, a lost race 409, read-only or role 403, any other 422). Reads: `board` (the open specs of
 `cq specs list --full` in the order of `cq specs rank`, as stage columns and as `lanes`, filtered by `epic`,
 `project`, `milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
 catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
-`pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
-detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
+`pr`) and Concluída (the delivered specs the board's rule still holds, §Concluded specs, from the activity feed, the
+10 newest with their detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
 age and whether it waits for a person; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
 stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
 from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
-pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, discoveries,
-`decision:` lines, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
+pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown, tasks, old notes of a `blocked` or older spec,
+`decision:` lines of `## Design` and `## Discoveries` (blocked or older specs), the count of open findings with `cq specs findings --spec <id>`, records, branch, PR, the `trail` of steps with the dates its records hold, its epic, its
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
-lists, with its groups per person; §Effort on the screens). `spec` carries
+lists, with its groups per person; §Effort on the screens) and `findings` (§The findings screen). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
@@ -327,10 +377,10 @@ nothing), `capture` (`capture`; `new`, with `--subject`
 when the store declares subjects, the board answering `subjects` and `default_subject` and an
 undeclared one being 422, the problem on its stdin and keeping its indentation: one write, so a refused text
 creates nothing), `note` (`capture`;
-`discover <id> -- <text>`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
+a `decision:` text is `discover <id> -- <text>`, any other one is a PO note, `note --subject=risk|decision`) and `approve` (`approve`; `422 sp-portal-not-ready` unless the ready gate
 holds, then `record <id> approved` with `by: human`, only over what the screen showed, as below). Where the server runs inside an agent, `approve` answers
-`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how`, the
-home queue offers no action and the screen says how a person approves: the portal they open themselves, or
+`403 sp-portal-agent-approve` before any read or write, the reads say `can_approve: false` with `approve_how` and
+the screen says how a person approves: the portal they open themselves, or
 `cq specs record <id> approved --set=by=human`. Nothing in a request chooses the author. Known limit: a process that
 clears or denies its own agent markers before serving is not detected. A spec id must be digits or `owner/repo#digits`
 before it becomes an argument. The screen (`screens/tarefas.js` and `screens/tarefas/`) has the views
@@ -348,14 +398,24 @@ age) lives in `portal/panels/reading.py`.
 
 **A tela de um épico** (spec 3031). O grafo tem uma onda por coluna: a largura do nó vai de 210 a 150 px conforme o
 espaço, e só abaixo disso ele rola, com um aviso. Uma aresta corre nos vãos, em faixa própria, e nunca cruza um nó que não
-é ponta dela; a crítica liga dois membros seguidos do caminho crítico. Cada nó com spec é um link com nome, e o que o
+é ponta dela; a crítica liga dois membros seguidos do caminho crítico, com o dobro da espessura e em `--accent-ink`, que
+fica em 4,5:1 ou mais sobre o cartão nos dois temas e com qualquer cor de marca, e o nome do nó diz "no caminho crítico".
+Cada nó com spec é um link com nome, e o que o
 teclado alcança entra inteiro na parte visível. Qualquer membro abre na sua linha "Depende de" e "Libera", tirados do
 `after` do épico e das features e do `dependsOn` do cronograma; uma feature responde pelas suas stories.
 
 **A saúde de um épico é uma regra só** (`reading.health`), com a mesma palavra e o mesmo motivo na tela do épico e no
-Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou épico
-vencido), `risk` (spec bloqueada), `unread` (nada disso, mas algo não foi lido: spec de outro store, linha do épico ou
-datas; a tela diz "Não julgada"), `on-time` (há data) e `undated`. O que não foi lido entra no motivo sob qualquer palavra.
+Portfólio. Conta membros, stories e releases em aberto, nesta ordem: `late` (data vencida, spec escorregando ou prazo do
+épico vencido), `risk` (fim planejado depois do prazo do épico, ou spec bloqueada), `unread` (nada disso, mas algo não foi
+lido: spec de outro store, linha do épico ou datas; a tela diz "Não julgada"; as stories de uma feature que não abriu, só
+na tela do épico, porque o Portfólio as conta pelo cronograma), `on-time` (há data) e `undated`. O que não foi lido entra
+no motivo sob qualquer palavra.
+
+O prazo julgado é o que a tela mostra para o épico: o dele ou, sem um, o do marco que ele serve. O fim planejado de um
+membro é o `end` dele, senão o `target`; um fim no próprio dia do prazo está dentro. O motivo diz os specs, as duas datas
+e, quando o prazo vem de um marco, o nome do marco (o id quando ele não tem nome); com o prazo vencido a palavra é `late` e
+o motivo ainda diz o que foi planejado para depois dele. Um épico sem data nenhuma não muda. Os marcos são lidos uma vez
+por página, qualquer que seja o número de épicos: a leitura que a página já faz, senão uma só.
 
 **A página de uma spec** (spec 3030). O resumo mostra 8 tarefas em volta da próxima aberta, com duas antes
 dela quando há, e diz quantas ficam antes e depois. Cada tarefa feita mostra o sha curto do commit que o store
@@ -383,14 +443,36 @@ the next step; a member whose store cannot be read is `unread` in the segments, 
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
-selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or `end`, never
-derived: a spec with none of them says so, and the critical path and the slip are the schedule's. `zoom` is `week` or
-`month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
+selection keeps only specs with an edge of their own). A planned date is the schedule's own `start`, `target` or
+`end`, never derived, and the critical path, the slip and the forecast are read from the plan alone. Apart from it,
+the Gantt gives each item a **recorded** span (spec 3252), what the store already holds of its time and never a guess:
+an open spec that has not started is `waiting` from its capture to today; a started one (approved, or with a `branch`,
+`pr`, `reviewed`, `run`, `buildCost`, `agentTime` or `swept` record) runs from its approval, else the first dated one
+of those records, else its capture, to today; an archived one ends on its last `archive` event, else `reviewed.date`,
+else `pr.date`, and with none only the start is drawn and said so. A recorded date one day after the reader's today is
+a writer whose day already turned: it is drawn as today, and the text keeps the recorded date; one further ahead is wrong
+and counts as not recorded. A line draws the plan when it has one, else the
+recorded span; the legend, the line text, the tooltip and the table say planned, recorded or waiting, so the pattern
+and colour never carry it alone. The bar of a team, epic or milestone covers its lines and names each kind; the load
+view counts planned and recorded work, never what waits. Recorded dates stretch the axis at most 12 weeks before
+today: an earlier bar starts at the edge with a mark and its text gives the real start. Where today does not fit, the
+timeline opens scrolled to it. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
 measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
 stories outside one) and load (epics or features per person per week against a limit of 1 to 3, each person once
-under their team in the directory). Team filters every mode; type and "Só o que falta" filter the milestone mode. A
+under their team in the directory). Team filters every mode; type filters the milestone mode, and "Mostrar concluídas" shows or hides the concluded
+lines (§Concluded specs). A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.
+
+**Filtering by person and grouping by quarter (spec 3157).** Both act on the epics table of the Portfólio alone, not
+on the numbers over it, "Fora de épico" or the Gantt, and use only what the read already answers. The filter
+"Responsável" is offered when the open epics name two people or more (nobody does not make the second); the person is
+the `person` of the row, and "Sem responsável" is an option when an epic has none. The health counts follow the choice.
+"Agrupar" offers "Trimestre" when an epic has a date of its own (`due_is` is `epic`): the quarter is read from the text
+of `due`, with no time zone, and a member's date never puts an epic in one. The groups come earliest first, then "Sem
+data própria" and "Não lidos" (the rows with an error, never said to have no date), and hold every epic the filters let
+through. Only the order by priority drags. A choice whose option is gone after a reload is not applied: the filter goes
+back to "Todos" and the grouping to "Prioridade".
 
 **Marcos.** The panel's read `marcos[?id=]` (`panels/marcos.py`, spec 2760; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a card and the chosen one (by default the next open one) with its
@@ -400,7 +482,9 @@ Gantt, the board filter, the portfolio and the spec view read the same verb. The
 --milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are written. The
 situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked story, or a
 forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto" shows
-`/quenching-specs orchestrate <ids>` to copy: the portal starts no process.
+`/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the "hoje" line of
+the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the browser's
+and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196).
 
 **The leadership's order (spec 2790).** The cards follow the order `cq specs milestone-order` holds (the ordered ones
 first, then by date and id), as the ranking reads it; an open milestone whose id can name a store element moves by
@@ -440,10 +524,18 @@ keeps the typed text but does not send it again.
 `form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
 write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
 `409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
-keys are held; a restarted portal knows none. Text is never compared across keys, so two forms with the same text
-are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
+forms are held, and the text of their answers up to 16 MB in all: a form whose text went is still not written again
+(§A host that answers for other people). A restarted portal knows none. Text is never compared across keys, so two forms
+with the same text are two specs. A leak refusal of these writes names the form's field and the kind of content, never the content;
 a capture with no `subject` where the store declares subjects and no default is `422 sp-no-subject`, said in the
 screen's words.
+
+**Sending a note form again (spec 3154).** The forms that add text on the spec screen, in the decision queue and in the
+reply dialog (`tarefas/note`, `revisao/message`) send a `form_key` too, kept as above. The key belongs to the body being
+sent, not to the opened form: the same body carries the same key, a changed one a new key, and a success drops it, so the
+same text written again on purpose is written again. When the answer is lost, the form keeps the text and says that it is
+not known whether it was written, and that sending the same text again does not write it twice while the portal is
+running. A form whose write refuses what already exists, such as a new milestone or objective, sends no key.
 
 **OKRs (spec 2798).** The panel `okrs` (`panels/okrs.py`, screen `shell/screens/okrs.js`, section Trabalho after the
 Board; `#/okrs` and `#/okrs/<id>`) shows each objective with its period and key results, the closed ones last. **It does
@@ -465,9 +557,10 @@ kit (`js/kit.js`): `{title, fields: [{name, label, type?, options?, value?, opti
 onSubmit(values), note?}`; a throw from `onSubmit` stays in the dialog, and a `hint(value)` answering `invalid` holds
 the button.
 
-**Numbers are read as pt-BR writes them, never guessed** (`js/numbers.js`, and the same rule in the panel): the dot
-groups thousands, the comma is the decimal, `1.500` is one thousand five hundred and `1.5` is refused. The field says
-how the number was understood before saving, and is prefilled with a comma and no grouping, so what opens reads back
+**Numbers are read as the page's language writes them, never guessed** (`js/numbers.js`, and the same rule in the
+panel). In pt-BR the dot groups thousands and the comma is the decimal: `1.500` is one thousand five hundred and `1.5`
+is refused. In English the two change places. The field says how the number was understood before saving, and is
+prefilled with no grouping, so what opens reads back
 the same. An edit sends only what changed and the panel checks no length of its own, so a record the CLI accepts stays
 editable. **No dialog closes as success when nothing was written:** an unchanged edit is `422
 sp-portal-nothing-new`, and a cleared field of a contribution `422 sp-portal-cleared`, naming it. After a retirement
@@ -499,8 +592,8 @@ notes. In Decidir and on the spec view, the actions of an item that carries a no
 answer that note through `message` instead of writing a discovery, and a person's answer also marks it read, so it
 leaves both screens.
 
-Refusals of the verbs are shown in Portuguese by their `code` (`REFUSALS` in the kit); an unknown code shows the
-verb's text.
+Refusals of the verbs are shown in the portal's language by their `code` (`REFUSALS` in the kit); an unknown code shows
+the verb's text.
 
 - **The reader is who runs the server.** It listens on loopback only, so the verbs resolve the reader as the CLI
   does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
@@ -518,7 +611,10 @@ verb's text.
   `409 sp-portal-place-conflict` with `conflicts`, and the selection stays on screen.
 - A write of this screen or of a notes card dispatches `portal:changed`, and the shell reads `/api/shell` again at
   once.
-- The write `note` of the Tarefas panel is a technical discovery (`discover`); the screens call it "Descoberta".
+- The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec
+  (`note --subject=risk`, 600 characters). The same form with `decision: ` calls `discover`, which writes to
+  `## Design`; with "mudança pedida: " it is a note with subject `decision`. A store without notes shows its
+  refusal. The count of open findings is computed by `show` on each read, never stored.
 
 **Vendored libraries.** `shell/vendor/` holds `htm-preact-standalone.module.js` (htm 3.1.1, bundling
 Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned by `sha256` in
@@ -526,8 +622,288 @@ Preact), `htm.LICENSE` and `preact.LICENSE`, copied from bricksmith, each pinned
 does not name. echarts is not vendored.
 
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
-`host`, `port`, the reason and the way out, under `cq portal serve` (and its alias) and
-`cq specs sync serve` (`quenching/common/loopback.py`'s `bind_refusal`).
+`host`, `port`, the reason and the way out, under `cq portal serve` and its alias
+(`quenching/common/loopback.py`'s `bind_refusal`).
+
+### Concluded specs
+
+A concluded spec (archived now) stays on a screen while either of two rules holds it, one function for the board step,
+the home count and the Gantt (`portal/panels/reading.py`, `Window.holds`), each screen with its own keys
+([plugin-configuration.md](../workflows/plugin-configuration.md)):
+
+- **days**: concluded on the local day `today - doneDays` or later; `doneDays: 0` turns the rule off;
+- **not released**: `keepUnreleased`, delivered (never abandoned), no `released` record, and concluded on or after the
+  latest `released.date` of the store. The day counts because `released` holds no time: what shipped that day carries
+  the record, so what was concluded that day without one did not ship. A store with no `released` date holds nothing
+  by this rule, and specs older than the latest release never come back by it.
+
+A spec reopened by a release by stages is open, not concluded. The board's step, its header and the home count name the
+rule in force, and say why they are empty when none is. The read is the activity feed and the rows already listed,
+nothing per spec.
+
+On the Gantt a line is concluded when its spec is archived, whatever its pull request says, unless it is proven
+unmerged: one merged, not read or with no pull request recorded is concluded, and one shown still says its state
+("Não lida"). A feature with a story still open is not concluded. `shared.portal.gantt.showDone` is the starting state of "Mostrar
+concluídas", which shows or hides them for the visit; shown, the two rules above apply with the Gantt's keys.
+Marcos, Épicos, Times and the table follow it; Carga counts open work only, never a concluded line. Human steps are no
+specs: Marcos hides the closed ones with the concluded specs, Épicos and Times show them all. A hidden line still counts in the
+progress of its epic, feature or milestone, and an epic whose lines are all hidden keeps its row.
+
+### The findings screen
+
+"Achados" stands beside Board in the menu (spec 3254): the list at `#/tarefas/achados`, one finding at
+`#/tarefas/finding:<id>`. It reads and never writes. What waits for a person, in the queue, the notices and Home, opens
+the finding; the page of a spec links to the list filtered by that spec.
+
+- **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
+  and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
+  rows it has; only asking for the closed ones reads again. The filters stand in the address
+  (`#/tarefas/achados/<query>`), a query the screen alone decodes, once, so a reload, "back" and a saved link bring back
+  what was typed. Changing one replaces the address, with no history entry, and moves neither focus nor scroll.
+- **Who may see** is the rule of the portal's other reads: the token on loopback, a `Caller` under a host.
+- **A finding's text is data** ([findings.md](../workflows/findings.md) §A finding's text is data). Title, effect,
+  recommendation, question, options, answer, outcome, reason, author and reproduction come quoted on one line, every
+  character a reader obeys written as its escape. A path of the code is unquoted text with its line, escaped alike.
+  Nothing of a finding is markdown, markup, a link, a process or a link to a code host. The one command with a copy
+  button is `next`, which the verb builds from a fixed table.
+- **What is missing has a sentence:** a store that keeps no findings, an unreadable finding (the counts become floors),
+  an id the store does not have, an empty registry and an empty filter.
+
+## The extension contract
+
+A project adds panels to the portal through a **host**: a program of its own that puts the
+`.agents/quenching/assets/bin` of its repository on `sys.path` and imports `quenching.portal.host` (spec 3078).
+**Only a host passes panels.** `cq portal serve` imports no code of the project and has no option and no
+configuration key for it. The core stays on the standard library and holds no code of any platform.
+
+**The version.** `CONTRACT` (`portal/extension.py`, repeated by `js/kit.js`) is `<major>.<minor>`, apart from the version
+of quenching: the major moves when something an extension uses is taken away or changes, the minor when something is
+added. An `Extension` names the one it was written for, and mounts when the major is the same and its minor is not
+newer; anything else refuses to start (`sp-portal-contract`) and says which side to update. The contract is what
+`quenching.portal.host` exports, the attributes of `Panel` and the exports of the kit that `test_portal_extension.py`
+lists; the rest may change in any version. `Panel.search` and `Panel.card` are asked only of an extension that declares
+1.2 or later, by the version read once at load, and a missing or unreadable version counts as the oldest: under an older
+one, a method of the panel with either name is its own and is never called. The core's panels are asked whatever an
+extension declares.
+
+| Declared | Rule |
+| --- | --- |
+| `Extension(name, contract, panels, sections, files)` | a name, section or file that cannot be placed refuses the start (`sp-portal-extension`) |
+| `Section(id, title, order)` | drawn between Specs and Suporte; the ids of the core's three are taken |
+| a panel | a `Panel`, or a function returning one, so a failed import takes down that panel alone. The core's ids stay reserved even where the host left that panel out, and the core's panels come first in a shared section |
+| `Panel.screen`, `Panel.style` | absolute paths, served at `/screens/<id>.js` and `.css`; the style holds only while the screen is open |
+| `Extension.files` | the `.js` and `.css` its screens share, served at `/extensions/<name>/<file>` |
+| a write | `Action(run, "<extension>:<name>")`; a role-policy action, in `action` or `also`, is judged by the policy |
+| `Panel.renew(ctx)` | "Atualizar" was clicked, and the store was already fetched: drop what is kept between reads, within the same deadline as the summaries |
+| `PortalContext.language`, `Words`; `LANGUAGE`, `words` of the kit | since 1.1, optional: the language the portal answers in, and the extension's own words in it (§The language) |
+| `Summary.partial`, `Summary.unset`, `NotSetUp` | the count is a floor ("3+", "?"); nobody set the panel up here, which is no fault |
+| `Panel.search(ctx)` → `Search(items, unread)` | since 1.2, optional: `SearchItem(panel, id, title, href, text, kind)` for the palette, from what the panel already holds and never by a new read of its source; `unread` names the kinds it has not read |
+| `Panel.card(ctx)` → `Card(title, rows, unread)` or None | since 1.2, optional: one card of Home, of `CardRow(text, state, href, detail)` with a state of `STATES`; the shell draws it, and no markup or action comes from the panel |
+| `InboxItem.unread` | since 1.2, optional: the item is something that was not read |
+| `Extension.settings`, `Extension.setting_sections`; `Setting`, `SettingField`, `SettingsSection`, `setting_values` | since 1.3, optional: the settings the extension declares and how it reads them (below) |
+| `Extension.help`; `Help`, `HelpGroup`, `HelpPage`, `HelpSection`, `HelpEntry` | since 1.4, optional: the pages the extension adds to the help (below) |
+
+**Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
+every asset. A path is judged by the file it leads to, at the start and at each request, so a link cannot serve
+something else under a `.js` name. They are the project's code, so on loopback they need the token, as the brand does.
+
+**One panel never breaks the portal.** A declaration is read once, at the start. A panel that does not load, breaks the
+contract or repeats an id is mounted as a placeholder with its reason: the rule it breaks, in fixed words, or the type of
+the error. What a panel answers is checked before it joins the page, and a list is read up to `MAX_ITEMS` (200) items;
+a longer one says that it was cut. The page and stderr never carry the message of an error, a declared value or the
+path of a file, which may quote a credential; stderr adds the line of code that raised it, and a stderr that cannot be
+written fails no answer. `sys.exit` and a cancelled task are failures like any other, or they would end the event loop
+or the task of the host; a `KeyboardInterrupt` goes on to the host. A `Refused` that cannot be sent, by its status or by
+what it carries, is a 500. A screen that throws is replaced by its reason; the menu and the others stand.
+
+**The search, the card and what was not read** (contract 1.2). `GET /api/search` answers `{items, unread}`, each
+`unread` as `{panel, what, why}`; `/api/shell` carries `cards`. A search or a card that raises, hangs or returns what is
+not its type costs only itself: the panel is named (in `unread`, or in the card's own `unread`), and the core's items
+and cards and the same panel's summary and lists are answered whole. A search is cut at `MAX_ITEMS` items and a card at
+`MAX_ROWS` (8) rows, and each says so. An unread item is listed after the ones that wait, carries no action, enters no
+count and leaves its panel's summary `partial`, which is how the bell, the menu and Home say that it was not read; the
+panel leaves it out of `Summary.waiting`, and the bell does not list it. The core lists its objectives and milestones in
+the search, gives the card of the next milestones, and emits no unread item. An extension written for 1.1 mounts and
+answers as before.
+
+**The settings of an extension** (contract 1.3). An extension declares its settings, and the Configuração screen edits
+them beside the core's, under the extension's name, with the same layers, review and refusals.
+
+- `Setting(key, type, title, text, section, part, scopes, default, …)`: the type is `boolean`, `integer`, `number`,
+  `string`, `prose`, `command`, `color`, `list`, `enum`, `choices` or `table`, and a `table` names its columns with
+  `SettingField`. `SettingsSection(id, title, text, order)` is one entry of the menu, and `part` a block inside it.
+- **`scopes` are the layers that take the setting, the weakest first**, out of `user`, `project` and `local`: a board the
+  team shares declares `("project",)`, and a preference of the person adds the other two. The screen shows no layer a
+  setting does not take. The store branch is not one of them: it holds only the `specs` namespace.
+- The value lives in `extensions.<name>.<key>`. The extension reads it with `setting_values(root, extension)`, which
+  answers the default where no layer declares a value that fits; the screen shows a value that does not fit in the
+  layer that holds it, and never as the one in force.
+- A declaration that breaks a rule (a repeated key, a section with no setting, a default that does not fit) refuses the
+  start with `sp-portal-extension`, naming the setting and the rule; settings under a contract older than 1.3 refuse it
+  with `sp-portal-contract`.
+
+An extension written for 1.2 mounts and answers as before.
+
+**The help of an extension** (contract 1.4). `Extension.help` is a `Help`, or a function returning one, and the Ajuda
+screen shows its pages before the core's, in the same menu, search and glossary.
+
+- `Help(pages, groups, terms, questions, starts, notes)`. A `HelpPage(id, title, summary, sections, …)` is made of
+  `HelpSection(title, blocks)`, and a block is a dict with one key: `p`, `note` or `code` (a text), `ul` or `ol` (texts),
+  `table` (`{head, rows}`) or `commands` (rows of command, what it does and how to ask). `notes` maps the id of a page of
+  the core to what this project does differently there.
+- An id is the extension's own: page `queue` of `acme` is served as `acme.queue`, with a dot, which no id holds. In `see` and in an entry's `page`, an id
+  of the extension wins over one of the core. `settings` names the setting sections the extension declares.
+- **It is asked once for each language, when the portal starts**, with `Words` answering in that language. What it says
+  about the project is what was true at that moment.
+- **A piece that breaks a rule is left out alone**: the rest is shown, the screen says that part of the help of that
+  extension is missing, and stderr names the piece by its place in the list and the rule, never by a declared value. A link to a page or to a
+  section of settings that does not exist counts as a missing part. A function that fails
+  costs only that extension's help. Help under a contract older than 1.4 refuses the start with `sp-portal-contract`.
+
+An extension written for 1.3 mounts and answers as before. The panel id `ajuda` was free until 1.4: a panel with that id
+from an older extension keeps it, and the core's help is not mounted in that portal.
+
+**What hangs is bounded where the core asks, not where a screen does.** The summary, the lists, the card, the search and
+`renew` of a panel run outside the portal's lock, on threads of the core, under one deadline for all the panels
+(`GUEST_WAIT`, 5 s). The card and the search are each a question of their own, asked only of a panel that declares it.
+One that
+does not answer is said so, and the same caller waits for the same question instead of asking again. A caller whose
+credential is new on each request is never the same, so the threads are counted too, for each question apart: a panel
+holds at most 8 for one person and 64 in all (`MAX_THREADS_EACH`, `MAX_THREADS_ALL`), and over that it is not asked. A named read or write of a
+panel has no deadline: it holds the thread the host called `Portal.handle` on, and a write holds the next writes of that panel.
+
+**This contains failures, not malice.** An extension's Python has the power of the host's process, and its modules the
+power of the page. Who passes an extension answers for its code.
+
+## A host that answers for other people
+
+There are two ways in, and a portal with neither, or with both, refuses to run (`sp-portal-no-gate`).
+
+- **`serve`** is the portal of `cq portal serve` with the extensions: loopback, token, one reader, every gate of
+  §Security guarantees.
+- **`embed`** takes `caller`, a function the host gives. It is asked on every request, static files included, and its
+  answer replaces the token, `Host` and `Origin` checks. **The host proves who is calling, and checks the `Origin` of
+  a request that changes something:** a session in a cookie or a proxy is otherwise open to another site (a host given a
+  write of the core also declares its `origin`, which the core checks). The core
+  still needs `application/json` and keeps the size, shape and CSP rules. The host owns the socket and calls
+  `Portal.handle`, a function of the request, on a worker thread, beside routes of its own.
+
+**A header that cannot be read refuses the request.** Python's parser stops at a line that is no header, and drops the ones
+after it, a name the proxy added among them. `host.respond`, and so the loopback server, answers
+`400 sp-portal-bad-header` before anybody is asked who is calling. `Portal.handle` gets a mapping and cannot see it: a
+host with a server of its own refuses such a request itself. Only the header lines are judged: a multipart request is
+answered by its content type (415 on a write), and reaches a host's own upload handler given to `host.respond`.
+
+**The proxy refuses a bare LF and a bare CR in the headers.** Python ends a line at either one and leaves no trace of it.
+With a bare LF, `X-A: 1\nX-Who: ana\n\n` adds a header and then ends them all, so the name the proxy adds last is never
+read, and setting it always does not help. With a bare CR, `X-A: 1\rX-Who: ana` adds a header too. The core's own server
+reads the raw lines and refuses both (`400 sp-portal-bad-header`). `host.respond` gets the headers already read and cannot
+see a bare LF. Of a bare CR it sees only one that ends the headers, by what is left after them, and not even that one when
+the closing boundary of a multipart type follows it. A host with a server of its own refuses them there, or stands behind
+a proxy that does.
+
+**A repeated header is the host's to settle.** `Portal.handle` takes one value for each name and refuses a name given in
+two spellings (`400 sp-portal-repeated-header`). `host.respond` joins the values of a repeated header, so a name that a
+proxy added after the browser's own matches nobody. A host with a server of its own joins or refuses them too, before it
+trusts one.
+
+**The default is deny.** No `Caller` is a 401 (`sp-portal-no-caller`); a function that raises is a 500 and lets nobody in.
+A `Caller` has an `id`, `actions` (none by default), `person` (the id in `specs.people`, given only by a host that knows
+it: it matches that id exactly, and never a handle, so a login that equals somebody's handle is not taken for them) and
+`credential`, for the host's own panels, which the core never
+shows or logs and keeps only as told below. An extension's write needs all its actions in `Caller.actions`
+(`403 sp-portal-not-allowed`), so one that names none is given to nobody; `denied` tells the screens.
+
+**An action of the core in `Caller.actions` is refused** (`500 sp-portal-core-action`), for every request of that caller.
+Ignored, a host that already sent `approve` would gain writes on the day the core takes them. Writes on the core will
+need a choice of their own that a host makes in `embed` (below): `Caller.actions` alone never turns
+them on, in this contract or in a later one.
+
+**The work screens only read** (`403 sp-read-only`), whatever the host allows, unless the host is given a write of the
+core (§The one write of the core a host may be given). The refusal is made twice: by the server, for every write of a
+core panel, every role-policy action and `POST /api/send`, and under the store, where `store_loan.acting` turns on the
+transport's read-only guard for that request. No request of a caller sends the shared pending writes of the clone.
+Configuração and Deploy change the installation and are never served (`sp-portal-core`); `core` chooses among the
+others; the files of a screen that is not mounted are not served either. No answer names where the project is on disk.
+
+### The one write of the core a host may be given
+
+The write is `rank` (Tarefas and Portfólio), and no other. Approval, notes, captures, milestones and `/api/send` stay
+refused. It needs all of these, each absent by default:
+
+| Who decides | What |
+|---|---|
+| the host | `embed(..., writes=("rank",), origin="https://host", name="Portal")` (`sp-portal-writes`, `sp-portal-origin`, `sp-portal-name`) |
+| the host, per request | `Caller.writes` holds `rank` and `Caller.person` is an id of `specs.people` (`403 sp-portal-not-allowed`) |
+| the repository | `specs.hostWrites` lists `rank`; an absent key means none (`sp-host-writes-off`) |
+| the role policy | the person holds a role that admits `prioritize`, strictly: `mode: warn` or `off`, the agent leniency and `--as-role` do not apply |
+
+**Identity refuses** an empty person, an id that `specs.people` declares twice, an id that matches more than one person or
+none, and a repository with no directory. **The host proves who is calling; quenching cannot verify it.** A host that maps
+a sign-in to the wrong id writes as that person.
+
+**Origin.** A host with writes declares its public `origin`, and every `POST` to it must carry exactly that `Origin`
+(`403 sp-portal-bad-origin`), absent included. The `name` is what the store keeps beside the person.
+
+**What the server is, matters.** A server that runs inside an agent writes for nobody (`sp-host-agent-run`); the check
+reads the environment of the server process, so it says nothing about who drives the browser.
+
+**Order of a write** (`store_loan.writing`): one at a time for a clone; fetch, and a fetch that fails refuses; judge the
+repository, the person and the role on what was fetched, again before each push attempt; run the panel's write, which may
+only be `record <id> priority --set=level=<n>`; push once; answer. No card is updated. The write of the request goes to a
+pending ref of its own (`refs/quenching/pending-host/<branch>/<token>`), built on the fetched tip: the shared
+`refs/quenching/pending/<branch>`, which holds what other sessions wrote, is never read into it, moved or sent. A move
+that would change a spec another session has a pending write on is refused, naming the spec (`sp-host-pending-foreign`).
+
+**The answer says only what is known.** `result` is `saved` when the remote is known to hold the write, and `unchanged`
+when the move changes no level, which writes nothing. A refusal or a rejected push keeps nothing. A push with no answer
+reads the remote once; when that does not settle it, the answer is `502 sp-host-save-unknown`, the ref is kept, and
+nothing sends it again or removes it. **The person checks the order before moving again.** The board's `version` is what
+stops a replayed request: there is no nonce, and no answer is kept, so a request replayed after the board has returned to
+the very ranking it was made on moves the spec again, as that person. The `version` is judged on the fetch that
+opens the write: a push that replays over another clone's write to other specs does not judge it again.
+
+**The trace.** Each spec the move changes gets one activity event with the person as `actor`, `via: host` and `host`, the
+name of the host. The git commit and the push use the identity and the credential of the server, so git does not say who
+wrote. The server prints one line on its error stream for each write and refusal (`cq portal: host write:`), with the
+person id (`-` when it is not an id, such as an e-mail), the write, the spec, the result and the changed specs. A move
+that changed nothing has only that line. A request with no caller has none. A `sp-host-save-unknown` adds one more line,
+`cq portal: sp-host-save-unknown: cause=<code>`: the code of what left the result unknown, never git's text.
+
+**Screens** of a host with writes read what the remote holds, without the shared pending writes, so that the `version` a
+move sends is the one the write judges. `writable` is true only for who may use the write, `denied` names every other
+write, and `hosted` tells the screen not to blame the role for them.
+
+**Switching it off:** restart the host without the grant, or with `read_only=True`; remove the repository key or the
+person from `specs.people`, effective at the next write, which fetches first; revoke the server's push credential, the
+only one of these that stops a compromised server.
+
+**Nothing kept between requests passes from one person to another.** What an extension's panel answered (the answered
+forms, the summaries being computed) passes only between requests whose id, person, actions and credential are all the
+same (`Portal._who`), because the panel saw them all. Of a credential in text only a digest under a key of this process is
+kept, and a panel that has not answered yet still holds the caller it was given; an object is the same only as itself, and
+one that cannot be told apart (a mapping) is never the same twice, so a host that gives one, or a token renewed between
+two sends, loses the protection of a form sent twice. The answers of the verbs are at most 512 and 64 MB.
+Every kept answer of a verb is keyed by the id and the person (`store_loan.acting`): a verb sees neither
+the actions nor the credential, and none has to be proved free of who asked. The reader of the notes is the caller's `person`, and with none nobody: the identity of the process answers
+nothing. With no `specs.people` the reading of the notes is shared, as it is on every surface. New state of
+the portal or of the loan that depends on who asks is keyed the same way.
+
+**A form that was written is not written again to save memory.** The core keeps two things of it, apart. The record (the
+caller, the key, a digest of the body, the status and, in up to 200 bytes, the specs it created) has a ceiling by count:
+each person's last 32 and 1024 of them all, 256 on loopback. The text of the answer, counted in the bytes that are sent, has a ceiling by size:
+2 MB for each person and 16 MB in all. The oldest goes first in both, and only a record that goes lets its form run again.
+An answer over the ceiling by itself is given once, is not kept and drops nobody else's. The same form sent again after its
+text went gets the first status, the specs it created and a sentence, under the code `sp-portal-answer-dropped`: a 200 with
+that code has none of the panel's own fields, so a screen that sends a `form_key` and reads them checks it. An answer that
+cannot be sent as JSON leaves only its failure, and the form still ran once. A form still running is in neither.
+
+**A verb answers on streams of its own.** The specs pillar prints through `common.output` (`say`, `stdout`, `stderr`,
+`stdin`), which the loan points at its own buffers for the thread of the request (`own_streams`). It never changes `sys`,
+so a thread of the host that calls `redirect_stdout` meanwhile takes no answer and breaks none; a test refuses a bare
+`print` or `sys.stdout` in the pillar. Only the Configuração and Deploy panels still redirect the streams of the process,
+under one lock: a loopback host that redirects them too, in another thread, can lose or mix the text of those two
+panels. They are never served to other people.
 
 ## Effort on the screens
 
@@ -573,8 +949,8 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | Piece | Rule |
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
-| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme; up to 720 px, the menu button first |
-| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
+| Top bar | 48 px at every width: brand, search that opens the palette and, at the right, the read-only mark (only when so), the age of the last refresh, "Atualizar", notices (the `inbox`), theme and the user; up to 720 px, the menu button first, the search and the refresh as icons and the refresh state as a dot (its text stays for a screen reader) |
+| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits; it ends with its screens |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
 | State | a word or a number always comes with the color |
@@ -584,11 +960,38 @@ The kit exports what a screen is made of: `Page` (breadcrumb, title, actions), `
 states (`Loading` as a skeleton, `Empty`, `ErrorState`, `Offline`, `Stale`, `NotRead`, each naming the problem and the way out). A
 new screen composes these before it adds a class.
 
+**A bar says its counts as exact unless told otherwise.** `SegBar` writes the count of each part in its `aria-label` and
+`title`. Over a partial read the screen passes `label`, or `barLabel` to `Kpi` (optional), with the words the screen
+shows. `barLabel` is outside the listed contract, and so are three exports that came with spec 3069: `retryFailed`,
+`useKeptFocus` and `NoteReply`. `NoteItem`, not listed either, now needs `onReply(note)` where a note can be answered:
+who shows the list draws `NoteReply` outside it.
+
 **A narrow screen folds the menu.** Up to 720 px, where the navigation no longer fits beside the content, it is
 closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and opens in the flow, above the content.
 Choosing a screen closes it and moves the focus to `main`; `Escape` closes it and gives the focus back to the button,
-unless the key belongs to an open dialog. "Atualizar" lives inside it, so a refresh that failed, or counts that may
-be old, mark the closed menu's button.
+unless the key belongs to an open dialog.
+
+**No screen ends in a footer and no card names its source.** A panel's `source` and `cli`, and the `source` of a
+card's number, stay in the contract and in `/api/shell`; neither the frame nor `Kpi` draws them. A command to copy
+inside a screen stays with its question, and Sobre keeps the details of the project. Whether the portal writes is said
+only when it does not, by the mark of the top bar. A `value` of `Kpi` that is a floor ("ao menos 57") draws the words
+small, so the number stays inside its card.
+
+### The user
+
+`user` is `{name, person}`, whom the portal is open as. On loopback `name` is `GIT_AUTHOR_NAME`, else
+`git config user.name` as git resolves it for the repository (includes and `GIT_CONFIG_*`), never a name git would
+guess from the system account: empty, the page says there is no identity and how to set one. It is read as the
+server starts and again after a refresh, not on each request. `person` is the directory's, matched as
+`cq specs whoami` does. Under a host `name` is the caller's `person`, by the directory's name when it has one; a
+caller with no person has no `user`, and git is never asked. No e-mail reaches the page: a name that holds one keeps
+what comes before the `@`.
+
+The top bar draws the user at every width as one round button with one letter, of the person's name else of `name`,
+by code point, upper case, skipping leading characters that draw nothing; with an empty `name`, or none that draws, a
+neutral icon. Its accessible name says who the user is. It opens a menu that is a list of rows (the name, the person of
+the directory, or that git has no name and how to set it); a new detail is a new row. A top-bar menu closes when a
+click or the focus goes outside it, so only one is open, and on `Escape`, which gives the focus back to its button.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`
@@ -609,11 +1012,57 @@ read by `quenching/common/brand.py` on each request, so a change needs no restar
 - A refused value falls back (the name instead of the logo, the default blue) and `cq doctor` says why.
 - No brand of any organization ships in the payload: a team's logo lives in that team's repository.
 
+## The language
+
+The core speaks pt-BR or English, whole: the shell, the kit, every screen, the sentences the panels build in Python and
+the server's refusals to a person, with their plurals, dates and numbers. The clock stays on 24 hours.
+
+**Who chooses.** `shared.portal.language` (`pt-BR` or `en`) of the project, read by `quenching/common/language.py` on
+each request; with none, pt-BR. `embed` and `serve` take `language`, which wins over it. A value the project declares
+and the portal does not speak leaves it in pt-BR, and `cq doctor` and a notice on the page say so; one a host gives
+refuses the start (`sp-portal-language`).
+
+**A page keeps the language it was drawn in.** The server writes it in `<html lang>`, the kit sends it back in
+`x-quenching-language`, and the answers follow the page until it is loaded again. When the project's language changes,
+the page says so and offers to reload.
+
+**The pt-BR sentence is the key of the English one.** It stays in the code, inside `tr` (or `trn`, which takes the
+singular, the plural and the count), and `shell/lang/en.json` is the one catalogue of Python (`portal/words.py`) and of
+the shell (`js/words.js`). A page in pt-BR asks for no catalogue.
+
+- A sentence with a value is one entry with a named place (`{n}`), never pieces joined, so each language keeps its order.
+  A sentence whose words change with the count is two entries.
+- Two meanings, or two numbers, that pt-BR writes alike and English does not are two keys, told apart by what follows
+  `@@`, which is never shown: `Início` is "Home" and `Início@@start` is "Start".
+- **A sentence is said when it is answered, never before.** The language belongs to the request: a project changes it with
+  the portal running, a page keeps its own, and two portals may share a process, so no default set at the start would be
+  right. What the start finds (a panel that does not mount) is kept as data and put in words at each answer; a thread
+  works in the context of the request that started it; and a refusal kept with a form is told again only to a page of
+  its language.
+- A list a person reads is sorted with `order` or `byText`: by its letters in English, whatever the case and the accents. In
+  pt-BR it keeps the code-point order it had, where an accented initial comes after `z`.
+- In Python a table of the module is read before any request: it marks its words with `noted`, and who uses it calls `tr`.
+- `test_portal_language.py` refuses a sentence with no entry, an entry with no sentence, a different set of places, and a
+  text drawn or accented that is in no entry. It also reads the answers of an English portal with a panel that does not
+  mount, one that fails in its thread, one that does not answer in time and a form sent again.
+
+**What is not translated.** What a person wrote; the names of commands, keys and files; and the text a verb of `cq`
+answers, which the portal shows as it came. So are the refusals of the server that were always in English, which a
+program reads (a bad route, token, header or body; a field that is required, too long or no valid id; a bad call of
+Configuração or Deploy), and stderr.
+
+**An extension's words are its own.** `ctx.language` in Python and `LANGUAGE` in the kit say the language, and `Words` and
+`words` say its sentences in it from tables the extension brings; one with no words is shown as it was written, and said
+once on stderr or on the console. The title, source and links of its panels are read once, at the start, before there is
+a page, so they stay in one language; `Words` said there answers in the portal's language of that moment. An extension of contract 1.0 mounts and answers as before.
+
 ## Security guarantees
 
 Kept as `quenching/portal/server.py` documents them in its docstring:
 
-- Loopback only; a non-loopback `--host` is refused before a socket opens (`sp-serve-host`).
+These are the gates of a portal with a token. §A host that answers for other people says which of them a host replaces.
+
+- Loopback only; a non-loopback `--host` is refused before a socket opens, and so is a host's `serve` (`sp-serve-host`).
 - A random per-run token on every `/api/` call and for the page itself, carried by the `qtoken`
   cookie (`HttpOnly; SameSite=Strict; Path=/`) or the `X-Quenching-Token` header, and never
   accepted in a URL (`sp-portal-token`). The URL the portal prints and `--open` hands to the browser
@@ -622,7 +1071,8 @@ Kept as `quenching/portal/server.py` documents them in its docstring:
   303: some webviews drop the `Strict` cookie on the request that follows a redirect. A used or
   wrong nonce is a 401. The token never reaches the argv, the history or any script of `shell/`.
 - `Host` must name the bound loopback address (`sp-portal-bad-host`); `Origin`, when sent, must be
-  this server, and every POST must send it (`sp-portal-bad-origin`).
+  this server, and every POST must send it (`sp-portal-bad-origin`). Either one sent twice is refused with the same
+  code (403), even with one value repeated: no value is chosen.
 - Writes need `application/json`, are bounded by `MAX_BODY`, and are refused server-side under
   `--read-only` or a read-only store (`403 sp-read-only`); each write passes the role policy of its
   action.
@@ -630,8 +1080,8 @@ Kept as `quenching/portal/server.py` documents them in its docstring:
 - `cq specs serve` sets `GIT_TERMINAL_PROMPT=0` before it starts the server, so a write that
   reaches git never waits behind a credential prompt.
 
-Every page, asset and screen carries the CSP of §The project portal, plus `no-store`, `nosniff` and
-`no-referrer`. No inline script or style, no CDN, no build.
+Every page, asset, screen and JSON answer, a refusal included, carries the CSP of §The project portal, plus `no-store`,
+`nosniff` and `no-referrer`. No inline script or style, no CDN, no build.
 
 ## No innerHTML
 
@@ -642,7 +1092,7 @@ introduces `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `dangerouslySetInnerH
 
 ## Accessibility and responsive rules
 
-- `shell/index.html` declares `lang="pt-BR"` and loads one stylesheet and one module; no inline
+- `shell/index.html` declares the portal's language in `lang` and loads one stylesheet and one module; no inline
   style or script.
 - The palette is a dialog: `Ctrl+K` or `/` opens it, arrows and Enter choose, focus is trapped and
   returned.
