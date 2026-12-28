@@ -121,7 +121,7 @@ class Entregas(Panel):
         off = m["forecast_off"]
         if off is None and m["forecast"] is None and not m["delivered"] and m["totals"]["remaining"]:
             off = tr("Sem previsão: marco sem data.") if not m["due"] else \
-                tr("Sem previsão: o store ainda não tem histórico.")
+                tr("Sem previsão: ainda há pouco histórico.")
         return {"kind": "milestone", "id": m["id"], "name": m["name"], "due": m["due"], "situation": m["situation"],
                 "forecast": m["forecast"], "forecast_off": off, "command": None,
                 "done": m["totals"]["done"], "total": m["totals"]["total"], "effort": _left(m["effort"]),

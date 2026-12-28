@@ -714,6 +714,25 @@ class Leadership(git_store.GitStoreFixture):
         self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-date-changed"))
         self.assertEqual(self.read()["selected"]["due"], "2099-05-05")
 
+    def test_the_owner_is_written_and_a_stale_screen_is_a_409(self):
+        def owner(**given):
+            return self.panel.milestone_owner(self.ctx, {"milestone": "a", "owner": "", "was": "", **given})
+
+        self.cli("milestone-set", "a", "--owner=zoe")
+        shown = self.read()["selected"]
+        self.assertEqual(shown["owner_id"], "zoe")
+        owner(was="zoe")
+        self.assertFalse(self.read()["selected"]["owner_id"])
+        other = self.other_clone()
+        other("milestone-set", "a", "--owner=eva")
+        with self.assertRaises(pm.Refused) as caught:
+            owner(was="")
+        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-owner-changed"))
+        self.assertEqual(self.remote_element("a")["owner"], "eva")
+        with self.assertRaises(pm.Refused) as caught:
+            owner(owner="nobody", was="eva")
+        self.assertEqual(caught.exception.status, 422)
+
     def test_a_malformed_or_idle_expectation_says_so_instead_of_a_lost_race(self):
         tip = self.remote_tip()
         for argv, expected in ((("milestone-order", "b,a", "--expect-order=a"), "sp-bad-scalar"),

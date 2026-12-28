@@ -106,7 +106,7 @@ class Page(unittest.TestCase):
         for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
         detail = (SHELL / "js" / "detail.js").read_text("utf-8")    # a milestone's date and links are the panel's
-        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-owner"', '"milestone-link"', '"epic-team"'):
             self.assertIn(write, text + detail)
         for gone in ('write("rank"', 'write("milestone-order"', 'run("rank"', "draggable"):
             self.assertNotIn(gone, text)

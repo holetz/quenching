@@ -20,7 +20,8 @@ WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefa
           "portfolio/epic-team", "portfolio/owner", "portfolio/place",
           "tarefas/owner", "tarefas/due", "tarefas/milestone-unlink",
           "tarefas/approve", "tarefas/note", "tarefas/effort", "tarefas/milestone-link", "tarefas/child-new",
-          "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-link", "okrs/objective",
+          "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-owner",
+          "portfolio/milestone-link", "okrs/objective",
           "revisao/message")
 
 

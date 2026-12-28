@@ -576,7 +576,9 @@ link says that the milestone exists and stays outside the project, as the captur
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
 `milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`). The date is
 compared inside the store write, on every retry over a newer view (`milestone-set --expect-due`), so a write that lost the race writes nothing (`sp-portal-date-changed`; the
-screen sends `was`, the date it showed), the project writes (`project-set --expect`, the name, goal, owner and state
+screen sends `was`, the date it showed), `milestone-owner`
+(`milestone-set --owner`, `prioritize`: a declared person or "" for none, compared with `was`, the owner shown, by
+`--expect-owner`; a moved one is `409 sp-portal-owner-changed`), the project writes (`project-set --expect`, the name, goal, owner and state
 the form showed, `none` on creation or `exists` on a link; a project changed or taken meanwhile is `409`, one removed
 meanwhile is `404 sp-project-removed`, and nothing is written;
 `project-set --remove-project` refuses `sp-project-linked` while the project links anything), `milestone-link` (`milestone <spec> --add`,
