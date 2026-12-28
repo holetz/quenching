@@ -960,3 +960,57 @@ button.cfg-layer { cursor: pointer; }
   .cfg-pick { display: flex; }
   .cfg-control { flex: 1 1 100%; }
 }
+
+/* ---- help: the menu, the body and the page picker are the ones of the settings screen ---- */
+.help-menu ul, .help ul, .help ol { margin: 0; padding: 0; list-style: none; }
+.help-menu .cfg-parts { padding: 2px 0 6px; }
+.help-menu .cfg-parts a { min-height: 0; padding: 5px 12px 5px 24px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+.help { gap: 16px; font-size: 13px; line-height: 1.6; }
+.help h3 { font-size: 15px; color: var(--text); }
+.page-actions:has([data-test="help-search"]) { flex: 0 1 380px; }
+.page-actions .search:has([data-test="help-search"]) { flex: 1; }
+.help-title { font-size: 22px; }
+.help-lead { max-width: 680px; margin-top: 6px; font-size: 14px; }
+.help-head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between; }
+.help-head > div { flex: 1 1 340px; min-width: 0; }
+.help-text { flex: 1 1 300px; min-width: 0; }
+.help-facts { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 0; }
+.help-facts dt { font-size: 12px; color: var(--muted); }
+.help-facts dd { margin: 2px 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.help-section { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; scroll-margin-top: 64px; }
+.help-section > p { max-width: 680px; }
+.help .help-section > ul, .help .help-section > ol { max-width: 680px; padding-left: 20px; }
+.help .help-section > ul { list-style: disc; }
+.help .help-section > ol { list-style: decimal; }
+.help-section li + li { margin-top: 5px; }
+.help-section > pre { width: 100%; margin: 0; padding: 12px 14px; border-radius: 8px; background: var(--sunken); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.help-section > .help-note { padding: 10px 14px; border-radius: 8px; background: var(--sunken); }
+.help-project { border-color: var(--primary); }
+.help-project h3 { font-size: 13px; }
+.help-scroll { width: 100%; overflow-x: auto; }
+.help-scroll table { width: 100%; border-collapse: collapse; }
+.help-scroll th { padding: 0 16px 8px 0; font-size: 12px; font-weight: 600; color: var(--muted); text-align: left; vertical-align: bottom; }
+.help-scroll td { min-width: 120px; padding: 9px 16px 9px 0; border-top: 1px solid var(--line); vertical-align: top; }
+.help-scroll td:first-child { font-weight: 600; }
+.help-commands td:first-child { min-width: 200px; }
+.help-commands td:last-child { color: var(--muted); }
+.help-list li + li, .help-rows li, .help-asked details { border-top: 1px solid var(--line); }
+.help-list a { display: block; padding: 12px 20px; color: var(--text); text-decoration: none; }
+.help-list a:hover { background: var(--surface-2); }
+.help-list a:focus-visible, .help-asked summary:focus-visible { outline-offset: -2px; }
+.help-list .note { margin-left: 6px; }
+.help-list a:not(.help-line) .help-text { display: block; margin-top: 2px; }
+.help-list .help-line, .help-rows li { display: flex; flex-wrap: wrap; gap: 2px 20px; align-items: baseline; }
+.help-rows li { padding: 11px 20px; }
+.help-line > strong { flex: 0 0 140px; }
+.help-rows strong { flex: 0 0 190px; }
+.help-rows a, .help-more a, .help-asked a { font-weight: 700; text-decoration: none; }
+.help-rows a:hover, .help-more a:hover, .help-asked a:hover { text-decoration: underline; }
+.card-flush > .card-head + .help-rows > li:first-child, .card-flush > .card-head + .help-asked > details:first-child { border-top: 0; }
+.help-rows:first-child > li:first-child { border-top: 0; }
+.help-asked summary { padding: 12px 20px; font-weight: 600; cursor: pointer; }
+.help-asked summary:hover { background: var(--surface-2); }
+.help-asked p, .help-asked a { display: block; max-width: 680px; padding: 0 20px 10px 36px; }
+.help-more { display: flex; flex-wrap: wrap; gap: 14px 48px; }
+.help-more h3 { margin-bottom: 6px; font-size: 13px; }
+.help-more li + li { margin-top: 4px; }

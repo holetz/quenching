@@ -456,7 +456,7 @@ class Card:
 class PortalContext:
     """What a panel may read about the request: the project root, its store, whether writes are off, the language the
     portal answers in and, under an embedding host, who is asking. An extension's panel gets no store, and only a panel
-    of the core gets the `settings` the extensions declare."""
+    of the core gets the `settings` and the `help` the extensions declare."""
 
     root: str
     project: str
@@ -466,6 +466,7 @@ class PortalContext:
     caller: Caller | None = None
     language: str = DEFAULT
     settings: Any = None
+    help: Any = None
 
 
 @dataclass(frozen=True)
