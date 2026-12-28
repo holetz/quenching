@@ -20,6 +20,7 @@ from quenching.common.config import find_repo_root, keeps_git_store, repository_
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import PLAIN, own_streams, say
+from quenching.common.remote import commit_base
 from quenching.specs import claims, directory, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
@@ -409,6 +410,11 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
         message = (err.getvalue() or out.getvalue()).strip()[-300:] or "the verb produced no result"
         return (code or 2), {"ok": False, "code": "sp-portal-verb", "message": message}
     return (code if isinstance(code, int) else 0), payload
+
+
+def commit_pages(root: str) -> str:
+    """The address of a commit page of the repository at `root`, from its `origin` (`remote.commit_base`), or ""."""
+    return commit_base(origin_url(find_repo_root(root)) or "")
 
 
 def agent_run() -> bool:

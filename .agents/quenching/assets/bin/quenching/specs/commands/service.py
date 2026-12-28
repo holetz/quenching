@@ -64,6 +64,12 @@ def cmd_service_field(args, root: str, out: Emitter) -> int:
     if args.value is not None and clear:
         return _refuse(args, out, "sp-scope-conflict", "give a value or --clear — one of them")
 
+    expect = getattr(args, "expect", None)
+    if expect is not None and expect != str(current or ""):
+        return _refuse(args, out, "sp-due-changed",
+                       "the due date changed after it was read; nothing was written",
+                       id=info["id"], current=current)
+
     if args.value is None and not clear:
         service = spec_service(info, cfg, scope=load_scope(backend, cfg),
                                history=agent_history(backend))

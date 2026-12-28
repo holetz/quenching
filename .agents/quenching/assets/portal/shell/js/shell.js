@@ -6,6 +6,7 @@ import {
   Loading, Empty, ErrorState, Offline, ago, clock, daysSince, api, refusalText, retryFailed, may,
   useErrorBoundary, LANGUAGE, tr, trn, unreadPanels,
 } from "./kit.js";
+import { Panel } from "./panel.js";
 
 // Início abre o menu sem título; Suporte fica no pé; as seções de uma extensão ficam entre Specs e Suporte, com o título
 // que ela declarou.
@@ -15,23 +16,62 @@ const FOOT = "settings";
 
 // Um `%` que não é um escape fica como está: um endereço escrito à mão não derruba a tela.
 const decoded = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
+// O caminho escolhe a tela; `?d=<tipo>:<id>` abre um item no painel ao lado dela.
 function parse() {
-  const raw = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [path, query] = location.hash.split("?");
+  const raw = path.replace(/^#\/?/, "").split("/").filter(Boolean);
   const parts = raw.slice(0, 2).map(decoded);
   // Os filtros dos achados são uma consulta, que a tela decodifica: aqui ela passa como está, uma vez só.
   parts[2] = parts[0] === "tarefas" && parts[1] === "achados" ? raw.slice(2).join("/") : decoded(raw[2] || "");
-  return { panel: parts[0] || "", view: parts[1] || "", item: parts[2] || "" };
+  const [, kind, id] = /^(spec|milestone|project):(.+)$/.exec(new URLSearchParams(query || "").get("d") || "") || [];
+  return { panel: parts[0] || "", view: parts[1] || "", item: parts[2] || "", path, open: kind ? { kind, id } : null };
+}
+
+// Os endereços de antes do painel: a página de uma spec abre o Board, a de um épico o Portfólio, cada um com o painel.
+// O de um marco também é o marco escolhido na tela, então só abre o painel quando a página chega por ele.
+function canonical(hash, first) {
+  const [path, query] = hash.split("?");
+  const page = /^#\/tarefas\/(spec|epic)(?::|%3A)([^/]+)$/i.exec(path);
+  if (page) return (page[1] === "epic" ? "#/portfolio" : "#/tarefas/board") + "?d=spec:" + page[2];
+  const marco = first && !query && /^#\/portfolio\/marcos\/([^/]+)$/.exec(path);
+  return marco ? path + "?d=milestone:" + marco[1] : hash;
+}
+function follow(first) {
+  const to = canonical(location.hash, first);
+  if (to !== location.hash) history.replaceState(history.state, "", to);
+  return parse();
+}
+
+// Fechar volta as entradas que o painel criou; um endereço que já chegou aberto só perde o item.
+function closeDetail() {
+  const depth = (history.state && history.state.detail) || 0;
+  if (depth) { history.go(-depth); return; }
+  history.replaceState(null, "", location.hash.split("?")[0] || "#/");
+  window.dispatchEvent(new Event("hashchange"));
 }
 const link = (panel, view) => "#/" + [panel, view].filter(Boolean).map(encodeURIComponent).join("/");
 
 function useRoute() {
-  const [route, setRoute] = useState(parse());
+  const [route, setRoute] = useState(() => follow(true));
+  const last = useRef(null);
   useEffect(() => {
-    const change = () => setRoute((old) => {
-      const now = parse();
-      return now.panel === old.panel && now.view === old.view && now.item === old.item ? old : now;
-    });
+    // Quantas entradas do histórico o painel aberto tem atrás de si, guardado na própria entrada.
+    const seen = (now) => {
+      if (now.open && (!history.state || history.state.detail === undefined)) {
+        const was = last.current;
+        const detail = !was ? 0 : was.open ? (was.depth ? was.depth + 1 : 0) : was.path === now.path ? 1 : 0;
+        history.replaceState({ detail }, "", location.hash);
+      }
+      last.current = { open: Boolean(now.open), path: now.path, depth: now.open ? history.state.detail : 0 };
+    };
+    const change = () => {
+      const now = follow(false);
+      seen(now);
+      setRoute((old) => (now.panel === old.panel && now.view === old.view && now.item === old.item
+        && JSON.stringify(now.open) === JSON.stringify(old.open) ? old : now));
+    };
     window.addEventListener("hashchange", change);
+    seen(route);
     change(); // um hash que mudou entre o primeiro render e este efeito não disparou evento que ouvimos
     return () => window.removeEventListener("hashchange", change);
   }, []);
@@ -594,6 +634,7 @@ function App() {
         ${data ? html`<${Unsent} given=${data.unsent} main=${mainRef} />` : null}
         ${main}
       </main>
+      ${data && route.open ? html`<${Panel} target=${route.open} close=${closeDetail} tick=${tick} wrote=${reread} />` : null}
     </div>
     ${palette && data ? html`<${Palette} data=${data} close=${() => setPalette(false)} />` : null}`;
 }
