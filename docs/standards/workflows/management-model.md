@@ -593,7 +593,9 @@ and no PR to close it, and a note has no date and holds nothing.
   `rank` name it (`waitsFor`), `claim acquire` answers exit 1 `waits-step`, and
   `cq git worktree acquire --spec` refuses `git-worktree-open-steps`, whose escape is the human's
   `--allow-open-deps --reason`, which serves the worktree and not the claim. A step linked to an
-  epic or a feature holds its stories, and an agent's `link remove` there is refused
+  epic or a feature holds its stories: a milestone, a project and an epic row count an open step
+  only for what is still open there, while a closed one stays listed wherever its link reaches.
+  An agent's `link remove` there is refused
   (`sp-step-needs-person`); one linked to a milestone or a project holds no spec and shows there.
 - **A build under way goes on.** Where this machine holds a live reservation, the claim, the
   worktree and `next` pass a step that appeared or was reopened, and `next` still names it. Another
