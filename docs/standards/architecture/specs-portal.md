@@ -265,6 +265,11 @@ first.
 - Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
   because the verbs print to the captured stdout.
 
+**A list never writes on its own change** (spec 3279). A closed native list changes on an arrow or a typed letter, so
+a list whose choice writes, or adds a line to the request over Revisão, is chosen and then applied with its button
+(`ApplyPick`, `js/kit.js`): the bulk "Responsável" and "Time" of the Portfólio and "Ligar a um marco" of the detail
+panel. A list that only filters, groups or fills a form a button saves acts at once.
+
 **A write names what the screen showed** (spec 2941; first promised by 2578, lost when spec 2695 removed the old
 portal and its test). A write that states what a person read, or replaces a value they saw, sends that value back
 and is refused with `409`, nothing written, when the store says something else. The comparison is made inside the

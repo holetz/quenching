@@ -496,6 +496,22 @@ export function Select({ label, value, onPick, all, options, test }) {
     ${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>`;
 }
 
+// Uma lista cuja escolha grava: nada acontece até o botão (ou Enter nele). Uma lista fechada muda com a seta ou com uma
+// letra digitada, e gravar nisso gravaria o que a pessoa só estava percorrendo.
+export function ApplyPick({ label, options, action, onApply, test }) {
+  const [picked, setPicked] = useState("");
+  const held = options.some(([id]) => id === picked) ? picked : "";
+  const apply = (event) => {
+    event.preventDefault();
+    if (!held) return;
+    setPicked("");
+    onApply(held);
+  };
+  return html`<form class="apply-pick" onSubmit=${apply}><label class="field">${label} <select value=${held} data-test=${test} onChange=${(e) => setPicked(e.target.value)}>
+    <option value="">${tr("Escolha…")}</option>${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>
+    <button type="submit" class="btn btn-small" disabled=${!held} aria-label=${`${action}: ${label}`} data-test=${test + "-apply"}>${action}</button></form>`;
+}
+
 // Uma lista suspensa de várias escolhas, `[[valor, texto]]`: um `details`, que o teclado abre e percorre sem script; Escape
 // fecha e devolve o foco ao rótulo.
 export function MultiPick({ label, options, chosen, onChange, test }) {

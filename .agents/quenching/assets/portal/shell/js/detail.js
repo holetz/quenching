@@ -2,7 +2,7 @@
 // etiquetas, ações, gráfico do que está feito, cartões e abas), e todo item nomeado aqui dentro abre no próprio painel.
 import {
   html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, SEGMENT_WORD,
-  STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, RemoveDialog, STATE_WORD,
+  STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, ApplyPick, RemoveDialog, STATE_WORD,
   HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
   unreadOf, unreadNotes, Sections, Tasks, Links, OpenFindings, Findings, Steps, Okrs, SpecProjects, EffortCard,
@@ -103,9 +103,7 @@ function Milestones({ data, onDone, onClose }) {
       onDone({ kind: "ok", text: tr("#{id} saiu do marco.", { id: data.id }) });
     } catch (error) { onDone(toNotice(error)); }
   };
-  const link = async (event) => {
-    const milestone = event.target.value;
-    if (!milestone) return;
+  const link = async (milestone) => {
     if (picking) { pick([...held, milestone]); return; }
     try {
       await write("milestone-link", { spec: data.id, milestone });
@@ -116,8 +114,7 @@ function Milestones({ data, onDone, onClose }) {
     ${rows.length ? html`<ul class="rows">${rows.map((m) => html`<li key=${m.id}><span class="grow">${m.name}</span>
       ${can("milestone-unlink") ? html`<button type="button" class="btn btn-small" data-unlink=${m.id} onClick=${() => unlink(m.id)}>${tr("Tirar")}</button>` : null}</li>`)}</ul>`
       : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
-    ${free.length && can("milestone-link") ? html`<label>${tr("Ligar a um marco")}<select data-test="add-milestone" value="" onChange=${link}><option value="">${tr("Escolha…")}</option>
-      ${free.map((m) => html`<option value=${m.id}>${m.name}</option>`)}</select></label>` : null}
+    ${free.length && can("milestone-link") ? html`<${ApplyPick} label=${tr("Ligar a um marco")} options=${free.map((m) => [m.id, m.name])} action=${tr("Ligar")} onApply=${link} test="add-milestone" />` : null}
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
 }
 

@@ -11,6 +11,7 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 import test_specs_git_backend as store
+from test_specs_git_backend import _sh
 from test_specs_links import doc, link, run
 from quenching.specs import claims
 from quenching.specs.backends.git import GitBackend
@@ -101,6 +102,21 @@ class Move(unittest.TestCase):
             got = self.refused("sp-link-claimed", "3", source="1", dest="2")
         self.assertIn("builder", got["message"])
 
+    def archive(self, spec_id):
+        self.b.docs[spec_id] = ("archive", self.b.docs[spec_id][1])
+
+    def test_an_archived_destination_from_or_member_is_refused(self):
+        self.archive(2)
+        for specs, kw, held in ((("3",), {"source": "1", "dest": "2"}, "2"),      # destination
+                                (("5",), {"source": "2", "dest": "1"}, "2"),      # --from
+                                (("5",), {"source": "2"}, "2")):
+            got = self.refused("sp-place-closed", *specs, **kw)
+            self.assertEqual(held, got["id"], got)
+            self.assertIn(f"spec {held} is archived", got["message"])
+        self.archive(3)
+        for kw in ({"source": "1"}, {"source": "1", "dest": "6"}):               # member
+            self.assertEqual("3", self.refused("sp-place-closed", "4", "3", **kw)["id"])
+
     def test_nothing_to_do_is_refused(self):
         for kw in ({}, {"source": "1", "dest": "1"}, {"source": "1", "group": "g"}):
             self.refused("sp-link-move-nothing", "3", **kw)
@@ -159,6 +175,38 @@ class TwoClones(store.GitStoreFixture):
     def epic_left_unsent(self):
         return GitBackend(self.second).create_spec(
             "plans", doc("Epic 5", fm="level: epic\n"), push=False).rsplit("/", 1)[1].split(".")[0]
+
+    def archive(self, path, spec_id):
+        """The spec goes to the archive and the remote receives it."""
+        backend = GitBackend(path)
+        backend.move_spec(backend.read_spec(spec_id)[0], "archive")
+        backend.push()
+
+    def held(self):
+        return {n: _sh(self.remote, "rev-parse", f"quenching:{n}")
+                for n in _sh(self.remote, "ls-tree", "-r", "--name-only", "quenching").split()}
+
+    def assert_archived_refused(self, held, path, *specs, **kw):
+        before = self.held()
+        rc, got = self.move(path, *specs, **kw)
+        self.assertEqual((2, "sp-place-closed", held), (rc, got.get("code"), got.get("id")), got)
+        self.assertEqual(before, self.held())
+
+    def test_an_epic_archived_by_another_clone_takes_no_member(self):
+        self.archive(self.first, self.e3)                      # b still sees it open
+        self.assert_archived_refused(self.e3, self.second, self.one, source=self.e2, dest=self.e3)
+
+    def test_an_epic_archived_by_another_clone_gives_no_member(self):
+        self.archive(self.first, self.e2)
+        self.assert_archived_refused(self.e2, self.second, self.one, source=self.e2, dest=self.e3)
+
+    def test_a_member_archived_by_another_clone_stays(self):
+        self.archive(self.first, self.one)
+        self.assert_archived_refused(self.one, self.second, self.one, source=self.e2, dest=self.e3)
+
+    def test_one_clone_alone_is_refused_an_archived_destination(self):
+        self.archive(self.first, self.e3)
+        self.assert_archived_refused(self.e3, self.first, self.one, source=self.e2, dest=self.e3)
 
     def test_the_second_mover_is_refused_and_the_spec_keeps_one_home(self):
         self.assertEqual(0, self.move(self.first, self.one, source=self.e2, dest=self.e3)[0])

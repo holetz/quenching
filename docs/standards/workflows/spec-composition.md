@@ -165,6 +165,9 @@ addition is two writes and can leave a spec in no parent or in two, so a move is
   the clone's unsent writes over it, and judged again after a lost push, so of two clones that move
   one spec the second is refused. The unsent writes go in the same push; a refused move leaves them
   pending. Offline the move is refused and nothing is saved.
+- An archived spec is never rewritten or moved: an archived destination, `--from` or member refuses the
+  whole move (`sp-place-closed`, naming it), on every attempt, so an archive sent by another clone
+  counts.
 - The level is checked, unlike `link add`, which other flows depend on: a feature takes stories, an
   epic takes features and stories, an epic goes nowhere, and a story under a feature takes no member
   (`sp-link-level`). A spec never goes under its own descendant (`sp-link-member-cycle`).

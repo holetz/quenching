@@ -10,6 +10,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as tarefas_tests
 from test_specs_git_backend import _sh
+import test_specs_backends as canonical
 from test_specs_notes import Store
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
@@ -163,6 +164,45 @@ class Cards(Portal):
         self.assertEqual((["m1", "m2"], ["p1"]), (sorted(card["milestones"]), card["projects"]))
         self.assertNotIn("place", card["missing"])
         self.assertEqual(1, [c["id"] for c in self.get("cards")["cards"]].count("1"))
+
+    def epic_in_two_milestones(self):
+        """Spec 1 under an epic of a dated milestone (m1) and an undated one (m2); no link of its own."""
+        backend = GitBackend(self.a)
+        epic = backend.create_spec("plans", canonical._case_doc("Epic").replace(
+            "---\n", "---\nlevel: epic\n", 1)).rsplit("/", 1)[1].split(".")[0]
+        backend.push()
+        git_mod._STORES.clear()
+        backends_mod._BACKEND_CACHE.clear()
+        for argv in (("milestone-set", "m1", "--name", "One", "--due", "2030-03-01"),
+                     ("milestone-set", "m2", "--name", "Two"), ("link", "add", epic, "1"),
+                     ("milestone", epic, "m1,m2")):
+            code, got = self.run_cli(self.a, *argv, "--json", actor="ana")
+            self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+
+    def test_a_card_is_grouped_and_judged_by_the_inherited_milestones(self):
+        self.epic_in_two_milestones()
+        card = self.card("1")
+        self.assertEqual(["m1", "m2"], card["milestones"])
+        self.assertNotIn("place", card["missing"])
+        self.assertEqual(1, [c["id"] for c in self.get("cards")["cards"]].count("1"))
+        self.assertIn("place", self.card("2")["missing"])
+
+    def test_an_undated_inherited_milestone_alone_is_a_place(self):
+        self.epic_in_two_milestones()
+        code, got = self.run_cli(self.a, "milestone", "3", "m2", "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        card = self.card("1")
+        self.assertEqual(["m2"], card["milestones"])
+        self.assertNotIn("place", card["missing"])
+
+    def test_a_milestone_both_inherited_and_direct_is_counted_once(self):
+        self.epic_in_two_milestones()
+        code, got = self.run_cli(self.a, "milestone", "1", "m1", "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        self.assertEqual(["m1", "m2"], self.card("1")["milestones"])
 
     def test_an_open_spec_with_no_place_is_listed_and_an_effort_alone_lists_nothing(self):
         card = self.card("2")

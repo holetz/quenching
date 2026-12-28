@@ -203,6 +203,8 @@ class Revisao(Panel):
         answer = self._notes(ctx)
         names = self._names(ctx)
         specs = {str(s["id"]): s for s in self._verb(ctx, "list", "--full", "--phase=all").get("specs") or ()}
+        # the effective ones, inherited included, as the detail panel reads them: once per milestone, not per spec
+        served = marcos.Milestones(self._verb, ctx, self._verb(ctx, "config")).by_spec
         projects = {i: projetos.scope(self._verb, ctx, i) for i in names["project"]}
         dated = {str(n["id"]) for n in self._verb(ctx, "schedule", "--all").get("nodes") or ()
                  if portfolio._span(n) is not None}
@@ -212,14 +214,14 @@ class Revisao(Panel):
                 return []
             records = row.get("records") or {}
             lacks = (("dates", str(row["id"]) not in dated),
-                     ("place", not (row.get("milestones") or row.get("due"))),
+                     ("place", not (served.get(str(row["id"])) or row.get("due"))),
                      ("effort", not (records.get("agentEffort") or records.get("humanEffort"))))
             return [word for word, lacking in lacks if lacking]
 
         def card(ident: str, notes: list[dict]) -> dict[str, Any]:
             row = specs.get(ident) or {"id": ident}
             return {"id": ident, "title": str(row.get("title") or ""), "notes": notes, "missing": missing(row),
-                    "milestones": [str(m) for m in row.get("milestones") or ()],
+                    "milestones": served.get(ident, []),
                     "projects": [i for i, held in projects.items() if ident in held]}
 
         notes = answer["notes"] if answer else []
