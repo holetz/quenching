@@ -68,6 +68,12 @@ WRITES = {
     "portfolio/epic-new": ({"title": "Epic", "problem": "x\n## Design"}, "sp-write-nested-heading"),
     "portfolio/epic-team": ({"specs": ["{a}"], "team": "t", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
     "portfolio/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
+    "tarefas/project-link": ({"project": "p", "add": ["{a}"]}, "sp-project-removed"),
+    "portfolio/project-new": ({"name": "Project"}, "sp-git-fetch-failed"),
+    "portfolio/project-edit": ({"project": "p", "name": "Project", "state": "active", "was": {}},
+                               "sp-project-removed"),
+    "portfolio/project-link": ({"project": "p", "add": ["{a}"]}, "sp-project-removed"),
+    "portfolio/project-remove": ({"project": "p"}, "sp-project-removed"),
 }
 #: With no copy of the store every write of the role policy stops at the guard, which reads the remote; the ones the
 #: policy does not cover stop at their own refusal.
