@@ -263,9 +263,9 @@ function Board({ tick, project, capture }) {
           aria-label=${lane.unread ? `${lane.title}: ${tr("Não foi lido.")}` : columnName(lane.title, counted(lane), d.partial || lane.floor)}>
         <div class="lane-head"><span class=${"mark mark-" + lane.lane} aria-hidden="true"></span><h2>${lane.title}</h2>
           <span class="note num">${lane.unread ? "—" : floor(counted(lane), d.partial || lane.floor)}</span>
-          ${lane.days && !lane.unread ? html`<span class="end" title=${tr("concluídas nos últimos {days} dias; aparecem as {n} mais novas", { days: lane.days, n: lane.shown.length })}>${tr("{days} dias", { days: lane.days })}</span>` : null}</div>
+          ${lane.short && !lane.unread ? html`<span class="end" title=${tr("concluídas {rule}; aparecem as {n} mais novas", { rule: lane.rule, n: lane.shown.length })}>${lane.short}</span>` : null}</div>
         ${lane.unread ? html`<${NotRead} reason=${lane.unread} retry=${board.reload} />` : lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
-            writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
+            writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${lane.off ? tr("Passo {rule}.", { rule: lane.rule }) : d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
       </section>`)}</div>`}`}<//>
     ${asking ? html`<${Confirm} action=${tr("Mover")} onClose=${() => setAsking(null)} onConfirm=${confirmMove}
       text=${asking.place === "before" ? tr("Mover a #{id} para antes da #{target}? Isso muda só o rank; a etapa segue a mesma.", { id: asking.card.id, target: asking.target.id })

@@ -3,10 +3,12 @@ to, the title of a wave, its age. No panel of its own; every value comes from a 
 from __future__ import annotations
 
 import re
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any, Callable, Mapping
 
 from quenching.common.dates import local_day, today
+from quenching.config.done import Rule
 from quenching.portal.panel import Refused, kept_reason
 from quenching.portal.words import day as written_day, language, noted, tr, trn
 from quenching.specs.parse.epics import SPEC_REF_RE, organises_work
@@ -25,6 +27,7 @@ _NUMBER = {code: re.compile(rf"^\s*(?:\d+[.)]\s*)?(?:{word}\s+\d+\s*[—–:-]\s
 _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
 
 Verb = Callable[..., dict]
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 def spec_ref(value: object, name: str = "id") -> str:
     """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
@@ -53,6 +56,63 @@ def delivered(row: Mapping[str, Any]) -> bool:
 def abandoned(row: Mapping[str, Any]) -> bool:
     """Archived and not delivered: it leaves every total, of what is done and of what there is to do."""
     return is_abandoned(row.get("phase"), row.get("outcome"))
+
+
+def released_day(row: Mapping[str, Any]) -> str:
+    """The `date` of the spec's `released` record, "" for none that reads as a day."""
+    records = row.get("records")
+    record = records.get("released") if isinstance(records, Mapping) else None
+    found = str(record.get("date") or "") if isinstance(record, Mapping) else ""
+    return found[:10] if _DAY.match(found) else ""
+
+
+@dataclass(frozen=True)
+class Window:
+    """What a screen still holds of the concluded specs: the first day of each rule, "" for one that is off."""
+
+    #: Concluded on this day or after it: the rule of days.
+    days: str = ""
+    #: The day of the latest release the store records: concluded on it or after it and not shipped.
+    release: str = ""
+
+    @property
+    def earliest(self) -> str:
+        """The first day a concluded spec can still be held, "" when no rule holds any."""
+        return min((d for d in (self.days, self.release) if d), default="")
+
+    def holds(self, row: Mapping[str, Any], closed: str) -> bool:
+        """Whether the spec of `row`, concluded on the local day `closed`, still shows. A `released` day has no time:
+        what shipped that day carries the record, so what was closed that day without one did not ship yet."""
+        if row.get("phase") != "archive" or not closed:
+            return False
+        if self.days and closed >= self.days:
+            return True
+        return bool(self.release and closed >= self.release and delivered(row)
+                    and "released" not in marked(row.get("records")))
+
+
+def window(rule: Rule, rows) -> Window:
+    """`rule` today, over `rows`, every spec of the store: a store with no release has only the rule of days."""
+    since = (date.fromisoformat(today()) - timedelta(days=rule.days)).isoformat() if rule.days else ""
+    release = max((released_day(r) for r in rows), default="") if rule.unreleased else ""
+    return Window(since, release)
+
+
+def closings(verb: Verb, since: str) -> dict[str, str]:
+    """`{id: at}` of the latest archiving of each spec the activity feed holds from the local day `since` on, newest
+    first. One read of the feed, whatever the number of specs."""
+    # The store files an event under its UTC day: ask from the day before and keep the local day's.
+    found: dict[str, str] = {}
+    feed = verb("activity", "--kind", "archive", "--since", day_before(since), "--limit", str(MAX_EVENTS))
+    for event in reversed(feed.get("events") or ()):
+        at = str(event.get("at") or "")
+        if local_day(at) >= since:
+            found.setdefault(str(event.get("spec") or ""), at)
+    return found
+
+
+def day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
 
 
 def home(row: Mapping[str, Any]) -> bool:
@@ -141,6 +201,8 @@ def _doubts(verb: Verb, asked: list[str]) -> dict[str, str]:
     return {s: said[found[s]] for s in asked if found.get(s) in said}
 
 
+#: More archivings than a store holds in the window of a screen: every one of them is needed.
+MAX_EVENTS = 100_000
 #: The words of a verdict that keeps an archived spec from being a delivery.
 VERDICT_WORD = {"unmerged": noted("Sem merge"), "unread": noted("Não lida")}
 

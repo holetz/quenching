@@ -355,8 +355,8 @@ other people); so each read answers what the verb answers and a refusal keeps th
 `project`, `milestone`, `tag`, `type` (the spec's `workItemType`, shown under its
 catalogue `name`), `team`, `person` and `q`; a lane is a step that groups derived stages: Triagem (`captured`), Desenho
 (`proposed`, `designed`, `ready`), Execução (`approved`, `executing`), Revisão (a build with `reviewed` or
-`pr`) and Concluída (archived as done in the last 7 days, from the activity feed, the 10 newest with their
-detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
+`pr`) and Concluída (the delivered specs the board's rule still holds, §Concluded specs, from the activity feed, the
+10 newest with their detail; absent on a store with no feed and under a filter). Each card carries its epic, tasks, team, person,
 age and whether it waits for a person; a spec with a blocked task, or a task line the grammar does not read (`malformedTasks`, spec 2563),
 stands in the `blocked` column, keeps its lane, and its card carries the lines in `malformed`; each card says in `reason`,
 from the fields of its `rank` row, why it stands where it does; `version` hashes the `(id, rank)`
@@ -459,7 +459,8 @@ today: an earlier bar starts at the edge with a mark and its text gives the real
 timeline opens scrolled to it. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
 measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
 stories outside one) and load (epics or features per person per week against a limit of 1 to 3, each person once
-under their team in the directory). Team filters every mode; type and "Só o que falta" filter the milestone mode. A
+under their team in the directory). Team filters every mode; type filters the milestone mode, and "Mostrar concluídas" shows or hides the concluded
+lines (§Concluded specs). A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.
 
@@ -623,6 +624,30 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` and its alias
 (`quenching/common/loopback.py`'s `bind_refusal`).
+
+### Concluded specs
+
+A concluded spec (archived now) stays on a screen while either of two rules holds it, one function for the board step,
+the home count and the Gantt (`portal/panels/reading.py`, `Window.holds`), each screen with its own keys
+([plugin-configuration.md](../workflows/plugin-configuration.md)):
+
+- **days**: concluded on the local day `today - doneDays` or later; `doneDays: 0` turns the rule off;
+- **not released**: `keepUnreleased`, delivered (never abandoned), no `released` record, and concluded on or after the
+  latest `released.date` of the store. The day counts because `released` holds no time: what shipped that day carries
+  the record, so what was concluded that day without one did not ship. A store with no `released` date holds nothing
+  by this rule, and specs older than the latest release never come back by it.
+
+A spec reopened by a release by stages is open, not concluded. The board's step, its header and the home count name the
+rule in force, and say why they are empty when none is. The read is the activity feed and the rows already listed,
+nothing per spec.
+
+On the Gantt a line is concluded when its spec is archived, whatever its pull request says, unless it is proven
+unmerged: one merged, not read or with no pull request recorded is concluded, and one shown still says its state
+("Não lida"). A feature with a story still open is not concluded. `shared.portal.gantt.showDone` is the starting state of "Mostrar
+concluídas", which shows or hides them for the visit; shown, the two rules above apply with the Gantt's keys.
+Marcos, Épicos, Times and the table follow it; Carga counts open work only, never a concluded line. Human steps are no
+specs: Marcos hides the closed ones with the concluded specs, Épicos and Times show them all. A hidden line still counts in the
+progress of its epic, feature or milestone, and an epic whose lines are all hidden keeps its row.
 
 ### The findings screen
 

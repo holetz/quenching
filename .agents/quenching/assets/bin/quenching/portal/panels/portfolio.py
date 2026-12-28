@@ -16,10 +16,11 @@ from typing import Any, Callable, Mapping
 from urllib.parse import quote
 
 from quenching.common.lent import borrow
+from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
-from quenching.portal.panels.reading import (HEALTH, abandoned, checking, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
+from quenching.portal.panels.reading import (Window, window, HEALTH, abandoned, checking, health, lane, level_of, lines_unread, marked, membership, moved, once, partial, person_of, pr_verdicts, progress, spec_ref,
                                               state_of, wave_title)
 from quenching.portal.words import noted, tr, trn
 
@@ -814,7 +815,8 @@ class Portfolio(Panel):
 
     def gantt(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The planned bars, the edges between them, the critical path and the specs without a plan, narrowed by `epic`;
-        each item of `items` also carries what was recorded of its time (`recorded`)."""
+        each item of `items` also carries what was recorded of its time (`recorded`) and whether it is concluded (`concluded`)
+        and not to be drawn (`hidden`): `done=1` or `0` shows or hides the concluded for this read, else the setting does."""
         zoom = query.get("zoom", "week") or "week"
         if zoom not in ZOOMS:
             raise Refused(422, "sp-portal-bad-input", tr("zoom deve ser {list}", list=tr(" ou ").join(ZOOMS)))
@@ -891,6 +893,9 @@ class Portfolio(Panel):
         milestones = self._milestones(ctx)
         config = self._verb(ctx, "config")
         items = self._items(ctx, specs, nodes_all, states, milestones, config, gone, everything)
+        rule = done_rules.read(ctx.root, "gantt")
+        shown_done = {"1": True, "0": False}.get(query.get("done", ""), rule.show)
+        self._hide(items, everything, window(rule, everything.values()) if shown_done else None)
         # A story with no row of the schedule (missing, or of another repository) has no bar, and still counts.
         scheduled = {str(n["id"]) for n in schedule.get("nodes") or ()}
         for feature, found in stories.items():
@@ -919,11 +924,28 @@ class Portfolio(Panel):
                           [n["step"] for n in step_nodes], marcos.people_names(config)))],
             "edges": [{"from": d, "to": b["id"]} for b in bars for d in b["depends_on"] if d in bar_ids],
             "critical_path": path, "undated": undated,
-            "today": marcos.today(), "checking": self._checking(),
+            "today": marcos.today(), "checking": self._checking(), "done": {"shown": shown_done},
             "zoom": zoom, "epics": epics, "filters": {"epic": epic_id, "project": project}, "reason": reason,
             "cli": f"{CQ} schedule --all --json",
         }
 
+
+    @staticmethod
+    def _hide(items: Mapping[str, dict], rows: Mapping[str, dict], held: Window | None) -> None:
+        """Mark `hidden` the concluded items the screen does not draw: all of them when `held` is None, else the ones
+        neither rule holds. Concluded is archived and not proven unmerged, whatever else its pull request says;
+        `concluded` marks those whose state does not say so. Both keys are absent otherwise. The day a spec was
+        concluded is the end of its recorded span; one with no recorded end is held by no rule."""
+        for spec, item in items.items():
+            row = rows.get(spec) or {}
+            if row.get("phase") != "archive" or item["state"] == "unmerged":
+                continue
+            if item["state"] not in ("done", "dropped"):    # those two states say it already, in every read
+                item["concluded"] = True
+            span = item["recorded"] or {}
+            closed = "" if span.get("unended") else str(span.get("said", span).get("end") or "")
+            if held is None or not held.holds(row, closed):
+                item["hidden"] = True
 
     def _states(self, ctx: PortalContext, epics: list[str], lists: Mapping[str, dict],
                 composites: Mapping[str, list[dict]], specs: Mapping[str, dict], rows: Mapping[str, dict],
