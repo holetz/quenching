@@ -185,7 +185,10 @@ for (const name of ["tasks", "team", "notes", "impact", "document"]) await tab(n
         for kind, ident, name, effort in (("milestone", "primeiro", "marcos", "effort-milestone"),
                                           ("project", "p1", "projeto", "effort-project")):
             with self.subTest(kind=kind):
-                self.draw({f"portfolio/{name}": got[name](self.ctx, {"id": ident}),
+                page = got[name](self.ctx, {"id": ident})
+                if kind == "milestone":
+                    page["selected"]["forecast"] = {"date": "2099-01-15", "chance": 90, "risk": "on-track"}
+                self.draw({f"portfolio/{name}": page,
                            f"portfolio/{effort}": got[effort](self.ctx, {"id": ident})}, f"""
 await draw("{kind}", "{ident}");
 frame("{kind}", ["overview", "stories", "team", "notes"]);
@@ -197,6 +200,7 @@ if ("{kind}" === "milestone") {{
   await tab("overview");
   assert.equal(by("impediments").length + by("history").length + by("shared").length, 3);
   assert.match(words(), /Uma coisa/);
+  assert.match(by("forecast")[0].text, /Previsão: .*Supõe que o time puxa as specs na ordem do ranking/);
   assert.doesNotMatch(words(), /object Object/);
 }}
 """)
@@ -223,12 +227,23 @@ const ids = () => page.all((n) => n.attrs["data-marco"]).map((n) => n.attrs["dat
 assert.deepEqual(ids(), ["aberto", "solto"]);
 assert.match(words(), /sem data/);
 assert.deepEqual(replaced, ["#/portfolio/marcos/aberto?d=milestone:aberto"]);
+assert.equal(by("assumes").length, 0);
 const box = by("hide-delivered")[0];
 box.checked = false;
 const [kind, run] = box.on.change;
 run.call(box, { type: kind, target: box });
 await rest();
 assert.deepEqual(ids(), ["feito", "aberto", "solto"]);
+""", DATA=data)
+
+        data["milestones"][1]["forecast"] = {"date": "2099-01-15", "chance": 90, "risk": "on-track"}
+        data["milestones"][2]["forecast"] = {"date": "2099-03-15", "chance": None, "risk": None}
+        self.node("""
+routes["/api/panels/portfolio/marcos"] = [DATA];
+const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
+await show(html`<${MarcosView} tick=${0} />`);
+assert.equal(by("assumes").length, 1);
+assert.match(by("assumes")[0].text, /na ordem do ranking/);
 """, DATA=data)
 
 
