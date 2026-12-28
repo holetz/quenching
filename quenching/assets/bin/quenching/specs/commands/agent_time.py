@@ -5,7 +5,8 @@ machine is added to what another stored and never erases it. A plain write adds 
 it; lowering or dropping one of this machine's takes `--replace`. A record with no `bySession` does
 not name its sessions: `--replace` rewrites it only when this machine reproduces its numbers, and
 `--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason. A spec
-with no session here, or whose store cannot be read, gets no record and the reason, never a zero.
+with no session here, or whose store cannot be read, gets no measure and the reason, never a zero:
+a run of one spec stores that reason as `agentTime: {reason, date}`, which the next measure replaces.
 `--all` covers the concluded (archived) specs in one local write. With one spec, a Claude Code
 session last written before the spec's `date` is not read: it cannot hold work on it.
 Reading the sessions has a time limit (`--time-limit`): reached, nothing is measured or written, never a partial number."""
@@ -306,6 +307,12 @@ def record(found: dict) -> dict | None:
                                   for key, (s, w, r, u) in sorted(found.items()))}
 
 
+def measure_of(info: dict) -> dict:
+    """The stored measure; a record that only says why there is none holds none."""
+    rec = record_of(info, "agentTime")
+    return {} if "reason" in rec else rec
+
+
 def reproduces(old: dict, sessions: list) -> bool:
     """Whether this machine's sessions give a record with no `bySession` its exact numbers, counted
     as they were then: every copy a session, aborted calls left in their messages."""
@@ -464,7 +471,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
     unmeasured: dict = {}
     for sid in ids:
         info = infos.get(sid)
-        old = record_of(info, "agentTime") if info else {}
+        old = measure_of(info) if info else {}
         own = sessions.get(sid, [])
         # One session is counted once: a record of another spec that already holds it keeps it.
         mine = stored_entries(old) or {} if old else {}
@@ -521,6 +528,10 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                       else "held-elsewhere" if left and len(left) == len(read)
                       else "no-time" if sessions.get(sid) else "no-session")
             unmeasured.setdefault(reason, []).append(sid)
+            # One spec only: a run over all would stamp this machine's gaps on everybody's specs.
+            if spec and info and record_of(info, "agentTime").get("reason") != reason:
+                pending.append((info, set_frontmatter_record(info["text"], "agentTime",
+                                                             {"reason": reason, "date": today()})))
     moved: list = []
     texts = {str(info["id"]): (info, text) for info, text in pending}
     gone: dict = {}             # holder -> session keys it loses

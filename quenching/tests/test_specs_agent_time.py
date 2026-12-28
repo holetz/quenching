@@ -125,7 +125,7 @@ class AgentTimeTests(unittest.TestCase):
         self.backend.write_spec(info, drop_frontmatter_record(info["text"], "agentTime"))
         _, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual((got["written"], got["unmeasured"], got["elsewhere"]),
-                         (0, {"held-elsewhere": [self.ids[0]]},
+                         (1, {"held-elsewhere": [self.ids[0]]},
                           [{"id": self.ids[0], "sessions": 2, "in": [self.ids[1]]}]), got)
 
     def planned_then_built(self):
@@ -282,7 +282,7 @@ class AgentTimeTests(unittest.TestCase):
         db.close()
         _, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual((got["written"], got["moved"], got["unmeasured"]),
-                         (0, [], {"held-elsewhere": [self.ids[0]]}), got)
+                         (1, [], {"held-elsewhere": [self.ids[0]]}), got)
 
     def test_nothing_is_taken_when_the_taking_record_is_kept(self):
         self.planned_then_built()
@@ -531,6 +531,25 @@ class AgentTimeTests(unittest.TestCase):
         self.run_verb(self.ids[0], "--write")
         self.assertEqual(self.stored(self.ids[0])["permissionWait"], "not-discounted")
 
+    def test_one_spec_stores_why_it_has_no_time_and_a_later_measure_replaces_it(self):
+        _, got = self.run_verb(self.ids[0], "--write", "--time-limit", "0.000001")
+        self.assertEqual((got["written"], self.stored(self.ids[0])["reason"]), (1, "time-limit"), got)
+        _, got = self.run_verb(self.ids[0], "--write", "--time-limit", "0.000001")
+        self.assertEqual(got["written"], 0, got)
+        _, got = self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((got["written"], rec["total"], "reason" in rec), (1, "20.0", False), got)
+
+    def test_a_reason_never_replaces_a_measure_and_all_stores_none(self):
+        self.run_verb("--all", "--write")
+        before = dict(self.backend.docs)
+        self.store([])
+        self.run_verb(self.ids[0], "--write")
+        self.run_verb("--all", "--write")
+        self.assertEqual(before, self.backend.docs)
+        _, got = self.run_verb(self.ids[1], "--write")
+        self.assertEqual((got["written"], self.stored(self.ids[1])["reason"]), (1, "no-session"), got)
+
     def test_without_write_nothing_is_stamped(self):
         _, got = self.run_verb(self.ids[0])
         self.assertEqual((got["written"], got["measured"][0]["total"]), (0, 20.0))
@@ -539,8 +558,9 @@ class AgentTimeTests(unittest.TestCase):
     def test_an_unreadable_store_leaves_the_spec_unmeasured_with_the_reason(self):
         self.db.write_bytes(b"not a database" * 100)
         code, got = self.run_verb(self.ids[0], "--write")
-        self.assertEqual((code, got["written"]), (1, 0), got)
+        self.assertEqual((code, got["written"]), (1, 1), got)
         self.assertEqual(got["unmeasured"], {"unreadable-source": [self.ids[0]]})
+        self.assertEqual(self.stored(self.ids[0])["reason"], "unreadable-source")
 
     def test_only_the_session_trees_of_the_repository_are_read(self):
         """A tree of another repository is left alone; a child launched elsewhere is still read."""
@@ -566,10 +586,10 @@ class AgentTimeTests(unittest.TestCase):
 
     def test_a_time_limit_reached_writes_nothing_and_says_so(self):
         code, got = self.run_verb(self.ids[0], "--write", "--time-limit", "0.000001")
-        self.assertEqual((code, got["written"], got["measured"]), (1, 0, []), got)
+        self.assertEqual((code, got["written"], got["measured"]), (1, 1, []), got)
         self.assertEqual(got["unmeasured"], {"time-limit": [self.ids[0]]})
         self.assertIn("not measured", got["unavailable"]["time-limit"])
-        self.assertIsNone(self.stored(self.ids[0]))
+        self.assertNotIn("total", self.stored(self.ids[0]))
 
     def test_the_time_limit_keeps_a_stored_record(self):
         self.run_verb(self.ids[0], "--write")
