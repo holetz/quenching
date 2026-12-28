@@ -169,7 +169,7 @@ class Selection(unittest.TestCase):
 
     def test_a_test_that_joins_folder_and_name_is_selected_by_the_name_alone(self):
         references = "quenching/skills/quenching-specs/" + "references/"
-        got = self.selected(references + "triage.md", references + "po/playbooks.md")
+        got = self.selected(references + "po/playbooks.md")
         self.assertFalse(got.complete)
         self.assertIn(f"{TESTS}/test_po_triage_prose.py", got.tests)
 
