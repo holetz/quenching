@@ -84,7 +84,7 @@ class Page(unittest.TestCase):
 
     def test_the_tarefas_screen_routes_its_views_and_talks_only_to_its_panel(self):
         text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "tarefas.js",
-                                                     *(SHELL / "screens" / "tarefas").glob("*.js")])
+                                                     *(SHELL / "screens" / "tarefas").glob("*.js"), SHELL / "js" / "parts.js"])
         self.assertIn('const BASE = "/api/panels/tarefas"', text)
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
         for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
@@ -246,7 +246,7 @@ class Page(unittest.TestCase):
                     names: { ana: "Ana" }, concluded: null }),
               ask({ effort: { agent: none, human: ceiling }, concluded: null }),
               ask({ effort: { agent: none, human: ceiling }, concluded: null }, true),
-            ]));""" % json.dumps(pathlib.Path(tmp, "screens", "tarefas", "detail.mjs").as_uri())
+            ]));""" % json.dumps(pathlib.Path(tmp, "js", "parts.mjs").as_uri())
             run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
                                  encoding="utf-8", check=True)
         empty, compared, unbased, dropped, pinned, ceiling, gone = json.loads(run.stdout)
@@ -269,7 +269,7 @@ class Page(unittest.TestCase):
 
     def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
         screens = SHELL / "screens"
-        for name, read in (("tarefas/detail.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
+        for name, read in (("../js/parts.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
                            ("portfolio/marcos.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
             self.assertIn(read, (screens / name).read_text("utf-8"), name)
         for source in OWN_JS:
@@ -335,7 +335,7 @@ class Page(unittest.TestCase):
                     self.assertGreaterEqual(brand.contrast(tokens[ink], tokens[under]), 4.5)
 
     def test_the_markdown_renderer_keeps_only_safe_links(self):
-        text = (SHELL / "screens" / "tarefas" / "markdown.js").read_text("utf-8")
+        text = (SHELL / "js" / "markdown.js").read_text("utf-8")
         self.assertIn("export function safeHref", text)
         self.assertIn("same-origin.invalid", text)
 

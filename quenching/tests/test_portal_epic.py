@@ -145,7 +145,7 @@ const alone = member("S9", 4, { spec: null, lane: "" });
 const svg = await draw(epicOf([...four.slice(0, 2), member("S3", 2, { waiting_on: ["S1"] }), alone], [["S1", "S3"]]), 290);
 assert.equal(svg.attrs.role, "group");          // an image would hide its links
 const links = svg.all((n) => n.localName === "a");
-assert.deepEqual(links.map((a) => a.attrs.href), ["#/tarefas/spec%3A1", "#/tarefas/spec%3A2", "#/tarefas/spec%3A3"]);
+assert.deepEqual(links.map((a) => a.attrs.href), ["#/?d=spec:1", "#/?d=spec:2", "#/?d=spec:3"]);
 assert.equal(links[2].attrs["aria-label"], "S3 · #3 Uma spec de título comprido S3, espera S1");
 assert.equal(svg.all((n) => n.attrs.role === "img")[0].attrs["aria-label"], "S9 Uma spec de título comprido S9, Sem spec");
 """)

@@ -302,7 +302,7 @@ class TheProjectPortal(ThePortal):
 
     @unittest.skipUnless(NODE, "node is not installed")
     def test_the_page_draws_each_line_and_nothing_without_one(self):
-        js = (SCREENS / "tarefas" / "detail.js").read_text(encoding="utf-8")
+        js = (SCREENS.parent / "js" / "parts.js").read_text(encoding="utf-8")
         fn = re.search(r"export function Malformed\(\{ lines \}\) \{.*?\n\}\n", js, re.S).group(0)
         script = (WORDS + "const html=(s,...v)=>s.reduce((a,p,i)=>a+p+(i<v.length?[v[i]].flat().join(''):''),'');"
                   + fn.replace("export ", "") + "console.log(JSON.stringify(["

@@ -24,8 +24,10 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
 from quenching.specs import directory
 from quenching.specs import contract
 from quenching.specs.commands.doctor import cmd_config, cmd_doctor
+from quenching.specs.commands import scope as scope_mod
 from quenching.specs.commands.people import cmd_people, cmd_teams, cmd_whoami
 from quenching.specs.commands.output import Emitter
+from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.config import load_config
 from quenching.specs.directory import ROLES, match_actor, read_directory, resolve_actor
 
@@ -199,6 +201,27 @@ def run_verb(func, root: str, as_json: bool = False, **flags) -> tuple[int, str]
     with contextlib.redirect_stdout(buf):
         code = func(args, root, Emitter())
     return code, buf.getvalue()
+
+
+class TheOwnerSeen(unittest.TestCase):
+    def test_expect_writes_only_over_the_owner_that_was_seen(self):
+        backend = MemoryBackend()
+        backend.create_spec("plans", "---\nid: 1\ntitle: A\ndate: 2026-12-01\n---\n\n## Problem\n\nx\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = write_repo(tmp, {"people": [ANA, BIA]})
+
+            def owner(value, expect):
+                with mock.patch.object(scope_mod, "open_backend", return_value=(backend, None)):
+                    code, raw = run_verb(scope_mod.cmd_scope_field, root, as_json=True, field="owner",
+                                         spec="1", value=value, expect=expect, clear=False, infer=False)
+                return code, json.loads(raw)
+
+            self.assertEqual(0, owner("ana", "")[0])
+            code, obj = owner("bia", "")
+            self.assertEqual((2, "sp-owner-changed", "ana"), (code, obj["code"], obj["current"]))
+            self.assertEqual("ana", backend.read_spec(1)[0]["frontmatter"]["owner"])
+            self.assertEqual(0, owner("bia", "ana")[0])
+            self.assertEqual("bia", backend.read_spec(1)[0]["frontmatter"]["owner"])
 
 
 class TheConfigAndDoctorVerbs(unittest.TestCase):

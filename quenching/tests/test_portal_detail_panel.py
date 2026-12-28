@@ -1,0 +1,201 @@
+"""The detail panel the shell hosts beside the screen (spec 3261). The shipped modules run in node over the small DOM of
+`test_portal_honest_read`, with the frame of `test_portal_narrow` and a history of hash addresses."""
+import json
+import pathlib
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_honest_read as honest
+import test_portal_marcos as marcos_tests
+from quenching.portal.panels import tarefas
+from quenching.specs import store_loan
+from test_portal_narrow import FRAME
+from test_portal_shell import SHELL
+
+HISTORY = """
+const entries = [{ hash: "", state: null }];
+let at = 0;
+const fire = () => { for (const run of [...(heard.hashchange || [])]) run(); };
+globalThis.Event = class { constructor(type) { this.type = type; } };
+window.dispatchEvent = (event) => { for (const run of [...(heard[event.type] || [])]) run(event); };
+globalThis.history = {
+  get state() { return entries[at].state; },
+  replaceState(state, _, url) { entries[at] = { state, hash: url }; location.hash = url; },
+  go(n) { at += n; location.hash = entries[at].hash; fire(); },
+};
+const goTo = async (hash) => { entries.splice(at + 1); entries.push({ hash, state: null }); at += 1; location.hash = hash; fire(); await rest(); };
+const arrive = (hash) => { entries[0].hash = hash; location.hash = hash; };
+const panels = () => by("detail-panel", root);
+const data = () => shell(tarefas(), panel("portfolio", "Portfólio", [["", "Portfólio"], ["marcos", "Marcos"]]));
+"""
+
+
+class Frame(honest.Screens):
+    def shell(self, body: str) -> None:
+        self.node(FRAME + HISTORY + body + "\nprocess.exit(0);")
+
+
+class Address(Frame):
+    def test_the_address_opens_the_panel_beside_the_screen_and_the_button_closes_it(self):
+        self.shell("""
+await open(data());
+await goTo("#/tarefas/board");
+const screen = one("screen");
+const opener = make("a");
+document.activeElement = opener;
+await goTo("#/tarefas/board?d=spec:12");
+assert.equal(panels().length, 1);
+assert.equal(panels()[0].attrs["data-kind"], "spec");
+assert.equal(panels()[0].attrs["data-item"], "12");
+assert.equal(document.activeElement, panels()[0]);
+assert.equal(one("screen"), screen);   // the screen behind stays mounted
+await click(one("detail-close"));
+assert.equal(panels().length, 0);
+assert.equal(location.hash, "#/tarefas/board");
+assert.equal(at, 1);                    // Back, not a new entry
+assert.equal(document.activeElement, opener);
+""")
+
+    def test_escape_and_back_close_it_and_another_item_is_closed_in_one_step(self):
+        self.shell("""
+await open(data());
+await goTo("#/tarefas/board");
+await goTo("#/tarefas/board?d=spec:1");
+await goTo("#/tarefas/board?d=milestone:m1");
+assert.equal(panels()[0].attrs["data-item"], "m1");
+await press("Escape");
+assert.equal(panels().length, 0);
+assert.equal(at, 1);
+await goTo("#/tarefas/board?d=project:p1");
+history.go(-1);
+await rest();
+assert.equal(panels().length, 0);
+""")
+
+    def test_escape_in_a_dialog_or_a_field_with_text_leaves_it_open(self):
+        self.shell("""
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+await press("Escape", { value: "rascunho" });
+assert.equal(panels().length, 1);
+document.querySelector = () => make("div");
+await press("Escape");
+assert.equal(panels().length, 1);
+""")
+
+    def test_a_shared_link_closes_by_dropping_the_item(self):
+        self.shell("""
+arrive("#/tarefas/board?d=spec:7");
+await open(data());
+assert.equal(panels()[0].attrs["data-item"], "7");
+await click(one("detail-close"));
+assert.equal(panels().length, 0);
+assert.equal(location.hash, "#/tarefas/board");
+""")
+
+    def test_the_old_addresses_open_the_item(self):
+        for old, now, kind, item in (("#/tarefas/spec:12", "#/tarefas/board?d=spec:12", "spec", "12"),
+                                     ("#/tarefas/epic%3A4", "#/portfolio?d=spec:4", "spec", "4"),
+                                     ("#/portfolio/marcos/m1", "#/portfolio/marcos/m1?d=milestone:m1", "milestone", "m1")):
+            with self.subTest(old=old):
+                self.shell(f"""
+arrive("{old}");
+await open(data());
+assert.equal(location.hash, "{now}");
+assert.equal(panels()[0].attrs["data-kind"], "{kind}");
+assert.equal(panels()[0].attrs["data-item"], "{item}");
+""")
+
+    def test_a_project_address_still_only_selects_it(self):
+        self.shell("""
+arrive("#/portfolio/projeto/p1");
+await open(data());
+assert.equal(panels().length, 0);
+assert.equal(location.hash, "#/portfolio/projeto/p1");
+""")
+
+
+DETAIL = """
+const { Detail } = await import(ROOT + "/js/detail.mjs");
+globalThis.location = { hash: "#/tarefas/board" };
+routes["/api/panels/revisao/notes"] = [{ notes: [], reader: {} }];
+for (const [name, body] of Object.entries(PAYLOADS)) routes["/api/panels/" + name] = [body];
+const tab = async (name) => { await page.all((n) => n.attrs["data-tab"] === name)[0].click(); await rest(); return words(); };
+const draw = async (kind, id) => { render(null, page); return show(html`<${Detail} target=${{ kind, id }} tick=${0} wrote=${() => {}} />`); };
+const hrefs = () => page.all((n) => n.localName === "a").map((n) => n.attrs.href);
+const frame = (level, tabs) => {
+  assert.equal(by("detail")[0].attrs["data-level"], level);
+  assert.equal(by("detail-chart").length, 1);
+  assert.equal(by("detail-cards")[0].childNodes.filter((n) => n.nodeType === 1).length, 3);
+  assert.deepEqual(page.all((n) => n.attrs.role === "tab").map((n) => n.attrs["data-tab"]), tabs);
+};
+"""
+
+
+class Levels(marcos_tests.MarcosCase, honest.Screens):
+    """Each of the five levels drawn from what the panels answer."""
+
+    def setUp(self):
+        super().setUp()
+        path = pathlib.Path(self.root, ".agents", "quenching.json")
+        config = json.loads(path.read_text("utf-8"))
+        config.setdefault("specs", {})["projects"] = [{"id": "p1", "name": "Projeto Um", "epics": [self.epic],
+                                                       "milestones": ["primeiro"]}]
+        path.write_text(json.dumps(config), "utf-8")
+        self.tasks = tarefas.Tarefas(loan=store_loan)
+
+    def draw(self, payloads, body):
+        self.node(DETAIL + body, PAYLOADS=payloads)
+
+    def test_a_story_draws_its_tags_chart_cards_and_tabs(self):
+        spec = self.tasks.spec(self.ctx, {"id": self.story})
+        self.draw({"tarefas/spec": spec, "tarefas/effort": self.tasks.effort(self.ctx, {"id": self.story})}, f"""
+await draw("spec", "{self.story}");
+frame("story", ["overview", "tasks", "team", "notes", "impact", "document"]);
+assert.match(words(), /STORY\\s*#\\s*{self.story}/);
+assert.ok(hrefs().includes("#/tarefas/board?d=project:p1"));
+assert.ok(hrefs().includes("#/tarefas/board?d=spec:{self.epic}"));
+assert.ok(hrefs().includes("#/tarefas/board?d=milestone:primeiro"));
+for (const name of ["tasks", "team", "notes", "impact", "document"]) await tab(name);
+assert.equal(by("records").length + by("findings").length > 0, true);
+""")
+
+    def test_a_feature_and_an_epic_draw_their_stories(self):
+        for ident, level in ((self.feature, "feature"), (self.epic, "epic")):
+            with self.subTest(level=level):
+                self.draw({"tarefas/spec": self.tasks.spec(self.ctx, {"id": ident}),
+                           "tarefas/epic": self.tasks.epic(self.ctx, {"id": ident}),
+                           "tarefas/effort-epic": self.tasks.effort_epic(self.ctx, {"id": ident})}, f"""
+await draw("spec", "{ident}");
+frame("{level}", ["overview", "stories", "team", "notes"]);
+assert.match(words(), /{"FEATURE" if level == "feature" else "ÉPICO"}\\s*#\\s*{ident}/);
+await tab("stories");
+assert.equal(by("members").length, 1);
+await tab("team");
+await tab("notes");
+""")
+
+    def test_a_milestone_and_a_project_draw_theirs(self):
+        got = self.panel.reads()
+        for kind, ident, name, effort in (("milestone", "primeiro", "marcos", "effort-milestone"),
+                                          ("project", "p1", "projeto", "effort-project")):
+            with self.subTest(kind=kind):
+                self.draw({f"portfolio/{name}": got[name](self.ctx, {"id": ident}),
+                           f"portfolio/{effort}": got[effort](self.ctx, {"id": ident})}, f"""
+await draw("{kind}", "{ident}");
+frame("{kind}", ["overview", "stories", "team", "notes"]);
+await tab("stories");
+assert.ok(hrefs().includes("#/tarefas/board?d=spec:{self.story}"));
+await tab("team");
+await tab("notes");
+""")
+
+
+class Layout(unittest.TestCase):
+    def test_up_to_1100_px_the_panel_covers_the_content(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertRegex(sheet, r"@media \(max-width: 1100px\) \{\s*\.detail \{ position: fixed")
+
+
+if __name__ == "__main__":
+    unittest.main()

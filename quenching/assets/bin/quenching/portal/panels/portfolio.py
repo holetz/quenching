@@ -612,6 +612,7 @@ class Portfolio(Panel):
             rows.append({
                 "id": spec, "title": str(row.get("title") or ""), "type": marcos.type_label(labels, kind),
                 "type_id": kind, "place": " · ".join(place), "step": step, "waits": waits,
+                "epic_id": own[0] if own else None, "feature_id": features[0] if features else None,
                 "tasks": {"done": row["tasks"]["checked"], "total": row["tasks"]["total"]},
                 "who": people.get(who, who) if who else None, "why": marcos.why(row), "done": bool(row.get("done")),
                 "stage": row.get("stage"), "blocked": bool(row.get("blocked")),
@@ -621,6 +622,9 @@ class Portfolio(Panel):
         rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
         base["selected"] = {
             **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            "projects": [{"id": str(p["id"]), "name": str(p.get("name") or p["id"])}
+                         for p in self._verb(ctx, "projects").get("projects") or ()
+                         if current["id"] in map(str, p.get("milestones") or ())],
             "forecast_off": current["forecast_off"],
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
             "motive": current["motive"], "text": current["text"],
