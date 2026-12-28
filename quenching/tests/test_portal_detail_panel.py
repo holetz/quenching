@@ -1,5 +1,6 @@
 """The detail panel the shell hosts beside the screen (spec 3261). The shipped modules run in node over the small DOM of
 `test_portal_honest_read`, with the frame of `test_portal_narrow` and a history of hash addresses."""
+import dataclasses
 import json
 import pathlib
 import unittest
@@ -172,12 +173,11 @@ assert.equal(by("records").length + by("findings").length > 0, true);
                            "tarefas/epic": self.tasks.epic(self.ctx, {"id": ident}),
                            "tarefas/effort-epic": self.tasks.effort_epic(self.ctx, {"id": ident})}, f"""
 await draw("spec", "{ident}");
-frame("{level}", ["overview", "stories", "team", "notes"]);
+frame("{level}", ["overview", "stories", "tasks", "team", "notes", "impact", "document"]);
 assert.match(words(), /{"FEATURE" if level == "feature" else "ÉPICO"}\\s*#\\s*{ident}/);
 await tab("stories");
 assert.equal(by("members").length, 1);
-await tab("team");
-await tab("notes");
+for (const name of ["tasks", "team", "notes", "impact", "document"]) await tab(name);
 """)
 
     def test_a_milestone_and_a_project_draw_theirs(self):
@@ -233,6 +233,130 @@ assert.deepEqual(sent, [["/api/panels/tarefas/due", {{ spec: "{self.story}", due
                 self.draw(given, f"""
 await draw("spec", "{self.story}");
 for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 0, name);
+""")
+
+
+#: Every section a spec may hold, and the tab of an epic or a feature that shows each one.
+SECTIONS = {"document": ["Out of Scope", "Design", "Alternatives Considered", "Open Decisions", "Risks", "Validation",
+                         "Handoff", "Execution", "Outcome"], "impact": ["Impact"]}
+
+
+class SpecPage(Payloads):
+    """An epic and a feature keep everything the page of their spec had: the document, the approval and the writes."""
+
+    def payloads(self, ident, ctx=None, **spec):
+        ctx = ctx or self.ctx
+        read = self.tasks.spec(ctx, {"id": ident})
+        read.update(spec)
+        return {"tarefas/spec": read, "tarefas/epic": self.tasks.epic(ctx, {"id": ident}),
+                "tarefas/effort": self.tasks.effort(ctx, {"id": ident}),
+                "tarefas/effort-epic": self.tasks.effort_epic(ctx, {"id": ident})}
+
+    def written(self):
+        headings = [h for held in SECTIONS.values() for h in held] + ["Problem", "Proposal"]
+        return {"sections": [{"heading": h, "body": f"texto de {h}", "state": "filled"} for h in headings], "unread": {},
+                "waiting": {"kind": "approval", "reason": "pronta", "note": None}, "version": "v1", "can_approve": True,
+                "writable": True, "denied": {}, "phase": "plans", "decisions": ["uma decisão"], "discoveries": ["um achado"],
+                "after_approval": {}, "revoke_command": "cq specs record revoga", "records": {"approved": {"date": "2027-01-02"}},
+                "okrs": [{"objective": "o1", "objectiveName": "Objetivo um", "kr": "k1", "resultName": "Resultado",
+                          "status": "linked"}]}
+
+    def levels(self):
+        return ((self.feature, "feature"), (self.epic, "epic"))
+
+    def test_both_are_approved_from_the_panel_over_the_version_shown(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                self.draw(self.payloads(ident, **self.written()), f"""
+routes["/api/panels/tarefas/approve"] = [{{ spec: "{ident}" }}];
+const sent = [];
+const real = globalThis.fetch;
+globalThis.fetch = (path, init) => {{ if (init.method === "POST") sent.push([path, JSON.parse(init.body)]); return real(path, init); }};
+await draw("spec", "{ident}");
+assert.equal(by("detail")[0].attrs["data-level"], "{level}");
+assert.match(by("detail-main")[0].text, /Ler e aprovar/);
+assert.equal(by("approve").length, 0);              // only with the document open
+await by("detail-main")[0].click();
+await rest();
+assert.equal(by("ask-change").length, 1);
+await by("approve")[0].click();
+await rest();
+const confirm = page.all((n) => n.localName === "button" && n.text.trim() === "Aprovar" && n.attrs["data-test"] !== "approve");
+assert.equal(confirm.length, 1);
+await confirm[0].click();
+await rest();
+assert.deepEqual(sent, [["/api/panels/tarefas/approve", {{ spec: "{ident}", version: "v1" }}]]);
+""")
+
+    def test_every_section_and_write_of_the_spec_is_reachable(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                self.draw(self.payloads(ident, **self.written()), f"""
+await draw("spec", "{ident}");
+assert.equal(by("spec-okrs").length, 1);
+for (const test of ["spec-marcos", "detail-ties", "spec-effort", "spec-cli"]) assert.equal(by(test).length, 1, test);
+for (const [name, headings] of Object.entries({json.dumps(SECTIONS)})) {{
+  await tab(name);
+  for (const heading of headings) assert.ok(words().includes("texto de " + heading), name + ": " + heading);
+}}
+await tab("document");
+for (const heading of ["Problem", "Proposal", "Validation"]) assert.ok(by("spec-problem")[0].text.includes("texto de " + heading), heading);
+assert.equal(by("ask-change").length, 1);           // the decision, once, in the document
+for (const test of ["findings", "records", "revoke-how"]) assert.equal(by(test).length, 1, test);
+assert.match(words(), /uma decisão/);
+assert.match(words(), /um achado/);
+await tab("notes");
+assert.equal(by("note-text").length, 1);
+""")
+
+    def test_a_decision_it_waits_for_is_registered_above_the_tabs(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                waiting = {**self.written(), "waiting": {"kind": "decision", "reason": "bloqueada", "note": None}}
+                self.draw(self.payloads(ident, **waiting), f"""
+await draw("spec", "{ident}");
+assert.equal(by("ask-change").length, 1);
+await by("ask-change")[0].click();
+await rest();
+assert.equal(by("ask-note").length, 1);
+""")
+
+    def test_a_finished_epic_offers_no_change_of_owner_due_or_milestone(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                done = self.payloads(ident, **{**self.written(), "phase": "archive", "waiting": None})
+                done["tarefas/epic"].update(people=[{"id": "ana", "name": "Ana"}])
+                self.draw(done, f"""
+await draw("spec", "{ident}");
+for (const name of ["change-milestone", "change-owner", "change-due", "note-text"]) assert.equal(by(name).length, 0, name);
+""")
+
+    def test_read_only_and_a_hosted_portal_offer_no_action(self):
+        read_only = dataclasses.replace(self.ctx, read_only=True)
+        refused = {f"tarefas/{n}": "o portal hospedado não grava" for n in (
+            "approve", "note", "effort", "owner", "due", "milestone-link", "milestone-unlink", "project-link", "child-new")}
+        for name, over in (("read-only", {}), ("hosted", {"denied": refused, "hosted": True})):
+            for ident, level in ((self.story, "story"), *self.levels()):
+                with self.subTest(portal=name, level=level):
+                    given = self.payloads(ident, read_only) if level != "story" else {
+                        "tarefas/spec": self.tasks.spec(read_only, {"id": ident}),
+                        "tarefas/effort": self.tasks.effort(read_only, {"id": ident})}
+                    for key, payload in given.items():
+                        given[key] = {**payload, **over}
+                    given["tarefas/spec"].update(waiting={"kind": "approval", "reason": "pronta", "note": None},
+                                                 version="v1", people=[{"id": "ana", "name": "Ana"}])
+                    if "tarefas/epic" in given:
+                        given["tarefas/epic"].update(command="/quenching-specs orchestrate 1", people=[{"id": "ana", "name": "Ana"}])
+                    self.draw(given, f"""
+await draw("spec", "{ident}");
+const offered = () => page.all((n) => n.localName === "button" && n.attrs.role !== "tab"
+  && !/(^| )(fold|wave-pick)( |$)/.test(n.attrs.class || "") && !["Expandir tudo", "Recolher tudo"].includes(n.text.trim()))
+  .map((n) => n.text.trim());
+for (const name of page.all((n) => n.attrs.role === "tab").map((n) => n.attrs["data-tab"])) {{
+  await tab(name);
+  assert.deepEqual(offered(), [], name);
+  assert.equal(page.all((n) => ["form", "select", "textarea"].includes(n.localName)).length, 0, name);
+}}
 """)
 
 
