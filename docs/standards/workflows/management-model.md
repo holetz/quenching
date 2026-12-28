@@ -843,12 +843,25 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   recorded minutes and the specs behind it, no number below `minSamples`.
 
 **The attention measured** (spec 3282) is apart from the attention asked for: `humanTime: {minutes, outside, scope: session, date, bySession}`,
-written by `cq specs agent-time` beside `agentTime`, numbers and session digests only.
+written by `cq specs agent-time` beside `agentTime`, numbers and session digests only: no name and no text.
+
+**It publishes working hours** (spec 3305). The record holds the start and the length of each engaged stretch of the
+person, and it is published with the specs, so it is public where the repository is: anyone who reads the store sees at
+what time the person was engaged and for how long. What is published cannot be reliably taken back, and no setting
+turns it off. The choice was made by a person for the quenching repository; the people of other repositories that
+install quenching were not asked.
 
 - **Engaged time.** The sum of the pauses of at most **15 minutes** (`active_time.PERSON_PAUSE`) between two
   consecutive moments of the person in one session: a message they typed, or their answer to a question or a plan
   approval. One lone moment is a measured 0; no moment at all is no measure. Meetings and a review in the browser
   leave no trace, so it is a floor.
+- **One minute counts once** (spec 3305). `bySession` keeps the engaged intervals of each session, `digest:start+length`
+  and `+gap+length` for each further one (whole seconds, `start` in Unix time, a lone moment `start+0`), and
+  `minutes` is the length of their union: no order of arrival and no repeated run changes it. A plain write joins what
+  it reads to what is stored, so a session gone from the machine or read shorter keeps its intervals; `--replace` puts
+  what is read here in their place. A share of the time (`digest:seconds`, the format of spec 3282) cannot give this:
+  it does not say which minutes it covered. A record that holds one keeps its numbers until one machine reads all its
+  sessions.
 - **Not the person.** A subagent's session, and what the harness writes as a user record.
 - **Several specs.** Its sessions are the ones `agentTime` holds, so a session that worked two specs is in neither.
   Two specs worked in parallel sessions can each count the same minutes.

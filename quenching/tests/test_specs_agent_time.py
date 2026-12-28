@@ -2,6 +2,7 @@ import _paths  # noqa: F401
 import contextlib
 import datetime
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -706,7 +707,8 @@ class AgentTimeTests(unittest.TestCase):
         _, got = self.run_verb(self.ids[0], "--write")
         rec = self.human(self.ids[0])
         self.assertEqual((rec["minutes"], rec["scope"]), ("20.0", "session"), got)
-        self.assertEqual(sorted(item.split(":")[1] for item in rec["bySession"].split()), ["0", "1200"])
+        self.assertEqual(sorted(item.split(":")[1] for item in rec["bySession"].split()),
+                         ["0+300+2400+900", "6000+0"])
         self.assertNotIn("private", self.backend.read_specs([self.ids[0]])[self.ids[0]]["text"])
         _, again = self.run_verb(self.ids[0], "--write")
         self.assertEqual(again["changes"], [])
@@ -769,6 +771,87 @@ class AgentTimeTests(unittest.TestCase):
         self.run_verb(self.ids[0], "--write")
         rec = self.human(self.ids[0])
         self.assertEqual((rec["minutes"], rec["outside"]), ("13.0", "30"))
+
+    def attention(self, moments, *argv, spans=((0, 60), (0, 60))):
+        """The minutes stored after one run over sessions `s<n>` with these moments; None is a session
+        that is not on this machine."""
+        held = [n for n in range(len(spans)) if moments.get(f"s{n}") is not None]
+        self.store([])
+        db = sqlite3.connect(self.db)
+        for n in held:
+            db.execute("INSERT INTO session_v2 VALUES (?, NULL, 'build', ?, 'p', ?)",
+                       (f"s{n}", str(self.repo), f"Build spec {self.ids[0]}"))
+            db.execute("INSERT INTO session_message VALUES (?, 'assistant', 1, ?)", (f"s{n}", json.dumps(
+                {"time": {"created": 1 + spans[n][0] * MINUTE, "completed": 1 + spans[n][1] * MINUTE}})))
+        db.commit()
+        db.close()
+        for n in held:
+            self.typed(f"s{n}", *moments[f"s{n}"])
+        self.run_verb(self.ids[0], "--write", *argv)
+        return (self.human(self.ids[0]) or {}).get("minutes")
+
+    def forget(self, record=None):
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        text = drop_frontmatter_record(info["text"], "humanTime")
+        self.backend.write_spec(info, set_frontmatter_record(text, "humanTime", record) if record else text)
+
+    def test_a_later_run_that_reads_other_moments_counts_no_minute_twice(self):
+        first = {"s0": (10, 20, 30, 40), "s1": (5, 15, 25)}
+        for before, after, right in (
+                (first, {**first, "s0": (10, 20, 28)}, "35.0"),
+                (first, {**first, "s1": None}, "35.0"),
+                ({**first, "s1": (30, 40, 55)}, {"s0": (10, 20), "s1": (30, 40, 55)}, "45.0"),
+                ({"s0": first["s0"]}, {**first, "s1": (5, 15, 25, 35, 40)}, "35.0")):
+            with self.subTest(before=before, after=after):
+                self.forget()
+                self.attention(before)
+                self.assertEqual(self.attention(after), right)
+                stored = self.human(self.ids[0])
+                self.assertEqual((self.attention(after), self.human(self.ids[0])), (right, stored))
+
+    def test_every_order_of_arrival_gives_the_same_total_within_the_clock(self):
+        spans = ((0, 60),) * 3
+        # Two partial copies of s0, and sessions that overlap them.
+        readings = [{"s0": (0, 10, 20)}, {"s0": (20, 30, 50)}, {"s1": (5, 15, 25)}, {"s2": (28, 40, 52)}]
+        found = set()
+        for order in itertools.permutations(readings):
+            self.forget()
+            for reading in (*order, order[0]):
+                last = self.attention(reading, spans=spans)
+            found.add((last, self.human(self.ids[0])["bySession"]))
+        self.assertEqual({minutes for minutes, _ in found}, {"52.0"})
+        self.assertEqual(len(found), 1)
+
+    def test_replace_measures_again_what_is_read_and_keeps_the_rest_and_the_outside_minutes(self):
+        self.attention({"s0": (10, 20, 30, 40), "s1": (5, 15, 25)})
+        self.forget({**self.human(self.ids[0]), "outside": 30})
+        self.assertEqual(self.attention({"s0": (30, 35)}, "--replace"), "25.0")
+        self.assertEqual(self.human(self.ids[0])["outside"], "30")
+        # Read here with no moment of the person left: only s1, of another machine, stays.
+        self.assertEqual(self.attention({"s0": ()}, "--replace"), "20.0")
+
+    def test_a_record_of_shares_keeps_its_numbers_until_every_session_is_read(self):
+        first = {"s0": (10, 20, 30, 40), "s1": (5, 15, 25)}
+        self.attention(first)
+        s0, s1 = (agent_time.session_key("opencode", sid) for sid in ("s0", "s1"))
+        old = {"minutes": "35.0", "scope": "session", "date": "2026-12-28",
+               "bySession": " ".join(sorted((f"{s0}:900", f"{s1}:1200"))), "outside": "7"}
+        self.forget(old)
+        for reading in ({**first, "s1": None}, {**first, "s0": (10, 20)}):
+            self.attention(reading)
+            self.assertEqual(self.human(self.ids[0]), old)
+        self.assertEqual(json.loads(self.read_effort(self.ids[0], "--json"))["attention"]["minutes"], 35.0)
+        self.assertEqual(self.attention({**first, "s0": (10, 20, 30, 40, 50)}), "45.0")
+        self.assertEqual(self.human(self.ids[0])["outside"], "7")
+        self.assertNotIn(":900", self.human(self.ids[0])["bySession"])
+
+    def test_unreadable_attention_is_left_as_it_is(self):
+        self.attention({"s0": (10, 20)})
+        for detail in ("nonsense", "a:1+2+3", "a:5+-2", "a:x+1"):
+            bad = {"minutes": "9.0", "scope": "session", "date": "2026-12-28", "bySession": detail}
+            self.forget(bad)
+            self.attention({"s0": (10, 20)}, "--replace")
+            self.assertEqual(self.human(self.ids[0]), bad)
 
     def test_a_record_typed_by_the_harness_is_not_the_person(self):
         typed = {"type": "user", "timestamp": "2026-12-02T10:00:00Z", "message": {"content": "go on"}}
