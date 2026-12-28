@@ -987,7 +987,7 @@ stamping an approval.
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, `type`, `step-set`, the portal's capture and note), `prioritize` (the
   `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`, the portal's rank), `approve` (the
-  `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
+  `approved` record, the portal's approve), `plan` (`milestone`, `link move`, the one `link` verb guarded), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
   `branch`, `pr`, `run` and `reviewed` records, `promote`, `push`) are outside the policy.
@@ -1225,6 +1225,15 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   `quenching/assets/evals/specs/po/` measures the behaviour (a critical demand proposed and not
   written, a deadline with no history and no invented date, a reorder routed to triage, a review
   grouped in one table, silence writing and marking nothing, a second review with nothing new).
+
+**Reorganising.** The flow's mode `organize` groups stories into a feature, moves an item to another
+parent or takes it out of one. It suggests only with evidence (a shared subject, the same files, a
+note that says so), shows one table (spec, where it is, where it goes, why, what is lost) and writes
+after the answer with `link_move` ([spec-composition.md](spec-composition.md) §Moving a member
+between homes). Grouping into a new feature is two writes, `create` then `link_move`: a refused
+second one leaves a story with no member, which the report names. The verb's role action is `plan`,
+and like `link_add` it stays outside the chat's tool contract. The portal shows the result and
+reorganises nothing.
 
 ## Decisions added after the approval
 
