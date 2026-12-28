@@ -169,6 +169,24 @@ class TheHistory(unittest.TestCase):
         said = effort.concluded([], done, [])
         self.assertEqual((20, None, 2), (said["measured"], said["background"], said["backgroundOpen"]))
 
+    def test_a_done_spec_is_compared_with_the_estimate_recorded_before_its_build(self):
+        def said(events, **rec):
+            done = {"id": 1, "frontmatter": {"agentTime": {"total": "60"}, "agentEffort": {
+                "minutes": "40", "via": "agent", "date": "2026-03-01", **rec}}}
+            got = effort.concluded([], done, events)
+            return got["recorded"]["notCounted"], got["ratio"]
+
+        def wrote(hour, name):
+            return {"kind": "record", "at": f"2026-03-01T{hour:02}:00:00Z", "fields": [name]}
+
+        left = {"kind": "archive", "at": "2026-03-05T12:00:00Z"}
+        self.assertEqual((None, 1.5), said([wrote(10, "agentEffort"), wrote(12, "branch"), left]))
+        self.assertEqual(("after-start", None),
+                         said([wrote(10, "branch"), wrote(12, "agentEffort"), left]))
+        self.assertEqual((None, 1.5), said([left]))
+        self.assertEqual(("start-unknown", None), said([left], date="2026-03-05"))
+        self.assertIsNone(effort.recorded_of({"frontmatter": {}}, []))
+
     def test_the_builder_is_who_ran_the_build_else_the_owner_or_only_assignee(self):
         event = {"kind": "record", "actor": "ana", "fields": ["branch"]}
         owned = {"frontmatter": {"owner": "bia", "assignees": ["caio"]}}
@@ -252,6 +270,12 @@ class TheTotals(unittest.TestCase):
                                               got["human"]["minutes"], got["human"]["noBasis"]))
         self.assertIn("agent no basis (2 of 2 specs)", effort.totals_text(got))
 
+    def test_a_total_of_the_history_is_the_sum_of_the_means(self):
+        history = effort.estimator([a_row(n, 30 if n % 4 else 150) for n in range(20)])
+        got = history(a_spec(1))
+        self.assertEqual((30, 60), (got["p50"], got["mean"]))
+        self.assertEqual(120, self.total([a_spec(1), a_spec(2)], history)["agent"]["minutes"])
+
     def test_a_band_the_real_history_underestimates_warns_the_total(self):
         rows = [a_row(n, 10 + n % 3) for n in range(150)] + [
             a_row(150 + n, 100 * 1.08 ** n, "low", "8+") for n in range(60)]
@@ -263,18 +287,20 @@ class TheTotals(unittest.TestCase):
         self.assertTrue(got["warnings"], got)
         self.assertIn(effort.UNDERESTIMATES, got["warnings"][-1])
 
-    def test_the_sum_is_of_p50_with_the_widest_range_its_method_and_warning(self):
+    def test_a_history_spec_enters_the_sum_at_the_mean_with_the_widest_range(self):
         def history(info):
             short = [f"{effort.UNDERESTIMATES} 1-3 tasks: x"] if info["id"] == 1 else []
-            p50, p85 = {1: (100, 110), 2: (10, 400)}[info["id"]]
-            return {"minutes": p50, "p50": p50, "p85": p85, "method": "median", "warnings": short}
+            p50, p85, mean = {1: (100, 110, 120), 2: (10, 400, 90)}[info["id"]]
+            return {"minutes": p50, "p50": p50, "p85": p85, "mean": mean, "method": "median",
+                    "warnings": short}
         got = self.total([a_spec(1), a_spec(2)], history)["agent"]
-        self.assertEqual((110, "median", {"id": 2, "p50": 10, "p85": 400}, 2),
-                         (got["minutes"], got["method"], got["largestRange"], got["estimated"]))
-        self.assertIn("100 of 110", got["warnings"][0])
+        self.assertEqual((210, "median", {"id": 2, "p50": 10, "p85": 400}, 2, "mean"),
+                         (got["minutes"], got["method"], got["largestRange"], got["estimated"],
+                          got["estimatedBy"]))
+        self.assertIn("120 of 210", got["warnings"][0])
         self.assertIn(effort.UNDERESTIMATES, got["warnings"][1])
         text = effort.totals_text(self.total([a_spec(1), a_spec(2)], history))
-        self.assertIn("method median", text)
+        self.assertIn("at the mean of their group, method median", text)
         self.assertIn("warning:", text)
 
 
@@ -309,6 +335,31 @@ class TheVerb(unittest.TestCase):
 
     def record(self, name):
         return self.backend.read_specs(["1"])["1"]["frontmatter"].get(name)
+
+    def test_the_history_read_counts_a_second_builder_among_the_unmeasured_specs(self):
+        def archive(owner, timed):
+            self.backend.create_spec("archive", "---\ntitle: T\ndate: 2026-01-01\n"
+                                     f"owner: {owner}\noutcome: done\nreviewed: {{date: 2026-01-02}}\n"
+                                     + ("agentTime: {total: 30}\n" if timed else "") + "---\n")
+
+        for _ in range(10):
+            archive("ana", True)
+
+        def warned():
+            rows = effort_mod._history(self.backend)
+            self.assertEqual(10, len(rows))
+            return "built by one person" in " ".join(effort.estimate(rows, a_target())["warnings"])
+
+        self.assertFalse(warned())
+        archive("bia", False)
+        self.assertTrue(warned())
+        archive("bia", True)
+        # Two builders among the measured: the unmeasured change nothing and are not read.
+        timed = self.backend.read_archived_marked("agentTime")
+        with mock.patch.object(self.backend, "list_specs", side_effect=AssertionError), \
+                mock.patch.object(self.backend, "read_archived_marked", return_value=timed) as read:
+            effort_mod._history(self.backend)
+        read.assert_called_once_with("agentTime")
 
     def person_fixes(self):
         code, _ = self.effort(decide="15", review="30", act="0", why="two open calls, one PR")

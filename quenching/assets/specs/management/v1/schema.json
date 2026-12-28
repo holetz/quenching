@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.33.0",
+  "x-version": "1.34.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -318,7 +318,7 @@
     },
     "effortTotals": {
       "type": "object",
-      "description": "The effort over the stories of a scope (spec 2802): agent and human apart, never added; `noBasis` counts the specs with none and `minutes` is null when none has a base. The agent sum is of p50s; `largestRange` is the widest one, p85s are not summed.",
+      "description": "The effort over the stories of a scope (spec 2802): agent and human apart, never added; `noBasis` counts the specs with none and `minutes` is null when none has a base. In the agent sum a fixed value enters as it is and a spec taken from the history at the mean of its group (`estimatedBy: mean`, spec 3283), so the rows, which show the p50, do not add to it; `largestRange` is the widest range, p85s are not summed.",
       "properties": {
         "specs": {"type": "integer"},
         "agent": {"type": "object"},
@@ -408,6 +408,7 @@
         "policy": {"type": "object", "description": "`specs.flow` in force"},
         "feed": {"type": "string"},
         "history": {"$ref": "#/$defs/flowHistory"},
+        "estimates": {"type": "object", "description": "The recorded agent estimates against the measured time of the specs done from `since` to `until`, the history window (spec 3283): `all` and each task band of `bySize` carry `specs` and `ratio`, the sum of the measured over the sum of the recorded minutes, null below `minSamples`. `notCounted` are the estimates changed after the build started, or whose start the store does not say.", "properties": {"since": {"$ref": "#/$defs/date"}, "until": {"$ref": "#/$defs/date"}, "minSamples": {"type": "integer"}, "all": {"type": "object"}, "bySize": {"type": "object"}, "notCounted": {"type": "integer"}}, "additionalProperties": true},
         "series": {"type": "object", "description": "The indicators week by week (spec 3264): `weeks` names the last day of each of the last 12, the newest today, and each other list holds one point per week, null where the store says nothing. `deliveries` of the week, `leadTime` and `cycleTime` the median days over the history window ending then, `decisionWait` the specs between `refined` and approval, `overSle` the open specs then older than today's SLE.", "properties": {"weeks": {"type": "array", "items": {"$ref": "#/$defs/date"}}, "deliveries": {"type": "array", "items": {"type": ["integer", "null"]}}, "leadTime": {"type": "array", "items": {"type": ["integer", "null"]}}, "cycleTime": {"type": "array", "items": {"type": ["integer", "null"]}}, "decisionWait": {"type": "array", "items": {"type": ["integer", "null"]}}, "overSle": {"type": "array", "items": {"type": ["integer", "null"]}}}, "additionalProperties": true},
         "throughput": {
           "type": "object",
