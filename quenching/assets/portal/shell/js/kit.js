@@ -644,6 +644,33 @@ export function CopyCommand({ command }) {
       <span class="note" role="status">${said}</span></p>`;
 }
 
+// ---- o pedido ao fluxo do PO ----
+// Sobre a Revisão nada se grava: cada troca escolhida no painel vira uma linha, "#<id> <campo>: <valor>", de um pedido
+// que se copia. Uma linha por campo de cada spec; o pedido dura o quanto a página durar.
+export const requesting = () => /^#\/revisao(\/|\?|$)/.test(location.hash);
+let lines = {};
+const listening = new Set();
+const keep = (next) => { lines = next; listening.forEach((set) => set(lines)); };
+export const askLine = (id, field, value) => keep({ ...lines, [`${id} ${field}`]: value });
+// Uma lista pedida é a lista inteira que se quer; sem linha ainda, a que a spec tem hoje.
+export const wanted = (id, field, held) => {
+  const line = lines[`${id} ${field}`];
+  return line === undefined ? held : line === "-" ? [] : line.split(", ");
+};
+export const askList = (id, field, ids) => askLine(id, field, ids.join(", ") || "-");
+
+export function RequestCard() {
+  const [now, setNow] = useState(lines);
+  useEffect(() => { listening.add(setNow); setNow(lines); return () => listening.delete(setNow); }, []);
+  const rows = Object.entries(now);
+  if (!rows.length) return null;
+  const text = ["/quenching-specs po", ...rows.map(([key, value]) => `#${key}: ${value}`)].join("\n");
+  return html`<${Card} title=${tr("Pedido ao fluxo do PO")} data-test="request">
+    <p class="note">${tr("Nada foi gravado: a mudança só foi anotada neste pedido. Copie e rode no agente; até lá a tela mostra o valor atual.")}</p>
+    <${CopyCommand} command=${text} />
+    <button type="button" class="btn btn-small" data-test="request-clear" onClick=${() => keep({})}>${tr("Descartar o pedido")}</button><//>`;
+}
+
 // ---- notas ----------------------------------------------------------------------------------------------------
 
 // Avisa o shell que uma escrita mudou o que ele conta: o menu, o sino e o Início são lidos de novo na hora.

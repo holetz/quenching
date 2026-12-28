@@ -1,4 +1,9 @@
 {
+  "Pedido ao fluxo do PO": "Request to the PO flow",
+  "Nada foi gravado: a mudança só foi anotada neste pedido. Copie e rode no agente; até lá a tela mostra o valor atual.": "Nothing was written: the change was only noted in this request. Copy it and run it in the agent; until then the screen shows the current value.",
+  "Descartar o pedido": "Discard the request",
+  "Anotar no pedido": "Add to the request",
+  "Anotado no pedido.": "Added to the request.",
   "Ajuda do PO": "PO help",
   "A lista só encolhe quando o fluxo do PO roda:": "The list only shrinks when the PO flow runs:",
   "Este store não guarda notas: a tela mostra só o que falta às specs.": "This store keeps no notes: the screen shows only what the specs lack.",

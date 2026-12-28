@@ -2,7 +2,7 @@
 // ou projeto. Ela só lê; o que é não lido e o que está aberto vêm dos verbos, e quem marca é o fluxo do PO.
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Card, Segmented, Select, Empty, Tag,
-  NoteItem, NoteReply, AGENT_WARNING, may, RoleNote, CopyCommand, detailHref, tr, trn,
+  NoteItem, NoteReply, AGENT_WARNING, may, RoleNote, CopyCommand, detailHref, RequestCard, tr, trn,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/revisao";
@@ -106,6 +106,7 @@ export default function Revisao({ view, tick }) {
             options=${SHOWS.map(([id, text]) => [id, text, narrowed(d, id, "").cards.length])} />
           ${show === "missing" ? html`<${Select} label=${tr("O que falta")} value=${what} all=${tr("Todos")} options=${Object.entries(MISSING)} onPick=${setWhat} test="f-missing" />` : null}
         </div>
+        ${location.hash.includes("?d=") ? null : html`<${RequestCard} />`}
         ${sent ? html`<p class="notice notice-ok" role="status" data-test="sent">${sent}</p>` : null}
         <p class="note" role="status" data-test="total">${trn("{n} spec", "{n} specs", found.cards.length)}</p>
         ${groups.map((g) => html`<${Group} key=${g.key} group=${g} data=${d} tick=${tick} onReply=${setReplying} />`)}
