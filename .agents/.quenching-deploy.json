@@ -968,6 +968,10 @@
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/ajuda.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/ajuda/model.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/configuracao/editors.js": "source",
