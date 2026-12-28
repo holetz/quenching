@@ -13,6 +13,160 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 14.1.0
+
+Minor release about delivery. The portal gains the read-only Entregas screen, the forecast of a milestone counts the queue
+ahead of it, estimates are compared with measured time, and a promotion no longer counts as delivered a spec whose changes
+a person discarded.
+
+**Before you upgrade.**
+
+- **Working hours are published.** Concluding a spec now stores the start and the length of each stretch in which the person
+  was engaged in its sessions, and that record is published with the specs. No setting turns it off: tell the people who
+  work in the repository first.
+- **Update every clone and machine that writes to the same store**, open sessions and portals included, and only then run
+  the upgrade action `3289-findings-log`. An older `cq` does not see a finding that became a spec and can register it again.
+
+- Measured whether test runs of different repositories on one machine need a shared worker budget: neither rule passed, so nothing changes; the figures are in the test cost standard.
+
+Targets: none — the measurement script, its figures and a standard of this repository; nothing a deploy installs changes.
+- `/quenching-git release` stops offering again what the primary already has: a `cherry picked` line that names a spec's merge proves the commits it brought when the copy is whole, `cq git promotion-branch` declares each empty copy itself, a spec already `released` is shown apart and out of the proposal, and `cq git release status` with no spec lists the open release specs in `openReleases` (3257).
+Targets: deploy
+- This repository has one script for a browser round over the portal, `scripts/portal_round.py`: it seeds and serves a throwaway store, and opens routes in both themes, both languages and the given widths (3268). No upgrade action.
+
+Targets: none — a script of this repository, not shipped by the deploy
+- The MCP signature of `task`, `worktree_acquire` and `window_close` now names `reason?`, and the help of `task` says `uncheck` needs a `reason` too, so an `add-files` or `uncheck` is no longer written without it (3270). No upgrade action.
+
+Targets: deploy
+- `agent-time` of one spec no longer reads the Claude Code sessions last written before the spec was created, times only the sessions of that spec, and parses each transcript once; the numbers it measures stay the same, and `--all` still reads everything (3271).
+Targets: deploy
+- The portal forecasts each milestone at its place in the `rank` queue, so the work ahead of it is counted: dates move later where several milestones are open, some milestones that read "No prazo" now read "Em risco", and Marcos and the milestone panel say the date assumes the ranking order (3274). No upgrade action.
+
+Targets: deploy
+- A human step can say who it depends on outside the team (`cq specs step-set --depends-on`) and records the day it was opened; the milestone panel separates what is blocked from the order between specs, the Marcos count covers only the first, `execute` proposes a step for a task blocked on someone outside and the PO's review follows the open ones up (3275). No upgrade action.
+
+Targets: deploy
+- The portal has a read-only "Entregas" screen for who manages: each milestone or epic with its date, forecast, effort left and impediments, what depends on someone outside the team, what changed since a day and who misses a date if a milestone moves ahead or gets more work (3276). No upgrade action.
+
+Targets: deploy
+- The seeded VS Code tasks gain `quenching: portal`, which runs `cq portal serve --open`: the portal opens in the browser with no command to type, and closing the terminal stops it. A repository that already has `.vscode/tasks.json` gets the task named by `cq doctor --workspace`, with the block to copy (3278).
+Targets: deploy
+- The `blocked:` and `unblocked:` lines stay in `## Discoveries` until major 15, not 14 (3280). No upgrade action.
+
+Targets: deploy
+### Added
+
+- `agentTime` keeps the time of commands left running in the background apart from the active time (`background`, `backgroundOpen`), and `specs effort` and the portal say the estimate is active time (spec 3281).
+
+### Changed
+
+- The estimate says its samples come from a single builder only where the finished specs, measured or not, have more than one builder (spec 3281).
+
+Targets: deploy
+### Added
+
+- `cq specs agent-time` also measures the person's engaged time in the sessions of a spec (pauses of at most 15 minutes between their messages and answers) into the new `humanTime` record, numbers only and covering the sessions only; `cq specs effort <id>` shows it beside the estimate, says `not measured` where there is no measure, and `--outside N` adds the minutes spent elsewhere (spec 3282).
+
+Targets: deploy
+### Added
+
+- A done spec shows the recorded estimate, the measured time and their ratio, and `specs flow` gives that ratio over its history window, by task count, with the number of specs behind it (spec 3283). An estimate changed after the build started is not counted.
+
+### Changed
+
+- An agent total counts a spec estimated from the history at the mean of its group instead of the p50, and says so; totals go up (spec 3283). The range of one spec stays p50 and p85.
+- The read of one spec parses the archived specs with no measured time only when one person built all the measured ones (spec 3283).
+
+Targets: deploy
+- A spec concluded with no agent time now stores why (`agentTime.reason`), `agent-time --coverage` shows the measured specs by builder and month with those still recoverable on this machine, and the estimate warns when every sample was built by one person (3284). No upgrade action.
+
+Targets: deploy
+- The request the portal copies for the PO carries only the direct milestones and projects of a spec; the inherited ones show apart in both dialogs with no remove control, and the PO playbook dates a milestone by the queue forecast (3287). No upgrade action.
+
+Targets: deploy
+- Portal: the Gantt button says it opens the Portfólio, a milestone chip on a card and a linked milestone in Projeto open the milestone panel, the milestone panel changes its owner (`milestone-set --expect-owner` guards a stale screen), and three slips of the Entregas screen and the singular of the progress charts read right (3288). No upgrade action.
+
+Targets: deploy
+- A finding given to a spec leaves the open findings at once: no list, count, queue or findings screen shows it. It stays in a log (`specs/artifacts/_findings-log/`), read by its id, by its spec (`findings --spec`, `show`, the detail of the spec in the portal) or with `--closed`. The archive of that spec settles it: resolved with the spec as proof, or open again when the spec was abandoned; closed in any other way, it stays with its spec. A finding closed before this version stays where it was, under "Mostrar fechados", and the detail of the spec that proves it names it too. `finding-new` still finds a repeat there, through a local index: with 10,000 findings it takes 0.3 s instead of 6.9 s. The upgrade action `3289-findings-log` prints `cq specs findings-settle`, which moves the findings already in a spec; nothing is lost before it runs, and a second run writes nothing (spec 3289).
+
+  Before you run it: update quenching in every clone and machine that writes to the same store. An older `cq` does not see the findings in the log: it answers that such an id does not exist, and its `finding-new` can register one of them again as new.
+
+Targets: upgrade action 3289-findings-log
+- `/release` of this repository now rehearses the bump in a throwaway clone and runs the tests that read the version before it writes anything, reports stale npm packages before the gate, and checks the dependencies of the commit being released.
+
+Targets: none — the release skill and its script are local to this repository
+- The portal browser round's throwaway store (`scripts/portal_round.py`) now holds a dated milestone, an epic of the two stories, a step waiting on someone outside and three specs delivered on past days, so the forecast, epic, step and simulation screens can be proved without a wrapper (3293).
+Targets: none — a script of this repository, not shipped to a target.
+- The portal counts one block on someone outside as one impediment: a blocked story that an open or proposed step holds is no longer counted beside the step, on the Marcos card and on the milestone and epic rows of Entregas. The detail lists keep both (3294). No upgrade action.
+
+Targets: deploy
+- Corrections from the review of the "Entregas" screen: `step-set --depends-on` asks the role of capturing; a step on an epic or a feature holds the milestones of its stories and shows on every epic that has them, and a closed one stays listed with its result once the story ends; what changed and the milestone history are read by the local day; a refused forecast and one past the ten-year horizon are said as such; the simulation command shows the seed it ran with (3296). No upgrade action.
+
+Targets: deploy
+- The request to the PO flow that the "Entregas" screen gives to copy names the milestone or the epic by its id alone (`marco <id>`, `épico #<id>`), and the screen shows the name beside the command. A quote or any other text in a name no longer enters what the agent reads, and two deliveries of one name give different requests. The PO flow reads the id, says the name and proposes the write, the order of the milestones included (3297). No upgrade action.
+
+Targets: deploy
+- A repair with a finding that no task title names is reported by `cq specs validate` (`sp-repair-untasked`) and, while the spec is not approved, does not pass the ready gate: `approved` is refused before the build. A repair already approved is not held (3298).
+
+Targets: deploy
+- `cq git promotion-branch` no longer counts as delivered a spec whose changes a conflict resolution discarded: the copy is reported in `discarded`, stays in the inventory and is never declared by the run. Only a person counts it as delivered, by naming it in `--resume --delivered <id>` (an agent brings their word with `--by human-in-context`), and `/quenching-git promote` stamps no `released` on it. Every resume repeats `declared`, and a hook that refuses the declaring commit now gets a remedy that works (3299).
+Targets: deploy
+- The mean that agent totals add is now calibrated by the same replay of the history as the p50 and p85, and never stands below the p50 of the spec, so totals built from the history change (spec 3300).
+
+Targets: deploy
+- Portal and forecast corrections (3301): the project dialog of a spec no longer offers a project the chosen specs all inherit, and lists it under "Herdados"; the note above the Entregas table has the padding of the card; the day of a finding's last change and of an OKR contribution is the local one, not the UTC one; the text of `cq specs forecast` says `beyond the horizon` instead of `None`; and `cq specs doctor` warns `sp-milestone-id-format` for an id of `specs.milestones` that no element can take, which is still read. No upgrade action.
+
+Targets: deploy
+- `effort --outside`, and `record humanTime --set outside=`, ask the role like every other effort write; a stored reason for no agent time no longer draws an open spec as started on the portfolio; `scripts/portal_round.py` drops its store when the terminal hangs up (3302).
+Targets: deploy
+- Under `shared.git.promotion: selective`, `cq specs record <id> released` (and `specs_write`) no longer accepts any id: a new or changed `date` is refused, writing nothing, while the inventory lists the spec as missing from the primary or in doubt (`sp-released-not-on-primary`) or when it cannot be read (`sp-released-unread`). The stamp now fetches `origin` first. Adding `version` to a stored date, the `merge` promotion and the trunk flow are unchanged (3304). A selective promotion begun on 14.0.0, whose record has no conflict mark, no longer counts any empty copy of that branch as delivered, one committed by hand included: they are reported in `discarded` and a person answers for them. No upgrade action.
+
+Targets: deploy
+### Fixed
+
+- `cq specs agent-time` never counts one minute of the person's attention in two sessions of a spec: `humanTime.bySession` keeps the engaged intervals of each session and `minutes` is the length of their union, whatever the order of the measures and also when a session is read shorter or is no longer on the machine. A record written before is still read, with the numbers it has (spec 3305).
+- **Published working hours:** the `humanTime` record that `cq specs agent-time --write` and the conclude of a spec store holds the start and the length of each engaged stretch of the person, not only a total. It is published with the specs, so it is public where the repository is, and cannot be reliably taken back. No setting turns it off: tell the people who work in a repository that installs quenching (spec 3305).
+
+Targets: deploy
+### Changed
+
+- Dependencies are up to date on patch and minor releases: a deploy writes `astral-sh/setup-uv` v10.4.2 into a Copilot setup workflow, and the OpenCode cache and quota plugins it installs ask for `@opentui/core` and `@opentui/solid` 0.9.19 in `package.json`. The development tools of this repository move to `coverage` 7.18.0, `pytest-xdist` 3.9.0, `ruff` 0.17.8 and `@types/node` 22.20.8, which a deploy does not install. No upgrade action (spec 3310).
+
+Targets: deploy
+
+### Pull requests
+
+- The patch and minor updates of the dependencies go in before release 14.1.0 (#1755, spec 3310)
+- feat(specs): A finding that becomes a spec leaves the open findings and the portal, and stays in a log no routine read loads (#1754, spec 3289)
+- fix(specs): The attention measured for a spec never counts one minute in two sessions (#1752, spec 3305)
+- fix(specs): Repair of the review of spec 3286 at decf7d0 (#1753, spec 3302)
+- A spec the primary still lacks cannot be stamped as released (#1751, spec 3304)
+- fix(release): A release runs every check that depends on it before it is published (#1749, spec 3290)
+- fix(specs): A repair spec validates with a finding that no task names (#1746, spec 3298)
+- fix(portal): Small corrections of the portal left by the round of 2026-12-28 (#1750, spec 3301)
+- The portal browser round's throwaway store has no milestone, epic or step (#1748, spec 3293)
+- The mean of a total follows the same calibration as the range of a spec (#1747, spec 3300)
+- fix(git): A promotion never counts as delivered a spec whose changes a person discarded (#1745, spec 3299)
+- fix(portal): One block on someone outside counts as one impediment, not two (#1744, spec 3294)
+- fix(portal): Redesign after repair 3295 (#1743, spec 3297)
+- feat(specs): The attention a person gave to a spec is measured in its sessions, beside the estimate (#1742, spec 3282)
+- fix(specs): The role check of step-set --depends-on, and five corrections of the delivery screen, proven by the repair 3295 (#1741, spec 3296)
+- fix(portal): Four portal controls lead where they say: the priority button, the milestone chip, the linked milestone and the milestone owner (#1739, spec 3288)
+- feat(specs): A finished spec is compared with the estimate recorded on it, and a total no longer adds medians (#1740, spec 3283)
+- The agent time of a spec shows the work left running in the background (#1736, spec 3281)
+- A request copied to the PO names only what a person linked, and a proposed due follows the queue (#1738, spec 3287)
+- A read-only management screen shows each milestone and epic with its date, its forecast and where a manager can act (#1737, spec 3276)
+- A release does not offer again the specs the primary already has (#1735, spec 3257)
+- feat(specs): An impediment names who it depends on, even outside the directory, and the portal separates it from the order between specs (#1732, spec 3275)
+- A finished spec with no agent time says why, and the coverage of the history is visible (#1734, spec 3284)
+- fix(mcp): The task signature the MCP server shows leaves out reason, so the first add-files call of most workers is refused (#1733, spec 3270)
+- perf(specs): agent-time reads every Claude Code transcript of the repository to measure one spec, and reaches its 90 s limit on a busy machine (#1731, spec 3271)
+- test(toolchain): Measure whether test runs of different repositories on one machine need a shared worker budget (#1714, spec 3074)
+- fix(portal): The portal's forecast of a milestone counts the queue ahead of it, not the whole throughput for each milestone (#1730, spec 3274)
+- a browser round over the portal has no shared script, so each build writes its own (#1729, spec 3268)
+- feat(portal): A VS Code task opens the portal in the browser, with no command to type (#1728, spec 3278)
+- Back-merge main → develop (2026-12-28) (#1726)
+
 ## 14.0.0
 
 Major release about the portal's Specs screens. Every item opens in one detail panel, Portfólio is one nested table, the

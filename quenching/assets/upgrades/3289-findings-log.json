@@ -1,5 +1,5 @@
 {
-  "version": "next",
+  "version": "14.1.0",
   "title": "Move the findings a spec took out of the open ones",
   "runner": "command",
   "applies": {
