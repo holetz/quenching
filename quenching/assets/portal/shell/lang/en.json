@@ -1820,5 +1820,7 @@
   "o dono da #{id} mudou depois que esta tela o leu, e nada foi gravado: feche, confira o dono atual e troque de novo": "the owner of #{id} changed after this screen read it, and nothing was written: close, check the current owner and change it again",
   "o prazo da #{id} mudou depois que esta tela o leu, e nada foi gravado: feche, confira o prazo atual e troque de novo": "the due date of #{id} changed after this screen read it, and nothing was written: close, check the current due date and change it again",
   "esta tela não informa o valor que mostrou, e nada foi gravado: recarregue a página, confira e envie de novo": "this screen does not say the value it showed, and nothing was written: reload the page, check and send again",
-  "`{name}` é um texto": "`{name}` is a text"
+  "`{name}` é um texto": "`{name}` is a text",
+  "Detalhe": "Detail",
+  "Fechar o detalhe": "Close the detail"
 }

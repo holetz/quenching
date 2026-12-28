@@ -317,6 +317,8 @@ export const SEGMENT_WORD = {
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
+// O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
+export const detailHref = (kind, id) => `${location.hash.split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
 export const unreadPanels = (panels) => panels
   .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 
