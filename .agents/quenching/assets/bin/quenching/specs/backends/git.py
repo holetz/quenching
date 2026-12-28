@@ -33,6 +33,7 @@ import subprocess
 import tempfile
 import time
 import zlib
+from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 from datetime import datetime
 from urllib.parse import unquote, urlsplit
 
@@ -50,6 +51,7 @@ from quenching.common.leak import (DenylistRefused, declared_denylist, guard_sto
                                    normalize_paths, patterns, pending_findings, pending_refusal,
                                    scan_text, store_refusal, unwritten)
 from quenching.common.remote import without_credentials
+from quenching.common.turn import turn
 from quenching.specs.backends.base import (BackendRefusal, SpecBackend, artifact_owner,
                                            check_artifact, require_store_writes)
 from quenching.specs.backends.lean_cache import LeanCache, lean_key
@@ -80,6 +82,7 @@ FETCH_TTL_S = 30
 TIP_MEMO_S = 1.0   # one read pass resolves the tip once; a longer-lived process re-reads it
 MAX_ATTEMPTS = 5
 RESERVE_ATTEMPTS = 40   # reserving an id: every creator racing for one may win a lap first
+PUSH_RACE_S = 10        # past its attempts, a sync that other writers keep beating goes on this long
 CACHE_VERSION = 1
 GIT_TIMEOUT_S = 120
 #: How long a fetch repeats itself while this `.git` will not take the tracking ref.
@@ -92,6 +95,8 @@ CREATE_DEADLINE_S = 30
 _OUT_OF_TIME = "the time limit for creating a spec ran out before the remote answered"
 NO_FETCH_ENV = "QUENCHING_SPECS_NO_FETCH"
 PENDING_PREFIX = "refs/quenching/pending/"
+#: Where the writes of one request of a host wait for their one push. No sync of the clone reads or sends it.
+HOST_PENDING_PREFIX = "refs/quenching/pending-host/"
 
 # A push the remote turned down because someone else moved the branch first — the one failure
 # that is retried. Anything else (auth, network, a protected branch) refuses at once.
@@ -438,7 +443,7 @@ class GitBackend(SpecBackend):
         self.last_sync: dict | None = None
         self._writer_id: str | None = None
         self._element_conflicts: list[dict] = []
-        self._actor_memo: tuple[str | None, dict] | None = None
+        self._actor_memo: tuple[tuple, dict] | None = None
 
     # -- the card -------------------------------------------------------------- #
     def card(self):
@@ -742,6 +747,8 @@ class GitBackend(SpecBackend):
         return (out.decode().strip() or None) if code == 0 else None
 
     never_reached = False                # a repository started here whose remote never answered
+    #: The `name` of the host whose request writes through this instance, carried by its events.
+    host_name: str | None = None
     #: Why nobody knows that this store is the right one (`open_backend`): every write refuses with it.
     undecided: dict | None = None
     pending_unread: str | None = None    # why the last read could not tell what is pending
@@ -1468,6 +1475,20 @@ class GitBackend(SpecBackend):
             held = self._kept[name] = (key, make())
         return held[1]
 
+    def kept_by_heads(self, name: str, make):
+        """`kept` under the two commits that decide what a read sees. Kept only when both were read
+        and still stand once `make` is done: a ref that moved in between keys nothing."""
+        if not self.keep_derived:
+            return make()
+        heads = self._heads()
+        held = self._kept.get(name)
+        if held is not None and held[0] == heads:
+            return held[1]
+        value = make()
+        if self._heads() == heads and not (self.tip_unread or self.pending_unread):
+            self._kept[name] = (heads, value)
+        return value
+
     def archive_key(self) -> tuple[tuple[int, str], ...]:
         """`(id, blob)` of every archived document."""
         snapshot = self._view()
@@ -1525,8 +1546,8 @@ class GitBackend(SpecBackend):
         self.write_specs([(info, text)])
 
     def write_specs(self, items: list[tuple[dict, str]]) -> None:
-        """Replace N documents in ONE local pending write — the batch a triage writes its
-        priorities with; the remote sees it at the next sync.
+        """Replace N documents in ONE local pending write — the batch a release stamp, a scrub
+        or an agent-time run writes with; the remote sees it at the next sync.
 
         Each item is checked against the blob its `info` was read at, on every attempt: a
         document that changed under the caller refuses the whole batch."""
@@ -2320,10 +2341,12 @@ class GitBackend(SpecBackend):
             changes[path] = text
 
     def author(self) -> str | None:
-        """Who an element's history names: the directory person, else git's author name."""
+        """Who an element's history names: the directory person, else git's author name, which is
+        never given where a host answers for the person of the request."""
+        from quenching.specs.directory import ACTING
         person = self._event_actor().get("actor") or {}
-        if person.get("id"):
-            return person["id"]
+        if person.get("id") or ACTING.get() is not None:
+            return person.get("id")
         code, out = self._idents["GIT_AUTHOR_IDENT"]
         name = out.partition("<")[0].strip() if code == 0 else ""
         return name if name and "@" not in name else None
@@ -2538,7 +2561,7 @@ class GitBackend(SpecBackend):
                 events.append(activity.make_event(
                     event_id=f"{prefix}-{self._writer()}-{len(events):02d}", at=at, kind=kind,
                     spec=spec_id, actor=self._event_actor(), fields=fields, scope=scope,
-                    override=override))
+                    override=override, host=self.host_name))
             if spec_id in wrote:
                 if len(events) == first:
                     events.append(activity.trace(f"{prefix}-{self._writer()}-{first:02d}", at,
@@ -2556,11 +2579,14 @@ class GitBackend(SpecBackend):
 
     def _event_actor(self) -> dict:
         """`match_actor` over the directory (the branch's `specs.people`, else the repository
-        file's) with the identity `_guard_identity` already read — once per instance and
-        `QUENCHING_ACTOR` value. Only the person id and `via` reach an event."""
-        from quenching.specs.directory import ACTOR_ENV, match_actor, read_directory
-        override = os.environ.get(ACTOR_ENV)
-        if self._actor_memo is not None and self._actor_memo[0] == override:
+        file's) with the identity `_guard_identity` already read — once per instance,
+        `QUENCHING_ACTOR` value and person of the request. A request a host answers for is that
+        person, by id (`via: host`), or nobody: never the identity of the process. Only the person
+        id and `via` reach an event."""
+        from quenching.specs.directory import ACTING, ACTOR_ENV, match_actor, read_directory
+        acting = ACTING.get()
+        key = (os.environ.get(ACTOR_ENV), acting)
+        if self._actor_memo is not None and self._actor_memo[0] == key:
             return self._actor_memo[1]
         specs = None
         text = self._config_text()
@@ -2575,14 +2601,19 @@ class GitBackend(SpecBackend):
             specs = obj.get("specs") if isinstance(obj, dict) else None
         people_raw = specs.get("people") if isinstance(specs, dict) else None
         people = read_directory({"people": people_raw or []})[0]
+        if acting is not None:
+            person = next((p for p in people if p["id"] == acting), None)
+            found = {"actor": person, "via": "host" if person else None, "ambiguous": []}
+            self._actor_memo = (key, found)
+            return found
         if "GIT_AUTHOR_IDENT" not in self._idents:
             code, out, _ = self._git("var", "GIT_AUTHOR_IDENT")
             self._idents["GIT_AUTHOR_IDENT"] = (code, out.decode("utf-8", "replace"))
         code, ident = self._idents["GIT_AUTHOR_IDENT"]
         name = ident.partition("<")[0].strip() if code == 0 else ""
         email = identity.ident_email(ident) if code == 0 else ""
-        found = match_actor(people, override=override, name=name or None, email=email or None)
-        self._actor_memo = (override, found)
+        found = match_actor(people, override=key[0], name=name or None, email=email or None)
+        self._actor_memo = (key, found)
         return found
 
     def _merged_events(self, base: str | None, mine: str, theirs: str | None) -> "_Blob | None":
@@ -2790,6 +2821,13 @@ class GitBackend(SpecBackend):
             raise _refusal("sp-git-read-only", f"the store mirror at {normalize_paths(self.mirror_dir)} is "
                            "read-only; nothing was written")
         self._guard_identity()
+        with turn(self.repo_root) as waited:
+            if waited:                  # whoever had the turn moved the heads a read resolved
+                self._heads_hint = None
+            return self._swap_local(apply, message)
+
+    def _swap_local(self, apply, message) -> dict[str, str]:
+        """The compare-and-swap of `_store_local`: what decides who wrote, turn or no turn."""
         for attempt in range(MAX_ATTEMPTS):
             if attempt:
                 time.sleep(random.uniform(0, 0.01 * 2 ** attempt))
@@ -2990,7 +3028,8 @@ class GitBackend(SpecBackend):
         with `--force-with-lease=<branch>:<T>`, so the branch always holds a single commit.
 
         Every attempt re-reads the pending ref; a stale lease fetches and retries up to
-        `MAX_ATTEMPTS`; a remote that refuses the rewrite receives the same tree as a
+        `MAX_ATTEMPTS`, and past them while the branch keeps moving (other writers are winning) and
+        `PUSH_RACE_S` has not passed; a remote that refuses the rewrite receives the same tree as a
         fast-forward child of T (`history: appended`), unless that tree is T's own. A push with no
         answer asks the remote (`_ask_landed`): one that landed is a success. A sync that
         would leave the remote tree as it is pushes nothing, except a collapse `collapse` asks
@@ -3010,11 +3049,16 @@ class GitBackend(SpecBackend):
         attempts = RESERVE_ATTEMPTS if alone else MAX_ATTEMPTS
         tip, fetched = (self._fetch(**limit), True) if alone else self._sync_tip()
         disputed = ""      # what git said, while the last refusal was a dispute for the ref
-        for attempt in range(attempts):
+        attempt, moved, stop = -1, 0, time.monotonic() + PUSH_RACE_S     # moved: last lap the tip did
+
+        def lap(n: int) -> bool:
+            return n < attempts or n < moved + attempts and time.monotonic() < stop
+
+        while lap(attempt := attempt + 1):
             if attempt:
                 # Full jitter, doubling: writers that collided once must not collide again.
-                pause = random.uniform(0, min(0.1 * 2 ** attempt, 1.6))
-                left = time_left()
+                pause = random.uniform(0, min(0.1 * 2 ** min(attempt, 4), 1.6))
+                left, before = time_left(), tip
                 time.sleep(pause if left is None else min(pause, left))
                 try:
                     if time_left() != 0:
@@ -3028,6 +3072,8 @@ class GitBackend(SpecBackend):
                                    "attempts to push; nothing was written"
                                    + (f"; git said: {disputed}" if disputed else ""),
                                    attempts=attempt)
+                if tip != before:
+                    moved = attempt
             tip, pending, replay = self._sync_replay(tip, fetched, drop) if not alone else \
                 (tip, None, {"view": self._snapshot(tip).blobs, "changes": {}, "conflicts": []})
             self._discarded = self._dropped_writes(pending, tip, drop, replay.get("base", {}))
@@ -3102,17 +3148,19 @@ class GitBackend(SpecBackend):
                                f"{said.strip() or code}; whether it was written is not known"
                                f"{kept}{again}", remote=self.remote)
             # A lock that stays ends the last attempt with git's own message.
-            if (refused and not disputed) or (disputed and attempt == attempts - 1):
+            if (refused and not disputed) or (disputed and not lap(attempt + 1)):
                 code_name = "sp-git-push-transport-retried" if _RETRIED_LINE in said \
                     else "sp-git-push-failed"
                 raise _refusal(code_name,
                                f"pushing branch '{self.branch}' to '{self.remote}' failed: "
                                f"{said.strip() or code}; nothing was written",
                                remote=self.remote,
-                               **({"unanswered": True} if code == GIT_NO_ANSWER else {}))
+                               **({"unanswered": True} if code == GIT_NO_ANSWER else {}),
+                               # the remote said no word: not holding it yet is no proof it never will
+                               **({"unconfirmed": True} if unsure else {}))
         raise _refusal("sp-git-cas-exhausted",
-                       f"branch '{self.branch}' kept moving — {attempts} attempts were "
-                       "rejected; nothing was written", attempts=attempts)
+                       f"branch '{self.branch}' kept moving — {attempt} attempts were "
+                       "rejected; nothing was written", attempts=attempt)
 
     def _ask_landed(self, tip: str | None, commit: str) -> tuple[bool | None, str | None]:
         """`(landed, the tip now)` of a push of `commit` over `tip` that got no answer, by one
@@ -3257,12 +3305,14 @@ class GitBackend(SpecBackend):
               timeout: int | None = None) -> tuple[int, str]:
         argv = ["push", "--quiet", "--porcelain", "--no-verify",
                 *([lease] if lease else []), self.remote, f"{commit}:refs/heads/{self.branch}"]
-        code, out, err = self._git(*argv, timeout=timeout)
+        # What git says is matched against `_TRANSPORT_MARKERS`: never in the person's language.
+        env = {**os.environ, "LC_ALL": "C"}
+        code, out, err = self._git(*argv, timeout=timeout, env=env)
         said = out.decode("utf-8", "replace") + err
         if code != 0 and any(marker in said for marker in _TRANSPORT_MARKERS):
             # A large repository drops the single RPC post: retry once with a bigger buffer over
             # HTTP/1.1, so no agent has to invent the configuration.
-            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout)
+            code, out, err = self._git(*_TRANSPORT_CONFIG, *argv, timeout=timeout, env=env)
             said = out.decode("utf-8", "replace") + err
             if code != 0:
                 said = f"{said.rstrip()}\n{_RETRIED_LINE}"
@@ -3541,15 +3591,23 @@ class GitBackend(SpecBackend):
                  if ":" in line}
         return sorted(found - {None})
 
-    def push(self, drop: tuple = (), collapse: bool = True) -> dict:
+    def drop_pending(self) -> None:
+        """Take back every unsent write of this instance's own pending ref, a host request's."""
+        if self.pending_ref.startswith(HOST_PENDING_PREFIX):
+            self._git("update-ref", "-d", self.pending_ref)
+            self._tip_memo = None
+
+    def push(self, drop: tuple = (), collapse: bool = True, judge=None) -> dict:
         """Send every pending write of the clone; `drop` discards those specs' local writes
         first and answers them as `discarded`, with what the branch keeps of them as `kept`. `collapse` also rewrites a branch that holds more
         than one commit when nothing is pending (`cq specs push`); the code-side sync points
-        pass False."""
+        pass False. `judge` runs before each attempt to push and writes nothing: it raises the
+        refusal of a write that may no longer be sent."""
+        apply = None if judge is None else lambda snapshot: (judge() or {}, None)
         self._discarded: list[dict] = []
         self._left: list[dict] = []
         dropped = tuple(int(d) for d in drop)
-        self._store(None, "", drop=dropped, collapse=collapse)
+        self._store(apply, "", drop=dropped, collapse=collapse)
         result = self.last_sync or {"commit": None, "history": "unchanged"}
         discarded, kept = self._discarded, self._left
         for _ in range(MAX_ATTEMPTS):
@@ -3557,7 +3615,7 @@ class GitBackend(SpecBackend):
             if not self._contended or time_left() == 0:
                 break
             try:
-                self._store(None, "", collapse=False)
+                self._store(apply, "", collapse=False)
             except BackendRefusal as refused:      # the first push landed: a warning, no error
                 message = ("the remote has what was sent first; the writes made meanwhile stayed "
                            f"pending: {refused.err['message']}")
@@ -3829,6 +3887,24 @@ def store_delta(before: dict, after: dict, conflicted: tuple = ()) -> dict:
 
 
 _STORES: dict[tuple[str, str], GitBackend] = {}
+#: The store the request of a host reads and writes through, in place of the process's (`store_loan.acting`).
+LENT: ContextVar[GitBackend | None] = ContextVar("quenching_lent_store", default=None)
+
+
+def lent_store(root: str) -> GitBackend | None:
+    """The store lent to this request for the repository at `root`, or None."""
+    held = LENT.get()
+    return held if held is not None and held.repo_root == os.path.abspath(find_repo_root(root)) else None
+
+
+def host_store(shared: GitBackend, token: str, host: str | None) -> GitBackend:
+    """A store over `shared`'s repository whose unsent writes are its own, under `token`, with its own writer of
+    the activity feed, no card and no fetch on a read: it reads what the remote held when last fetched."""
+    own = GitBackend(shared.repo_root, shared.remote, shared.branch, remote_url=shared.remote_url, card=None)
+    own.pending_ref = f"{HOST_PENDING_PREFIX}{own.branch}/{token}"
+    own.host_name, own.fetch_on_read = host, False
+    own._writer_id = activity.writer_token(f"host\0{token}")
+    return own
 
 
 def origin_url(repo: str) -> str | None:
@@ -3849,6 +3925,8 @@ def origin_url(repo: str) -> str | None:
 def open_git_backend(root: str, mirror_dir: str | None = None) -> tuple[SpecBackend | None, dict]:
     """The `git` store for this repository — one instance per repository and process, so the
     config loader and the commands share the one fetch."""
+    if mirror_dir is None and (held := lent_store(root)) is not None:
+        return held, {}
     repo = find_repo_root(root)
     key = (os.path.abspath(repo), mirror_dir or "")
     if key in _STORES:

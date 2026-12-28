@@ -159,7 +159,7 @@ measured as a miss — was found by `/quenching-components command-eval`, and ch
 `citation-check.sh` by proximity — no equivalent record exists for
 it, and the defect class that earned the rule (a cp1252 read, a hardcoded marketplace ref, a
 turn cap, a probe flaky across identical runs) has no counterpart in a tool with no LLM in its
-loop: it is deterministic and cheap to run (`citation-check.sh` ~0.26s, against this harness's full, non-deterministic `claude -p` sessions). That is reason to find
+loop: it is deterministic and cheap to run (no model session, against this harness's full, non-deterministic `claude -p` sessions). That is reason to find
 the rule plausible there too, never reason to assert what nobody has measured —
 [citation-verification.md](citation-verification.md) records the opportunistic route chosen
 instead: no dedicated measurement campaign, a red run's cause recorded when one actually happens.

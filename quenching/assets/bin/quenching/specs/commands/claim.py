@@ -6,10 +6,15 @@ could not answer).
 """
 from __future__ import annotations
 
+from quenching.common.leak import guard_store_write
 from quenching.specs import claims
 from quenching.specs.commands import promote
 from quenching.specs.commands.output import Emitter
 from quenching.specs.parse.records import is_revoked, unreadable_reason
+
+
+class _Leak(Exception):
+    """A label the leak gate refuses; its argument is the refusal."""
 
 
 def _infos(root: str, ids: list[str]) -> dict:
@@ -93,7 +98,12 @@ def cmd_claim(args, root: str, out: Emitter) -> int:
         if not claims.valid_id(spec_id):
             return out.emit_err(args.json, {"code": "sp-claim-id", "exit": 2,
                                             "message": f"not a spec id: {spec_id!r}"})
-        return _change(args, root, store, me, spec_id, out)
+        if action != "release" and args.label:    # it reaches the remote: judged as a store write is
+            try:
+                args.label = guard_store_write(args.label, root, None, _Leak)
+            except _Leak as refused:
+                return out.emit_err(args.json, refused.args[0])
+        return _change(args, root, store, me, claims.canonical(spec_id), out)
     except claims.ClaimError as e:
         return out.emit_err(args.json, {"code": "sp-claim-git", "exit": 2, "message": str(e),
                                         **({"hook": e.hook} if e.hook else {})})
@@ -104,7 +114,7 @@ def _list(args, root, store, me, out) -> int:
     at = claims.now()
     terminal = _terminal(root, sorted(found))
     unreadable = _unreadable(root, sorted(found))
-    rows = [{**claims.view({**lease, "spec": i}, me, at, terminal.get(i, False)),
+    rows = [{**claims.view({**lease, "spec": claims.canonical(i)}, me, at, terminal.get(i, False)),
              **({"unreadable": unreadable[i]} if i in unreadable else {})}
             for i, (_, lease) in sorted(found.items())]
     payload = {"ok": True, "action": "list", "scope": store.scope, "holder": me, "claims": rows}
@@ -115,7 +125,8 @@ def _list(args, root, store, me, out) -> int:
 def _change(args, root, store, me, spec_id, out) -> int:
     action = args.claim_action
     at = claims.now()
-    sha, lease = store.read(spec_id)
+    own = action in ("renew", "release")
+    sha, lease = store.read(spec_id, me, own)
     terminal = _terminal(root, [spec_id]).get(spec_id, False) if sha else False
     current = claims.view(lease, me, at, terminal) if sha else None
     base = {"action": action, "spec": spec_id, "scope": store.scope, "holder": me}
@@ -140,8 +151,13 @@ def _change(args, root, store, me, spec_id, out) -> int:
             return 0
         if not current["mine"]:
             return held("not-holder", current)
-        if not store.swap(spec_id, None, sha):
-            return held("lost", _reread(store, spec_id, me, root))
+        while True:
+            if not store.swap(spec_id, None, sha):
+                return held("lost", _reread(store, spec_id, me, root))
+            sha, lease = store.read(spec_id, me, own)      # another padding of the id, this machine's too
+            left = claims.view(lease, me, at, terminal) if sha else None
+            if not left or not left["mine"] or claims.revoking(left):
+                break
         out.emit(args.json, {"ok": True, **base, "released": True}, f"{spec_id}: released")
         return 0
 
@@ -173,7 +189,7 @@ def _change(args, root, store, me, spec_id, out) -> int:
     lease_new = write(current, sha)
     if lease_new is None and action == "renew":
         # a sibling write of this machine: read again and try once more
-        sha, lease = store.read(spec_id)
+        sha, lease = store.read(spec_id, me, own)
         again = claims.view(lease, me, at, terminal) if sha else None
         if again and again["mine"] and again["live"]:
             lease_new = write(again, sha)
@@ -185,7 +201,10 @@ def _change(args, root, store, me, spec_id, out) -> int:
         try:
             revoked = _revoked(root, spec_id)
         except claims.ClaimError:
-            store.swap(spec_id, None, written[-1])
+            if current and current["live"]:
+                _give_back(store, spec_id, sha, written[-1])
+            else:
+                store.swap(spec_id, None, written[-1])
             raise
         if revoked:
             store.swap(spec_id, None, written[-1])
@@ -194,6 +213,8 @@ def _change(args, root, store, me, spec_id, out) -> int:
                      f"{spec_id}: not reserved — its approval was revoked: "
                      f"{revoked.get('reason') if isinstance(revoked, dict) else revoked}")
             return 1
+    if action == "take":
+        store.drop_others(spec_id)
     payload = {"ok": True, **base, "lease": claims.view(lease_new, me, at), **unread}
     if action == "take" and current and not current["mine"]:
         payload["taken"] = current
@@ -204,8 +225,17 @@ def _change(args, root, store, me, spec_id, out) -> int:
     return 0
 
 
+def _give_back(store, spec_id: str, before: str, written: str) -> None:
+    """Put the live lease the write replaced back. A remote that refuses it too keeps the new one:
+    the spec is never left with none."""
+    try:
+        store.swap(spec_id, before, written)
+    except claims.ClaimError:
+        pass
+
+
 def _reread(store, spec_id, me, root) -> dict | None:
-    sha, lease = store.read(spec_id)
+    sha, lease = store.read(spec_id, me)
     if sha is None:
         return None
     return claims.view(lease, me, claims.now(), _terminal(root, [spec_id]).get(spec_id, False))

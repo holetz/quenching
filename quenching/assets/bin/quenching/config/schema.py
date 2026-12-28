@@ -1,7 +1,7 @@
 """The key registry: every configuration key, once, with what an editor needs to show and write it.
 
-One entry per editable leaf (`shared.autonomy.maxWorkers`) and one per structured catalog, which
-is read-only (`specs.subjects`). Each entry carries its type, default, category, scope, reader and
+One entry per leaf (`shared.autonomy.maxWorkers`) and one per structured catalog
+(`specs.subjects`), whose shape is in `guide/layout.json`. Each entry carries its type, default, category, scope, reader and
 its copy in English and pt-BR. `cq config schema` prints it for the OpenCode settings page;
 `cq config set` validates against it; `test_config_schema.py` holds it equal to
 `plugin-configuration.md`'s table and to the seed.
@@ -25,6 +25,8 @@ from quenching.common.machine import DEFAULTS as MACHINE_GUARD
 from quenching.common.output import printable
 from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
+from quenching.config.done import DEFAULTS as DONE
+from quenching.config.guide import layout, misfit
 from quenching.config.host import DEFAULTS as WORK_HOST
 from quenching.session.commands.context import BUDGETS
 from quenching.session.cachebar import COST_STYLES, DEFAULTS as CACHE_BAR, TTL_CHOICES
@@ -57,7 +59,7 @@ _ENTRIES: list[dict] = []
 def _k(key: str, type_: str, default, category: str, scope: str, reader: str,
        en: tuple[str, str], pt: tuple[str, str], **extra) -> None:
     _ENTRIES.append({"key": key, "type": type_, "default": default, "category": category,
-                     "scope": scope, "reader": reader, "editable": type_ != "object",
+                     "scope": scope, "reader": reader,
                      "copy": {"en": {"title": en[0], "summary": en[1]},
                               "pt-BR": {"title": pt[0], "summary": pt[1]}}, **extra})
 
@@ -368,11 +370,11 @@ _k("shared.quota.showSonnet", "boolean", QUOTA_BAR["showSonnet"], "quota", "eith
    ("Show per-model weeks", "The detail also lists the Sonnet and Opus weekly windows when they come."),
    ("Mostrar semanas por modelo", "O detalhe também lista as janelas semanais do Sonnet e do Opus quando vierem."))
 _k("shared.hooks", "object", {}, "autonomy", "project", "the command that owns the event",
-   ("Hooks", "Commands run on flow events; edit in the file."),
-   ("Hooks", "Comandos executados em eventos do fluxo; edite no arquivo."))
+   ("Hooks", "Commands run on flow events."),
+   ("Hooks", "Comandos executados em eventos do fluxo."))
 _k("shared.profiles", "object", None, "autonomy", "project", "cq deploy",
-   ("Installed profiles", "Which fronts are installed; edit in the file."),
-   ("Perfis instalados", "Quais frentes estão instaladas; edite no arquivo."))
+   ("Installed profiles", "Which fronts are installed."),
+   ("Perfis instalados", "Quais frentes estão instaladas."))
 
 # — Specs and cards —
 _k("backend", "enum", "git", "specs", "project", "store selection",
@@ -380,8 +382,8 @@ _k("backend", "enum", "git", "specs", "project", "store selection",
    ("Armazenamento das specs", "Aceito e ignorado: as specs ficam sempre na branch quenching."),
    choices=["git"])
 _k("specs.card", "object", None, "specs", "project", "the card layer",
-   ("Card provider", "The tracker card beside each spec, off unless declared; edit in the file."),
-   ("Provedor de card", "O card no tracker ao lado de cada spec, desligado se não for declarado; edite no arquivo."))
+   ("Card provider", "The tracker card beside each spec, off unless declared."),
+   ("Provedor de card", "O card no tracker ao lado de cada spec, desligado se não for declarado."))
 _k("specs.cardAt", "enum", None, "specs", "project", "the card layer",
    ("Card created at", "When the card is created."), ("Card criado em", "Quando o card é criado."),
    choices=["capture"])
@@ -400,9 +402,9 @@ _k("specs.estimate.writeOnly", "paths", [], "specs", "project", "cq specs estima
    ("Caminhos só de escrita", "Caminhos gerados ou editados por ferramenta que a estimativa lista e não conta."))
 _k("specs.release.testCost", "object", None, "specs", "project", "cq specs test-cost",
    ("Test-cost gate", "The estimator, the optional actual-cost reader, the total threshold and "
-                      "its currency, run before a release; edit in the file."),
+                      "its currency, run before a release."),
    ("Trava de custo dos testes", "O estimador, o leitor opcional do custo real, o limite total "
-                                 "e a moeda, rodados antes de um release; edite no arquivo."))
+                                 "e a moeda, rodados antes de um release."))
 _k("specs.release.testIndex", "string", None, "specs", "project", "cq specs test-cost",
    ("Test index", "Repo-relative path, with {id}, of the file listing one spec's tests."),
    ("Índice de testes", "Caminho no repositório, com {id}, do arquivo que lista os testes de "
@@ -414,9 +416,9 @@ _k("specs.release.maxAgeDays", "integer", None, "specs", "project", "cq specs fl
                                   "alerta; ausente, sem alerta."), minimum=1)
 _k("specs.release.cadence", "object", None, "specs", "project", "cq specs flow, context",
    ("Release cadence", "`{days, anchor}`: a release is due every `days` days from the `anchor` "
-                       "date; a reminder, never a release. Edit in the file."),
+                       "date; a reminder, never a release."),
    ("Cadência do release", "`{days, anchor}`: um release é esperado a cada `days` dias desde a "
-                           "data `anchor`; lembrete, nunca um release. Edite no arquivo."))
+                           "data `anchor`; lembrete, nunca um release."))
 _k("specs.release.window", "object", None, "specs", "project",
    "cq git window show, open, check, pr merge",
    ("Release window", "`open` and `close`: the commands the release flow announces, never run by "
@@ -424,7 +426,7 @@ _k("specs.release.window", "object", None, "specs", "project",
                       "the file."),
    ("Janela do release", "`open` e `close`: os comandos que o flow do release anuncia, nunca "
                          "executados pelo cq; `ignore`: globs dos arquivos compartilhados que a "
-                         "janela não compara. Edite no arquivo."))
+                         "janela não compara."))
 _k("specs.release.executorRoot", "string", None, "specs", "project", "cq git release status",
    ("Release executor folder", "Repo-relative path, with {id}, where the release flow writes the "
                                "executor of the consolidated tests."),
@@ -447,11 +449,10 @@ _k("specs.release.workItemType", "string", None, "specs", "project", "cq git rel
 _k("specs.release.uncheckedExceptions", "object", None, "specs", "project",
    "cq toolchain outdated",
    ("Dependencies let through unchecked", "A list of `{dependency, reason}` for what cannot be checked "
-                                          "for vulnerabilities; it never covers one that was found. "
-                                          "Edit in the file."),
+                                          "for vulnerabilities; it never covers one that was found."),
    ("Dependências aceitas sem verificação", "Uma lista de `{dependency, reason}` para o que não pode ser "
                                             "verificado quanto a vulnerabilidades; nunca cobre uma "
-                                            "encontrada. Edite no arquivo."))
+                                            "encontrada."))
 _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    "cq toolchain outdated",
    ("Vulnerability that stops a release", "From this severity a known vulnerability of a dependency "
@@ -461,6 +462,12 @@ _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
                                           "de uma dependência para o release, e uma dependência que não pôde "
                                           "ser verificada também; ausente, as duas são só relatadas."),
    choices=["low", "moderate", "high", "critical"])
+_k("specs.hostWrites", "strings", [], "specs", "project",
+   "the portal, under a host that answers for people",
+   ("Writes a host may make", "What a host of the portal may write for a person: `rank` is the only one; absent, "
+                              "none."),
+   ("Escritas de um anfitrião", "O que um anfitrião do portal pode gravar por uma pessoa: `rank` é a única; "
+                                "ausente, nenhuma."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),
@@ -478,8 +485,8 @@ for _name, _en, _pt in (
         ("okrs", "Objectives", "Objetivos"),
         ("projects", "Projects", "Projetos")):
     _k(f"specs.{_name}", "object", None, "specs", "project", "cq specs",
-       (_en, "A structured catalog; edit in the file."),
-       (_pt, "Um catálogo estruturado; edite no arquivo."))
+       (_en, "A structured catalog."),
+       (_pt, "Um catálogo estruturado."))
 
 # — Git and PR —
 for _name, _en, _pt in (
@@ -527,14 +534,14 @@ _k("proof.ratchetPath", "string", None, "proof", "project", "cq proof",
    ("Ratchet file", "Where the coverage ratchet is stored."),
    ("Arquivo da catraca", "Onde a catraca de cobertura fica."))
 _k("proof.layers", "object", None, "proof", "project", "cq proof",
-   ("Proof layers", "The declared test layers; edit in the file."),
-   ("Camadas de prova", "As camadas de teste declaradas; edite no arquivo."))
+   ("Proof layers", "The declared test layers."),
+   ("Camadas de prova", "As camadas de teste declaradas."))
 _k("proof.orderProof", "string", None, "proof", "project", "cq proof",
    ("Order proof", "How test order independence is proven where no CI flag can be read."),
    ("Prova de ordem", "Como a independência de ordem dos testes é provada quando não há flag legível no CI."))
 _k("proof.cost", "object", None, "proof", "project", "cq proof",
-   ("Test cost contract", "The test suite's cost budget; edit in the file."),
-   ("Contrato de custo dos testes", "O orçamento de custo da suíte; edite no arquivo."))
+   ("Test cost contract", "The test suite's cost budget."),
+   ("Contrato de custo dos testes", "O orçamento de custo da suíte."))
 
 # — Operations —
 _k("ops.opsRoot", "string", None, "ops", "project", "cq ops",
@@ -589,16 +596,19 @@ _k("shared.machineGuard.maxGpuPercent", "number", MACHINE_GUARD["maxGpuPercent"]
    ('Limite de GPU (%)', 'Uso ou memória da GPU, lida só com `--gpu`.'), minimum=0)
 
 _k("shared.mcp", "object", None, "ops", "project", "cq deploy",
-   ("MCP registration", "Overrides the mount and the Python prefix of the MCP server deploy always registers; edit in the file."),
-   ("Registro do MCP", "Sobrescreve o mount e o prefixo de Python do servidor MCP que o deploy sempre registra; edite no arquivo."))
+   ("MCP registration", "Overrides the mount and the Python prefix of the MCP server deploy always registers."),
+   ("Registro do MCP", "Sobrescreve o mount e o prefixo de Python do servidor MCP que o deploy sempre registra."))
 
-_k("shared.dispatch", "object", None, "ops", "project", "cq deploy",
-   ("Hook dispatcher", "The PreToolUse timeout of the hook dispatcher and the repository's own hook bodies it runs in the same process (PreToolUse, PostToolUse, SessionStart, Stop or SubagentStop), each with an optional `if` list of permission rules; edit in the file."),
-   ("Despachante de hooks", "O timeout do PreToolUse do despachante de hooks e os corpos de hook do próprio repositório que ele roda no mesmo processo, cada um com uma lista `if` opcional de regras de permissão; edite no arquivo."))
+_k("shared.dispatch.timeout", "integer", None, "ops", "project", "cq deploy",
+   ("Hook dispatcher timeout (seconds)", "How long the client waits for the hooks that run before a tool."),
+   ("Tempo limite do despachante de hooks (segundos)", "Quanto o cliente espera pelos hooks que rodam antes de uma ferramenta."), minimum=6)
+_k("shared.dispatch.bodies", "object", None, "ops", "project", "cq deploy",
+   ("Hook bodies of the repository", "The repository's own hook bodies the dispatcher runs in the same process (PreToolUse, PostToolUse, SessionStart, Stop or SubagentStop), each with an optional `if` list of permission rules."),
+   ("Corpos de hook do repositório", "Os corpos de hook do próprio repositório que o despachante roda no mesmo processo, cada um com uma lista `if` opcional de regras de permissão."))
 
 _k("shared.opencodeModels", "object", None, "ops", "project", "cq deploy",
-   ("OpenCode model pins", "Maps each source model band (`opus`, `sonnet`) to the host's `providerID/modelID`; cq deploy writes it as `model:` in `.opencode/agents/` so a worker does not inherit the caller's model, and warns when a band has no entry. Edit in the file."),
-   ("Pins de modelo no OpenCode", "Mapeia cada faixa de modelo da fonte (`opus`, `sonnet`) para o `providerID/modelID` do host; o cq deploy escreve como `model:` em `.opencode/agents/` para o worker não herdar o modelo do chamador, e avisa quando uma faixa não tem entrada. Edite no arquivo."))
+   ("OpenCode model pins", "Maps each source model band (`opus`, `sonnet`) to the host's `providerID/modelID`; cq deploy writes it as `model:` in `.opencode/agents/` so a worker does not inherit the caller's model, and warns when a band has no entry."),
+   ("Pins de modelo no OpenCode", "Mapeia cada faixa de modelo da fonte (`opus`, `sonnet`) para o `providerID/modelID` do host; o cq deploy escreve como `model:` em `.opencode/agents/` para o worker não herdar o modelo do chamador, e avisa quando uma faixa não tem entrada."))
 
 _k("shared.projections", "strings", [], "ops", "project", "cq deploy",
    ("Client projections", "The client file families cq deploy writes from the same source; `github` writes `.github/agents/`, `.github/instructions/` and `.github/workflows/copilot-setup-steps.yml`, and seeds `REVIEW.md`."),
@@ -653,6 +663,33 @@ _k("shared.portal.brand.accent", "string", None, "portal", "project", "cq portal
    ("Cor de destaque do portal", "`#rrggbb`: a ação principal e o que espera uma pessoa; o portal "
                                  "escolhe a cor do texto sobre ela. Sem ela, o azul padrão."),
    pattern=r"#[0-9a-fA-F]{6}", example="#2456d6")
+_k("shared.portal.board.doneDays", "integer", DONE["board"]["doneDays"], "portal", "project", "cq portal serve",
+   ("Days a concluded spec stays on the board", "The Concluída step keeps what was concluded in the last this "
+                                                "many days; 0 turns this rule off."),
+   ("Dias de uma spec concluída no quadro", "O passo Concluída guarda o que foi concluído nos últimos tantos "
+                                            "dias; 0 desliga esta regra."), minimum=0)
+_k("shared.portal.board.keepUnreleased", "boolean", DONE["board"]["keepUnreleased"], "portal", "project",
+   "cq portal serve",
+   ("Keep on the board what no release shipped", "Also keep a concluded spec closed since the last release "
+                                                 "the store records and with no release of its own."),
+   ("Manter no quadro o que não saiu em release", "Mantém também a spec concluída desde a última release que o "
+                                                  "store registra e sem release própria."))
+_k("shared.portal.gantt.showDone", "boolean", DONE["gantt"]["showDone"], "portal", "project", "cq portal serve",
+   ("Show concluded specs on the Gantt", "The starting state of the Gantt's control; a hidden concluded spec "
+                                         "still counts in progress."),
+   ("Mostrar concluídas no Gantt", "O estado inicial do controle do Gantt; uma concluída escondida continua "
+                                   "contando no avanço."))
+_k("shared.portal.gantt.doneDays", "integer", DONE["gantt"]["doneDays"], "portal", "project", "cq portal serve",
+   ("Days a concluded spec stays on the Gantt", "When concluded specs are shown, the ones concluded in the last "
+                                                "this many days; 0 turns this rule off."),
+   ("Dias de uma spec concluída no Gantt", "Com as concluídas à mostra, as concluídas nos últimos tantos dias; "
+                                           "0 desliga esta regra."), minimum=0)
+_k("shared.portal.gantt.keepUnreleased", "boolean", DONE["gantt"]["keepUnreleased"], "portal", "project",
+   "cq portal serve",
+   ("Keep on the Gantt what no release shipped", "When concluded specs are shown, also the ones closed since the "
+                                                 "last release the store records and with no release of their own."),
+   ("Manter no Gantt o que não saiu em release", "Com as concluídas à mostra, também as concluídas desde a última "
+                                                 "release que o store registra e sem release própria."))
 
 REGISTRY: dict[str, dict] = {entry["key"]: entry for entry in _ENTRIES}
 
@@ -686,6 +723,24 @@ def scope_of(key: str) -> str | None:
         if found:
             return found["scope"]
     return None
+
+
+#: The layers a key of each scope is written in, the weakest first: the last one that declares it is in force.
+LAYERS_OF = {"project": ("project",), "machine": ("user", "project", "local"), "either": ("user", "local", "project"),
+             "private": ("user", "local")}
+#: A project key a person may also declare for every repository of theirs; the project's list replaces it.
+_ALSO_USER = ("shared.gitIdentity.allowedEmails",)
+
+
+def layers_of(key: str) -> tuple[str, ...]:
+    """The layers a registered `key` may be written in, from the weakest to the strongest. The store branch takes the
+    specs keys its `quenching.json` declares."""
+    from quenching.specs.config import BRANCH_CONFIG_KEYS   # deferred: specs imports config
+    layers = LAYERS_OF[REGISTRY[key]["scope"]]
+    if key in _ALSO_USER:
+        return ("user", *layers)
+    name, _, rest = key.partition(".")
+    return (*layers, "branch") if name == "specs" and rest in BRANCH_CONFIG_KEYS else layers
 
 
 def unknown_leaves(document: dict) -> list[str]:
@@ -779,9 +834,15 @@ def validate(key: str, value) -> tuple[object, str | None]:
     spec = REGISTRY.get(key)
     if spec is None:
         return None, f"unknown key: {key}"
-    if not spec["editable"]:
-        return None, f"{key} is a structured catalog; edit it in the file"
+    return fits(spec, key, value, layout()["keys"][key].get("editor"))
+
+
+def fits(spec: dict, key: str, value, editor: dict | None = None) -> tuple[object, str | None]:
+    """`validate` over an entry that may not be of the registry: a setting an extension of the portal declares."""
     kind = spec["type"]
+    if kind == "object":
+        why = misfit(editor, value, key)
+        return (None, why) if why else (value, None)
     if kind in ("integer", "number"):
         ok = isinstance(value, int) if kind == "integer" else isinstance(value, (int, float))
         if not ok or isinstance(value, bool):
@@ -809,4 +870,4 @@ def schema() -> dict:
     return {"scopes": list(SCOPES),
             "categories": [{"id": cid, "title": {"en": en, "pt-BR": pt}}
                            for cid, en, pt in CATEGORIES],
-            "keys": [dict(e) for e in _ENTRIES]}
+            "keys": [{**e, "layers": list(layers_of(e["key"]))} for e in _ENTRIES]}

@@ -16,13 +16,13 @@ import json
 import os
 import re
 import secrets
-import shlex
 import tempfile
 import time
 
 from quenching.common.config import load_config, namespace
 from quenching.common.git import _git_run
 from quenching.common.identity import CLAIM_REFS, LEASE_EMAIL, NONE, current_session
+from quenching.common.output import shell_line
 from quenching.common.remote import without_credentials
 from quenching.specs.backends.base import require_store_writes
 
@@ -57,6 +57,12 @@ class ClaimError(Exception):
 
 def valid_id(spec_id: str) -> bool:
     return bool(_ID.match(str(spec_id))) and ".." not in str(spec_id)
+
+
+def canonical(spec_id) -> str:
+    """The id a lease belongs to: a numeric one whatever zeros pad it, so `0042` and `42` are one."""
+    text = str(spec_id)
+    return str(int(text)) if text.isascii() and text.isdigit() else text
 
 
 def now() -> datetime.datetime:
@@ -147,6 +153,9 @@ class Store:
     def __init__(self, root: str, remote: str = "origin"):
         self.root = root
         self.remote = remote
+        # `{id: ref name}` of the lease the last `read` picked: the ref a `swap` then moves. An
+        # older version wrote padded ids as they came, and that lease stays on its own ref.
+        self._picked: dict[str, str] = {}
         code, _, _ = _git_run(root, "remote", "get-url", "--", remote)
         if code not in (0, 2):
             raise ClaimError(f"git could not read the remote: {without_credentials(remote)}")
@@ -160,8 +169,10 @@ class Store:
 
     # — reading —
     def heads(self, spec_id: str | None = None) -> dict[str, str]:
-        """`{id: sha}` of the claim refs, one id or all, read from the remote (or locally)."""
-        pattern = CLAIMS + (str(spec_id) if spec_id is not None else "*")
+        """`{ref id: sha}` of the claim refs, all or those of one spec (every padding of its id),
+        read from the remote (or locally)."""
+        wanted = None if spec_id is None else canonical(spec_id)
+        pattern = CLAIMS + ("*" if wanted is None else f"*{wanted}" if wanted.isdigit() else wanted)
         if self.scope == "local":
             out = self._git("for-each-ref", "--format=%(objectname) %(refname)", pattern)
         else:
@@ -170,7 +181,9 @@ class Store:
         for line in out.splitlines():
             sha, _, ref = line.strip().partition(" " if self.scope == "local" else "\t")
             if ref.startswith(CLAIMS):
-                found[ref[len(CLAIMS):]] = sha
+                name = ref[len(CLAIMS):]
+                if wanted is None or canonical(name) == wanted:
+                    found[name] = sha
         return found
 
     def _fetch(self, ids: list[str]) -> None:
@@ -189,12 +202,37 @@ class Store:
             return {}
         return value if isinstance(value, dict) else {}
 
-    def read(self, spec_id: str) -> tuple[str | None, dict]:
-        sha = self.heads(spec_id).get(str(spec_id))
-        if sha is None:
+    def read(self, spec_id: str, me: str = "", own: bool = False) -> tuple[str | None, dict]:
+        """The one lease that speaks for the spec. With more than one ref: a revocation under way,
+        else another machine's live lease, else this machine's live one (`own`, for a renewal or a
+        release: this machine's first), else the unpadded ref, the same for every machine."""
+        wanted = canonical(spec_id)
+        heads = self.heads(wanted)
+        if not heads:
+            self._picked[wanted] = wanted
             return None, {}
-        self._fetch([str(spec_id)])
-        return sha, self.lease(sha)
+        self._fetch(sorted(heads))
+        at = now()
+
+        def rank(name: str) -> tuple:
+            found = view(self.lease(heads[name]), me, at)
+            mine = found["mine"] if own else found["mine"] and found["live"]
+            other = found["live"] and not found["mine"]
+            first, second = (mine, other) if own else (other, mine)
+            return (not revoking(found), not first, not second, name != wanted, name)
+
+        name = min(heads, key=rank) if len(heads) > 1 else next(iter(heads))
+        self._picked[wanted] = name
+        return heads[name], self.lease(heads[name])
+
+    def drop_others(self, spec_id: str) -> None:
+        """Delete the spec's refs other than the one `read` picked: after a `take`, the taken lease
+        is the only one."""
+        wanted = canonical(spec_id)
+        for name, sha in self.heads(wanted).items():
+            if name != self._picked.get(wanted, wanted):
+                self._swap_ref(name, None, sha)
+        invalidate()
 
     def read_all(self) -> dict[str, tuple[str, dict]]:
         heads = self.heads()
@@ -224,12 +262,12 @@ class Store:
         there first. `new=None` deletes; `expected=None` demands the ref be absent."""
         require_store_writes()
         try:
-            return self._swap(spec_id, new, expected)
+            return self._swap_ref(self._picked.get(canonical(spec_id), str(spec_id)), new, expected)
         finally:
             invalidate()  # won or lost, the claim refs moved: no cached snapshot is current
 
-    def _swap(self, spec_id: str, new: str | None, expected: str | None) -> bool:
-        ref = CLAIMS + str(spec_id)
+    def _swap_ref(self, name: str, new: str | None, expected: str | None) -> bool:
+        ref = CLAIMS + name
         pre_push = None
         if self.scope == "local":
             if new is None:
@@ -250,13 +288,13 @@ class Store:
             return True
         # Refused: the swap lost when the ref no longer holds what was expected (another writer
         # moved it); a ref still at the expected value means git refused for another reason.
-        if self.heads(spec_id).get(str(spec_id)) != expected:
+        if self.heads(name).get(name) != expected:
             return False
         if pre_push:
             rules = _gate_rules(f"{out}\n{err}")
             named = f"; rules: {', '.join(rules)}" if rules else ""
             # A dry run runs the hook and publishes nothing, and the push guard lets it through.
-            again = shlex.join(["git", "push", "--dry-run", lease, *target])
+            again = shell_line(["git", "push", "--dry-run", lease, *target])
             # git records a negative code for a hook it could not start
             said = ("did not run (git could not start it: check its interpreter)" if pre_push < 0
                     else f"refused the push (exit {pre_push}){named}")
@@ -393,9 +431,14 @@ def _read(root: str, remote: str, fetch: bool) -> dict:
                 sha, _, ref = line.strip().partition(" ")
                 if ref.startswith(REMOTE_CLAIMS):
                     found[ref[len(REMOTE_CLAIMS):]] = (sha, store.lease(sha))
-        snap.update(available=True, scope=store.scope,
-                    leases={i: lease for i, (_, lease) in found.items()},
-                    unreadable=sorted(i for i, (_, lease) in found.items() if not lease))
+        leases: dict[str, dict] = {}
+        for name, (_, lease) in sorted(found.items()):
+            key = canonical(name)
+            # two refs of one spec: the one that lasts longer speaks for it
+            if key not in leases or str(lease.get("expires", "")) > str(leases[key].get("expires", "")):
+                leases[key] = lease
+        snap.update(available=True, scope=store.scope, leases=leases,
+                    unreadable=sorted(i for i, lease in leases.items() if not lease))
     except ClaimError:
         pass
     return snap
@@ -404,7 +447,7 @@ def _read(root: str, remote: str, fetch: bool) -> dict:
 def reading(snap: dict, spec_id, terminal: bool = False) -> dict | None:
     """What a chooser needs of one spec's lease — `{holder, label, expires, mine, live}` — or
     `None` when the spec holds none (or the snapshot could not be read)."""
-    lease = snap["leases"].get(str(spec_id))
+    lease = snap["leases"].get(canonical(spec_id))
     if lease is None:
         return None
     v = view({**lease, "spec": str(spec_id)}, snap["me"], snap["at"], terminal)

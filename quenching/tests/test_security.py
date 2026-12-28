@@ -68,6 +68,12 @@ class SecurityQuestions(unittest.TestCase):
             hooks_path(shipped)
             self.assertEqual(("relaxed", "warn"),
                              (leak_check(root).state, leak_check(root).details["leakCheck"]))
+            self.assertFalse(leak_check(root).details["declared"])
+            config = root / ".agents" / "quenching.json"
+            for value, declared in (("warn", True), ("wrn", False)):
+                config.write_text(f'{{"shared": {{"git": {{"leakCheck": "{value}"}}}}}}', encoding="utf-8")
+                got = leak_check(root)
+                self.assertEqual(("relaxed", declared), (got.state, got.details["declared"]), value)
             (root / ".agents" / "quenching.json").write_text(
                 '{"shared": {"git": {"leakCheck": "block"}}}', encoding="utf-8")
             self.assertEqual("present", leak_check(root).state)
@@ -386,10 +392,14 @@ class SecurityQuestions(unittest.TestCase):
     def test_agent_grants_reads_an_env_and_flag_values_as_one_interpreter(self):
         whole = ["Bash(env --unset HOME python3:*)", "Bash(env -C /tmp python3:*)",
                  "Bash(env FOO=1 python3 -c:*)", "Bash(env -S python3 -c:*)", "Bash(node -e:*)",
-                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)"]
+                 "Bash(bash -lc:*)", "Bash(python3 -W ignore -c:*)", "Bash(python3 -X dev -c:*)",
+                 "Bash(env:*)", "Bash(env *)", "Bash(/usr/bin/env -i:*)", "Bash(env FOO=1:*)",
+                 "Bash(env -u HOME *)", "Bash(FOO=1 python3:*)", "Bash(A=1 B=2 bash -c:*)",
+                 "Bash(FOO=1 env:*)", "Bash(FOO=1 env python3:*)", "Bash(FOO=1 *)"]
         bounded = ["Bash(python3 -W ignore scripts/x.py:*)", "Bash(perl -W scripts/x.pl:*)",
                    "Bash(python3 -m pytest:*)", "Bash(env | sort)", "Bash(environment:*)",
-                   "Bash(env:*)", "Bash(python3 :*)"]
+                   "Bash(python3 :*)", "Bash(FOO=1 make:*)", "Bash(FOO=1 env BAR=2 make:*)",
+                   "Bash(FOO=1 python3 scripts/x.py:*)", "Bash(env)", "Bash(FOO=1)"]
         with tempfile.TemporaryDirectory() as raw:
             root = pathlib.Path(raw)
             (root / ".claude").mkdir()

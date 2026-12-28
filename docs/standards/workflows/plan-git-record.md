@@ -291,12 +291,13 @@ carries no host, user, path or session id. Copies of one transcript under two pr
 session, the union of what they hold. `total` and `sessions` sum the entries. `elapsed` sums each
 entry's share of the clock: exact while the machine that measures still holds every session counted,
 and otherwise it can overcount, when two machines worked at the same minutes or a deleted transcript
-overlapped another session.
+overlapped another session. A take-back can leave it lower, as below.
 
 **A recorded session changes only with `--replace`, except to grow.** A plain write adds a session
 or grows one, so a second machine adds its own and measuring twice counts nothing twice. It never
 lowers or drops one: a session that reads shorter or empty here is kept and reported, and a session
-this machine no longer holds stays as it is.
+this machine no longer holds stays as it is. The one other exception is a session taken back by
+direct evidence, below.
 
 A plain write moves a number only when a builder's time came in, a new session or a longer one.
 Each `elapsed` share is then computed over every session the record keeps and this machine reads
@@ -345,7 +346,25 @@ for a spec other than its own, or launched a session, at any depth, whose eviden
 they say where it ran or what to leave alone.
 
 A session another spec's record already counts is left there and reported under `elsewhere`, so
-none is counted twice; a record written before this rule keeps the sessions it holds. A removed
+none is counted twice; a record written before this rule keeps the sessions it holds, until direct evidence takes one back.
+
+**Direct evidence takes a session back.** A session may be counted by another spec before it did
+anything that names its own: it planned first, on an inherited or signalled spec, and built later.
+When the measure of a spec reads a session whose own calls work that spec and no other, the session
+moves: it enters that record and leaves every record that held it, in one write, reported under
+`moved`; a record left with no session is dropped. The order of planning and building does not
+matter. It stays where it is when the evidence is inherited or only a signal, names two specs, when
+this machine reads it shorter than the holder stored it, or when the record that would take it is
+kept. A record that loses a session keeps every other entry as stored, `date` too, and no clock is
+read for it: its numbers are the sums of what is left, so a kept session that overlapped the moved
+one does not get those minutes back. A dry run and a write list every field they change, old and
+new, on every record they write.
+
+A take-back writes two records, and a push can refuse one of them. When that one is dropped
+(`cq specs push --drop <id>`), measuring the taking spec again repairs it: a session it already
+holds, whose own calls work it and no other, leaves every other record. Until then a dropped
+holder write leaves the session counted twice, and a dropped taker write leaves it in neither; that new measure must run on a machine that still
+holds the session. The move happens only when the spec that owns the evidence is measured (or `--all`). A removed
 OpenCode worktree is recognised by its project id; a removed Claude Code worktree only inside a
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.

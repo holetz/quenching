@@ -11,12 +11,14 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 from test_specs_notes import Store
 from test_specs_store_loan import StoreCase
 from quenching.common.output import NoAbbrevParser, say
 from quenching.specs import directory, roles, store_loan
 from quenching.specs.backends import base
-from quenching.specs.commands import cli
+from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands import cli, notes
 
 
 class Kept(unittest.TestCase):
@@ -32,6 +34,10 @@ class Notes(Kept, Store):
     def setUp(self):
         super().setUp()
         self.note(self.a, "1", "first")
+        with mock.patch("sys.stdin", io.StringIO(_ready.markdown())), \
+                contextlib.redirect_stdout(io.StringIO()):   # ready, so the store is what refuses
+            self.assertEqual(0, cli.main(["--root", self.a, "section", "1",
+                                          ",".join(_ready.headings()), "--write"]))
 
     def notes(self, caller, person):
         with store_loan.acting(caller, person):
@@ -60,6 +66,60 @@ class Notes(Kept, Store):
         self.assertEqual("", store_loan.writes_blocked())
         code, data = store_loan.verb(self.a, ["notes"])
         self.assertEqual(["first"], [n["text"] for n in data["notes"]])
+
+
+class Trail(Kept, Store):
+    """A write of the store made while a host answers for a person, in a process that runs as Ana."""
+
+    def write(self, person, host="Portal"):
+        backend = GitBackend(self.a)
+        backend.host_name = host
+        token = directory.ACTING.set(person)
+        try:
+            info = backend.read_spec(1)[0]
+            backend.write_spec(info, info["text"] + f"\n<!-- {person} -->\n")
+            events = backend.list_events()[0]
+            return events[-1], backend.author()
+        finally:
+            directory.ACTING.reset(token)
+
+    def test_the_event_and_the_history_name_the_person_of_the_request_and_the_host(self):
+        event, author = self.write("bruno")
+        self.assertEqual(("bruno", "host", "Portal", "bruno"),
+                         (event["actor"], event["via"], event["host"], author))
+
+    def test_a_person_the_directory_does_not_know_is_nobody_and_never_the_process(self):
+        for person in ("", "nobody"):
+            with self.subTest(person=person):
+                event, author = self.write(person)
+                self.assertEqual((None, None, None), (event["actor"], event["via"], author))
+
+    def test_one_instance_never_keeps_one_person_for_the_next(self):
+        backend = GitBackend(self.a)
+        seen = []
+        for person in ("bruno", "ana", "bruno"):
+            token = directory.ACTING.set(person)
+            try:
+                seen.append(backend.author())
+            finally:
+                directory.ACTING.reset(token)
+        self.assertEqual(["bruno", "ana", "bruno"], seen)
+        self.assertEqual("ana", backend.author(), "outside a request the process answers again")
+
+    def test_a_write_outside_a_request_names_no_host(self):
+        backend = GitBackend(self.a)
+        info = backend.read_spec(1)[0]
+        backend.write_spec(info, info["text"] + "\n<!-- mine -->\n")
+        event = backend.list_events()[0][-1]
+        self.assertEqual(("ana", False), (event["actor"], "host" in event))
+
+    def test_an_unreadable_or_empty_directory_has_no_reader_under_a_host(self):
+        unread = {"people": [{"id": "ana", "name": "Ana"}], "policyUnread": {"code": "sp-role-policy-unread"}}
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            for cfg in (unread, {**unread, "policyUnread": None, "configUnread": {"code": "x"}}, {"people": []}):
+                with self.subTest(cfg=cfg), store_loan.acting("a@x", "ana"):
+                    self.assertEqual((None, False), notes._reader(self.a, cfg))
+            self.assertEqual(True, notes._reader(self.a, {"people": []})[1], "outside a host: the store's one reader")
 
 
 class Answers(Kept, StoreCase):

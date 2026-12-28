@@ -3,7 +3,7 @@
   "$id": "management/v1",
   "title": "quenching management contract",
   "description": "The versioned shape of the management payloads `cq --json`, the MCP tools and the portal API serve alike. Additive within v1: every entity is open (`additionalProperties: true`), so a consumer tolerates unknown keys; removing or renaming a field, or making an optional one required, is `management/v2`.",
-  "x-version": "1.30.0",
+  "x-version": "1.31.0",
   "type": "object",
   "required": ["schema", "version", "kind"],
   "properties": {
@@ -768,7 +768,8 @@
       "properties": {
         "spec": {"type": ["integer", "string"]},
         "version": {"type": "string", "description": "what `okr-link --expect` compares"},
-        "left": {"type": "string", "enum": ["abandoned", "noEvidence", "outOfRange", "otherUnit"], "description": "why it is left out of the counts; absent when it counts"}
+        "left": {"type": "string", "enum": ["abandoned", "noEvidence", "outOfRange", "otherUnit", "unmerged", "unread"], "description": "why it is left out of the counts; absent when it counts"},
+        "verdict": {"type": "string", "enum": ["unmerged", "unread"], "description": "of an archived spec with a `pr:` record not proven delivered: its PR is not merged, or was not read (spec 3244)"}
       },
       "additionalProperties": true
     },
@@ -787,7 +788,7 @@
         "combine": {"type": "string", "enum": ["sum", "average", "latest"]},
         "baseline": {"type": "number"},
         "target": {"type": "number", "description": "of a participation: a number of specs"},
-        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`", "additionalProperties": true, "properties": {
+        "totals": {"type": "object", "description": "what the specs' contributions add up to (`cq specs okrs`, git store, spec 2797): `specs`, `planned` and `pending` are spec ids; a measure adds `measured` and `estimated` (a number or null, never summed together) and, for a stored value left out of them, `noEvidence`, `outOfRange` (past 10^15 in size, or no number) and `otherUnit`; `unmerged` and `unread` are the specs the delivery rule keeps out, with `floor`", "additionalProperties": true, "properties": {
           "specs": {"type": "array", "items": {"type": ["integer", "string"]}},
           "planned": {"type": "array", "items": {"type": ["integer", "string"]}},
           "pending": {"type": "array", "items": {"type": ["integer", "string"]}},
@@ -798,7 +799,7 @@
           "abandoned": {"type": "array", "items": {"type": ["integer", "string"]}},
           "noEvidence": {"type": "array", "items": {"type": ["integer", "string"]}},
           "outOfRange": {"type": "array", "items": {"type": ["integer", "string"]}},
-          "otherUnit": {"type": "array", "items": {"type": ["integer", "string"]}}}},
+          "otherUnit": {"type": "array", "items": {"type": ["integer", "string"]}}, "unmerged": {"type": "array", "items": {"type": ["integer", "string"]}}, "unread": {"type": "array", "items": {"type": ["integer", "string"]}}, "floor": {"type": "boolean", "description": "with any `unread`: the totals lack what was not read"}}},
         "contributions": {"type": "array", "items": {"$ref": "#/$defs/contribution"}, "description": "the rows behind `totals`, planned and left-out ones included (`cq specs okrs`, spec 2798)"}
       },
       "additionalProperties": true
@@ -997,7 +998,8 @@
         "kind": {"type": "string", "description": "the verb: `create`, `section`, `record`, `field`, `link`, `archive`, `restore`, `remove`; later members add verbs within v1"},
         "spec": {"$ref": "#/$defs/id"},
         "actor": {"type": ["string", "null"], "description": "person id, when resolved"},
-        "via": {"type": ["string", "null"], "description": "the step that resolved the actor (`env`, `github-noreply`, `git-name`)"},
+        "via": {"type": ["string", "null"], "description": "the step that resolved the actor (`env`, `github-noreply`, `git-name`, `host`)"},
+        "host": {"type": "string", "description": "with `via: host`: the name of the host whose request wrote (spec 3080)"},
         "fields": {"type": "array", "items": {"type": "string"}, "description": "the frontmatter keys or headings that changed — names, never values or bodies"},
         "team": {"type": ["string", "null"], "description": "the spec's declared team"},
         "area": {"type": ["string", "null"], "description": "the spec's declared area"},

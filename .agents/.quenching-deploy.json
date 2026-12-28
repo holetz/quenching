@@ -124,6 +124,8 @@
 
     ".agents/quenching/assets/bin/quenching/common/tools.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/common/turn.py": "source",
+
     ".agents/quenching/assets/bin/quenching/common/upgrade.py": "source",
 
     ".agents/quenching/assets/bin/quenching/common/version.py": "source",
@@ -178,9 +180,21 @@
 
     ".agents/quenching/assets/bin/quenching/config/ci.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/done.py": "source",
+
     ".agents/quenching/assets/bin/quenching/config/effective.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/guide.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/layout.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/layers.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/review.py": "source",
 
@@ -396,11 +410,23 @@
 
     ".agents/quenching/assets/bin/quenching/portal/extension.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/help.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pages.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/host.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/achados.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/ajuda.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/configuracao.py": "source",
 
@@ -425,6 +451,8 @@
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/settings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/settings_data.py": "source",
 
@@ -944,7 +972,17 @@
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/ajuda.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/ajuda/model.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/editors.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/model.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/review.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
 
@@ -971,6 +1009,8 @@
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/tarefas/findings.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 
@@ -1043,6 +1083,8 @@
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
+
+    ".agents/quenching/references/align/conduct.md": "source",
 
     ".agents/quenching/references/align/convergence.md": "source",
 
@@ -1340,6 +1382,8 @@
 
     ".agents/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
 
+    ".agents/skills/quenching-specs/references/specs-findings/group.md": "source",
+
     ".agents/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".agents/skills/quenching-specs/references/status.md": "source",
@@ -1565,6 +1609,8 @@
     ".claude/skills/quenching-specs/references/specs-execute/step-7-report-and-hand-off.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-execute/via-runner.md": "source",
+
+    ".claude/skills/quenching-specs/references/specs-findings/group.md": "source",
 
     ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
 

@@ -10,7 +10,7 @@ action it is (`specs/roles.py`), which the server checks before running it. A wr
 shell then shows it `unknown` with that reason instead of calling it.
 
 A project extends the portal with panels of its own (`extension.py`), under the contract version declared there. What
-an extension may rest on is written in `docs/standards/architecture/specs-portal.md` §The extension contract.
+an extension may rest on: the exports of `host.py` and the kit, and `Panel`'s attributes.
 """
 from __future__ import annotations
 
@@ -35,6 +35,8 @@ SECTIONS = ("overview", "work", "settings")
 #: never imports `specs`).
 ACTIONS = ("capture", "prioritize", "approve", "plan", "scope", "assign")
 #: An extension's own action, `<extension>:<name>`: outside the role policy, granted by the host (`Caller.actions`).
+#: The writes of the core a host may be granted (`HOST_WRITES` of the role policy, repeated like `ACTIONS`).
+HOST_WRITES = ("rank",)
 _OWN_ACTION = re.compile(r"[a-z0-9-]+:[a-z0-9-]+")
 _WEIGHT = {state: weight for weight, state in enumerate(STATES)}
 
@@ -123,7 +125,7 @@ _SAID = {code: said for codes, said in {
     ("sp-identity-not-allowed", "sp-identity-allowlist-invalid"):
         noted("o e-mail do git não é aceito pelo projeto: ajuste a identidade do git; o detalhe está no "
               "terminal do portal"),
-    ("cq-config-value-invalid", "cq-config-key-unknown", "cq-config-scope-project", "cq-config-scope-private", "sp-settings-bad-input", "sp-settings-bad-layer", "sp-settings-refused", "cq-config-unparseable", "cq-config-path-not-object", "cq-config-too-deep", "sp-settings-output"):
+    ("cq-config-value-invalid", "cq-config-key-unknown", "cq-config-scope-project", "cq-config-scope-private", "sp-settings-bad-input", "sp-settings-bad-layer", "sp-settings-refused", "cq-config-unparseable", "cq-config-path-not-object", "cq-config-too-deep", "sp-settings-output", "cq-config-scope", "cq-config-duplicate-key", "cq-config-elements", "cq-config-role-agent", "cq-config-no-branch", "cq-config-branch-unread", "sp-settings-unwritable"):
         noted("a configuração não foi gravada: confira a chave, o valor, a camada e o arquivo; o "
               "detalhe está no terminal do portal"),
     ("sp-settings-version-missing", "sp-deploy-plan-changed", "sp-deploy-bad-plan"):
@@ -159,6 +161,15 @@ _SAID = {code: said for codes, said in {
         noted("um projeto do store não pôde ser lido, e não se sabe o que está sem lugar: rode `cq specs doctor` e corrija o que ele apontar; o detalhe está no terminal do portal"),
 }.items() for code in codes}
 _UNKNOWN = noted("o store recusou o pedido; o detalhe está no terminal do portal")
+#: The sentences of `_SAID` that say nothing was written, without that: for a failure that came after a write was kept.
+_UNCLAIMED = {code: said for codes, said in {
+    ("sp-git-fetch-failed", "sp-git-failed"):
+        noted("o git ou o remoto do store não respondeu: confira a rede, o endereço e o acesso ao remoto; o "
+              "detalhe está no terminal do portal"),
+    ("sp-role-policy-unread", "sp-role-policy-malformed"):
+        noted("a política de papéis não pôde ser lida: confira {file} e o acesso ao remoto; o detalhe está no "
+              "terminal do portal"),
+}.items() for code in codes}
 #: What of `extra` stays with a refusal whose words are hidden: what the page acts on.
 _KEPT = ("created", "changed", "conflicts", "plan", "unknown", "action", "actor", "actorRoles", "allowed")
 #: What a verb's refusal says in quenching's own words, kept for a code of the list: the roles that may act and what
@@ -194,6 +205,12 @@ def shown_reason(message: object, code: str = "", config: str | None = None,
         return tr("esta ação é de {roles}: peça a quem tem o papel; o detalhe está no terminal do portal",
                   roles=tr(" ou ").join(allowed))
     return tr(_SAID.get(code, _UNKNOWN), file=posix_path(config_name(config)))      # a name, never a path
+
+
+def kept_reason(message: object, code: str) -> Written:
+    """`shown_reason` of a failure that came after a write was kept: it never says that nothing was written."""
+    said = shown_reason(message, code)
+    return tr(_UNCLAIMED[code], file=posix_path(config_name(None))) if code in _UNCLAIMED else said
 
 
 class Refused(Exception):
@@ -238,12 +255,15 @@ class Caller:
     (`<extension>:<name>`), nothing by default. An action of the core is refused here rather than ignored: a host that
     already sent one would gain writes on the day the core takes them.
     `person` is their id in `specs.people`, given only when the host knows it: a login that happens to equal somebody's
-    handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it."""
+    handle is never taken for them. `credential` is for the host's own panels; the core neither reads nor shows it.
+    `writes` are the writes of the core this person may make, none by default: `rank` is the only one, and it counts
+    only where `embed` was given it too."""
 
     id: str
     actions: frozenset[str] = frozenset()
     person: str = ""
     credential: Any = field(default=None, repr=False, compare=False)
+    writes: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if not isinstance(self.id, str) or not self.id.strip():
@@ -259,6 +279,16 @@ class Caller:
             raise Refused(500, "sp-portal-core-action", Written(     # the portal's own words
                 f"the host names {', '.join(core)} in `Caller.actions`, and no action of the core is granted there"))
         object.__setattr__(self, "actions", frozenset(actions))
+        if isinstance(self.writes, (str, bytes, Mapping)):
+            raise ValueError("a caller's writes must be a set of names")
+        writes = tuple(self.writes)
+        if not all(isinstance(w, str) for w in writes):
+            raise ValueError("a caller's writes must be a set of names")
+        if unknown := sorted(set(writes).difference(HOST_WRITES)):
+            raise Refused(500, "sp-portal-core-write", Written(
+                f"the host names {', '.join(unknown)} in `Caller.writes`, and the only write of the core it may "
+                f"grant is {', '.join(HOST_WRITES)}"))
+        object.__setattr__(self, "writes", frozenset(writes))
 
 
 def heaviest(states: list[str]) -> str:
@@ -425,7 +455,8 @@ class Card:
 @dataclass(frozen=True)
 class PortalContext:
     """What a panel may read about the request: the project root, its store, whether writes are off, the language the
-    portal answers in and, under an embedding host, who is asking. An extension's panel gets no store."""
+    portal answers in and, under an embedding host, who is asking. An extension's panel gets no store, and only a panel
+    of the core gets the `settings` and the `help` the extensions declare."""
 
     root: str
     project: str
@@ -434,6 +465,8 @@ class PortalContext:
     extras: Mapping[str, Any] = field(default_factory=dict)
     caller: Caller | None = None
     language: str = DEFAULT
+    settings: Any = None
+    help: Any = None
 
 
 @dataclass(frozen=True)
@@ -444,11 +477,13 @@ class Action:
     `--read-only` still guard it, and an embedding host can grant it to nobody. `<extension>:<name>` is an action of an
     extension's own.
 
-    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`)."""
+    `also` names the further actions the write itself checks, so the reads can say the person may not (`denied`).
+    `hosted` names the write of the core a host may be granted that admits this one; only a panel of the core has one."""
 
     run: Run
     action: str = "capture"
     also: tuple[str, ...] = ()
+    hosted: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "also", tuple(self.also))      # judged again on every write

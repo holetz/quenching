@@ -2,9 +2,9 @@
 type: standard
 title: Registry of findings
 description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/` and closed in `_findings-closed/` — what a finding must say, its seven states, the change sent at once under the `from` the caller read, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
-resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/finding_return.py, quenching/assets/bin/quenching/specs/commands/finding_return.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/findings.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
+resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/finding_return.py, quenching/assets/bin/quenching/specs/commands/finding_return.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/findings.md, quenching/assets/bin/quenching/specs/findings_import.py, quenching/skills/quenching-specs/references/specs-findings/import.md, quenching/skills/quenching-specs/references/specs-findings/group.md, quenching/skills/quenching-specs/references/triage.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
 tags: [workflows, specs, findings, review, autonomy]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: epic 3121 (spec 3122), one registry for what a review or a build sees and does not correct
@@ -36,6 +36,9 @@ closing moves the file in one commit. So a reader of the open ones never reads a
 - **A review finding names the spec reviewed and the head the reviewer read** (`--spec`,
   `--commit`), else `sp-finding-no-source`. In an epic's review the spec is the epic. A review of no
   spec is `--stage session`.
+- **A place is `path:line` or `path`.** With no line it is stored as line 0 and shown as the path
+  alone; the key stays an integer, so an older `cq` still reads the finding. `path:0` and a line that
+  is no number are refused.
 - **It is public where the store is.** Every text passes the leak gate as it was given, before the
   JSON escapes it, and takes no e-mail, the name of a repair included. No secret, no person's data
   and no conversation text goes in one.
@@ -123,10 +126,36 @@ else `sp-finding-no-proof`. A proof that is given is checked whatever the severi
 
 ## Duplicates
 
-`finding-new` compares the new one with the open and the closed ones: the same file, the same title,
-the same place in quenching. With a candidate it writes nothing and answers exit 1
+`finding-new` compares the new one with the open and the closed ones. One is a candidate when any
+of these holds:
+
+- the same file and, in both, a line at most 10 lines apart;
+- the same title, or title and effect sharing at least half of their words of 4 letters or more,
+  whatever the files;
+- the same flow and refusal code of quenching.
+
+A shared file alone is no candidate, and a place with no line is near none. No source file is read
+and no symbol is matched. With a candidate it writes nothing and answers exit 1
 `sp-finding-similar`. The caller reads them and stops, or repeats the call with `--distinct` and
 every id shown. `cq` finds candidates; whoever registers judges.
+
+The two numbers come from one measured import of 363 judged lines with 24 second copies: the rule
+asked 76 questions and kept the 24, where a shared file asked 210.
+
+## The import of old lines
+
+`/quenching-specs findings import` turns the lines of old `## Discoveries` into findings.
+
+- **Waves of 6 runs of 25 lines**, until no line is left; one run when the machine guard holds twice.
+  Only the conducting session writes. A run that fails marks nothing, so its lines come back.
+- **The scout reads a file** of its run, written from the backlog by a script, and answers the numbers
+  of the lines that do not hold and one object for each that does.
+- **One formulaic shape** with 20 lines judged and none holding may be marked `noise` by a script.
+- **One yes**, after the count and the estimated tokens, covers judging and registering up to the
+  upper figure shown. With no person, nothing runs.
+- **No limit by default.** `--cap <n>` stops at `n` open imported findings.
+- **Grouping ends it.** `group` proposes few specs for the open imported findings, the person
+  approves the list once, and only then are specs created and findings linked. It has its own yes.
 
 ## Who is asked, and when
 

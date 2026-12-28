@@ -25,7 +25,7 @@ class Opening(findings_test.Verbs):
 
     def seen(self, title, *more, commit=SEEN, spec="1", repro=True, root=None):
         return self.ok("finding-new", "--title", title, "--severity", "low", "--effect",
-                       f"what {title} breaks", "--recommendation", f"repair {title}", "--stage",
+                       findings_test.effect(title), "--recommendation", f"repair {title}", "--stage",
                        "review", "--spec", spec, "--commit", commit, *(REPRO if repro else ()),
                        *more, root=root)["id"]
 

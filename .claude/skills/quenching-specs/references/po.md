@@ -29,8 +29,7 @@ components_read(verb="read", path=".agents/skills/quenching-specs/references/po/
 Resolve `cq` per
 [align/tool-resolution.md](.agents/quenching/references/align/tool-resolution.md)
 §Resolving the tool. Branch on the **exit code** (0 ok · 1 findings · 2 refusal) and the payload. Every read is a `specs_read` verb of the chat's tool contract and every write a
-`specs_write` verb (`/docs/standards/workflows/management-model.md` §The chat context and the
-management tools); the flow opens no file.
+`specs_write` verb; the flow opens no file.
 
 ## Workflow
 

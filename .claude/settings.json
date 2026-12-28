@@ -13,159 +13,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 deny-claude-coauthor warn-git-add-all guard-shell",
-            "timeout": 30,
-            "if": "Bash(git *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 deny-claude-coauthor guard-shell",
-            "timeout": 30,
-            "if": "Bash(gh pr *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 deny-claude-coauthor",
-            "timeout": 30,
-            "if": "Bash(*cq git *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 deny-claude-coauthor warn-git-add-all guard-shell",
-            "timeout": 30,
-            "if": "PowerShell(git *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 deny-claude-coauthor guard-shell",
-            "timeout": 30,
-            "if": "PowerShell(gh pr *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 deny-claude-coauthor",
-            "timeout": 30,
-            "if": "PowerShell(*cq git *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
-            "timeout": 30,
-            "if": "Bash(*cq*proof*run*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
-            "timeout": 30,
-            "if": "Bash(*scripts.toolchain.test*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
-            "timeout": 30,
-            "if": "Bash(*verify_repo.sh*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
-            "timeout": 30,
-            "if": "PowerShell(*cq*proof*run*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
-            "timeout": 30,
-            "if": "PowerShell(*scripts.toolchain.test*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
-            "timeout": 30,
-            "if": "PowerShell(*verify_repo.sh*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*git *push*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*git *branch*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(az *repos pr *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*nohup *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*sleep *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*&)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*worktree add*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "Bash(*.env*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "PowerShell(*git *push*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "PowerShell(*git *branch*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "PowerShell(az *repos pr *)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-shell",
-            "timeout": 30,
-            "if": "PowerShell(*worktree add*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 scripts/hooks/guard-test-scope.py",
-            "timeout": 30,
-            "if": "Bash(*pytest*)"
-          },
-          {
-            "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 scripts/hooks/guard-test-scope.py",
-            "timeout": 30,
-            "if": "PowerShell(*pytest*)"
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 --merged=PreToolUse deny-claude-coauthor test-required warn-git-add-all guard-shell scripts/hooks/guard-test-scope.py",
+            "timeout": 30
           }
         ]
       },
@@ -174,7 +23,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 guard-edits",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 guard-edits",
             "timeout": 30
           }
         ]
@@ -186,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=295 adopt-worktree warn-hooks-inactive warn-surface-version warn-deploy-health spec-pointer",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=295 adopt-worktree warn-hooks-inactive warn-surface-version warn-deploy-health spec-pointer",
             "timeout": 300
           }
         ]
@@ -198,7 +47,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 report-check",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 report-check",
             "timeout": 30
           }
         ]
@@ -210,7 +59,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required scripts/hooks/pending.py",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 test-required scripts/hooks/pending.py",
             "timeout": 30
           }
         ]
@@ -222,7 +71,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 scripts/hooks/pending.py",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 scripts/hooks/pending.py",
             "timeout": 30
           }
         ]
@@ -232,7 +81,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 scripts/hooks/pending.py",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 scripts/hooks/pending.py",
             "timeout": 30,
             "if": "Bash(*cq*deploy*--write*)"
           }
@@ -243,7 +92,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -c \"import os,runpy,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));runpy.run_path(p,run_name='__main__')\" --deadline=25 test-required",
+            "command": "python3 -I -c \"import os,sys;r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());c=[r];[c.append(os.path.dirname(c[-1])) for _ in range(r.count(os.sep))];g=next((i for i,x in enumerate(c) if os.path.exists(os.path.join(x,'.git'))),-1);c=c[:g+1] if g>=0 else [r];m='.agents/quenching/assets/hooks/dispatch.py';p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');p or (print('{}'),sys.exit(0));sys.path.insert(0,os.path.dirname(p));import dispatch;dispatch.main()\" --deadline=25 test-required",
             "timeout": 30
           }
         ]

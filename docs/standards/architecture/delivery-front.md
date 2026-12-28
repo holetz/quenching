@@ -77,7 +77,15 @@ only recognizer, and its readers lean to opposite sides:
 
 A `dependsOn` is judged with the stage and job names those templates declare. When one cannot be read
 (another repository's, a path with an expression, a missing file), the finding drops to a warning that
-names it, and the workflow lists it in `unreadTemplates`.
+names it, and the workflow lists it in `unreadTemplates`. A template that was read whose names hold
+`${{ }}` is listed there too, for the names are unknown, but it brings jobs: it is never why a trigger
+reaches none.
+
+**Setup** counts from the job's own steps and from its local steps templates; where one cannot be read,
+nothing is said. The `uv` install script sets a runtime up, as `rustup` does. A job whose runtime
+commands are all `python` running a file or module of the repository that imports, at module level and
+through the repository's own modules, only the standard library needs no setup. What cannot be resolved
+keeps the finding.
 
 What Azure gives by default is not a finding:
 

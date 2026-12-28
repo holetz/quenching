@@ -79,11 +79,11 @@ Four sub-headings, the first one machine-checked:
 ```markdown
 ### Standards this spec will write into docs/standards/
 
-- `docs/standards/auth/session-tokens.md` — how a session token is minted and revoked
+- `docs/standards/<area>/session-tokens.md` — how a session token is minted and revoked
 
 ### Standards at `authority: background` this spec may resolve
 
-- `docs/standards/auth/rotation.md` — proves out, promote to `current` if it holds
+- `docs/standards/<area>/rotation.md` — proves out, promote to `current` if it holds
 
 ### Product code this spec expects to touch
 
@@ -140,7 +140,7 @@ Shape it so `/quenching-specs execute` can walk it top to bottom:
 - **Where dependency leaves a choice, group by file.** A section is the unit execution delegates, so
   tasks over one file in one section cost one read of it. A `[P]` group also lives inside one section.
 - **Give each declared standard its own task**, naming the path in the task text:
-  `- [ ] 4.1 Write docs/standards/auth/session-tokens.md (authority: current once proved)`.
+  `- [ ] 4.1 Write docs/standards/<area>/session-tokens.md (authority: current once proved)`.
 - **Put verification in the list.** Each section that delivers behavior a user observes has at least
   one `verify:` that exercises it through the real surface: the `cq <verb>` itself, the HTTP call, the
   browser.

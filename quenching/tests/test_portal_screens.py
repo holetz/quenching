@@ -64,6 +64,15 @@ assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "blocked");
 """)
 
+    def test_the_epic_bar_of_the_gantt_counts_the_stories_of_a_feature(self):
+        run("portfolio/gantt.js", """
+const item = (id, state) => ({id, level: "story", state, features: ["1"], epics: [], start: "2026-01-05", end: "2026-01-09"});
+const items = {1: {id: "1", level: "feature", state: "build", features: [], epics: ["7"]},
+               2: item("2", "done"), 3: item("3", "build")};
+const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
+assert.equal(group.bar.share, 0.5);
+""")
+
     def test_the_blocked_chip_of_the_board_keeps_a_blocked_release(self):
         run("tarefas.js", """
 const [, say, test] = COUNTS.find(([id]) => id === "blocked");
@@ -135,7 +144,7 @@ const items = {1: {id: "1", level: "feature", state: "design", features: [], epi
 const [group] = groupsOf({items, epics: [{id: "7", title: "E"}], milestones: []}, "epicos", {});
 assert.deepEqual(group.rows[0].item.tasks, {done: 1, total: 1});
 assert.equal(group.rows[0].item.state, "done");
-const alone = {4: {id: "4", level: "story", state: "dropped", features: [], epics: []}};
+const alone = {4: {id: "4", level: "story", state: "dropped", hidden: true, features: [], epics: []}};
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "times", {}), []);
 assert.deepEqual(groupsOf({items: alone, epics: [], milestones: []}, "epicos", {}), []);
 """)
@@ -178,60 +187,6 @@ const html = (parts, ...values) => ({parts, values});
 const answers = [];
 const api = () => new Promise((resolve, reject) => answers.push({resolve, reject}));
 """
-EDITOR = """
-const found = (node, marker, name) => {
-  if (Array.isArray(node)) return node.reduce((hit, part) => hit || found(part, marker, name), null);
-  if (!node || !node.parts) return null;
-  const i = node.parts.findIndex((p, n) => p.endsWith(name) && node.parts.slice(0, n + 1).join("").split("<").at(-1).includes(marker));
-  return i >= 0 ? {value: node.values[i]} : found(node.values, marker, name);
-};
-let tree;
-const render = () => { at = 0; tree = Editor({panel: {id: "configuracao"}, row: {key: "k", type: "string"}, got: {value: "a"},
-                                              onWritten() {}, onStale() {}}); };
-const read = (marker, name) => found(tree, marker, name).value;
-const act = (marker, name, value) => { const done = read(marker, name)({target: {value}}); render(); return done; };
-const preview = () => act('class="btn" onClick', "onClick=");
-const type = (value) => act('type="text"', "onInput=", value);
-const settle = async (done, answer) => { answer(answers.shift()); await done; render(); };
-const changed = (p) => p.resolve({changed: true, action: "set", key: "k", path: "f", previous: null, value: "b"});
-const locked = () => read("btn primary", "disabled=");
-render();
-"""
-
-
-@unittest.skipUnless(shutil.which("node"), "node is not installed")
-class Preview(unittest.TestCase):
-    """The confirmation writes only what the field still shows (spec 2970)."""
-
-    def editor(self, body: str) -> None:
-        run("configuracao.js", EDITOR + body, HOOKS, ("html", "api", "useState", "useRef"))
-
-    def test_editing_the_field_after_the_preview_drops_it(self):
-        self.editor("""
-await settle(preview(), changed);
-assert.equal(locked(), false);
-type("c");
-assert.equal(locked(), true);
-""")
-
-    def test_changing_the_layer_after_the_preview_drops_it(self):
-        self.editor("""
-await settle(preview(), changed);
-act("select aria-label=", "onChange=", "local");
-assert.equal(locked(), true);
-""")
-
-    def test_an_answer_that_arrives_after_an_edit_does_not_restore_the_preview(self):
-        self.editor("""
-for (const late of [changed, (p) => p.reject({message: "não"})]) {
-  const done = preview();
-  type("c");
-  await settle(done, late);
-  assert.equal(locked(), true);
-  assert.equal(read("cfg-preview", 'data-test="preview">'), "");
-}
-""")
-
 
 NOTE = """
 let tree, stale = 0;

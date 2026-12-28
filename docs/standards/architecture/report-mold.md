@@ -2,7 +2,7 @@
 type: standard
 title: A front's report is a mold, owned once
 description: The shape a front's commands print their report in belongs to ONE section every one of them cites — three fixed bands, an ordered set of columns each command takes a subset of, and every column naming a command executable as printed — and a block whose cells come from a payload is rendered by the TOOL, with the body quoting the output, because a format rewritten in eight bodies goes stale in seven, a table rewritten in three renderers diverges in all three, and no checker sees either
-resource: quenching/references/specs-develop/spec-driven.md, quenching/skills/quenching-specs/references/*.md, quenching/assets/bin/quenching/specs/commands/next.py
+resource: quenching/references/specs-develop/report-mold.md, quenching/skills/quenching-specs/references/*.md, quenching/assets/bin/quenching/specs/commands/next.py
 tags: [architecture, commands, report, output, references, specs]
 timestamp: 2026-08-16
 audience: both
@@ -25,8 +25,11 @@ the most visible product of the whole front, and it is the one part no validator
 > which next-step candidates and under what condition.
 
 For the `specs` front that section is
-`quenching/references/specs-develop/spec-driven.md`
-§The report mold, cited by seven of the eight `/quenching-specs-*` commands.
+`quenching/references/specs-develop/report-mold.md`
+§The report mold, cited by the `/quenching-specs` flows that print a report (`create`, `develop`,
+`execute`, `conclude` and `triage`). The
+`orchestrate` and `autopilot` reports end on its §The residual sheet. Its §The session-size line is the last line of the body of
+`develop`, `execute` and `conclude`: the session's peak context against its budget.
 
 The mold is **literal**: it carries the rendered block the body copies and substitutes into, not a
 description of what the block ought to contain. That choice is not aesthetic — the only two commands

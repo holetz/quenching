@@ -256,6 +256,23 @@ def test_run(command: str, scopes: dict) -> tuple[bool, bool]:
     return ran, wide
 
 
+def _mentions(command: str, scopes: dict) -> bool:
+    """A cheap reading that is never narrower than `test_run`: whether the text names `cq proof` or
+    the last plain word of a scope, its quotes and backslashes removed. True where it cannot tell."""
+    if "$'" in command or "\r" in command:
+        return True
+    words = {"proof"}
+    for scope in scopes.values():
+        plain = [word for word in scope.split()
+                 if re.fullmatch(r"[\w./:-]+", word) and not word.startswith("-")
+                 and re.search(r"[A-Za-z]", word)]
+        if not plain or re.fullmatch(r"(python|py)[0-9.]*(\.exe)?", plain[-1].rpartition("/")[2]):
+            return True
+        words.add(plain[-1].rpartition("/")[2])
+    text = re.sub(r"""\\\r?\n|['"\\]""", "", command)
+    return any(word in text for word in words)
+
+
 def _root(start: str) -> str | None:
     walk = os.path.realpath(start)
     while not os.path.exists(os.path.join(walk, ".git")):
@@ -308,11 +325,10 @@ def _edited(event: dict, cwd: str) -> None:
                 pass
 
 
-def _ran(raw: str, cwd: str) -> dict:
-    command, _ = _load("guard-shell").event_of(raw)
+def _ran(raw: str, cwd: str, command: str) -> dict:
     root = _root(cwd)
     scopes = _scopes(root) if command and root else {}
-    if not scopes:
+    if not scopes or not _mentions(command, scopes):
         return {}
     ran, wide = test_run(command, scopes)
     if ran and os.path.exists(_marker(root)):
@@ -348,7 +364,7 @@ def decide(raw: str) -> dict:
         args = json.loads(args) if isinstance(args, str) and args.startswith("{") else args
         if isinstance(args, dict) and isinstance(args.get("command"), str) and name != "PostToolUse" \
                 and str(event.get("tool_name") or event.get("toolName") or "").lower() in SHELLS:
-            return _ran(raw, cwd)
+            return _ran(raw, cwd, args["command"])
         if name == "PostToolUse":
             _edited(event, cwd)
     except Exception:

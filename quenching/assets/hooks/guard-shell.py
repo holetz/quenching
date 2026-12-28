@@ -67,7 +67,8 @@ import subprocess
 import sys
 import time
 
-FAST = re.compile(r"git|gh|az[\s\S]*repos|nohup|sleep|&|\.env")
+# `repos` after the first `az`, read once: a plain `az[\s\S]*repos` rescans the text from every `az`.
+FAST = re.compile(r"git|gh|\A(?=([\s\S]*?az))\1[\s\S]*repos|nohup|sleep|&|\.env")
 CONTINUATION = re.compile(r"\\\r?\n")  # a `\`+newline joined by the verdict and by FAST, `\r\n` included
 CR_MARK = "\x01"  # stands for the CR that `\` escapes in the split reading: not whitespace
 RED = os.path.join(".quenching", "red")
@@ -273,6 +274,10 @@ RECURSION_REASON = ("the command nests more heredocs than the guard can read (th
 # limit alone is reached only after seconds that a loaded host can stretch past `--deadline=25`.
 TAIL_DEPTH = 64
 _depth = 0
+_peak = 0  # the deepest `judge_extra` reached, for the height of a reading
+# the findings of each text `judge_extra` read (with their height) and of each tokens `judge_reading`
+# judged in this `judge`; reset by `judge`
+_readings: dict = {}
 DELIMITERS = ("regex", "bash", "word")  # the readings of the heredoc delimiter, in the order they run
 
 
@@ -888,7 +893,10 @@ def moved(directory, target: str):
     """The directory after `cd target`, or None when the target cannot be known from the text."""
     if "$" in target or "`" in target or target == "-":
         return None
-    target = os.path.expanduser(target)
+    try:
+        target = os.path.expanduser(target)
+    except ValueError:  # a NUL or a lone surrogate in `~user` names no home
+        return None
     if os.path.isabs(target):
         return target
     return None if directory is None else os.path.join(directory, target)
@@ -1022,7 +1030,7 @@ def published(directory) -> bool:
     try:
         done = subprocess.run(["git", "-C", directory, *PUBLISHED], capture_output=True, timeout=5)
         answer = done.returncode == 0
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a NUL in the folder
         answer = False
     try:
         remember(key, answer)
@@ -1286,7 +1294,10 @@ def copies_secret(words: list[str], directory, found: dict) -> None:
     where = moved(directory, destination)
     remote = ":" in destination and not destination.startswith(("/", ".", "~"))
     if where is not None and not remote:
-        root, where = os.path.realpath(root), os.path.realpath(where)
+        try:
+            root, where = os.path.realpath(root), os.path.realpath(where)
+        except ValueError:  # a NUL or a lone surrogate: compared as written
+            pass
         if os.path.commonpath([root, where]) == root:
             return
     elif where is None and not remote:
@@ -1853,10 +1864,11 @@ def env_options(args: list[str]) -> tuple[list[str], str | None] | None:
     return args[index:], target
 
 
-def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None:
-    """`(command, directory)` of a segment that `env -C` or `--chdir` runs from another directory, the
-    directory None where the text does not fix it; else None."""
-    moves = False
+def env_call(words: list[str], directory) -> tuple[list[str], str | None, bool] | None:
+    """`(command, directory, moves)` of a segment run by an `env` with options, at which `command_words`
+    stops; else None. `moves`: a `-C` or `--chdir` runs it from another directory, None where the text
+    does not fix it."""
+    optioned = moves = False
     while True:
         at = next((index for index, word in enumerate(words)
                    if program(word) == "env" and not ASSIGNMENT.match(word)), None)
@@ -1865,6 +1877,7 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
         options = env_options(words[at + 1:])
         if options is None:
             return None
+        optioned = optioned or any(word.startswith("-") for word in words[at + 1:at + 2])
         words, target = options
         if target is None:
             continue
@@ -1874,7 +1887,7 @@ def env_call(words: list[str], directory) -> tuple[list[str], str | None] | None
                                 if os.path.basename(word) == "git"), len(words)):]
         unread = set(target) & set("*?[{" + CR_MARK) or target.startswith(("~+", "~-"))
         directory = None if unread else moved(directory, target)
-    return (command_words(words), directory) if moves else None
+    return (command_words(words), directory, moves) if optioned else None
 
 
 # --- where a branch switch runs -------------------------------------------------------------------
@@ -2121,11 +2134,13 @@ def judge_env_segment(raw: list[str], directory, start, found: dict) -> str | No
     """Judges one segment for `judge_env` and returns the directory after it."""
     stripped = without_redirects(raw)
     follows, directory = followed_cd(stripped, directory)
-    run = None if follows else env_call(stripped, directory)
+    optioned = None if follows else env_call(stripped, directory)
+    run = optioned[:2] if optioned and optioned[2] else None
     if not (run or follows):  # `GIT_DIR=$(pwd)/.git git …`: the substitution cut leaves a word before `git`
         at = next((index for index, word in enumerate(stripped) if os.path.basename(word) == "git"), 0)
         if any(GIT_PLACE.match(word) and word.endswith("$") for word in stripped[:at]):
             run = stripped[at:], directory
+    run = run or optioned and optioned[:2]
     if run:
         words, where = run
         before = stripped[:len(stripped) - len(words)]
@@ -2317,6 +2332,49 @@ def tracks(directory, branch: str, integration: str) -> bool:
         f"refs/heads/{integration}"]
 
 
+FLOW_KEYS = ("integrationBranch", "releaseBranch", "promotion")
+_trimmed = False  # whether the PR rules read `FLOW_KEYS` trimmed, as `cq` does
+_padded = False  # whether they read one that trimming changes
+
+
+def flow_settings(directory) -> dict:
+    """The settings the PR rules read."""
+    global _padded
+    settings = git_settings(directory)
+    trimmed = {key: settings[key].strip() for key in FLOW_KEYS if isinstance(settings.get(key), str)}
+    _padded = _padded or any(settings[key] != value for key, value in trimmed.items())
+    return {**settings, **trimmed} if _trimmed else settings
+
+
+def judge_pr(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The rules of a `gh` or `az` call."""
+    judge_braces(words, directory, found)
+    args, az = gh_call(words), az_call(words)
+    if args:
+        judge_gh(args, directory, found, settled, words)
+    if az:
+        judge_az(az, directory, found, settled)
+
+
+def judge_pr_twice(words: list[str], directory, found: dict, settled: bool) -> None:
+    """`judge_pr`, once more with the flow names trimmed when it read a padded one. The second only
+    adds: trimmed alone, a padded name would let pass what the name as written refuses."""
+    global _trimmed, _padded
+    _padded = False
+    judge_pr(words, directory, found, settled)
+    if not _padded:
+        return
+    _trimmed = True
+    try:
+        judge_pr(words, directory, found, settled)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
+    finally:
+        _trimmed = False
+
+
 def unreadable_keys(settings: dict) -> list[str]:
     """What is wrong with each flow key `cq` refuses to read (`git-config-value-invalid`): a branch
     key that is not text, or a `promotion` other than `merge` and `selective`. `null` and blank text
@@ -2380,7 +2438,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
     default is left out when it is the declared integration branch, so the correction can reach it.
     `implicit` says the call may name no base, and so go into the default branch. False, and nothing judged,
     when the flow can be read."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     wrong = unreadable_keys(settings)
     if not wrong:
         return False
@@ -2403,7 +2461,7 @@ def judge_unreadable(bases, directory, found: dict, implicit: bool) -> bool:
 
 
 def selective(directory) -> bool:
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     return bool(settings.get("integrationBranch")) and settings.get("promotion") == "selective"
 
 
@@ -2416,7 +2474,7 @@ def judge_release_pr(bases, directory, found: dict) -> None:
     """A PR into the release branch in the integration flow, under `promotion: merge`: only the
     promote reaches it, from the integration branch. `bases` is what each reading of the options
     declares; one that names the release is enough."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     branch = current_branch(directory)
@@ -2436,7 +2494,7 @@ def judge_selective_pr(bases, heads, directory, found: dict, settled: bool) -> N
     The integration branch is never the head, declared or checked out, even when the local refs say
     the release already has it (they may be stale), and the PR passes only when it is `settled` and
     nothing in the command `expands`: what was judged here is then what runs."""
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if release not in bases:
@@ -2486,7 +2544,7 @@ def judge_braces(words: list[str], directory, found: dict) -> None:
                 wrong, "a PR with a brace expansion, which hides its base,", config_file(directory)))
             return
         branch = current_branch(directory) or "HEAD"
-        release = git_settings(directory).get("releaseBranch") or "main"
+        release = flow_settings(directory).get("releaseBranch") or "main"
         found["deny"].append(f"a PR from `{branch}` into `{release}` {OWN_COMMAND}")
 
 
@@ -2557,7 +2615,7 @@ def judge_retarget(bases, directory, found: dict) -> None:
     open PR has, so it is denied from every checkout and under every `promotion`."""
     if judge_unreadable(bases, directory, found, implicit=False):
         return
-    settings = git_settings(directory)
+    settings = flow_settings(directory)
     integration = settings.get("integrationBranch")
     release = settings.get("releaseBranch") or "main"
     if integration and release in bases:
@@ -2669,10 +2727,10 @@ def judge(command: str, directory) -> dict:
     each with the regex and with every other reading of the delimiter that reads some `<<` otherwise
     (`other_delimiters`); they stop at the first denial and when `EXTRAS_BUDGET` runs out, so an overrun only drops
     extra readings and the verdict is never looser than the base reading's."""
-    global _answers, _command, _deadline, _reached, _home
+    global _answers, _command, _deadline, _reached, _home, _readings
     found: dict = {"deny": [], "warn": []}
     splits = (False, True) if "\r" in command else (False,)
-    _answers, _command, _deadline = {}, command, None
+    _answers, _command, _deadline, _readings = {}, command, None, {}
     began = time.monotonic()
     _home = not re.search(r"\bHOME=", command)
     try:
@@ -2692,7 +2750,7 @@ def judge(command: str, directory) -> dict:
             if found["deny"]:
                 break
     finally:
-        _answers, _command, _deadline, _reached = None, "", None, None
+        _answers, _command, _deadline, _reached, _readings = None, "", None, None, {}
     return found
 
 
@@ -2833,15 +2891,26 @@ def judge_paren(command: str, split: bool, directory, delimiter: str = "bash") -
 def judge_extra(command: str, split: bool, directory, ansi: bool = False, **mode) -> dict:
     """The lines a heredoc that never closes swallowed, judged as a command of their own: the
     worst case, since bash runs none of them."""
-    global _depth
+    global _depth, _peak
     if _depth >= TAIL_DEPTH:
+        _peak = 2 * TAIL_DEPTH  # no reading that met the limit is reused
         raise RecursionError("the heredoc tails nest past TAIL_DEPTH")
+    # the depth counts only up to `NESTING`, where `judge_shell_text` stops reading
+    key = (command, split, ansi, directory, min(_depth, NESTING), *sorted(mode.items()))
+    known = _readings.get(key)
+    if known and _depth + known[1] <= TAIL_DEPTH:
+        _peak = max(_peak, _depth + known[1])
+        return known[0]
     found: dict = {"deny": [], "warn": []}
+    outer, _peak = _peak, _depth + 1
     _depth += 1
     try:
         read(found, command, split, ansi, directory, **mode)
+        if not spent():  # past the budget, a part of this reading may have been dropped
+            _readings[key] = (found, _peak - _depth + 1)
     finally:
         _depth -= 1
+        _peak = max(_peak, outer)
     return found
 
 
@@ -2870,6 +2939,24 @@ def judge_prefix(command: str, split: bool, directory, ansi: bool = False, **mod
 
 
 def judge_reading(tokens: list[str], directory, found: dict) -> None:
+    """`judge_tokens`, once per tokens and state in one `judge`: the readings of a command often
+    cut the same tokens, and judging them again asks the disk again."""
+    key = (tuple(tokens), directory, min(_depth, NESTING), _tidy, _inherited, _optioned)
+    known = _readings.get(key)
+    fresh = known is None
+    if fresh:
+        known = {"deny": [], "warn": []}
+    try:
+        if fresh:
+            judge_tokens(tokens, directory, known)
+            if not spent():
+                _readings[key] = known
+    finally:  # what was found before a failure still reaches the caller
+        found["deny"] += known["deny"]
+        found["warn"] += known["warn"]
+
+
+def judge_tokens(tokens: list[str], directory, found: dict) -> None:
     judge_background(tokens, found)
     # a text read apart from its command (`judge_extra`) does not know what runs before it
     following = _depth == 0
@@ -2883,19 +2970,11 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         follows, directory = followed_cd(stripped, directory)
         if follows:
             continue
-        copies_secret(words, directory, found)
-        call = git_call(words, directory)
-        if call:
-            judge_git(call, found)
+        judge_command(words, directory, found, settled)
         judge_consent(stripped, found)
         judge_wrapped(stripped, directory, found)
-        judge_braces(words, directory, found)
-        args = gh_call(words)
-        if args:
-            judge_gh(args, directory, found, settled, words)
-        az = az_call(words)
-        if az:
-            judge_az(az, directory, found, settled)
+        if words and words[0].startswith("-"):
+            judge_behind_env(stripped, directory, found)
     try:
         judge_places(tokens, start, found, scoped=True)
         if not _tidy:
@@ -2910,6 +2989,27 @@ def judge_reading(tokens: list[str], directory, found: dict) -> None:
         pass
     try:
         judge_optioned(tokens, start, found)
+    except (Overrun, RecursionError):
+        raise
+    except Exception:  # raised, it would drop the denials this reading already has
+        pass
+
+
+def judge_command(words: list[str], directory, found: dict, settled: bool) -> None:
+    """The rules that read the command of one segment."""
+    copies_secret(words, directory, found)
+    call = git_call(words, directory)
+    if call:
+        judge_git(call, found)
+    judge_pr_twice(words, directory, found, settled)
+
+
+def judge_behind_env(words: list[str], directory, found: dict) -> None:
+    """`judge_command` for the command behind an `env` with options. It only adds denials."""
+    try:
+        run = env_call(words, directory)
+        if run:
+            judge_command(run[0], run[1], found, False)
     except (Overrun, RecursionError):
         raise
     except Exception:  # raised, it would drop the denials this reading already has

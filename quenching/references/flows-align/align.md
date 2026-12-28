@@ -29,9 +29,8 @@ turn comes. Re-read `config_read(verb="check")` then: an earlier front may have 
 
 ## The probe
 
-Independent reads; run them together, except `release_files`, which runs after `release_status`
-answered, so its fetch is already there. Take `config_read(verb="check")` from the conductor when it
-already ran it: it is the conductor's first probe, because it may seed the file.
+Run these reads together, except `release_files`, after `release_status` answered, for its fetch.
+Reuse the conductor's `config_read(verb="check")`, its first probe because it may seed the file.
 
 ```text
 git_read(verb="preflight", root="$TARGET_ROOT")
@@ -47,42 +46,69 @@ and, in the target, `cq git hooks --json` <!-- cli: no MCP tool for git hooks --
 
 ## The checks
 
-"Run" is the one OK of the align. "Own" is a yes of its own, asked per item and never covered by it.
+A `review` row is a finding only with a `proposal`; without one it is information, reported with its
+numbers, never offered. Read each row's remedy and OK (§The remedies) only to report or apply one.
 
-| Code | Finding when | Remedy | OK |
-| --- | --- | --- | --- |
-| `flow-push` | preflight `push` is `fail` | what its `reason` names: credentials or a read-only remote | own |
-| `flow-store` | preflight `store` is `fail` | create or push the store branch, as the message says | own |
-| `flow-host-auth` | preflight `ghAuth` is `fail` | the person signs in | own |
-| `flow-ci-idle` | preflight `ci` is `unavailable` | the owner fixes the runner or the billing | own |
-| `flow-checks-optional` | a branch of `ci.requiredChecks` (GitHub) is `absent`, or `ci.buildPolicy` (Azure DevOps) is neither `present` nor `unreadable` | require the check in the host's branch rules | own |
-| `flow-gate-unnamed` | a check is required on the base and `AGENTS.md` names none of them | one line in `AGENTS.md` naming the PR check that runs the repository's gate, so a spec may close on it | own |
-| `flow-release-config` | `release_status` has `findings`, or exits 2 over the configuration | the key the finding names | run |
-| `flow-release-stuck` | `release_status` shows `unpushed`, `pending`, `undone` or `undoneDoubtful` in a `signal` | `/quenching-git release` | own |
-| `flow-proof-repeated` | `release_proof` has `repeated` | §A repeated proof | own |
-| `flow-changelog-shared` | `release_files` has `changelog.state` `shared`: show its count of pull requests that edited `CHANGELOG.md` | one line in `AGENTS.md`: each change writes `changelog.d/<id>.md` and no longer edits `CHANGELOG.md`; `/quenching-git release` gathers the fragments | own |
-| `flow-version-behind` | a row of `versions` in `release_files` is `behind` | the person sets the file to the released version, or releases the next one above the tag | own |
-| `flow-guard-off` | a `review` row of this code: `shared.git.worktreeGuard` or `shared.git.protectBranches` is off | §The review rows | own, per key |
-| `flow-githooks-inactive` | `cq git hooks` would write, or refuses over a foreign path whose hooks do not call the shipped ones | `cq git hooks --write`, or the `remedy` it prints | own |
-| `flow-conventions-unread` | `conventions` has `configUnknown`, `configBad` or `namingRefusedBy` | correct the key it names | run |
-| `flow-key-dead` | `config check` has `unknown` or `malformed` | §A key nothing reads | own or run |
-| `flow-config-redundant` | a `review` row of this code: a key equal to its default that changes nothing | `cq config unset <key> --layer project` <!-- cli: no MCP tool for config unset --> | run |
-| `flow-catalog-unused` | a `review` row of this code: a catalog no recent spec uses | the person removes it from the file; `config set` writes no catalog | own |
-| `flow-rights-autonomy` | a `review` row of this code: the approvals of the last 90 days, by who gave them | none: listed with its evidence | never |
-| `flow-rights-people` | a `review` row of this code: declared people no recent spec names | none: listed with its evidence | never |
-| the `sp-*` code itself | `doctor` has `findings` | the finding's own `remedy` | run for a configuration key; own for a spec, a type in use or a card |
+| Code | Finding when |
+| --- | --- |
+| `flow-push` | preflight `push` is `fail` |
+| `flow-store` | preflight `store` is `fail` |
+| `flow-host-auth` | preflight `ghAuth` is `fail` |
+| `flow-ci-idle` | preflight `ci` is `unavailable` |
+| `flow-checks-optional` | a branch of `ci.requiredChecks` (GitHub) is `absent`, or `ci.buildPolicy` (Azure DevOps) is neither `present` nor `unreadable` |
+| `flow-gate-unnamed` | a check is required on the base and `AGENTS.md` neither names one of them nor says the local gate closes the specs |
+| `flow-release-config` | `release_status` has `findings`, or exits 2 over the configuration |
+| `flow-release-stuck` | `release_status` shows `unpushed`, `pending`, `undone` or `undoneDoubtful` in a `signal` |
+| `flow-proof-repeated` | `release_proof` has `repeated` |
+| `flow-changelog-shared` | `release_files` has `changelog.state` `shared` and `changelog.declined` false: show its count of pull requests that edited `CHANGELOG.md` |
+| `flow-version-behind` | a row of `versions` in `release_files` is `behind` |
+| `flow-guard-off` | a `review` row of this code: `shared.git.worktreeGuard` or `shared.git.protectBranches` is off |
+| `flow-githooks-inactive` | `cq git hooks` would write, or refuses over a foreign path whose hooks do not call the shipped ones |
+| `flow-conventions-unread` | `conventions` has `configUnknown`, `configBad` or `namingRefusedBy` |
+| `flow-key-dead` | `config check` has `unknown` or `malformed` |
+| `flow-config-redundant` | a `review` row of this code: a key equal to its default that changes nothing |
+| `flow-catalog-unused` | a `review` row of this code: a catalog no recent spec uses |
+| `flow-rights-autonomy` | a `review` row of this code: the approvals of the last 90 days, by who gave them |
+| `flow-rights-people` | a `review` row of this code: declared people no recent spec names |
+| the `sp-*` code itself | `doctor` has `findings` |
 
 **What a read could not answer is no finding and no conformance.** `unknown`, `unreadable`, `skipped`
-and a failed call are **not answered**: report each with the host's reason. Never fill one in from
-the workflow files or from another check.
+and a failed call are **not answered**: report each with the host's reason, never filled in from the
+workflow files or another check.
 
 - `git-hooks-path-foreign`: read `commit-msg`, `pre-commit` and `pre-push` in that path. Each calls
   the shipped script → conformant. `git-hooks-not-deployed` is not applicable.
 - `release_proof` exit 1 is no finding by itself: only `repeated` is. `not-proved` and `unknown`
   are reported with their `reasons`.
-- `release_files` counts edits of the changelog; it never shows that pull requests conflicted, so the
-  report does not say they did.
-- A release with `next` pending and nothing in the signals above is work in progress, not a finding.
+- `release_files` counts changelog edits, not conflicts: never report that pull requests conflicted.
+- A release with `next` pending and no signal above is work in progress, not a finding.
+
+## The remedies
+
+"Run" is the one OK of the align. "Own" is a yes of its own, asked per item and never covered by it.
+
+| Code | Remedy | OK |
+| --- | --- | --- |
+| `flow-push` | what its `reason` names: credentials or a read-only remote | own |
+| `flow-store` | create or push the store branch, as the message says | own |
+| `flow-host-auth` | the person signs in | own |
+| `flow-ci-idle` | the owner fixes the runner or the billing | own |
+| `flow-checks-optional` | require the check in the host's branch rules | own |
+| `flow-gate-unnamed` | one line in `AGENTS.md` naming the PR check that runs the repository's gate, so a spec may close on it | own |
+| `flow-release-config` | the key the finding names | run |
+| `flow-release-stuck` | `/quenching-git release` | own |
+| `flow-proof-repeated` | §A repeated proof | own |
+| `flow-changelog-shared` | one line in `AGENTS.md`: each change writes `changelog.d/<id>.md` and no longer edits `CHANGELOG.md`; `/quenching-git release` gathers the fragments; a decline is recorded (§The review rows) | own |
+| `flow-version-behind` | the person sets the file to the released version, or releases the next one above the tag | own |
+| `flow-guard-off` | §The review rows | own, per key |
+| `flow-githooks-inactive` | `cq git hooks --write`, or the `remedy` it prints | own |
+| `flow-conventions-unread` | correct the key it names | run |
+| `flow-key-dead` | §A key nothing reads | own or run |
+| `flow-config-redundant` | `cq config unset <key> --layer project` <!-- cli: no MCP tool for config unset --> | run |
+| `flow-catalog-unused` | the person removes it from the file; `config set` writes no catalog | own |
+| `flow-rights-autonomy` | none: listed with its evidence | never |
+| `flow-rights-people` | none: listed with its evidence | never |
+| the `sp-*` code itself | the finding's own `remedy` | run for a configuration key; own for a spec, a type in use or a card |
 
 ### A key nothing reads
 
@@ -97,8 +123,8 @@ the workflow files or from another check.
 ### The review rows
 
 Each row of `review` has a `part`, its `evidence` numbers and, only when the sample is large enough,
-a `proposal` with the `declineAs` string. Show the numbers and the gain; a row without `proposal`
-is reported and nothing is offered. A key with no row gets no advice.
+a `proposal` with the `declineAs` string. Show the numbers and the gain. A key with no row gets no
+advice.
 
 - `run` → under the run's OK. `flow-config-redundant` with `more` counts rows left out: the next
   align shows them.
@@ -112,7 +138,8 @@ is reported and nothing is offered. A key with no row gets no advice.
 A proposal the person refuses is remembered: write `shared.align.declined` with
 `config_write(verb="set", key="shared.align.declined", value=<JSON list>, layer="project")`, the list
 being the one already declared, without the entries of the same code and key, plus the row's
-`declineAs` as given. Only in a run that got its OK; a run declined as a whole writes nothing.
+`declineAs` as given. Only in a run that got its OK; a run declined as a whole writes nothing. A declined
+`flow-changelog-shared` is the same write, its entry the code alone.
 
 ### A repeated proof
 
@@ -132,7 +159,7 @@ Say that a cache, a deploy or a publication hanging on the push run would stop w
 ### 1. Probe
 
 Run §The probe, then read `AGENTS.md`. Nothing found → report "flows
-conformant, nothing to align" with every **not answered** row, and stop.
+conformant, nothing to align" with every **not answered** and information row, and stop.
 
 **Done when:** each row of §The checks is a finding, conformant, not applicable or not answered.
 

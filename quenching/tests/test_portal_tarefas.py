@@ -18,11 +18,13 @@ from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_specs_okrs as okr_tests
+from test_portal_marcos import in_another_day
 from quenching.common.config import find_repo_root
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal import words
 from quenching.portal.panels import all_panels, tarefas
+from quenching.portal.panels.reading import age_days
 from quenching.portal.panel import shown_reason
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, claims, roles, store_loan
@@ -201,6 +203,18 @@ class CaptureRefusals(okr_tests.VerbFixture):
         self.assertEqual(1, len(error.extra["created"]))
         self.assertIn(f"já gravado: a #{error.extra['created'][0]}", error.message)
 
+        def remote_gone(backend, *args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise BackendRefusal({"code": "sp-git-fetch-failed", "exit": 2, "message": "remoto"})
+            return real(backend, *args, **kwargs)
+
+        calls.clear()
+        with mock.patch.object(GitBackend, "create_spec", remote_gone):
+            error = self.refused(self.panel.child_new, {**body, "title": "Outro", "story": "Outra"})
+        self.assertIn("já gravado", error.message)
+        self.assertNotIn("nada foi gravado", error.message)
+
     def test_a_single_capture_the_store_refuses_leaves_nothing(self):
         before = self.count()
         refusal = BackendRefusal({"code": "sp-git-push-failed", "exit": 2, "message": "remoto"})
@@ -232,7 +246,7 @@ class SpecFindings(okr_tests.VerbFixture):
         person = mock.patch.dict(os.environ, {roles.AGENT_ENV: "0"})
         person.start()
         self.addCleanup(person.stop)
-        ident = GitBackend(self.path).create_spec("plans", CAPTURED.format(title="Alfa"))
+        ident = GitBackend(self.path).create_spec("plans", READY.format(title="Alfa"))
         self.ident = ident.rsplit("/", 1)[1].split(".")[0]
         self.panel, self.ctx = tarefas.Tarefas(loan=store_loan), pm.PortalContext(self.path, "p")
         self.fresh_read()
@@ -607,7 +621,7 @@ class Reads(StoreCase):
 
     def test_the_events_of_today_are_named_once_per_spec_and_kind_newest_first(self):
         def event(at, spec, kind, fields=()):
-            return {"at": f"2026-12-22T0{at}:00:00Z", "spec": int(spec), "kind": kind, "fields": list(fields)}
+            return {"at": f"{tarefas.today()}T1{at}:00:00Z", "spec": int(spec), "kind": kind, "fields": list(fields)}
         feed = {"count": 4, "omitted": 0, "events": [
             event(1, self.alfa, "create"), event(2, self.beta, "record", ["approved"]),
             event(3, self.beta, "record", ["approved"]), event(4, self.beta, "section", ["Handoff"])]}
@@ -624,11 +638,36 @@ class Reads(StoreCase):
                          [("Spec aprovada", f"#{self.beta} Beta"), ("Spec capturada", f"#{self.alfa} Alfa")])
         self.assertEqual(self.panel.today(self.ctx), [])  # a store with no feed has no events
 
+    def test_the_feed_and_the_ages_are_of_the_local_day_of_each_moment(self):
+        """The store files an event under its UTC day; here the local day is another one."""
+        in_another_day(self)
+        now = datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0)
+        moments = {self.alfa: now, self.beta: now - datetime.timedelta(days=1)}
+        events = [{"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "spec": int(spec), "kind": "create"}
+                  for spec, at in sorted(moments.items(), key=lambda pair: pair[1])]
+        asked = []
+
+        class Feed:
+            agent_run = staticmethod(store_loan.agent_run)
+
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                if argv[0] != "activity":
+                    return store_loan.verb(root, argv, stdin)
+                asked.append(argv[argv.index("--since") + 1])
+                return 0, {"count": len(events), "omitted": 0, "events": events}
+
+        found = tarefas.Tarefas(loan=Feed()).today(self.ctx)
+        self.assertEqual([f"#/tarefas/spec:{self.alfa}"], [e.href for e in found])
+        self.assertEqual([(datetime.date.today() - datetime.timedelta(days=1)).isoformat()], asked)
+        self.assertEqual(0, age_days(events[-1]["at"]))
+        self.assertEqual(1, age_days(events[0]["at"]))
+
     def test_a_concluded_card_carries_its_type_and_a_type_filter_leaves_the_step_out(self):
         text = CAPTURED.format(title="Delta").replace("date: 2026-01-01", "date: 2026-01-01\nworkItemType: bug")
         self.backend.create_spec("archive", text)
         delta = str(self.backend.list_specs("archive")[-1]["id"])
-        feed = {"count": 1, "omitted": 0, "events": [{"at": "2026-12-22T01:00:00Z", "spec": int(delta),
+        feed = {"count": 1, "omitted": 0, "events": [{"at": f"{tarefas.today()}T12:00:00Z", "spec": int(delta),
                                                        "kind": "archive"}]}
 
         class Feed:
@@ -659,7 +698,7 @@ class Reads(StoreCase):
         def close(spec, outcome):
             answer = self.cli("promote", spec, "--to", "archive", "--outcome", outcome, "--force")
             self.assertTrue(answer.get("ok"), answer)
-            events.append({"at": f"{tarefas.today()}T0{len(events)}:00:00Z", "spec": int(spec), "kind": "archive"})
+            events.append({"at": f"{tarefas.today()}T1{len(events)}:00:00Z", "spec": int(spec), "kind": "archive"})
 
         def done():
             data = panel.board(self.ctx, {})

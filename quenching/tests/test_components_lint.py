@@ -816,6 +816,34 @@ class AgentGrantGap(unittest.TestCase):
         self.assertEqual({"agents/a.md"}, seen[".claude"][1])
         self.assertEqual({"../.claude/agents/a.md"}, seen[".agents"][1])
 
+    def agent_that_cannot_be_opened(self, make) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            agents = pathlib.Path(root, "agents")
+            agents.mkdir()
+            make(agents / "a.md")
+            found = lint_agents(root, root)
+        self.assertEqual([(f["code"], f["severity"], f["path"]) for f in found],
+                         [("sk-unreadable", "error", "agents/a.md")])
+        self.assertIn("cannot be opened", found[0]["message"])
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_an_agent_that_is_a_dangling_link_is_unreadable(self):
+        self.agent_that_cannot_be_opened(lambda path: path.symlink_to("nowhere"))
+
+    @unittest.skipIf(os.name == "nt", "a symlink needs a privilege on Windows")
+    def test_an_agent_that_is_a_looping_link_is_unreadable(self):
+        self.agent_that_cannot_be_opened(lambda path: path.symlink_to(path.name))
+
+    def test_an_agent_that_is_a_directory_is_unreadable(self):
+        self.agent_that_cannot_be_opened(lambda path: path.mkdir())
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "the mode does not stop this reader")
+    def test_an_agent_without_read_permission_is_unreadable(self):
+        def locked(path):
+            path.write_text("---\nname: a\n---\n", encoding="utf-8")
+            path.chmod(0)
+        self.agent_that_cannot_be_opened(locked)
+
     def test_doctor_reports_a_settings_file_that_is_not_utf8(self):
         from quenching.components.commands.doctor import _wider_findings
         with tempfile.TemporaryDirectory() as root:
@@ -1171,6 +1199,24 @@ class UnresolvedRoutes(unittest.TestCase):
         self.assertEqual(
             [f["severity"] for f in lint_command(plain, BASE, plugin_source=True)
              if f["code"] == "sk-description-budget"], ["warn"])
+
+
+class RouterBudget(unittest.TestCase):
+    def test_the_flow_names_are_not_charged_against_the_budget(self):
+        flows = [f"flow-number-{index:02d}" for index in range(20)]
+        body = "| Flow | Reference |\n| --- | --- |\n" + "".join(
+            f"| `{flow}` | [references/{flow}.md](references/{flow}.md) |\n" for flow in flows)
+        with tempfile.TemporaryDirectory() as tmp:
+            router = ops_router(tmp, "")
+            router["body"] = body
+            router["bodyLines"] = len(body.splitlines())
+            names = ", ".join(flows)
+            for filler, expected in ((200, []), (300, ["error"])):
+                with self.subTest(filler=filler):
+                    router["frontmatter"]["description"] = names + "x" * filler
+                    self.assertEqual(expected, [
+                        f["severity"] for f in lint_command(router, BASE, plugin_source=True)
+                        if f["code"] == "sk-description-budget"])
 
 
 def ops_router(tmp: str, description: str) -> dict:

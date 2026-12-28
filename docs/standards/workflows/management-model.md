@@ -64,7 +64,9 @@ with `effortTotals` and the `attention`, `agentMinutes` and `agentOrigin` of `se
 `effort.human`; `1.26.0` with `step`, `stepRef`, `stepList` and the human steps of `specStatus`,
 milestones, projects and the waiting list; `1.27.0` with the
 `openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
-with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`).
+with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` with the `verdict` of
+`contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
+`totals` of `keyResult`).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -292,7 +294,10 @@ repeated in another.
   an abandoned feature through an epic or another composite still goes into its stories, and its
   `dependsOn` keeps holding them in a run; a milestone linked on that feature itself brings none. A story
   that a live composite also lists follows that one: the abandoned feature neither brings nor holds it. A
-  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. An id the store does not hold
+  release (`Release AAAA-MM-DD`) and an autopilot composite (`Autopilot AAAA-MM-DD`) are no such home. The walk does not pass an
+  abandoned epic as it passes a feature: a story listed only under an abandoned sub-epic is outside
+  the milestone and project scope, so nothing that reads the scope offers it, while the completion of
+  the composite above still counts through that sub-epic. An id the store does not hold
   is reported in `unresolved`, and a cycle never stops the read.
 - **A spec's plan.** `spec_plan` gives `milestones` (declared), and `milestone` and `milestoneDue`:
   the one that defines the due, the earliest milestone not delivered among all the spec serves,
@@ -477,6 +482,23 @@ concludes the spec and count at once; a person corrects or retires one at any ti
   `totals` adds `count` (of `specs`) and, on a measure, `progress` per basis, 0 to 1: a `sum` is an
   amount against the distance from `baseline` to `target`, a `latest` or `average` is a level
   between them. The text output names each row left out, with its reason.
+- **Delivered or not.** An archived, not abandoned spec with a `pr:` record is judged by the rule of
+  an epic's member: its PR not merged is `unmerged`, not
+  read is `unread`. Either one is the row's `verdict`, leaves `specs`, `count`, `pending`, `measured`
+  and `estimated` (a `planned` row counts nowhere already) and is listed in `totals.unmerged` or
+  `totals.unread`; with any `unread`, `totals.floor` says the totals are a floor. A spec the store
+  does not return, or whose `pr:` record cannot be read, is `unread`.
+- **When the provider is asked.** A `merge:` record naming the PR proves delivery, and so does a
+  merge already in the remote-tracking base or release branch, `Merge pull request #N from
+  <owner>/<branch.work>` with the owner of `origin` (nothing is fetched). A `pr.url` is looked up, in
+  git or at the provider, only when it names a PR page (GitHub `/pull/N`, Azure
+  `/_git/<repo>/pullrequest/N`, any suffix) of the repository of `origin`: same provider, host,
+  organization or owner, project and repository (case, `.git`, ssh and https forms and the two Azure
+  DevOps hosts aside). Any other `pr.url` is `unread`; a number with no URL is `origin`'s. The rest, for a spec holding a contribution that is not `planned`, go in ONE call,
+  at most 100, newest spec first, killed with its process tree after 8 s: what it did not answer is
+  `unread`. GitHub takes one GraphQL query with an alias for each PR; `az repos pr list` takes no
+  ids, so on Azure DevOps the call reads the newest 1000 PRs of the repository. The portal never
+  waits on the provider or on that git read: it makes both in the background.
 - **A writer that read first.** `okr-set --expect <version>` (the objective's) and `okr-link
   --expect <version>` (the contribution's; empty: none) are compared inside the store write, on
   every retry: a different one is `sp-okr-changed` and nothing is written. `okr-link --motive` is
@@ -860,8 +882,10 @@ stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Wher
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
-the member `blocked`; `next` does not offer it, and a composite's own block holds all it reaches,
-at any depth, in `next --epic` and `next --milestone`, inside the run's scope or not. It is never
+the member `blocked`; `next` does not offer it. An open composite's block holds all it reaches, at any
+depth, inside the run's scope or not, and every reading says so through one rule
+(`parse.epics.inherited_blocks`): `next` in its four forms, `status`, `status --epic`, the listed rows and
+`waiting`, each naming the composite's `unblocked:` command. It is never
 archived as `done`: `promote` refuses `sp-open-block` (`--force` does not waive it, `abandoned`
 stays free), `status` says it, and `reconcile` leaves a merged one `needs-human`. Only the answer closes it: `cq specs discover <id> 'unblocked: <what was decided>'`.
 `discover` refuses an `unblocked:` with no answer, and on the git store a line that is not a block, a
@@ -1002,6 +1026,11 @@ stamping an approval.
   on them declares both on the branch. While the branch does not exist and nobody could say whether a
   tracker still holds specs, every write refuses `sp-store-tracker-unknown`
   ([spec-backend.md](../architecture/spec-backend.md)).
+- **A lost file that `HEAD` tracks.** With no configuration file in the working tree, a `rolePolicy`
+  in the version at `HEAD` that restricts (below, in mode `enforce` and refusing something the default
+  admits) refuses every guarded write with `sp-role-policy-unread`, until the file is back
+  (`git restore --source=HEAD --staged --worktree -- :/<file>`, which also undoes a staged deletion)
+  or the deletion is committed.
 - **A stamp is asked about before the act.** `cq git pr create`, `pr merge`, `worktree add` and
   `worktree acquire` with `--spec`, and `window close --abandon`, write to the spec after they act.
   They ask first whether the store takes the write, and refuse `sp-read-only` with nothing done when

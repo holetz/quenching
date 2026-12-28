@@ -58,27 +58,33 @@ def leak_mode(root: str) -> tuple[str, list[str], str | None]:
 
 
 def leak_hooks(root: str) -> dict:
-    """What the leak check does in this clone: `{deployed, hooksPath, active, mode, warnings,
-    command}`; `active` when the hooks git runs call it, `None` when git could not answer."""
+    """What the leak check does in this clone: `{deployed, hooksPath, active, mode, declared,
+    warnings, command}`; `active` when the hooks git runs call it, `None` when git could not answer."""
     readable, hooks_path = _hooks_path(root)
     active = None if readable is None else bool(hooks_path) and hooks_call(
         root, hooks_path, "git leak", "security leak", "assets/githooks/{name}")
     mode, warnings, _ = leak_mode(root)
+    try:    # an explicit value is the project's answer; the mode alone does not say it was given
+        declared = repository_document(root)[0]["shared"]["git"]["leakCheck"] in LEAK_MODES
+    except (KeyError, TypeError):
+        declared = False
     return {"deployed": os.path.isdir(os.path.join(root, GITHOOKS)), "hooksPath": hooks_path,
-            "active": active, "mode": mode, "warnings": warnings,
+            "active": active, "mode": mode, "declared": declared, "warnings": warnings,
             "command": None if active else HOOKS_COMMAND if not hooks_path
             else f"the hooks in core.hooksPath {hooks_path} must call {GITHOOKS}"}
 
 
-def declared_controls(root: str) -> dict:
+def declared_controls(root: str) -> tuple[dict, str | None]:
+    """`(declared, unreadable)`: each control, `None` (unknown) while the file cannot be read."""
     shared = namespace(load_config(root, detect_provider_info=False), "shared")
     git = shared.get("git") if isinstance(shared.get("git"), dict) else {}
     identity = shared.get("gitIdentity")
     mode, _, unreadable = leak_mode(root)
-    return {"protectBranches": git.get("protectBranches") is True,
-            "subjectPatterns": bool(git.get("subjectPatterns")),
-            "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,
-            "leakCheck": mode == "block" and not unreadable}     # nobody declared that one
+    declared = {"protectBranches": git.get("protectBranches") is True,
+                "subjectPatterns": bool(git.get("subjectPatterns")),
+                "gitIdentity": isinstance(identity, dict) and "allowedEmails" in identity,
+                "leakCheck": mode == "block"}
+    return (dict.fromkeys(declared) if unreadable else declared), unreadable
 
 
 def _hooks_command(githooks_report: dict) -> str:
@@ -90,8 +96,9 @@ def _hooks_command(githooks_report: dict) -> str:
 
 
 def report(root: str, env: dict | None = None, *, harnesses: list[str] | None = None) -> dict:
-    """`{declared, active, findings}`: what the repository declares, what runs, what does not."""
-    declared = declared_controls(root)
+    """`{declared, active, findings}`: what the repository declares, what runs, what does not;
+    plus `unreadable`, the cause, while the declared controls are unknown."""
+    declared, unreadable = declared_controls(root)
     guard = guard_report(root, env, harnesses=harnesses)
     githooks, hooks_path = _hooks_path(root)
     declared["opencode"] = guard is not None
@@ -108,9 +115,13 @@ def report(root: str, env: dict | None = None, *, harnesses: list[str] | None = 
                          "message": "the opencode harness is deployed without the "
                                     "quenching-guard plugin; " + _hooks_text(guard),
                          "command": PLUGIN_COMMAND})
-    return {"declared": declared, "active": active, "findings": findings}
+    return {"declared": declared, "active": active, "findings": findings,
+            **({"unreadable": unreadable} if unreadable else {})}
 
 
 def lines(governance: dict) -> list[str]:
-    return [f"governance: {item['control']} inert — {item['message']}; run: {item['command']}"
+    unknown = governance.get("unreadable")
+    head = [f"governance: declared controls unknown — {unknown}; repair it and run cq doctor "
+            "again"] if unknown else []
+    return head + [f"governance: {item['control']} inert — {item['message']}; run: {item['command']}"
             for item in governance["findings"]]

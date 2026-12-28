@@ -153,6 +153,10 @@ class SpecBackend:
         `always`: plain values that hold no document, kept by every reader that lives on."""
         return make()
 
+    def kept_by_heads(self, name: str, make):
+        """`kept` for what the whole store, as it stands now, decides."""
+        return make()
+
     def archive_key(self):
         """What names the content of every archived document, or None when the store has no such
         name."""
@@ -172,8 +176,7 @@ class SpecBackend:
     # briefly — a no-op on the base class, meant for an external backend to override — and
     # nothing ever called it or overrode it, because the reconciliation belongs INSIDE
     # `write_spec`: it has to ride the store call's own request to satisfy the "costs zero
-    # calls beyond the write already being made" condition
-    # (/docs/standards/architecture/spec-backend.md §Rendering derived state). A hook that
+    # calls beyond the write already being made" condition. A hook that
     # every implementer must fold into `write_spec` anyway is a sixth primitive that does
     # nothing, and this interface stays five.
 

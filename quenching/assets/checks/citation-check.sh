@@ -9,8 +9,8 @@
 #
 # Half 3 asks half 2's question of the prose this plugin SHIPS, against the base that prose is
 # actually read from. A command body and a reference are loaded inside a TARGET checkout, whose
-# whole bundle is the skeleton under `assets/knowledge/` — so a markdown link to a
-# `/docs/standards/**` the skeleton does not carry resolves here and nowhere else. Half 2
+# bundle comes from the skeleton under `assets/knowledge/` — so a link or a bare path to a
+# `/docs/standards/**` a target cannot have resolves here and nowhere else. Half 2
 # cannot see it by construction: it resolves against THIS checkout, where every standard exists.
 #
 #   usage:  ./citation-check.sh [--half 1|2|3] [/path/to/repo]
@@ -929,10 +929,19 @@ PY
 fi
 
 # --------------------------------------------------------------------------- #
-# Half 3 — the shipped prose promises only what the skeleton delivers.
+# Half 3 — the shipped prose cites only what a target can have.
 #
-# One assertion: every markdown link to a `/docs/**.md` written in prose the plugin SHIPS
-# resolves against the published skeleton, `quenching/assets/knowledge/`.
+# Three assertions over what the plugin SHIPS: the prose (skills, references, agents) and every
+# file `assets/` installs, of any type (all but `checks/`, `evals/` and the two READMEs):
+#   - a markdown link to a `/docs/**.md` in the prose resolves against the published skeleton,
+#     `quenching/assets/knowledge/`;
+#   - a bare `docs/standards/**.md` path names a standard a target can have: one the skeleton
+#     carries, or `automation/<name>.md`, born from `assets/templates/automation/<name>-standard.md`.
+#     Under `assets/` a link is read as such a path, since a template links what is born with it;
+#   - a standard only this repository has is not cited short either: as `<folder>/x.md`,
+#     `standards/<folder>/x.md`, or a file name that only `docs/standards/` carries. A short form
+#     that is a file beside the citer, or under `quenching/references/` or `quenching/`, is that
+#     file. A renamed or deleted standard is not known here.
 #
 # WHY THIS IS NOT A CORRECTION OF HALF 2. Half 2 is right that a shipped tree describes another
 # repository — it exempts `assets/knowledge/` and `assets/templates/` for exactly that reason. It
@@ -943,41 +952,107 @@ fi
 # subsumes the other: half 2 catches a link to a standard that exists nowhere, half 3 a link to one
 # that exists only here.
 #
-# ONLY LINKS ARE MEASURED, AND THAT IS THE RULE RATHER THAN A GAP. The spelling carries the claim: a
-# markdown link promises a destination, so it must resolve in a target; a path written as plain
-# inline code names a doc the target may or may not have written, and the sentence around it has to
-# stand without it. That distinction is already the repository's practice — every conditional
-# citation is spelled bare today, several saying so in the sentence itself ("follow it when
-# present") — and measuring the bare form too would turn every honest conditional mention into a
-# finding, leaving a rule that reads "never name a standard the target owns".
+# THE TWO SPELLINGS HAVE TWO BASES. A link promises a destination, so only the skeleton answers
+# it. A bare path may name a standard the target creates from a template. Neither may name a
+# standard only this repository has: the reader of a target would follow it to nothing, so the text
+# states the rule in few words instead. A path with a placeholder or a glob (`<area>`, `*`) is no
+# claim about one file and is not read. There is no allowlist.
 #
 # Both spellings of the same promise are one claim: rooted at the repo (`/docs/...`) and
 # written relative to the citing file (`../../../docs/...`) normalize to the same tail.
 #
-# The instrument does not measure itself: this file is under `assets/checks/`, outside the two
-# trees swept, by construction rather than by exception.
+# The instrument does not measure itself: this file is under `assets/checks/`, which is not
+# installed and so not swept.
 # --------------------------------------------------------------------------- #
 if want 3; then
-  echo "3. the shipped prose promises only what the skeleton delivers"
-  git ls-files -z -- 'quenching/skills' 'quenching/references' | python3 -c '
-import os, re, sys
+  echo "3. the shipped prose cites only what a target can have"
+  git ls-files -z -- 'quenching/skills' 'quenching/references' 'quenching/agents' \
+                     'quenching/assets' | python3 -c '
+import os, re, subprocess, sys
 
 skeleton = "quenching/assets/knowledge"
+templates = "quenching/assets/templates/automation"
 # A markdown link whose target names a file in the bundle, in either spelling. The optional `#frag`
 # is an address inside the page, never part of the claim that the page exists.
 LINK_RE = re.compile(r"\]\(([^)\s#]*docs/[A-Za-z0-9_./-]+\.md)(?:#[^)\s]*)?\)")
+BARE_RE = re.compile(r"docs/standards/[A-Za-z0-9_./-]+\.md")
+# A `.md` token standing alone, so a placeholder or a glob before it claims nothing.
+SHORT_RE = re.compile(r"(?<![A-Za-z0-9_./<>*{}-])[A-Za-z0-9_./-]+\.md(?![A-Za-z0-9_-]|\.[A-Za-z0-9])")
+ASSETS = "quenching/assets/"
+NOT_INSTALLED = (ASSETS + "checks/", ASSETS + "evals/", ASSETS + "README.md",
+                 ASSETS + "templates/README.md")
+
+
+def carried(tail):
+    return os.path.exists(os.path.join(skeleton, tail))
+
+
+def born(tail):
+    folder, name = os.path.split(tail)
+    return (folder == "standards/automation"
+            and os.path.exists(os.path.join(templates, name[:-3] + "-standard.md")))
+
+def reachable(tail):
+    return carried(tail) or born(tail)
+
+
+shipped = [rel for rel in sys.stdin.buffer.read().decode("utf-8", "replace").split("\x00")
+           if rel.startswith(ASSETS) and not rel.startswith(NOT_INSTALLED)
+           or rel.endswith(".md") and not rel.startswith(ASSETS)]
+listed = subprocess.run(["git", "ls-files", "-z", "--", "docs/standards"],
+                        check=True, stdout=subprocess.PIPE).stdout.decode("utf-8", "replace")
+# The standards of this repository, and the file names that only they carry.
+standards = {rel[len("docs/"):] for rel in listed.split("\x00") if rel.endswith(".md")}
+names = {os.path.basename(tail) for tail in standards}
+names -= {os.path.basename(rel) for rel in shipped}
+names -= {os.path.basename(tail) for tail in standards if reachable(tail)}
+# Each counted alone: one citation count lets either side of the sweep hide an empty other.
+for size, reason in ((len(standards), "no standard is tracked under docs/standards/"),
+                     (sum(not rel.startswith(ASSETS) for rel in shipped), "no prose file was swept"),
+                     (sum(rel.startswith(ASSETS) for rel in shipped), "no file under assets/ was swept")):
+    if not size:
+        print("  %s\n  nothing could be measured — this is not a pass" % reason)
+        sys.exit(2)
+
+
+def short_claim(rel, cited):
+    # None: no standard is named. Otherwise whether a target finds what was cited.
+    path = cited.lstrip("/")
+    if "/" in path:
+        tail = path if path.startswith("standards/") else "standards/" + path
+        if tail not in standards:
+            return None
+    elif path in names:
+        tail = None
+    else:
+        return None
+    beside = (os.path.dirname(rel), "quenching/references", "quenching")
+    return (any(os.path.exists(os.path.join(base, path)) for base in beside)
+            or tail is not None and reachable(tail))
+
 
 findings, checked = [], 0
-for rel in sys.stdin.buffer.read().split(b"\x00"):
-    rel = rel.decode("utf-8", "replace")
-    if not rel.endswith(".md"):
-        continue
+for rel in shipped:
+    linked = not rel.startswith(ASSETS)
     with open(rel, encoding="utf-8", errors="replace") as handle:
         for number, line in enumerate(handle, 1):
-            for cited in LINK_RE.findall(line):
+            if linked:
+                for cited in LINK_RE.findall(line):
+                    checked += 1
+                    if not carried(cited.split("docs/", 1)[1]):
+                        findings.append((rel, number, cited))
+                # The link targets were judged above; what is left of the line holds the rest.
+                line = LINK_RE.sub("]", line)
+            for cited in BARE_RE.findall(line):
                 checked += 1
-                tail = cited.split("docs/", 1)[1]
-                if not os.path.exists(os.path.join(skeleton, tail)):
+                if not reachable(cited.split("docs/", 1)[1]):
+                    findings.append((rel, number, cited))
+            for cited in SHORT_RE.findall(BARE_RE.sub(" ", line)):
+                found = short_claim(rel, cited)
+                if found is None:
+                    continue
+                checked += 1
+                if not found:
                     findings.append((rel, number, cited))
 
 for rel, number, cited in findings[:200]:
@@ -985,17 +1060,17 @@ for rel, number, cited in findings[:200]:
 if len(findings) > 200:
     print("         … and %d more" % (len(findings) - 200))
 
-# A run that extracted no link measured nothing, and would otherwise report the empty corpus as
+# A run that extracted no citation measured nothing, and would otherwise report the empty corpus as
 # clean — the same arming proof halves 1 and 2 each carry in their own shape.
 if checked == 0:
-    print("  no link was extracted — the corpus is empty or the pathspec excludes everything")
+    print("  no citation was extracted — the corpus is empty or the pathspec excludes everything")
     print("  nothing could be measured — this is not a pass")
     sys.exit(2)
 if findings:
-    print("  FAIL   shipped bundle links: %d of %d resolve in no repository but this one"
+    print("  FAIL   shipped bundle citations: %d of %d name a file a target cannot have"
           % (len(findings), checked))
     sys.exit(1)
-print("  ok     shipped bundle links: %d checked, all resolve against the skeleton" % checked)
+print("  ok     shipped bundle citations: %d checked, a target can have every one" % checked)
 '
   case $? in
     0) ;;

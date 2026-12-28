@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 from _tools import fake_tool
 from quenching.git.base import (_init_default_branch, _is_host_default, _origin_head_branch,
                                 resolve_base)
@@ -2044,8 +2045,8 @@ SRC, MOD = "quenching", "integrations/" + "m"
 
 
 class AuditGenerated(RepoCase):
-    """`generated`: the changed paths that are a byte-for-byte copy of their source in a module the
-    BASE manifest declares. Nothing of the branch is executed."""
+    """`generated` proves no copy by a module tree an old manifest names: only the guard package has
+    one (`test_git_audit_guard_copies.py`). Nothing of the branch is executed."""
 
     def setUp(self):
         super().setUp()
@@ -2079,9 +2080,9 @@ class AuditGenerated(RepoCase):
         self.assertTrue(payload["complete"], payload["errors"])
         return payload["generated"]
 
-    def test_a_reproduced_copy_is_generated_and_its_source_is_not(self):
+    def test_a_copy_in_a_module_of_an_old_manifest_is_a_change_like_any_other(self):
         got = self._generated({f"{SRC}/commands/x.md": "y\n", f"{MOD}/commands/x.md": "y\n"})
-        self.assertEqual(got, [f"{MOD}/commands/x.md"])
+        self.assertEqual(got, [])
 
     def test_a_hand_edited_copy_is_not_generated(self):
         self.assertEqual(self._generated({f"{MOD}/commands/x.md": "edited\n"}), [])
@@ -2276,11 +2277,7 @@ class AuditRelocation(RepoCase):
         return payload
 
     def _grants_of(self, tools: str) -> list:
-        return self._payload({f"{MOD}/agents/w.md": self.AGENT.format(tools=tools)})["grants"]
-
-    def test_a_reproduced_copy_adds_no_grant(self):
-        text = self.AGENT.format(tools="Agent(quenching:w), Read")
-        self.assertEqual(self._payload({f"{MOD}/agents/w.md": text})["grants"], [])
+        return self._payload({f"{SRC}/agents/w.md": self.AGENT.format(tools=tools)})["grants"]
 
     def test_a_namespace_swap_by_the_base_manifest_adds_no_grant(self):
         self.assertEqual(self._grants_of("Agent(m:w), Read"), [])
@@ -3747,6 +3744,16 @@ class PrChecksVerb(RepoCase):
                                               {"name": "old", "result": "cancelled"}])
         self.assertEqual(payload["checks"], ["gate", "lint", "old"])
 
+    def test_a_required_skipped_check_does_not_hide_the_one_that_passed(self):
+        self.env["FAKE_GH_REQUIRED"] = '[{"name":"gate"},{"name":"verifier"}]'
+        payload = self._read('[{"name":"gate","bucket":"skipping"},'
+                             '{"name":"verifier","bucket":"pass"}]')
+        self.assertEqual(("skipped", ["gate", "verifier"], ["gate"]),
+                         (payload["state"], payload["checks"], payload["skippedRequired"]))
+        self.assertIn("required and skipped: gate", payload["message"])
+        self.assertEqual([{"name": "gate", "result": "skipped"},
+                          {"name": "verifier", "result": "pass"}], payload["results"])
+
     def test_none_says_when_the_token_cannot_read_checks_or_the_api_is_unreachable(self):
         denied = self._read("", "1", "HTTP 403: Resource not accessible by personal access token")
         self.assertEqual((denied["state"], denied["reason"]), ("none", "permission"))
@@ -3973,6 +3980,11 @@ class PullRequestVerbs(RepoCase):
                               stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
         spec = str(json.loads(made.stdout)["id"])
+        filled = subprocess.run(
+            [*specs, "section", spec, ",".join(_ready.headings()), "--write"],
+            input=_ready.markdown(), cwd=self.repo, capture_output=True, text=True,
+            env=self.env, timeout=60)
+        self.assertEqual(filled.returncode, 0, filled.stdout + filled.stderr)
         for head in {"plan/1-x", f"plan/{spec}-x"}:   # `pr create` reads the head on origin
             _run(self.repo, "push", "-q", "origin", f"HEAD:refs/heads/{head}")
         return spec, specs

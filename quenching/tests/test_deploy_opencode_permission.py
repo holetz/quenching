@@ -310,6 +310,24 @@ class TheAllowsTheDeployOwns(unittest.TestCase):
         clean = Target(self)
         self.assertEqual([], [line for line in clean.deploy()["warnings"] if "prevail" in line])
 
+    def test_the_output_names_the_global_refusals_an_allow_prevails_over(self):
+        def warned(permission):
+            target = Target(self)
+            path = target.root / "xdg" / "opencode" / "opencode.jsonc"
+            path.parent.mkdir(parents=True)
+            path.write_text("// mine\n" + json.dumps({"permission": permission}), encoding="utf-8")
+            out = target.deploy()
+            self.assertNotIn("git push*", target.text)
+            return str(path), [line for line in out["warnings"] if "prevail" in line]
+
+        path, (line,) = warned({"bash": {f"{CQ} git push*": "deny"}})
+        self.assertIn(f"`bash` `{CQ} git push*`: deny", line)
+        self.assertIn(path, line)
+        self.assertIn(f"`{CQ} *`", line)
+        self.assertIn("`*` `*`: ask", warned("ask")[1][0])
+        self.assertEqual([], warned({"bash": {"git push*": "deny"}})[1])
+        self.assertEqual([], warned({"bash": {"*": "ask", **dict.fromkeys(OURS, "allow")}})[1])
+
 
 if __name__ == "__main__":
     unittest.main()

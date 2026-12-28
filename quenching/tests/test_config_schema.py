@@ -29,7 +29,7 @@ TABLE = (pathlib.Path(__file__).resolve().parent.parent / "references" / "specs-
 
 
 def covered(key: str) -> bool:
-    """`key` is a registry entry, or a leaf inside a read-only catalog the registry holds."""
+    """`key` is a registry entry, or a leaf inside a catalog the registry holds."""
     parts = key.split(".")
     return any(".".join(parts[:n]) in REGISTRY for n in range(1, len(parts) + 1))
 
@@ -113,7 +113,8 @@ class Validation(unittest.TestCase):
         self.assertIsNotNone(validate("shared.worktreeSlots.max", 0)[1])
         self.assertIsNotNone(validate("shared.worktreeSlots.max", True)[1])
         self.assertIsNotNone(validate("shared.autonomy.merge", "sometimes")[1])
-        self.assertIsNotNone(validate("specs.subjects", {})[1])
+        self.assertEqual(validate("specs.subjects", {}), ({}, None))
+        self.assertIsNotNone(validate("specs.subjects", [])[1])
         self.assertIsNotNone(validate("nope.key", 1)[1])
         self.assertEqual(validate("shared.sharedPaths", ["a"]), (["a"], None))
 
@@ -181,15 +182,15 @@ class Validation(unittest.TestCase):
 
     def test_the_hotfix_key_is_an_opt_in_project_object(self):
         entry = REGISTRY["shared.git.hotfix"]
-        self.assertEqual(("object", "project", None, False),
-                         (entry["type"], entry["scope"], entry["default"], entry["editable"]))
+        self.assertEqual(("object", "project", None),
+                         (entry["type"], entry["scope"], entry["default"]))
         self.assertEqual([], unknown_leaves({"shared": {"git": {"hotfix": {
             "preflight": [{"paths": ["jobs/**"], "run": "make preflight"}]}}}}))
 
     def test_the_test_required_key_is_an_opt_in_project_object(self):
         entry = REGISTRY["shared.git.testRequired"]
-        self.assertEqual(("object", "project", None, False),
-                         (entry["type"], entry["scope"], entry["default"], entry["editable"]))
+        self.assertEqual(("object", "project", None),
+                         (entry["type"], entry["scope"], entry["default"]))
         self.assertEqual([], unknown_leaves({"shared": {"git": {"testRequired": {
             "code": ["src/**"], "tests": ["tests/**"], "mode": "block"}}}}))
 

@@ -29,25 +29,14 @@ from quenching.components.commands import bridge  # noqa: E402
 from quenching.deploy.cli import main as deploy_main  # noqa: E402
 from quenching.deploy.settings import MARKER  # noqa: E402
 
-DENY = ["deny-claude-coauthor"]
-GUARD = ["guard-shell"]
-BOTH = [*DENY, "warn-git-add-all", *GUARD]
-PULL = [*DENY, *GUARD]
 EDITS = {None: ["guard-edits"]}
-# The handlers of each event: the `if` rule (None for a handler without one) and its bodies.
+SHELL = ["--merged=PreToolUse", "deny-claude-coauthor", "warn-git-add-all", "guard-shell"]
+# The handlers of each event: the `if` rule (None for a handler without one) and its arguments.
 HANDLERS = {
-    "PreToolUse": {"Bash(git *)": BOTH, "PowerShell(git *)": BOTH,
-                   "Bash(*git *push*)": GUARD, "Bash(*git *branch*)": GUARD,
-                   "PowerShell(*git *push*)": GUARD, "PowerShell(*git *branch*)": GUARD,
-                   "Bash(gh pr *)": PULL, "Bash(*cq git *)": DENY,
-                   "PowerShell(gh pr *)": PULL, "PowerShell(*cq git *)": DENY,
-                   "Bash(*nohup *)": GUARD, "Bash(*sleep *)": GUARD, "Bash(*&)": GUARD,
-                   "Bash(*worktree add*)": GUARD, "Bash(*.env*)": GUARD,
-                   "PowerShell(*worktree add*)": GUARD,
-                   "Bash(az *repos pr *)": GUARD, "PowerShell(az *repos pr *)": GUARD, **EDITS},
-    "SessionStart": {None: ["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",
-                      "warn-deploy-health", "spec-pointer"]},
-    "SubagentStop": {None: ["report-check"]},
+    "PreToolUse": {None: [SHELL, ["guard-edits"]]},
+    "SessionStart": {None: [["adopt-worktree", "warn-hooks-inactive", "warn-surface-version",
+                             "warn-deploy-health", "spec-pointer"]]},
+    "SubagentStop": {None: [["report-check"]]},
 }
 # The characters bash, PowerShell and cmd each expand; the hook's `-c` code carries none of them.
 EXPANSIVE = re.compile(r'[$`"]')
@@ -110,14 +99,16 @@ class ClientContract(unittest.TestCase):
         for event, expected in HANDLERS.items():
             ours = [hook for group in hooks[event] for hook in group["hooks"]
                     if hook.get("type") == "command" and MARKER in hook["command"]]
-            self.assertEqual(sorted(map(str, expected)),
-                             sorted(str(hook.get("if")) for hook in ours), event)
+            self.assertEqual({None}, {hook.get("if") for hook in ours}, event)
+            found = []
             for hook in ours:
                 code, _, tail = hook["command"].partition(' -I -c "')[2].partition('"')
                 self.assertIsNone(EXPANSIVE.search(code), code)
                 self.assertIsNone(EXPANSIVE.search(tail), tail)
-                self.assertEqual([f"--deadline={hook['timeout'] - 5}", *expected[hook.get("if")]],
-                                 tail.split(), event)
+                deadline, *arguments = tail.split()
+                self.assertEqual(f"--deadline={hook['timeout'] - 5}", deadline, event)
+                found.append(arguments)
+            self.assertEqual(sorted(expected[None]), sorted(found), event)
         self.assertEqual("startup|resume|clear|compact",
                          hooks["SessionStart"][0].get("matcher"))
         self.assertEqual(300, hooks["SessionStart"][0]["hooks"][0]["timeout"])
@@ -217,8 +208,7 @@ class TheTestReminder(unittest.TestCase):
         path.write_text(json.dumps(document), encoding="utf-8")
         self.assertEqual(0, self.deploy("--write"))
         wired = self.wired()
-        self.assertEqual(sorted(f"{tool}({rule})" for tool in ("Bash", "PowerShell")
-                                for rule in ("*cq*proof*run*", "*test*", "*check*")), wired["PreToolUse"])
+        self.assertEqual(["None"], wired["PreToolUse"])
         self.assertEqual(["None"], wired["PostToolUse"])
         self.assertEqual(["None"], wired["Stop"])
         self.assertTrue((self.target / ".agents/quenching/assets/hooks/guard-shell.py").is_file())

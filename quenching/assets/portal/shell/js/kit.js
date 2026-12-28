@@ -15,7 +15,7 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
-export const CONTRACT = "1.2";
+export const CONTRACT = "1.4";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -26,9 +26,11 @@ export const ICONS = {
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
   okr: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
   refresh: "M20 11a8 8 0 1 0-.7 5M20 4v7h-7",
   deploy: "M12 16V4M8 8l4-4 4 4M4 15v5h16v-5",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
+  book: "M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14",
   panel: "M4 5h16v14H4zM4 10h16",
   menu: "M4 6h16M4 12h16M4 18h16",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
@@ -157,7 +159,7 @@ async function request(path, method, body, quiet) {
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
   if (!reply.ok) {
     const message = reply.status === 401 && !(data && data.code === "sp-portal-no-caller") ? tr("A sessão terminou: abra o portal de novo pelo link que `cq portal serve` imprimiu.")
-      : (data && data.created ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
+      : (data && (data.created || data.partial) ? data.message : refusalText(data && data.code, data && (data.message || data.error)))
         || tr("O servidor respondeu {status}.", { status: reply.status });
     throw new ApiError(message, reply.status, false, (data && data.code) || "", data);
   }
@@ -283,25 +285,30 @@ export function Card({ title, note, flush, tone, children, ...rest }) {
 
 // Um número com o seu rótulo e a linha que o explica. `barLabel` é o que a barra diz quando as partes são só o que foi
 // lido; sem ele, ela diz as quantidades como exatas.
-export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href, unread, retry }) {
+// O número de um cartão: o "ao menos" de um piso vai pequeno ao lado, ou acima quando não cabe, e o número não quebra.
+function Figure({ value }) {
+  const floor = tr("ao menos {n}", { n: "" });
+  return typeof value === "string" && value.startsWith(floor)
+    ? html`<span class="kpi-floor">${floor.trim()}</span> <span class="num">${value.slice(floor.length)}</span>` : value;
+}
+
+export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unread, retry }) {
   // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
   if (unread) {
     return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
-      <span class="kpi-line"><span class="kpi-value">${value}</span></span><${NotRead} reason=${unread} retry=${retry} />
-      ${source ? html`<span class="kpi-text">${tr("fonte: {source}", { source })}</span>` : null}</div>`;
+      <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span></span><${NotRead} reason=${unread} retry=${retry} /></div>`;
   }
   const body = html`<span class="kpi-label">${label}</span>
-    <span class="kpi-line"><span class="kpi-value">${value}</span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
+    <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
-    ${text ? html`<span class="kpi-text">${text}</span>` : null}
-    ${source ? html`<span class="kpi-text">${tr("fonte: {source}", { source })}</span>` : null}`;
+    ${text ? html`<span class="kpi-text">${text}</span>` : null}`;
   const name = "kpi" + (waits ? " kpi-waits" : "");
   return href ? html`<a class=${name} href=${href} data-test="kpi">${body}</a>` : html`<div class=${name} data-test="kpi">${body}</div>`;
 }
 
 export const SEGMENT_WORD = {
   done: tr("concluídas"), build: tr("em execução e revisão"), design: tr("em desenho e triagem"), blocked: tr("bloqueadas"),
-  todo: tr("por concluir"),
+  unmerged: tr("sem merge"), todo: tr("por concluir"),
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
@@ -445,10 +452,10 @@ export function SearchField({ label, value, onInput, test }) {
 }
 
 export const STEP_WORD = {
-  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"),
+  triage: tr("Triagem"), design: tr("Desenho"), build: tr("Execução"), review: tr("Revisão"), done: tr("Concluída"), blocked: tr("Bloqueada"), unread: tr("Não lida"), unmerged: tr("Sem merge"),
   dropped: tr("Abandonada"),
 };
-const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention" };
+const STEP_TONE = { build: "accent", review: "accent", done: "ok", blocked: "critical", unread: "attention", unmerged: "attention" };
 export function StepPill({ step, prefix = "" }) {
   return html`<${Pill} tone=${STEP_TONE[step] || "neutral"} data-step=${step}>${prefix}${STEP_WORD[step] || tr("Sem spec")}<//>`;
 }
@@ -475,8 +482,10 @@ export function RoleNote({ data, writes }) {
   const who = new Map();
   writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
   if (!who.size) return null;
-  return html`<p class="note role-note" data-test="role-note">${tr("O seu papel não permite {what}.", { what: [...who]
-    .map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ") })}</p>`;
+  const what = [...who].map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ");
+  // under a host that writes, a write can be closed for a reason that is no role
+  return html`<p class="note role-note" data-test="role-note">${data.hosted ? tr("Por este portal você não pode {what}.", { what })
+    : tr("O seu papel não permite {what}.", { what })}</p>`;
 }
 
 // ---- estados -------------------------------------------------------------------------------------------------
@@ -529,6 +538,10 @@ export function NotRead({ reason, retry }) {
   return html`<div class="notice notice-stale" role="status" data-test="not-read"><p><strong>${tr("Não foi lido.")}</strong> ${tr("Motivo: {reason}", { reason })}</p>
     <button type="button" class="btn btn-small" onClick=${retry}>${tr("Ler de novo")}</button></div>`;
 }
+
+// PRs que o provedor ainda não respondeu: enquanto isso as specs deles aparecem como não lidas.
+export const Checking = ({ n }) => (n ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.",
+  "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não lidas. Recarregue a página para ver as respostas.", n)}</p>` : null);
 
 // ---- esforço (spec 2803) -------------------------------------------------------------------------------------
 
@@ -586,14 +599,6 @@ export function ResourceView({ resource, isEmpty, empty, children }) {
   return html`<${Stale} resource=${resource} />${body}`;
 }
 
-// De onde vem o dado de uma tela e o comando que responde a mesma pergunta; o shell põe isso em toda tela.
-export function ScreenFooter({ panel }) {
-  return html`<footer class="screen-footer" data-test="screen-footer">
-    <span>${tr("Fonte: {source}", { source: html`<strong data-test="source">${panel.source || tr("não declarada")}</strong>` })}</span>
-    ${panel.cli ? html`<span>${"CLI: "}<code data-test="cli">${panel.cli}</code></span>` : null}
-  </footer>`;
-}
-
 // ---- seleção múltipla -----------------------------------------------------------------------------------------
 
 // Uma seleção que sobrevive a recargas: `picked` é `{id: rótulo}`, até `limit` itens.
@@ -642,18 +647,33 @@ function Cited({ item, tick }) {
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
 // falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
 // Uma escrita que soma texto e cuja resposta se perdeu (`error.offline`): o portal não sabe se ela foi feita.
-export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto não grava outra vez.");
+export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto nesta aba não grava outra vez.");
+
+// A chave de um envio sem resposta dura mais que o formulário: fica na aba, sob o SHA-256 do corpo, sem o texto. Sem
+// `sessionStorage` (janela privada), fica na página.
+const unanswered = new Map();
+const keyOf = (name) => { try { return unanswered.get(name) || sessionStorage.getItem(name); } catch { return unanswered.get(name); } };
+const keepKey = (name, key) => { unanswered.set(name, key); try { sessionStorage.setItem(name, key); } catch { /* só na página */ } };
+const dropKey = (name) => { unanswered.delete(name); try { sessionStorage.removeItem(name); } catch { /* só na página */ } };
 
 // `once(send, body)` manda o corpo com um `form_key`: o mesmo corpo leva a mesma chave, e o servidor responde o que o
-// primeiro envio gravou. Um sucesso a esquece, e o mesmo texto escrito de novo de propósito é gravado.
+// primeiro envio gravou. Um sucesso ou uma recusa do texto a esquecem, e o mesmo texto escrito de novo de propósito é
+// gravado; a sessão que terminou (401, 403) não julga o texto, então a chave fica.
 export function useSendKey() {
-  const last = useRef(null);
   return async (send, body) => {
-    const sent = JSON.stringify(body);
-    if (!last.current || last.current.sent !== sent) last.current = { sent, key: crypto.randomUUID() };
-    const answer = await send({ ...body, form_key: last.current.key });
-    last.current = null;
-    return answer;
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(body)));
+    const name = "quenching:send:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const key = keyOf(name) || crypto.randomUUID();
+    keepKey(name, key);
+    try {
+      const answer = await send({ ...body, form_key: key });
+      dropKey(name);
+      return answer;
+    } catch (error) {
+      // sem resposta, 5xx ou sessão encerrada: o primeiro envio pode ter gravado
+      if (error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 403) dropKey(name);
+      throw error;
+    }
   };
 }
 

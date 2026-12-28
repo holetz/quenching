@@ -41,13 +41,17 @@ python3() { "$GATE_PYTHON" "$@"; }
 export GATE_PYTHON
 export -f python3  # the bash checks this gate starts (citation-check) call `python3` too
 
-# `QUENCHING_GATE_PART=i/n` runs one part of the suite (CI only, `ci-develop.yml`): every part runs
-# its share of the selected test files, part 1 also runs every step that is not pytest, and
-# `QUENCHING_GATE_PART_MANIFEST` receives what the parts are checked against. Unset, the gate is
-# whole. Both are unexported, so a test that starts a gate of its own never inherits a part.
+# `QUENCHING_GATE_PART=i/n` runs one part of the suite (CI only, `ci-develop.yml` and `ci.yml`):
+# every part runs its share of the selected test files, part 1 also runs every step that is not
+# pytest, and `QUENCHING_GATE_PART_MANIFEST` receives what the parts are checked against.
+# `QUENCHING_GATE_PART_COVERAGE` measures the part and receives its coverage data; the job that sums
+# the parts checks the floor. Unset, the gate is whole. All are unexported, so a test that starts a
+# gate of its own never inherits a part. What another part or job runs prints `DEFERRED:`, because
+# the release runs locally every step the CI printed as `SKIPPED:`.
 GATE_PART="${QUENCHING_GATE_PART:-}"
 GATE_PART_MANIFEST="${QUENCHING_GATE_PART_MANIFEST:-}"
-unset QUENCHING_GATE_PART QUENCHING_GATE_PART_MANIFEST
+GATE_PART_COVERAGE="${QUENCHING_GATE_PART_COVERAGE:-}"
+unset QUENCHING_GATE_PART QUENCHING_GATE_PART_MANIFEST QUENCHING_GATE_PART_COVERAGE
 
 # `cq git pr merge` accepts a relaxed-CI merge only on this record: HEAD, the exit this gate ends
 # with, its scope and whether the tree was clean. It is cleared now and written by the EXIT trap, so
@@ -260,13 +264,21 @@ for test in doc["tests"]:
 fi
 
 # Split the selection: the parts are disjoint and add up to it (`scripts/toolchain/shard.py`). A
-# coverage floor cannot be proved on a piece of the suite, so a measured run stays whole in part 1.
+# coverage floor cannot be proved on a piece of the suite, so a measured run stays whole in part 1
+# unless the caller takes each part's data to sum it.
 # A part with no file says so and skips pytest; a part with files keeps every pytest exit, 5 included.
 SKIP_SCOPE=" (QUENCHING_TEST_SCOPE=affected)"
+if [ -n "${GATE_PART_COVERAGE:-}" ]; then
+  if [ -z "$GATE_PART" ] || [ -z "$GATE_PART_MANIFEST" ] || [ "$WITH_COVERAGE" != 1 ]; then
+    printf 'FAILED: QUENCHING_GATE_PART_COVERAGE needs a part, its manifest and the full scope\n' >&2
+    exit 2
+  fi
+  rm -f "$GATE_PART_COVERAGE"
+fi
 if [ -n "$GATE_PART" ]; then
   shard_args=(split --part "$GATE_PART" --seed "${PYTEST_RANDOMLY_SEED:-}")
   if [ -n "$GATE_PART_MANIFEST" ]; then shard_args+=(--manifest "$GATE_PART_MANIFEST"); fi
-  if [ "$WITH_COVERAGE" = 1 ]; then shard_args+=(--whole); fi
+  if [ "$WITH_COVERAGE" = 1 ] && [ -z "${GATE_PART_COVERAGE:-}" ]; then shard_args+=(--whole); fi
   if [ -z "$SUITE_SKIP" ]; then shard_args+=("${TARGETS[@]}"); fi
   PART_LINES="$(python3 -m scripts.toolchain.shard "${shard_args[@]}")"
   TARGETS=()
@@ -328,7 +340,13 @@ if [ "$WITH_COVERAGE" = 1 ]; then
     export COVERAGE_CORE=sysmon
   fi
   rm -f "$COVERAGE_FILE" "$COVERAGE_FILE".*
-  pytest_args+=(--cov=quenching/assets/bin/quenching --cov-report="json:$COVERAGE_JSON")
+  pytest_args+=(--cov=quenching/assets/bin/quenching)
+  # An empty report keeps the data file and writes nothing else.
+  if [ -n "$GATE_PART_COVERAGE" ]; then
+    pytest_args+=(--cov-report=)
+  else
+    pytest_args+=(--cov-report="json:$COVERAGE_JSON")
+  fi
 fi
 if [ -n "${PYTEST_RANDOMLY_SEED:-}" ]; then
   pytest_args+=("--randomly-seed=$PYTEST_RANDOMLY_SEED")
@@ -341,10 +359,24 @@ if [ "$CI_PROVED" = 1 ]; then
       uv run python -m pytest "${pytest_args[@]}" -rs
   fi
   printf '\n==> coverage floor\nSKIPPED: the CI run that proved HEAD checked the floor.\n'
+# suite of a measured part
+elif [ -n "$GATE_PART_COVERAGE" ]; then
+  if [ -n "$SUITE_SKIP" ]; then
+    printf '\n==> unit tests\nFAILED: %s, and a full gate has no empty part.\n' "$SUITE_SKIP" >&2
+    record_failure "unit tests"
+  else
+    run_check "unit tests (randomized order, parallel, measured)" \
+      uv run python -m pytest "${pytest_args[@]}"
+    run_check "coverage data of the part" \
+      python3 -m scripts.toolchain.shard seal --manifest "$GATE_PART_MANIFEST" \
+      --data "$COVERAGE_FILE" --coverage "$GATE_PART_COVERAGE"
+  fi
+  printf '\n==> coverage floor\nDEFERRED: the job that sums the parts checks it on their combined data.\n'
+# end suite of a measured part
 elif [ -n "$SUITE_SKIP" ]; then
   printf '\n==> unit tests\nSKIPPED: %s%s.\n' "$SUITE_SKIP" "$SKIP_SCOPE"
   if [ "$WITH_COVERAGE" = 1 ]; then
-    printf '\n==> coverage floor\nSKIPPED: part 1 measures the whole suite and checks the floor.\n'
+    printf '\n==> coverage floor\nDEFERRED: part 1 measures the whole suite and checks the floor.\n'
   else
     printf '\n==> coverage floor\nSKIPPED: QUENCHING_TEST_SCOPE=affected runs a subset; the full gate checks the floor.\n'
   fi
@@ -377,7 +409,7 @@ fi
 unset QUENCHING_RED_RECORD
 # The steps that are not pytest run once, in part 1.
 if [ -n "$GATE_PART" ] && [ "${GATE_PART%/*}" != 1 ]; then
-  printf '\n==> other steps\nSKIPPED: part 1 runs the steps that are not pytest.\n'
+  printf '\n==> other steps\nDEFERRED: part 1 runs the steps that are not pytest.\n'
   if [ -z "${FAILED_STEPS[*]-}" ]; then
     printf '\nRepository verification passed (part %s).\n' "$GATE_PART"
     exit 0
@@ -434,7 +466,7 @@ run_check "components doctor" \
 run_check "components lint" \
   python3 quenching/assets/bin/cq --root quenching components lint --json
 run_check "bench (fixed cost and flow ceilings)" \
-  python3 quenching/assets/bin/cq components bench --layers superficie --json
+  python3 quenching/assets/bin/cq components bench --layers superficie,direcionamento
 run_check "harness (AGENTS.md)" \
   python3 scripts/check_claude_harness.py
 run_check "docs bundle" \

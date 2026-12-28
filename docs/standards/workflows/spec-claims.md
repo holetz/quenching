@@ -29,6 +29,11 @@ compares and swaps and two writers never both win; the same ref lives locally (`
 with the expected old value) when there is no remote. It is the same for the git, GitHub and Azure
 backends, it never enters the store's history, and it never conflicts with a document write.
 
+- **One id.** A numeric id is one lease whatever zeros pad it: `0042` is `42`. A lease an older
+  `cq` wrote under a padded ref is read, renewed and released on that ref. With two refs for one
+  spec, a revocation speaks first, then another machine's live lease; `release` deletes every one
+  of this machine's and `take` leaves only the taken one.
+
 - **Holder.** `<machine>:<session>`: the machine is a random id generated once into
   `git config --local quenching.machineId`, the session is `OPENCODE_SESSION_ID` or
   `CLAUDE_SESSION_ID`. Never a hostname or an email: the ref goes to the remote. A `label` is
@@ -92,9 +97,11 @@ build from starting meanwhile.
 - **A revoked spec is not claimed.** `acquire`, `take` and a `renew` of a lapsed lease take the
   lease first, then fetch the spec; on `revoked` with no `approved` they give the lease back and
   answer `revoked` (exit 1). Read after the lease, no revocation lands between the check and the
-  answer. A store that cannot be fetched is exit 2 and keeps no lease.
+  answer. A store that cannot be fetched is exit 2 and keeps no new lease: a live one that was
+  replaced is put back, and kept as replaced when the remote refuses that too.
 - **The `branch` stamp refuses too** (`sp-record-revoking`, `sp-record-revoked`), which covers a
-  branch cut with no claim.
+  branch cut with no claim. A task tick (`check`, `descope`) and a `pr` record are refused with the
+  same sentence, judged on the document already read, with no fetch of their own.
 - **No remote, no revocation** (`sp-revoke-remote`). A build goes on unreserved when the remote does
   not answer; a revocation does not, since nothing would protect it.
 - **Not covered:** a build whose lease lapsed and whose `branch` stamp is still unsent looks not

@@ -8,10 +8,10 @@ even when no deploy manifest exists.
 The GitHub Copilot harness reads this same file, and on Windows it runs the command through
 PowerShell or cmd, not bash. So the command is one polyglot line — a Python prefix and `-I -c "…"`
 whose code holds no `$`, no backtick and no double quote — that every one of those shells hands to
-Python unchanged. The hooks declared on one `(event, matcher)` pair share one group: the bodies
-with no `if` share one handler, and each distinct `if` rule gets a handler of its own running only
-the bodies that declare it, so a call no rule matches starts no interpreter and one that matches a
-single rule starts one, whose dispatcher reads stdin once and runs each body.
+Python unchanged. The hooks declared on one `(event, matcher)` pair share one group and one handler
+where they can: a shell pair that would need two or more handlers (several `if` rules) gets one with
+no `if`, so one process runs whatever the command, and its dispatcher reads stdin once and picks the
+bodies to load (`body_filters` carries the rules of the repository's own bodies to it).
 """
 from __future__ import annotations
 
@@ -27,6 +27,11 @@ _NAME = re.compile(re.escape(MARKER) + r"([A-Za-z0-9_-]+)\.(?:sh|py)\b")
 PYTHON = ("python3",)  # the prefix when the repository declares no `shared.mcp.command`
 ATTRIBUTION = {"commit": "", "pr": ""}
 DISPATCH = "dispatch"  # the body every entry runs; the declared bodies are its arguments
+SHELL_TOOLS = {"Bash", "PowerShell", "bash", "powershell"}  # a matcher of these alone is a shell's
+SHELL_EVENTS = ("PreToolUse", "PostToolUse")
+# The keys of a handler that change whether it runs or blocks: one shared handler takes them only
+# where every handler it replaces had them.
+_ALL_OR_NONE = ("async", "asyncRewake", "once")
 _SAFE = re.compile(r"[A-Za-z0-9_-]+")
 # A body the repository declares in `shared.dispatch.bodies`: a path relative to its root, in
 # characters bash, PowerShell and cmd all pass unchanged.
@@ -59,24 +64,33 @@ class Merged:
     warnings: list[str] = field(default_factory=list)
 
 
+_DRIVE = re.compile(r"[A-Za-z]:\\")
+
+
 def _word(part: str) -> str:
-    return f'"{part}"' if any(c.isspace() for c in part) else part
+    if any(c.isspace() for c in part):
+        return f'"{part}"'
+    # Bash drops the backslashes of an unquoted drive path, and PowerShell reads a quoted first word
+    # as text: forward slashes run unquoted in bash, PowerShell and cmd.
+    return part.replace("\\", "/") if _DRIVE.match(part) else part
 
 
 def dispatch_command(names: list[str], prefix: list[str] | tuple[str, ...] = PYTHON,
-                     deadline: int | None = None) -> str:
+                     deadline: int | None = None, merged: str | None = None) -> str:
     """The one line bash, PowerShell and cmd all read the same way: the project root from
     `CLAUDE_PROJECT_DIR`, then `COPILOT_PROJECT_DIR`, then the first ancestor of the working
-    directory carrying `.git`; `{}` when the dispatcher is not installed, else the dispatcher run
-    as `__main__` with the body names as its arguments — every body of one matcher in one
+    directory carrying `.git`; `{}` when the dispatcher is not installed, else the dispatcher's
+    `main` with the body names as its arguments — every body of one matcher in one
     interpreter. The walk stops at the worktree root, so a `.agents` above the project never
     answers for it, and an event keeps the same answer from any directory of the project.
-    `deadline` becomes `--deadline=<s>`, the dispatcher's own exit before the harness timeout."""
+    `deadline` becomes `--deadline=<s>`, the dispatcher's own exit before the harness timeout.
+    `merged`, the event of the one shell handler of a pair, becomes `--merged=<event>`. The
+    dispatcher is imported, not run as a path, so its cached bytecode is used."""
     for name in names:
         if not (_SAFE.fullmatch(name) or project_body(name)) or name == DISPATCH:
             raise ValueError(f"hook name {name!r} must match [A-Za-z0-9_-]+ or be a relative "
                              f"`.py` path inside the repository, and not be {DISPATCH!r}")
-    code = ("import os,runpy,sys;"
+    code = ("import os,sys;"
             "r=os.path.abspath(os.environ.get('CLAUDE_PROJECT_DIR') or "
             "os.environ.get('COPILOT_PROJECT_DIR') or os.getcwd());"
             "c=[r];"
@@ -86,38 +100,91 @@ def dispatch_command(names: list[str], prefix: list[str] | tuple[str, ...] = PYT
             f"m='{MARKER}{DISPATCH}.py';"
             "p=next((os.path.join(x,m) for x in c if os.path.isfile(os.path.join(x,m))),'');"
             "p or (print('{}'),sys.exit(0));"
-            "runpy.run_path(p,run_name='__main__')")
+            "sys.path.insert(0,os.path.dirname(p));"
+            "import dispatch;dispatch.main()")
     head = [f"--deadline={deadline}"] if deadline is not None else []
+    head += [f"--merged={merged}"] if merged else []
     return " ".join(_word(part) for part in prefix) + f' -I -c "{code}" ' + " ".join([*head, *names])
 
 
-def desired_entries(declared: list[dict], prefix: list[str] | tuple[str, ...] = PYTHON) -> list[dict]:
-    """The wanted handlers, from `owned.hooks` declarations. Per `(event, matcher)`: one handler
-    without `if` over the bodies that declare none, then one per distinct `if` rule over the
-    bodies that list it (a handler holds exactly one rule). Bodies keep declaration order; a
-    handler takes the widest timeout of its bodies and the dispatcher's deadline under it. A
-    repository body (`shared.dispatch.bodies`, named by its path) joins its pair the same way."""
+def _shell_matcher(event: str, matcher: str) -> frozenset | None:
+    """The tools a shell pair's matcher names, else None."""
+    tools = frozenset(matcher.split("|"))
+    return tools if event in SHELL_EVENTS and tools <= SHELL_TOOLS else None
+
+
+def _handlers(hooks: list[dict]) -> dict[str | None, list[dict]]:
+    """The bodies of a pair per `if` rule, None for those with none."""
+    handlers: dict[str | None, list[dict]] = {}
+    unfiltered = [h for h in hooks if not h.get("if")]
+    if unfiltered:
+        handlers[None] = unfiltered
+    for hook in hooks:
+        for rule in dict.fromkeys(hook.get("if") or ()):
+            handlers.setdefault(rule, []).append(hook)
+    return handlers
+
+
+def _pairs(declared: list[dict]) -> dict[tuple[str, str], tuple[list[dict], bool]]:
+    """`(event, matcher)` -> its bodies and whether they share one handler with no `if`: every shell
+    pair but the one whose bodies all declare the same single rule. A pair whose shell tools are all
+    named by a wider pair of the same event joins it, so one call never starts two."""
     groups: dict[tuple[str, str], list[dict]] = {}
     for hook in declared:
         groups.setdefault((hook["event"], hook["matcher"]), []).append(hook)
+    out = {pair: (hooks, False) for pair, hooks in groups.items()}
+    tools = {pair: _shell_matcher(*pair) for pair in out}
+    for pair in sorted((p for p in out if tools[p]), key=lambda p: -len(tools[p])):
+        if pair not in out:
+            continue
+        hooks, _ = out[pair]
+        inside = [p for p in out if p != pair and p[0] == pair[0] and tools[p]
+                  and tools[p] <= tools[pair]]
+        hooks = [*hooks, *(h for p in inside for h in out.pop(p)[0])]
+        handlers = _handlers(hooks)
+        out[pair] = (hooks, bool(inside) or len(handlers) > 1 or None in handlers)
+    return out
+
+
+def desired_entries(declared: list[dict], prefix: list[str] | tuple[str, ...] = PYTHON) -> list[dict]:
+    """The wanted handlers, from `owned.hooks` declarations. A shell pair gets one handler with no
+    `if` over every body in declaration order, unless its bodies all declare the same single rule,
+    which it then keeps; any other `(event, matcher)` gets one handler without `if` over the bodies that declare none, then one per distinct rule. A
+    handler takes the widest timeout of its bodies and the dispatcher's deadline under it. A
+    repository body (`shared.dispatch.bodies`, named by its path) joins its pair the same way."""
     out = []
-    for (event, matcher), hooks in groups.items():
-        handlers: dict[str | None, list[dict]] = {}
-        unfiltered = [h for h in hooks if not h.get("if")]
-        if unfiltered:
-            handlers[None] = unfiltered
-        for hook in hooks:
-            for rule in dict.fromkeys(hook.get("if") or ()):
-                handlers.setdefault(rule, []).append(hook)
-        for rule, bodies in handlers.items():
-            names = [h["name"] for h in bodies]
+    for (event, matcher), (hooks, merged) in _pairs(declared).items():
+        for rule, bodies in ({None: hooks} if merged else _handlers(hooks)).items():
+            names = list(dict.fromkeys(h["name"] for h in bodies))
             timeout = max(h["timeout"] for h in bodies)
             entry = {"name": DISPATCH, "event": event, "matcher": matcher, "hooks": names,
-                     "timeout": timeout,
-                     "command": dispatch_command(names, prefix, deadline_for(timeout))}
+                     "timeout": timeout, "merged": merged,
+                     "command": dispatch_command(names, prefix, deadline_for(timeout),
+                                                 event if merged else None)}
             if rule is not None:
                 entry["if"] = rule
             out.append(entry)
+    return out
+
+
+def body_filters(declared: list[dict]) -> dict:
+    """`{event: {body: {"if": [...], "tools": [...]}}}` for the repository bodies of a shared
+    handler: what their own handler used to filter. `if` only where every declaration of the body
+    has one, `tools` only where its matchers name fewer shells than the shared handler's."""
+    out: dict = {}
+    for (event, matcher), (hooks, merged) in _pairs(declared).items():
+        if not merged:
+            continue
+        for name in dict.fromkeys(h["name"] for h in hooks if project_body(h["name"])):
+            own = [h for h in hooks if h["name"] == name]
+            found = {}
+            if all(h.get("if") for h in own):
+                found["if"] = list(dict.fromkeys(rule for h in own for rule in h["if"]))
+            tools = {tool.lower() for h in own for tool in h["matcher"].split("|")}
+            if tools < {tool.lower() for tool in matcher.split("|")}:
+                found["tools"] = sorted(tools)
+            if found:
+                out.setdefault(event, {})[name] = found
     return out
 
 
@@ -155,6 +222,16 @@ def _own_handlers(hooks: dict) -> dict[tuple[str, str], list[dict]]:
     return found
 
 
+def _shared_base(current: list[dict]) -> dict:
+    """The keys of every handler of ours a pair had, for the one handler that replaces them."""
+    base: dict = {}
+    for hook in current:
+        for key, value in hook.items():
+            if key not in _ALL_OR_NONE or all(key in other for other in current):
+                base.setdefault(key, value)
+    return base
+
+
 def _merge_hooks(doc: dict, wanted: list[dict]) -> None:
     """The `(event, matcher)` pair is the unit: the first handler of ours found in the file is
     replaced by every wanted handler of the pair, so the user's ordering survives, and the other
@@ -184,7 +261,8 @@ def _merge_hooks(doc: dict, wanted: list[dict]) -> None:
                     rest.append(hook)
                     continue
                 by_rule = {h.get("if"): h for h in current[pair]}
-                rest.extend(_handler(want, by_rule.get(want.get("if"), hook))
+                rest.extend(_handler(want, _shared_base(current[pair]) if want.get("merged")
+                                     else by_rule.get(want.get("if"), hook))
                             for want in pending.pop(pair, ()))
             if rest:
                 kept.append({**group, "hooks": rest})

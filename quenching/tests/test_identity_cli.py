@@ -59,6 +59,44 @@ class IdentityVerb(IdentityRepo):
         git(self.repo, "commit", "-q", "-m", "base")
         self.base = git(self.repo, "rev-parse", "HEAD").strip()
 
+    def test_a_broken_user_file_refuses_only_where_the_repository_has_no_list(self):
+        own = pathlib.Path(os.environ["QUENCHING_USER_CONFIG"])
+        own.write_text("{", encoding="utf-8")
+        code, out = run(["identity", "--staged", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out["code"]), out)
+        self.assertTrue(out["message"].startswith(f"{own} cannot be checked"), out)
+        self.assertIn("a commit in a repository with its own list still passes", out["message"])
+        self.assertEqual(1, len(out["message"].splitlines()))
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
+    def test_an_unreadable_legacy_file_beside_the_current_one_refuses(self):
+        repo = pathlib.Path(self.repo)
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        legacy = repo / ".claude" / "quenching.json"
+        legacy.mkdir(parents=True)
+        code, out = run(["identity", "--staged", "--root", self.repo])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out.get("code")), out)
+        self.assertTrue(out["message"].startswith(".claude/quenching.json cannot be checked"), out)
+        shutil.rmtree(repo / ".claude")
+        try:
+            (repo / ".claude").symlink_to("nowhere")
+        except OSError:
+            self.skipTest("this system creates no symbolic link")
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
+    def test_a_linked_worktree_with_an_unreadable_file_of_its_own_refuses_there(self):
+        declare(self.repo, {"allowedEmails": ALLOWED})
+        inside = pathlib.Path(self.repo, ".worktrees", "wt")
+        git(self.repo, "worktree", "add", "-q", str(inside))
+        self.assertEqual(0, run(["identity", "--staged", "--root", str(inside)])[0])
+        own = inside / ".agents" / "quenching.json"
+        own.mkdir(parents=True)
+        code, out = run(["identity", "--staged", "--root", str(inside)])
+        self.assertEqual((2, "identity-config-unreadable"), (code, out.get("code")), out)
+        self.assertTrue(out["message"].startswith(f"{own} cannot be checked"), out)
+        self.assertEqual(0, run(["identity", "--staged", "--root", self.repo])[0])
+
     def test_undeclared_judges_nothing(self):
         git(self.repo, "config", "user.email", OUTSIDE)
         code, out = run(["identity", "--staged", "--root", self.repo])

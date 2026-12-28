@@ -102,10 +102,9 @@ Resolve it in this order:
    quadrant has to exist before it can be promoted.
 2. `documentation/reference/` becomes **`project/`** — this repository's own manual. **Never
    `reference/`**: that is a retired home name `okf-legacy-home` still claims, and reclaiming it
-   would make an already-migrated bundle report as unmigrated
-   (`docs/standards/architecture/retiring-a-reserved-artifact.md`).
+   would make an already-migrated bundle report as unmigrated.
 3. **Restamp `type:` in the same commit as the move** — `tutorial`, `how-to`, `documentation`,
-   `project`. `docs/standards/architecture/type-follows-home.md` is the rule and it is not
+   `project`. A doc's `type:` follows its home, and that is not
    advisory: a home's name and its docs' `type:` are two spellings of one fact, and leaving the old
    value recreates the naming complaint one level down, in the most greppable field of the bundle.
 4. The wrapper's `documentation/index.md` content that mapped the bundle merges into the root
@@ -136,7 +135,7 @@ business-rule pages outside engineering look for that name. The home still cover
 on the old name reports **ERROR `okf-legacy-home`** with the rename as its remedy.
 
 `git mv explanation documentation`, restamp every page `type: explanation` → `type: documentation`
-in the same commit (`docs/standards/architecture/type-follows-home.md`), then sweep the links and
+in the same commit, then sweep the links and
 the nav like any rename (§3).
 
 ### 1d. Renamed backlog item — `idea` → `task`

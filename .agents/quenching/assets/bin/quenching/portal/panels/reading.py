@@ -3,13 +3,15 @@ to, the title of a wave, its age. No panel of its own; every value comes from a 
 from __future__ import annotations
 
 import re
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any, Callable, Mapping
 
-from quenching.common.dates import today
-from quenching.portal.panel import Refused
+from quenching.common.dates import local_day, today
+from quenching.config.done import Rule
+from quenching.portal.panel import Refused, kept_reason
 from quenching.portal.words import day as written_day, language, noted, tr, trn
-from quenching.specs.parse.epics import organises_work
+from quenching.specs.parse.epics import SPEC_REF_RE, organises_work
 from quenching.specs.schema import is_abandoned
 
 #: The steps of the board, in order: each groups derived stages of the store.
@@ -25,6 +27,7 @@ _NUMBER = {code: re.compile(rf"^\s*(?:\d+[.)]\s*)?(?:{word}\s+\d+\s*[—–:-]\s
 _SPEC_REF = re.compile(r"^(?:[0-9]{1,18}|[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}#[0-9]{1,18})$")
 
 Verb = Callable[..., dict]
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 def spec_ref(value: object, name: str = "id") -> str:
     """A spec id (digits, or `owner/repo#digits`); anything that could read as a CLI option refuses."""
@@ -39,9 +42,10 @@ def spec_ref(value: object, name: str = "id") -> str:
 def partial(error: Refused, written: str) -> Refused:
     """`error` of a write of several verbs, saying what the earlier ones already recorded: nothing is undone."""
     return Refused(error.status, error.code,
-                   tr("{error} — já gravado: {written}. Confira antes de tentar de novo.", error=error.message,
+                   tr("{error} — já gravado: {written}. Confira antes de tentar de novo.",
+                      error=kept_reason(error.message, error.code),
                       written=written),
-                   error.extra)
+                   {**error.extra, "partial": True})     # the page shows this sentence, not its own of the code
 
 
 def delivered(row: Mapping[str, Any]) -> bool:
@@ -52,6 +56,63 @@ def delivered(row: Mapping[str, Any]) -> bool:
 def abandoned(row: Mapping[str, Any]) -> bool:
     """Archived and not delivered: it leaves every total, of what is done and of what there is to do."""
     return is_abandoned(row.get("phase"), row.get("outcome"))
+
+
+def released_day(row: Mapping[str, Any]) -> str:
+    """The `date` of the spec's `released` record, "" for none that reads as a day."""
+    records = row.get("records")
+    record = records.get("released") if isinstance(records, Mapping) else None
+    found = str(record.get("date") or "") if isinstance(record, Mapping) else ""
+    return found[:10] if _DAY.match(found) else ""
+
+
+@dataclass(frozen=True)
+class Window:
+    """What a screen still holds of the concluded specs: the first day of each rule, "" for one that is off."""
+
+    #: Concluded on this day or after it: the rule of days.
+    days: str = ""
+    #: The day of the latest release the store records: concluded on it or after it and not shipped.
+    release: str = ""
+
+    @property
+    def earliest(self) -> str:
+        """The first day a concluded spec can still be held, "" when no rule holds any."""
+        return min((d for d in (self.days, self.release) if d), default="")
+
+    def holds(self, row: Mapping[str, Any], closed: str) -> bool:
+        """Whether the spec of `row`, concluded on the local day `closed`, still shows. A `released` day has no time:
+        what shipped that day carries the record, so what was closed that day without one did not ship yet."""
+        if row.get("phase") != "archive" or not closed:
+            return False
+        if self.days and closed >= self.days:
+            return True
+        return bool(self.release and closed >= self.release and delivered(row)
+                    and "released" not in marked(row.get("records")))
+
+
+def window(rule: Rule, rows) -> Window:
+    """`rule` today, over `rows`, every spec of the store: a store with no release has only the rule of days."""
+    since = (date.fromisoformat(today()) - timedelta(days=rule.days)).isoformat() if rule.days else ""
+    release = max((released_day(r) for r in rows), default="") if rule.unreleased else ""
+    return Window(since, release)
+
+
+def closings(verb: Verb, since: str) -> dict[str, str]:
+    """`{id: at}` of the latest archiving of each spec the activity feed holds from the local day `since` on, newest
+    first. One read of the feed, whatever the number of specs."""
+    # The store files an event under its UTC day: ask from the day before and keep the local day's.
+    found: dict[str, str] = {}
+    feed = verb("activity", "--kind", "archive", "--since", day_before(since), "--limit", str(MAX_EVENTS))
+    for event in reversed(feed.get("events") or ()):
+        at = str(event.get("at") or "")
+        if local_day(at) >= since:
+            found.setdefault(str(event.get("spec") or ""), at)
+    return found
+
+
+def day_before(day: str) -> str:
+    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
 
 
 def home(row: Mapping[str, Any]) -> bool:
@@ -79,12 +140,103 @@ def lane(stage: object, records: set[str]) -> str:
     return "review" if found == "build" and records & {"reviewed", "pr"} else found
 
 
+def state_of(verdict: object, has_spec: bool, stage: object, records: set[str], blocked: bool,
+             abandoned: bool) -> str:
+    """Where a member stands, the same on every screen: `done`, `dropped`, `unmerged`, `unread`, `blocked`, else the
+    step of the open spec (`lane`). `verdict` is the member's status in the composition of its epic or feature, None
+    when there is none; `has_spec` whether it names one. The verdict wins over the archive, so an archived spec is no
+    delivery by itself. A spec that is named and does not exist is blocked."""
+    if abandoned:
+        return "dropped"
+    if verdict in ("done", "dropped"):
+        # An archived spec with no `outcome` and not abandoned is delivered; a member with no spec was dropped.
+        return "done" if verdict == "done" or has_spec else "dropped"
+    if verdict == "unmerged":
+        return "unmerged"
+    if verdict in ("unverified", "unreadable"):
+        return "unread"
+    if verdict in ("blocked", "missing") and has_spec or stage == "blocked" or blocked:
+        return "blocked"
+    return lane(stage, records)
+
+
 def age_days(day: object) -> int | None:
-    """Whole days since `day` (an ISO date), or None when it is not one."""
+    """Whole days since `day`, an ISO date or a recorded moment (its local day), or None when it is neither."""
     try:
-        return max(0, (date.fromisoformat(today()) - date.fromisoformat(str(day)[:10])).days)
+        return max(0, (date.fromisoformat(today()) - date.fromisoformat(local_day(str(day)))).days)
     except ValueError:
         return None
+
+
+def pr_verdicts(verb: Verb, rows: Mapping[str, Mapping], ids) -> dict[str, str]:
+    """`{id: "unmerged" | "unread"}` of the specs among `ids` that the archive alone would call delivered and their
+    pull request does not. Only an archived, not abandoned spec with a `pr` record is asked about, all in one read;
+    a refused one leaves them all `unread`. `rows` are the `list --full --phase all` rows by id."""
+    asked = sorted({s for i in ids if (s := str(i)) in rows and delivered(rows[s])
+                    and "pr" in marked(rows[s].get("records"))})
+    if not asked:
+        return {}
+    try:
+        return _doubts(verb, asked)
+    except Refused:
+        return dict.fromkeys(asked, "unread")
+
+
+def archived_verdicts(verb: Verb, ids, listed: Callable[[], Mapping[str, Mapping]]) -> dict[str, str]:
+    """`pr_verdicts` for archived specs whose rows are not at hand: the loan's read passes over an abandoned one and
+    one with no `pr` record by itself. `listed` answers the rows only when that read is refused, to say which of
+    them are `unread`."""
+    asked = sorted({str(i) for i in ids})
+    if not asked:
+        return {}
+    try:
+        return _doubts(verb, asked)
+    except Refused:
+        return pr_verdicts(verb, listed(), asked)
+
+
+def _doubts(verb: Verb, asked: list[str]) -> dict[str, str]:
+    found = verb("verdicts", *asked)["verdicts"]
+    said = {"unmerged": "unmerged", "unverified": "unread"}
+    return {s: said[found[s]] for s in asked if found.get(s) in said}
+
+
+#: More archivings than a store holds in the window of a screen: every one of them is needed.
+MAX_EVENTS = 100_000
+#: The words of a verdict that keeps an archived spec from being a delivery.
+VERDICT_WORD = {"unmerged": noted("Sem merge"), "unread": noted("Não lida")}
+
+
+def checking(loan) -> int:
+    """PRs the loan is still asking the provider about: their specs read unverified meanwhile."""
+    pending = getattr(loan, "pending_lookups", None)
+    return int(pending()) if pending else 0
+
+
+def unproven(totals: Mapping[str, object], specs, verdicts: Mapping[str, str]) -> dict[str, int]:
+    """The `totals` of a scope with the stories in `verdicts` taken out of `done` and put back in `remaining`. Each
+    row of `specs` in `verdicts` is rewritten as not done, with its `verdict`."""
+    found = {k: int(totals.get(k, 0)) for k in ("total", "done", "remaining", "blocked")}
+    for row in specs:
+        verdict = verdicts.get(str(row["id"]))
+        if verdict is None:
+            continue
+        if row.get("story") and row.get("done"):
+            found["done"] -= 1
+            found["remaining"] += 1
+        row.update(done=False, verdict=verdict)
+    return found
+
+
+def level_of(row: Mapping[str, Any]) -> str | None:
+    """The `level` of a row, and `feature` for one whose only spec items are task lines the grammar does not read:
+    the store reads it as a story, and its lines would then be in no count. A spec id alone is no item: a line needs
+    the `— spec:` mark."""
+    level = row.get("level")
+    if level == "story" and any(isinstance(line, Mapping) and SPEC_REF_RE.search(str(line.get("text") or ""))
+                                for line in row.get("malformedTasks") or ()):
+        return "feature"
+    return level
 
 
 def wave_title(title: object, number: int) -> str:
@@ -149,13 +301,19 @@ def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | N
     the date the screen shows for the epic and `missed`, in words, what else could not be read. `due_of` says where
     `due` came from, and `milestones` reads them, asked only for the name of the one it came from. An open member whose
     planned end (`end`, else `target`) is after `due` is a risk. With nothing late, at risk or blocked, a read that
-    came back incomplete is `unread`: it could not be judged. What was not read is in the reason under any key."""
+    came back incomplete is `unread`: it could not be judged. What was not read is in the reason under any key.
+    Archiving closes nothing that the verdict holds: `unmerged` is judged as open, and `unread` cannot be judged, so
+    its dates say nothing."""
     def shown(ids: list[str]) -> str:
         first = ", ".join(f"#{i}" if i.isdigit() else i for i in ids[:3])
         return tr("{list} e mais {n}", list=first, n=len(ids) - 3) if ids[3:] else first
 
     states = {i: state for i, state in items
-              if state not in ("done", "dropped") and (nodes.get(i) or {}).get("phase") != "archive"}
+              if state not in ("done", "dropped")
+              and (state in ("unmerged", "unread") or (nodes.get(i) or {}).get("phase") != "archive")}
+    lost = [i for i, state in states.items() if state == "unread"]
+    states = {i: state for i, state in states.items()
+              if state != "unread" or (nodes.get(i) or {}).get("phase") != "archive"}
     dates = {i: [str(d)[:10] for k in ("target", "end", "start") if (d := (nodes.get(i) or {}).get(k))] for i in states}
     past = [i for i in states if (n := nodes.get(i) or {}) and (day := n.get("target") or n.get("end")) and str(day)[:10] < today()]
     slips = {i: days for i in states if (days := int((nodes.get(i) or {}).get("slipDays") or 0)) > 0}
@@ -186,7 +344,6 @@ def health(items: list[tuple[str, str]], nodes: Mapping[str, dict], due: str | N
     held = [i for i, state in states.items() if state == "blocked"]
     stuck = trn("{n} spec bloqueada ({list})", "{n} specs bloqueadas ({list})", len(held),
                 list=shown(held)) if held else ""
-    lost = [i for i, state in states.items() if state == "unread"]
     unread = [trn("{n} spec não lida ({list})", "{n} specs não lidas ({list})", len(lost), list=shown(lost)) if lost
               else "",
               *missed]

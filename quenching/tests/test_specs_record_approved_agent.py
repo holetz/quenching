@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 
 from test_specs_create_collapse import _Workspace
 from quenching.mcp import server
@@ -30,7 +31,7 @@ class TheApprovalOfAnAgent(_Workspace):
 
     def new_spec(self):
         code, obj = self.run_new(title=f"plain {len(self.backend.docs)}",
-                                 stdin="## Problem\n\nP.\n")
+                                 stdin=_ready.markdown())
         self.assertEqual(code, 0, obj)
         return max(self.backend.docs)
 

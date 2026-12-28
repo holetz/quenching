@@ -23,15 +23,7 @@
             "name": "deny-claude-coauthor",
             "event": "PreToolUse",
             "matcher": "Bash|PowerShell|bash|powershell",
-            "timeout": 30,
-            "if": [
-              "Bash(git *)",
-              "Bash(gh pr *)",
-              "Bash(*cq git *)",
-              "PowerShell(git *)",
-              "PowerShell(gh pr *)",
-              "PowerShell(*cq git *)"
-            ]
+            "timeout": 30
           },
           {
             "name": "guard-edits",
@@ -148,35 +140,13 @@
             "name": "warn-git-add-all",
             "event": "PreToolUse",
             "matcher": "Bash|PowerShell|bash|powershell",
-            "timeout": 30,
-            "if": [
-              "Bash(git *)",
-              "PowerShell(git *)"
-            ]
+            "timeout": 30
           },
           {
             "name": "guard-shell",
             "event": "PreToolUse",
             "matcher": "Bash|PowerShell|bash|powershell",
-            "timeout": 30,
-            "if": [
-              "Bash(git *)",
-              "Bash(*git *push*)",
-              "Bash(*git *branch*)",
-              "Bash(gh pr *)",
-              "Bash(az *repos pr *)",
-              "Bash(*nohup *)",
-              "Bash(*sleep *)",
-              "Bash(*&)",
-              "Bash(*worktree add*)",
-              "Bash(*.env*)",
-              "PowerShell(git *)",
-              "PowerShell(*git *push*)",
-              "PowerShell(*git *branch*)",
-              "PowerShell(gh pr *)",
-              "PowerShell(az *repos pr *)",
-              "PowerShell(*worktree add*)"
-            ]
+            "timeout": 30
           }
         ]
       },

@@ -128,6 +128,25 @@ class EachPartFailsAlone(Repository):
                                            "cwd": str(self.root)}))
         return out.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
 
+    def test_an_added_reading_that_raises_keeps_the_denials_found(self):
+        admin = "gh pr merge 1 --admin; "
+        with mock.patch.object(self.body, "env_call", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i true"))
+        with mock.patch.object(self.body, "judge_release_pr", side_effect=RuntimeError("boom")):
+            self.assertEqual("deny", self.decision(admin + "env -i gh pr create --base main"))
+
+    def test_the_trimmed_pass_that_raises_keeps_the_denials_found(self):
+        self.declare({**FLOW, "releaseBranch": " main "})
+        plain = self.body.judge_pr
+
+        def judge_pr(*args):
+            if self.body._trimmed:
+                raise RuntimeError("boom")
+            plain(*args)
+
+        with mock.patch.object(self.body, "judge_pr", judge_pr):
+            self.assertEqual("deny", self.decision("gh pr merge 1 --admin; gh pr create --base main"))
+
     def test_the_extra_reading_that_does_not_tokenize_leaves_the_main_one(self):
         for command in (self.Z1, self.Z2, self.Z2B, self.Z3, self.Y1):
             with self.subTest(command=command):
@@ -313,27 +332,6 @@ class AzurePullRequests(Repository):
         self.assertNotIn("merge", reason)
         update = run("az repos pr update --id 1 --bypass-policy true", self.root)
         self.assertIn("cq git pr merge", update["hookSpecificOutput"]["permissionDecisionReason"])
-
-    def test_the_declared_if_rule_matches_a_call_with_a_global_option(self):
-        import fnmatch
-        modules = json.loads((PLUGIN_ROOT / "assets" / "modules.json").read_text())
-        rules_ = []
-        def walk(node):
-            if isinstance(node, dict):
-                for key, value in node.items():
-                    if key == "if" and isinstance(value, list):
-                        rules_.extend(value)
-                    else:
-                        walk(value)
-            elif isinstance(node, list):
-                for item in node:
-                    walk(item)
-        walk(modules)
-        bash = [r[5:-1] for r in rules_ if r.startswith("Bash(az")]
-        self.assertTrue(bash, rules_)
-        for call in ("az repos pr update --id 1", "az --only-show-errors repos pr update --id 1",
-                     "az -o json --subscription s repos pr create"):
-            self.assertTrue(any(fnmatch.fnmatchcase(call, r) for r in bash), call)
 
     def test_a_bypass_set_to_false_is_only_a_raw_completion(self):
         self.assertWarned("az repos pr update --id 1 --bypass-policy false --status completed",
@@ -1242,6 +1240,26 @@ class ReadingCost(Repository):
             costs[count] = sum(read)
         self.assertLess(costs[340], 9 * costs[85])
 
+    def test_a_text_and_its_tokens_are_judged_once_per_judgement(self):
+        real, nested = self.body.read, []
+
+        def reading(found, command, split, ansi, directory, **mode):
+            if self.body._depth:
+                nested.append((command, split, ansi, directory, self.body._depth, *sorted(mode.items())))
+            real(found, command, split, ansi, directory, **mode)
+        judged = []
+        tokens_judged = self.body.judge_tokens
+
+        def judging(tokens, directory, found):
+            judged.append((tuple(tokens), directory, self.body._depth, self.body._tidy))
+            tokens_judged(tokens, directory, found)
+        with mock.patch.object(self.body, "read", reading), \
+                mock.patch.object(self.body, "judge_tokens", judging):
+            self.body.judge('echo "$(git log)" "$(git log)"; echo "$(echo "$(git log)")"', str(self.root))
+        self.assertIn("git log", [command for command, *_ in nested])
+        self.assertEqual(len(set(nested)), len(nested))
+        self.assertEqual(len(set(judged)), len(judged))
+
 
 class DeployedDispatcher(unittest.TestCase):
     """The review inputs through the dispatcher as `.claude/settings.json` runs it, with its real
@@ -1251,8 +1269,7 @@ class DeployedDispatcher(unittest.TestCase):
         root = PLUGIN_ROOT.parent
         settings = json.loads((root / ".claude" / "settings.json").read_text(encoding="utf-8"))
         handler = next(hook["command"] for group in settings["hooks"]["PreToolUse"]
-                       for hook in group["hooks"] if "guard-shell" in hook.get("command", "")
-                       and hook.get("if") == "Bash(git *)")
+                       for hook in group["hooks"] if "guard-shell" in hook.get("command", ""))
         self.assertIn("--deadline=25", handler)
         with tempfile.TemporaryDirectory() as holder:
             for name in ("rebase", "rebase-crlf", "chain"):

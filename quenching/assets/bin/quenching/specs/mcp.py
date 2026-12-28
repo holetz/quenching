@@ -642,14 +642,45 @@ def _w_promote(args: dict) -> list[str]:
             + (["--dry-run"] if dry else []))
 
 
-def _gate_record(args: dict) -> str | None:
+def _gate_record(args: dict, root: str | None = None) -> str | None:
     name = _record_name(args)
     if name not in GATED_RECORDS or _approved_by(args) != "human":
         return None
     if args.get("revoke") is not None:
         return (f"Revoke the approval of spec {_id(args, 'spec', True)}, giving as reason: "
                 f"{_text(args, 'revoke', True)}? This records a human decision.")
-    return f"Stamp the `{name}` record on spec {_id(args, 'spec', True)}? This records a human decision."
+    spec = _id(args, "spec", True)
+    taken_back = _revocation_note(spec, root) if name == "approved" and root else ""
+    return f"{taken_back}Stamp the `{name}` record on spec {spec}? This records a human decision."
+
+
+def _revocation_note(spec: str, root: str) -> str:
+    """What the person confirming an approval must know: that it was revoked, read after a fetch.
+    A remote that does not answer is said, never taken for no revocation."""
+    if not str(spec).isdigit():
+        return ""
+    from quenching.specs.backends import open_backend
+    from quenching.specs.backends.base import BackendRefusal
+    from quenching.specs.parse.records import is_revoked
+
+    backend, err = open_backend(root)
+    fetched = None if err else getattr(backend, "read_spec_fetched", None)
+    if fetched is None:
+        return ""
+    unseen = ""
+    try:
+        info = fetched(int(spec))
+    except BackendRefusal:
+        unseen = ("The remote could not be read, so a revocation sent from another machine may "
+                  "not show here. ")
+        info, _ = backend.read_spec(int(spec))
+    if not info or not is_revoked(info["frontmatter"]):
+        return unseen
+    held = info["frontmatter"]["revoked"]
+    held = held if isinstance(held, dict) else {}
+    return (f"{unseen}The approval of spec {spec} was revoked on {held.get('date') or 'no date'} "
+            f"by {held.get('person') or held.get('by') or 'nobody recorded'}: "
+            f"{held.get('reason') or 'no reason recorded'}. ")
 
 
 def _preflight_record(args: dict, root: str) -> dict | None:
@@ -659,13 +690,10 @@ def _preflight_record(args: dict, root: str) -> dict | None:
     code, payload, stderr = run_core(["status", "--spec", _id(args, "spec", True)], root)
     if payload is None or code > 1:
         return payload or {"ok": False, "code": "mcp-core-failure", "message": stderr}
-    ready = payload.get("ready") or {}
-    # A declared epic has no ready gate: the core's own refusal says why it takes no approval.
-    if payload.get("phase") == "plans" and ready.get("applies", True) and not ready.get("ok"):
-        return {"ok": False, "code": "mcp-not-ready",
-                "message": "the ready gate is not met; fill the missing sections first",
-                "missing": ready.get("missing"), "malformed": ready.get("malformed")}
-    return None
+    from quenching.specs.parse.sections import approval_not_ready
+
+    refusal = approval_not_ready(payload.get("phase"), payload.get("ready") or {})
+    return {"ok": False, **refusal} if refusal else None
 
 
 # name -> (description, schema, argv builder, stdin builder, gate text builder, preflight)
@@ -1174,8 +1202,8 @@ def call_write(name: str, args: dict, root: str, session: Session) -> tuple[dict
         root = server.call_root(args, root, repository=True)
         argv = build(args)
         body = stdin(args) if stdin else None
-        question = gate(args) if gate else None
         refused = pre(args, root) if pre else None
+        question = gate(args, root) if gate and refused is None else None
     except ToolArgs as exc:
         return _refusal("mcp-bad-arguments", str(exc))
     if refused is not None:

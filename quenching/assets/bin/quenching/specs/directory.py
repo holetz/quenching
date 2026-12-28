@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections import Counter
 from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 ROLES = ("po", "agilist", "dev", "reviewer")
@@ -98,6 +99,13 @@ def _person(entry: dict, issues: list[dict]) -> dict | None:
                                  f"role `{role}`, which is none of {', '.join(ROLES)}",
                                  key="people", id=person["id"], role=role))
     return person
+
+
+def repeated_people(raw) -> list[str]:
+    """The ids `people` declares more than once; `read_directory` serves only the first entry of each."""
+    ids = [e["id"].strip() for e in raw if isinstance(e, dict) and isinstance(e.get("id"), str)] \
+        if isinstance(raw, list) else []
+    return sorted(i for i, n in Counter(ids).items() if n > 1)
 
 
 def read_directory(values: dict) -> tuple[list[dict], list[dict], list[dict]]:
@@ -197,6 +205,23 @@ def git_identity(root: str) -> tuple[str | None, str | None]:
         return None, None
     found = _IDENT.match(done.stdout.strip()) if done.returncode == 0 else None
     return (found.group(1) or None, found.group(2) or None) if found else (None, None)
+
+
+def configured_identity(root: str) -> tuple[str, str]:
+    """`(name, email)` as configured for `root` (`GIT_AUTHOR_*`, else `user.*` with its includes), "" for what is
+    not. Unlike `git_identity` it never takes a name git would guess from the system account."""
+    found = {"user.name": "", "user.email": ""}
+    try:
+        done = subprocess.run(["git", "-C", root, "config", "-z", "--get-regexp", r"^user\.(name|email)$"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+        for entry in done.stdout.split("\0"):
+            key, _, value = entry.partition("\n")
+            if key in found:
+                found[key] = value      # the last one set is the one git uses
+    except OSError:
+        pass
+    return (os.environ.get("GIT_AUTHOR_NAME") or found["user.name"],
+            os.environ.get("GIT_AUTHOR_EMAIL") or found["user.email"])
 
 
 def resolve_actor(root: str, cfg: dict | None = None) -> dict:

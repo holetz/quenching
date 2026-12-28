@@ -67,6 +67,7 @@ EDITS = {
     # The minimal building cycle, the one command whose review lives in the PR.
     "forkAllowed": [_SKILLS + "quenching-specs-cycle/SKILL.md"],
     "fork": _expression(re.compile(r"""^[ \t]*context:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)),
+    "forkKeyed": _expression(re.compile(r"""^[ \t]*(?:"context"|'context'|context(?=[ \t]))[ \t]*:[ \t]*["']?fork["']?[ \t\r]*(?:#.*)?$""", re.M)),
     "haiku": _expression(re.compile(r"""\bmodel["']?[ \t]*[:=][ \t]*["'`]?(?:claude-)?haiku""", re.I)),
     "leak": {"patterns": {label: _expression(pattern, "u")
                           for label, pattern in leak_patterns.GENERIC_PATTERNS.items()},
@@ -159,9 +160,12 @@ def test_scopes(target: Path) -> dict:
     return {}
 
 
-def document(target: Path, generated: dict, seed: str | None = None) -> str:
-    """The text of `rules.json`; `generated` is the surface `guard-edits` refuses to edit."""
+def document(target: Path, generated: dict, seed: str | None = None,
+             dispatch: dict | None = None) -> str:
+    """The text of `rules.json`; `generated` is the surface `guard-edits` refuses to edit, and
+    `dispatch` the rules of the repository's hook bodies that share one handler."""
     return json.dumps({"version": VERSION, "constants": CONSTANTS, "edits": EDITS,
                        "git": git_settings(target, seed), "generated": generated,
-                       "tests": {"scopes": test_scopes(target)}},
+                       "tests": {"scopes": test_scopes(target)},
+                       **({"dispatch": dispatch} if dispatch else {})},
                       indent=2, sort_keys=True) + "\n"

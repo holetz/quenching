@@ -4,7 +4,7 @@ title: Branch flow — trunk or integration, PR onto the base, deliberate releas
 description: The two branch flows a repository declares — trunk (no key, every PR onto the primary) and integration (shared.git.integrationBranch, every spec PR onto develop under a light CI and only /quenching-git promote reaching the primary under the full CI) — this repository in the integration flow with develop as the host default, the release as a deliberate local act on the primary after the promote and before the back-merge, the trigger on demand with a declared cadence only as a reminder, the question that pushes toward grouping when one spec integrated since the last tag, and installing from @main or a tag
 resource: .agents/skills/release/SKILL.md, quenching/skills/quenching-git/references/promote.md, quenching/skills/quenching-git/references/release.md, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/git/**, quenching/assets/bin/quenching/specs/**, quenching/assets/hooks/protect-branches.py, quenching/skills/quenching-specs/references/execute.md, quenching/references/align/convergence.md, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [git, branching, release, workflow, main, develop]
-timestamp: 2026-12-23
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: eliminar-branch-de-integracao, 2026-08-17; spec 2160 (install only by deploy); spec 731 (configurable integration branch); spec 2630 (provider release); specs 2696, 2698, 2699, 2700, 2701 and 2739 (the staged release of epic 2702); lineage in ADR 0004
@@ -38,7 +38,7 @@ nothing changes for any repository.
 
 | Branch | Role |
 | --- | --- |
-| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop` on a PR and, on the push a merge makes, against the commit `develop` was at before it — `github.event.before`, the full gate when that commit is unknown — and the static functional guard; the suite runs in parallel parts and the check named `Gate light` is the job that sums them, [test-cost.md](/docs/standards/ci-cd/test-cost.md) §The light gate runs in parts), and `shared.ci.integrationEnforce`. That gate runs with every `refs/remotes/origin/*` of the checkout removed (the base is passed as a sha), so a test that reads the checkout's own refs fails on the spec PR and not first on the promote, whose checkout has none. Its `concurrency` gives each push a group of its own (the sha), so no later merge cancels or replaces a push run and every merge gets its complete run — a push tests only its own diff, and a group keeps [one running and one pending run](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency); a PR keeps the group of its ref, where a newer commit cancels the older run. |
+| `develop` | **Integrates.** The host's default branch and the base of every spec: each PR merges here under `ci-develop.yml`, the light gate (Ruff, the repository gate on the `affected` scope against `origin/develop` on a PR and, on the push a merge makes, against the commit `develop` was at before it — `github.event.before`, the full gate when that commit is unknown — the static functional guard and, when the diff selects one of its focused tests, the Windows job; the suite runs in parallel parts and the check named `Gate light` is the job that sums them, [test-cost.md](/docs/standards/ci-cd/test-cost.md) §The light gate runs in parts), and `shared.ci.integrationEnforce`. That gate runs with every `refs/remotes/origin/*` of the checkout removed (the base is passed as a sha), so a test that reads the checkout's own refs fails on the spec PR and not first on the promote, whose checkout has none. Its `concurrency` gives each push a group of its own (the sha), so no later merge cancels or replaces a push run and every merge gets its complete run — a push tests only its own diff, and a group keeps [one running and one pending run](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency); a PR keeps the group of its ref, where a newer commit cancels the older run. |
 | `main` | **Publishes.** Declared `releaseBranch`. It receives only the promote PR from `develop` and a hotfix PR (and a spec cut before the switch, whose write-once `branch.base` still names it) under `ci.yml`, the full gate, and `shared.ci.enforce`. The release is the only act that moves the version lockstep ([versioning-release.md](../ci-cd/versioning-release.md)) and creates the tag. |
 
 A spec is `done` when it enters `develop`: the archive gate reads its own `branch.base`, unchanged.
@@ -241,7 +241,7 @@ same under any spec backend. There is one window at a time and it never expires.
 | --- | --- |
 | `cq git window open --spec <release> --specs <ids>` (`git_external(verb="window_open")`) | writes the window; `files` is every compared file the members' pending commits (`cq git inventory`) change, a rename's old path included. One already open is `reason: already-open` (exit 1), a lost swap `lost`; an id the inventory does not list refuses `git-window-not-in-inventory`, the trunk flow `git-window-trunk` (exit 2) |
 | `cq git window close --spec <release>` (`window_close`) | closes the window that release opened; another release's is `not-owner` (exit 1), none open is `closed: false` (exit 0) |
-| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Execution` of the release spec, which puts it in the activity feed |
+| `cq git window close --abandon --reason <why>` | closes any window and writes the reason under `## Execution` of the release spec, which puts it in the activity feed. With `--sha <sha>` it is the one way to close an unreadable window (below) |
 | `cq git window show` (`git_read(verb="window_show")`) | the open window, the commands the target declares ([release-flow.md](../workflows/release-flow.md) §The window commands) and the globs in force (`notCompared`: `generated`, `ignore`) |
 | `cq git window check --base <branch> --head <ref> [--source <branch>] [--fork]` (`git_read(verb="window_check")`) | the answer `cq git pr merge` would give, for a branch policy or a CI step: exit 0 free, exit 1 held (`release-window`) or not judgeable (`release-window-unreadable`) |
 
@@ -262,17 +262,32 @@ alike, and every exit 1 of `check` carries `held: true`:
   and, with one declared, such a `releaseBranch`; `null` is undeclared;
 - a `window.json` whose `spec` is not a text, or whose `members` or `files` (`dirs`) are not lists of
   texts;
-- with no integration branch declared, a directory outside any git repository. With one declared,
-  that directory alone holds nothing: `cq git pr merge` asks no window for a PR into another base,
-  and `check` answers free for the release branch;
+- with no integration branch declared, a directory outside any git repository;
+- while a window is open, a PR into a base that is neither the declared integration nor the declared
+  release branch, when `origin` has no branch of the `integrationBranch` name (a branch that does not
+  exist, `origin/develop`): the base may be the real integration. The remote is always asked, and one
+  that does not answer holds too. A PR into the declared release branch reads nothing and is free;
 - in `check` alone, a `--base` other than the integration and release branches that `origin` does not
   carry while a window is open. A tracking ref of the checkout answers without the network.
 
-Two limits are accepted. An `integrationBranch` that names a branch that does not exist, or is
-written `origin/develop`, is a well-typed value: a PR into `develop` reads as another base and passes.
-And `cq git window close` closes only a readable window: on an unreadable `window.json`, `--abandon`
-included, it answers `git-window-git` and no verb closes it. A person deletes the ref
-`refs/quenching/release-window` on `origin` from their own terminal; an agent's push of it is guarded.
+One limit is accepted. An `integrationBranch` that names another branch that does exist on `origin` is
+not told from the right one: a PR into the real integration reads as another base and passes.
+
+**An unreadable window** is one git did return and that is no window, or a tree git lists without
+`window.json`. It holds every merge until somebody drops it by name, in two steps. `cq git window
+close --abandon --reason <why>` deletes nothing: it refuses with `git-window-abandon-unseen` (exit 2)
+and shows `found: {ref, sha, path, content}`, the document as it is, or `content: null` with why in
+`unread`, and the whole command to repeat. That command adds `--sha <sha>`, and deletes only the window
+at that sha; another sha is shown again. It is an act a person or the conductor of a release decides;
+no flow, hook or retry runs it, and no refusal of a merge suggests it. The answer repeats what went, in
+`dropped`. The reason goes to
+the release spec when the document still names one; otherwise `record-failed` (exit 1, `closed: true`)
+says it is recorded nowhere. `--spec` never closes such a window. A remote that does not answer, a git
+that fails or is killed and a corrupt object close nothing: `git-window-git`, since the window nobody
+read may be valid.
+
+A ref that points at a blob, or whose `window.json` is a folder, is such a `git-window-git`: `cq`
+does not close it.
 
 **The unit is the file.** Two specs that change different files of one folder do not wait for each other;
 measured on the first target, 50% of the spec pairs collided by directory and 4% by file. An artifact
@@ -349,7 +364,8 @@ refuses and the branch is cut again from the primary.
    `shared.git.hotfix.preflight` command whose globs match the diff. The agent runs them under its own
    permissions; `cq` only lists them;
 3. once merged, the spec is stamped `released` with the merge day together with `done`: for a hotfix
-   the two are the same event.
+   the two are the same event. A date already there is kept, and the back-merge runs either way, so a
+   conclude of the archived hotfix tries again one that failed.
 
 `/quenching-git pr-create` opens a PR into the primary only when `branch.base` names it. It opens it
 through `cq git pr create`: under `promotion: merge` the `guard-shell` hook and the OpenCode guard
@@ -441,12 +457,11 @@ the version artifacts. Each spec's review already happened in its entry PR; the 
 chooses when the accumulation becomes a version. A target repository runs the same sequence through
 `/quenching-git release`, whose stages promote, publish and return.
 
-## The consumer changes nothing
+## The consumer names a ref
 
-A consumer deploys from a release tag. The HUD's marketplace accepts a `ref` — branch, tag or
-commit — and resolves through the host's default branch in its absence; that default is now
-`develop`, which carries unpublished work under the version label of the last release. So every
-install instruction names the ref: `holetz/quenching#main` in `/plugin marketplace add` (and
-`holetz/quenching@main` in a `uvx git+…` source) for what was published, or a release tag for one
-exact version. Whoever installs that way keeps receiving what `main` carries, without
-touching anything.
+A consumer deploys from a release tag with `cq deploy`; there is no marketplace plugin
+([ADR 0017](../../decisions/0017-install-only-by-deploy.md)). A source named with no ref resolves
+through the host's default branch, which is `develop` and carries unpublished work under the version
+label of the last release. So every install instruction names the ref: a release tag for one exact
+version, or `holetz/quenching@main` in a `uvx git+…` source for what was published. A target stays on
+what it deployed until it is deployed again.

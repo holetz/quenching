@@ -352,10 +352,19 @@ class Partial(unittest.TestCase):
         body = "(cherry picked from commit %s)\n(cherry picked from commit %s)" % (
             self.flow.head(), self.flow.head("main~1"))
         with failing_git("--format=%B"), self.assertRaises(inventory.InventoryRefusal):
-            inventory.copied_from(self.repo, body, strict=True)
+            inventory.copied_from(self.repo, body)
         absent = f"(cherry picked from commit {'1' * 40})\n(cherry picked from commit {'2' * 40})"
-        self.assertEqual(inventory.copied_from(self.repo, absent, strict=True),
-                         inventory.copied_from(self.repo, absent))
+        self.assertEqual(inventory.copied_from(self.repo, absent), {"2" * 40})
+
+    def test_merge_mode_refuses_when_a_source_cannot_be_read(self):
+        """It used to discount the trailers and list a promoted spec as waiting, with exit 0."""
+        sha = self.ten()
+        self.flow.hotfix({"a.txt": "a\n"}, f"both\n\n(cherry picked from commit {sha})\n"
+                                           f"(cherry picked from commit {self.flow.head('main')})")
+        cfg = {"shared": {"git": {"integrationBranch": "develop", "releaseBranch": "main"}}}
+        flow = {"flow": "integration", "base": "develop", "releaseBranch": "main"}
+        with failing_git("-1", "--format=%B"), self.assertRaises(inventory.InventoryRefusal):
+            inventory.build_inventory(self.repo, cfg, flow)
 
 
 if __name__ == "__main__":

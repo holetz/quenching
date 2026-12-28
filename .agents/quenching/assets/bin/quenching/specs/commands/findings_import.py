@@ -82,7 +82,7 @@ def _since(value: str | None) -> str | None:
         raise findings.refuse("sp-import-invalid", "`--since` is a date as YYYY-MM-DD")
 
 
-def _backlog(backend, root: str, since: str | None, cap: int) -> tuple[dict, list[dict]]:
+def _backlog(backend, root: str, since: str | None, cap: int | None) -> tuple[dict, list[dict]]:
     """`(the counts, the pending lines in order)`."""
     specs = _old_specs(backend)
     marks, runs, unreadable = _marks(backend)
@@ -130,7 +130,7 @@ def _backlog(backend, root: str, since: str | None, cap: int) -> tuple[dict, lis
             themes[finding["theme"]] = themes.get(finding["theme"], 0) + 1
     tokens = [run["tokens"] for run in runs.values() if run.get("tokens") is not None]
     counts = {
-        "remaining": len(pending), "capped": len(imported) >= cap, "cap": cap, "since": start,
+        "remaining": len(pending), "capped": cap is not None and len(imported) >= cap, "cap": cap, "since": start,
         "dropped": dropped, "judged": judged, "registered": registered, "deferred": deferred,
         "older": len(older), "oldest": min(filter(None, older), default=None),
         "left": {"count": len(left), "ids": sorted(left)}, "movable": sorted(movable),
@@ -143,6 +143,7 @@ def _backlog(backend, root: str, since: str | None, cap: int) -> tuple[dict, lis
             for key, same in sorted(keys.items()) if len(same) > 1],
         "runs": {"count": len(runs), "lines": sum(r.get("lines", 0) for r in runs.values()),
                  "held": sum(r.get("held", 0) for r in runs.values()),
+                 "measured": len(tokens),
                  "tokens": sum(tokens) if tokens else None}}
     return counts, pending
 
@@ -151,7 +152,7 @@ def cmd_findings_backlog(args, root: str, out: Emitter) -> int:
     since = _since(args.since)
     if any(n is not None and n < 1 for n in (args.batch, args.cap)):
         raise findings.refuse("sp-import-invalid", "`--batch` and `--cap` are 1 or more")
-    counts, pending = _backlog(_git_store(root), root, since, args.cap or model.CAP)
+    counts, pending = _backlog(_git_store(root), root, since, args.cap)
     batch = [] if counts["capped"] else [
         {"spec": line["spec"], "hash": model.line_hash(line["text"]),
          "key": model.line_key(line["spec"], line["text"]), "text": line["text"]}

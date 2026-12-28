@@ -13,6 +13,7 @@ import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import _ready
 import test_specs_steps as steps_test
 from quenching.specs import backends as backends_mod
 from quenching.specs import claims, contract, mcp
@@ -31,6 +32,9 @@ class RevokeFixture(steps_test.VerbFixture):
     def setUp(self):
         super().setUp()
         self.one = self.spec("um")
+        with mock.patch("sys.stdin", io.StringIO(_ready.markdown())):
+            code, said = self.cli("section", self.one, ",".join(_ready.headings()), "--write")
+        self.assertEqual(0, code, said)
 
     def approve(self, by: str = "human", root=None) -> None:
         code, said = self.cli("record", self.one, "approved", "--set", f"by={by}", root=root)
@@ -164,8 +168,6 @@ class TheBuildStarted(RevokeFixture):
         self.assert_started("merge:")
 
     def test_a_ticked_task_and_a_blocked_one(self):
-        with mock.patch("sys.stdin", io.StringIO("### 1. A\n\n- [ ] 1.1 Fazer\n      files: a.txt\n")):
-            self.assertEqual(0, self.cli("section", self.one, "Tasks", "--write")[0])
         self.assertEqual(0, self.cli("task", "--spec", self.one, "--block", "1.1",
                                      "--reason", "espera")[0])
         self.assert_started("ticked or blocked")
@@ -268,6 +270,34 @@ class TheRace(RevokeFixture):
         self.assertEqual((2, "sp-claim-git"), (code, said["code"]), said)
         self.assertEqual({}, claims.Store(self.path).heads(self.one))
 
+    def test_a_second_acquire_that_cannot_fetch_gives_back_the_lease_it_held(self):
+        self.assertEqual(0, self.claim()[0])
+        store = claims.Store(self.path)
+        held = store.read(self.one)[0]
+        refused = BackendRefusal({"code": "sp-git-fetch-failed", "message": "sem resposta"})
+        later = claims.now() + datetime.timedelta(minutes=10)
+        with mock.patch.object(claims, "now", return_value=later), \
+                mock.patch.object(GitBackend, "read_spec_fetched", side_effect=refused):
+            code, said = self.claim()
+        self.assertEqual((2, "sp-claim-git"), (code, said["code"]), said)
+        self.assertEqual(held, store.read(self.one)[0])
+
+    def test_a_stamp_unsent_when_the_lease_lapsed_is_refused_at_the_push_after_it(self):
+        self.assertEqual(0, self.claim(root=self.other)[0])
+        code, said = self.stamp_branch(self.other)          # held in that clone, never sent
+        self.assertEqual(0, code, said)
+        later = claims.now() + datetime.timedelta(hours=2)
+        with mock.patch.object(claims, "now", return_value=later):
+            code, said = self.revoke()
+        self.assertEqual(0, code, said)
+        code, said = self.cli("push", root=self.other)
+        self.assertNotEqual(0, code, said)
+        document = subprocess.run(["git", "-C", self.remote, "show",
+                                   f"quenching:specs/{self.one}.md"],
+                                  capture_output=True, text=True, check=True).stdout
+        self.assertIn("revoked:", document)
+        self.assertNotIn("\nbranch:", document)
+
     def test_after_it_landed_nothing_starts_on_either_machine(self):
         self.assertEqual(0, self.cli("show", self.one, root=self.other)[0])   # a cache to outdate
         self.assertEqual(0, self.revoke()[0])
@@ -297,6 +327,36 @@ class TheRace(RevokeFixture):
         self.assertIn(said["code"], ("sp-revoke-changed", "sp-revoke-started"), said)
         self.assertIn("approved:", self.document())
         self.assertIsNone(self.record("revoked"))
+
+
+class ProgressOnARevokedSpec(RevokeFixture):
+    def setUp(self):
+        super().setUp()
+        body = "### 1. A\n\n- [ ] 1.1 Fazer\n      files: a.txt\n"
+        with mock.patch("sys.stdin", io.StringIO(body)):
+            self.assertEqual(0, self.cli("section", self.one, "Tasks", "--write")[0])
+        self.approve()
+        self.assertEqual(0, self.revoke()[0])
+
+    def test_no_tick_and_no_pr_record_and_no_extra_fetch(self):
+        before = self.document()
+        sentence = self.assert_refused("sp-record-revoked", self.cli(
+            "record", self.one, "branch", "--set", "base=develop", "--set", "work=feat/x"))
+        with mock.patch.object(GitBackend, "read_spec_fetched",
+                               side_effect=AssertionError("an extra fetch")):
+            for argv in (("--check", "1.1"), ("--descope", "1.1", "--reason", "fora")):
+                said = self.assert_refused("sp-record-revoked",
+                                           self.cli("task", "--spec", self.one, *argv))
+                self.assertEqual(sentence["message"], said["message"])
+            said = self.assert_refused("sp-record-revoked", self.cli(
+                "record", self.one, "pr", "--set", "number=1", "--set",
+                "url=https://example.test/1", "--set", "date=2027-01-10"))
+        self.assertEqual(sentence["message"], said["message"])
+        self.assertEqual(before, self.document())
+
+    def test_the_tick_goes_on_after_a_person_approves_again(self):
+        self.approve()
+        self.assertEqual(0, self.cli("task", "--spec", self.one, "--check", "1.1")[0])
 
 
 class ApprovingAgain(RevokeFixture):
@@ -384,6 +444,42 @@ class OverMcp(RevokeFixture):
                                             "revoke": REASON, "by": "human-in-context"}, False)
         self.assertEqual((False, "human-in-context", []), (failed, payload["value"]["by"], asked))
 
+    def test_approving_again_is_asked_saying_when_by_whom_and_why(self):
+        for heading in READY:
+            body = "- [ ] 1.1 Fazer\n" if heading == "Tasks" else "Preenchida.\n"
+            with mock.patch("sys.stdin", io.StringIO(body)):
+                self.assertEqual(0, self.cli("section", self.one, heading, "--write")[0])
+        self.approve()
+        self.assertEqual(0, self.cli("push")[0])
+        other = str(pathlib.Path(self.path).parent / f"{pathlib.Path(self.path).name}-outro")
+        subprocess.run(["git", "clone", "--quiet", self.remote, other], check=True,
+                       capture_output=True)
+        self.addCleanup(shutil.rmtree, other, True)
+        self.assertEqual(0, self.cli("show", self.one, root=other)[0])   # a copy to outdate
+        args = {"spec": int(self.one), "name": "approved"}
+
+        def asked_from(root):
+            asked = []
+
+            def ask(message):
+                asked.append(message)
+                return {"action": "accept", "content": {"confirm": False}}
+
+            mcp.call_tool("specs_record", args, root, mcp.Session(ask=ask, elicitation=True))
+            return asked[0]
+
+        self.assertNotIn("revoked", asked_from(other))
+        self.assertEqual(0, self.revoke()[0])
+        today = datetime.date.today().isoformat()
+        said = asked_from(other)
+        self.assertIn(f"was revoked on {today} by human: {REASON}.", said)
+        self.assertIn("Stamp the `approved` record", said)
+        refused = BackendRefusal({"code": "sp-git-fetch-failed", "message": "sem resposta"})
+        with mock.patch.object(GitBackend, "read_spec_fetched", side_effect=refused):
+            said = asked_from(self.path)
+        self.assertIn("could not be read", said)
+        self.assertIn(REASON, said)
+
 
 class TheReaders(RevokeFixture):
     """What status, next and the waiting list answer for a spec that is ready and then revoked."""
@@ -420,6 +516,20 @@ class TheReaders(RevokeFixture):
         said = self.status()
         self.assertNotIn("revoked", said)
         self.assertEqual(REASON, said["records"]["revoked"]["reason"])
+
+    def test_the_run_set_leaves_it_out_as_revoked_whatever_the_autonomy(self):
+        epic = self.spec("epico")
+        self.assertEqual(0, self.cli("level", epic, "epic")[0])
+        self.assertEqual(0, self.cli("link", "add", epic, self.one)[0])
+        self.approve()
+        self.assertEqual([self.one], self.fresh("next", "--epic", epic)[1]["order"])
+        self.assertEqual(0, self.revoke()[0])
+        for argv in ((), ("--autonomous",)):
+            got = self.fresh("next", "--epic", epic, *argv)[1]
+            self.assertEqual([], got["order"], got)
+            row = got["leftOut"][0]
+            self.assertEqual((self.one, "revoked"), (row["spec"], row["reason"]), got)
+            self.assertIn(REASON, row["why"])
 
     def test_the_additions_count_only_while_approved_and_from_the_latest_approval(self):
         self.approve()

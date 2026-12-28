@@ -5,7 +5,7 @@ numbers and, only where its sample is large enough, a `proposal` with the `decli
 remembers a refusal. A key that widens a permission or changes who may do what is listed (`part:
 "rights"`) and never carries a proposal. A refusal stored in `shared.align.declined` as
 `<code>|<key>|<proposal>|<sample>`, a guard's with `|<newest case>`, keeps its row out until the
-evidence changes. `docs/standards/architecture/align-surface.md` holds the rule.
+evidence changes.
 """
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def _redundant(root: str, document: dict) -> list[dict]:
     rows = []
     for key, value in registry_leaves(document):
         spec = REGISTRY.get(key)
-        if (spec is None or not spec["editable"] or spec["scope"] not in ("project", "either")
+        if (spec is None or spec["type"] == "object" or spec["scope"] not in ("project", "either")
                 or key in seeded or key.startswith(PROTECTED)
                 or any(name == key or name.startswith(key + ".") for name in renames)
                 or not _same(value, spec["default"])):

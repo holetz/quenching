@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -397,7 +397,8 @@ OpenCode's documentation says that an agent with any `shell` deny also refuses a
 analyse (`eval`, malformed syntax).
 
 The guarantee is about the project's own file. OpenCode reads it after the global config, so a
-project allow prevails over a global rule whatever the order here. A file an earlier deploy already
+project allow prevails over a global rule whatever the order here. The deploy names, in its output
+only, each global `deny` or `ask` its allows prevail over and the file that holds it. A file an earlier deploy already
 reordered is not detectable and is not repaired.
 
 Nothing else is granted or asked. The permission uses the V1 object form, which OpenCode still reads and
@@ -501,7 +502,8 @@ refuses only part of it, and any doubt, leaves the pattern missing, with the rul
 is to repair the file first. Both read the one decision of `deploy/opencode_rules.py`. A held pattern whose directory before the first glob no
 longer exists is `stale`: in `opencode.json` `cq deploy --target . --write` strips a recorded one,
 and in a user file it is the user's to remove. It prints the VS Code
-block — `chat.tools.terminal.autoApprove` with the three `cq` forms and
+block — `chat.tools.terminal.autoApprove` with the three `cq` forms, a `false` rule for
+`specs finding-return --write` (a safeguard, not a barrier: a flag split with quotes passes it) and
 `chat.tools.terminal.blockDetectedFileWrites: "never"`, the only value that stops the
 outside-workspace write block — and the Copilot CLI invocation, one `--add-dir` per existing slot or
 store. The file stays the user's: the deploy never writes or rewrites `.vscode/settings.json`, and
@@ -634,7 +636,9 @@ reads the Claude subscription token and sends it only to its provider; a test ho
 ## What deploy does not do
 
 - It does not run the per-user bootstrap or edit anything outside the target, the bootstrap
-  included: it only writes the script.
+  included: it only writes the script. The one exception is a `/.quenching` line in the repository's
+  `info/exclude` (the common git directory, which a linked worktree keeps elsewhere), added by a
+  `--write` when git does not ignore that folder yet; the target's `.gitignore` is never edited.
 - It does not install `/docs/` or call an align; the target runs its own
   `quenching-knowledge` skill (flow `align`) after the surface exists. `AGENTS.md` names that next step when the bundle is absent.
 - It does not touch `.claude/settings.local.json` or the user's `~/.claude`, and edits
@@ -866,7 +870,8 @@ the steps that make a cloud session usable — checkout, the Python the target d
 the deploy runtime is `uvx` (its launcher needs it) or the declared setup calls `uv` or `uvx` (the
 runner carries neither), and the declared `shared.worktreeSetup` verbatim. A setup that calls `uv`
 gets the action pinned by commit SHA, the one this repository's CI runs; the call is read in command
-position, so `pip install uv` adds no step. The step changes no `permissions:`. It is a projection of
+position, past keywords and assignments and never inside a comment or a quoted string, so
+`pip install uv` adds no step; a `uv` inside `bash -c '…'` or a script is not read. The step changes no `permissions:`. It is a projection of
 declarations, not a harness: the path and the job name are dated client facts, and the file is in the manifest, so `--check` owns its drift and removing the key
 deletes it on the next `--write`. The client only runs it from the default branch.
 

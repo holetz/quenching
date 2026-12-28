@@ -1,7 +1,7 @@
 """The one frontmatter parser — the union of the three that preceded it.
 
-`/docs/standards/code/frontmatter-parser.md` owns the comment rule, the canonical case list and
-the anomaly set. Until this module it also owned a lockstep obligation — EDIT ALL THREE, OR NONE —
+The comment rule, the canonical case list and the anomaly set have one home, this parser. Before
+it they carried a lockstep obligation — EDIT ALL THREE, OR NONE —
 resting on a premise stated in the pre-refactor specs script: each script installed standalone
 into a target repo's `.claude/hooks/`, "so none may import the others". Nothing installs any
 more, so the premise is gone and the three copies collapse into this one.
@@ -545,8 +545,7 @@ def frontmatter_anomalies(text: str) -> list[dict]:
 
     Every entry is a suspicion the tool cannot resolve, never a proven violation: a stripped comment
     and lost prose are byte-identical, and nothing here guarantees Claude Code's own loader resolves
-    a duplicate key the way this one does. Callers surface them at WARN — see
-    `/docs/standards/quality/parse-honesty.md`."""
+    a duplicate key the way this one does. Callers surface them at WARN."""
     body = _frontmatter_body(text)
     if body is None:
         return []
@@ -589,11 +588,8 @@ def frontmatter_anomalies(text: str) -> list[dict]:
             [("unterminated-quote", val)] if _quote_end(val) is None else []
         got, end = _read_value(body, j, at, [] if key in ANOMALY_EXEMPT_KEYS else notes)
         if key not in ANOMALY_EXEMPT_KEYS and not any(kind.startswith("unterminated") for kind, _ in notes):
-            # A plain scalar wrapped onto indented lines is read only up to its first line, unnamed
-            # here; under an empty key those lines are `indented-continuation`.
-            wrapped = (isinstance(got, str) and not got.endswith(",")
-                       and val[:1] not in tuple("\"'[{") and not BLOCK_SCALAR_RE.match(value))
-            if stray := _unread_line(body, max(k, end) if wrapped else end):
+            # Under an empty key the indented lines are `indented-continuation`.
+            if stray := _unread_line(body, max(k, end) if value == got == "" else end):
                 notes.append(("unread-text", stray))
         out += [_anomaly(key, kind, LOSS_DETAILS[kind].format(key=key, text=lost))
                 for kind, lost in notes]

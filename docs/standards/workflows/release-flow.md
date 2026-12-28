@@ -4,7 +4,7 @@ title: Release flow — the conductor and the specs side
 description: "The staged release `/quenching-git release` conducts (select, test, promote, publish, return), what turns each stage on and the durable signal `cq git release status` resumes from, the release spec and the loop of a failed test; and its specs side: one test index per spec in the target's repository, the test-cost gate `cq specs test-cost` runs before production (estimate, actual, coverage check) under a JSON v1 contract with the target's estimator, the `testCost` record on the conducting spec and the `test-cost.json` artifact beside it, and the age and cadence that remind of a release: `maxAgeDays`, `cadence` and the `integrationDecision` record"
 resource: quenching/skills/quenching-git/references/release.md, quenching/skills/quenching-git/references/release-stages/**, quenching/assets/bin/quenching/git/release_status.py, quenching/assets/bin/quenching/git/release_proof.py, quenching/assets/bin/quenching/git/release_files.py, quenching/assets/bin/quenching/specs/selective.py, quenching/assets/bin/quenching/specs/commands/testcost.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/schema.py, quenching/assets/specs/schema.json, quenching/assets/bin/quenching/config/schema.py, quenching/assets/bin/quenching/mcp/catalog.py
 tags: [workflows, specs, release, cost, tests]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
 source: spec 2697 (epic 2702); specs 2698, 2700, 2701, 2772, 2808, 2815, 3063, 3149 and 3173; the decisions of 2697, 2700 and 2701 were taken with the human on 2026-12-21
@@ -75,6 +75,14 @@ with members `unstamped` is still pending.
   tag. With a time missing, or equal times, it does. A job stopped by its own timeout also ends
   `cancelled`, so the real failure of a later job that depends on it may be excused: accepted, because
   every required check still has to end green.
+- **What did not come whole, or was not understood, proves nothing.** A run or build list that was cut,
+  or a list of required checks or build policies that may miss one, answers `unknown` where it would
+  have answered `proved`; what was listed as red or missing keeps its answer. On GitHub the answers
+  about the branch protection are understood only in the shapes the code lists, ruleset and classic
+  alike: each required check with a non-empty text name, the required-checks block with its `contexts`
+  and no unknown key. Anything else is `unknown`, "the protection of <branch> was not understood", with
+  or without other checks. A protection or a block that is absent or null is understood. The other
+  readers of those lists, such as `cq git preflight`, keep theirs.
 - **Anything else** (`not-proved`, `unknown`, a refusal): everything the target asks for runs. In doubt
   nothing is skipped.
 

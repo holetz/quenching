@@ -194,6 +194,12 @@ def alias_provider(remote: str) -> str | None:
     return "github" if _GITHUB_PATH_RE.fullmatch(path) else None
 
 
+def other_forge(remote: str) -> bool:
+    """Whether the host of `remote` is by its own name neither GitHub nor Azure DevOps. Any other
+    unrecognized host may be an SSH alias or a GitHub Enterprise server."""
+    return remote_host(remote) in _OTHER_FORGES
+
+
 def declared_provider(remote: str, declared: object) -> str | None:
     """`declared` when the host of `remote` may be an SSH alias and its path has that provider's
     shape. The alias is never resolved: `ssh -G` runs the `Match exec` of the person's config."""

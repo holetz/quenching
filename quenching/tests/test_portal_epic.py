@@ -49,6 +49,23 @@ const ties = [["S1", "S3"], ["S1", "S5"], ["S1", "S7"], ["S2", "S7"], ["S2", "S3
 """
 
 
+class FeatureStep(Screens):
+    """The epic page takes a feature's step from its stories, as the Gantt does (spec 3232)."""
+
+    def test_a_feature_stands_where_its_stories_do(self):
+        self.node(GRAPH + """
+const story = (label, lane, extra) => member(label, 1, { lane, ...extra });
+for (const [stories, step] of [[[story("S2", "unmerged"), story("S3", "design")], "unmerged"],
+                               [[story("S2", "blocked"), story("S3", "build")], "blocked"],
+                               [[story("S2", "blocked", { dropped: true })], "triage"], [[], "triage"]]) {
+  const own = member("F1", 1, { lane: "triage", level: "feature" });
+  await draw(epicOf([own], [], { features: [{ ...own, stories, progress: { done: 0, total: 0 }, about: "", criteria: [], criteria_text: "", waiting: [], depends_on: [], frees: [] }], loose_stories: [] }), 900);
+  const pills = page.all((n) => n.attrs["data-feature"] === "1")[0].all((n) => "data-step" in n.attrs);
+  assert.equal(pills[0].attrs["data-step"], step);
+}
+""")
+
+
 class Graph(Screens):
     def graph(self, body: str) -> None:
         self.node(GRAPH + body)
@@ -209,6 +226,18 @@ fold.click(); await rest();
 const [open] = page.all((n) => "data-ties" in n.attrs);
 assert.match(open.text.replace(/\\s+/g, " "), /Depende de Alfa Triagem Libera Gama Bloqueada/);
 """, EPIC=self.panel.epic(self.ctx, {"id": self.epic}))
+
+
+class Delivery(Screens):
+    def test_an_unmerged_story_and_an_unread_one_have_their_own_words_and_the_done_count_is_a_floor(self):
+        self.node(GRAPH + """
+const stories = [member("S1", 1, { lane: "unmerged" }), member("S2", 1, { lane: "unread" }), member("S3", 1, { lane: "done", done: true })];
+await draw(epicOf(stories, []), 900);
+const said = words().replace(/\\s+/g, " ");
+assert.match(said, /Sem merge/);
+assert.match(said, /Não lida/);
+assert.match(said, /ao menos 1 de 3/);
+""")
 
 
 class Health(unittest.TestCase):

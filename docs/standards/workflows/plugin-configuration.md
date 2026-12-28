@@ -4,10 +4,10 @@ title: Plugin configuration contract
 description: "`.agents/quenching.json` is the plugin's single configuration home, with `.claude/quenching.json` read as legacy; provider selection is derived from the repository remote, while placement, Azure mappings, lifecycle hooks, profiles, proposal catalogues and the `git` pillar's per-artifact writing directives remain explicit target settings"
 resource: .agents/quenching.json, quenching/assets/bin/quenching/common/config.py, quenching/assets/bin/quenching/specs/config.py, quenching/assets/bin/quenching/specs/store.py, quenching/assets/bin/quenching/ops/**, quenching/assets/bin/quenching/proof/**, quenching/assets/bin/quenching/git/base.py, quenching/assets/bin/quenching/common/git.py, quenching/assets/bin/quenching/git/conventions.py, quenching/assets/bin/quenching/git/ignored.py, quenching/assets/bin/quenching/config/**, quenching/assets/bin/quenching/common/identity.py
 tags: [workflows, specs, configuration, provider, plugin]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250
 maintainer: quenching
 ---
 
@@ -68,7 +68,7 @@ stays invalid. `present` and `path` still describe only the repository file.
 
 A third file counts: `quenching.json` on the `quenching` branch, whose
 `specs` namespace may declare `subjects`, `tagCatalog`, `workItemTypes`, `azurePlacement`,
-`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow` and `rolePolicy`. Each key present there
+`azureColumns`, `azureStates`, `artifactLanguage`, `card`, `cardAt`, `people`, `teams`, `areas`, `milestones`, `classesOfService`, `flow`, `rolePolicy` and `hostWrites`. Each key present there
 replaces the same key from the other layers, whole. Any other key on the branch is ignored, and
 where `backend` still names a tracker the branch is not read at all. `iterations` left with the sprints (spec
 2613): a leftover `specs.iterations`, on the branch or here, is ignored and `cq specs doctor` warns
@@ -84,6 +84,15 @@ exception is a key whose default lives in code as data (`shared.autonomy`,
 with `default` where no layer declares the leaf. A key absent from every layer and without a
 default in code does not appear. The verb only reads: an unreadable layer is reported on its row of
 `layers` and never fatal.
+
+## The key that allows a host to write
+
+`specs.hostWrites` lists what a host of the portal may write for a person
+([specs-portal.md](../architecture/specs-portal.md) §A host that answers for other people). `rank`
+is the only write that exists. Absent, empty or not a list means none. Only the repository grants it:
+its file or the store branch, the branch winning, and never a person's own or local layer. A
+configuration that cannot be read grants nothing, and neither does a process whose file went missing
+after it named the store.
 
 ## The local layer and the key scopes
 
@@ -143,22 +152,54 @@ folder), or a path a permission hides. A device (`/dev/null`) reads as a file le
 
 ## Writing a key
 
-`cq config set <key> <value> --layer project|local` and `cq config unset <key> --layer …` are the
+`cq config set <key> <value> --layer user|project|branch|local` and `cq config unset <key> --layer …` are the
 only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text otherwise; it is
-validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
-is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
-(`cq-config-scope-project`), as a `private` key is in the project layer (`cq-config-scope-private`;
-`unset` still removes it there). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. The one interactive editor is the Configuração page of the portal (`cq portal serve`, `#/configuracao`;
-`cq specs serve` keeps its own page until epic 2689 retires it), which runs these same two verbs with a
-preview and a confirmation
-([specs-portal.md](../architecture/specs-portal.md) §The project portal). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
-the file. `cq config schema --values` adds each key's effective value, the source layer and the
-`path` of the file that supplied it (`null` for a default), which is what the OpenCode settings
-page reads. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
+validated against the registry's type, range and choices, and, for a structured key, against the fields its guide
+names (`cq-config-value-invalid`). An unknown key is refused (`cq-config-key-unknown`). Every other key keeps its
+value and its place; `unset` also removes the blocks it leaves empty.
+
+**The layers of a key come from its scope** (`layers_of`, in `cq config schema` as `layers`, the weakest first): `project`
+takes the project layer, and the branch one too for the keys that layer may declare; `machine` takes user, project and
+local; `either` takes user, local and project; `private` takes user and local
+(`shared.gitIdentity.allowedEmails` is a `project` key the user layer takes too). Any other pair is refused:
+`cq-config-scope-project` for a `project` key in the local layer, `cq-config-scope-private` for a `private` key in the
+project layer, and `cq-config-scope` for the rest. `unset` still removes a declaration from the user, the local and the project
+layers, where an older file may hold it.
+
+- **A file that would lose something is not rewritten**: one that is not a JSON object (`cq-config-unparseable`), or that
+  repeats a key (`cq-config-duplicate-key`).
+- **The branch layer goes straight to the store's remote**, through the store's own write, with its leak gate. A branch
+  that could not be read is never taken for an empty one (`cq-config-branch-unread`), and a repository with no such
+  layer refuses (`cq-config-no-branch`). `specs.milestones`, `specs.okrs` and `specs.projects` are elements there, each
+  with a file and a history, so the branch refuses them (`cq-config-elements`) and names the verb.
+- **`specs.people` and `specs.rolePolicy` are a person's to write**: a run of an agent is refused in every layer
+  (`cq-config-role-agent`).
+
+`cq config schema --values` adds each key's effective value, the source layer and the `path` of the file that supplied it
+(`null` for a default), what each layer declares (`declared`), the file of each layer (`layerPaths`) and the
+`warnings` of `cq config show`. The OpenCode settings page and the portal read it. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
 one category or one dotted prefix; an unknown category is refused (`cq-config-category-unknown`),
 and so is a `--key` prefix that matches no key (`cq-config-key-unknown`, exit 2, its `remedy` naming the
 closest keys).
+
+## The guide of the keys
+
+`quenching/config/guide/` says where each key sits on the configuration screen and what it does: `layout.json` holds the
+groups, sections and parts, each key's editor and when a change takes effect, and `pt-BR.json` and `en.json` hold the
+words. **A registry key without a place and without words in both languages fails `test_config_guide.py`**, so a new key
+arrives explained and editable. An editor names fields, never the whole shape: a field it does not know stays in the
+file as it was, and the validation judges only the fields it names.
+
+The one interactive editor is the Configuração screen of the portal (`cq portal serve`, `#/configuracao`), which edits
+every key in every layer it takes, structured catalogs included, and writes through the same functions as `set`
+([specs-portal.md](../architecture/specs-portal.md) §The project portal).
+
+## The settings of an extension
+
+`extensions.<name>` holds the settings an extension of the portal declares, in the user, project and local files and
+never on the branch. `cq config` accepts the block and says nothing about what is in it, because no command imports the
+code of a project. The portal, which has the declaration, validates and writes it, and `setting_values` of
+`quenching.portal.host` reads it ([specs-portal.md](../architecture/specs-portal.md) §The extension contract).
 
 ## The `shared.worktreeSlots` block
 
@@ -193,7 +234,12 @@ edited. `cq config check` flattens the file to dotted leaves and lists the seede
 (`missing`) and the leaves inside a known namespace that nothing reads (`unknown`), and names under
 `malformed` an `artifactLanguage` that is not a BCP-47 tag, which every reader treats as undeclared
 — exit 1 when one of these lists is non-empty (`ignored`, which names a `backend: git`, does not count), exit 2 when the file is absent or not an object — and reads only the
-repository file. A leaf is read when the key registry knows it or a catalog above it, when it sits
+repository file. With a key, `cq config check <key>` answers about that key alone: exit 0 the file
+declares it, 1 it does not (an absent file declares nothing), 2 the file cannot be read; it is the
+check an upgrade action about one key uses. `cq config unset` removes a registered key, and also
+what `check` reports as `unknown` in the chosen layer, or a block whose every declared leaf it
+reports so; anything else unregistered is read by some code and stays. `set` refuses every
+unregistered key. A leaf is read when the key registry knows it or a catalog above it, when it sits
 under a key `cq specs` reads from its merged `shared`+`specs` view, or under `specs.store`; a typo
 such as `shared.autonomy.maxWorker` or `specs.backend` is therefore named instead of silently
 yielding the default. `cq doctor` prints the same list as a `config` block and a line in its
@@ -623,6 +669,11 @@ explicit flag wins over the key.
 | `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
 | `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
 | `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |
+| `shared.portal.board.doneDays` | an integer, 0 or more; 0 turns the rule off | `7` | `cq portal serve`: the Concluída step and the home count keep what was concluded in the last this many days; see [specs-portal.md](../architecture/specs-portal.md) §Concluded specs |
+| `shared.portal.board.keepUnreleased` | boolean | `true` | `cq portal serve`: they also keep a delivered spec with no `released` record closed on or after the day of the latest release the store records; with no release recorded it keeps nothing |
+| `shared.portal.gantt.showDone` | boolean | `false` | `cq portal serve`: the starting state of the Gantt's "Mostrar concluídas" |
+| `shared.portal.gantt.doneDays` | an integer, 0 or more | `7` | `cq portal serve`: the rule of days of the Gantt's concluded lines |
+| `shared.portal.gantt.keepUnreleased` | boolean | `true` | `cq portal serve`: the rule of release of the Gantt's concluded lines |
 | `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` applies it too, names what it left out, and always counts the `pattern:` file |
 
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to

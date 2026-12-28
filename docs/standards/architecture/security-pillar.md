@@ -4,10 +4,10 @@ title: Security pillar
 description: A read-only pillar that reports workflow permissions, secret and ignore coverage, advisory dependency configuration and access ownership without owning a converged tree
 resource: .github/workflows/**, .gitignore, pyproject.toml, .agents/quenching.json, quenching/skills/**, quenching/assets/bin/quenching/security/**, quenching/assets/bin/quenching/controls/**, quenching/assets/bin/quenching/common/leak.py, quenching/assets/bin/quenching/common/leak_patterns.py, quenching/assets/bin/quenching/common/remote.py, quenching/assets/hooks/guard-edits.py, quenching/assets/bin/quenching/common/identity.py, quenching/assets/bin/quenching/git/identity.py, quenching/assets/githooks/**, scripts/githooks/**
 tags: [architecture, security, pillar, read-only, permissions]
-timestamp: 2026-12-26
+timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1071, 2097, 2164, 2251, 2268, 2586, 3063; spec 211 — an integration never runs the repository's launcher
+source: specs 1071, 2097, 2164, 2251, 2268, 2586, 3063; spec 211 — an integration never runs the repository's launcher; spec 3219
 maintainer: quenching
 ---
 
@@ -38,6 +38,8 @@ a secure value.
 hooks git runs do not call the check (`details.remedy` turns them on), `relaxed` when they only warn,
 `present` when `shared.git.leakCheck: block` makes them refuse, `not-measured` where no hook is
 deployed. It reads `core.hooksPath` and the text of the two hooks, and runs neither.
+`details.declared` says the repository file holds the value: the align then offers nothing, and the
+state stays `relaxed`.
 
 `agent-grants` names six findings, each with its file and value: `bypass-permissions-default`
 (`permissions.defaultMode: bypassPermissions`), `unbounded-shell-allow` (an allow rule of `Bash`,
@@ -47,8 +49,9 @@ package carries no version, or `@latest`), and `network-hook` (a hook command ca
 or `Invoke-WebRequest`). Any of these five makes the state `missing`. The sixth,
 `interpreter-shell-allow` (an allow rule that hands a whole interpreter over, such as
 `Bash(python3:*)`, `Bash(node *)`, `Bash(.venv/bin/python:*)` or `Bash(python -I:*)`;
-`Bash(python3 <path>:*)` is bounded and silent, and a launcher such as `env …` or `uv run …` is not
-read), carries `severity: warning` and alone leaves the state `present`, so a target already using
+variable assignments and `env` with its options before the program are skipped, and with no program
+after them, as in `Bash(env:*)` or `Bash(FOO=1 *)`, the rule hands over any;
+`Bash(python3 <path>:*)` is bounded and silent, and a launcher such as `uv run …` is not read), carries `severity: warning` and alone leaves the state `present`, so a target already using
 the broad form is told without being failed; no committed configuration is
 `not-measured`; a file that is not a JSON object is `refused`. A runner without a pinned version
 installs whatever the registry serves on the next session start, which is the supply-chain path an
@@ -99,11 +102,21 @@ guard):
   emoji joiner U+200D), bidi controls, the Unicode tag block, and a BOM anywhere but the start of a
   file. Command bodies, references and imported docs load straight into an agent's context, so an
   invisible character there is an instruction no human reviewer sees.
-- **Path patterns**, built at run time from `$HOME`: the home directory and the slug Claude Code
-  derives from it. No user name is written into the repository, so a machine with another `$HOME`
-  finds nothing that only exists on this one.
+- **Path patterns**, built at run time from `$HOME` and `%USERPROFILE%` (a Windows shell may set
+  only the second): the home directory, with either separator for the Windows one, and the slug
+  Claude Code derives from it. No user name is written into the repository, so a machine with another
+  home finds nothing that only exists on this one. The store guard rewrites a `%USERPROFILE%` path
+  only when the rest of the text passes, so a denylist term inside it still refuses the write.
 - **A private denylist** outside the repository, one case-insensitive regex per line. `cq security leak` fails
   closed without it (exit 2), the shipped hooks do not require it; `--generic-only` skips it, for CI, which never sees it.
+
+**A file holding a NUL byte is read too, and one that is not read is named.** UTF-16 and UTF-32,
+with a mark or without, and UTF-8 with stray NUL bytes are decoded and judged, in all three modes; in
+`--pre-push` this covers every file git shows as binary, and only the lines no parent holds. Any
+other such file (an image, an archive), a symlink `--all` cannot follow, a blob a push cannot read and
+whatever passes 2 MiB of these files in one scan are listed (`unread` in the payload, one warning line
+otherwise). The list never refuses and never changes the exit code. The limit keeps the hooks' scan
+inside its 60 seconds, past which it judges nothing.
 
 **One resolver finds the denylist**, for `cq security leak`, the store write and the store sync
 (`denylist_source`). The first that answers wins:
@@ -166,8 +179,13 @@ case-insensitively ([`plugin-configuration.md`](../workflows/plugin-configuratio
   code): a file that is not a JSON object in UTF-8 without a BOM, an empty one included; no read
   permission on it or on its folder; a directory, a FIFO or a dangling link in its place; `shared`
   not an object; `shared.gitIdentity` null; a repeated key that leaves the list unknown. No file, a
-  link to the null device and a `.agents` that is a regular file declare nothing. The message is one
-  line naming the file, the reason and what to fix. The check reads the working tree, so the commit
+  link to the null device and a `.agents` that is a regular file declare nothing. The same holds for
+  a legacy `.claude/quenching.json` beside a readable current file, and for a linked worktree's own
+  file, never judged by the main checkout's; in both, a `.claude` folder that is itself a dangling
+  link passes. A user configuration file that exists and cannot be read refuses only where the
+  repository declares no `shared.gitIdentity`. The message is one
+  line naming the file, the reason and what to fix. `cq doctor` shows the declared git controls of
+  an unreadable repository file as unknown and names it, with no finding. The check reads the working tree, so the commit
   that carries the repaired file is judged by it and passes, with no bypass.
 - **Declared**, every email outside it is a finding labelled `email-not-allowed` that, unlike a
   content excerpt, names the email, followed by the remedy: `git config user.email <an allowed
