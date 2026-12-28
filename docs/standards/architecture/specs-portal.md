@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274, 3276; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -505,6 +505,19 @@ re-exports.
 point equal to the number shown, or says "sem histórico" with fewer than 8 weeks of data. A help button in the top
 right corner, outside the card's link, says how the number is counted. The series are `series` of `cq specs flow`;
 "Espera por decisão" keeps no past readiness, so each earlier point counts the specs between `refined` and approval.
+
+**Entregas (spec 3276).** The delivery screen of who manages, a panel of its own (`panels/entregas.py`, `#/entregas`),
+never the start screen adapted by role. It only reads: `entregas[?by=milestone|epic][&since=]` and
+`simulate?milestone=[&ahead=1][&add=N]`; it has no write. On top, the open and proposed steps that say whom they depend
+on, each once, with since when and the milestones they hold, and the milestones late or at risk. A row is a milestone or
+an open epic, never a spec inside it (an epic is named by its title): situation, date, forecast, done, effort still
+ahead (agent and person apart, never turned into a date), open impediments and whom they depend on. A milestone row is
+`marcos.Milestones`, so date, forecast and situation are the Marcos screen's. An epic has a forecast only when all its
+open work is in open milestones, each story at its nearest one: the latest forecast and the latest date of those. With
+part of it outside, or none, it has neither, says why and gives the PO request to copy. "What changed since" lists only
+what the store records: dates moved (milestone `history`), milestones delivered and epics archived, steps opened and
+closed. The simulation is `forecast --what-if` with the screen's seed (`order=` with the milestone first and the other
+declared orders kept, `add:M=N`), shows who misses the date and writes nothing; the change is asked of the PO flow.
 
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,

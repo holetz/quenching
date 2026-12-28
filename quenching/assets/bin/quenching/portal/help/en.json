@@ -1476,6 +1476,7 @@
          ["Home", "What waits for you and what happened today."],
          ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
+         ["Deliveries", "Each milestone or epic with its date, forecast, what is left and where a manager can act."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
          ["Review", "The unread notes and the specs with no place in the plan yet."],
          ["Settings", "Every key, with its value in each layer."],
@@ -1494,6 +1495,20 @@
         "If linking fails, what was created still exists, outside the project, and the screen says which one.",
         "Milestones is a table ordered by date, with the undated ones last. Delivered ones start hidden.",
         "The detail of a milestone opens in the side panel; the address of the screen can point to it."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Deliveries",
+     "blocks": [
+      {
+       "ul": [
+        "It only reads. On top, what depends on someone outside the team, with who and since when, and the dates at risk.",
+        "One row per milestone or epic, without the specs inside; the detail opens in the side panel.",
+        "An epic has a forecast only when all that is left is in milestones.",
+        "\"What changed since\" lists moved dates, deliveries and impediments opened and closed.",
+        "The simulation shows who misses the date if a milestone moves ahead or gets more specs. Nothing is written: copy the request for the PO flow."
        ]
       }
      ]
