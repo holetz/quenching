@@ -158,8 +158,7 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
         action=${can("due") ? change(data.due_declared, "due", () => ask("due")) : null} />
       ${children}</dl>
     ${asking === "milestone" ? html`<${Milestones} data=${data} onClose=${close} onDone=${(n) => { close(); onNotice(n); reload(); }} />` : null}
-    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} onRequest=${picking ? projects : null}
-      asked=${picking ? wanted(data.id, "projects", linkedIds(data.projects)) : []} />` : null}
+    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} onRequest=${picking ? projects : null} />` : null}
     ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono da #{id}", { id: on.id })} action=${action} onClose=${close} onSubmit=${save("owner")}
       fields=${[{ name: "owner", label: tr("Dono"), value: on.owner_id || "", optional: true, options: on.people.map((p) => [p.id, p.name]) }]} />` : null}
     ${asking === "due" ? html`<${FormDialog} title=${tr("Prazo da #{id}", { id: on.id })} action=${action} onClose=${close} onSubmit=${save("due")}

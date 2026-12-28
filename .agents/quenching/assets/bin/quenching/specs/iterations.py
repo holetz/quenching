@@ -21,7 +21,7 @@ import datetime as _dt
 import re
 
 from quenching.common.dates import today
-from quenching.specs.elements import shadowed, unite
+from quenching.specs.elements import shadowed, unite, valid_id
 
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -104,6 +104,11 @@ def read_milestones(values: dict, teams: list[dict]) -> tuple[list[dict], list[d
     items = _entries(values.get("milestones"), "milestones", "milestone", issues,
                      {t["id"] for t in teams})
     for item in items:
+        if not valid_id(item["id"]):     # still read: refusing would break a configuration that loads
+            issues.append(_issue("sp-milestone-id-format", "milestones",
+                                 f"milestone `{item['id']}`: an id is one word of letters, digits, "
+                                 "`.`, `_` and `-`, starting with a letter or digit",
+                                 id=item["id"]))
         due = _day(item.get("due"))
         if item.get("due") not in (None, "") and not due:
             issues.append(_issue("sp-milestone-bad-date", "milestones",

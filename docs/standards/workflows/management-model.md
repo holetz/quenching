@@ -257,7 +257,9 @@ repeated in another.
 - **Reading them.** `read_milestones` (`quenching.specs.iterations`) never refuses; `cq specs
   doctor` reports `sp-milestone-malformed` (no `id`, dropped), `sp-milestone-duplicate-id` (the
   first kept), `sp-milestone-unknown-team`, `sp-milestone-bad-date` (a `due` or `delivered` that
-  is no day) and `sp-milestone-bad-order` (an `order` that is no positive integer, ignored). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
+  is no day), `sp-milestone-bad-order` (an `order` that is no positive integer, ignored) and
+  `sp-milestone-id-format` (an id that is not one word of letters, digits, `.`, `_` and `-`,
+  starting with a letter or digit: still read). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
   `[x] text` a done one.
 - **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
   the local day of the read (the machine's, `common/dates.py`), `open` (until `due`, inclusive), `past` or `undated`. Every milestone not
@@ -313,7 +315,8 @@ repeated in another.
   done, remaining, blocked, over stories) and `missing` (the stories not done, with stage, reason
   and the other open milestones each serves). `impediments` lists what holds it back: each story not
   done that is blocked or that another one not done depends on (`why`, `waiting`), whatever other
-  milestone it belongs to. `done` is composition's reading of concluded. Without
+  milestone it belongs to. The verb lists and does not add up: a screen that counts impediments skips a blocked story
+  that an open or proposed step holds and counts the step alone (spec 3294). `done` is composition's reading of concluded. Without
   an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
 - **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
   it, and `forecast --milestone` counts the missing stories of it.
@@ -917,6 +920,9 @@ one, and a spec reached twice counts once. `--effort` is asked for because it re
   `agentEffort`, else the mean of the history's group (spec 3283): build times are skewed, so a sum
   of p50s falls short of the sum of the times. `estimatedBy: mean` and the printed line say so. The
   attention is the recorded `humanEffort` of either.
+- **The mean is calibrated (spec 3300).** It is multiplied by a factor of the replay that scales the
+  p50 and p85: over the same finished cases, the sum of the actual times over the sum of the means
+  predicted for them (1 with fewer than 10). It never stands below the p50 it goes with.
 - **The range.** p85s are never added: `largestRange` is the widest
   one, `method` says where the estimates come from, and `warnings` says when more than half of the
   total sits in a task band the history underestimates.

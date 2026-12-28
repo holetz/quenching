@@ -320,6 +320,7 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 .card-flush { padding: 0; overflow: hidden; }
 .card-flush > .card-head { margin: 0; padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .card-flush > .card-head.start { justify-content: flex-start; }
+.card-flush > .note { margin: 14px 20px; }      /* um aviso acima da tabela tem o recuo do cabeçalho */
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .kpi {
   display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px;

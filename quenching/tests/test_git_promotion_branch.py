@@ -365,6 +365,31 @@ class PromotionBranch(unittest.TestCase):
         git(self.repo, "fetch", "-q", "origin")
         self.assertEqual(self.flow.inventory(GEN)["specs"], [])
 
+    def test_every_resume_says_what_was_declared(self):
+        self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.hotfix({"a.txt": "a\n", "h.txt": "h\n"})
+        first = self.promote(["101"])["skipped"]
+        self.assertEqual(first[0]["declared"], self.flow.head())
+        for _ in range(2):
+            again = promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1", resume=True)
+            self.assertEqual(again["skipped"], first)
+
+    def test_the_remedy_of_a_refused_declaration_resumes_the_promotion(self):
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})
+        self.flow.hotfix({"a.txt": "a\n", "h.txt": "BAD\n"})
+        hook = pathlib.Path(self.repo, ".git", "hooks", "pre-commit")
+        hook.write_text("#!/bin/sh\n! git grep --cached -q BAD\n", encoding="utf-8")
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+        with self.assertRaises(PromotionStop) as ctx:
+            self.promote(["101"])
+        self.assertEqual(ctx.exception.err["code"], "git-promotion-hook-refused")
+        self.assertIn("commit the fix on this branch", ctx.exception.err["remedy"])
+        self.flow.write("h.txt", "good\n")
+        git(self.repo, "commit", "-q", "-m", "fix: h")
+        out = promote(self.repo, SELECTIVE, FLOW, ["101"], "promo/1", resume=True)
+        self.assertEqual((out["skipped"][0]["source"], out["skipped"][0]["declared"]),
+                         (a["commit"], self.flow.head()))
+
     def test_a_clean_copy_touching_generated_is_regenerated_by_amend(self):
         self._generator()
         a = self.flow.spec("plan/101-a", {"src/a.txt": "alpha\n", "gen/all.txt": "stale\n"})

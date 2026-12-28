@@ -465,7 +465,13 @@ def validate_spec(backend: SpecBackend, s: dict,
                             + "  (the rewrite drops the later copies)"))
     # `Handoff` is warned on by the derived ready gate: a spec that is buildable but has
     # no executor context is incomplete for the next command.
-    ready = ready_report({"sections": sections, "frontmatter": fm}, schema) if s["phase"] == "plans" else None
+    ready = (ready_report({"sections": sections, "frontmatter": fm, "tasks": tasks}, schema)
+             if s["phase"] == "plans" else None)
+    for ident in (ready or {}).get("untasked", ()):
+        out.append(_finding("sp-repair-untasked", "error",
+                            f"{where}: no task title names the finding {ident} of this repair",
+                            spec=spec_id, path=where, finding=ident,
+                            remedy="add a task for it, with its id in the title"))
     if ready and ready["ok"]:
         for h in ready["warn"]:
             out.append(_finding("sp-handoff-empty", "warn",

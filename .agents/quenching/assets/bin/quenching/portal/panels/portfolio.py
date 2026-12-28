@@ -403,7 +403,8 @@ class Portfolio(Panel):
         carried.update({m["spec"]: m["state"] for m in members if m["release"]})
         dated = [spans[m["spec"]] for m in members if m["spec"] and m["spec"] in spans]
         dates = {"start": min(s["start"] for s in dated), "end": max(s["end"] for s in dated)} if dated else None
-        segments = _count([state for state, _ in _units(members).values()])
+        units = _units(members)
+        segments = _count([state for state, _ in units.values()])
         targets = sorted(spans[m["spec"]]["end"] for m in members
                          if m["spec"] in spans and m["state"] not in ("done", "dropped"))
         due = _day(summary.get("due"))
@@ -418,7 +419,8 @@ class Portfolio(Panel):
                       and not (m["stories"] and all(state in over for state, _ in m["stories"].values()))]
         unfinished += [s for m in members for s, (state, _) in (m["stories"] or {}).items() if state not in over]
         unfinished += [s for s, state in carried.items() if s and state not in over]
-        return {**base, "unfinished": unfinished, "segments": segments, "health": found["key"], "health_reason": found["reason"],
+        blocked_specs = [key for key, (state, _) in units.items() if state == "blocked"]
+        return {**base, "unfinished": unfinished, "blocked_specs": blocked_specs, "segments": segments, "health": found["key"], "health_reason": found["reason"],
                 "open_releases": sum(1 for state in carried.values() if state not in ("done", "dropped")), "due": due or (targets[0] if targets else None),
                 "due_is": "epic" if due else "member", "next": _next_step([*({**m, "state": "unsure"} if m["label"] in unsure and m["state"] == "design" else m
                                       for m in members), *inside], specs),
@@ -578,6 +580,7 @@ class Portfolio(Panel):
             row["size"] = {"features": sum(1 for s in own if level_of(specs.get(s) or {}) == "feature"),
                            "stories": sum(row["segments"].values()), "releases": len(releases.intersection((*own, *below)))}
             row["next_milestone"] = milestones.next_of([row["id"], *row.pop("unfinished", ())])
+            row.pop("blocked_specs", None)
             row["milestones"] = sorted({i for s in [row["id"], *own, *below] for i in milestones.by_spec.get(s, ())})
         for spec_id, s in specs.items():
             if spec_id not in found:

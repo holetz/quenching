@@ -256,7 +256,7 @@ function Table({ item, result, data, writes }) {
           <td class="num">${"value" in row ? amount(row.value, row.unit) : "—"}</td>
           <td>${BASIS[row.basis] || STATUS[row.status] || row.status}${row.left ? html`<span class="sub"><${Pill} tone="attention" class="pill tone-attention wrap">${tr("Não contado: {reason}", { reason: LEFT[row.left] })}<//></span>` : null}</td>
           <td>${row.evidence ? html`<span>${row.evidence}</span>` : null}<span class="sub">${row.why}</span></td>
-          <td class="num">${row.at ? shortDate(row.at) : "—"}<span class="sub">${row.by || ""}</span></td>
+          <td class="num">${row.day ? shortDate(row.day) : "—"}<span class="sub">${row.by || ""}</span></td>
           ${fixes ? html`<td><span class="okr-actions">
             <button type="button" class="btn btn-small" aria-label=${tr("Corrigir a contribuição da #{spec}", { spec: row.spec })} onClick=${() => writes.setAsking({ kind: "correct", item, result, row })}>${tr("Corrigir")}</button>
             <button type="button" class="btn btn-small" aria-label=${tr("Retirar a contribuição da #{spec}", { spec: row.spec })} onClick=${() => writes.setAsking({ kind: "retire", item, result, row })}>${tr("Retirar")}</button></span></td>` : null}

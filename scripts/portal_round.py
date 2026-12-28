@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import datetime
 import json
 import os
 import re
@@ -29,6 +30,14 @@ LANGUAGES = ("pt-BR", "en")
 # The signals that end a run. Once the cleanup starts, none of them interrupts it.
 STOPS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
 SPECS = ("a story to look at on the board", "a second story with a longer title that has to wrap on a narrow screen")
+MILESTONE, STEP, EPIC = "round-release", "round-access", "an epic of the two stories"
+# The specs archived as delivered: how many days ago each was approved and then delivered.
+DELIVERED = (("a delivery of last week", 12, 8), ("a delivery of a few days ago", 7, 4), ("a delivery of yesterday", 3, 1))
+# `cq` with its event clock that many days back: a forecast reads the day of each past delivery.
+SHIFTED = ("import datetime, runpy, sys; sys.path.insert(0, sys.argv[1]); from quenching.specs import activity; "
+           "now, back = activity.now_utc, datetime.timedelta(days=int(sys.argv[3])); "
+           "activity.now_utc = lambda: now() - back; "
+           "sys.exit(runpy.run_path(sys.argv[2])['main'](sys.argv[4:]))")
 
 
 class Refusal(Exception):
@@ -51,20 +60,43 @@ def _deferred():
             signal.raise_signal(pending[0])
 
 
-def _run(cwd: Path, env: dict, *argv: str) -> None:
+def _run(cwd: Path, env: dict, *argv: str, stdin: str | None = None) -> str:
     with _deferred():  # the whole command: a kill would leave its own children running
-        done = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8")
+        done = subprocess.run(argv, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise Refusal(f"`{' '.join(argv)}` failed:\n{done.stdout}{done.stderr}")
+    return done.stdout
 
 
 def _configure(project: Path, language: str) -> None:
-    config = {"backend": "git", "shared": {"portal": {"language": language}}}
+    config = {"backend": "git", "shared": {"portal": {"language": language}},
+              "specs": {"flow": {"minSamples": len(DELIVERED)}}}
     (project / ".agents" / "quenching.json").write_text(json.dumps(config), encoding="utf-8")
 
 
+def _new(project: Path, env: dict, title: str, *flags: str) -> str:
+    said = _run(project, env, sys.executable, str(CQ), "specs", "new", re.sub(r"\W+", "-", title)[:40],
+                "--title", title, "--json", *flags)
+    return str(json.loads(said)["id"])
+
+
+def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> None:
+    """A spec approved `approved` days ago and archived as delivered `done` days ago."""
+    ident = _new(project, env, title)
+    headings = ("Problem", "Proposal", "Out of Scope", "Impact", "Validation", "Design",
+                "Alternatives Considered", "Open Decisions", "Risks", "Tasks", "Outcome")
+    bodies = {"Tasks": "### 1. Work\n\n- [x] 1.1 deliver it", "Outcome": "Delivered."}
+    _run(project, env, sys.executable, str(CQ), "specs", "section", ident, ",".join(headings), "--write",
+         stdin="".join(f"## {name}\n\n{bodies.get(name, '- none — a seeded spec')}\n\n" for name in headings))
+    day = (datetime.date.today() - datetime.timedelta(days=approved)).isoformat()
+    for back, verb in ((approved, ("record", ident, "approved", "--set", "by=session", "--set", f"date={day}")),
+                       (done, ("promote", ident, "--outcome", "done"))):
+        _run(project, env, sys.executable, "-c", SHIFTED, str(CQ.parent), str(CQ), str(back), "specs", *verb)
+
+
 def seed(base: Path) -> tuple[Path, dict]:
-    """A project whose specs store holds a few specs, and the environment that keeps the machine out of it."""
+    """A project whose specs store holds two open stories under one epic, a dated milestone, a step
+    and a few delivered specs, and the environment that keeps the machine out of it."""
     (base / "gitconfig").write_text("[user]\n\tname = portal round\n\temail = round@example.invalid\n"
                                     "[init]\n\tdefaultBranch = main\n", encoding="utf-8")
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
@@ -79,8 +111,20 @@ def seed(base: Path) -> tuple[Path, dict]:
     _run(project, env, "git", "add", ".agents")
     _run(project, env, "git", "commit", "--quiet", "-m", "Seed")
     _run(project, env, "git", "push", "--quiet", "origin", "HEAD")
-    for title in SPECS:
-        _run(project, env, sys.executable, str(CQ), "specs", "new", re.sub(r"\W+", "-", title)[:40], "--title", title)
+    stories = [_new(project, env, title) for title in SPECS]
+    epic = _new(project, env, EPIC, "--level", "epic")
+    specs = [sys.executable, str(CQ), "specs"]
+    for story in stories:
+        _run(project, env, *specs, "link", "add", epic, story)
+    ahead = {days: (datetime.date.today() + datetime.timedelta(days=days)).isoformat() for days in (7, 30)}
+    _run(project, env, *specs, "milestone-set", MILESTONE, "--name", "the first release", "--due", ahead[30])
+    for story in stories:
+        _run(project, env, *specs, "milestone", story, MILESTONE)
+    # Born proposed when an agent runs the seed and open when a person does: both hold the story.
+    _run(project, env, *specs, "step-set", STEP, "--name", "grant the access", "--depends-on",
+         "the infrastructure area", "--add", stories[-1], "--due", ahead[7])
+    for delivered in DELIVERED:
+        _deliver(project, env, *delivered)
     _run(project, env, sys.executable, str(CQ), "specs", "push")
     return project, env
 
@@ -138,7 +182,7 @@ def cmd_serve(args) -> int:
     with served() as (project, payload), contextlib.suppress(KeyboardInterrupt):
         print(f"project: {project}\nurl (opens once): {payload['url']}\nCtrl-C to stop and remove the store", flush=True)
         while True:  # a bare Event.wait() does not see Ctrl-C on Windows
-                time.sleep(1)
+            time.sleep(1)
     return 0
 
 

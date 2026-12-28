@@ -524,8 +524,10 @@ declared orders kept, `add:M=N`), shows who misses the date and writes nothing; 
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
 situation with forecast, owner, progress, what is missing, impediments and the projects that link it. The impediments
-count of a row is what is blocked: its blocked stories and its steps nobody has closed, never the order between specs
-(spec 3275). With no id it
+count of a row is what is blocked: its steps nobody has closed and the blocked stories none of those steps holds (as
+`steps.held_specs` answers, through a composite too), so one block on someone outside counts once; never the order
+between specs (specs 3275 and 3294). The epic row of Entregas counts the same way, and the detail lists keep both the
+story and the step. With no id it
 chooses no milestone. The screen is a table with that fixed order, with no order number; the portal writes no order
 and the screen says that the autopilot writes the order of the specs (spec 3263). Delivered milestones are hidden by a
 filter that is on by default, and one with no date is marked.
@@ -546,7 +548,9 @@ team pulls the specs in the order of the ranking, and the milestone panel says i
 story, or a forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto"
 shows `/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the
 "hoje" line of the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the
-browser's and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196). Changing a date
+browser's and not UTC; `cq specs forecast`, `milestones` and `rank` take the same day (spec 3196). The day of a
+finding's last change and of an OKR contribution is that local day too, sent by the panel beside the stamp (spec
+3301). Changing a date
 requires the reason, written as `milestone-set --why`.
 
 **Projeto (spec 2790).** The read `projeto[?id=]` (`panels/projetos.py`, an unknown id is `404 sp-unknown-project`;
@@ -568,6 +572,8 @@ and write `project-link` of the Tarefas panel. The dialogs live in `/static/js/p
 nothing is not written: a spec the project already reaches by itself, an epic or a feature is answered in `already`,
 one reached only through a dependency or a milestone is linked, and taking out a spec with no link of its own is
 answered in `kept`. A capture under the project filter takes `project`, a checkbox checked for an active project.
+In the dialog of a spec, or of several, a project that every one of them holds only by inheritance is listed under
+"Herdados" and is not offered in the select (spec 3301).
 
 **Creating inside a project (spec 3266).** With an active project selected, the Projeto screen offers "Nova story", the
 kit's capture dialog with the project fixed (its read answers `subjects` and `default_subject`), and "Novo marco"; a
