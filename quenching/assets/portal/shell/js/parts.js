@@ -342,7 +342,7 @@ export function EffortCard({ spec, tick }) {
   const done = () => res.reload();
   return html`<${Card} class="card" data-test="spec-effort">
     <header class="card-head"><h2>${tr("Esforço")}</h2>
-      ${res.data && res.data.writable && may(res.data, "tarefas/effort") && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>${tr("Fixar valor")}</button>` : null}</header>
+      ${res.data && res.data.writable && may(res.data, "tarefas/effort") && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>${["human", "agent"].includes(res.data.effort.agent.origin) ? tr("Trocar") : tr("Definir")}</button>` : null}</header>
     <${ResourceView} resource=${res}>${(d) => html`
       <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
       <p class="note sub-head">${tr("Os dois não se somam.")}</p>
@@ -375,7 +375,8 @@ export function specWrites(s) {
   return [
     ...(s.waiting && s.waiting.kind === "approval" ? [["tarefas/approve", tr("aprovar")]] : []),
     ...(s.waiting ? [[noteWrite(s.waiting), s.waiting.kind === "approval" ? tr("pedir mudança") : tr("registrar a decisão")]] : []),
-    ...(open ? [["tarefas/note", tr("registrar nota")], ["tarefas/effort", tr("fixar o esforço")]] : []),
+    ...(open ? [["tarefas/note", tr("registrar nota")], ["tarefas/effort", tr("fixar o esforço")], ["tarefas/owner", tr("trocar o dono")],
+      ["tarefas/due", tr("trocar o prazo")], ["tarefas/milestone-unlink", tr("tirar de um marco")]] : []),
     ...(open && s.all_milestones.some((m) => !s.milestones.some((x) => x.id === m.id)) ? [["tarefas/milestone-link", tr("ligar a um marco")]] : []),
     ["tarefas/project-link", tr("pôr em projeto")],
   ];
