@@ -87,6 +87,7 @@ export default function Revisao({ view, tick }) {
   const [replying, setReplying] = useState(null);
   const told = (message) => { setSent(message || ""); res.reload(); };
   return html`<div data-test="revisao"><${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Revisão") }]} title=${tr("Revisão")}
+      actions=${html`<a class="btn" href="#/ajuda/po" data-test="po-help">${tr("Ajuda do PO")}</a>`}
       lead=${tr("O que o PO ainda não atendeu e o que falta às specs abertas. Esta tela só lê.")}>
     <${ResourceView} resource=${{ ...res, data: res.data || (res.loading ? held : null) }}>${(d) => {
       const found = narrowed(d, show, what);

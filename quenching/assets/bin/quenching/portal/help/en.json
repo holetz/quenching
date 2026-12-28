@@ -335,6 +335,102 @@
    ],
    "words": "plan backlog board user story card"
   },
+  "po": {
+   "title": "PO help",
+   "summary": "What to ask the agent for each task of managing the project, with the command and an example.",
+   "facts": [
+    [
+     "Command",
+     "`/quenching-specs po`"
+    ],
+    [
+     "Who decides",
+     "You: it proposes and waits for your OK"
+    ]
+   ],
+   "sections": [
+    {
+     "title": "How it works",
+     "blocks": [
+      {
+       "p": "The PO agent reads the plan and answers. When something should change, it shows a table with every write and waits for one answer from you: approve, adjust or reject. With no answer, nothing is written."
+      },
+      {
+       "p": "The Review screen only reads. Its list of changes only shrinks when this flow runs."
+      }
+     ]
+    },
+    {
+     "title": "What to ask",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-specs po news",
+         "See what is new, answer questions and mark as read",
+         "/quenching-specs po news"
+        ],
+        [
+         "/quenching-specs po review",
+         "Run the weekly review",
+         "/quenching-specs po review --team web"
+        ],
+        [
+         "/quenching-specs po intake",
+         "Capture and classify a critical demand",
+         "/quenching-specs po intake a customer cannot pay"
+        ],
+        [
+         "/quenching-specs po deadlines",
+         "Propose a date from the forecast",
+         "/quenching-specs po deadlines when is #812 done?"
+        ],
+        [
+         "/quenching-specs po prepare",
+         "Split a demand and prepare the next items",
+         "/quenching-specs po prepare --person @me"
+        ],
+        [
+         "/quenching-specs po chat",
+         "Ask about the project without writing",
+         "/quenching-specs po chat what is at risk?"
+        ],
+        [
+         "/quenching-specs triage",
+         "Rank the front",
+         "/quenching-specs triage"
+        ],
+        [
+         "/quenching-specs develop",
+         "Detail a spec and approve it",
+         "/quenching-specs develop 812"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The request copied from the portal",
+     "blocks": [
+      {
+       "p": "A change picked on the Review screen is not written: it becomes a request to copy. Paste it to the agent. Each line enters the table beside the current value, and the OK is still yours."
+      },
+      {
+       "code": "/quenching-specs po\n#812 due: 2026-12-18\n#812 milestones: m1, m2"
+      }
+     ]
+    },
+    {
+     "title": "Start and end on the Gantt",
+     "blocks": [
+      {
+       "p": "Nobody writes a start or an end: the schedule derives them. For a spec to get a bar, ask for a due date or a milestone."
+      }
+     ]
+    }
+   ],
+   "words": "po product owner due milestone review manage project"
+  },
   "git": {
    "title": "Git",
    "summary": "Branches, commits, PRs, merge and release, with the protections that avoid losing work.",
