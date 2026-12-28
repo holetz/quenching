@@ -302,7 +302,33 @@ function Figure({ value }) {
     ? html`<span class="kpi-floor">${floor.trim()}</span> <span class="num">${value.slice(floor.length)}</span>` : value;
 }
 
-export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unread, retry }) {
+// A série de um indicador numa linha pequena; os valores, semana a semana, vão no texto da imagem.
+export function Spark({ series }) {
+  const known = series.map((p, i) => [i, p.value, p.week]).filter(([, v]) => v !== null);
+  const top = Math.max(1, ...known.map(([, v]) => v));
+  const points = known.map(([i, v]) => `${((i / Math.max(series.length - 1, 1)) * 116 + 2).toFixed(1)},${(26 - (v / top) * 22).toFixed(1)}`);
+  const said = tr("Por semana: {list}", { list: known.map(([, v, week]) => `${dayMonth(week)}: ${v}`).join(", ") });
+  return html`<svg class="spark" data-test="spark" viewBox="0 0 120 28" role="img" aria-label=${said}><title>${said}</title>
+    <polyline points=${points.join(" ")} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    ${points.length ? html`<circle cx=${points.at(-1).split(",")[0]} cy=${points.at(-1).split(",")[1]} r="2.5" fill="currentColor" />` : null}</svg>`;
+}
+
+// A ajuda de um cartão: um botão no canto, fora da ligação do cartão. O leitor de tela recebe o texto pela descrição do
+// botão; quem enxerga o abre por ele, e Escape o fecha.
+function KpiHelp({ label, text }) {
+  const [open, setOpen] = useState(false);
+  const [id] = useState(() => "kpi-help-" + Math.random().toString(36).slice(2));
+  return html`<span class="kpi-help" onKeyDown=${(e) => { if (e.key === "Escape") setOpen(false); }}>
+    <button type="button" aria-expanded=${open} aria-describedby=${id} aria-label=${tr("Sobre {label}", { label })} title=${tr("Sobre {label}", { label })}
+      onClick=${() => setOpen(!open)}><${Icon} name="help" size=${15} /></button>
+    <span id=${id} class=${open ? "kpi-help-text" : "sr-only"} role="note">${text}</span></span>`;
+}
+
+export function Kpi({ help, ...card }) {
+  return help ? html`<div class="kpi-wrap"><${KpiCard} ...${card} /><${KpiHelp} label=${card.label} text=${help} /></div>` : html`<${KpiCard} ...${card} />`;
+}
+
+function KpiCard({ label, value, unit, text, bar, barLabel, waits, href, unread, retry, series, no_history: noHistory }) {
   // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
   if (unread) {
     return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
@@ -311,7 +337,8 @@ export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unre
   const body = html`<span class="kpi-label">${label}</span>
     <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
-    ${text ? html`<span class="kpi-text">${text}</span>` : null}`;
+    ${text ? html`<span class="kpi-text">${text}</span>` : null}
+    ${series ? html`<${Spark} series=${series} />` : noHistory ? html`<span class="kpi-text" data-test="no-history">${tr("sem histórico")}</span>` : null}`;
   const name = "kpi" + (waits ? " kpi-waits" : "");
   return href ? html`<a class=${name} href=${href} data-test="kpi">${body}</a>` : html`<div class=${name} data-test="kpi">${body}</div>`;
 }

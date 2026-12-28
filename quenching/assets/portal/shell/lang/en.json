@@ -1805,5 +1805,13 @@
   "trocar o responsável": "change the owner",
   "{shown} de {n} spec": "{shown} of {n} spec",
   "{shown} de {n} specs": "{shown} of {n} specs",
-  "Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.": "Epics, features and stories in one table, in priority order, with what is inside each one nested below. Group by team, milestone or quarter."
+  "Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.": "Epics, features and stories in one table, in priority order, with what is inside each one nested below. Group by team, milestone or quarter.",
+  "Metade das specs concluídas na janela de histórico levou até este tempo da aprovação à conclusão. Cada ponto é a mediana da janela que termina naquela semana.": "Half of the specs concluded in the history window took up to this long from approval to conclusion. Each point is the median of the window ending that week.",
+  "Metade das specs entregues na janela de histórico levou até este tempo da captura até produção. Cada ponto é a mediana da janela que termina naquela semana.": "Half of the specs delivered in the history window took up to this long from capture to production. Each point is the median of the window ending that week.",
+  "Por semana: {list}": "By week: {list}",
+  "Sobre {label}": "About {label}",
+  "Specs concluídas nas últimas 4 semanas, contadas pelo dia em que foram arquivadas. O gráfico soma as 4 semanas que terminam em cada semana.": "Specs concluded in the last 4 weeks, counted by the day they were archived. The chart adds up the 4 weeks ending in each week.",
+  "Specs em andamento há mais tempo que o prazo habitual de hoje. Os pontos passados são reconstruídos do início e da saída de cada spec.": "Specs in progress for longer than today's usual time. Past points are rebuilt from when each spec started and left.",
+  "Specs prontas que esperam a aprovação de uma pessoa. O que estava pronto no passado não é guardado: cada ponto anterior conta as specs entre o dia do refino e o da aprovação.": "Ready specs waiting for a person's approval. What was ready in the past is not kept: each earlier point counts the specs between the day of refinement and the day of approval.",
+  "sem histórico": "no history"
 }
