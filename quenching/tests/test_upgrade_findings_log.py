@@ -21,11 +21,6 @@ STATES = {"spec": {"ref": 1}, "done": {"state": "spec", "ref": 2}, "gone": {"sta
 
 
 class Upgrade(log_test.LogVerbs):
-    def setUp(self):
-        super().setUp()
-        self.spec("three")
-        self.ok("push")
-
     def hold(self, counts):
         """The store an older `cq` left: `counts` findings of each state, the taken ones among the
         open."""

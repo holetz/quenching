@@ -124,9 +124,9 @@ class SpecBackend:
 
     # -- findings (`quenching.specs.findings`; only the git store holds them) -- #
     def list_findings(self, closed: bool = False, ident: str | None = None,
-                      spec: int | None = None) -> dict:
+                      spec: int | None = None, most: int | None = None) -> dict:
         """The open findings and, with `closed`, all the others, or with `spec` the ones that spec
-        took; or the one named."""
+        took, the newest `most` of them; or the one named."""
         raise BackendRefusal(elements_unsupported(self.name))
 
     def near_findings(self, item: dict) -> dict:

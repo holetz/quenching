@@ -69,7 +69,7 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
     rows = [model.row(f, False, held["phases"], now) for f in held["open"]]
     if not args.count:
         rows += [model.row(f, True, held["phases"], now) for f in held["closed"]
-                 if every or wanted is not None and model.taker(f["status"]) == wanted]
+                 if every or wanted is not None and model.taker(f) == wanted]
     if ident and not rows:
         if ident not in held["ids"]:
             raise model.unknown(ident)
@@ -78,7 +78,7 @@ def cmd_findings(args, root: str, out: Emitter) -> int:
     if args.spec:
         if wanted not in held["phases"]:
             raise _no_spec(args.spec)
-        rows = [r for r in rows if wanted in (r["source"]["spec"], model.taker(r["status"]))]
+        rows = [r for r in rows if wanted in (r["source"]["spec"], r["taken"])]
     if args.theme:
         rows = [r for r in rows if r["theme"] == args.theme]
     unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}

@@ -442,7 +442,7 @@ def ended(finding: dict, phase: str | None, record: dict | None, *, at: str, by:
 
     Delivered: resolved, with the spec as proof, and no person is asked. Abandoned: open again.
     Back from the archive: what its delivery had resolved is with the spec again."""
-    status, spec = finding["status"], taker(finding["status"])
+    status, spec = finding["status"], taker(finding)
     if status["state"] == "spec" and phase == "archive" and record is not None:
         if is_done(record):
             left = {"state": "resolved", "outcome": DELIVERED, "proof": {"spec": spec}}
@@ -547,8 +547,13 @@ def age_days(finding: dict, now: datetime) -> int:
     return (now - _when(finding["status"]["at"])).days
 
 
-def taker(status: dict) -> int | None:
-    """The spec that took a finding of this `status`, or that proves its outcome."""
+def taker(finding: dict) -> int | None:
+    """The spec that has or had the finding: the one its file in the log is under (`taken`, which
+    the reader of the store adds), else what its status says: the spec that took it, or that proves
+    its outcome."""
+    status = finding["status"]
+    if finding.get("taken") is not None:
+        return finding["taken"]
     return status["ref"] if status["state"] == "spec" else (status.get("proof") or {}).get("spec")
 
 
@@ -604,7 +609,7 @@ def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
             "status": {**_only(status, "state", "at", "agent", "via", *kept),
                        **({"proof": _only(proof, "spec" if type(proof.get("spec")) is int
                                           else "commit")} if "proof" in kept else {})},
-            "from": from_of(finding), "ageDays": age_days(finding, now),
+            "taken": taker(finding), "from": from_of(finding), "ageDays": age_days(finding, now),
             "overdue": late is not None, "settle": settle,
             "next": NEXT[kind].format(id=finding["id"], ref=status.get("ref")),
             "reported": {k: v for k, v in said.items() if v}}

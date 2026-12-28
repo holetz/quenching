@@ -56,14 +56,25 @@ def finding_paths(ident: str) -> tuple[str, str]:
     return element_path("finding", ident), element_path("finding-closed", ident)
 
 
-def finding_home(ident: str, finding: dict, closed: bool) -> str:
-    """The one place of a finding: the log once a spec took it or proves its outcome, under the
-    number of that spec, else open or closed."""
+def finding_home(ident: str, finding: dict, closed: bool, taken: int | None = None) -> str:
+    """The one place of a finding: open, closed, or the log under the number of a spec. That is the
+    spec that has it; once closed, the one that had it (`taken`), whatever closed it, else the one
+    that proves its outcome."""
     status = finding["status"]
-    spec = status.get("ref") if status["state"] == "spec" else \
-        (status.get("proof") or {}).get("spec") if closed else None
+    if status["state"] == "spec":
+        spec = status.get("ref")
+    elif closed:
+        spec = taken if taken is not None else (status.get("proof") or {}).get("spec")
+    else:
+        spec = None
     return finding_paths(ident)[closed] if spec is None \
         else element_path("finding-log", f"{spec}.{ident}")
+
+
+def log_spec(path: str) -> int | None:
+    """The spec a file of the log is under, None for a file that is not in the log."""
+    start = prefix("finding-log")
+    return int(path[len(start):].partition(".")[0]) if path.startswith(start) else None
 
 
 # Of two files of one finding, which only a hand edit or an older `cq` leaves, the later one counts.

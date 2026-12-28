@@ -619,24 +619,31 @@ def _show_human(obj: dict, info: dict) -> str:
     return "\n".join(out)
 
 
+TAKEN_SHOWN = 100       # `show` is an index: a spec with thousands of findings lists them apart
+
+
 def _open_findings(backend, spec: int) -> dict:
     """`{findings: {open, taken?, list}}`: how many open findings of the registry were seen in this
-    spec, and the ones it took, `[{id, state, severity, title}]`, whatever became of them. Read each
-    time and never stored; of the log, only this spec's files are read. `{}` on a store with no registry: it has no count, not a 0."""
+    spec, and the ones it took, `[{id, state, severity, title}]`, whatever became of them: the
+    newest `TAKEN_SHOWN`, and in `takenMore` how many are left out, which `list` gives. Read each
+    time and never stored; of the log, only the files shown are read. `{}` on a store with no registry: it has no count, not a 0."""
     if backend.name != "git":
         return {}
     from quenching.specs import findings
     held = {"list": f"cq specs findings --spec {spec}"}
     try:
-        view = findings.sift(backend.list_findings(spec=spec))
+        view = findings.sift(backend.list_findings(spec=spec, most=TAKEN_SHOWN))
     except BackendRefusal as refused:
         return {"findings": {"notRead": refused.err.get("code"), **held}}
     lost = {"unreadable": len(view["unreadable"])} if view["unreadable"] else {}
     taken = [{"id": f["id"], "state": f["status"]["state"], "severity": f["severity"],
               "title": f["title"]}
-             for f in view["closed"] if findings.taker(f["status"]) == spec]
+             for f in sorted(view["closed"], key=lambda f: f["id"], reverse=True)
+             if findings.taker(f) == spec]
+    more = view["more"] + max(0, len(taken) - TAKEN_SHOWN)
     return {"findings": {"open": sum(f["source"]["spec"] == spec for f in view["open"]),
-                         **({"taken": taken} if taken else {}), **lost, **held}}
+                         **({"taken": taken[:TAKEN_SHOWN]} if taken else {}),
+                         **({"takenMore": more} if more else {}), **lost, **held}}
 
 
 def _findings_line(held: dict) -> str:
@@ -646,7 +653,9 @@ def _findings_line(held: dict) -> str:
     from quenching.specs.findings import quoted
     return "\n".join([f"  open findings: {held['open']}{lost} — {held['list']}",
                       *(f"  took finding {f['id']} ({f['severity']}, {f['state']}): "
-                        f"{quoted(f['title'])}" for f in held.get("taken", ()))])
+                        f"{quoted(f['title'])}" for f in held.get("taken", ())),
+                      *([f"  and {held['takenMore']} more it took: {held['list']}"]
+                        if "takenMore" in held else [])])
 
 
 def cmd_show(args, root: str, out: Emitter) -> int:

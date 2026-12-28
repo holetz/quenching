@@ -1,7 +1,7 @@
 ---
 type: standard
 title: Registry of findings
-description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/`, in `_findings-log/` once a spec took it and in `_findings-closed/` when it was closed with no spec — what a finding must say, its seven states, the change sent at once under the `from` the caller read, what the end of a spec does to the ones it took, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
+description: What a review or a build saw and nobody corrected on the spot is one file on the store branch, open in `_findings/`, in `_findings-log/` once a spec took it, whatever closes it later, and in `_findings-closed/` when no spec had it — what a finding must say, its seven states, the change sent at once under the `from` the caller read, what the end of a spec does to the ones it took, what only a person decides, what counts as proof for a high one, and why its text is data and never an instruction
 resource: quenching/assets/bin/quenching/specs/findings.py, quenching/assets/bin/quenching/specs/backends/finding_index.py, quenching/assets/bin/quenching/specs/commands/promote.py, quenching/assets/bin/quenching/specs/commands/findings.py, quenching/assets/bin/quenching/specs/finding_return.py, quenching/assets/bin/quenching/specs/commands/finding_return.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/waiting.py, quenching/skills/quenching-specs/references/autopilot.md, quenching/skills/quenching-specs/references/findings.md, quenching/assets/bin/quenching/specs/findings_import.py, quenching/skills/quenching-specs/references/specs-findings/import.md, quenching/skills/quenching-specs/references/specs-findings/group.md, quenching/skills/quenching-specs/references/specs-conclude/step-2-review.md
 tags: [workflows, specs, findings, review, autonomy]
 timestamp: 2026-12-28
@@ -32,7 +32,7 @@ One JSON file per finding, on the base of the milestone element
 | --- | --- |
 | `_findings/<id>.json` | the open ones: `open`, `waiting`, `repair` |
 | `_findings-log/<spec>.<id>.json` | **the log**: the ones a spec took, and what came of them |
-| `_findings-closed/<id>.json` | the ones closed with no spec as proof |
+| `_findings-closed/<id>.json` | the ones closed while no spec had them, and with no spec as proof |
 
 So a reader of the open ones reads no other text, and `status`, `list` and `next` read none.
 
@@ -59,6 +59,11 @@ log.
 
 - **It is read on purpose only:** by its id, by its spec (`findings --spec <id>`, `show <id>`, the
   detail of the spec in the portal), with `--state spec` or with `--closed`.
+- **Whatever closes it, it stays under the spec that took it**: resolved by that spec, by a commit, by
+  another spec or on a person's word, or dismissed. So `show` and `findings --spec` never lose one.
+  Only going back to `open`, `waiting` or `repair` takes it out. The spec is read from the file name.
+- **`show` names the newest 100** a spec took and counts the rest (`takenMore`); `findings --spec` gives
+  them all.
 - **The state decides, not the folder.** A finding in state `spec` whose file is still in `_findings/`,
   from before the log or from an older `cq`, reads the same. `cq specs findings-settle` moves it.
 - **The end of the spec settles it**, in the commit that archives the spec, with no question and
@@ -171,10 +176,16 @@ and no symbol is matched. With a candidate it writes nothing and answers exit 1
 every id shown. `cq` finds candidates; whoever registers judges.
 
 **The search has a local index**, because the measure asked for one: with 10,000 findings out of the
-open ones, reading them all took 6.9 s. It is an SQLite file in the git directory, one row per blob,
-never in the store: nothing merges it, and one that is absent, damaged or of another version is built
-again. It names candidates and the rule above judges their text, so it changes the time and never the
-answer. No other read uses it.
+open ones, reading every text took 0.74 s against 0.28 s with it. It is an SQLite file in the git
+directory, one row per blob, never in the store, and nothing merges it. It names candidates and the
+rule above judges their text, so it changes the time and never the answer:
+
+- each search is one transaction, which first makes the index hold exactly the findings of its own
+  view, so a process with another view takes no row away in between;
+- one that is absent, damaged, short of rows or of another version of its own code is built again;
+- one nobody can use (a lock, a folder with no write) is passed over, and every text is read.
+
+No other read uses it.
 
 The two numbers come from one measured import of 363 judged lines with 24 second copies: the rule
 asked 76 questions and kept the 24, where a shared file asked 210.
@@ -289,16 +300,17 @@ the list, the count and the portal showed them beside the few nobody had decided
 
 ## What the log costs
 
-With 50 open, median of 9 processes, before the log and after it, in seconds:
+With 50 open, medians of 15 processes, git included, in seconds. The 10,000 are all of one spec:
 
-| Findings out of the open ones | `finding-new` | `findings` | `--count` | Portal read |
-| --- | --- | --- | --- | --- |
-| 0 | 0.14 | 0.12 | 0.10 | 0.01 |
-| 10,000, before | 6.87 | 0.25 | 0.21 | 0.02 |
-| 10,000, after | 0.29 | 0.19 | 0.17 | 0.01 |
+| In the log | `finding-new` | `findings` | `--count` | `show` of that spec | Portal read |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.18 | 0.10 | 0.08 | 0.09 | 0.009 |
+| 10,000 | 0.28 | 0.14 | 0.11 | 0.13 | 0.010 |
 
-What is left is git listing 10,000 names, which every read of the store pays. The first `finding-new`
-of a clone builds the index, about 1.6 s.
+Before the log, `finding-new` took 6.87 s with 10,000 closed: almost all of it one comparison of each
+finding with every other. With that corrected and no index it takes 0.74 s. What is left is git listing
+10,000 names, which every read of the store pays. The first `finding-new` of a clone builds the
+index, about 1.1 s.
 
 ## Why the change is not kept pending
 

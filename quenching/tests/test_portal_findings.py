@@ -83,7 +83,7 @@ class Read(Store):
         held = tarefas.Tarefas(loan=store_loan).spec(pm.PortalContext(self.path, "p"), {"id": "2"})
         self.assertEqual([{"id": got["hostile"], "state": "spec", "severity": "low", "title": json.dumps(HOSTILE)}],
                          held["findings"]["taken"])
-        self.archive("2")
+        self.ok("finding-set", got["hostile"], "--from", "spec:2", "--dismiss", "no defect")
         self.assertNotIn(got["hostile"], [r["id"] for r in self.read(closed="1")["findings"]])
 
     def test_no_finding_an_unknown_id_and_a_hostile_one(self):

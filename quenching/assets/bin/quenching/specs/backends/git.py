@@ -1130,13 +1130,10 @@ class GitBackend(SpecBackend):
                     raise _refusal("sp-git-failed", what, action="listing the store tree")
                 raise self._lost("sp-git-failed", what, action="listing the store tree")
             blobs: dict[str, str] = {}
-            for record in listing.split(b"\0"):
-                if not record:
-                    continue
-                meta, path = record.split(b"\t", 1)
-                _, kind, blob = meta.split(b" ")
-                if kind == b"blob":
-                    blobs[path.decode("utf-8")] = blob.decode()
+            for record in listing.decode("utf-8").split("\0"):
+                meta, _, path = record.partition("\t")
+                if meta[7:12] == "blob ":           # `<mode of six digits> <kind> <id>`
+                    blobs[path] = meta[12:]
             self._snapshots[tip] = blobs
         return _Tree(self, self._snapshots[tip])
 
@@ -1242,9 +1239,8 @@ class GitBackend(SpecBackend):
             _is_loose(p) or not ask and (_path_owner(p) is not None or activity.is_event_path(p)))}
         if there:
             before = {p: b for p, b in {**before, **there}.items() if b is not None}
-        remote_ids = {_path_owner(p) for p in set(before) | set(remote)
-                      if before.get(p) != remote.get(p)} - {None} | changed
-        touched = {p for p in set(before) | set(local) if before.get(p) != local.get(p)}
+        remote_ids = {_path_owner(p) for p, _ in before.items() ^ remote.items()} - {None} | changed
+        touched = {p for p, _ in before.items() ^ local.items()}
         for spec_id in sorted({_path_owner(p) for p in touched} - {None} - set(drop)):
             paths = _owned_paths(spec_id, before, local, remote)
             if spec_id in remote_ids and any(local.get(p) != remote.get(p) for p in paths):
@@ -2027,14 +2023,18 @@ class GitBackend(SpecBackend):
         return out
 
     def list_findings(self, closed: bool = False, ident: str | None = None,
-                      spec: int | None = None) -> dict:
+                      spec: int | None = None, most: int | None = None) -> dict:
         """The files of the open findings and, with `closed`, all the others, or with `spec` the ones
-        the log holds for it; or the one named. In one batch: `{open, closed, unreadable, ids, both,
-        phases}`. `ids` names every finding and `both` those with more than one file, off the paths
+        the log holds for it, the newest `most` of them; or the one named. In one batch: `{open,
+        closed, unreadable, ids, both, phases, more}`. `more` counts what `most` left out, `ids` names every finding and `both` those with more than one file, off the paths
         alone; `phases` is the folder of each spec in the same view."""
-        taken = None if spec is None else elements.prefix("finding-log") + f"{spec}."
-        return self._findings_view(lambda path: bool(
-            closed or ident or taken and path.startswith(taken)), ident)
+        taken: list[str] = []
+        if spec is not None and not closed:
+            start = elements.prefix("finding-log") + f"{spec}."
+            taken = [p for p in self._view() if p.startswith(start)]
+        shown = set(sorted(taken, reverse=True)[:most])
+        view = self._findings_view(lambda path: bool(closed or ident or path in shown), ident)
+        return {**view, "more": len(taken) - len(shown)}
 
     def near_findings(self, item: dict) -> dict:
         """`list_findings` with every open finding and, of the others, the ones the local index says
@@ -2076,7 +2076,12 @@ class GitBackend(SpecBackend):
             if not left or left_too(path):
                 wanted.append((left, one, snapshot.blobs[path]))
         texts = self._readable([blob for _, _, blob in wanted])
-        rows = [(left, i, elements.parse(texts[blob], i)) for left, i, blob in wanted]
+        rows = []
+        for left, i, blob in wanted:
+            found = elements.parse(texts[blob], i)
+            if found is not None:
+                found["taken"] = elements.log_spec(files[i][-1])    # a fact of the path, never stored
+            rows.append((left, i, found))
         return {"open": [r for left, _, r in rows if r is not None and not left],
                 "closed": [r for left, _, r in rows if r is not None and left],
                 "unreadable": [i for _, i, r in rows if r is None], "ids": sorted(files),
@@ -2174,7 +2179,7 @@ class GitBackend(SpecBackend):
             finding = elements.parse(previous, ident)
             if finding is None or not model.readable(finding, left):
                 continue
-            spec = model.taker(finding["status"])
+            spec = model.taker({**finding, "taken": elements.log_spec(held[-1])})
             if spec is not None and spec_id in (None, spec):
                 taken.append((ident, held, previous, finding, left, spec))
         if not taken:
@@ -2204,7 +2209,10 @@ class GitBackend(SpecBackend):
                         current: dict | None, finding: dict, closed: bool) -> None:
         """The `changes` that leave `finding` in one file, where it belongs. `current` was read from
         the last of `files`."""
-        home = elements.finding_home(ident, finding, closed)
+        taken = elements.log_spec(files[-1]) if files else None
+        if taken is None and current and current["status"].get("state") == "spec":
+            taken = current["status"].get("ref")        # left among the open ones by an older `cq`
+        home = elements.finding_home(ident, finding, closed, taken)
         changes.update({p: None for p in files if p != home})
         self._element_change(changes, home, ident, previous, current, finding,
                              moved=not files or files[-1] != home)

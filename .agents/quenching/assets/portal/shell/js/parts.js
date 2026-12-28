@@ -196,8 +196,9 @@ export function OpenFindings({ findings, spec }) {
     : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code>${findings.open === 0 && !findings.unreadable ? null
       : html` · <a href=${"#/tarefas/achados/spec=" + encodeURIComponent(spec)} data-test="findings-link">${tr("Ver os achados desta spec")}</a>`}</p>
     ${(findings.taken || []).length ? html`<h3>${tr("Achados que viraram esta spec")}</h3><ul class="rows" data-test="taken-findings">${findings.taken.map((f) => html`<li key=${f.id}>
-      <${Tag} tone=${f.state === "resolved" ? "ok" : "neutral"}>${f.state === "resolved" ? tr("resolvido") : tr("nesta spec")}<//>
-      <span class="grow"><a href=${viewHref("finding:" + f.id)}>${f.title}</a></span></li>`)}</ul>` : null}`;
+      <${Tag} tone=${f.state === "resolved" ? "ok" : "neutral"}>${f.state === "resolved" ? tr("resolvido") : f.state === "dismissed" ? tr("descartado") : tr("nesta spec")}<//>
+      <span class="grow"><a href=${viewHref("finding:" + f.id)}>${f.title}</a></span></li>`)}</ul>${findings.takenMore
+      ? html`<p class="note" data-test="taken-more">${tr("e mais {more}", { more: findings.takenMore })} · <code>${findings.list}</code></p>` : null}` : null}`;
 }
 
 // Uma decisão que entrou depois da aprovação, e quem a escreveu quando se sabe: a de um agente ninguém confirmou.

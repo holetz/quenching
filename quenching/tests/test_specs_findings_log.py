@@ -8,12 +8,18 @@ import _paths  # noqa: F401
 import test_specs_findings as findings_test
 from quenching.specs import elements
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands import granular
 from quenching.specs.schema import canonical_headings
 
 OPEN, LOG, CLOSED = (elements.prefix(k) for k in ("finding", "finding-log", "finding-closed"))
 
 
 class LogVerbs(findings_test.Verbs):
+    def setUp(self):
+        super().setUp()
+        self.spec("three")
+        self.ok("push")
+
     def places(self, ident):
         """Where the store holds `ident`, off the branch itself."""
         return [p for p in GitBackend(self.path)._view()
@@ -75,6 +81,38 @@ class Taking(LogVerbs):
         self.ok("finding-set", ident, "--reopen", "it came back")
         self.assertEqual([f"{OPEN}{ident}.json"], self.places(ident))
         self.assertEqual({ident}, self.ids())
+
+    def test_whatever_closes_it_the_spec_that_took_it_still_shows_it(self):
+        """The defect of the first delivery: with no spec as proof the file left the log."""
+        commit = self.commit()
+        self.archive("3")
+        for name, flags, state in (("commit", ("--resolve", "fixed", "--proof", f"commit:{commit}"), "resolved"),
+                                   ("other spec", ("--resolve", "fixed there", "--proof", "spec:3"), "resolved"),
+                                   ("word", ("--resolve", "fixed"), "resolved"),
+                                   ("dismiss", ("--dismiss", "no defect"), "dismissed")):
+            with self.subTest(name=name):
+                ident = self.taken(name)
+                self.ok("finding-set", ident, "--from", "spec:2", *flags)
+                self.assertEqual([f"{LOG}2.{ident}.json"], self.places(ident))
+                self.assertIn(ident, self.ids("--spec", "2"))
+                self.assertNotIn(ident, self.ids())
+                self.assertEqual(2, self.one(ident)["taken"])
+                self.assertIn((ident, state), {(f["id"], f["state"])
+                                               for f in self.ok("show", "2")["findings"]["taken"]})
+        self.assertNotIn("taken", self.ok("show", "3")["findings"])
+        self.assertNotIn("taken", GitBackend(self.path)._view()[self.places(ident)[0]][1])
+        self.ok("finding-set", ident, "--reopen", "it is one")
+        self.assertEqual([f"{OPEN}{ident}.json"], self.places(ident))
+        self.ok("finding-set", ident, "--dismiss", "not after all")
+        self.assertEqual([f"{CLOSED}{ident}.json"], self.places(ident))
+
+    def test_show_names_the_newest_and_counts_the_rest(self):
+        old, mid, new = (self.taken(title) for title in ("one", "two", "three"))
+        order = sorted((old, mid, new), reverse=True)
+        with mock.patch.object(granular, "TAKEN_SHOWN", 2):
+            held = self.ok("show", "2")["findings"]
+        self.assertEqual((order[:2], 1), ([f["id"] for f in held["taken"]], held["takenMore"]))
+        self.assertNotIn("takenMore", self.ok("show", "2")["findings"])
 
     def test_one_closed_with_no_spec_stays_out_of_the_log(self):
         ident = self.new("no", "low", "session")
@@ -265,7 +303,7 @@ class Moves(LogVerbs):
 
     def test_the_file_of_an_older_cq_moves_like_any_other(self):
         for flags, folder in ((("--reopen", "again"), OPEN), (("--repair", "1"), OPEN),
-                              (("--dismiss", "no defect"), CLOSED)):
+                              (("--dismiss", "no defect"), f"{LOG}2.")):
             with self.subTest(flags=flags):
                 ident = self.seen(" ".join(flags))
                 self.by_hand(ident, {"state": "spec", "ref": 2})
