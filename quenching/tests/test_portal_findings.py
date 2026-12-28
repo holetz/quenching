@@ -1,7 +1,6 @@
 """The findings screen of the portal (spec 3254): the read over a real git store, and the shipped screen drawn in node
 over what that read answered."""
 import json
-import os
 import shutil
 import unittest
 from unittest import mock
