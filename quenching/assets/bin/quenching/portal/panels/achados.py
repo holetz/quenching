@@ -77,8 +77,19 @@ def _row(item: Mapping[str, Any]) -> dict:
     return row
 
 
+def of_spec(held: Mapping[str, Any]) -> dict[str, Any]:
+    """What `cq specs show` says of the findings of a spec, the titles of the ones it took quoted."""
+    return {**held, **({"taken": [{**f, "title": quoted(f["title"])} for f in held["taken"]]} if "taken" in held else {})}
+
+
+def _of_a_spec(item: Mapping[str, Any]) -> bool:
+    """Whether a spec took the finding or proves its outcome: it shows in the detail of that spec, and in no list."""
+    status = item["status"]
+    return status["state"] == "spec" or bool((status.get("proof") or {}).get("spec"))
+
+
 def read(verb: Callable[..., dict], query: Mapping[str, str]) -> dict[str, Any]:
-    """The open findings; with `closed`, the closed ones too; with `id`, that one. A store that keeps none
+    """The open findings; with `closed`, the ones closed with no spec behind them too; with `id`, that one. A store that keeps none
     answers `supported: false`."""
     ident = query.get("id", "")
     missing = Refused(404, "sp-unknown-finding", tr("Não há achado com o id {id} neste store.", id=quoted(ident)))
@@ -97,6 +108,6 @@ def read(verb: Callable[..., dict], query: Mapping[str, str]) -> dict[str, Any]:
             raise Refused(422, error.code, tr("O achado {id} não pôde ser lido: rode `cq specs doctor`.",
                                               id=quoted(ident))) from None
         raise
-    return {"supported": True, "findings": [_row(r) for r in found["findings"]],
+    return {"supported": True, "findings": [_row(r) for r in found["findings"] if ident or not _of_a_spec(r)],
             "unreadable": found.get("unreadable") or [], "closed": closed,
             "cli": "cq specs findings" + (f" {ident}" if ident else " --closed" if closed else "") + " --json"}

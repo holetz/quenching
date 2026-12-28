@@ -72,6 +72,20 @@ class Read(Store):
         one = self.read(id=got["closed"])["findings"]
         self.assertEqual([("dismissed", '"no defect after all"')], [(r["state"], r["reason"]) for r in one])
 
+    def test_one_a_spec_took_is_in_no_list_and_is_in_the_detail_of_that_spec(self):
+        got = self.three()
+        self.ok("finding-set", got["hostile"], "--spec", "2")
+        for query in ({}, {"closed": "1"}):
+            with self.subTest(query=query):
+                self.assertNotIn(got["hostile"], [r["id"] for r in self.read(**query)["findings"]])
+        self.assertEqual("2", self.read(id=got["hostile"])["findings"][0]["spec"])
+        store_loan._ANSWERS.clear()
+        held = tarefas.Tarefas(loan=store_loan).spec(pm.PortalContext(self.path, "p"), {"id": "2"})
+        self.assertEqual([{"id": got["hostile"], "state": "spec", "severity": "low", "title": json.dumps(HOSTILE)}],
+                         held["findings"]["taken"])
+        self.archive("2")
+        self.assertNotIn(got["hostile"], [r["id"] for r in self.read(closed="1")["findings"]])
+
     def test_no_finding_an_unknown_id_and_a_hostile_one(self):
         self.assertEqual([], self.read()["findings"])
         for ident in ("20260101-00000000", "--closed", "a b", "<x>"):

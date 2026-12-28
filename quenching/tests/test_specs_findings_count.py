@@ -31,6 +31,15 @@ class Count(findings_test.Verbs):
         self.ok("finding-set", gone, "--dismiss", "not a defect", "--from", row["from"])
         self.assertEqual(1, self.shown()["findings"]["open"])
 
+    def test_show_names_the_ones_the_spec_took(self):
+        ident = self.new("a defect", "low", "review", "2")
+        self.new("another", "low")
+        self.ok("finding-set", ident, "--spec", "1")
+        held = self.shown()["findings"]
+        self.assertEqual((1, [{"id": ident, "state": "spec", "severity": "low", "title": "a defect"}]),
+                         (held["open"], held["taken"]))
+        self.assertNotIn("taken", self.ok("show", "2")["findings"])
+
     def test_no_other_read_opens_a_finding(self):
         self.new("first", "low")
         with mock.patch.object(GitBackend, "list_findings") as read, \
