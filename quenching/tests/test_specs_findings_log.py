@@ -176,6 +176,104 @@ class Ending(LogVerbs):
         self.assertEqual([ident], [f["id"] for f in self.promote("2")["findings"]])
 
 
+REPRO = ("--repro-command", "run it", "--repro-output", "it broke")
+
+
+class Moves(LogVerbs):
+    """Every daily move leaves each finding in one file, in the folder of its state, and readable."""
+
+    def seen(self, title):
+        return self.new(title, "low", "review", "1", *REPRO)
+
+    def at(self, folder, *idents):
+        """Each of `idents` in one file, at `folder`, and read by its id from a second clone too."""
+        for ident in idents:
+            self.assertEqual([f"{folder}{ident}.json"], self.places(ident))
+            self.assertEqual(ident, self.one(ident)["id"])
+        held = GitBackend(self.path).list_findings(closed=True)
+        self.assertEqual(([], []), (held["both"], held["unreadable"]))
+        self.assertLessEqual(set(idents), {f["id"] for f in held["open"] + held["closed"]})
+
+    def move(self, idents, *flags):
+        """One `finding-set` call over `idents`, each under the `from` it reads at."""
+        if len(idents) == 1:
+            return self.ok("finding-set", idents[0], "--from", self.one(idents[0])["from"], *flags)
+        given = ",".join(f"{i}={self.one(i)['from']}" for i in idents)
+        return self.ok("finding-set", given, *flags)
+
+    def test_to_a_spec_back_to_open_and_to_a_spec_again(self):
+        ident = self.seen("one")
+        self.at(OPEN, ident)
+        for spec in ("2", "1", "2"):
+            with self.subTest(spec=spec):
+                self.move([ident], "--spec", spec)
+                self.at(f"{LOG}{spec}.", ident)
+                self.assertEqual(set(), self.ids())
+                self.move([ident], "--reopen", "again")
+                self.at(OPEN, ident)
+                self.assertEqual({ident}, self.ids())
+
+    def test_from_a_repair_to_a_spec_and_back(self):
+        ident = self.seen("one")
+        for ref in ("repair/guard", "1"):
+            with self.subTest(ref=ref):
+                self.move([ident], "--repair", ref)
+                self.at(OPEN, ident)
+                self.move([ident], "--spec", "2")
+                self.at(f"{LOG}2.", ident)
+        self.move([ident], "--repair", "1")
+        self.at(OPEN, ident)
+        self.assertEqual({ident}, self.ids("--state", "repair"))
+
+    def test_three_ids_in_one_call(self):
+        three = [self.seen(title) for title in ("one", "two", "three")]
+        for flags, folder in ((("--spec", "2"), f"{LOG}2."), (("--repair", "repair/guard"), OPEN),
+                              (("--spec", "1"), f"{LOG}1."), (("--repair", "2"), OPEN),
+                              (("--dismiss", "no defect"), CLOSED)):
+            with self.subTest(flags=flags):
+                said = self.move(three, *flags)
+                self.assertEqual(["written"] * 3, [r["result"] for r in said["results"]])
+                self.at(folder, *three)
+
+    def test_three_ids_through_the_mcp(self):
+        three = [self.seen(title) for title in ("one", "two", "three")]
+        for value, folder in (({"spec": "2"}, f"{LOG}2."), ({"repair": "1"}, OPEN)):
+            given = ",".join(f"{i}={self.one(i)['from']}" for i in three)
+            failed, said = self.mcp("specs_write", "finding_set", finding=given, **value)
+            self.assertFalse(failed, said)
+            self.at(folder, *three)
+
+    def test_a_repair_takes_three_and_leaves_the_one_a_spec_has(self):
+        three, taken = [self.seen(title) for title in ("one", "two", "three")], self.seen("four")
+        self.move([taken], "--spec", "1")
+        said = self.ok("repair-set", "2", "--open", *three)
+        self.assertEqual((sorted(three), [taken]),
+                         (said["repair"]["findings"], [one["id"] for one in said["left"]]))
+        self.at(OPEN, *three)
+        self.at(f"{LOG}1.", taken)
+        self.move(three, "--spec", "1")
+        self.at(f"{LOG}1.", *three, taken)
+
+    def test_a_repair_takes_three_that_came_back_from_a_spec(self):
+        three = [self.seen(title) for title in ("one", "two", "three")]
+        self.move(three, "--spec", "1")
+        self.move(three, "--repair", "repair/guard")
+        failed, said = self.mcp("specs_write", "repair_set", spec="2", open=three)
+        self.assertFalse(failed, said)
+        self.assertEqual(sorted(three), said["repair"]["findings"])
+        self.at(OPEN, *three)
+
+    def test_the_file_of_an_older_cq_moves_like_any_other(self):
+        for flags, folder in ((("--reopen", "again"), OPEN), (("--repair", "1"), OPEN),
+                              (("--dismiss", "no defect"), CLOSED)):
+            with self.subTest(flags=flags):
+                ident = self.seen(" ".join(flags))
+                self.by_hand(ident, {"state": "spec", "ref": 2})
+                self.at(OPEN, ident)
+                self.move([ident], *flags)
+                self.at(folder, ident)
+
+
 class Paths(unittest.TestCase):
     IDENT = "20261226-00000001"
 

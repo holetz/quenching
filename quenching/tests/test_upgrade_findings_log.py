@@ -73,6 +73,19 @@ class Upgrade(log_test.LogVerbs):
         self.assertEqual({"ok": True, "findings": 0, "to": {}}, self.ok(*run[1:]))
         self.assertEqual((tip, upgrade.DONE), (self.remote_tip(), self.answer()))
 
+    def test_the_reads_answer_the_same_before_after_and_twice(self):
+        self.hold({"spec": 6, "open": 4, "repair": 2, "dismissed": 3})
+        one = next(i for i, f in self.held.items() if f["status"]["state"] == "spec")
+        reads = (("findings",), ("findings", "--count"), ("findings", "--closed"), ("findings", one),
+                 ("findings", "--spec", "1"), ("findings", "--state", "spec"), ("show", "1"))
+        before = [self.ok(*argv) for argv in reads]
+        self.assertEqual(6, before[0]["count"])
+        self.assertEqual(6, self.ok("findings-settle")["findings"])
+        for time in ("first", "second"):
+            for argv, said in zip(reads, before):
+                with self.subTest(time=time, argv=argv):
+                    self.assertEqual(said, self.ok(*argv))
+
     def test_a_repository_with_no_store_owes_nothing(self):
         bare = pathlib.Path(self.tmp) / "bare"
         _sh(self.tmp, "init", "--quiet", str(bare))
