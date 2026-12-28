@@ -111,7 +111,6 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'se
 #: The person of the request being answered, where a host answers for people.
 _CALLER: ContextVar[Caller | None] = ContextVar("quenching_portal_caller", default=None)
 _NAME = re.compile(r"^[a-z0-9-]+$")
-#: The name a host with writes gives itself, which the store keeps: no `@`, so never an e-mail.
 # Browsers ask for `/favicon.ico` on their own; a 404 there is the one error in every screen's console.
 FAVICON = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">'
            b'<rect width="16" height="16" rx="3" fill="#4b5563"/>'
