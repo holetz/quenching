@@ -467,6 +467,9 @@ def _add_section_and_fields(sub) -> None:
                        ("act", "to act outside the system")):
         sp.add_argument(f"--{part}", type=int,
                         help=f"human minutes {what}: 0, 5, 15, 30, 60, 120")
+    sp.add_argument("--outside", type=int, metavar="MINUTES",
+                    help="minutes a person spent on it outside the sessions, at most 10080; 0 "
+                         "withdraws it; alone")
     sp.add_argument("--why", help="why this value, one line with no e-mail, stored in the spec "
                                   "and public where the store is; an agent's --agent cites a "
                                   "measured spec as #<id> where the history has a base")

@@ -5,6 +5,7 @@ machine is added to what another stored and never erases it. A plain write adds 
 it; lowering or dropping one of this machine's takes `--replace`. A record with no `bySession` does
 not name its sessions: `--replace` rewrites it only when this machine reproduces its numbers, and
 `--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason.
+The person's engaged time in the same sessions is stored beside it, as `humanTime`: numbers only.
 The time of commands left running in the background is kept apart (`background`, outside the active
 time) and a job with no result is counted in `backgroundOpen`, never as zero minutes. A spec
 with no session here, or whose store cannot be read, gets no measure and the reason, never a zero:
@@ -27,8 +28,9 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import FINDINGS, OK
 from quenching.session import active_time, spec_sessions
 from quenching.session.commands import cache
-from quenching.session.opencode_transcript import malformed_rows, opencode_jobs, opencode_timeline
-from quenching.session.transcript import claude_timeline, session_folder, started_in
+from quenching.session.opencode_transcript import (malformed_rows, opencode_jobs, opencode_moments,
+                                                   opencode_timeline)
+from quenching.session.transcript import claude_timeline, person_moment, session_folder, started_in
 from quenching.session.worktrees import removed_slot, same_repository
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
@@ -102,6 +104,10 @@ def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline) -> list:
             if specs.get(sid):
                 _add_jobs(seen, session_key("opencode", sid), opencode_jobs(db, tables, sid))
                 messages, tools = opencode_timeline(db, tables, sid)
+                # A child session's user messages are its parent agent's.
+                if not parents.get(sid):
+                    seen["person"].setdefault(session_key("opencode", sid), set()).update(
+                        [*opencode_moments(db, sid), *active_time.answered(tools)])
                 before = [call for call in tools if call[0] != active_time.ABORTED]
                 found.append((specs[sid], sid, active_time.active(messages, tools),
                               any(active_time.is_work(name) for name, _, _ in tools),
@@ -186,7 +192,12 @@ def _claude(root: Path, seen: dict, deadline: _Deadline, only: str | None, since
         if only is None or spec == only:
             asked: list = []
             jobs: dict = {}
-            messages, tools, requests = cache.claude_timeline_requests(path, asked, jobs)
+            typed: list = []
+            messages, tools, requests = cache.claude_timeline_requests(
+                path, asked, jobs, lambda rec: typed.append(person_moment(rec)))
+            if role == "main":
+                seen["person"].setdefault(session_key("claude", name), set()).update(
+                    [at for at in typed if at is not None], active_time.answered(tools))
             _add_jobs(seen, session_key("claude", name), jobs)
             found.append((spec, path, role, agent, active_time.active(messages, tools),
                           any(map(active_time.is_work, asked)), requests))
@@ -203,7 +214,7 @@ def measure(root: Path, database: Path, seen: dict | None = None, limit: float =
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     seen = {} if seen is None else seen
-    seen.update(sessions={}, proven={}, jobs={}, skipped=0, database=database)
+    seen.update(sessions={}, proven={}, jobs={}, person={}, skipped=0, database=database)
     deadline = _Deadline(limit)
     try:
         return _measure(root, database, seen, deadline, only, since)
@@ -365,6 +376,46 @@ def record(found: dict, background: dict | None = None) -> dict | None:
             "bySession": " ".join(f"{key}:{s}:{w}:{r}{u}"
                                   for key, (s, w, r, u) in sorted(found.items())),
             **background_fields(found, background or {})}
+
+
+def attention_of(keys, moments: dict) -> dict:
+    """`key -> engaged seconds` of the sessions of `keys` where this machine reads a moment of the
+    person, each instant in one only: a lone moment is a measured 0, none at all is no measure."""
+    spans = {key: active_time.engaged(moments[key]) for key in keys if moments.get(key)}
+    found, covered = {}, []
+    for key in sorted(spans, key=lambda k: (spans[k][:1], k)):
+        grown = active_time.merge([*covered, *spans[key]])
+        found[key] = round(_length(grown) - _length(covered))
+        covered = grown
+    return found
+
+
+def with_human_time(info: dict, text: str, moments: dict, replace: bool) -> str:
+    """`text` with `humanTime` over the sessions its `agentTime` holds, so a session is divided
+    between specs as the agent's time is. A session not read here, or read shorter without
+    `replace`, keeps its stored seconds; `outside`, a person's number, is never touched."""
+    old = record_of(info, "humanTime")
+    keys = set(stored_entries(record_of({**info, "frontmatter": parse_frontmatter(text)},
+                                        "agentTime")) or {})
+    try:
+        stored = {key: int(seconds) for key, seconds in
+                  (item.split(":") for item in str(old.get("bySession") or "").split())}
+    except ValueError:
+        return text         # unreadable detail is never rewritten
+    kept = dict(stored)
+    for key, seconds in attention_of(keys, moments).items():
+        if replace or seconds >= kept.get(key, 0):
+            kept[key] = seconds
+    kept = {key: kept[key] for key in sorted(kept) if key in keys}
+    total = round(sum(kept.values()) / 60, 1)
+    if kept == stored:
+        return text
+    new = {"minutes": total, "scope": "session", "date": today(),
+           "bySession": " ".join(f"{key}:{s}" for key, s in kept.items())} if kept else {}
+    if "outside" in old:
+        new["outside"] = old["outside"]
+    return (set_frontmatter_record(text, "humanTime", new) if new
+            else drop_frontmatter_record(text, "humanTime"))
 
 
 def measure_of(info: dict) -> dict:
@@ -548,12 +599,13 @@ def field_changes(pending: list) -> list:
     """Every record field each pending write changes: what a dry run lists and a write does."""
     rows = []
     for info, text in pending:
-        old = record_of(info, "agentTime")
-        new = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime")
-        fields = {k: {"was": old.get(k), "now": new.get(k)} for k in {**old, **new}
-                  if old.get(k) != new.get(k)}
-        if fields:
-            rows.append({"id": str(info["id"]), "fields": fields})
+        for name in ("agentTime", "humanTime"):
+            old = record_of(info, name)
+            new = record_of({"frontmatter": parse_frontmatter(text)}, name)
+            fields = {k: {"was": old.get(k), "now": new.get(k)} for k in {**old, **new}
+                      if old.get(k) != new.get(k)}
+            if fields:
+                rows.append({"id": str(info["id"]), "record": name, "fields": fields})
     return rows
 
 
@@ -681,6 +733,14 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         moved.append({"from": holder, "to": taker, "sessions": len(keys),
                       "was": record_of(info, "agentTime")["total"],
                       "total": float(now) if now else None})
+    if not unavailable:
+        for sid in dict.fromkeys([*ids, *texts]):
+            info, text = texts.get(sid) or (infos.get(sid), None)
+            if not info:
+                continue
+            updated = with_human_time(info, text or info["text"], seen.get("person", {}), args.replace)
+            if updated != (text or info["text"]):
+                texts[sid] = (info, updated)
     pending = list(texts.values())
     if args.coverage:
         # A session that could not be read leaves what can be recovered unknown, never empty.
@@ -730,7 +790,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
     lines += [f"  {m['from']:<8}{m['sessions']} session(s) {'moved' if args.write else 'would move'} "
               f"to {m['to']}, whose calls name it: was {m['was']} min total, now {m['total'] or 0} min"
               for m in moved]
-    lines += [f"  {c['id']:<8}agentTime.{name}: {f['was'] or '-'} -> {f['now'] or '-'}"
+    lines += [f"  {c['id']:<8}{c['record']}.{name}: {f['was'] or '-'} -> {f['now'] or '-'}"
               for c in payload["changes"] for name, f in c["fields"].items()]
     lines.append(f"{'written' if args.write else 'would write'}: {written if args.write else len(pending)}; "
                  f"kept: {len(kept)}; unmeasured: "

@@ -108,14 +108,17 @@ def claude_rows(path: Path, role: str, agent: str, anomalies: list, host: str = 
         yield req, (mid, rank(forked, when, made_by)), line
 
 
-def claude_timeline_requests(path: Path, unseen: list, jobs: dict | None = None) -> tuple:
+def claude_timeline_requests(path: Path, unseen: list, jobs: dict | None = None,
+                             each=None) -> tuple:
     """`(messages, tools, rows)` of one transcript from a single read: its timeline and the `Req` of
-    each request a model answered, with no host, spec or anomaly list."""
+    each request a model answered, with no host, spec or anomaly list. `each` also takes every record."""
     requests: dict = {}
 
     def take(rec, n):
         if isinstance(rec, dict):
             _take_request(requests, rec, n)
+            if each:
+                each(rec)
 
     messages, tools = claude_timeline(path, unseen, take, jobs)
     rows = [req for req, _, _ in claude_rows(path, "", "", [], requests=requests) if req.model != SYNTHETIC]

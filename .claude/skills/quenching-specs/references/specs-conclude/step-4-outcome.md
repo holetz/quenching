@@ -73,6 +73,8 @@ The verb adds this machine's sessions to what the record holds, never erasing an
 `buildCost`'s. A spec with no measurable session gets only the reason
 (`agentTime.reason`): report the `unmeasured` or `unavailable` reason and go on, also on a refusal, and never type the record by hand. Report each
 `moved` entry too: the measure took a session out of another spec's record.
+The same call stamps `humanTime`, the person's engaged minutes in those sessions only: report it. When the
+person said how long they spent outside them, record it with `specs_write(verb="effort", spec=<id>, outside=<n>)`; never ask.
 
 **Then the contribution**, for `done` or `abandoned` alike, only when step 1's `status` carries
 `objectives`: run [contribution.md](.agents/skills/quenching-specs/references/specs-conclude/contribution.md), read whole.

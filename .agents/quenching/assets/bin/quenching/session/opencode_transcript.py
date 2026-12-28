@@ -222,6 +222,13 @@ def opencode_timeline(db: sqlite3.Connection, tables: set, sid: str) -> tuple[li
     return messages, tools
 
 
+def opencode_moments(db: sqlite3.Connection, sid: str) -> list:
+    """The instants of the messages typed into one session; only instants leave the database."""
+    query = (f"SELECT json_extract({_ROW}, '$.time.created') FROM session_message "  # noqa: S608
+             "WHERE session_id = ? AND type = 'user'")
+    return [at for created, in db.execute(query, (sid,)) if (at := _seconds(created)) is not None]
+
+
 def current_session(db: sqlite3.Connection, sessions: dict, cwd: Path) -> str | None:
     """The newest root session that ran in `cwd` or beneath it, never in another repository."""
     for (sid,) in db.execute("SELECT id FROM session_v2 WHERE parent_id IS NULL "

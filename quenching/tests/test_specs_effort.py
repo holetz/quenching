@@ -21,6 +21,7 @@ except ModuleNotFoundError:  # package-qualified unittest invocation from the re
     import _paths  # noqa: F401
 from test_specs_git_backend import GitStoreFixture
 from quenching.mcp import server
+from quenching.specs.parse.fields import set_frontmatter_record  # noqa: E402
 from quenching.specs import backends as backends_mod
 from quenching.specs import effort, iterations, roles, service, waiting
 from quenching.specs.backends.git import GitBackend
@@ -495,6 +496,23 @@ class TheVerb(unittest.TestCase):
         held = self.effort(spec=mine)[1]["concluded"]
         self.assertEqual((60, None, None), (held["measured"], held["before"]["p50"], held["times"]))
         self.assertIsNone(self.effort()[1]["concluded"])     # an open spec concludes nothing
+
+    def test_outside_minutes_are_one_number_shown_beside_the_estimate(self):
+        got = self.effort()[1]["attention"]
+        self.assertEqual((False, None, None), (got["measured"], got["minutes"], got["outside"]))
+        self.person_fixes()
+        code, obj = self.effort(outside="30")
+        self.assertEqual((0, 30, None), (code, obj["attention"]["outside"], obj["attention"]["minutes"]))
+        info = self.backend.read_specs(["1"])["1"]
+        self.backend.write_spec(info, set_frontmatter_record(
+            info["text"], "humanTime", {**info["frontmatter"]["humanTime"], "minutes": 12.5}))
+        got = self.effort()[1]["attention"]
+        self.assertEqual((12.5, 30, "session"), (got["minutes"], got["outside"], got["scope"]))
+        self.assertEqual(got["estimate"], self.effort()[1]["effort"]["human"]["total"])
+        self.effort(outside="0")
+        self.assertNotIn("outside", self.record("humanTime"))
+        self.assertEqual("sp-effort-conflict", self.effort(outside="5", why="w")[1]["code"])
+        self.assertEqual("sp-effort-bad-value", self.effort(outside="99999")[1]["code"])
 
     def test_an_agent_replaces_its_own_value(self):
         like = f"like #{self.measure(1)[0]}"

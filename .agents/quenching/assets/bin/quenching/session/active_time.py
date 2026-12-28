@@ -10,6 +10,9 @@ from __future__ import annotations
 WAITS_FOR_A_PERSON = frozenset({"question", "askuserquestion", "exitplanmode"})
 WAITS_FOR_A_SUBAGENT = frozenset({"subagent", "task", "agent"})
 
+# The longest pause between two moments of the person that is still one engagement.
+PERSON_PAUSE = 15 * 60
+
 
 def merge(intervals) -> list:
     """The union of `(start, end)` intervals, sorted and disjoint; empty or reversed ones drop."""
@@ -58,6 +61,18 @@ def active(messages: list, tools: list) -> list:
         else:
             work.append((start, end))
     return merge([*subtract(messages, waits), *work])
+
+
+def answered(tools: list) -> list:
+    """The instants a person answered a call that waited for them."""
+    return [end for name, _, end in tools if _bare(name) in WAITS_FOR_A_PERSON]
+
+
+def engaged(moments) -> list:
+    """The person's engaged intervals: between two consecutive moments of theirs no more than
+    `PERSON_PAUSE` apart. One lone moment gives nothing: the measure is a floor."""
+    ordered = sorted(moments)
+    return merge((a, b) for a, b in zip(ordered, ordered[1:]) if b - a <= PERSON_PAUSE)
 
 
 def minutes(intervals) -> float:
