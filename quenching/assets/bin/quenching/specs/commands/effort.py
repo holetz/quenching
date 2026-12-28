@@ -201,7 +201,10 @@ def _concluded_line(done: dict | None) -> str:
     said = effort.NO_BASIS if not before or before["p50"] is None \
         else f"p50 {before['p50']} · p85 {before['p85']} min as of {before['asOf']}"
     times = "" if done["times"] is None else f" ({done['times']}x)"
-    return f"\n  measured {got}{times}; before it was written: {said}"
+    apart = "" if done["background"] is None else f" + {done['background']:g} min of background jobs"
+    if done["backgroundOpen"]:
+        apart += f" ({done['backgroundOpen']} with no result)"
+    return f"\n  measured {got} active{times}{apart}; before it was written: {said}"
 
 
 def cmd_effort(args, root: str, out: Emitter) -> int:

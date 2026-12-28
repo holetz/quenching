@@ -248,7 +248,7 @@ export function fixedLine(side, names) {
   return `${side.date ? tr("{by} em {date}", { by, date: shortDate(side.date) }) : by}${side.why ? `: ${side.why}` : ""}`;
 }
 
-export const rangeLine = (label, r) => trn("{label}: p50 {p50} · p85 {p85} min, {n} spec medida ({method})", "{label}: p50 {p50} · p85 {p85} min, {n} specs medidas ({method})", r.samples,
+export const rangeLine = (label, r) => trn("{label}: p50 {p50} · p85 {p85} min de tempo ativo, {n} spec medida ({method})", "{label}: p50 {p50} · p85 {p85} min de tempo ativo, {n} specs medidas ({method})", r.samples,
   { label, p50: r.p50, p85: r.p85, method: [tr("método {name}", { name: r.method }), r.group && r.group.complexity ? tr("complexidade {level}", { level: r.group.complexity }) : "",
     r.group && r.group.tasks ? tr("{n} tasks", { n: r.group.tasks }) : ""].filter(Boolean).join(", ") });
 
@@ -261,11 +261,13 @@ export function effortSides(data, dropped) {
   const unbased = agent.basis === "none" ? tr("fixado sem base de comparação no histórico") : "";
   let left;
   if (data.concluded) {
-    const { measured, before, times } = data.concluded;
+    const { measured, before, times, background, backgroundOpen } = data.concluded;
     left = {
       minutes: measured, kind: tr("medido"),
       lines: [
         measured === null ? tr("esta spec não guarda o tempo medido") : "",
+        background ? tr("fora do tempo ativo, {time} em jobs de segundo plano", { time: minutesText(background) }) : "",
+        backgroundOpen ? trn("{n} job de segundo plano sem resultado", "{n} jobs de segundo plano sem resultado", backgroundOpen) : "",
         before && before.p50 !== null ? rangeLine(tr("estimado antes, com o que estava concluído até {date}", { date: shortDate(before.asOf) }), before)
           : before ? tr("sem comparação: em {date}, quando a spec foi escrita, o store não tinha base", { date: shortDate(before.asOf) })
             : tr("sem comparação: o store não diz quando a spec foi escrita"),
