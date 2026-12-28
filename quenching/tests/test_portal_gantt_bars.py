@@ -105,6 +105,18 @@ assert.equal(epic.rows[0].item.span.start, "2026-01-10");
 assert.deepEqual(epic.rows[0].item.span.kinds, ["recorded"]);
 """)
 
+    def test_a_day_ahead_is_drawn_as_today_and_said_as_recorded(self):
+        for records in ({"date": "2026-02-02"}, {"date": "2026-02-02", "records": {"approved": {"date": "2026-02-02"}}}):
+            self.framed(records, False, """
+assert.equal(span.start, "2026-02-01");
+assert.match(line, /gantt-bar/);
+assert.match(line, /(Registrado: desde|Esperando desde) 2026-02-02/);
+assert.match(BarTable({bars: [], lines: [i], steps: []}), /2026-02-02/);
+const [team] = groupsOf({items: {8: {...i, state: "build"}, 9: item("9", {recorded: span})}}, "times", {});
+assert.equal(team.bar.end, "2026-02-01");
+assert.match(datingText(team.bar), /2026-02-02/);
+""")
+
     def test_a_milestone_bar_reaches_its_lines_and_its_date(self):
         check("""
 const bar = (due) => groupsOf({items: {2: recorded}, milestones: [{id: "m", name: "M", due, stories: ["2"], done: false,

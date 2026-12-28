@@ -46,6 +46,42 @@ class Recorded(unittest.TestCase):
         self.assertIsNone(self.span({}, True, "2026-01-03"))
 
 
+class Ahead(unittest.TestCase):
+    """A writer east of the reader stamps a day the reader has not reached yet."""
+    WRITTEN = "2026-02-02"
+    #: (which date of the spec is `WRITTEN`, the spec, archived, the archive day)
+    CASES = (("capture", row(date=WRITTEN), False, None),
+             ("approval", row(approved=WRITTEN), False, None),
+             ("work record", row(date=None, run=WRITTEN), False, None),
+             ("archive", row(), True, WRITTEN))
+
+    def spans(self, today):
+        for name, held, archived, closed in self.CASES:
+            with self.subTest(name, today=today):
+                yield name, portfolio._recorded(held, archived, closed, today)
+
+    def test_a_reader_a_day_behind_draws_it_as_today_and_keeps_the_day_to_say(self):
+        for name, span in self.spans("2026-02-01"):
+            self.assertIsNotNone(span)
+            self.assertEqual("2026-02-01", span["end"])
+            self.assertEqual("2026-01-01" if name == "archive" else "2026-02-01", span["start"])
+            self.assertEqual(self.WRITTEN, span["said"]["end" if name == "archive" else "start"])
+
+    def test_a_reader_a_day_ahead_reads_it_as_written(self):
+        for name, span in self.spans("2026-02-03"):
+            self.assertNotIn("said", span)
+            self.assertEqual(self.WRITTEN, span["end" if name == "archive" else "start"])
+
+    def test_further_ahead_is_not_recorded(self):
+        for name, span in self.spans("2026-01-31"):
+            if name == "archive":
+                self.assertTrue(span["unended"])
+            elif name == "approval":
+                self.assertEqual("2026-01-01", span["start"])
+            else:
+                self.assertIsNone(span)
+
+
 class Gantt(StoreCase):
     def test_the_plan_and_the_record_are_apart_and_the_bars_stay_planned(self):
         self.backend.create_spec("plans", CAPTURED.format(title="Feita"))

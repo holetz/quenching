@@ -52,21 +52,25 @@ const DATING = { planned: tr("Planejado"), recorded: tr("Registrado"), waiting: 
 export const shown = (i) => (i.span !== undefined ? i.span
   : i.start ? { start: i.start, end: i.end, kinds: ["planned"] }
     : i.recorded ? { ...i.recorded, kinds: [i.recorded.kind] } : null);
+// Os dias que o texto diz: os registrados, quando o desenho os segurou em hoje.
+const days = (s) => s.said || s;
 // Vários períodos num só, com cada tipo que ele cobre.
 const union = (spans) => {
   const held = spans.filter(Boolean);
   if (held.length < 2) return held[0] || null;
+  const said = held.some((s) => s.said) && { start: held.map((s) => days(s).start).sort()[0],
+    end: held.flatMap((s) => [days(s).start, days(s).end]).sort().pop() };
   return { start: held.map((s) => s.start).sort()[0], end: held.map((s) => s.end).sort().pop(),
-    kinds: KINDS.filter((k) => held.some((s) => s.kinds.includes(k))) };
+    kinds: KINDS.filter((k) => held.some((s) => s.kinds.includes(k))), ...(said && { said }) };
 };
 export function datingText(s) {
   if (!s) return tr("sem data");
-  const start = shortDate(s.start), end = shortDate(s.end);
+  const on = days(s), start = shortDate(on.start), end = shortDate(on.end);
   if (s.kinds.join() === "waiting") return tr("Esperando desde {start}", { start });
   if (s.unended) return tr("Registrado: início {start}, fim sem registro", { start });
   if (s.open && s.kinds.join() === "recorded") return tr("Registrado: desde {start}", { start });
   const dating = s.kinds.map((k) => DATING[k]).join(" + ");
-  return s.start === s.end ? `${dating}: ${end}` : `${dating}: ${tr("{start} a {end}", { start, end })}`;
+  return on.start === on.end ? `${dating}: ${end}` : `${dating}: ${tr("{start} a {end}", { start, end })}`;
 }
 // Onde o período cai na escala; o que começa antes dela é cortado na borda, com uma marca.
 function place(axis, s) {
@@ -247,7 +251,7 @@ function BarTable({ bars, lines, steps }) {
   const row = (i) => {
     const s = shown(i);
     return html`<tr data-bar-row=${i.id}><td>#${i.id} ${i.title}</td><td>${s ? s.kinds.map((k) => DATING[k]).join(" + ") : tr("sem data")}</td>
-      <td class="num">${s ? shortDate(s.start) : "—"}</td><td class="num">${!s ? "—" : s.unended ? tr("sem registro") : s.open ? tr("em aberto") : shortDate(s.end)}</td>
+      <td class="num">${s ? shortDate(days(s).start) : "—"}</td><td class="num">${!s ? "—" : s.unended ? tr("sem registro") : s.open ? tr("em aberto") : shortDate(days(s).end)}</td>
       <td>${STATE[i.state]}</td><td></td><td>—</td><td>—</td></tr>`;
   };
   return html`<details class="card" data-test="gantt-table"><summary>${tr("As mesmas barras em tabela")}</summary><div class="scroll-x"><table class="table">

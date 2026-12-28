@@ -11,7 +11,7 @@ and `status` carry a spec's tags, the panel does not offer one.
 from __future__ import annotations
 
 import time
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable, Mapping
 from urllib.parse import quote
 
@@ -57,9 +57,10 @@ WORK_RECORDS = ("pr", "reviewed", "run", "buildCost", "agentTime", "swept")
 
 
 def _past_day(value: object, today: str) -> str | None:
-    """`_day` of something already recorded: a date after today is a wrong one, and no date."""
+    """`_day` of something already recorded. One day after `today` is a writer whose day already turned; further ahead
+    is a wrong date, and no date."""
     day = _day(value)
-    return day if day is not None and day <= today else None
+    return day if day is not None and day <= (date.fromisoformat(today) + timedelta(days=1)).isoformat() else None
 
 
 def _record_day(records: Mapping[str, Any], name: str, today: str) -> str | None:
@@ -71,7 +72,8 @@ def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today:
     """What the store recorded of a spec's time, apart from its plan, or None when it holds no date. An open spec runs
     to today (`open`): `waiting` from its capture until its work starts, else `recorded` from its approval or the
     first record of work. An archived one ends on `closed`, its archive day, else on its review or pull request; with
-    none of those only the start is known (`unended`). A date after today counts as not recorded."""
+    none of those only the start is known (`unended`). A date one day after today is drawn as today and kept in
+    `said`; further ahead it counts as not recorded."""
     records = row.get("records") or {}
     worked = [day for name in WORK_RECORDS if (day := _record_day(records, name, today))]
     start = (_record_day(records, "approved", today) or min(worked, default=None)
@@ -80,12 +82,18 @@ def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today:
         return None
     if not archived:
         started = any(records.get(name) for name in ("approved", "branch", *WORK_RECORDS))
-        return {"start": start, "end": today, "kind": "recorded" if started else "waiting", "open": True}
+        return _drawn({"start": start, "end": today, "kind": "recorded" if started else "waiting", "open": True}, today)
     end = (_past_day(closed, today) or _record_day(records, "reviewed", today)
            or _record_day(records, "pr", today))
     if end is None:
-        return {"start": start, "end": start, "kind": "recorded", "unended": True}
-    return {"start": min(start, end), "end": end, "kind": "recorded"}
+        return _drawn({"start": start, "end": start, "kind": "recorded", "unended": True}, today)
+    return _drawn({"start": min(start, end), "end": end, "kind": "recorded"}, today)
+
+
+def _drawn(span: dict[str, Any], today: str) -> dict[str, Any]:
+    """`span` with no day after `today` to draw; where that moves one, `said` keeps the recorded days for the text."""
+    drawn = {**span, "start": min(span["start"], today), "end": min(span["end"], today)}
+    return drawn if drawn == span else {**drawn, "said": {"start": span["start"], "end": span["end"]}}
 
 
 def _blocked(member: Mapping[str, Any]) -> bool:
