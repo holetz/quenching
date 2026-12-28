@@ -631,7 +631,8 @@ class Tarefas(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"board": self.board, "spec": self.spec, "epics": self.epics, "epic": self.epic,
-                "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic}
+                "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic,
+                "project-holding": lambda ctx, query: projetos.holding(self._verb, ctx, query.get("specs") or "")}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
@@ -1288,7 +1289,12 @@ class Tarefas(Panel):
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture", also=("plan",)),
                 "milestone-link": Action(self.milestone_link, action="plan"),
+                "project-link": Action(self.project_link, action="plan"),
                 "effort": Action(self.fix_effort, action="assign")}
+
+    def project_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return projetos.link(self, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -1396,8 +1402,30 @@ class Tarefas(Panel):
         """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
         argv, stdin = self._new_spec(ctx, body)
+        project = str(body.get("project") or "")
+        if project:     # linking is planning, and the project must exist before anything is created
+            self._planning(ctx)
+            project = str(projetos._known(self, ctx, project)["project"]["id"])
         with self._naming_leak(ctx, body, (("title", tr("Título")), ("problem", tr("Problema")))):
-            return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+            made = str(self._verb(ctx, *argv, stdin=stdin)["id"])
+        if project:
+            try:
+                projetos.link(self, ctx, {"project": project, "add": [made]})
+            except Refused as error:
+                failed = unfinished(error, tr("a #{id}; ela não entrou no projeto `{project}`", id=made,
+                                              project=project))
+                failed.extra = {**failed.extra, "created": [made]}
+                raise failed from None
+        return {"spec": made, **({"project": project} if project else {})}
+
+    def _planning(self, ctx: PortalContext) -> None:
+        """The `plan` role, asked before the first write of a form that also links."""
+        guard = getattr(self.loan(), "guard", None)
+        if guard is not None:
+            _warning, refusal = guard("plan", ctx.root)
+            if refusal:
+                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""),
+                              said_by(refusal))
 
     @staticmethod
     @contextmanager
@@ -1459,12 +1487,7 @@ class Tarefas(Panel):
         with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created,
         and both specs of a feature pass the checks of `new` before the first one is."""
         self._writable(ctx)
-        guard = getattr(self.loan(), "guard", None)
-        if guard is not None:
-            _warning, refusal = guard("plan", ctx.root)
-            if refusal:
-                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""),
-                              said_by(refusal))
+        self._planning(ctx)
         text_fields(body, "kind", "title", "story", "problem", "subject")
         parent = spec_ref(body.get("parent"), "parent")
         feature = body.get("kind") == "feature"
