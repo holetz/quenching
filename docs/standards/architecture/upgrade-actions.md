@@ -1,13 +1,13 @@
 ---
 type: standard
 title: Upgrade actions — what a version asks of a deployed repository
-description: "A release ships actions as JSON files; `cq deploy` asks each one's read-only checks, records the pending ids in the target and prints what to do, and never runs an action."
+description: "A release ships actions as JSON files; `cq deploy` asks each one's read-only checks, records the pending ids in the deploy manifest and prints what to do, and never runs an action."
 resource: quenching/assets/bin/quenching/common/upgrade.py, quenching/assets/bin/quenching/deploy/upgrade.py, quenching/assets/bin/quenching/deploy/cli.py
 tags: [architecture, deploy, upgrade, release]
-timestamp: 2026-12-27
+timestamp: 2026-12-28
 audience: both
 authority: current
-source: spec 3120; spec 3219
+source: spec 3120; spec 3219; spec 3313
 maintainer: quenching
 ---
 
@@ -58,14 +58,27 @@ The order is version, `next` last, then spec number, then id. There is no depend
 
 ## The pending list
 
-`.agents/.quenching-upgrade.json` holds `{"schemaVersion": 1, "pending": [ids]}` and no done record:
-the checks are the truth. A write puts it down before the manifest and deletes it when empty. A
-file that cannot be read stops a `--write` (`ct-upgrade-state`). `--check` runs no check and names
-the recorded ids. Pending actions change no exit code of `cq deploy` or `cq doctor`. The source
-repository records nothing.
+The ids are in the deploy manifest, under `upgradePending`, absent when nothing is pending. That
+file is tracked, so a deploy made in a worktree brings its list to every clone with the merge, in the
+same write as the version. The key is no drift. Pending actions change no exit code of `cq deploy`
+or `cq doctor`, `--check` runs no check and names the recorded ids, and the source repository
+records nothing.
+
+`.agents/.quenching-upgrade.json`, where an earlier version kept the list, is still read; the next
+`--write` moves its ids to the manifest and deletes it, and one that cannot be read stops that write
+(`ct-upgrade-state`). While it is there and ignored, it holds the slot: never declare it regenerable.
 
 `cq deploy --actions` asks the recorded ids again and writes nothing (exit 0 none, 1 pending, 2
-refusal); `--settle-actions` drops what is done or no longer applies.
+refusal, a manifest that cannot be read included); `--settle-actions` drops what is done or no
+longer applies, and a settled action is not asked again:
+
+- in the main checkout the ids go to `quenching-upgrade.json` in the git directory of the clone,
+  which all its worktrees read. The manifest is left alone, so the protected branch stays clean, and
+  the next deploy takes them out of it;
+- in a linked worktree, or without git, they leave the manifest: the edit belongs to the branch and
+  travels with its merge.
+
+Another clone settles for itself: `--actions` there asks the checks and lists nothing that is done.
 
 ## Trust
 
