@@ -1234,7 +1234,7 @@ class Tarefas(Panel):
         ids = [i for i, r in rows.items() if r.get("phase", "plans") == "plans"]
         unmerged = [i for i, said in pr_verdicts(partial(self._verb, ctx), rows,
                                                  (i for i, n in nodes.items() if n.get("phase") == "archive")).items()
-                    if said == "unmerged"]
+                    if said == "unmerged" and not abandoned(rows.get(i) or {})]
         try:
             closed = self._verb(ctx, "closings").get("closings") or {} if unmerged else {}
         except Refused:

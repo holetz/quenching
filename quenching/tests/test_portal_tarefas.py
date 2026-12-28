@@ -812,6 +812,14 @@ class Reads(StoreCase):
         declare(3)
         self.assertEqual([], busy())
 
+        declare(2)
+        day = date.today().isoformat()
+        self.backend.create_spec("archive", f"---\ntitle: Largada\ndate: 2026-01-01\nowner: ana\noutcome: abandoned\n"
+                                            f"start: {day}\nend: {day}\n{hour}---\n\n## Problem\n\nx\n")
+        gone = str(self.backend.list_specs("archive")[-1]["id"])
+        with mock.patch.object(tarefas, "pr_verdicts", lambda read, rows, ids: {gone: "unmerged"}):
+            self.assertEqual(180.0, busy()[0]["minutes"])     # abandoned adds nothing, even read as unmerged
+
     def test_the_epic_reads_match_the_composition_of_status(self):
         self.assertEqual([e["id"] for e in self.panel.epics(self.ctx, {})["epics"]], [self.epic])
         data = self.panel.epic(self.ctx, {"id": self.epic})
