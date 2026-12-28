@@ -29,7 +29,7 @@ PEOPLE = [{"id": "ana", "name": "Ana", "roles": ["po"]}, {"id": "bruno", "name":
 #: What a dev may not do under the default policy.
 FOR_PO = {"tarefas/approve", "tarefas/rank", "tarefas/child-new", "tarefas/milestone-link",
           "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-order",
-          "portfolio/milestone-link", "portfolio/epic-link", "portfolio/epic-team", "portfolio/rank",
+          "portfolio/milestone-link", "portfolio/place", "portfolio/epic-team", "portfolio/owner",
           "okrs/objective", "okrs/result", "revisao/place",
           "tarefas/project-link", "portfolio/project-new", "portfolio/project-edit", "portfolio/project-link",
           "portfolio/project-remove"}

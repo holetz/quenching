@@ -140,7 +140,8 @@ def cmd_plan_field(args, root: str, out: Emitter) -> int:
 
 
 def _batch_rows(raw: str) -> tuple[list[dict] | None, str | None]:
-    """`(rows, problem)` of `--batch`: each row `{spec, milestones, project}`, one per spec."""
+    """`(rows, problem)` of `--batch`: each row `{spec, milestones, projects}`, one per spec;
+    `project`, one id, is accepted beside `projects`."""
     try:
         loaded = json.loads(raw)
     except (ValueError, RecursionError):
@@ -154,21 +155,25 @@ def _batch_rows(raw: str) -> tuple[list[dict] | None, str | None]:
         ident = str(row.get("spec", "")).strip().removeprefix("#")
         if not (ident.isascii() and ident.isdigit()):
             return None, f"`spec` is a spec id, not `{printable(ident)}`"
-        extra = sorted(set(row) - {"spec", "milestones", "project"})
+        extra = sorted(set(row) - {"spec", "milestones", "project", "projects"})
         if extra:
             return None, f"spec {ident}: `{printable(', '.join(extra))}` is no key of a row"
         wanted, project = row.get("milestones"), row.get("project")
         wanted = [wanted] if isinstance(wanted, str) else [] if wanted is None else wanted
+        several = row.get("projects")
+        several = [several] if isinstance(several, str) else [] if several is None else several
         if not (isinstance(wanted, list) and all(isinstance(m, str) for m in wanted)
-                and isinstance(project, (str, type(None)))):
-            return None, f"spec {ident}: `milestones` is a list of ids and `project` one id"
-        wanted, project = _ids(wanted), (project or "").strip() or None
-        if not (wanted or project):
+                and isinstance(project, (str, type(None)))
+                and isinstance(several, list) and all(isinstance(p, str) for p in several)):
+            return None, (f"spec {ident}: `milestones` and `projects` are lists of ids and "
+                          "`project` one id")
+        wanted, several = _ids(wanted), _ids([project or "", *several])
+        if not (wanted or several):
             return None, f"spec {ident}: a row takes a milestone, a project or both"
         if int(ident) in seen:
             return None, f"spec {ident} has two rows"
         seen.add(int(ident))
-        rows.append({"spec": int(ident), "milestones": wanted, "project": project})
+        rows.append({"spec": int(ident), "milestones": wanted, "projects": several})
     return rows, None
 
 
@@ -216,8 +221,8 @@ def cmd_place(args, root: str, out: Emitter) -> int:
                 refusal = unknown("milestone", milestone, cfg)
                 return _refuse(args, out, refusal["code"], f"spec {ident}: {refusal['message']}",
                                spec=ident, given=milestone, known=refusal["known"])
-        if row["project"]:
-            projects.setdefault(row["project"], []).append(str(ident))
+        for project in row["projects"]:
+            projects.setdefault(project, []).append(str(ident))
     for project, specs in projects.items():
         _, refusal = find_project(backend, cfg, project)
         if refusal:
@@ -249,8 +254,8 @@ def cmd_place(args, root: str, out: Emitter) -> int:
     out.emit(args.json, {"ok": True, "count": len(rows), "placed": rows},
              "\n".join([f"placed {len(rows)} spec(s):"]
                        + [f"  {r['spec']} → " + ", ".join(
-                           [*r["milestones"], *([f"project {r['project']}"] if r["project"]
-                                                else [])]) for r in rows]))
+                           [*r["milestones"], *(f"project {p}" for p in r["projects"])])
+                          for r in rows]))
     return 0
 
 

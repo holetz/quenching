@@ -298,6 +298,13 @@ input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var
 }
 a.kpi:hover { border-color: var(--control); color: var(--text); }
 .kpi-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.kpi-wrap { position: relative; display: flex; }
+.kpi-wrap > .kpi { flex: 1; min-width: 0; }
+.kpi-wrap .kpi-label { padding-right: 28px; }
+.kpi-help { position: absolute; top: 6px; right: 6px; }
+.kpi-help > button { display: inline-flex; padding: 4px; border: 0; background: transparent; color: var(--muted); border-radius: 50%; cursor: pointer; }
+.kpi-help-text { position: absolute; z-index: 5; top: 100%; right: 0; width: max-content; max-width: 240px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; font-size: 12px; }
+.spark { width: 100%; max-width: 160px; height: 28px; color: var(--primary); }
 .kpi-line { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: baseline; }
 .kpi-value { font-size: 24px; font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .kpi-floor { font-size: 12px; font-weight: 600; }
@@ -605,9 +612,15 @@ h3 + .rows { margin-top: 6px; }
 .pf-size { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 11px; color: var(--muted); }
 .pf-size .tag { padding: 1px 6px; font-size: 11px; font-weight: 600; }
 .pf-progress { display: flex; flex-direction: column; gap: 4px; min-width: 150px; font-size: 11px; color: var(--muted); }
-.pf-open > td { padding: 0 16px 12px 88px; border-top: 0; }
-.pf-waves { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(120px, 1.4fr) max-content; gap: 8px 16px; align-items: center; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; }
-.pf-waves li { display: contents; }
+.pf-title { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.pf-title .fold, .pf-nofold { flex: none; width: 22px; }
+.pf-nest { flex: none; color: var(--muted); }
+.pf-icon { flex: none; display: inline-flex; padding-top: 2px; color: var(--muted); }
+.pf-context > td { color: var(--muted); }
+.multi { position: relative; }
+.multi > summary { list-style: none; cursor: pointer; }
+.multi > summary::-webkit-details-marker { display: none; }
+.multi > fieldset { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; gap: 6px; min-width: 220px; max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; color: var(--text); }
 
 /* ---- Gantt ---- */
 .gantt { max-height: 660px; overflow: auto; overflow-wrap: normal; }

@@ -141,13 +141,14 @@ class Filter(ProjectCase):
     def test_every_listing_narrows_to_the_specs_of_the_project(self):
         scope = {str(s["id"]) for s in self.cli("projects", "solto")["specs"]}
         portfolio = self.panel.portfolio(self.ctx, {"project": "solto"})
-        self.assertEqual((portfolio["rows"], {s["id"] for s in portfolio["loose"]}), ([], scope))
+        self.assertEqual({r["id"] for r in portfolio["rows"]}, scope)
         board = self.tasks.board(self.ctx, {"project": "solto"})
         self.assertEqual({c["id"] for col in board["columns"] for c in col["cards"]}, scope)
         gantt = self.panel.gantt(self.ctx, {"project": "solto"})
         self.assertEqual((set(gantt["items"]), gantt["milestones"], gantt["epics"]), (scope, [], []))
         whole = self.panel.portfolio(self.ctx, {"project": "programa"})
-        self.assertEqual(([r["id"] for r in whole["rows"]], [s["id"] for s in whole["loose"]]), ([self.epic], [self.base]))
+        self.assertEqual({r["id"]: r.get("context", False) for r in whole["rows"]},
+                         {r: False for r in (self.epic, self.feature, self.story, self.both, self.base)})
         for data in (portfolio, board, gantt):
             self.assertEqual([p["id"] for p in data["projects"]], ["programa", "solto"])
 

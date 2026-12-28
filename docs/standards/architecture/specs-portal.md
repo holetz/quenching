@@ -426,7 +426,7 @@ The panels read the level, never `workItemType`: a spec with `level: epic` is an
 board; every other spec is a card that says `Story` or `Feature`, with the features and epics that list it
 (the `composites` of `cq specs schedule --all`, each with its level). A story with no feature reads
 `Sem feature` when an epic lists it and `Avulsa` when nothing does. Filtering the board by an epic keeps its
-members and the stories of the features among them, and the Portfólio leaves both out of its loose specs.
+members and the stories of the features among them.
 
 **Início e Portfólio.** The panel `inicio` (`portal/panels/inicio.py`, section `overview`, order 0, spec 2693,
 ported from bricksmith's `panels/home.py`) has no read of its own: its screen reads `/api/shell` for the
@@ -435,13 +435,9 @@ first, then oldest (`Portal.shell`). An item's primary action is a POST to a wri
 passes the same token, Origin, `--read-only` and role policy as any write. There is no role filter and no failure
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
 `work`, order 20, ported from `panels/portfolio.py`) reads through `store_loan.verb`: `portfolio`
-(one row per open declared epic (`level: epic`) from `cq specs list --full` and the `composition` of `cq specs status <epic>`: waves with
-done, blocked and total stories (a feature standing for the ones it lists), the stage mix, the open members that are blocked or slipping with the reason, the dates of
-its dated members, the progress in `segments` (it counts stories, a feature standing for the ones it lists), the
-`health` and its `health_reason` (the one rule of `reading.health`, above), the goal and
-the next step; a member whose store cannot be read is `unread` in the segments, the waves and the epic screen, never a story to define; an epic that cannot be read is its own row with the error; plus `loose`, the open specs outside every
-epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
-each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
+(one list, `rows`, of every open epic, feature, story and release, in the order of the table, each with its `level`, its
+`parent` and `also`, the one table described below; and `indicators`, the metric cards described below, from `cq specs flow` read at
+most every 10 minutes, each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
 selection keeps only specs with an edge of their own). A planned date is the schedule's own `start`, `target` or
 `end`, never derived, and the critical path, the slip and the forecast are read from the plan alone. Apart from it,
@@ -464,15 +460,35 @@ lines (§Concluded specs). A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.
 
-**Filtering by person and grouping by quarter (spec 3157).** Both act on the epics table of the Portfólio alone, not
-on the numbers over it, "Fora de épico" or the Gantt, and use only what the read already answers. The filter
-"Responsável" is offered when the open epics name two people or more (nobody does not make the second); the person is
-the `person` of the row, and "Sem responsável" is an option when an epic has none. The health counts follow the choice.
-"Agrupar" offers "Trimestre" when an epic has a date of its own (`due_is` is `epic`): the quarter is read from the text
-of `due`, with no time zone, and a member's date never puts an epic in one. The groups come earliest first, then "Sem
-data própria" and "Não lidos" (the rows with an error, never said to have no date), and hold every epic the filters let
-through. Only the order by priority drags. A choice whose option is gone after a reload is not applied: the filter goes
-back to "Todos" and the grouping to "Prioridade".
+**The one table of the Portfólio (spec 3264).** Epics, features and stories are rows of one table, with an icon per
+level. A record appears once. Its `parent` is the feature that lists it, else the epic; a release and a round of the
+autopilot are no home, as `organises_work` says. With two homes it sits under the first in the order, and `also` names
+the other. Siblings follow the order of `cq specs rank`, and a parent with no place of its own takes that of its first
+open child. A child is the same row as a root plus a mark of nesting. Every row has the same cells: title with icon and
+tags, team, owner, progress (stories of an epic or a feature, tasks of a story), state (the health of an epic, the step
+of the others), next milestone and due. A row has no button. Epics open folded when there are more than 20 root rows,
+and the fold is kept per row. A filter that matches a child shows its parents too, marked as context and out of the
+count, and opens them. The project filter does the same on the server (`context: true`).
+
+**Filtering and grouping (specs 3157, 3264).** Name, health (epics have one), team, owner and type filter the rows of
+all three levels; the health counts follow the other choices. "Responsável" is offered when the rows name two people or
+more, and "Sem responsável" is an option when one has none. "Agrupar" applies to the root rows, and their children
+follow them: by team, by milestone, or by "Trimestre" when a root has a date of its own (`due_is` is `epic`), read from
+the text of `due` with no time zone. The groups of quarters come earliest first, then "Sem data própria" and "Não
+lidos". A choice whose option is gone after a reload is not applied.
+
+**The selection bar (spec 3264).** Selected rows are changed by one bar, with the change of owner, of team, and two
+multiple-choice lists, milestones and projects. `owner` and `epic-team` run one verb per spec, only over the value the
+screen showed (`--expect`; a moved one is `409 sp-owner-changed` or `sp-team-changed`), and a later failure names what
+was already recorded. `place` adds the whole selection (up to 100) to every chosen milestone and project in ONE `place`
+call, one commit, all or none. Taking a spec out of one is done on the spec. `epic-new` and `epic-link` left the portal:
+an epic is created with the agent. "Nova story" opens the capture dialog of the Board, `js/capture.js`, which the kit
+re-exports.
+
+**The metric cards (spec 3264).** Each card draws its weekly series as a small SVG whose values are its text, the last
+point equal to the number shown, or says "sem histórico" with fewer than 8 weeks of data. A help button in the top
+right corner, outside the card's link, says how the number is counted. The series are `series` of `cq specs flow`;
+"Espera por decisão" keeps no past readiness, so each earlier point counts the specs between `refined` and approval.
 
 **Marcos.** The panel's read `marcos[?id=]` (`panels/marcos.py`, spec 2760; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a card and the chosen one (by default the next open one) with its
@@ -523,17 +539,16 @@ screen sends `was`, the date it showed), the project writes (`project-set --expe
 the form showed, `none` on creation or `exists` on a link; a project changed or taken meanwhile is `409`, one removed
 meanwhile is `404 sp-project-removed`, and nothing is written;
 `project-set --remove-project` refuses `sp-project-linked` while the project links anything), `milestone-link` (`milestone <spec> --add`,
-`plan`; the Tarefas panel has it too), `epic-link` (`link add`, `plan`), `epic-new` (`new --level epic`, `capture`),
-`epic-team` (the selected epics, one `team` verb each, `scope`), `rank` (a row dragged by its handle, or
-`Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
+`plan`; the Tarefas panel has it too), `place` (`place --batch`, `plan`), `owner` and `epic-team` (the selected specs,
+one `owner` or `team` verb each, `scope`) and
 `child-new` (Tarefas: a story, or a feature with its first story, listed by the parent; `capture`, and the `plan` role
 is checked before anything is created, because it links). A feature is a spec that lists members, so none is created
 empty. A write of several verbs is not atomic: what can be checked is checked before the first one (both specs of a
-feature pass `new --check`, the checks of `new` that writes nothing; a chosen spec that is no open epic), and a later
+feature pass `new --check`, the checks of `new` that writes nothing; a chosen spec that is not open), and a later
 failure says what was already recorded. Where specs were created, the answer lists them in `created` and the form
 keeps the typed text but does not send it again.
 
-**Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `epic-new`, `child-new`,
+**Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `child-new`,
 `project-new`) makes a
 `form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
 write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
