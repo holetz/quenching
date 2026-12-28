@@ -21,6 +21,7 @@ import hashlib
 import sqlite3
 import time
 from datetime import date, datetime, timedelta, timezone
+from itertools import accumulate
 from pathlib import Path
 
 from quenching.common.dates import today
@@ -378,40 +379,76 @@ def record(found: dict, background: dict | None = None) -> dict | None:
             **background_fields(found, background or {})}
 
 
-def attention_of(keys, moments: dict) -> dict:
-    """`key -> engaged seconds` of the sessions of `keys` where this machine reads a moment of the
-    person, each instant in one only: a lone moment is a measured 0, none at all is no measure."""
-    spans = {key: active_time.engaged(moments[key]) for key in keys if moments.get(key)}
-    found, covered = {}, []
-    for key in sorted(spans, key=lambda k: (spans[k][:1], k)):
-        grown = active_time.merge([*covered, *spans[key]])
-        found[key] = round(_length(grown) - _length(covered))
-        covered = grown
+def attention_of(moments: set) -> list:
+    """The engaged intervals of one session, in whole seconds; a lone moment is one of no length."""
+    return joined([(round(start), round(end)) for start, end in active_time.engaged(moments)]
+                  or [(round(min(moments)),) * 2])
+
+
+def joined(intervals: list) -> list:
+    """The union of a session's intervals, which keeps one of no length when there is no other."""
+    return active_time.merge(intervals) or [min(intervals)]
+
+
+def attention_item(key: str, held: list | int) -> str:
+    """`digest:start+length`, then `+gap+length` for each further interval; an old share as it was."""
+    if isinstance(held, int):
+        return f"{key}:{held}"
+    edges = [edge for pair in held for edge in pair]
+    return f"{key}:" + "+".join(map(str, [edges[0], *(b - a for a, b in zip(edges, edges[1:]))]))
+
+
+def stored_attention(old: dict) -> dict:
+    """`key -> intervals` of a stored `humanTime`, or `key -> seconds` for an item of the format
+    before them (spec 3282), a share that does not say which minutes it covered. Raises `ValueError`
+    on unreadable detail."""
+    found: dict = {}
+    for item in str(old.get("bySession") or "").split():
+        key, held = item.split(":")
+        steps = [int(step) for step in held.split("+")]
+        if min(steps) < 0 or len(steps) % 2 and len(steps) > 1:
+            raise ValueError(item)
+        edges = list(accumulate(steps))
+        found[key] = list(zip(edges[::2], edges[1::2])) or steps[0]
     return found
+
+
+def measured_attention(stored: dict, keys: set, moments: dict, replace: bool) -> dict:
+    """`stored` over the sessions of `keys`, with what this machine reads of them joined to it, or in
+    its place under `replace`. While an old share is not read here whole, nothing is added to the
+    record: a minute the share covered could count twice."""
+    kept = {key: held for key, held in stored.items() if key in keys}
+    read = {key: attention_of(moments[key]) for key in keys if moments.get(key)}
+    gone = {key for key in kept if replace and key in moments and key not in read}
+    shares = {key: held for key, held in kept.items() if isinstance(held, int)}
+    if any(key not in gone and (key not in read or not replace and _length(read[key]) < share)
+           for key, share in shares.items()):
+        return kept
+    for key, intervals in read.items():
+        was = [] if replace or key in shares else kept.get(key, [])
+        kept[key] = joined([*was, *intervals])
+    return {key: held for key, held in kept.items() if key not in gone}
 
 
 def with_human_time(info: dict, text: str, moments: dict, replace: bool) -> str:
     """`text` with `humanTime` over the sessions its `agentTime` holds, so a session is divided
-    between specs as the agent's time is. A session not read here, or read shorter without
-    `replace`, keeps its stored seconds; `outside`, a person's number, is never touched."""
+    between specs as the agent's time is. `minutes` is the length of the union of their intervals, so
+    a minute counts once. A session not read here, or read shorter without `replace`, keeps its stored
+    intervals; `outside`, a person's number, is never touched."""
     old = record_of(info, "humanTime")
     keys = set(stored_entries(record_of({**info, "frontmatter": parse_frontmatter(text)},
                                         "agentTime")) or {})
     try:
-        stored = {key: int(seconds) for key, seconds in
-                  (item.split(":") for item in str(old.get("bySession") or "").split())}
+        stored = stored_attention(old)
     except ValueError:
         return text         # unreadable detail is never rewritten
-    kept = dict(stored)
-    for key, seconds in attention_of(keys, moments).items():
-        if replace or seconds >= kept.get(key, 0):
-            kept[key] = seconds
-    kept = {key: kept[key] for key in sorted(kept) if key in keys}
-    total = round(sum(kept.values()) / 60, 1)
+    kept = measured_attention(stored, keys, moments, replace)
     if kept == stored:
         return text
-    new = {"minutes": total, "scope": "session", "date": today(),
-           "bySession": " ".join(f"{key}:{s}" for key, s in kept.items())} if kept else {}
+    shares = [held for held in kept.values() if isinstance(held, int)]
+    spans = active_time.merge(pair for held in kept.values() if not isinstance(held, int) for pair in held)
+    new = {"minutes": round((_length(spans) + sum(shares)) / 60, 1), "scope": "session", "date": today(),
+           "bySession": " ".join(attention_item(key, kept[key]) for key in sorted(kept))} if kept else {}
     if "outside" in old:
         new["outside"] = old["outside"]
     return (set_frontmatter_record(text, "humanTime", new) if new
