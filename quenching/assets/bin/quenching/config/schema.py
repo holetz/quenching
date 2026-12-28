@@ -468,10 +468,10 @@ _k("specs.release.blockVulnerabilityFrom", "enum", None, "specs", "project",
    choices=["low", "moderate", "high", "critical"])
 _k("specs.hostWrites", "strings", [], "specs", "project",
    "the portal, under a host that answers for people",
-   ("Writes a host may make", "What a host of the portal may write for a person: `rank` is the only one; absent, "
-                              "none."),
-   ("Escritas de um anfitrião", "O que um anfitrião do portal pode gravar por uma pessoa: `rank` é a única; "
-                                "ausente, nenhuma."))
+   ("Writes a host may make", "No effect: no write is left for a host of the portal. `rank` is still read, so a "
+                              "repository that declares it keeps working."),
+   ("Escritas de um anfitrião", "Sem efeito: não resta escrita para um anfitrião do portal. `rank` ainda é lido, "
+                                "para o repositório que o declara continuar funcionando."))
 for _name, _en, _pt in (
         ("azureStates", "Azure states", "Estados do Azure"),
         ("azurePlacement", "Azure placement", "Posicionamento no Azure"),

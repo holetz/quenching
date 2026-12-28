@@ -299,7 +299,7 @@ failure to economise.
 ### One router per vertical, no shortcuts
 
 A vertical with several flows that conductors call (`specs`: create, develop, execute, conclude,
-triage, status, orchestrate) carries **one routed skill** — `/quenching-specs <flow> <id>` — and
+status, orchestrate) carries **one routed skill** — `/quenching-specs <flow> <id>` — and
 each flow's body lives once in `skills/quenching-specs/references/<flow>.md`, loaded with
 `cq components read`. The pattern applies to **any vertical**, in the same shape:
 `skills/quenching-<vertical>/SKILL.md` routes and `skills/quenching-<vertical>/references/<flow>.md`
@@ -449,7 +449,7 @@ writes nothing for that family.
 Every further capability a command uses — `context: fork` with `agent`/`background`, a
 `model`/`effort` pin, `paths`, frontmatter `hooks:` — is an **authored, priced decision**: the
 default profile is all levers off, and each departure enters the mint's plan with its stated
-buy. The five inline `model:` pins on `/quenching-specs-*` (opus: develop, conclude, triage; sonnet: create, execute) are that decision made on purpose — a pinned model is a price the spec lifecycle pays for judgment or throughput — and are recorded in [ADR 0007](../../decisions/0007-native-claude-code-features.md). An inline pin invalidates the session's prompt cache (a pin inside a fork or an agent is
+buy. The four inline `model:` pins on `/quenching-specs-*` (opus: develop, conclude; sonnet: create, execute) are that decision made on purpose — a pinned model is a price the spec lifecycle pays for judgment or throughput — and are recorded in [ADR 0007](../../decisions/0007-native-claude-code-features.md). An inline pin invalidates the session's prompt cache (a pin inside a fork or an agent is
 cache-safe); `paths` binds a domain-bound command's autonomous firing to its folder. Subagents
 are governed by [agents.md](agents.md), hooks by [hooks.md](hooks.md); the pricing doctrine
 lives once in the plugin

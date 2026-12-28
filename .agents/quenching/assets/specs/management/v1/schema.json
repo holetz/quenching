@@ -407,6 +407,7 @@
         "policy": {"type": "object", "description": "`specs.flow` in force"},
         "feed": {"type": "string"},
         "history": {"$ref": "#/$defs/flowHistory"},
+        "series": {"type": "object", "description": "The indicators week by week (spec 3264): `weeks` names the last day of each of the last 12, the newest today, and each other list holds one point per week, null where the store says nothing. `deliveries` of the week, `leadTime` and `cycleTime` the median days over the history window ending then, `decisionWait` the specs between `refined` and approval, `overSle` the open specs then older than today's SLE.", "properties": {"weeks": {"type": "array", "items": {"$ref": "#/$defs/date"}}, "deliveries": {"type": "array", "items": {"type": ["integer", "null"]}}, "leadTime": {"type": "array", "items": {"type": ["integer", "null"]}}, "cycleTime": {"type": "array", "items": {"type": ["integer", "null"]}}, "decisionWait": {"type": "array", "items": {"type": ["integer", "null"]}}, "overSle": {"type": "array", "items": {"type": ["integer", "null"]}}}, "additionalProperties": true},
         "throughput": {
           "type": "object",
           "properties": {

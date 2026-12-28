@@ -48,7 +48,6 @@ WRITES = {
                     "sp-git-fetch-failed"),
     "okrs/contribution": ({"spec": "{a}", "objective": "o", "result": "k", "motive": "m", "remove": True,
                            "version": ""}, "sp-git-fetch-failed"),
-    "tarefas/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
     "tarefas/capture": ({"title": "By portal", "problem": "x\n## Design"}, "sp-write-nested-heading"),
     "tarefas/note": ({"spec": "999", "text": "a risk"}, "sp-unknown-id"),
     "tarefas/approve": ({"spec": "{a}", "version": {"spec": "{a}", "title": "", "sections": {}}}, "sp-git-fetch-failed"),
@@ -65,12 +64,10 @@ WRITES = {
     "portfolio/milestone-new": ({"name": "Milestone", "due": "2027-01-01"}, "sp-git-fetch-failed"),
     "portfolio/milestone-date": ({"milestone": "m1", "due": "2027-01-01", "why": "x", "was": ""},
                                  "sp-unknown-milestone"),
-    "portfolio/milestone-order": ({"order": ["m1"], "version": "x"}, "sp-portal-order-changed"),
     "portfolio/milestone-link": ({"spec": "{a}", "milestone": "m1"}, "sp-unknown-milestone"),
-    "portfolio/epic-link": ({"epic": "999", "spec": "{a}"}, "sp-unknown-id"),
-    "portfolio/epic-new": ({"title": "Epic", "problem": "x\n## Design"}, "sp-write-nested-heading"),
+    "portfolio/place": ({"specs": ["{a}"], "milestones": ["m1"]}, "sp-git-fetch-failed"),
+    "portfolio/owner": ({"specs": ["{a}"], "owner": "x", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
     "portfolio/epic-team": ({"specs": ["{a}"], "team": "t", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
-    "portfolio/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
     "tarefas/project-link": ({"project": "p", "add": ["{a}"]}, "sp-project-removed"),
     "portfolio/project-new": ({"name": "Project"}, "sp-git-fetch-failed"),
     "portfolio/project-edit": ({"project": "p", "name": "Project", "state": "active", "was": {}},
@@ -196,20 +193,12 @@ class UnreachableRemote(GitStoreFixture):
             self.assertEqual(status, code, (target, answer))
             return json.loads(answer)
 
-        def version(panel, read):
-            return call("GET", f"/api/panels/{panel}/{read}")["version"]
-
-        a, b = self.specs
+        a = self.specs[0]
         with contextlib.redirect_stderr(terminal), mock.patch.object(sys, "__stderr__", terminal):
             call("POST", "/api/panels/tarefas/capture", {"title": "By portal", "problem": "x"})
             call("POST", "/api/panels/tarefas/note", {"spec": a, "text": "a risk"})
-            call("POST", "/api/panels/tarefas/rank",
-                 {"spec": b, "before": a, "version": version("tarefas", "board")})
-            call("POST", "/api/panels/portfolio/rank",
-                 {"spec": a, "before": b, "version": version("portfolio", "portfolio")})
-            epic = call("POST", "/api/panels/portfolio/epic-new", {"title": "Epic", "problem": "x"})["spec"]
             team = call("POST", "/api/panels/portfolio/epic-team",
-                        {"specs": [epic], "team": "t1", "shown": {epic: ""}}, status=409)
+                        {"specs": [a], "team": "t1", "shown": {a: ""}}, status=409)
             unsent = call("GET", "/api/send")["unsent"]
         self.assertEqual("sp-git-fetch-failed", team["code"])
         self.assertEqual("sp-git-fetch-failed", unsent["code"])

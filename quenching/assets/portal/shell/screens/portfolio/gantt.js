@@ -4,15 +4,15 @@
 // store registrou (`recorded`). Arrastar barra não existe: datas não mudam por esta tela. A situação e o tipo de data
 // vão também no texto da linha, então a cor nunca os carrega sozinha.
 import {
-  html, useState, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
+  detailHref, html, useState, useRef, useLayoutEffect, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
   LANGUAGE, Checking, tr, trn,
 } from "/static/js/kit.js";
 import { BASE, specHref } from "/static/screens/portfolio/common.js";
 
 const DAY = 86_400_000;
 const PER_DAY = { week: 46 / 7, month: 22 / 7 };
-// A coluna de nomes; numa tela estreita ela encolhe (o mesmo corte do `portal.css`).
-const LEFT = globalThis.matchMedia?.("(max-width: 600px)").matches ? 190 : 320;
+// A largura da coluna de nomes antes de medida: o `portal.css` a encolhe num quadro estreito.
+const LEFT = 320;
 const SOON = 28;
 // Até onde, antes de hoje, o que foi registrado estica a escala; o plano, os marcos e as etapas a esticam como sempre.
 const BACK = 84;
@@ -102,7 +102,7 @@ export function groupsOf(data, mode, filters) {
       const late = all && m.due && m.due > all.end;
       const t = m.totals;
       return {
-        key: m.id, date: dayMonth(m.due), title: m.name, due: m.due, tone: m.situation && m.situation.tone,
+        key: m.id, date: dayMonth(m.due), title: m.name, due: m.due, href: detailHref("milestone", m.id), tone: m.situation && m.situation.tone,
         sub: !t.total ? tr("sem specs") : t.remaining ? [trn("faltam {left} de {n} story", "faltam {left} de {n} stories", t.total, { left: t.remaining }), m.situation ? m.situation.word.toLowerCase() : ""].filter(Boolean).join(" · ")
           : trn("entregue · {n} story", "entregue · {n} stories", t.total),
         bar: all && { ...(late ? union([all, { start: m.due, end: m.due, kinds: ["planned"] }]) : all), share: t.total ? t.done / t.total : 0 },
@@ -163,7 +163,7 @@ export function groupsOf(data, mode, filters) {
       const next = data.milestones.find((m) => !m.done && m.due && m.stories.some((id) => items[id] && !["done", "dropped"].includes(items[id].state)
         && members.some((x) => x.id === id || items[id].features.includes(x.id))));
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
-        bar, rows: visible(rows), listed: rows.length, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
+        bar, rows: visible(rows), listed: rows.length, due: next && next.due, href: detailHref("spec", e.id) };
     }).filter((g) => g.listed);
     const loose = Object.values(items).filter((i) => i.level !== "epic" && seen(i) && !i.epics.length
       && !i.features.some((f) => items[f] && items[f].epics.length));
@@ -315,17 +315,29 @@ function BarTable({ bars, lines, steps }) {
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
 export function Frame({ data, axis, head, sub, children }) {
+  const box = useRef(null);
+  const [left, setLeft] = useState(LEFT);
+  const named = (el) => el?.querySelector?.(".gantt-left")?.offsetWidth || LEFT;
+  // O painel de detalhe estreita o quadro sem a janela mudar: a coluna é medida a cada vez que o quadro muda.
+  useLayoutEffect(() => {
+    if (!box.current || !globalThis.ResizeObserver) return undefined;
+    const measure = () => setLeft(named(box.current));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
   // Onde hoje não cabe (tela estreita), a linha do tempo abre rolada até ele; depois a rolagem é de quem lê.
   const toToday = (el) => {
     if (!el?.dataset || el.dataset.placed === data.zoom) return;   // sem `dataset`, não há rolagem
     el.dataset.placed = data.zoom;
     // Depois do quadro pintado: na primeira chamada a largura do conteúdo ainda pode não existir.
-    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - LEFT) * 0.75); };
+    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - named(el)) * 0.75); };
     (globalThis.requestAnimationFrame || ((run) => run()))(place);
   };
-  return html`<div class="gantt" ref=${toToday} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
-    <div class="gantt-inner" style=${{ minWidth: LEFT + axis.width + "px" }}>
-      <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: LEFT + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
+  return html`<div class="gantt" ref=${(el) => { box.current = el; toToday(el); }} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
+    <div class="gantt-inner" style=${{ minWidth: left + axis.width + "px" }}>
+      <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: left + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
       <div class="gantt-head"><div class="gantt-left">${head}<span class="sub">${sub}</span></div>
         <div class="gantt-lane">${axis.months.map((t) => html`<span class="gantt-month" style=${{ left: axis.x(t) + "px" }}>${monthYear(new Date(t))}</span>`)}
           ${axis.weeks.map((t) => html`<span class="gantt-week" data-tick=${iso(t)} style=${{ left: axis.x(t) + "px" }}>${data.zoom === "week" ? weekStart(new Date(t)) : ""}</span>`)}</div></div>

@@ -3,14 +3,14 @@
 // tela não soma, não divide e não conta. Medido e estimado são sempre dois números e duas barras; o que não é contado
 // aparece com o motivo, sempre em palavras.
 import {
-  html, useState, useEffect, api, useResource, ResourceView, Page, Card, Pill, Tag, StepPill, FormDialog, shortDate,
+  detailHref, html, useState, useEffect, api, useResource, ResourceView, Page, Card, Pill, Tag, StepPill, FormDialog, shortDate,
   formatNumber, understood, whyNoBar, may, RoleNote, Checking, tr, trn,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/okrs";
 const write = (name, body) => api(`${BASE}/${name}`, { method: "POST", body });
 const href = (id) => "#/okrs/" + encodeURIComponent(id);
-const specHref = (id) => "#/tarefas/" + encodeURIComponent("spec:" + id);
+const specHref = (id) => detailHref("spec", id);
 
 const BASIS = { measured: tr("medido"), estimated: tr("estimado") };
 const STATUS = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };

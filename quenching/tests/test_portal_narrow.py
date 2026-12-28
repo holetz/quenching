@@ -101,6 +101,23 @@ assert.equal(one("menu").attrs["aria-expanded"], "true");
         self.assertRegex(sheet, r"(?m)^\.top \.menu-btn \{ display: none")
 
 
+class BesideThePanel(unittest.TestCase):
+    """The detail panel narrows the content of a wide window: what a table needs follows its container."""
+
+    def test_every_table_is_inside_a_container_that_scrolls_it(self):
+        for source in sorted([*(SHELL / "screens").rglob("*.js"), SHELL / "js" / "parts.js", SHELL / "js" / "markdown.js"]):
+            text = source.read_text("utf-8")
+            for found in re.finditer(r"<table\b", text):
+                with self.subTest(source=source.name, at=found.start()):
+                    self.assertRegex(text[:found.start()][-260:], r"(scroll-x|help-scroll|cfg-scroll)[^\n]*>(<[^<]*)?$")
+
+    def test_the_gantt_narrows_its_names_by_its_own_width(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertRegex(sheet, r"(?m)^\.gantt \{ container-type: inline-size;")
+        self.assertRegex(sheet, r"@container \(max-width: \d+px\) \{ \.gantt-left \{")
+        self.assertNotRegex(sheet, r"@media \(max-width: \d+px\) \{ \.gantt-left \{")
+
+
 class Search(honest.Screens):
     shell = Narrow.shell
     BOARD = {"columns": [{"cards": [{"id": str(n), "title": f"extrato {n}"} for n in range(1, 21)]}], "epics": []}

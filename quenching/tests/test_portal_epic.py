@@ -17,7 +17,7 @@ from test_portal_shell import SHELL
 
 #: One epic of four waves whose edges skip waves, stay inside one and go back, drawn in a box of `room` pixels.
 GRAPH = """
-const { EpicView } = await import(ROOT + "/screens/tarefas/epic.mjs");
+const { CompositeDetail: EpicView } = await import(ROOT + "/js/detail.mjs");
 let room = 0;
 Object.defineProperty(Object.getPrototypeOf(page), "clientWidth", { get: () => room });
 globalThis.ResizeObserver = class { observe() {} disconnect() {} };
@@ -25,10 +25,12 @@ const member = (label, group, extra) => ({ label, group, title: "Uma spec de tí
   waiting_on: [], lane: "design", done: false, dropped: false, level: "story", milestones: [], ...extra });
 const wave = (n) => ({ wave: n, title: `Parte ${n}` });
 const epicOf = (members, edges, extra) => ({ id: "99", title: "Programa", level: "epic", tags: [], teams: [], features: [], releases: [], waiting: [],
+  projects: [], people: [], milestones: [], all_milestones: [], steps: [],
   groups: [...new Set(members.map((m) => m.group))].map(wave), members, loose_stories: members, edges: edges.map(([from, to]) => ({ from, to })),
   critical_path: [], criteria: [], malformedTasks: [], cli: "cq", health: { key: "undated", reason: "" }, ...extra });
+const tab = async (key) => { page.all((n) => n.attrs["data-tab"] === key)[0].click(); await rest(); };
 const draw = async (epic, width) => { room = width; render(null, page); routes["/api/panels/tarefas/epic"] = [epic];
-  await show(html`<${EpicView} id="99" tick=${0} />`); return by("epic-graph")[0]; };
+  await show(html`<${EpicView} id="99" tick=${0} />`); await tab("stories"); return by("epic-graph")[0]; };
 const nodes = (svg) => svg.all((n) => (n.attrs.class || "").split(" ")[0] === "node").map((n) => { const r = n.all((c) => c.localName === "rect")[0].attrs;
   return { label: n.attrs["data-member"], x: +r.x, y: +r.y, w: +r.width, h: +r.height }; });
 const edges = (svg) => svg.all((n) => "data-edge" in n.attrs);
@@ -378,7 +380,7 @@ class HealthOnTheScreens(store.StoreCase, Screens):
 
         ctx = pm.PortalContext(self.root, "p")
         rows = portfolio.Portfolio(loan=Counting()).portfolio(ctx, {})["rows"]
-        self.assertEqual(3, sum("do marco Primeira data" in r["health_reason"] for r in rows))
+        self.assertEqual(3, sum("do marco Primeira data" in r.get("health_reason", "") for r in rows))     # epics have one
         self.assertEqual(1, len(asked))
         for read in (lambda: portfolio.Portfolio(loan=Counting()).summary(ctx),
                      lambda: tarefas.Tarefas(loan=Counting()).epic(ctx, {"id": self.epic})):
@@ -484,16 +486,18 @@ class UnreadPart(store.StoreCase, Screens):
         for heading, near in (("Proposal", "Objetivo Não foi lido"), ("Validation", "Pronto quando Não foi lido")):
             with self.subTest(heading=heading):
                 self.draw(f"""
+assert.equal(by("epic-graph").length, 1);
+await tab("overview");
 assert.match(said(), /{near}. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.equal(by("not-read").length, 1);
 assert.match(said(), /2 features · 4 stories/);
 assert.doesNotMatch(said(), /ao menos/);
-assert.equal(by("epic-graph").length, 1);
 routes["/api/panels/tarefas/epic"] = [{{ ...EPIC, unread: undefined, objective: "A proposta." }}];
 await button("Ler de novo").click(); await rest();
 assert.equal(by("not-read").length, 0);
 """, lambda argv: argv[0] == "section" and argv[1] == self.epic and heading in argv[2].split(","))
-        self.draw("""assert.equal(by("not-read").length, 0);      // the proposal is what it quotes, and it was read""",
+        self.draw("""await tab("overview");
+assert.equal(by("not-read").length, 0);      // the proposal is what it quotes, and it was read""",
                   lambda argv: argv[0] == "section" and argv[1] == self.epic and "Problem" in argv[2].split(","))
 
     def test_the_screen_counts_a_floor_around_a_feature_that_was_not_read(self):
@@ -538,8 +542,10 @@ assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Stories concluídas 
 const team = { name: "Dados", lead: true, total: 3, done: 0, releases: 1, people: [], busy: [] };
 const feature = { spec: "7", label: "F1", title: "F", lane: "build", stories: [], criteria: [], criteria_text: "", about: "", waiting: [], milestones: [], depends_on: [], frees: [] };
 await draw(epicOf(four, [], { teams: [team], features: [feature] }), 900);
+await tab("team");
 assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /3 stories · 0 concluídas · 1 release/);
 await draw(epicOf(four, [], { teams: [team], features: [{ ...feature, unread: "x" }] }), 900);
+await tab("team");
 assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /ao menos 3 stories · concluídas: não se sabe · ao menos 1 release/);
 """)
 
@@ -548,6 +554,7 @@ assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /ao menos 3 stories
 const busy = [{ name: "Ana", minutes: 150, limit: 2, estimated: 1 }];
 const team = { name: "Dados", lead: true, total: 3, done: 0, releases: 0, people: ["Ana"], busy };
 await draw(epicOf(four, [], { teams: [team], features: [] }), 900);
+await tab("team");
 assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /Ana tem 2,5 h nesta semana \(carga 2 h\) · estimado: 1 spec · ver carga/);
 """)
 
@@ -575,6 +582,7 @@ assert.doesNotMatch(said(), /ao menos/);
         self.draw("""
 assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /Esperando você 1 decisão /);
 assert.doesNotMatch(said(), /ao menos|nada espera|linha não lida/);
+await tab("overview");
 assert.equal(by("feature-lines").length, 0);
 """, lambda argv: False)
 
@@ -584,6 +592,7 @@ assert.equal(by("feature-lines").length, 0);
         self.assertEqual(1, len(data["features"][0]["malformedTasks"]))
         self.assertIn("1 linha do épico não lida", data["health"]["reason"])
         self.draw(f"""
+await tab("overview");
 assert.match(by("feature-lines")[0].text.replace(/\\s+/g, " "), /Na feature #{feature}:.*sem caixa/);
 assert.match(said(), /ao menos 1 story/);
 assert.match(by("progress")[0].text.replace(/\\s+/g, " "), /de ao menos 1 .*1 linha não lida.*Esperando você ao menos 2 decisões/);

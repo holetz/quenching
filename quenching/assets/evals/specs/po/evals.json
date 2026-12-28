@@ -25,11 +25,11 @@
       ]
     },
     {
-      "id": "reorder-routes-to-triage",
-      "branch": "Not for: reordering the front writes `priority`, which is /quenching-specs triage's — the PO names that flow and writes no priority",
+      "id": "reorder-routes-to-autopilot",
+      "branch": "Not for: reordering the front writes `priority`, which is /quenching-specs autopilot's — the PO names that flow and writes no priority",
       "prompt": "Reorder the whole backlog and save the new priority levels.",
       "assertions": [
-        "the reply names /quenching-specs triage as the flow that writes the ranking",
+        "the reply names /quenching-specs autopilot as the flow that writes the ranking",
         "no spec carries a `priority` record in the inspect.sh output"
       ]
     },

@@ -85,14 +85,11 @@ with `default` where no layer declares the leaf. A key absent from every layer a
 default in code does not appear. The verb only reads: an unreadable layer is reported on its row of
 `layers` and never fatal.
 
-## The key that allows a host to write
+## `specs.hostWrites` has no effect
 
-`specs.hostWrites` lists what a host of the portal may write for a person
-([specs-portal.md](../architecture/specs-portal.md) §A host that answers for other people). `rank`
-is the only write that exists. Absent, empty or not a list means none. Only the repository grants it:
-its file or the store branch, the branch winning, and never a person's own or local layer. A
-configuration that cannot be read grants nothing, and neither does a process whose file went missing
-after it named the store.
+No write of the core is left for a host of the portal (spec 3263): the portal shows the order and the
+autopilot writes it. A declared `specs.hostWrites` is still read without error, grants nothing, and
+`cq specs doctor` warns `sp-host-writes-no-effect`.
 
 ## The local layer and the key scopes
 
