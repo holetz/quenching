@@ -11,7 +11,9 @@ import json
 import re
 
 from quenching.common.output import say as print
-from quenching.common.config import GitFlowRefusal
+from quenching.common.config import GitFlowRefusal, declared_promotion
+from quenching.common.config import load_config as load_repo_config
+from quenching.common.git import _git_run
 from quenching.common.workspace import CQ
 from quenching.specs import claims
 from quenching.specs.backends import open_backend
@@ -215,6 +217,51 @@ def _release_work_refusal(root: str, work: str) -> dict | None:
             "releaseBranch": primary,
             "message": f"`{primary}` is the release branch and never a spec's work ref — cut a "
                        f"worktree from `origin/{flow['base']}` (`/quenching-git branch <id>`)"}
+
+
+def _released_refusal(root: str, spec: str, current, merged: dict) -> dict | None:
+    """Why a new or changed `released.date` is not written, or `None` when it may be.
+
+    Under `shared.git.promotion: selective` the date says the spec is in production, so the
+    inventory is asked first, on the two branches just fetched: a spec it still lists as missing
+    from the primary, or in doubt, is not (spec 3304). What cannot be read refuses too."""
+    day = merged.get("date")
+    if not day or day == (current.get("date") if isinstance(current, dict) else current):
+        return None
+    # deferred: `quenching.git` imports `cmd_record`
+    from quenching.git.base import branch_flow
+    from quenching.git.inventory import InventoryRefusal, build_inventory
+
+    def unread(why: str, **extra) -> dict:
+        return {**extra, "code": "sp-released-unread",
+                "message": f"`released` is not stamped on spec {spec}: what the primary lacks "
+                           f"could not be read — {why}"}
+
+    try:
+        cfg = load_repo_config(root, detect_provider_info=False)
+        if declared_promotion(cfg) != "selective":
+            return None
+        flow = branch_flow(root, cfg)
+        if flow["flow"] == "integration":
+            refs = [f"+refs/heads/{b}:refs/remotes/origin/{b}"
+                    for b in (flow["releaseBranch"], flow["base"])]
+            code, _out, err = _git_run(root, "fetch", "--quiet", "--no-tags", "origin", *refs)
+            if code != 0:
+                return unread(f"git fetch origin failed: {err.strip() or f'exit {code}'}")
+        inventory = build_inventory(root, cfg, flow)
+    except (GitFlowRefusal, InventoryRefusal) as exc:
+        return unread(exc.err["message"], cause=exc.err["code"], remedy=exc.err.get("remedy"))
+    rows = [row for key in ("specs", "doubtful", "reverted", "undone")
+            for row in inventory[key] if row["spec"] == spec]
+    rows += [row for row in inventory["undoneDoubtful"] if spec in row["specs"]]
+    if not rows:
+        return None
+    return {"code": "sp-released-not-on-primary",
+            "message": f"`released` is not stamped on spec {spec}: the inventory still lists it as "
+                       f"missing from `{flow['releaseBranch']}` or in doubt (`cq git inventory`)",
+            "remedy": "; ".join(row["remedy"] for row in rows if row.get("remedy")) or (
+                "promote it (/quenching-git promote); a copy discarded in a conflict counts only "
+                "by a person's answer to `cq git promotion-branch --resume --delivered`")}
 
 
 def record_field_value_error(rspec: dict, k: str, v: str) -> str | None:
@@ -760,6 +807,12 @@ def cmd_record(args, root: str, out: Emitter) -> int:
                                                                    merged.get("by", "human"))):
         out.emit(args.json, {"ok": False, "record": args.name, **refusal},
                  f"refused: {refusal['message']}")
+        return 2
+    if args.name == "released" and (refusal := _released_refusal(root, str(info["id"]),
+                                                                 current, merged)):
+        out.emit(args.json, {"ok": False, "id": info["id"], "record": args.name, **refusal},
+                 f"refused: {refusal['message']}"
+                 + (f"\n{refusal['remedy']}" if refusal.get("remedy") else ""))
         return 2
     # A `pr` is judged on the document read above, with no fetch of its own.
     if ((args.name == "branch" and (refusal := _branch_after_revocation(root, backend, info)))
