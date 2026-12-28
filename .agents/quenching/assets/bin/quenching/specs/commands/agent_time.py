@@ -378,14 +378,12 @@ def record(found: dict, background: dict | None = None) -> dict | None:
             **background_fields(found, background or {})}
 
 
-def attention_of(keys, moments: dict, held: dict) -> dict:
+def attention_of(keys, moments: dict) -> dict:
     """`key -> engaged seconds` of the sessions of `keys` where this machine reads a moment of the
-    person, each instant in one only: a lone moment is a measured 0, none at all is no measure.
-    A session read shorter than its share in `held` keeps it, its clock here counting as covered."""
+    person, each instant in one only: a lone moment is a measured 0, none at all is no measure."""
     spans = {key: active_time.engaged(moments[key]) for key in keys if moments.get(key)}
-    found = {key: held[key] for key in spans if round(_length(spans[key])) < held.get(key, 0)}
-    covered = active_time.merge(pair for key in found for pair in spans[key])
-    for key in sorted(spans.keys() - found.keys(), key=lambda k: (spans[k][:1], k)):
+    found, covered = {}, []
+    for key in sorted(spans, key=lambda k: (spans[k][:1], k)):
         grown = active_time.merge([*covered, *spans[key]])
         found[key] = round(_length(grown) - _length(covered))
         covered = grown
@@ -394,9 +392,8 @@ def attention_of(keys, moments: dict, held: dict) -> dict:
 
 def with_human_time(info: dict, text: str, moments: dict, replace: bool) -> str:
     """`text` with `humanTime` over the sessions its `agentTime` holds, so a session is divided
-    between specs as the agent's time is, and its share recomputed as earlier sessions arrive. A
-    session not read here, or read shorter than its share without `replace`, keeps its stored
-    seconds; `outside`, a person's number, is never touched."""
+    between specs as the agent's time is. A session not read here, or read shorter without
+    `replace`, keeps its stored seconds; `outside`, a person's number, is never touched."""
     old = record_of(info, "humanTime")
     keys = set(stored_entries(record_of({**info, "frontmatter": parse_frontmatter(text)},
                                         "agentTime")) or {})
@@ -406,7 +403,9 @@ def with_human_time(info: dict, text: str, moments: dict, replace: bool) -> str:
     except ValueError:
         return text         # unreadable detail is never rewritten
     kept = dict(stored)
-    kept.update(attention_of(keys, moments, {} if replace else stored))
+    for key, seconds in attention_of(keys, moments).items():
+        if replace or seconds >= kept.get(key, 0):
+            kept[key] = seconds
     kept = {key: kept[key] for key in sorted(kept) if key in keys}
     total = round(sum(kept.values()) / 60, 1)
     if kept == stored:

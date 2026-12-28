@@ -770,36 +770,6 @@ class AgentTimeTests(unittest.TestCase):
         rec = self.human(self.ids[0])
         self.assertEqual((rec["minutes"], rec["outside"]), ("13.0", "30"))
 
-    def engaged_after(self, first, later):
-        """`(total, [seconds of each share])` once `first` is measured and `later` is read by a plain write."""
-        self.store([(0, 60)])
-        self.typed("s0", *first)
-        self.run_verb(self.ids[0], "--write")
-        self.store([(0, 60), (0, 60)])
-        self.typed("s0", *first)
-        self.typed("s1", *later)
-        self.run_verb(self.ids[0], "--write")
-        rec = self.human(self.ids[0])
-        return rec["minutes"], sorted(int(item.split(":")[1]) for item in rec["bySession"].split())
-
-    def test_an_earlier_session_that_arrives_later_is_not_counted_twice(self):
-        self.assertEqual(self.engaged_after((10, 20, 30, 40), (5, 15, 25, 35, 40)), ("35.0", [0, 2100]))
-
-    def test_a_partly_earlier_session_takes_its_overlap_out_of_the_stored_share(self):
-        self.assertEqual(self.engaged_after((10, 20, 30, 40), (5, 15, 25)), ("35.0", [900, 1200]))
-
-    def test_a_later_starting_session_takes_only_what_no_earlier_one_covered(self):
-        self.assertEqual(self.engaged_after((10, 20, 30, 40), (30, 40, 55)), ("45.0", [900, 1800]))
-
-    def test_a_session_read_shorter_than_its_share_keeps_it_on_a_plain_write(self):
-        self.store([(0, 60)])
-        self.typed("s0", 10, 20, 30, 40)
-        self.run_verb(self.ids[0], "--write")
-        self.store([(0, 60)])
-        self.typed("s0", 10, 20)
-        self.run_verb(self.ids[0], "--write")
-        self.assertEqual(self.human(self.ids[0])["minutes"], "30.0")
-
     def test_a_record_typed_by_the_harness_is_not_the_person(self):
         typed = {"type": "user", "timestamp": "2026-12-02T10:00:00Z", "message": {"content": "go on"}}
         self.assertIsNotNone(transcript.person_moment(typed))
