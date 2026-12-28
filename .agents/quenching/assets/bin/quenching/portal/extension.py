@@ -21,13 +21,16 @@ from typing import Any, Callable, Mapping
 
 from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Card, CardRow, Event, InboxItem, Link, Metric,
                                     NotSetUp, Panel, PortalContext, Search, SearchItem, Summary)
+from quenching.portal.settings import Declared, Setting, SettingsSection, declared
 from quenching.portal.words import tr
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
 #: break, the second when something is added. `js/kit.js` repeats it.
-CONTRACT = "1.2"
+CONTRACT = "1.3"
 #: The first contract under which a panel is asked for a `search` and a `card`: before it, those names were its own.
 _ASKS = (1, 2)
+#: The first contract with `settings`.
+_SETS = (1, 3)
 _NAME = re.compile(r"[a-z0-9-]+")
 _FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
 #: What ends the event loop or the task of a host when the code of a project raises it: a failure like any other here.
@@ -70,13 +73,16 @@ class Extension:
 
     An entry of `panels` is a `Panel`, or a function with no argument that returns one, so an import that fails takes
     down that panel alone. `files` are the modules and stylesheets its screens share, by the name they are served under
-    (`/extensions/<name>/<file>`)."""
+    (`/extensions/<name>/<file>`). `settings` are edited in the configuration screen of `cq portal serve`, in the
+    `setting_sections` it declares, and read with `setting_values` (`settings.py`)."""
 
     name: str
     contract: str
     panels: tuple[Panel | Callable[[], Panel], ...] = ()
     sections: tuple[Section, ...] = ()
     files: Mapping[str, Path] = field(default_factory=dict)
+    settings: tuple[Setting, ...] = ()
+    setting_sections: tuple[SettingsSection, ...] = ()
 
 
 def _agree(extension: Extension) -> tuple[int, int]:
@@ -334,12 +340,13 @@ class Guest(Panel):
 @dataclass(frozen=True)
 class Mounted:
     """What the server serves of the extensions: every section in order (the core's among them), the titles of the
-    ones they add, the panels and the one table of files, by the exact path of the request."""
+    ones they add, the panels, the one table of files, by the exact path of the request, and the settings."""
 
     sections: tuple[str, ...] = SECTIONS
     titles: Mapping[str, str] = field(default_factory=dict)
     panels: tuple[Guest, ...] = ()
     files: Mapping[str, Path] = field(default_factory=dict)
+    settings: Declared = field(default_factory=Declared)
 
 
 def _peek(item: Any, name: str) -> str:
@@ -405,6 +412,13 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
             if why:
                 raise HostRefused("sp-portal-extension", f"extension {extension.name}: the file {name!r} {why}")
             files[f"/extensions/{extension.name}/{name}"] = path
+        if (extension.settings or extension.setting_sections) and asked[extension.name] < _SETS:
+            raise HostRefused("sp-portal-contract", f"extension {extension.name} declares settings, which contract "
+                                                    f"{extension.contract} does not have", 'declare `contract="1.3"`')
+    try:
+        settings = declared(extensions)
+    except ValueError as exc:
+        raise HostRefused("sp-portal-extension", str(exc)) from None
     added.sort(key=lambda s: (s.order, s.id))
     sections = (*SECTIONS[:-1], *(s.id for s in added), SECTIONS[-1])
     taken, panels = set(reserved), []
@@ -414,7 +428,7 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
             taken.add(guest.id)
             files.update(guest.files)
             panels.append(guest)
-    return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files)
+    return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files, settings)
 
 
 __all__ = ["CONTRACT", "FAILURES", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "plain", "tell"]

@@ -21,6 +21,7 @@ from quenching.portal.extension import CONTRACT, Extension, HostRefused, Section
 from quenching.portal.panel import (Action, Caller, Card, CardRow, Event, InboxItem, Link, Metric, NotSetUp, Panel,
                                     PortalContext, Refused, Request, Search, SearchItem, Summary)
 from quenching.portal.server import STORE, Portal, make_server, respond, url_of
+from quenching.portal.settings import Setting, SettingField, SettingsSection, setting_values
 from quenching.portal.words import Words
 
 _LENDER = "quenching.specs.store_loan"      # what `cq` lends at dispatch; a host has no dispatch
@@ -82,4 +83,5 @@ def serve(root: str, *, host: str = "127.0.0.1", port: int = 0, extensions: Iter
 
 __all__ = ["CONTRACT", "Action", "Caller", "Card", "CardRow", "Event", "Extension", "HostRefused", "InboxItem", "Link",
            "Metric", "NotSetUp", "Panel", "Portal", "PortalContext", "Refused", "Request", "Search", "SearchItem",
-           "Section", "Summary", "Words", "embed", "respond", "serve", "url_of"]
+           "Section", "Setting", "SettingField", "SettingsSection", "Summary", "Words", "embed", "respond", "serve",
+           "setting_values", "url_of"]

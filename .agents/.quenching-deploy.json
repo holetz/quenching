@@ -438,6 +438,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/settings.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/settings_data.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/words.py": "source",

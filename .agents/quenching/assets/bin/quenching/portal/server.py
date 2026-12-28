@@ -498,7 +498,8 @@ class Portal:
         return PortalContext(self.root, os.path.basename(os.path.normpath(self.root)) or self.root,
                              store=None if guest else self.store,
                              read_only=bool(self.writes_blocked(guest)) and not writable,
-                             caller=_CALLER.get(), language=spoken())
+                             caller=_CALLER.get(), language=spoken(),
+                             settings=None if guest else self.mounted.settings)
 
     def panel(self, panel_id: str) -> Panel | None:
         return next((p for p in self.panels if p.id == panel_id), None)
