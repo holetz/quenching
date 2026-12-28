@@ -77,7 +77,7 @@ const chance = (side) => (!side || !side.date ? "—"
 function Effect({ path, tick }) {
   const res = useResource(path, tick);
   return html`<${ResourceView} resource=${res}>${(d) => !d.ok
-    ? html`<p class="muted" data-test="effect-off">${tr("Sem previsão: o store ainda não tem histórico.")}</p>`
+    ? html`<p class="muted" data-test="effect-off">${tr("Sem previsão: ainda há pouco histórico.")}</p>`
     : html`<div class="scroll-x" data-test="effect"><table class="table"><thead><tr><th>${tr("Marco")}</th><th>${tr("Data")}</th>
         <th>${tr("Previsão hoje")}</th><th>${tr("Com a mudança")}</th><th></th></tr></thead>
       <tbody>${d.rows.map((r) => html`<tr key=${r.id} data-effect=${r.id}>
@@ -112,7 +112,7 @@ function WhatIf({ milestones, tick }) {
       <div class="dialog-actions"><button type="submit" class="btn primary" data-test="what-if-see"
         disabled=${!milestone || !(ahead || add)}>${tr("Ver o efeito")}</button></div>
     </form>
-    ${path ? html`<${Effect} path=${path} tick=${tick} />` : null}<//>`;
+    ${path ? html`<div class="after-form"><${Effect} path=${path} tick=${tick} /></div>` : null}<//>`;
 }
 
 export default function Entregas({ tick }) {

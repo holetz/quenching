@@ -1,7 +1,7 @@
 // O corpo do painel de detalhe, um por nível: story, feature, épico, marco e projeto. Todos têm a mesma moldura (trilha,
 // etiquetas, ações, gráfico do que está feito, cartões e abas), e todo item nomeado aqui dentro abre no próprio painel.
 import {
-  html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, SEGMENT_WORD,
+  html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, segmentWord,
   STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, ApplyPick, RemoveDialog, STATE_WORD,
   HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
@@ -39,7 +39,7 @@ function Chart({ counts, title }) {
   return html`<section class="detail-chart" data-test="detail-chart" aria-label=${title}>
     <p><strong>${title}</strong> <span class="num">${total ? tr("{done} de {total}", { done, total }) : "—"}</span></p>
     <${SegBar} parts=${counts} />
-    <p class="note">${shown.map(([name, n]) => `${n} ${SEGMENT_WORD[name] || tr("não lidas")}`).join(" · ") || tr("nada ainda")}</p></section>`;
+    <p class="note">${shown.map(([name, n]) => `${n} ${segmentWord(name, n) || (n === 1 ? tr("não lida") : tr("não lidas"))}`).join(" · ") || tr("nada ainda")}</p></section>`;
 }
 
 // Um fato com o seu valor e, ao lado, o botão que o troca.
@@ -357,7 +357,7 @@ function Composite({ data, resource, own, tick, wrote }) {
   const unsure = partial || unreadCount([...stories, ...e.releases]) > 0;   // algo que pode esperar não foi lido
   const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial, unreadCount(stories) > 0);
   const barLabel = partial ? [tr("{counted} concluídas", { counted }), ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
-    .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
+    .map(([name, n]) => `${floor(n, true)} ${segmentWord(name, n)}`)].join(", ") + ` · ${outside}` : "";
   const adds = e.writable && may(e, "tarefas/child-new");
   const [health, tone] = HEALTH[e.health.key];
   const level = LEVEL_WORD[e.level] || tr("Épico");
@@ -531,13 +531,14 @@ function Milestone({ data, resource, tick, wrote }) {
       <${Kpi} label=${tr("Falta")} value=${m.totals.remaining} text=${trn("de {n} story", "de {n} stories", m.totals.total)} />
       ${waitingCard(waits)}`}>
     <${Checking} n=${data.checking} />
-    ${data.writable ? html`<${RoleNote} data=${data} writes=${[["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}
+    ${data.writable ? html`<${RoleNote} data=${data} writes=${[["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-owner", tr("trocar o dono")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}
     ${tab === "overview" ? html`
       <${Card} data-test="detail-facts"><dl class="facts">
         <${Fact} name="due" label=${tr("Data")} value=${m.due ? date(m.due) : tr("sem data")}
           action=${rights("milestone-date") ? html`<button type="button" class="btn btn-small" data-test="change-due" onClick=${() => { setOn(m); setAsking("date"); }}>${m.due ? tr("Trocar") : tr("Definir")}</button>` : null} />
         <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", m.projects, tr("nenhum"))} />
-        <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")} /></dl>
+        <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")}
+          action=${rights("milestone-owner") && (data.people?.length || m.owner_id) ? change(m.owner_id, "owner", () => { setOn(m); setAsking("owner"); }) : null} /></dl>
         ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}${tr(" Supõe que o time puxa as specs na ordem do ranking.")}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
       ${m.text ? html`<${Card}><${Markdown} text=${m.text} level=${4} /><//>` : null}
       <${Card} title=${tr("Pronto quando")}>${m.done_when.length ? html`<ul class="rows">${m.done_when.map((r) => html`<li>
@@ -553,6 +554,9 @@ function Milestone({ data, resource, tick, wrote }) {
     ${asking === "date" ? html`<${FormDialog} title=${tr("Mudar a data de {name}", { name: on.name })} action=${tr("Mudar data")} onClose=${() => setAsking("")}
       onSubmit=${(v) => save("milestone-date")({ milestone: on.id, was: on.due || "", ...v })} fields=${[{ name: "due", label: tr("Nova data"), type: "date", value: on.due || "" },
         { name: "why", label: tr("Motivo da mudança") }]} note=${tr("As stories compartilhadas passam a valer pelo marco mais próximo.")} />` : null}
+    ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono de {name}", { name: on.name })} action=${tr("Trocar")} onClose=${() => setAsking("")}
+      onSubmit=${(v) => save("milestone-owner")({ milestone: on.id, owner: v.owner || "", was: on.owner_id || "" })}
+      fields=${[{ name: "owner", label: tr("Dono"), value: on.owner_id || "", optional: true, options: (data.people || []).map((p) => [p.id, p.name]) }]} />` : null}
     ${asking === "link" ? html`<${FormDialog} title=${tr("Ligar uma spec a {name}", { name: on.name })} action=${tr("Ligar")} onClose=${() => setAsking("")}
       onSubmit=${(v) => save("milestone-link")({ milestone: on.id, ...v })} fields=${[{ name: "spec", label: tr("Spec"), options: data.specs.map((s) => [s.id, `#${s.id} ${s.title}`]) }]} />` : null}
     ${asking === "run" ? html`<${Run} command=${m.command} onClose=${() => setAsking("")} />` : null}<//>`;
