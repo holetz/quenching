@@ -16,6 +16,7 @@ import json
 import re
 
 from quenching.common.output import say as print
+from quenching.specs import effort
 from quenching.specs import forecast as fc
 from quenching.specs import iterations
 from quenching.specs.backends import open_backend
@@ -151,7 +152,11 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
     obj = {**_head(ctx), "throughput": throughput, "sle": sle, "production": prod,
            "aging": {"count": len(aged),
                      "overSle": sum(1 for r in aged if r["flag"] == "over-sle"),
-                     "specs": aged}}
+                     "specs": aged},
+           "estimates": effort.estimate_ratios(
+               ctx["archived"], ctx["store"]["events"],
+               fc.add_days(ctx["day"], -(policy["historyDays"] - 1)), ctx["day"],
+               policy["minSamples"])}
     if args.json:
         obj["series"] = fc.series(ctx["open"], ctx["archived"], ctx["store"]["events"],
                                   ctx["rows"], sle, policy, ctx["day"])
@@ -165,6 +170,7 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
     else:
         lines.append("  SLE: " + _insufficient_line(sle))
     lines += _production_lines(prod)
+    lines.append(effort.ratios_text(obj["estimates"]))
     lines.append(f"  aging WIP: {len(aged)} in progress, {obj['aging']['overSle']} over the SLE")
     for r in aged:
         lines.append(f"    {str(r['id']):<8} {r['ageDays']:>4}d  {r['flag']:<20} "

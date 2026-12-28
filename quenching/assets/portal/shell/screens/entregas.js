@@ -38,7 +38,8 @@ const effortText = (effort) => tr("agente {agent} · pessoas {human}",
   { agent: minutesText(effort.agent), human: minutesText(effort.human) });
 
 function Table({ rows }) {
-  return html`<div class="scroll-x"><table class="table marco-table"><thead><tr><th>${tr("Entrega")}</th><th>${tr("Situação")}</th>
+  return html`<p class="note">${tr("No esforço que falta, o que vem do histórico entra pela média do grupo.")}</p>
+    <div class="scroll-x"><table class="table marco-table"><thead><tr><th>${tr("Entrega")}</th><th>${tr("Situação")}</th>
       <th>${tr("Data")}</th><th>${tr("Previsão")}</th><th>${tr("Concluído")}</th><th>${tr("Esforço que falta")}</th>
       <th>${tr("Impedimentos")}</th></tr></thead>
     <tbody>${rows.map((r) => html`<tr key=${r.id} data-delivery=${r.id}>

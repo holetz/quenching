@@ -104,13 +104,20 @@ def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]
     """`(rows, replay memo)`: the measured specs and what their backtest answered. A long-lived
     reader makes them once per content of the archive and of the feed, and keeps only a complete
     read of one content. `infos` are documents already read, the whole archive among them; with
-    none, the whole archive is parsed: the builders count the specs with no measure too."""
+    none, the documents that carry a measured time are parsed, and the rest of the archive only
+    when those name one builder: the builders count the specs with no measure too, and nothing
+    else of them changes the answer."""
     key = _history_key(backend)
 
     def make():
         events, complete = _events(backend)
         if infos is None:
-            archived = backend.read_archived_marked("")
+            archived = backend.read_archived_marked("agentTime")
+            if len(effort.done_builders(archived, events)) == 1:
+                timed = {str(i["id"]) for i in archived}
+                rest = backend.read_specs([s["id"] for s in backend.list_specs("archive")
+                                           if str(s["id"]) not in timed])
+                archived += [i for i in rest.values() if i]
         else:
             archived = [i for i in infos.values() if i.get("phase") == "archive"]
         made = effort.measured(archived, events), {}
@@ -203,7 +210,17 @@ def _concluded_line(done: dict | None) -> str:
     apart = "" if done["background"] is None else f" + {done['background']:g} min of background jobs"
     if done["backgroundOpen"]:
         apart += f" ({done['backgroundOpen']} with no result)"
-    return f"\n  measured {got} active{times}{apart}; before it was written: {said}"
+    fixed = ""
+    recorded = done["recorded"]
+    if recorded:
+        fixed = f"; recorded estimate {recorded['minutes']} min"
+        if recorded["notCounted"] == "after-start":
+            fixed += ", changed after the build started: not a forecast"
+        elif recorded["notCounted"]:
+            fixed += ", the store does not say when the build started: not a forecast"
+        elif done["ratio"] is not None:
+            fixed += f", measured {done['ratio']:g}x of it"
+    return f"\n  measured {got} active{times}{apart}{fixed}; before it was written: {said}"
 
 
 def cmd_effort(args, root: str, out: Emitter) -> int:

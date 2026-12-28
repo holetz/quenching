@@ -261,7 +261,7 @@ export function effortSides(data, dropped) {
   const unbased = agent.basis === "none" ? tr("fixado sem base de comparação no histórico") : "";
   let left;
   if (data.concluded) {
-    const { measured, before, times, background, backgroundOpen } = data.concluded;
+    const { measured, before, times, background, backgroundOpen, recorded, ratio } = data.concluded;
     left = {
       minutes: measured, kind: tr("medido"),
       lines: [
@@ -272,7 +272,11 @@ export function effortSides(data, dropped) {
           : before ? tr("sem comparação: em {date}, quando a spec foi escrita, o store não tinha base", { date: shortDate(before.asOf) })
             : tr("sem comparação: o store não diz quando a spec foi escrita"),
         times !== null ? tr("levou {times}x o p50 previsto", { times: formatNumber(times) }) : "",
-        pinned ? tr("valor {time} {fixed}; fora da comparação", { time: minutesText(agent.minutes), fixed: fixedLine(agent, names) }) : "",
+        recorded ? tr("estimativa registrada: {time}", { time: minutesText(recorded.minutes) }) : "",
+        recorded && pinned ? fixedLine(agent, names) : "",
+        recorded && recorded.notCounted === "after-start" ? tr("alterada depois do início da construção: não conta como previsão") : "",
+        recorded && recorded.notCounted === "start-unknown" ? tr("o store não diz quando a construção começou: não conta como previsão") : "",
+        ratio === null || ratio === undefined ? "" : tr("levou {ratio}x a estimativa registrada", { ratio: formatNumber(ratio) }),
       ],
       warnings: before && before.warnings,
     };

@@ -539,6 +539,22 @@ class TheFlowVerb(Fixture):
         self.assertEqual({"old": "over-sle", "fresh": "ok"}, flags)
         self.assertEqual(1, obj["aging"]["overSle"])
 
+    def test_flow_compares_the_recorded_estimates_with_the_measured_time(self):
+        for n, (size, minutes) in enumerate([(1, 60)] * 9 + [(4, 30)]):
+            self.backend.create_spec("archive", doc(
+                f"timed {n}", outcome="done", reviewed=f"{{date: {TODAY}}}",
+                agentTime=f"{{total: {minutes}}}",
+                agentEffort="{minutes: 30, via: agent, date: 2026-11-01}")
+                + "\n## Tasks\n\n### 1. A\n\n" + "- [x] 1.1 t\n" * size)
+        _, obj = self.call(self.cmd.cmd_flow)
+        got = obj["estimates"]
+        self.assertEqual(({"specs": 10, "ratio": 1.9}, {"specs": 9, "ratio": None},
+                          {"specs": 1, "ratio": None}, 0),
+                         (got["all"], got["bySize"]["1-3"], got["bySize"]["4-7"], got["notCounted"]))
+        _, text = run_verb(self.cmd.cmd_flow, self.root, as_json=False)
+        self.assertIn("1.9x over 10 specs", text)
+        self.assertIn("no number (9 of 10 specs needed)", text)
+
     def test_the_production_block_names_the_lead_time_and_the_wait_for_the_promote(self):
         code, obj = self.call(self.cmd.cmd_flow)
         prod = obj["production"]
