@@ -224,13 +224,13 @@ def _concluded_line(done: dict | None) -> str:
     return f"\n  measured {got} active{times}{apart}{fixed}; before it was written: {said}"
 
 
-def _attention(info: dict) -> dict | None:
-    """`{minutes, outside, estimate}` of a spec's `humanTime`, beside the recorded estimate; None
-    with no measure and nothing added."""
+def _attention(info: dict) -> dict:
+    """`{measured, minutes, reason, outside, scope, estimate}` of a spec's `humanTime`, beside the
+    recorded estimate. With no measure `measured` is False and `minutes` None, never 0; `reason` is
+    why the agent's time has none either, where that is stored."""
     fm = info.get("frontmatter") or {}
     rec = fm.get("humanTime")
-    if not isinstance(rec, dict) or not ({"minutes", "outside"} & set(rec)):
-        return None
+    rec = rec if isinstance(rec, dict) else {}
     got = {}
     for name, kind in (("minutes", float), ("outside", int)):
         try:
@@ -238,19 +238,21 @@ def _attention(info: dict) -> dict | None:
         except (KeyError, TypeError, ValueError, OverflowError):
             got[name] = None
     held = effort.fixed(fm.get(effort.HUMAN_RECORD))
-    return {**got, "scope": "session", "estimate": effort.human_view(held)["total"]}
+    agent = fm.get("agentTime")
+    measured = got["minutes"] is not None
+    reason = None if measured or not isinstance(agent, dict) else agent.get("reason")
+    return {"measured": measured, **got, "reason": reason, "scope": "session",
+            "estimate": effort.human_view(held)["total"]}
 
 
-def _attention_line(got: dict | None) -> str:
-    if not got:
-        return ""
-    said = ["not measured" if got["minutes"] is None
-            else f"{got['minutes']:g} min in the sessions (those only, a floor)"]
+def _attention_line(got: dict) -> str:
+    said = [f"not measured{' (' + got['reason'] + ')' if got['reason'] else ''}" if not got["measured"]
+            else f"{got['minutes']:g} min (those only, a floor)"]
     if got["outside"] is not None:
         said.append(f"{got['outside']} min outside, as a person added")
     if got["estimate"] is not None:
         said.append(f"estimated {got['estimate']} min")
-    return "\n  attention measured: " + "; ".join(said)
+    return "\n  attention in the sessions: " + "; ".join(said)
 
 
 def _write_outside(args, out: Emitter, backend, info: dict) -> int:
@@ -276,7 +278,7 @@ def _write_outside(args, out: Emitter, backend, info: dict) -> int:
         backend.write_spec(info, text)
     got = _attention({"frontmatter": parse_frontmatter(text)})
     out.emit(args.json, {"ok": True, "id": info["id"], "attention": got},
-             f"{info['id']}{_attention_line(got) or ' — no attention recorded'}")
+             f"{info['id']}{_attention_line(got)}")
     return 0
 
 

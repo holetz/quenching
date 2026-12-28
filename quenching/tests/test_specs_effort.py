@@ -498,7 +498,8 @@ class TheVerb(unittest.TestCase):
         self.assertIsNone(self.effort()[1]["concluded"])     # an open spec concludes nothing
 
     def test_outside_minutes_are_one_number_shown_beside_the_estimate(self):
-        self.assertIsNone(self.effort()[1]["attention"])
+        got = self.effort()[1]["attention"]
+        self.assertEqual((False, None, None), (got["measured"], got["minutes"], got["outside"]))
         self.person_fixes()
         code, obj = self.effort(outside="30")
         self.assertEqual((0, 30, None), (code, obj["attention"]["outside"], obj["attention"]["minutes"]))

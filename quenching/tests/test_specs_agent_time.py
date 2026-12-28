@@ -18,6 +18,7 @@ from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
 from quenching.session import spec_sessions, transcript  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
+from quenching.specs.commands import effort as effort_command  # noqa: E402
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
 
@@ -718,6 +719,35 @@ class AgentTimeTests(unittest.TestCase):
         self.typed("s1", 0, 10)
         self.run_verb(self.ids[0], "--write")
         self.assertIsNone(self.human(self.ids[0]))
+
+    def read_effort(self, sid, *argv):
+        args = cli.build_parser()[0].parse_args(["effort", sid, *argv])
+        buffer = io.StringIO()
+        with mock.patch.object(effort_command, "open_backend", return_value=(self.backend, None)), \
+                contextlib.redirect_stdout(buffer):
+            effort_command.cmd_effort(args, str(self.repo), agent_time.Emitter())
+        return buffer.getvalue()
+
+    def test_after_a_session_of_two_specs_the_read_of_each_says_not_measured(self):
+        self.store([(0, 10)])
+        self.typed("s0", 0, 10)
+        self.claim("s0", self.ids[0])
+        self.claim("s0", self.ids[1])
+        for sid in self.ids:
+            self.run_verb(sid, "--write")
+            got = json.loads(self.read_effort(sid, "--json"))["attention"]
+            self.assertEqual((got["measured"], got["minutes"], got["reason"]), (False, None, "no-session"))
+            text = self.read_effort(sid)
+            self.assertIn("attention in the sessions: not measured (no-session)", text)
+            self.assertNotIn("0 min (those only", text)
+
+    def test_one_lone_message_is_a_measured_zero(self):
+        self.store([(0, 10)])
+        self.typed("s0", 0)
+        self.run_verb(self.ids[0], "--write")
+        got = json.loads(self.read_effort(self.ids[0], "--json"))["attention"]
+        self.assertEqual((got["measured"], got["minutes"]), (True, 0.0))
+        self.assertIn("attention in the sessions: 0 min (those only", self.read_effort(self.ids[0]))
 
     def test_a_session_that_works_two_specs_gives_neither_its_attention(self):
         self.typed("s0", 0, 10)

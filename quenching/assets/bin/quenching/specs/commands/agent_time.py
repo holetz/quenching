@@ -379,8 +379,9 @@ def record(found: dict, background: dict | None = None) -> dict | None:
 
 
 def attention_of(keys, moments: dict) -> dict:
-    """`key -> engaged seconds` of the sessions of `keys` read here, each instant in one only."""
-    spans = {key: active_time.engaged(moments[key]) for key in keys if key in moments}
+    """`key -> engaged seconds` of the sessions of `keys` where this machine reads a moment of the
+    person, each instant in one only: a lone moment is a measured 0, none at all is no measure."""
+    spans = {key: active_time.engaged(moments[key]) for key in keys if moments.get(key)}
     found, covered = {}, []
     for key in sorted(spans, key=lambda k: (spans[k][:1], k)):
         grown = active_time.merge([*covered, *spans[key]])
@@ -407,10 +408,10 @@ def with_human_time(info: dict, text: str, moments: dict, replace: bool) -> str:
             kept[key] = seconds
     kept = {key: kept[key] for key in sorted(kept) if key in keys}
     total = round(sum(kept.values()) / 60, 1)
-    if kept == stored or not (total or stored):
+    if kept == stored:
         return text
     new = {"minutes": total, "scope": "session", "date": today(),
-           "bySession": " ".join(f"{key}:{s}" for key, s in kept.items())} if total else {}
+           "bySession": " ".join(f"{key}:{s}" for key, s in kept.items())} if kept else {}
     if "outside" in old:
         new["outside"] = old["outside"]
     return (set_frontmatter_record(text, "humanTime", new) if new

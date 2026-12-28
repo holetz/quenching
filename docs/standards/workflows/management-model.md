@@ -842,14 +842,17 @@ written by `cq specs agent-time` beside `agentTime`, numbers and session digests
 
 - **Engaged time.** The sum of the pauses of at most **15 minutes** (`active_time.PERSON_PAUSE`) between two
   consecutive moments of the person in one session: a message they typed, or their answer to a question or a plan
-  approval. One lone moment is no time. Meetings and a review in the browser leave no trace, so it is a floor.
+  approval. One lone moment is a measured 0; no moment at all is no measure. Meetings and a review in the browser
+  leave no trace, so it is a floor.
 - **Not the person.** A subagent's session, and what the harness writes as a user record.
 - **Several specs.** Its sessions are the ones `agentTime` holds, so a session that worked two specs is in neither.
   Two specs worked in parallel sessions can each count the same minutes.
 - **Outside.** `cq specs effort <id> --outside N` stores what a person says they spent elsewhere (0 withdraws it).
   It is never added into `minutes`, and nobody is asked for it.
-- **Read.** `effort` returns `attention: {minutes, outside, scope, estimate}`, `estimate` being the fixed
-  `humanEffort` total. It never says who, and nothing ranks people by it.
+- **Read.** `effort` always returns `attention: {measured, minutes, reason, outside, scope, estimate}`, `estimate`
+  being the fixed `humanEffort` total. With no measure it says `not measured` (`measured: false`, `minutes: null`,
+  never 0), with `agentTime.reason` where one is stored: a session of several specs gives none, and nothing is
+  split. It never says who, and nothing ranks people by it.
 
 **The history's estimate** (spec 2801) covers the agent's minutes only.
 
