@@ -7,6 +7,8 @@ not name its sessions: `--replace` rewrites it only when this machine reproduces
 `--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason. A spec
 with no session here, or whose store cannot be read, gets no measure and the reason, never a zero:
 a run of one spec stores that reason as `agentTime: {reason, date}`, which the next measure replaces.
+`--coverage` writes nothing: it counts the `done` specs with a measure by builder and month, and lists
+the ones without it that this machine's sessions can still measure.
 `--all` covers the concluded (archived) specs in one local write. With one spec, a Claude Code
 session last written before the spec's `date` is not read: it cannot hold work on it.
 Reading the sessions has a time limit (`--time-limit`): reached, nothing is measured or written, never a partial number."""
@@ -29,8 +31,11 @@ from quenching.session.worktrees import removed_slot, same_repository
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
+from quenching.specs.effort import builder_of
+from quenching.specs.forecast import departure_of, feed_events
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record
 from quenching.specs.parse.records import record_of
+from quenching.specs.schema import is_done
 
 MEASURED = ("total", "elapsed", "sessions", "runtime")
 COMPARED = (*MEASURED, "permissionWait", "bySession")
@@ -313,6 +318,39 @@ def measure_of(info: dict) -> dict:
     return {} if "reason" in rec else rec
 
 
+def coverage(backend, infos: dict) -> list[dict]:
+    """`{builder, month, done, measured}` of the `done` specs, with the stored `reasons` counted."""
+    try:
+        events = feed_events(backend)
+    except BackendRefusal:
+        events = {}
+    rows: dict = {}
+    for sid, info in infos.items():
+        if not info or not is_done(info.get("frontmatter") or {}):
+            continue
+        mine = events.get(sid, [])
+        month = (departure_of(info, mine)[0] or "unknown")[:7]
+        key = month, builder_of(info, mine) or "unknown"
+        row = rows.setdefault(key, {"builder": key[1], "month": month, "done": 0, "measured": 0})
+        row["done"] += 1
+        row["measured"] += bool(measure_of(info).get("total"))
+        if reason := record_of(info, "agentTime").get("reason"):
+            row.setdefault("reasons", {})
+            row["reasons"][reason] = row["reasons"].get(reason, 0) + 1
+    return [rows[key] for key in sorted(rows)]
+
+
+def _emit_coverage(args, out: Emitter, rows: list, recoverable: list | None, unavailable: dict) -> int:
+    lines = [f"  {r['month']:<9}{r['builder']:<20}{r['measured']:>4} of {r['done']:<4} measured"
+             + "".join(f"  {why} {n}" for why, n in r.get("reasons", {}).items()) for r in rows]
+    if recoverable is not None:
+        lines.append(f"recoverable here: {', '.join(recoverable) or 'none'}")
+    lines += [f"  ! {name}: {why}" for name, why in unavailable.items()]
+    out.emit(args.json, {"ok": True, "coverage": rows, "recoverable": recoverable,
+                         "unavailable": unavailable}, "\n".join(lines))
+    return FINDINGS if unavailable else OK
+
+
 def reproduces(old: dict, sessions: list) -> bool:
     """Whether this machine's sessions give a record with no `bySession` its exact numbers, counted
     as they were then: every copy a session, aborted calls left in their messages."""
@@ -443,6 +481,12 @@ def field_changes(pending: list) -> list:
 
 def cmd_agent_time(args, root: str, out: Emitter) -> int:
     spec = args.spec or args.spec_id
+    if args.coverage:
+        if spec or args.write or args.replace or args.overwrite:
+            return out.emit_err(args.json, {"code": "sp-agent-time-scope", "exit": 2,
+                                            "message": "--coverage reads the whole history and "
+                                                       "writes nothing: pass it alone"})
+        args.all = True
     if bool(spec) == args.all:
         return out.emit_err(args.json, {"code": "sp-agent-time-scope", "exit": 2,
                                         "message": "name one spec id or pass --all, not both"})
@@ -560,6 +604,12 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                       "was": record_of(info, "agentTime")["total"],
                       "total": float(now) if now else None})
     pending = list(texts.values())
+    if args.coverage:
+        # A session that could not be read leaves what can be recovered unknown, never empty.
+        recoverable = None if unavailable else sorted(
+            (m["id"] for m in measured if "was" not in m
+             and is_done(infos[m["id"]].get("frontmatter") or {})), key=int)
+        return _emit_coverage(args, out, coverage(backend, infos), recoverable, unavailable)
     written = 0
     if args.write and pending:
         try:

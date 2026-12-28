@@ -550,6 +550,33 @@ class AgentTimeTests(unittest.TestCase):
         _, got = self.run_verb(self.ids[1], "--write")
         self.assertEqual((got["written"], self.stored(self.ids[1])["reason"]), (1, "no-session"), got)
 
+    def test_coverage_counts_by_builder_and_month_and_lists_what_is_recoverable_here(self):
+        for sid, owner in zip(self.ids, ("ana", "bia")):
+            info = self.backend.read_specs([sid])[sid]
+            text = info["text"].replace("outcome: done", f"outcome: done\nowner: {owner}\n"
+                                        "reviewed: {date: 2026-12-02}")
+            self.backend.write_spec(info, text)
+        before = dict(self.backend.docs)
+        code, got = self.run_verb("--coverage")
+        self.assertEqual((code, got["recoverable"]), (0, [self.ids[0]]), got)
+        self.assertEqual(got["coverage"], [
+            {"builder": who, "month": "2026-12", "done": 1, "measured": 0} for who in ("ana", "bia")])
+        self.assertEqual(before, self.backend.docs)
+        self.run_verb(self.ids[0], "--write")
+        self.run_verb(self.ids[1], "--write")
+        _, got = self.run_verb("--coverage")
+        self.assertEqual(got["recoverable"], [], got)
+        self.assertEqual([(r["measured"], r.get("reasons")) for r in got["coverage"]],
+                         [(1, None), (0, {"no-session": 1})])
+
+    def test_coverage_says_what_it_could_not_read_and_takes_no_other_scope(self):
+        code, got = self.run_verb("--coverage", "--time-limit", "0.000001")
+        self.assertEqual((code, got["recoverable"]), (1, None), got)
+        self.assertIn("time-limit", got["unavailable"])
+        for extra in ((self.ids[0],), ("--write",)):
+            code, got = self.run_verb("--coverage", *extra)
+            self.assertEqual((code, got["code"]), (2, "sp-agent-time-scope"))
+
     def test_without_write_nothing_is_stamped(self):
         _, got = self.run_verb(self.ids[0])
         self.assertEqual((got["written"], got["measured"][0]["total"]), (0, 20.0))

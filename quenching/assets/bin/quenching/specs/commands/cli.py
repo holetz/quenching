@@ -917,6 +917,8 @@ def _add_inspection(sub) -> None:
                                                     "machine's sessions"))
     add_spec(sp, False)
     sp.add_argument("--all", action="store_true", help="every concluded spec")
+    sp.add_argument("--coverage", action="store_true",
+                    help="measured specs by builder and month, and those recoverable here; writes nothing")
     sp.add_argument("--write", action="store_true", help="stamp `agentTime` (default: report only)")
     sp.add_argument("--replace", action="store_true",
                     help="lower or drop this machine's stored sessions; rewrite a record with no "

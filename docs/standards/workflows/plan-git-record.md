@@ -375,6 +375,11 @@ reason as `agentTime: {reason, date}`: `no-session`, `no-time`, `held-elsewhere`
 `unreadable-source`. A later measure replaces it. A run with `--all` stores none, so one machine does
 not stamp its own gaps on everybody's specs, and a stored measure is never replaced by a reason.
 
+`agent-time --coverage` writes nothing. It counts the `done` specs and the measured ones by builder
+and month, with the stored reasons, and lists as `recoverable` those without a measure that this
+machine's sessions can still measure, which `--all --write` stores. It reads the sessions under the
+same time limit; when it cannot, `recoverable` is null and `unavailable` says why.
+
 ## The branch also carries a git-native mark, outside any frontmatter record
 
 Beside `branch:`, `pr:` and `merge:` above, `/quenching-specs execute` writes one more signal that is
