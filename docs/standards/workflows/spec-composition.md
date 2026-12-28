@@ -4,7 +4,7 @@ title: Spec composition contract
 description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels (story and feature read off the composition, epic declared by the `level` key), the member's state read from its own document and never ticked, the `link add`, `link remove` and `link move` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
 resource: quenching/assets/bin/quenching/specs/parse/epics.py, quenching/assets/bin/quenching/specs/parse/tasks.py, quenching/assets/bin/quenching/specs/parse/derive.py, quenching/assets/bin/quenching/specs/members.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/cards.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/portal/panels/tarefas.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, composition, orchestration]
-timestamp: 2026-12-22
+timestamp: 2026-12-28
 audience: both
 authority: current
 source: spec 2137 (spec composition); retired with epics.md (spec 2137, 2026-11-01); the declared epic of spec 2756
@@ -161,6 +161,10 @@ addition is two writes and can leave a spec in no parent or in two, so a move is
 - `--from` is what the person saw. A spec no longer listed there refuses the whole move
   (`sp-link-moved`, naming where it is), checked on every attempt of the write. Without `--from` the
   spec must have no home; without `--to` it leaves its home and stays loose.
+- The move is one write sent at once, never kept pending: it is judged on what the remote holds with
+  the clone's unsent writes over it, and judged again after a lost push, so of two clones that move
+  one spec the second is refused. The unsent writes go in the same push; a refused move leaves them
+  pending. Offline the move is refused and nothing is saved.
 - The level is checked, unlike `link add`, which other flows depend on: a feature takes stories, an
   epic takes features and stories, an epic goes nowhere, and a story under a feature takes no member
   (`sp-link-level`). A spec never goes under its own descendant (`sp-link-member-cycle`).

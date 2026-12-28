@@ -16,6 +16,7 @@ from quenching.specs import claims
 from quenching.specs.backends.git import GitBackend
 from quenching.specs.backends.memory import MemoryBackend
 from quenching.specs.commands import epic as epic_cmd
+from quenching.specs.parse.derive import derive_info
 from quenching.specs.parse.epics import parse_items
 
 
@@ -123,6 +124,94 @@ class OneCommit(store.GitStoreFixture):
         held = GitBackend(self.path).read_specs([self.a, self.b])
         self.assertEqual([[], [self.one]],
                          [[i["spec"] for i in parse_items(held[str(k)])] for k in (self.a, self.b)])
+
+
+class TwoClones(store.GitStoreFixture):
+    """Two clones of one store: the parent is judged on what the remote holds."""
+
+    def setUp(self):
+        super().setUp()
+        self.first, self.second = self.clone("a"), self.clone("b")
+        backend = GitBackend(self.first)
+        self.one, self.two, self.e2, self.e3, self.e4 = [
+            backend.create_spec("plans", doc(t, fm=fm)).rsplit("/", 1)[1].split(".")[0]
+            for t, fm in (("One", ""), ("Two", ""), *((f"Epic {n}", "level: epic\n") for n in "234"))]
+        link(backend, self.e2, self.one)
+        link(backend, self.e2, self.two)
+        backend.push()
+        GitBackend(self.second).fetch_now()      # b has seen this state, and nothing after it
+
+    def members(self, composite):
+        """Off the remote itself."""
+        info = derive_info({"phase": "plans"}, self.remote_file(f"specs/{composite}.md"))
+        return [i["spec"] for i in parse_items(info)]
+
+    def move(self, path, *specs, **kw):
+        """One run of the verb and the sync that follows it, as a person does them."""
+        rc, got = move(GitBackend(path), *specs, **kw)
+        if not rc:
+            GitBackend(path).push()
+        return rc, got
+
+    def homes(self):
+        return [self.members(e) for e in (self.e2, self.e3, self.e4)]
+
+    def epic_left_unsent(self):
+        return GitBackend(self.second).create_spec(
+            "plans", doc("Epic 5", fm="level: epic\n"), push=False).rsplit("/", 1)[1].split(".")[0]
+
+    def test_the_second_mover_is_refused_and_the_spec_keeps_one_home(self):
+        self.assertEqual(0, self.move(self.first, self.one, source=self.e2, dest=self.e3)[0])
+        rc, got = self.move(self.second, self.one, source=self.e2, dest=self.e4)
+        self.assertEqual((2, "sp-link-moved", [self.e3]), (rc, got.get("code"), got.get("homes")), got)
+        self.assertIn("run the move again", got["message"])
+        self.assertEqual([[self.two], [self.one], []], self.homes())
+
+    def test_a_move_with_no_to_or_no_from_is_judged_on_the_remote_too(self):
+        self.assertEqual(0, self.move(self.first, self.one, source=self.e2, dest=self.e3)[0])
+        rc, got = self.move(self.second, self.one, source=self.e2)
+        self.assertEqual((2, "sp-link-moved"), (rc, got.get("code")), got)
+        self.assertEqual(0, self.move(self.first, self.two, source=self.e2)[0])
+        GitBackend(self.second).fetch_now()
+        self.assertEqual(0, self.move(self.first, self.two, dest=self.e3)[0])
+        rc, got = self.move(self.second, self.two, dest=self.e4)
+        self.assertEqual((2, "sp-link-moved"), (rc, got.get("code")), got)
+        self.assertEqual([[], [self.one, self.two], []], self.homes())
+
+    def test_a_push_that_lands_between_the_judgment_and_the_send_is_judged_again(self):
+        backend = GitBackend(self.second)
+        send, raced = backend._push, []
+
+        def push(*args, **kwargs):
+            if not raced:
+                raced.append(self.move(self.first, self.one, source=self.e2, dest=self.e3)[0])
+            return send(*args, **kwargs)
+
+        with mock.patch.object(backend, "_push", push):
+            rc, got = move(backend, self.one, source=self.e2, dest=self.e4)
+            if not rc:
+                backend.push()
+        self.assertEqual([0], raced)
+        self.assertEqual((2, "sp-link-moved"), (rc, got.get("code")), got)
+        self.assertEqual([[self.two], [self.one], []], self.homes())
+
+    def test_moves_of_two_specs_of_one_epic_both_land(self):
+        self.assertEqual(0, self.move(self.first, self.one, source=self.e2, dest=self.e3)[0])
+        rc, got = self.move(self.second, self.two, source=self.e2, dest=self.e4)
+        self.assertEqual(0, rc, got)
+        self.assertEqual([[], [self.one], [self.two]], self.homes())
+
+    def test_a_refused_move_leaves_the_unsent_writes_of_the_clone_whole(self):
+        five = self.epic_left_unsent()
+        before = self.unsent(GitBackend(self.second))
+        self.assertEqual(0, self.move(self.first, self.one, source=self.e2, dest=self.e3)[0])
+        rc, got = move(GitBackend(self.second), self.one, source=self.e2, dest=five)
+        self.assertEqual((2, "sp-link-moved"), (rc, got.get("code")), got)
+        self.assertEqual(before, self.unsent(GitBackend(self.second)))
+        rc, got = move(GitBackend(self.second), self.one, source=self.e3, dest=five)
+        self.assertEqual(0, rc, got)                    # the epic created just before takes it
+        self.assertEqual([self.one], self.members(five))
+        self.assertEqual([[self.two], [], []], self.homes())
 
 
 if __name__ == "__main__":
