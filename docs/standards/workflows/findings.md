@@ -263,9 +263,10 @@ links the two.
 **Who may.** Whoever `gh` says may push to quenching, asked at run time. No `gh`, another account, no
 answer in 10 seconds or a refused push: nothing fails, and the finding stays with the reason (`kept`).
 
-**From which state.** Only `open` and `waiting`. One in `repair` or `spec` is somebody's work. One not
-sent yet, one that came here by return, and one whose values say nothing (`other`, or no code and no
-step) stay too, each named in `left` with why.
+**From which state.** Only `open` and `waiting`. One in `repair` is somebody's work. It stays, and so
+do one not sent yet, one that came here by return, and one whose values say nothing (`other`, or no
+code and no step), each named in `left` with why. One a spec took (`spec`) is no open one: it is
+neither returned nor named.
 
 **Once.** The mark writes the field `returned`, the day, and a finding that has it is not returned
 again: reopened, it ends in the origin like any other. A defect still there after that is a new
