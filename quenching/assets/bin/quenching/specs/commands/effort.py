@@ -104,13 +104,13 @@ def _held_history(backend, infos: dict | None = None) -> tuple[list[dict], dict]
     """`(rows, replay memo)`: the measured specs and what their backtest answered. A long-lived
     reader makes them once per content of the archive and of the feed, and keeps only a complete
     read of one content. `infos` are documents already read, the whole archive among them; with
-    none, only the archived documents that carry a measure are parsed."""
+    none, the whole archive is parsed: the builders count the specs with no measure too."""
     key = _history_key(backend)
 
     def make():
         events, complete = _events(backend)
         if infos is None:
-            archived = backend.read_archived_marked("agentTime")
+            archived = backend.read_archived_marked("")
         else:
             archived = [i for i in infos.values() if i.get("phase") == "archive"]
         made = effort.measured(archived, events), {}
@@ -146,8 +146,7 @@ def agent_history(backend):
 
 def store_history(store: dict):
     """`agent_history` over a `forecast.read_store` already held, so nothing is read again."""
-    return effort.estimator(lambda: effort.measured(
-        [i for i in store["archived"] if "agentTime" in i["text"]], store["events"]))
+    return effort.estimator(lambda: effort.measured(store["archived"], store["events"]))
 
 
 def scope_effort(backend, infos: dict, stories: list[str]) -> tuple[dict, dict]:

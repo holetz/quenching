@@ -124,7 +124,11 @@ def builder_of(info: dict, events: list) -> str | None:
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
     first. `start`/`end` bound the instant it left, a bare day covering the whole day, and
-    `captured` is the day the spec was written. A time off the scale is left out."""
+    `captured` is the day the spec was written. A time off the scale is left out. `several` says
+    whether more than one person built the `done` specs, the ones with no row included."""
+    builders = {builder_of(info, events.get(str(info["id"]), []))
+                for info in archived if is_done(info.get("frontmatter") or {})}
+    several = len(builders - {None}) > 1
     rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
@@ -144,7 +148,7 @@ def measured(archived: list[dict], events: dict) -> list[dict]:
                      "tasks": bucket_of(info), "start": at[-1] if via == "event" else day,
                      "end": at[-1] if via == "event" else f"{day}T~",
                      "captured": _day(info.get("date") or fm.get("date")),
-                     "builder": builder_of(info, mine)})
+                     "builder": builder_of(info, mine), "several": several})
     rows.sort(key=lambda r: (r["end"], str(r["spec"])))
     return rows
 
@@ -342,8 +346,7 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     warnings = _warnings(pool, complexity, tasks, method, fell_back, test)
     builders = {r.get("builder") for r in peers}
     # Where one person builds everything the sentence is always true and says nothing.
-    several = len({r.get("builder") for r in others} - {None}) > 1
-    if several and len(builders) == 1 and None not in builders:
+    if any(r.get("several") for r in others) and len(builders) == 1 and None not in builders:
         warnings.append("every sample was built by one person: the range describes their machine "
                         "and pace, not the team's")
     return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,

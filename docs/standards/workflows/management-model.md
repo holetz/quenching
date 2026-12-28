@@ -856,7 +856,8 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   either cut, when its complexity has fewer than 10 measured specs, when the method had no group for
   it, when it has no task count, and when every sample was built by one person (the actor of its
   first `branch` or `run` record, else its owner or only assignee; a sample with none says nothing).
-  The one-person warning needs a second builder among the measured specs.
+  The one-person warning needs a second builder among all the `done` specs,
+  measured or not.
 - **Answer.** The `effort` read adds `p50`, `p85`, `method`, `group`, `scaledFor`, `samples`, three
   `examples` with their ids, `warnings` and `backtest` to the agent's view; `minutes` is the p50
   unless a value is fixed. `covers: active` and the text say it is active time: the history leaves
