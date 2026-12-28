@@ -1485,6 +1485,19 @@
      ]
     },
     {
+     "title": "Project and Milestones",
+     "blocks": [
+      {
+       "ul": [
+        "With an active project selected, Project creates a story or a milestone already linked to it.",
+        "If linking fails, what was created still exists, outside the project, and the screen says which one.",
+        "Milestones is a table ordered by date, with the undated ones last. Delivered ones start hidden.",
+        "The detail of a milestone opens in the side panel; the address of the screen can point to it."
+       ]
+      }
+     ]
+    },
+    {
      "title": "The Portfolio",
      "blocks": [
       {

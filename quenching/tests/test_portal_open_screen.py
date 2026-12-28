@@ -309,7 +309,7 @@ const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
 const { ProjetoView } = await import(ROOT + "/screens/portfolio/projeto.mjs");
 const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
 const { SpecDetail } = await import(ROOT + "/js/detail.mjs");
-const screens = { gantt: html`<${GanttView} tick=${0} />`, marcos: html`<${MarcosView} tick=${0} item="unmerged" />`,
+const screens = { gantt: html`<${GanttView} tick=${0} />`, marcos: html`<${MarcosView} tick=${0} />`,
   projeto: html`<${ProjetoView} tick=${0} item="p" />`, board: html`<${Tarefas} view="board" tick=${0} />`,
   spec: html`<${SpecDetail} id=${SPEC} tick=${0} />` };
 for (const [name, tree] of Object.entries(screens)) {
@@ -660,22 +660,23 @@ for (const [text, notice] of [["o prazo é curto", /Nota registrada na #1/], ["d
 
     def test_a_reason_typed_for_a_milestone_is_not_sent_for_another(self):
         self.typing("""
-const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
+const { Detail } = await import(ROOT + "/js/detail.mjs");
 const marco = (id, over = {}) => ({ id, name: "Marco " + id, due: "2026-03-01", rows: [], totals: { remaining: 0, total: 0 }, command: "cq", situation: { word: "Em dia", tone: "ok" },
   forecast: null, waiting: 0, epics: 0, done_when: [], shared: [], history: [], impediments: 0, share: 0, stories: 0, ...over });
 const P = "/api/panels/portfolio/marcos";
-const marcos = (...ids) => ({ ...day, milestones: ids.map((id) => marco(id)), selected: ids.length ? marco(ids[0], { impediments: [] }) : null, specs: [] });
-routes[P] = [marcos("a", "b")];
-await draw(MarcosView, {}, 0);
-await click(root.all((n) => n.localName === "button" && n.text.trim() === "Mudar data")[0]);
+const marcos = (id) => ({ ...day, selected: marco(id, { impediments: [], projects: [] }), specs: [] });
+routes[P] = [marcos("a")];
+const target = { kind: "milestone", id: "a" };
+await draw(Detail, { target }, 0);
+await click(root.all((n) => n.attrs["data-test"] === "change-due")[0]);
 const box = root.all((n) => n.attrs.name === "why")[0];
 await write(box, "o fornecedor atrasou");
 let sent;
 const answer = globalThis.fetch;
 globalThis.fetch = async (path, init) => { if (init.method === "POST") sent = JSON.parse(init.body); return answer(path, init); };
-for (const now of [marcos("b"), marcos()]) {
+for (const now of [marcos("b"), marcos("c")]) {
   routes[P] = [now];
-  await draw(MarcosView, {}, (globalThis.turn = (globalThis.turn || 0) + 1));
+  await draw(Detail, { target }, (globalThis.turn = (globalThis.turn || 0) + 1));
   kept(box, "o fornecedor atrasou");
   assert.match(said(), /Mudar a data de Marco a/);
 }

@@ -261,6 +261,50 @@ class Capture(Portal):
         self.assertEqual(4, len(self.cli("list")[1]["specs"]))
 
 
+class MilestoneInProject(Portal):
+    def body(self, **fields):
+        return {"name": "Entrega", "due": "2099-05-01", "project": "programa-novo", "form_key": "m1", **fields}
+
+    def declared(self):
+        self.fresh_stores()
+        return [m["id"] for m in self.cli("milestones")[1]["milestones"]]
+
+    def test_a_milestone_is_born_linked_and_the_same_form_sent_again_creates_one(self):
+        self.make()
+        status, data = self.post("milestone-new", self.body())
+        self.assertEqual((200, "entrega", "programa-novo"), (status, data.get("milestone"), data.get("project")), data)
+        self.assertEqual((status, data), self.post("milestone-new", self.body()))
+        self.assertEqual(["entrega"], self.project()["milestones"])
+        self.assertEqual(["entrega", "m1"], sorted(self.declared()))
+
+    def test_an_unknown_project_and_a_person_who_may_not_link_create_nothing(self):
+        self.make()
+        self.assertEqual(404, self.post("milestone-new", self.body(project="nada"))[0])
+        GitBackend(self.path).write_config({"rolePolicy": {"mode": "enforce", "actions": {"prioritize": ["po", "dev"]}}})
+        GitBackend(self.path).push()
+        status, data = self.post("milestone-new", self.body(), actor="bia")
+        self.assertEqual(403, status, data)
+        self.assertEqual(["m1"], self.declared())
+
+    def test_a_link_that_fails_after_the_creation_says_the_milestone_exists(self):
+        self.make()
+        real = tarefas.Tarefas._retried
+
+        def refused(panel, ctx, argv):
+            if argv[0] == "project-set":
+                return 2, {"ok": False, "code": "sp-git-push-failed", "message": "no"}
+            return real(panel, ctx, argv)
+
+        with mock.patch.object(tarefas.Tarefas, "_retried", refused):
+            status, data = self.post("milestone-new", self.body())
+        self.assertNotEqual(200, status, data)
+        self.assertEqual(["entrega"], data["created"])
+        self.assertIn("`entrega`", data["error"])
+        self.assertEqual(data, self.post("milestone-new", self.body())[1])
+        self.assertEqual(["entrega", "m1"], sorted(self.declared()))
+        self.assertEqual([], self.project().get("milestones") or [])
+
+
 class RemovedProject(Portal):
     def gone(self, write, body):
         """`write` sent from a screen whose project another run removes between the read and the store write."""
@@ -346,6 +390,46 @@ await send();
 assert.deepEqual(sent.map((s) => s.was.name), ["Um", "Outro nome"]);
 assert.equal(done, 1);
 """)
+
+    def test_an_active_project_creates_inside_it_and_a_paused_one_says_why_not(self):
+        self.assertEqual(200, self.post("project-new", {"name": "p1"})[0])
+        active = self.get("projeto?id=p1")
+        paused = json.loads(json.dumps(active))
+        paused["selected"]["state"] = "paused"
+        self.node(narrow.FRAME + extension_shell.HOST + SENT + """
+const [active, paused] = ANSWERS;
+routes["/api/panels/portfolio/projeto"] = [active];
+routes["/api/panels/portfolio/milestone-new"] = [[502, { error: "ficou fora do projeto", created: ["entrega"] }]];
+routes["/api/panels/portfolio/project-link"] = [{ ok: true }];
+routes["/api/panels/portfolio/projects"] = [{ projects: [] }];
+const all = shell(tarefas(), { ...panel("portfolio", "Portfólio", [["projeto", "Projeto"]]), screen: ROOT + "/screens/portfolio.mjs" });
+location.hash = "#/portfolio/projeto/p1";
+await open(all);
+await rest(200);
+assert.ok(one("project-story"), said());
+one("project-milestone").click();
+await rest();
+const form = tagged("form")[0];
+const type = (name, value) => { const at = form.all((n) => n.attrs.name === name)[0]; at.value = value; const [kind, run] = at.on.input; run.call(at, { type: kind, target: at }); };
+type("name", "Entrega");
+type("due", "2099-05-01");
+await rest();
+const [kind, run] = form.on.submit;
+await run.call(form, { type: kind, preventDefault() {} });
+await rest(200);
+assert.equal(sent[0].project, "p1");
+assert.ok(sent[0].form_key, "no form key");
+one("milestone-relink").click();
+await rest(200);
+assert.deepEqual(sent[1], { project: "p1", add_milestones: ["entrega"] });
+assert.match(one("project-notice").text, /entrega/);
+routes["/api/panels/portfolio/projeto"] = [paused];
+await go("#/portfolio/projeto");
+await rest(200);
+assert.ok(!one("project-story") && !one("project-milestone"), "a paused project offers creation");
+assert.match(one("project-closed").text, /pausado/);
+process.exit(0);
+""".replace("ANSWERS", json.dumps([active, {**paused, "asked": ""}])))
 
     def test_no_button_acts_on_a_project_the_address_does_not_name(self):
         self.assertEqual(200, self.post("project-new", {"name": "p1"})[0])

@@ -92,6 +92,13 @@ class Screen(ProjectCase):
         self.assertLess(time.process_time() - started, 10.0)
 
 
+class CaptureFields(ProjectCase):
+    def test_the_read_offers_the_subjects_a_capture_in_the_project_asks(self):
+        read = self.panel.projeto(self.ctx, {})
+        board = self.tasks.board(self.ctx, {})
+        self.assertEqual((read["subjects"], read["default_subject"]), (board["subjects"], board["default_subject"]))
+
+
 class Effort(ProjectCase):
     def test_the_totals_of_a_project_are_the_ones_the_verb_answers_and_are_read_apart(self):
         got = self.panel.reads()["effort-project"](self.ctx, {"id": "programa"})
