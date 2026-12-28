@@ -457,6 +457,15 @@ class TheSetters(Fixture):
         self.run_field("due", "2026-12-01")
         self.assertNotIn("dueMissing", self.run_field("service", "fixed-date")[1])
 
+    def test_expect_writes_only_over_the_declared_date_that_was_seen(self):
+        self.assertEqual(0, self.run_field("due", "2026-12-01", expect="")[0])
+        code, obj = self.run_field("due", "2026-12-24", expect="")
+        self.assertEqual((2, "sp-due-changed", "2026-12-01"), (code, obj["code"], obj["current"]))
+        self.assertEqual(2, self.run_field("due", clear=True, expect="2026-11-30")[0])
+        self.assertEqual("2026-12-01", self.fm()["due"])
+        self.assertEqual(0, self.run_field("due", "2026-12-24", expect="2026-12-01")[0])
+        self.assertEqual("2026-12-24", self.fm()["due"])
+
     def test_value_and_clear_together_refuse(self):
         self.assertEqual("sp-scope-conflict",
                          self.run_field("due", "2026-12-01", clear=True)[1]["code"])
