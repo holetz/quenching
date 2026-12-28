@@ -42,7 +42,7 @@ function matched(rows, match) {
 
 function Progressing({ row }) {
   if (row.segments) {
-    return html`<span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test="progress">${doneText(row)}${blockedText(row)}${unreadText(row)}</span></span>`;
+    return html`<span class="pf-progress"><${SegBar} parts=${segments(row)} /><span data-test=${row.level === "epic" ? "epic-progress" : "progress"}>${doneText(row)}${blockedText(row)}${unreadText(row)}</span></span>`;
   }
   const { done, total: all } = row.tasks;
   return html`<span class="pf-progress">${all ? html`<${SegBar} parts=${[["done", done], ["todo", all - done]]} />` : null}
@@ -58,7 +58,7 @@ function State({ row }) {
 
 function Row({ row, depth, folds, open, onToggle, context, team, person, pick }) {
   const word = LEVEL_WORD[row.level] || row.level;
-  return html`<tr class=${"pf-row" + (context ? " pf-context" : "")} data-row=${row.id} data-level=${row.level} data-depth=${depth}>
+  return html`<tr class=${"pf-row" + (context ? " pf-context" : "")} data-row=${row.id} data-epic=${row.level === "epic" ? row.id : undefined} data-level=${row.level} data-depth=${depth}>
     ${pick ? html`<td><input type="checkbox" checked=${pick.on} aria-label=${tr("Selecionar {title}", { title: row.title })} onChange=${pick.toggle} /></td>` : null}
     <td><span class="pf-title" style=${{ paddingLeft: depth * 24 + "px" }}>
       ${folds ? html`<button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title: row.title }) : tr("Abrir {title}", { title: row.title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>` : html`<span class="pf-nofold"></span>`}
