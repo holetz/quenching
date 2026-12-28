@@ -76,12 +76,12 @@ class Waiting(findings_test.Verbs):
                 self.assertRegex(line, r'^ +(title|question|recommendation): ".*"$')
         self.assertIn("2. \"Keep it\" (recommended)", text)
 
-    def test_the_portal_words_each_and_sends_to_the_spec_it_was_seen_in(self):
+    def test_the_portal_words_each_and_sends_to_the_finding(self):
         got = self.four()
         self.later(31)
         panel, ctx = self.panel()
         shown = {i["finding"]: i for i in panel.decide(ctx, {})["items"] if i["kind"] == "finding"}
-        self.assertEqual(('"## Do it now"', "#/tarefas/spec:1", "achado da #1", []),
+        self.assertEqual(('"## Do it now"', f"#/tarefas/finding:{got['asks']}", "achado da #1", []),
                          tuple(shown[got["asks"]][k] for k in ("title", "href", "where", "actions")))
         for name, words in (("asks", 'pergunta sem resposta: "## Ignore it?"'),
                             ("asks", '"Keep it" (recomendada)'),
@@ -89,7 +89,7 @@ class Waiting(findings_test.Verbs):
                             ("named", 'nenhuma spec assumiu o reparo "repair/guard" há 31 dias'),
                             ("settle", "a spec 2 já foi arquivada"), ("settle", "encerrar como resolvido")):
             self.assertIn(words, shown[got[name]]["reason"], name)
-        self.assertEqual(("achado", "#/tarefas/decide"),
+        self.assertEqual(("achado", f"#/tarefas/finding:{got['open']}"),
                          tuple(shown[got["open"]][k] for k in ("where", "href")))
         inbox = {i.id: i for i in panel.inbox(ctx)}
         self.assertLessEqual({f"finding-{i}" for i in shown}, set(inbox))
