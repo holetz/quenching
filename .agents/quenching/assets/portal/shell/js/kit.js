@@ -656,7 +656,7 @@ export function EffortTotals({ path, tick }) {
       const wide = agent.largestRange;
       return html`<${Effort}
           agent=${{ minutes: agent.minutes, lines: [...scopeLines(agent, specs, (time) => tr("concluídas: {time} medidos", { time }),
-              (time) => tr("a fazer: {time} previstos (fixados ou p50 do histórico)", { time })),
+              (time) => tr("a fazer: {time} previstos (fixados, ou a média do grupo no histórico)", { time })),
             wide ? tr("maior faixa: p50 {p50} · p85 {p85} min (#{id}), método {method}; os p85 não se somam", { p50: wide.p50, p85: wide.p85, id: wide.id, method: agent.method }) : ""],
             warnings: agent.warnings }}
           human=${{ minutes: human.minutes, lines: scopeLines(human, specs, (time) => tr("concluídas: {time} registrados", { time }),

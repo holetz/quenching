@@ -68,7 +68,8 @@ with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` 
 `contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
 `totals` of `keyResult`; `1.32.0` with the `load` of full `specRow`s and the `weeklyHours` of a
 person); `1.33.0` with the `dependsOn` and
-`opened` of `step` and `stepRef`.
+`opened` of `step` and `stepRef`; `1.34.0` with the `estimates` of `flow`, and the history specs of
+`effortTotals` counted at their group's mean.
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -828,6 +829,13 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   action `assign`. `cq specs record` does not write these two records.
 - **Not the measure.** `agentTime` is the time measured after a build; `agentEffort` is the value
   fixed for the spec. The date forecast reads neither.
+- **The recorded estimate against the measure** (spec 3283). The `effort` read of a done spec carries
+  `concluded.recorded` (the fixed `agentEffort`) and `concluded.ratio`, measured over recorded.
+  An estimate changed after the build started, the first `branch` or `run` record of the feed, is no
+  forecast and has no ratio (`notCounted: after-start`); with no such record it counts only when dated
+  before the day the spec left (`start-unknown` otherwise). `flow` gives the same over its history
+  window as `estimates`: in all and by task band, the sum of the measured over the sum of the
+  recorded minutes and the specs behind it, no number below `minSamples`.
 
 **The history's estimate** (spec 2801) covers the agent's minutes only.
 
@@ -887,13 +895,16 @@ one, and a spec reached twice counts once. `--effort` is asked for because it re
 - **Never added.** `agent` and `human` are two sums, each split in `done` (concluded) and `ahead`,
   with `noBasis`, the specs that have none. `minutes` is null when no spec has a base, never zero.
 - **What each spec brings.** A concluded one, its measured `agentTime`; an open one, the fixed
-  `agentEffort`, else the history's p50. The attention is the recorded `humanEffort` of either.
-- **The range.** The agent sum is of p50s and p85s are never added: `largestRange` is the widest
+  `agentEffort`, else the mean of the history's group (spec 3283): build times are skewed, so a sum
+  of p50s falls short of the sum of the times. `estimatedBy: mean` and the printed line say so. The
+  attention is the recorded `humanEffort` of either.
+- **The range.** p85s are never added: `largestRange` is the widest
   one, `method` says where the estimates come from, and `warnings` says when more than half of the
   total sits in a task band the history underestimates.
 
 The `milestoneDetail` and `projectDetail` rows of stories carry their own `effort`
-(`specRow.effort`: `{agent, human}` in minutes, null with no basis), so the sum can be checked.
+(`specRow.effort`: `{agent, human}` in minutes, null with no basis). A row shows the estimate of one
+spec, the p50, so rows taken from the history do not add to the total.
 
 Where no attention is recorded, `status` gives no basis for it (`origin` null) and never an estimate
 of it; `cq specs effort <id>` is the read that estimates, and only the agent's minutes, from the history.
