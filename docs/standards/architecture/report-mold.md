@@ -27,7 +27,7 @@ the most visible product of the whole front, and it is the one part no validator
 For the `specs` front that section is
 `quenching/references/specs-develop/report-mold.md`
 §The report mold, cited by the `/quenching-specs` flows that print a report (`create`, `develop`,
-`execute`, `conclude` and `triage`). The
+`execute` and `conclude`). The
 `orchestrate` and `autopilot` reports end on its §The residual sheet. Its §The session-size line is the last line of the body of
 `develop`, `execute` and `conclude`: the session's peak context against its budget.
 
@@ -100,7 +100,7 @@ The test is the source of the cells, not the size of the block:
 | a judgment the model makes in this run (a triage's `Reason` column, a proposal) | the **body**, under the shape the mold fixes |
 
 **The measurement.** On 2026-08-16, over a front of 147 specs, **one** ranked table had **three**
-hand-written and divergent renderers: a Python heredoc embedded in `/quenching-specs triage`'s body,
+hand-written and divergent renderers: a Python heredoc embedded in the body of a ranking flow (since removed),
 prose describing the columns in `/quenching-specs status`'s body, and a third variant improvised in
 a session because neither of the other two served. All three read `cq specs list --json` — 312,511
 bytes, of which 144,057 were `## Overview` prose none of the three printed. The collection step of

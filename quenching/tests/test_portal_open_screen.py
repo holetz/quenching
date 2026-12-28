@@ -308,9 +308,10 @@ const { GanttView } = await import(ROOT + "/screens/portfolio/gantt.mjs");
 const { MarcosView } = await import(ROOT + "/screens/portfolio/marcos.mjs");
 const { ProjetoView } = await import(ROOT + "/screens/portfolio/projeto.mjs");
 const { default: Tarefas } = await import(ROOT + "/screens/tarefas.mjs");
+const { SpecDetail } = await import(ROOT + "/js/detail.mjs");
 const screens = { gantt: html`<${GanttView} tick=${0} />`, marcos: html`<${MarcosView} tick=${0} item="unmerged" />`,
   projeto: html`<${ProjetoView} tick=${0} item="p" />`, board: html`<${Tarefas} view="board" tick=${0} />`,
-  spec: html`<${Tarefas} view=${"spec:" + SPEC} tick=${0} />` };
+  spec: html`<${SpecDetail} id=${SPEC} tick=${0} />` };
 for (const [name, tree] of Object.entries(screens)) {
   render(null, page);
   const said = await show(tree);
@@ -548,11 +549,12 @@ assert.ok(!reply(), "the dialog closes once it was sent");
 """)
 
     SPEC = """
-const { SpecView } = await import(ROOT + "/screens/tarefas/detail.mjs");
+const { SpecDetail: SpecView } = await import(ROOT + "/js/detail.mjs");
 const spec = (over = {}) => ({ ...day, id: "1", title: "Uma spec", level: "story", type_id: "", type: "", tags: [], lane: "design", phase: "plans", links: {}, trail: [],
   sections: [], missing: [], tasks: [], decisions: [], discoveries: [], malformedTasks: [], records: {}, okrs: [], milestones: [], all_milestones: [], steps: [], depends_on: [],
-  dependents: [], waiting: { kind: "approval", reason: "pronta" }, age_days: 1, unread: {}, ...over });
+  dependents: [], projects: [], people: [], waiting: { kind: "approval", reason: "pronta" }, age_days: 1, unread: {}, ...over });
 const P = "/api/panels/tarefas/spec";
+const goto = async (key) => { root.all((n) => n.attrs["data-tab"] === key)[0].click(); await rest(); };
 """
 
     def test_a_change_asked_of_a_spec_stays_one_when_the_spec_stops_waiting(self):
@@ -561,6 +563,7 @@ const P = "/api/panels/tarefas/spec";
                 self.typing(self.SPEC + f"""
 routes[P] = [spec()];
 await draw(SpecView, {{ id: "1" }}, 0);
+await goto("document");
 await hit("ask-change");
 const box = by("note-text", one("ask-note"))[0];
 await write(box, "falta o prazo");
@@ -581,6 +584,7 @@ assert.equal(sent.text, "mudança pedida: falta o prazo");
         self.typing(self.SPEC + """
 routes[P] = [spec({ waiting: null })];
 await draw(SpecView, { id: "1" }, 0);
+await goto("notes");
 const box = one("note-text");
 await write(box, "meio escrito");
 routes[P] = [spec({ waiting: null, phase: "archive", lane: "done" })];
@@ -595,6 +599,7 @@ assert.ok(!one("note-text"), "an empty field has nothing to keep");
         self.typing(self.SPEC + """
 routes[P] = [spec({ waiting: null })];
 await draw(SpecView, { id: "1" }, 0);
+await goto("notes");
 assert.match(said(), /Nota sobre a #1/);
 assert.match(said(), /começa com .*decision:.* é registrado como decisão/);
 assert.equal(one("note-save").text.trim(), "Registrar nota");

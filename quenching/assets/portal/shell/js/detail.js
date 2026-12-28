@@ -3,11 +3,13 @@
 import {
   html, useState, useResource, ResourceView, NotRead, Card, Kpi, Tag, Pill, TypeTag, StepPill, SegBar, SEGMENT_WORD,
   STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, RemoveDialog, STATE_WORD,
-  HEALTH, Markdown, inline, detailHref, dayMonth, longDate, may, RoleNote, Checking,
+  HEALTH, Markdown, inline, detailHref, dayMonth, may, RoleNote, Checking,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
   unreadOf, unreadNotes, Sections, Tasks, Links, OpenFindings, Findings, Steps, Okrs, SpecProjects, EffortCard,
   History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, stepOf, parts, Member, Feature, Teams,
-  withSteps, EpicGraph, NewChild, api, requesting, askLine, wanted, askList, RequestCard,
+  withSteps, EpicGraph, NewChild, api, LevelTag, FeatureDetail, floor, doneOf, linesTold, unreadCount, storiesTold,
+  releasesTold, range, daysLeft, shortDate, ago, safeHref, longDate, unwrittenLine,
+  requesting, askLine, wanted, askList, RequestCard,
 } from "/static/js/kit.js";
 import { tr, trn } from "/static/js/words.js";
 
@@ -60,14 +62,15 @@ function Run({ command, onClose }) {
     <div class="dialog-actions"><button type="button" class="btn primary" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
 }
 
-function Frame({ kind, crumbs, tags, title, actions, chart, cards, tabs, tab, onTab, children }) {
+function Frame({ kind, crumbs, tags, title, titleTest = "detail-title", lead, actions, chart, cards, tabs, tab, onTab, children }) {
   return html`<div class="detail-body" data-test="detail" data-level=${kind}>
     <${Crumbs} steps=${crumbs} />
     <div class="badges" data-test="detail-tags">${tags}</div>
-    <h2 class="detail-title" data-test="detail-title">${title}</h2>
+    <h2 class="detail-title" data-test=${titleTest}>${title}</h2>
+    ${lead || null}
     <div class="page-actions detail-actions">${actions}</div>
-    ${chart}
-    <div class="detail-cards" data-test="detail-cards">${cards}</div>
+    <div class="stack" data-test="progress">${chart}
+      <div class="detail-cards" data-test="detail-cards">${cards}</div></div>
     <${TabBar} tabs=${tabs} current=${tab} onPick=${onTab} />
     <div class="stack" role="tabpanel" id="tab-panel" aria-labelledby=${"tab-" + tab} data-test="detail-tab">${children}</div></div>`;
 }
@@ -159,171 +162,291 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
       note=${tr("Sem data, vale a do marco mais próximo.")} />` : null}<//>`;
 }
 
+// Os marcos que a spec atende, com o porquê, a situação e a previsão de cada um.
+function Serves({ spec }) {
+  return html`<${Card} title=${tr("Marcos e dependências")} data-test="spec-marcos">
+    ${spec.milestones.length ? html`<div class="spec-marcos">${spec.milestones.map((m) => html`<div class="spec-marco" key=${m.id}>
+      <span class="marco-head"><strong>${item("milestone", m.id, m.name)}</strong><strong class="num">${dayMonth(m.due)}</strong></span>
+      <span class="muted">${m.why}</span>
+      ${m.situation ? html`<span class=${"tone-text tone-" + m.situation.tone}>${m.situation.word.toLowerCase()}${m.forecast && m.forecast.chance !== null ? tr(" · {chance}% de chance na data", { chance: m.forecast.chance }) : ""}</span>` : null}
+      ${m.forecast_off ? html`<span class="muted" data-test="forecast-off">${m.forecast_off}</span>` : null}</div>`)}</div>`
+      : html`<p class="note">${tr("Não atende a nenhum marco.")}</p>`}<//>`;
+}
+
+// O que identifica a story antes das abas: quem, onde o código está e as datas.
+function StoryFacts({ spec: s }) {
+  const unwritten = unwrittenLine(s);
+  return html`<div class="spec-facts">
+    ${s.rank ? html`<span>${tr("Prioridade {rank} de {open}", { rank: s.rank, open: s.open })}</span>` : null}
+    ${s.team ? html`<span>${tr("Time {name}", { name: html`<strong>${s.team}</strong>` })}</span>` : null}
+    <span>${tr("Responsável {name}", { name: html`<strong>${s.assignee || tr("ninguém")}</strong>` })}</span>
+    ${s.links.branch ? html`<span>${tr("Ramo {name}", { name: html`<code data-test="branch">${s.links.branch}</code>` })}</span>` : null}
+    ${s.links.pr ? html`<span>${"PR "}<a href=${safeHref(s.links.pr)} target="_blank" rel="noopener noreferrer" data-test="pr-link">#${s.links.pr_number || tr("aberto")}</a></span>` : null}
+    <span>${tr("Criada {age}", { age: ago(s.age_days) })}</span>
+    ${s.planned || s.schedule_unread ? html`<span data-test="planned">${tr("Previsão {date}", { date: html`<strong>${s.planned ? date(s.planned) : "—"}</strong>` })}</span>` : null}
+    ${s.due ? html`<span data-test="due">${tr("Prazo que vale {date}", { date: html`<strong>${date(s.due)}</strong>` })}${s.due_via === "milestone" ? tr(", do marco mais próximo") : ""}</span>` : null}
+    ${unwritten ? html`<span data-test="unwritten">${unwritten}</span>` : null}</div>`;
+}
+
+// ---- o que a página de uma spec mostra, para qualquer nível --------------------------------------------------------
+
+// A decisão que a spec espera e os diálogos dela. A versão aprovada é a que a pessoa tinha na tela ao clicar, e a nota
+// responde o que se esperava ao abrir: uma releitura não muda nenhuma das duas. `approvable` é o "Ler e aprovar" do
+// topo: só para quem pode aprovar aqui.
+function useDecision(s, reload, onDone) {
+  const [asking, setAsking] = useState("");
+  const [shown, setShown] = useState(null);
+  const [wait, setWait] = useState(null);
+  const done = (n) => { setAsking(""); onDone(n); };
+  if (!s) return { approval: false, approvable: false, card: null, dialogs: null };
+  const approval = Boolean(s.waiting && s.waiting.kind === "approval");
+  const approve = async () => {
+    try { await write("approve", { spec: s.id, version: shown }); done({ kind: "ok", text: tr("#{id} aprovada.", { id: s.id }) }); } catch (e) { done(toNotice(e)); }
+  };
+  const card = html`<${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => { setWait(s.waiting); setAsking("note"); }} />`;
+  const dialogs = html`${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action=${tr("Aprovar")} onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
+    ${asking === "note" && wait ? html`<${Dialog} title=${wait.kind === "approval" ? tr("Pedir mudança") : tr("Registrar a decisão")} onClose=${() => setAsking("")} test="ask-note">
+      ${s.waiting && s.waiting.kind === wait.kind && s.waiting.note === wait.note ? null
+        : html`<p class="note" data-test="note-moved">${tr("O que esta spec espera mudou enquanto você escrevia: confira antes de registrar.")}</p>`}
+      <${NoteForm} spec=${s.id} wait=${wait} action=${tr("Registrar")} onDone=${done} onStale=${reload} label=${wait.kind === "approval" ? tr("O que precisa mudar antes de aprovar") : tr("O que foi decidido")}
+        prefix=${wait.kind === "approval" ? tr("mudança pedida: ") : "decision: "} /><//>` : null}`;
+  return { approval, approvable: approval && s.writable && may(s, "tarefas/approve"), card, dialogs };
+}
+
+const readAndApprove = (onClick) => html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${onClick}>${tr("Ler e aprovar")}</button>`;
+const registerNote = (s, onClick) => (s && s.writable && may(s, "tarefas/note") && s.phase === "plans"
+  ? html`<button type="button" class="btn btn-small" onClick=${onClick}>${tr("Registrar nota")}</button>` : null);
+
+function ProblemCard({ s, retry }) {
+  const body = (heading) => (s.sections.find((x) => x.heading === heading) || {}).body;
+  const text = (heading) => (unreadOf(s, heading) ? html`<${NotRead} reason=${unreadOf(s, heading)} retry=${retry} />`
+    : body(heading) ? html`<${Markdown} text=${body(heading)} level=${4} />` : null);
+  return html`<${Card} title=${tr("Problema e resultado esperado")} data-test="spec-problem">
+    ${text("Problem") || html`<p class="muted">${tr("O problema ainda não foi escrito.")}</p>`}
+    ${text("Proposal") ? html`<h3 class="sub-head">${tr("Resultado esperado")}</h3>${text("Proposal")}` : null}
+    ${text("Validation") ? html`<h3 class="sub-head">${tr("Critérios de aceite")}</h3>${text("Validation")}` : null}<//>`;
+}
+
+const Claim = ({ s }) => (s.claimed ? html`<${Card} title=${tr("Sessão do agente")}><p data-test="claimed">${tr("Reservada por {who}.", { who: html`<strong>${s.claimed}</strong>` })}</p><//>` : null);
+
+const Numbers = ({ s }) => html`<${Card}><div class="numbers">
+  <div><span>${tr("Tasks")}</span><strong>${unreadOf(s, "Tasks") ? "—" : `${s.tasks.filter((t) => t.checked).length}/${s.tasks.length}`}</strong></div>
+  <div><span>${tr("Decisões")}</span><strong>${unreadNotes(s) ? "—" : s.decisions.length}</strong></div>
+  ${s.commits ? html`<div><span>${tr("Commits")}</span><strong>${s.commits}</strong></div>` : null}
+  <div><span>${tr("Complexidade")}</span><strong>${s.complexity || "—"}</strong></div></div><//>`;
+
+// Do que a spec depende e quem espera por ela, pelo cronograma; `steps` são os passos humanos, onde ainda não estão.
+function ScheduleTies({ s, steps, retry }) {
+  return html`<${Card} data-test="detail-ties">${s.schedule_unread ? html`<${NotRead} reason=${s.schedule_unread} retry=${retry} />` : null}
+    <div class="split">${[[tr("Depende de"), s.depends_on, tr("Não depende de outra spec.")], [tr("Quem espera por esta"), s.dependents, tr("Nenhuma spec espera por esta.")]]
+      .map(([title, rows, none]) => (rows.length || !s.schedule_unread ? html`<${Links} title=${title} items=${rows} none=${none} />` : null))}</div>
+    ${steps ? html`<${Steps} items=${s.steps} />` : null}<//>`;
+}
+
+function NotesTab({ s, tick, onDone, retry }) {
+  return html`<${NotesCard} kind="spec" id=${s.id} tick=${tick} />
+    ${s.writable && may(s, "tarefas/note") ? html`<${NoteCard} spec=${s} onDone=${onDone} onStale=${retry} />` : null}`;
+}
+
+const ImpactTab = ({ s, retry }) => html`<${Sections} spec=${s} retry=${retry} sections=${s.sections.filter((x) => TAB_SECTIONS.impact.includes(x.heading))} empty=${tr("O impacto ainda não foi escrito.")} />`;
+
+// O documento: o desenho, as decisões e descobertas, as evidências e o histórico, com como revogar a aprovação.
+function DocumentTab({ s, retry }) {
+  const named = [...OVERVIEW, ...TAB_SECTIONS.impact, ...TAB_SECTIONS.proof];
+  return html`<${Trail} steps=${s.trail} />
+    <${Sections} spec=${s} retry=${retry} sections=${s.sections.filter((x) => !named.includes(x.heading))} empty=${tr("O desenho ainda não foi escrito.")} />
+    <${Card} title=${tr("Decisões e descobertas")} data-test="findings"><${Findings} spec=${s} retry=${retry} /><${OpenFindings} findings=${s.findings} spec=${s.id} /><//>
+    <${Sections} spec=${s} retry=${retry} sections=${s.sections.filter((x) => TAB_SECTIONS.proof.includes(x.heading))} empty=${tr("Nenhuma evidência registrada ainda.")} />
+    <${History} records=${s.records} />
+    ${s.revoke_command ? html`<div data-test="revoke-how"><p class="muted">${tr("Para revogar a aprovação antes da construção:")}</p><code class="command">${s.revoke_command}</code></div>` : null}`;
+}
+
 // ---- uma story -------------------------------------------------------------------------------------------------
 
 function Story({ spec: s, resource, tick, wrote }) {
   const [tab, setTab] = useState("overview");
   const [notice, setNotice] = useState(null);
-  const [asking, setAsking] = useState("");
-  const [shown, setShown] = useState(null);   // a versão do que a pessoa tinha na tela ao clicar em "Aprovar"
-  const [wait, setWait] = useState(null);
-  const done = (n) => { setNotice(n); setAsking(""); resource.reload(); wrote(); };
-  const milestones = s.milestones;
+  const done = (n) => { setNotice(n); resource.reload(); wrote(); };
+  const decision = useDecision(s, resource.reload, done);
   const tasks = unreadOf(s, "Tasks") ? [] : s.tasks;
   const chartCounts = [["done", tasks.filter((t) => t.checked).length], ["blocked", tasks.filter((t) => !t.checked && t.blocked).length],
     ["todo", tasks.filter((t) => !t.checked && !t.blocked).length]];
-  const approval = Boolean(s.waiting && s.waiting.kind === "approval");
   const feature = (s.feature_titles || [])[0];
   const crumbs = trailOf(s.projects, ...(s.epic ? [{ kind: "spec", id: s.epic.id, text: s.epic.title }] : []),
     ...(feature ? [{ kind: "spec", id: feature.id, text: feature.title }] : []), { text: `${LEVEL_WORD[s.level] || tr("Spec")} ${s.id}` });
-  const approve = async () => {
-    try { await write("approve", { spec: s.id, version: shown }); done({ kind: "ok", text: tr("#{id} aprovada.", { id: s.id }) }); } catch (e) { done(toNotice(e)); }
-  };
-  const body = (heading) => (s.sections.find((x) => x.heading === heading) || {}).body;
-  const text = (heading) => (unreadOf(s, heading) ? html`<${NotRead} reason=${unreadOf(s, heading)} retry=${resource.reload} />`
-    : body(heading) ? html`<${Markdown} text=${body(heading)} level=${4} />` : null);
-  const named = [...OVERVIEW, ...TAB_SECTIONS.impact, ...TAB_SECTIONS.proof];
-  const design = s.sections.filter((x) => !named.includes(x.heading));
-  const proof = s.sections.filter((x) => TAB_SECTIONS.proof.includes(x.heading));
-  const impact = s.sections.filter((x) => TAB_SECTIONS.impact.includes(x.heading));
   const open = s.phase === "plans";
   const tabs = [["overview", tr("Visão geral")], ["tasks", tr("Tasks ({n})", { n: unreadOf(s, "Tasks") ? "?" : s.tasks.length })], ["team", tr("Times e esforço")],
     ["notes", tr("Notas")], ["impact", tr("Impacto")], ["document", tr("Documento")]];
-  return html`<${Frame} kind="story" crumbs=${crumbs} title=${s.title} tabs=${tabs} tab=${tab} onTab=${setTab}
+  return html`<${Frame} kind="story" crumbs=${crumbs} title=${s.title} titleTest="spec-title" lead=${html`<${StoryFacts} spec=${s} />`} tabs=${tabs} tab=${tab} onTab=${setTab}
     tags=${html`<${Tag} tone="dark" data-test="detail-level">${(LEVEL_WORD[s.level] || tr("Spec")).toUpperCase()} #${s.id}<//><${TypeTag} id=${s.type_id} name=${s.type} />
       <${StepPill} step=${s.waiting && s.waiting.kind === "decision" && !s.waiting.note ? "blocked" : s.lane} prefix=${tr("Etapa · ")} />
-      ${s.planned ? html`<${Tag}>${tr("Previsão {date}", { date: date(s.planned) })}<//>` : null}
-      ${s.due ? html`<${Tag}>${tr("Prazo {date}", { date: date(s.due) })}<//>` : null}
       ${s.subject ? html`<${Tag} tone="outline">${s.subject}<//>` : null}${s.team ? html`<${Tag} tone="dark">${s.team}<//>` : null}
       ${s.loose ? html`<${Pill} data-test="loose">${s.loose}<//>` : null}${s.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}`}
-    actions=${html`${approval ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setTab("document")}>${tr("Ler e aprovar")}</button>`
-        : s.waiting && s.writable && may(s, noteWrite(s.waiting)) ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => { setWait(s.waiting); setAsking("note"); }}>${tr("Registrar a decisão")}</button>` : null}
+    actions=${html`${decision.approvable ? readAndApprove(() => setTab("document")) : null}
       ${gantt()}
-      <${Menu}>${[
-        s.writable && may(s, "tarefas/note") && open ? html`<button type="button" class="btn btn-small" onClick=${() => setTab("notes")}>${tr("Registrar nota")}</button>` : null]}<//>`}
+      <${Menu}>${[registerNote(s, () => setTab("notes"))]}<//>`}
     chart=${html`<${Chart} title=${tr("Tasks concluídas")} counts=${chartCounts} />`}
     cards=${html`<${Kpi} label=${tr("Idade")} value=${s.age_days === null ? "—" : tr("{n} d", { n: s.age_days })} text=${s.created || ""} />
-      ${milestoneCard(nextOf(milestones))}
+      ${milestoneCard(nextOf(s.milestones))}
       ${waitingCard(s.waiting ? [s.waiting.reason] : [])}`}>
     <${Checking} n=${s.checking} />
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     <${Revoked} spec=${s} />
     ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
+    ${decision.approval ? null : decision.card}
     ${tab === "overview" ? html`
       <${SpecFacts} data=${s} open=${open} reload=${() => { resource.reload(); wrote(); }} onNotice=${setNotice}>
         <${Fact} name="assignee" label=${tr("Responsável")} value=${s.assignee || tr("ninguém")} /><//>
       <${EffortCard} spec=${s} tick=${tick} />
-      <${Card} title=${tr("Problema e resultado esperado")}>
-        ${text("Problem") || html`<p class="muted">${tr("O problema ainda não foi escrito.")}</p>`}
-        ${text("Proposal") ? html`<h3 class="sub-head">${tr("Resultado esperado")}</h3>${text("Proposal")}` : null}
-        ${text("Validation") ? html`<h3 class="sub-head">${tr("Critérios de aceite")}</h3>${text("Validation")}` : null}<//>
-      <${Card} data-test="detail-ties">${s.schedule_unread ? html`<${NotRead} reason=${s.schedule_unread} retry=${resource.reload} />` : null}
-        <div class="split">${[[tr("Depende de"), s.depends_on, tr("Não depende de outra spec.")], [tr("Quem espera por esta"), s.dependents, tr("Nenhuma spec espera por esta.")]]
-          .map(([title, rows, none]) => (rows.length || !s.schedule_unread ? html`<${Links} title=${title} items=${rows} none=${none} />` : null))}</div>
-        <${Steps} items=${s.steps} /><//>
+      <${ProblemCard} s=${s} retry=${resource.reload} />
+      <${Serves} spec=${s} />
+      <${Claim} s=${s} />
+      <${Numbers} s=${s} />
+      <${ScheduleTies} s=${s} steps=${true} retry=${resource.reload} />
       <${Okrs} spec=${s} />
       <code class="command" data-test="view-cli">${s.cli}</code>` : null}
     ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${resource.reload} />` : null}
     ${tab === "team" ? html`<${Card}><dl class="facts"><${Fact} name="team" label=${tr("Time")} value=${s.team || tr("nenhum")} />
         <${Fact} name="claimed" label=${tr("Reservada por")} value=${s.claimed || tr("ninguém")} /></dl><//>
       <${EffortCard} spec=${s} tick=${tick} />` : null}
-    ${tab === "notes" ? html`<${NotesCard} kind="spec" id=${s.id} tick=${tick} />
-      ${s.writable && may(s, "tarefas/note") ? html`<${NoteCard} spec=${s} onDone=${done} onStale=${resource.reload} />` : null}` : null}
-    ${tab === "impact" ? html`<${Sections} spec=${s} retry=${resource.reload} sections=${impact} empty=${tr("O impacto ainda não foi escrito.")} />` : null}
-    ${tab === "document" ? html`<${Decision} spec=${s} onApprove=${() => { setShown(s.version); setAsking("approve"); }} onNote=${() => { setWait(s.waiting); setAsking("note"); }} />
-      <${Trail} steps=${s.trail} />
-      <${Sections} spec=${s} retry=${resource.reload} sections=${design} empty=${tr("O desenho ainda não foi escrito.")} />
-      <${Card} title=${tr("Decisões e descobertas")} data-test="findings"><${Findings} spec=${s} retry=${resource.reload} /><${OpenFindings} findings=${s.findings} spec=${s.id} /><//>
-      <${Sections} spec=${s} retry=${resource.reload} sections=${proof} empty=${tr("Nenhuma evidência registrada ainda.")} />
-      <${History} records=${s.records} />
-      ${s.revoke_command ? html`<div data-test="revoke-how"><p class="muted">${tr("Para revogar a aprovação antes da construção:")}</p><code class="command">${s.revoke_command}</code></div>` : null}` : null}
-    ${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action=${tr("Aprovar")} onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
-    ${asking === "note" && wait ? html`<${Dialog} title=${wait.kind === "approval" ? tr("Pedir mudança") : tr("Registrar a decisão")} onClose=${() => setAsking("")} test="ask-note">
-      ${s.waiting && s.waiting.kind === wait.kind && s.waiting.note === wait.note ? null
-        : html`<p class="note" data-test="note-moved">${tr("O que esta spec espera mudou enquanto você escrevia: confira antes de registrar.")}</p>`}
-      <${NoteForm} spec=${s.id} wait=${wait} action=${tr("Registrar")} onDone=${done} onStale=${resource.reload} label=${wait.kind === "approval" ? tr("O que precisa mudar antes de aprovar") : tr("O que foi decidido")}
-        prefix=${wait.kind === "approval" ? tr("mudança pedida: ") : "decision: "} /><//>` : null}<//>`;
+    ${tab === "notes" ? html`<${NotesTab} s=${s} tick=${tick} onDone=${done} retry=${resource.reload} />` : null}
+    ${tab === "impact" ? html`<${ImpactTab} s=${s} retry=${resource.reload} />` : null}
+    ${tab === "document" ? html`${decision.approval ? decision.card : null}<${DocumentTab} s=${s} retry=${resource.reload} />` : null}
+    ${decision.dialogs}<//>`;
 }
 
 // ---- uma feature ou um épico -----------------------------------------------------------------------------------
 
-function Composite({ data, resource, tick, wrote }) {
+// Um épico ou uma feature são duas leituras: a dos membros (`data`) e a da própria spec (`own`), com o documento, a
+// decisão que ela espera e tudo o mais que uma spec tem.
+function Composite({ data, resource, own, tick, wrote }) {
   const [tab, setTab] = useState("overview");
   const [closed, setClosed] = useState([]);
+  const [chosen, setChosen] = useState(null);
   const [ask, setAsk] = useState(null);
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState(null);
   const e = withSteps(data);
   const epic = e.level !== "feature";
-  const listed = [...e.features.flatMap((f) => f.stories), ...e.loose_stories];
-  const stories = listed.filter((s) => s.level !== "release" && !s.dropped);
-  const steps = Object.fromEntries([...e.features, ...listed, ...e.releases].filter((s) => s.spec).map((s) => [s.spec, s.lane]));
+  const waves = e.groups.map((g) => ({ ...g, members: e.members.filter((m) => (m.group || 0) === g.wave) }));
   const groups = [...e.features.map((f, n) => ({ id: f.spec, kicker: tr("FEATURE {n}", { n: String(n + 1).padStart(2, "0") }), title: f.title, lane: f.lane, stories: f.stories,
-    unread: f.unread, lines: (f.malformedTasks || []).length, team: f.team })),
+    unread: f.unread, lines: (f.malformedTasks || []).length, team: f.team, dates: range(f.start, f.end), feature: f })),
     ...(e.loose_stories.length ? [{ id: "none", kicker: epic ? tr("SEM FEATURE") : tr("STORIES"), title: epic ? tr("Stories soltas do épico") : tr("Stories da feature"),
-      lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "" }] : [])];
+      lane: stepOf(e.loose_stories.filter((s) => !s.dropped)), stories: e.loose_stories, team: "", dates: "" }] : [])];
+  const picked = e.features.find((f) => f.spec === chosen) || e.features.find((f) => f.lane !== "done" && !f.dropped) || e.features[0];
+  const listed = groups.flatMap((g) => g.stories);
+  const steps = Object.fromEntries([...e.features, ...listed, ...e.releases].filter((s) => s.spec).map((s) => [s.spec, s.lane]));
+  const stories = listed.filter((s) => s.level !== "release" && !s.dropped);
+  const features = e.features.filter((f) => !f.dropped);
+  const releases = new Set([...e.releases, ...listed.filter((s) => s.level === "release")].map((s) => s.spec)).size;
+  const byDue = [...listed, ...e.releases].filter((s) => !s.done).flatMap((s) => s.milestones).concat(e.milestones || []).filter((m) => m.due).sort((x, y) => x.due.localeCompare(y.due))[0];
+  const doneFeatures = features.filter((f) => f.done).length;
+  const lost = e.features.filter((f) => f.unread).length;
+  // Uma linha que não se lê pode ser uma story: com ela, o que se conta também é um piso.
+  const lines = e.malformedTasks.length + e.features.reduce((n, f) => n + (f.malformedTasks || []).length, 0);
+  const partial = lost > 0 || lines > 0;
+  const unread = e.unread || {};
+  const goal = unread.Proposal || (!e.objective && unread.Problem);
+  const outside = [unreadCount(stories) ? trn("{n} não lida", "{n} não lidas", unreadCount(stories)) : "",
+    lost ? trn("fora as de {n} feature não lida", "fora as de {n} features não lidas", lost) : "", lines ? linesTold(lines) : ""].filter(Boolean).join(" · ");
+  const unsure = partial || unreadCount([...stories, ...e.releases]) > 0;   // algo que pode esperar não foi lido
+  const counted = doneOf(stories.filter((s) => s.done).length, stories.length, partial, unreadCount(stories) > 0);
+  const barLabel = partial ? [tr("{counted} concluídas", { counted }), ...parts(stories).filter(([name, n]) => n && !["done", "unknown"].includes(name))
+    .map(([name, n]) => `${floor(n, true)} ${SEGMENT_WORD[name]}`)].join(", ") + ` · ${outside}` : "";
   const adds = e.writable && may(e, "tarefas/child-new");
   const [health, tone] = HEALTH[e.health.key];
-  const unread = e.unread || {};
   const level = LEVEL_WORD[e.level] || tr("Épico");
-  const waits = e.waiting.map((w) => `#${w.spec} ${w.label}`);
   const crumbs = trailOf(e.projects, ...(e.parent ? [{ kind: "spec", id: e.parent.id, text: e.parent.title }] : []), { text: `${level} ${e.id}` });
-  const done = () => { resource.reload(); wrote(); };
-  const tabs = [["overview", tr("Visão geral")], ["stories", tr("Features e stories")], ["team", tr("Times e esforço")], ["notes", tr("Notas")]];
-  const words = (heading, body, empty) => (unread[heading] ? html`<${NotRead} reason=${unread[heading]} retry=${resource.reload} />`
-    : body ? html`<${Markdown} text=${body} level=${4} />` : html`<p class="muted">${empty}</p>`);
+  const s = own.data;
+  const done = () => { resource.reload(); own.reload(); wrote(); };
+  const told = (n) => { setNotice(n); done(); };
+  const decision = useDecision(s, own.reload, told);
+  const spec = (draw) => html`<${ResourceView} resource=${own}>${draw}<//>`;
+  const tabs = [["overview", tr("Visão geral")], ["stories", tr("Features e stories")], ["tasks", tr("Tasks ({n})", { n: !s || unreadOf(s, "Tasks") ? "?" : s.tasks.length })],
+    ["team", tr("Times e esforço")], ["notes", tr("Notas")], ["impact", tr("Impacto")], ["document", tr("Documento")]];
   return html`<${Frame} kind=${epic ? "epic" : "feature"} crumbs=${crumbs} title=${e.title} tabs=${tabs} tab=${tab} onTab=${setTab}
-    tags=${html`<${Tag} tone="dark" data-test="detail-level">${level.toUpperCase()} #${e.id}<//>
-      <${Pill} tone=${tone} data-test="epic-health" data-health=${e.health.key}>${health} · ${e.health.reason}<//>
+    tags=${html`<${Tag} tone="dark" data-test="detail-level">${level.toUpperCase()} #${e.id}${e.position ? ` · ${String(e.position).padStart(2, "0")}` : ""}<//>
+      <${Pill} tone=${tone} class=${`pill tone-${tone} wrap`} data-test="epic-health" data-health=${e.health.key}>${health} · ${e.health.reason}<//>
       ${e.due ? html`<${Tag}>${tr("Prazo {date}", { date: date(e.due) })}<//>` : null}
       ${e.subject ? html`<${Tag} tone="outline">${e.subject}<//>` : null}${e.team ? html`<${Tag} tone="dark">${tr("{team} lidera", { team: e.team })}<//>` : null}
-      ${e.tags.map((t) => html`<${Tag} tone="outline">${t}<//>`)}`}
-    actions=${html`${e.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setRunning(true)}>${tr("Executar o que está pronto")}</button>` : null}
+      ${e.teams.filter((x) => !x.lead).map((x) => html`<${Tag} tone="outline">${x.name}<//>`)}${e.tags.map((x) => html`<${Tag}>${x}<//>`)}
+      ${s ? html`<${TypeTag} id=${s.type_id} name=${s.type} /><${StepPill} step=${s.waiting && s.waiting.kind === "decision" && !s.waiting.note ? "blocked" : s.lane} prefix=${tr("Etapa · ")} />${s.loose ? html`<${Pill} data-test="loose">${s.loose}<//>` : null}` : null}`}
+    lead=${html`<p class="note">${[e.assignee ? tr("Responsável {assignee}", { assignee: e.assignee }) : "", epic ? trn("{n} feature", "{n} features", features.length) : "",
+      storiesTold(stories.length, partial), releases ? releasesTold(releases, partial) : "", e.created ? tr("criado em {date}", { date: shortDate(e.created) }) : ""].filter(Boolean).join(" · ")}</p>
+      ${s ? html`<${StoryFacts} spec=${s} />` : null}`}
+    actions=${html`${decision.approvable ? readAndApprove(() => setTab("document")) : null}
+      ${e.writable && e.command ? html`<button type="button" class=${"btn btn-small" + (decision.approvable ? "" : " primary")} data-test=${decision.approvable ? "detail-run" : "detail-main"} onClick=${() => setRunning(true)}>${tr("Executar o que está pronto")}</button>` : null}
       ${gantt()}
       <${Menu}>${[
         adds && epic ? html`<button type="button" class="btn btn-small" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>${tr("Nova feature")}</button>` : null,
-        adds ? html`<button type="button" class="btn btn-small" data-test="detail-new-story" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>${tr("Nova story")}</button>` : null]}<//>`}
-    chart=${html`<${Chart} title=${tr("Stories concluídas")} counts=${parts(stories)} />`}
-    cards=${html`<${Kpi} label=${epic ? tr("Features") : tr("Stories")} value=${epic ? e.features.filter((f) => !f.dropped).length : stories.length}
-        text=${epic ? trn("{n} story", "{n} stories", stories.length) : ""} />
-      ${milestoneCard(nextOf([...e.milestones, ...listed.filter((s) => !s.done).flatMap((s) => s.milestones)]))}
-      ${waitingCard(waits)}`}>
-    ${e.writable ? html`<${RoleNote} data=${e} writes=${[["tarefas/child-new", tr("criar feature ou story")]]} />` : null}
+        adds ? html`<button type="button" class="btn btn-small" data-test="detail-new-story" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>${tr("Nova story")}</button>` : null,
+        registerNote(s, () => setTab("notes"))]}<//>`}
+    chart=${html`<section data-test="detail-chart"><${Kpi} label=${tr("Stories concluídas")} value=${counted} bar=${parts(stories)} barLabel=${barLabel} text=${outside} /></section>`}
+    cards=${html`<${Kpi} label=${epic ? tr("Features") : tr("Stories")} value=${epic ? tr("{done} de {total}", { done: floor(doneFeatures, unreadCount(features) > 0), total: features.length }) : stories.length}
+        text=${!epic ? "" : doneFeatures === features.length ? tr("todas concluídas") : ["build", "review", "design", "triage", "blocked", "unmerged"].map((step) => [step, features.filter((f) => !f.done && f.lane === step).length])
+          .filter(([, n]) => n).map(([step, n]) => tr("{n} em {step}", { n, step: STEP_WORD[step].toLowerCase() })).join(" · ")} />
+      <${Kpi} label=${tr("Próximo marco")} value=${byDue ? dayMonth(byDue.due) : "—"} text=${byDue ? `${byDue.name}${daysLeft(byDue.due)}${partial ? tr(" · entre as stories lidas") : ""}` : tr("nenhum marco")} />
+      <${Kpi} label=${tr("Esperando você")} value=${unsure && !e.waiting.length ? "?" : trn("{n} decisão", "{n} decisões", e.waiting.length, { n: floor(e.waiting.length, unsure) })}
+        waits=${e.waiting.length > 0} text=${e.waiting.length ? e.waiting.slice(0, 3).map((w) => `#${w.spec} ${w.label}`).join(", ") : unsure ? tr("não se sabe se algo espera") : tr("nada espera por você")} />`}>
+    ${s ? html`<${Checking} n=${s.checking} />` : null}
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
+    ${s ? html`<${Revoked} spec=${s} />` : null}
+    ${e.writable ? html`<${RoleNote} data=${e} writes=${[["tarefas/child-new", tr("criar feature ou story")], ...(s ? specWrites(s) : [])]} />` : null}
+    ${decision.approval ? null : decision.card}
     ${tab === "overview" ? html`
-      <${SpecFacts} data=${e} open=${true} reload=${done} onNotice=${setNotice}>
+      <${SpecFacts} data=${e} open=${Boolean(s) && s.phase === "plans"} reload=${done} onNotice=${setNotice}>
         <${Fact} name="assignee" label=${tr("Responsável")} value=${e.assignee || tr("ninguém")} /><//>
-      <${Card} title=${tr("Objetivo")}>${words("Proposal", e.objective, tr("Ainda não foi escrito."))}
-        <h3 class="sub-head">${tr("Pronto quando")}</h3>${e.criteria.length && !unread.Validation
+      ${goal || e.objective || unread.Validation || e.done_when ? html`<${Card}><div class="split">
+        ${goal || e.objective ? html`<div><h3>${tr("Objetivo")}</h3>${goal ? html`<${NotRead} reason=${goal} retry=${resource.reload} />` : html`<${Markdown} text=${e.objective} level=${4} />`}</div>` : null}
+        ${unread.Validation ? html`<div><h3>${tr("Pronto quando")}</h3><${NotRead} reason=${unread.Validation} retry=${resource.reload} /></div>` : null}
+        ${e.done_when ? html`<div><h3>${tr("Pronto quando")}</h3>${e.criteria.length
           ? html`<ul class="ready-when">${e.criteria.map((c) => html`<li><span aria-label=${c.done ? tr("feito") : tr("em aberto")}>${c.done ? "✓" : "○"}</span>${inline(c.text)}</li>`)}</ul>`
-          : words("Validation", e.done_when, tr("Ainda não foi escrito."))}<//>
+          : html`<${Markdown} text=${e.done_when} level=${4} />`}</div>` : null}</div><//>` : null}
       ${e.waiting.length ? html`<${Card} title=${tr("Esperando você")}><ul class="rows">${e.waiting.map((w) => html`<li>${item("spec", w.spec, `#${w.spec} ${w.title}`)}<span class="note">${w.reason}</span></li>`)}</ul><//>` : null}
       ${e.steps.length ? html`<${Card}><${Steps} items=${e.steps} /><//>` : null}
       <${Malformed} lines=${e.malformedTasks} />
       ${e.features.filter((f) => f.malformedTasks).map((f) => html`<div data-test="feature-lines" key=${f.spec}><p class="note">${tr("Na feature #{id}:", { id: f.spec })}</p><${Malformed} lines=${f.malformedTasks} /></div>`)}
+      ${spec((s) => html`<${EffortCard} spec=${s} tick=${tick} />
+        <${Serves} spec=${s} />
+        <${Claim} s=${s} />
+        <${Numbers} s=${s} />
+        <${ScheduleTies} s=${s} steps=${false} retry=${own.reload} />
+        <${Okrs} spec=${s} />
+        <code class="command" data-test="spec-cli">${s.cli}</code>`)}
       <code class="command" data-test="view-cli">${e.cli}</code>` : null}
+    ${tab === "tasks" ? spec((s) => html`<${Tasks} spec=${s} retry=${own.reload} />`) : null}
     ${tab === "stories" ? html`<section class="card card-flush" aria-label=${tr("Features e stories")} data-test="members">
-        ${groups.length || e.releases.length ? html`<div class="scroll-x"><div class="member-list">${groups.map((g) => html`<${Feature} key=${g.id} ...${g} dates="" retry=${resource.reload} steps=${steps}
-          open=${!closed.includes(g.id)} selected=${false} onPick=${() => { if (g.id !== "none") location.hash = detailHref("spec", g.id); }}
-          onAdd=${adds && g.id !== "none" ? () => setAsk({ kind: "story", parent: g.id, title: g.title }) : null}
+        <div class="waves-head"><span class="end"><button type="button" class="btn btn-small" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>
+          <button type="button" class="btn btn-small" onClick=${() => setClosed(groups.map((g) => g.id))}>${tr("Recolher tudo")}</button></span></div>
+        ${groups.length || e.releases.length ? html`<div class="scroll-x"><div class="member-list">${groups.map((g) => html`<${Feature} key=${g.id} ...${g} retry=${resource.reload} steps=${steps}
+          open=${!closed.includes(g.id)} selected=${Boolean(g.feature && picked && picked.spec === g.id)} onPick=${() => g.feature && setChosen(g.id)}
+          onAdd=${adds ? () => setAsk(g.feature ? { kind: "story", parent: g.id, title: g.title } : { kind: "story", parent: e.id, title: e.title }) : null}
           onToggle=${() => setClosed(closed.includes(g.id) ? closed.filter((c) => c !== g.id) : [...closed, g.id])} />`)}
-          ${e.releases.map((r) => html`<${Member} m=${r} steps=${steps} key=${r.label} />`)}</div></div>`
+          ${e.releases.length ? html`<div class="wave" data-releases><${LevelTag} level="release" /><span class="note">${tr("não contam como story nem feature")}</span></div>
+            ${e.releases.map((r) => html`<${Member} m=${r} steps=${steps} key=${r.label} />`)}` : null}</div></div>`
           : html`<p class="lane-empty">${tr("Nenhuma spec listada ainda.")}</p>`}</section>
+      ${picked ? html`<${FeatureDetail} feature=${picked} retry=${resource.reload} steps=${steps} number=${e.features.indexOf(picked) + 1} />` : null}
       ${e.edges.length ? html`<${Card} title=${tr("Dependências")} note=${e.critical_path.length ? tr("caminho crítico {list}", { list: e.critical_path.join(" → ") }) : ""}>
-        <${EpicGraph} epic=${{ ...e, groups: e.groups.map((g) => ({ ...g, members: e.members.filter((m) => (m.group || 0) === g.wave) })) }} /><//>` : null}` : null}
-    ${tab === "team" ? html`<${Teams} teams=${e.teams} partial=${e.features.some((f) => f.unread)} />
+        <${EpicGraph} epic=${{ ...e, groups: waves }} /><//>` : null}` : null}
+    ${tab === "team" ? html`<${Teams} teams=${e.teams} partial=${partial} />
       <${EffortTotals} path=${read("effort-epic", { id: e.id })} tick=${tick} />` : null}
-    ${tab === "notes" ? html`<${NotesCard} kind="spec" id=${e.id} tick=${tick} />` : null}
+    ${tab === "notes" ? spec((s) => html`<${NotesTab} s=${s} tick=${tick} onDone=${told} retry=${own.reload} />`) : null}
+    ${tab === "impact" ? spec((s) => html`<${ImpactTab} s=${s} retry=${own.reload} />`) : null}
+    ${tab === "document" ? spec((s) => html`${decision.approval ? decision.card : null}
+      <${ProblemCard} s=${s} retry=${own.reload} />
+      <${DocumentTab} s=${s} retry=${own.reload} />`) : null}
+    ${decision.dialogs}
     ${ask ? html`<${NewChild} ask=${ask} epic=${e} onClose=${() => setAsk(null)} onDone=${(n) => { setNotice(n); done(); }} />` : null}
     ${running ? html`<${Run} command=${e.command} onClose=${() => setRunning(false)} />` : null}<//>`;
 }
 
-function CompositeDetail({ id, tick, wrote }) {
+export function CompositeDetail({ id, tick, wrote = () => {} }) {
   const res = useResource(read("epic", { id }), tick);
-  return html`<${ResourceView} resource=${res}>${(d) => html`<${Composite} data=${d} resource=${res} tick=${tick} wrote=${wrote} />`}<//>`;
+  const own = useResource(read("spec", { id }), tick);
+  return html`<${ResourceView} resource=${res}>${(d) => html`<${Composite} data=${d} resource=${res} own=${own} tick=${tick} wrote=${wrote} />`}<//>`;
 }
 
-function SpecDetail({ id, tick, wrote }) {
+export function SpecDetail({ id, tick, wrote = () => {} }) {
   const res = useResource(read("spec", { id }), tick);
   return html`<${ResourceView} resource=${res}>${(s) => (s.level === "epic" || s.level === "feature"
     ? html`<${CompositeDetail} id=${id} tick=${tick} wrote=${wrote} />`
@@ -358,7 +481,7 @@ function Milestone({ data, resource, tick, wrote }) {
     tags=${html`<${Tag} tone="dark" data-test="detail-level">${tr("MARCO")} ${m.id}<//>
       ${m.situation ? html`<${Pill} tone=${m.situation.tone}>${m.situation.word}<//>` : null}
       <${Tag}>${tr("Data {date}", { date: date(m.due) })}<//>`}
-    actions=${html`${m.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setAsking("run")}>${tr("Executar o que está pronto")}</button>` : null}
+    actions=${html`${data.writable && m.command ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => setAsking("run")}>${tr("Executar o que está pronto")}</button>` : null}
       ${gantt()}
       <${Menu}>${[rights("milestone-link") ? html`<button type="button" class="btn btn-small" onClick=${() => { setOn(m); setAsking("link"); }}>${tr("Ligar uma spec")}</button>` : null]}<//>`}
     chart=${html`<${Chart} title=${tr("Stories concluídas")} counts=${counted(rows.map((r) => r.step))} />`}

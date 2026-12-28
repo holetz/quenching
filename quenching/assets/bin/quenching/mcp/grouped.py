@@ -87,6 +87,7 @@ WHEN = {
     "specs_task": "check, uncheck, block, descope or `add-files`",
     "specs_epic_add": "old name of `link_add`",
     "specs_link_add": "lists a spec as a member of an epic",
+    "specs_link_move": "moves members from one composite to another, atomically",
     "specs_discover": "appends a block, decision or claim line to the spec, searches nothing",
     "specs_promote": "moves a spec between plans/ and archive/, no git promotion",
     "specs_claim_acquire": "takes the lease that reserves a spec",

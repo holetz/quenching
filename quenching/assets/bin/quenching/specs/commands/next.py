@@ -8,9 +8,8 @@ reads the same `priority.level` as a tie-break and never reorders what this retu
 `--spec` has three live consumers — `/quenching-specs execute`, the gate bank of
 `/quenching-specs develop`, and the conclude text tests. `--front` was kept
 deliberately through a period with none, because the front's ordering logic exists nowhere else;
-`--table` gave it two — `/quenching-specs status` prints it as its whole spec block, and
-`/quenching-specs triage` prints it under `--order priority` as its closing ranking. Both quote the
-rendering; neither re-sorts or re-tallies it."""
+`--table` gave it one — `/quenching-specs status` prints it as its whole spec block, quoting the
+rendering without re-sorting or re-tallying it."""
 from __future__ import annotations
 
 import datetime
@@ -86,7 +85,7 @@ def _state(tasks: dict, ready: bool, branch: dict, age: int, malformed: int = 0)
 def _priority_rank(rec) -> tuple[float, str]:
     """A spec's human-assigned urgency as one comparable number, plus how it was read.
 
-    `level` is the field triage writes and the one that ranks; `criticality` is a coarse
+    `level` is the field the autopilot writes and the one that ranks; `criticality` is a coarse
     fallback so a partially-filled record still ranks instead of silently sorting last.
     No record at all sorts after every record — never before."""
     if not isinstance(rec, dict):
@@ -308,7 +307,7 @@ def _resolve_columns(requested: str | None) -> tuple[list[str], list[str]]:
 
 def _order_key(order: str):
     """`rank` is the four-factor ordering this module owns; `priority` is the human's ranking
-    alone, which is what a triage table proposes against. Nothing else ranks a front."""
+    alone, which is what the autopilot writes. Nothing else ranks a front."""
     if order == "priority":
         return lambda c: (_priority_rank(c["priority"])[0], c["date"], str(c["id"]))
     return lambda c: c["_key"]
@@ -320,7 +319,7 @@ def _next_front(args, root: str, out: Emitter) -> int:
     Four factors, lexicographic and in this order:
       1. executing first     finish what is already started before opening something new
       2. closest to done     among those, the one nearest the end
-      3. priority            the human's ranking, when triage has written one
+      3. priority            the stored ranking, when the autopilot has written one
       4. age                 oldest first, so nothing rots quietly
 
     Factor 2 is harmless for everything else: a spec with no ticked task scores 0, so the
@@ -445,7 +444,7 @@ def _next_front(args, root: str, out: Emitter) -> int:
             print(f"  {i}. {str(c['id']):<32} {c['reason']}")
     if needs_triage:
         print("\n  nothing is in flight and nothing carries a priority record — this order "
-              "is age alone.\n  `cq specs`-driven triage would give it something to stand on.")
+              "is age alone.\n  an autopilot round would give it something to stand on.")
     if claimed_excluded:
         print(f"\n  {len(claimed_excluded)} reserved by another machine, left out "
               f"({', '.join(str(i) for i in claimed_excluded)}) — `--include-claimed` lists them")

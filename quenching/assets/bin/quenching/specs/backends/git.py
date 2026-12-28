@@ -1542,6 +1542,20 @@ class GitBackend(SpecBackend):
 
         self._store(apply, f"write {spec_id}")
 
+    def rewrite_specs(self, judge) -> None:
+        """Several documents in ONE local pending write, judged on what each attempt holds:
+        `judge({id: info})` gets every spec of the store, answers `{id: text}` and raises to write
+        nothing."""
+        def apply(snapshot):
+            index = self._index(snapshot)
+            snapshot._backend._texts([snapshot.blobs[path] for _, path in index.values()])
+            docs = {str(i): self._derive(snapshot, i, *hit) for i, hit in index.items()}
+            return {index[int(i)][1]: guard_store_write(text, self.repo_root, docs[i]["text"],
+                                                        BackendRefusal)
+                    for i, text in judge(docs).items()}, None
+
+        self._store(apply, "rewrite", sync=False)
+
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
 

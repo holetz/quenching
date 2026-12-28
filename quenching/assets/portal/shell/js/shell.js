@@ -4,7 +4,7 @@
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useResource, Icon, StateBadge,
   Loading, Empty, ErrorState, Offline, ago, clock, daysSince, api, refusalText, retryFailed, may,
-  useErrorBoundary, LANGUAGE, tr, trn, unreadPanels,
+  useErrorBoundary, LANGUAGE, tr, trn, unreadPanels, detailHref, itemHref,
 } from "./kit.js";
 import { Panel } from "./panel.js";
 
@@ -274,7 +274,7 @@ function Notices({ items, panels, counted, failed }) {
       <${Icon} name="bell" size=${18} />${items.length ? html`<span class="top-count">${items.length > 99 ? "99+" : items.length + (missing ? "+" : "")}</span>`
         : missing ? html`<span class="top-count">?</span>` : null}</button>
     ${open ? html`<div class="top-menu" data-test="notices-menu"><strong class="menu-title">${tr("Avisos")}</strong>
-      ${shown.length ? shown.map((i) => html`<a href=${i.href || link(i.panel)} onClick=${() => setOpen(false)}>
+      ${shown.length ? shown.map((i) => html`<a href=${i.href ? itemHref(i.href) : link(i.panel)} onClick=${() => setOpen(false)}>
         <span class=${"dot " + (DOT[i.state] || "")} aria-hidden="true"></span>
         <span class="menu-text"><strong>${i.title}</strong><span>${i.text}</span></span>
         <span class="menu-age">${ago(daysSince(i.since))}</span></a>`) : missing ? null : html`<p>${failed ? tr("Os avisos não foram lidos.") : counted ? tr("Nada espera por você.") : tr("Lendo o store…")}</p>`}
@@ -313,8 +313,8 @@ function Palette({ data, close }) {
       href: i.href || link(i.panel),
     })) : [];
     return { pages, listed, specs: [
-      ...epics.map((e) => ({ id: "epic-" + e.id, title: e.title, text: "#" + e.id, group: tr("Épico"), href: link("tarefas", "epic:" + e.id) })),
-      ...cards.map((c) => ({ id: "spec-" + c.id, title: c.title, text: "#" + c.id, group: tr("Spec"), href: link("tarefas", "spec:" + c.id) })),
+      ...epics.map((e) => ({ id: "epic-" + e.id, title: e.title, text: "#" + e.id, group: tr("Épico"), href: detailHref("spec", e.id) })),
+      ...cards.map((c) => ({ id: "spec-" + c.id, title: c.title, text: "#" + c.id, group: tr("Spec"), href: detailHref("spec", c.id) })),
     ] };
   }, [data, board.data, panels.data]);
   const matched = useMemo(() => {
@@ -329,7 +329,7 @@ function Palette({ data, close }) {
   const missed = !typed ? "" : panels.error ? panels.error.message
     : ((panels.data && panels.data.unread) || []).map((u) => (u.why ? `${u.what} (${u.why})` : u.what)).join("; ");
   const loading = board.loading || panels.loading;
-  const go = (entry) => { if (entry) { location.hash = entry.href; close(); } };
+  const go = (entry) => { if (entry) { location.hash = itemHref(entry.href); close(); } };
   const keys = (event) => {
     if (event.key === "Escape") { event.preventDefault(); close(); }
     else if (event.key === "ArrowDown") { event.preventDefault(); setIndex((i) => Math.min(i + 1, found.length - 1)); }

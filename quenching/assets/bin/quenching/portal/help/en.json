@@ -288,7 +288,6 @@
         ],
         ["/quenching-specs execute <id>", "Builds the tasks.", "\"build this spec\""],
         ["/quenching-specs conclude <id>", "Reviews, documents and closes.", "\"conclude the spec\""],
-        ["/quenching-specs triage", "Puts the open specs in order of priority.", "\"rank the backlog\""],
         ["/quenching-specs status", "Shows what is open, or the state of one spec.", "\"how is the spec?\""],
         [
          "/quenching-specs po",
@@ -395,11 +394,7 @@
          "Ask about the project without writing",
          "/quenching-specs po chat what is at risk?"
         ],
-        [
-         "/quenching-specs triage",
-         "Rank the front",
-         "/quenching-specs triage"
-        ],
+        ["/quenching-specs po organize", "Reorganize epics, features and stories", "/quenching-specs po organize group the payment stories into a feature"],
         [
          "/quenching-specs develop",
          "Detail a spec and approve it",
@@ -1478,7 +1473,7 @@
         "head": ["Screen", "What for"],
         "rows": [
          ["Home", "What waits for you and what happened today."],
-         ["Board", "The specs by stage and in order of priority, and the page of each one."],
+         ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
          ["Review", "The unread notes and the specs with no place in the plan yet."],
@@ -1486,6 +1481,20 @@
          ["Deploy", "Installed modules and the update."]
         ]
        }
+      }
+     ]
+    },
+    {
+     "title": "The Portfolio",
+     "blocks": [
+      {
+       "ul": [
+        "One table with epics, features, stories and releases, each with its own icon. A child is nested under the feature that lists it, else under the epic.",
+        "Filter by name, health, team, owner or type: the parent of a match shows with it, out of the count. Group by team, milestone or quarter.",
+        "Select rows to change the owner or the team, or to add them to several milestones and projects at once. To take one out, open the spec.",
+        "Each indicator card draws the last weeks; the help button in its corner says how the number is counted.",
+        "New story opens the same capture as the Board. An epic is created with the agent."
+       ]
       }
      ]
     },
@@ -1680,7 +1689,7 @@
   },
   "spec-waiting": {
    "title": "Why is a spec stopped?",
-   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The page of the spec says which of the three."
+   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The detail of the spec says which of the three."
   },
   "approve": {
    "title": "Why can I not approve in the portal?",

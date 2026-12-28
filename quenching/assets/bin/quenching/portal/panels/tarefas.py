@@ -4,14 +4,11 @@ Ported from bricksmith (`src/bricksmith/portal/panels/tasks.py`). Bricksmith rea
 `cq specs ... --json` per request; here every read and write is the same verb run in this process through the
 `portal.store` loan (`quenching.specs.store_loan.verb`), so a panel read answers what the verb answers and a refusal
 keeps the verb's code. The panel never parses the store and never holds the truth: a write is one verb the store
-accepts or refuses. A move on the board changes rank only (`priority.level`); the stage stays derived. A rank write
-carries the board `version` it was made on, and a board that moved since answers `409`.
+accepts or refuses. The board shows the ranking's order and never writes it: the autopilot ranks.
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import math
 import re
 from contextlib import contextmanager
 from datetime import date, timedelta
@@ -73,12 +70,6 @@ _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Sp
            "reviewed": (noted("Revisada"), "running"), "revoked": (noted("Aprovação revogada"), "unknown")}
 #: An archived spec that is no delivery yet, by its verdict.
 _UNPROVEN = {"unmerged": noted("Spec arquivada sem merge"), "unread": noted("Spec arquivada, pull request não lido")}
-
-
-def _version(rows: list[dict]) -> str:
-    """A short hash of the open specs' `(id, rank)` pairs: what a rank write must still find."""
-    pairs = sorted((str(r["id"]), r["rank"] if r.get("rank") is not None else -1) for r in rows)
-    return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
 
 
 def _places(rows: list[dict]) -> dict[str, int]:
@@ -170,15 +161,15 @@ def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[s
         quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
         return label if quiet else tr("{name} espera", name=label), href
     if wait.get("spec"):
-        return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+        return f"#{wait['spec']}", f"#/tarefas?d=spec:{wait['spec']}"
     if wait.get("finding"):
         source = wait.get("source")
         return tr("achado da #{id}", id=source) if source else tr("achado"), f"#/tarefas/finding:{wait['finding']}"
     if wait.get("milestone"):
-        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
+        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}?d=milestone:{quote(wait['milestone'])}"
     if gone(wait["project"]):
         return tr("o projeto {id} não existe mais", id=wait["project"]), "#/tarefas"
-    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
+    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}?d=project:{quote(wait['project'])}"
 
 
 def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:
@@ -270,76 +261,6 @@ def _claimed(claim: object) -> str | None:
     if not isinstance(claim, Mapping) or not claim.get("live"):
         return None
     return str(claim.get("label") or claim.get("holder") or "") or None
-
-
-#: The room left between two new levels, so the next move finds a free number.
-GAP = 10
-
-
-def _level(priority: object) -> float:
-    """The `priority.level` the ranking sorts by; a spec with none sorts after every level."""
-    try:
-        return float(str(priority.get("level", "")).strip()) if isinstance(priority, dict) else math.inf
-    except ValueError:
-        return math.inf
-
-
-def _group(row: Mapping[str, Any]) -> list:
-    """What the ranking orders before `priority.level` (the row's `group`): a move only holds
-    among specs that share it."""
-    return row.get("group") or []
-
-
-def _ahead(moved: list, anchor: list) -> str:
-    """What orders `moved` and `anchor` apart before `priority.level`: the first part of their `rank_group` that
-    differs (tier, due, milestone order, WSJF). Tier 2 is the scope of a milestone, 3 the specs with none."""
-    tier, due, milestone = (moved[n:n + 1] != anchor[n:n + 1] for n in range(3))
-    if tier:
-        return tr("a ordem dos marcos") if {moved[0], anchor[0]} == {2, 3} else tr("a classe de serviço")
-    if due:
-        return tr("o prazo")
-    if milestone:
-        return tr("a ordem dos marcos")
-    return tr("o tempo de agente") if moved[:5] == anchor[:5] and moved[5:] != anchor[5:] else tr("o WSJF")
-
-
-def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
-    """`count` rising whole levels strictly between the keys `low` and `high` (None at an end of the
-    group), or None when there is no room for them."""
-    floor = None if low is None else low[0]
-    ceiling = math.inf if high is None else high[0]
-    if floor == math.inf:
-        return None   # nothing sorts after a spec with no level, unless that one gets a level too
-    if ceiling == math.inf:
-        start = math.floor(floor) if floor is not None else 0
-        return [start + GAP * n for n in range(1, count + 1)]
-    top = math.ceil(ceiling)
-    if floor is None:
-        return [top - GAP * n for n in range(count, 0, -1)]
-    start = math.floor(floor)
-    if top - start - 1 < count:
-        return None
-    step = min(GAP, (top - start) // (count + 1))
-    return [start + step * n for n in range(1, count + 1)]
-
-
-def _relevel(keys: list[tuple], moved: int) -> dict[int, int]:
-    """`{position: new level}` for the fewest neighbours of `moved` that must be written so the
-    `(level, date, id)` keys, given in the wanted order, rise; empty when they already do."""
-    if all(a < b for a, b in zip(keys, keys[1:])):
-        return {}
-    total = len(keys)
-    # A level goes under zero only to put a spec above the whole group: that writes one spec.
-    bottom = None if moved == 0 else (0,)
-    for size in range(1, total + 1):
-        for first in range(min(moved, total - size), max(0, moved - size + 1) - 1, -1):
-            end = first + size
-            if not all(a < b for part in (keys[:first], keys[end:]) for a, b in zip(part, part[1:])):
-                continue
-            levels = _numbers(keys[first - 1] if first else bottom, keys[end] if end < total else None, size)
-            if levels is not None:
-                return {first + n: level for n, level in enumerate(levels) if keys[first + n][0] != level}
-    return {}
 
 
 def _place(spec_id: str, level: object, composites: Mapping[str, list[dict]] | None) -> dict[str, Any]:
@@ -609,7 +530,7 @@ class Tarefas(Panel):
                     title, state = tr(_UNPROVEN[verdict]), "attention"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
-                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
+                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas?d=spec:{spec_id}",
                                state))
         return found
 
@@ -740,7 +661,6 @@ class Tarefas(Panel):
             "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
             "epics_unread": unread, "partial": short, "checking": checking(self.loan()),
-            "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
         }
@@ -1317,8 +1237,7 @@ class Tarefas(Panel):
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
         """Each write names its action of the role policy (`specs/roles.py` `PORTAL_ACTIONS`)."""
-        return {"rank": Action(self.rank, action="prioritize", hosted="rank"),
-                "capture": Action(self.capture, action="capture"),
+        return {"capture": Action(self.capture, action="capture"),
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture", also=("plan",)),
@@ -1442,40 +1361,6 @@ class Tarefas(Panel):
     def _writable(ctx: PortalContext) -> None:
         if ctx.read_only:
             raise Refused(403, "sp-read-only", tr("as escritas estão desligadas neste portal"))
-
-    def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Move `spec` before or after another, refusing with 409 when the board moved since `version`."""
-        self._writable(ctx)
-        spec_id = spec_ref(body.get("spec"), "spec")
-        before, after = body.get("before"), body.get("after")
-        if (before is None) == (after is None):
-            raise Refused(422, "sp-portal-bad-input", tr("dê exatamente um de `before` ou `after`"))
-        anchor = spec_ref(before if before is not None else after, "before" if before is not None else "after")
-        if _version(self._open(ctx)) != body.get("version"):
-            raise Refused(409, "sp-portal-board-changed",
-                          tr("o board mudou desde que você o carregou; ele foi recarregado, tente o movimento de novo"))
-        ranked = sorted(self._ranked(ctx), key=lambda r: r["rank"])
-        order = [str(r["id"]) for r in ranked]
-        if spec_id not in order or anchor not in order:
-            raise Refused(404, "sp-unknown-id", tr("{id} ou {anchor} não está no ranking", id=spec_id, anchor=anchor))
-        if spec_id == anchor:
-            raise Refused(422, "sp-portal-bad-input", tr("uma spec não se ordena contra ela mesma"))
-        order.remove(spec_id)
-        order.insert(order.index(anchor) + (0 if before is not None else 1), spec_id)
-        rows = {str(r["id"]): r for r in ranked}
-        groups = [_group(rows[i]) for i in order]
-        if any(a > b for a, b in zip(groups, groups[1:])):
-            raise Refused(422, "sp-portal-rank-group",
-                          tr("a #{id} não pode ir para lá: {why} ordena antes do rank", id=spec_id,
-                             why=_ahead(_group(rows[spec_id]), _group(rows[anchor]))))
-        dates = {s["id"]: str(s.get("date") or "") for s in self._open(ctx)}
-        mates = [i for i, group in zip(order, groups) if group == _group(rows[spec_id])]
-        keys = [(_level(rows[i].get("priority")), dates.get(i, ""), i) for i in mates]
-        changed = []
-        for position, level in _relevel(keys, mates.index(spec_id)).items():
-            self._verb(ctx, "record", mates[position], "priority", f"--set=level={level}")
-            changed.append(mates[position])
-        return {"spec": spec_id, "order": order, "changed": changed}
 
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""

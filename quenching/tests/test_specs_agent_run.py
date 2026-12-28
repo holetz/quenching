@@ -73,6 +73,7 @@ CALLS = (
     ("epic_add", {"epic": "{e}", "spec": "{1}"}),
     ("link_add", {"epic": "{e}", "spec": "{2}"}),
     ("link_remove", {"epic": "{e}", "spec": "{2}"}),
+    ("link_move", {"specs": ["{1}"], "from": "{e}"}),
     ("artifact_write", {"spec": "{1}", "name": "a.json", "from_path": "{file}"}),
     ("artifact_rm", {"spec": "{1}", "name": "a.json"}),
     ("handoff_write", {"from_path": "{file}", "spec": "{2}"}),

@@ -13,7 +13,7 @@ An align asks for ONE human confirmation, at run start, that authorizes the enti
 the pass cap or convergence. Every command
 an align invokes as a stage carries **one** exception sentence pointing here and never restates
 it: the `/docs/` stages (`/quenching-knowledge import-memory`, `/quenching-align components`, `/quenching-knowledge glossary-backfill`), the
-`specs/` stages (`/quenching-specs conclude`, `/quenching-specs triage`), the front aligns when `/quenching-align`
+`specs/` stages (`/quenching-specs conclude`), the front aligns when `/quenching-align`
 invokes them, and — under the low mode only —
 `/quenching-git pr-create`, the one stage this contract's grantor is a conductor rather than an
 align.
@@ -21,7 +21,7 @@ align.
 **What the authorization covers** — every routine write a stage performs: frontmatter stamps,
 new concept docs, index/log/glossary entries, align's routine doc/folder renames, variant
 migrations, and the deletions those migrations require, memory migration + deletion (after its
-write-then-verify self-check), harness unit cuts (after theirs), triage's `priority` writes, the
+write-then-verify self-check), harness unit cuts (after theirs), the
 `specs/` workspace's structural repairs — as long as it touches no product code.
 
 **What it NEVER covers** — two classes of item, each of which gates individually, always,
@@ -168,6 +168,5 @@ would be fabricating a decision, which is exactly what this boundary exists to p
 
 `/quenching-specs status` runs **before** a conducted run, as the preview of what the OK would
 authorize. The same split runs through the plugin: the whole-bundle glossary sweep
-(`/quenching-knowledge glossary-backfill`) and the whole-front ranking sweep
-(`/quenching-specs triage`) are stages; the single-term capture (`/quenching-knowledge define`) and the
+(`/quenching-knowledge glossary-backfill`) is a stage; the single-term capture (`/quenching-knowledge define`) and the
 single-spec capture (`/quenching-specs create`) are not.
