@@ -18,6 +18,7 @@ from quenching.common.config import find_repo_root
 from quenching.common.git import unattended
 from quenching.common.lent import borrow, lend
 from quenching.portal.extension import CONTRACT, Extension, HostRefused, Section
+from quenching.portal.help import Help, HelpEntry, HelpGroup, HelpPage, HelpSection
 from quenching.portal.panel import (Action, Caller, Card, CardRow, Event, InboxItem, Link, Metric, NotSetUp, Panel,
                                     PortalContext, Refused, Request, Search, SearchItem, Summary)
 from quenching.portal.server import STORE, Portal, make_server, respond, url_of
@@ -81,7 +82,8 @@ def serve(root: str, *, host: str = "127.0.0.1", port: int = 0, extensions: Iter
     return server
 
 
-__all__ = ["CONTRACT", "Action", "Caller", "Card", "CardRow", "Event", "Extension", "HostRefused", "InboxItem", "Link",
+__all__ = ["CONTRACT", "Action", "Caller", "Card", "CardRow", "Event", "Extension", "Help", "HelpEntry", "HelpGroup",
+           "HelpPage", "HelpSection", "HostRefused", "InboxItem", "Link",
            "Metric", "NotSetUp", "Panel", "Portal", "PortalContext", "Refused", "Request", "Search", "SearchItem",
            "Section", "Setting", "SettingField", "SettingsSection", "Summary", "Words", "embed", "respond", "serve",
            "setting_values", "url_of"]
