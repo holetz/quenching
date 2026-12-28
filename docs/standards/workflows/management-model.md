@@ -257,7 +257,9 @@ repeated in another.
 - **Reading them.** `read_milestones` (`quenching.specs.iterations`) never refuses; `cq specs
   doctor` reports `sp-milestone-malformed` (no `id`, dropped), `sp-milestone-duplicate-id` (the
   first kept), `sp-milestone-unknown-team`, `sp-milestone-bad-date` (a `due` or `delivered` that
-  is no day) and `sp-milestone-bad-order` (an `order` that is no positive integer, ignored). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
+  is no day), `sp-milestone-bad-order` (an `order` that is no positive integer, ignored) and
+  `sp-milestone-id-format` (an id that is not one word of letters, digits, `.`, `_` and `-`,
+  starting with a letter or digit: still read). `doneWhen` is a list of `{text, done}`; a plain string is an open item and
   `[x] text` a done one.
 - **State is derived, never stored.** A milestone with a `delivered` day is `delivered`; else, on
   the local day of the read (the machine's, `common/dates.py`), `open` (until `due`, inclusive), `past` or `undated`. Every milestone not

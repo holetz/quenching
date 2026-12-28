@@ -1,13 +1,16 @@
 """The findings screen of the portal (spec 3254): the read over a real git store, and the shipped screen drawn in node
 over what that read answered."""
 import json
+import os
 import shutil
+import time
 import unittest
 from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_open_screen as open_screen  # its cases, not imported by name, run in their own module
 import test_specs_findings as findings_test
+from quenching.common.dates import local_day
 from quenching.portal import host
 from quenching.portal import panel as pm
 from quenching.portal.panels import achados, tarefas
@@ -51,6 +54,17 @@ class Read(Store):
         self.assertEqual([{"path": "src/a.py", "line": 7}], hostile["where"])
         self.assertEqual(json.dumps(HOSTILE), hostile["title"])
         self.assertEqual(self.ok("findings", got["asks"])["findings"][0]["next"], asks["next"])
+
+    def test_the_day_of_the_last_change_is_the_local_one(self):
+        """West of UTC, a change made after 21:00 local is already the next day in the stamp."""
+        self.three()
+        with mock.patch.dict(os.environ, {"TZ": "Etc/GMT+12"}):
+            time.tzset()
+            self.addCleanup(time.tzset)
+            row = self.read()["findings"][0]
+            self.assertEqual(local_day(row["at"]), row["day"])
+        with mock.patch.object(achados, "local_day", return_value="2001-02-03"):
+            self.assertEqual("2001-02-03", self.read()["findings"][0]["day"])
 
     def test_the_closed_ones_are_read_only_when_asked_and_one_is_read_by_its_id(self):
         got = self.three()
@@ -167,9 +181,11 @@ assert.ok(said().includes("a\\\\u202eb"), said());
     def test_one_finding_with_its_next_command_and_the_menu_on_the_findings(self):
         got = self.three()
         answer = self.read(id=got["asks"])
+        answer["findings"][0]["day"] = "2001-02-03"
         self.draw(answer, f"""
 await go("#/tarefas/finding:{got['asks']}");
 assert.match(said(), /Ignore it\\?/);
+assert.match(said(), /03\\.02\\.2001/);
 assert.equal(one("next").text, {json.dumps(answer['findings'][0]['next'])});
 assert.ok(one("copy"));
 assert.equal(root.all((n) => n.attrs["data-view"] === "achados")[0].attrs["aria-current"], "page");
