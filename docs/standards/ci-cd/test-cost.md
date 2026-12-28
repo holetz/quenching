@@ -2,9 +2,9 @@
 type: standard
 title: Test run cost
 description: What a run may write, how many workers it may take and how much of the suite each tier runs — one temp root outside the repository, a git configuration of the run's own, a shared worker budget and three scopes, with a narrow local gate that never replaces CI
-resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, scripts/toolchain/ci_proof.py, scripts/toolchain/windows_job.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
+resource: scripts/verify_repo.sh, scripts/toolchain/tmproot.py, scripts/toolchain/slots.py, scripts/toolchain/gate_lock.py, scripts/toolchain/shard.py, scripts/toolchain/ci_proof.py, scripts/toolchain/windows_job.py, scripts/toolchain/measure_contention.py, .github/workflows/ci.yml, .github/workflows/ci-develop.yml
 tags: [tests, performance, gate, temp, workers, ci]
-timestamp: 2026-12-27
+timestamp: 2026-12-28
 audience: both
 authority: current
 source: spec 2181 — the measured baseline, the temp-root matrix and the three tiers; spec 2183 — the three tiers as proofs; spec 628 — the dedicated runner's budget; spec 3213 — the full gate in parts
@@ -341,6 +341,34 @@ from 688.6 MB written and 54,538 write operations in 63.0 s to 1.7 MB and 1,536 
 the whole gate from 723.2 MB and 57,985 operations in 89.2 s to 36.3 MB and 3,002 operations in
 79.8 s, the remainder being the documentation build. A task-sized diff ran 89 tests in 3.07 s
 against 27.98 s for the whole suite.
+
+### Runs of other repositories and a lone gate's half
+
+Measured in spec 3074 on one machine (10 physical cores), 5 valid repetitions of each condition, on
+five fixed test files, `-n auto` in every run. The neighbour is the same list in a second checkout.
+The figure that decides is the time until the last run ends, here its median:
+
+| Condition | This gate | Neighbour | Until the last ends |
+| --- | --- | --- | --- |
+| A | half the cores | none | 27 s |
+| B | all the cores | none | 26 s |
+| C | half the cores | starts together, no slots | 40 s |
+| D | half the cores | starts together, takes slots | 36 s |
+| E | all the cores | starts 5 s later, takes slots | 53 s |
+| F | half the cores, temp root on the SSD | none | 28 s |
+
+**Nothing changes: no shared budget between repositories, and a lone gate keeps half the cores.** The
+rules, fixed before measuring, ask 20% less time: D took 9% less than C, and B 4% less than A. E took
+45% more than D, over the 10% the second rule allows.
+
+Read the figures with their limits. The machine's antivirus reacts to the files of the runs and took
+about 1.2 CPUs by itself, so a run was repeated only above 2.5 CPUs used outside it, not the script's
+default of 1.5. The limit was the same for all conditions, and the antivirus is in all of them. A run
+that asks for a fixed `-n N` ignores `PYTEST_XDIST_AUTO_NUM_WORKERS`, and was not measured. The full
+figures are in `scripts/toolchain/contention_report.json`; `python3 -m
+scripts.toolchain.measure_contention` repeats them elsewhere, on Linux. The runs were taken before
+every pytest of this repository took a slot; the script turns that configuration off for the
+neighbour of C.
 
 ### Four slow tests cut by their own cause
 
