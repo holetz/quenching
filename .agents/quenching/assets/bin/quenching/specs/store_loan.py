@@ -42,7 +42,7 @@ _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
 _READS = frozenset({"activity", "effort", "findings", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "steps", "waiting",
-                    "compositions", "verdicts", "scopes"})
+                    "compositions", "verdicts", "scopes", "closings"})
 # (root, argv, reader or caller) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
 _ANSWERS: dict = {}
 #: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
@@ -328,12 +328,30 @@ def _scopes(root: str, ids: list[str]) -> int:
     return 0
 
 
+def _closings(root: str, ids: list[str]) -> int:
+    """Prints `{"ok": true, "closings": {id: day}}`: the local day of each spec's last `archive` event, from the one
+    kept read of the activity feed (`forecast.feed_events`). `ids` is not used."""
+    from quenching.specs.forecast import departure_of, feed_events
+    backend, err = open_backend(root)
+    if not err:
+        try:
+            found = {spec: day for spec, events in feed_events(backend).items()
+                     if (day := departure_of({}, events)[0])}
+        except BackendRefusal as refused:
+            err = refused.err
+    if err:
+        say(json.dumps({**err, "ok": False}, ensure_ascii=False))
+        return 2
+    say(json.dumps({"ok": True, "closings": found}, ensure_ascii=False))
+    return 0
+
+
 def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
     """`(exit, payload)` of `cq specs <argv> --json` on the store at `root`, run in this process
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
-    Output that is not one JSON object is the refusal `sp-portal-verb`. `compositions <id>...`, `verdicts <id>...` and
-    `scopes <milestone>...` are the loan's own reads, no verbs of `cq specs` (`_compositions`, `_verdicts`,
-    `_scopes`)."""
+    Output that is not one JSON object is the refusal `sp-portal-verb`. `compositions <id>...`, `verdicts <id>...`,
+    `scopes <milestone>...` and `closings` are the loan's own reads, no verbs of `cq specs` (`_compositions`,
+    `_verdicts`, `_scopes`, `_closings`)."""
     from quenching.specs.commands.cli import main
     from quenching.specs.notehint import muted     # a panel shows no hint, so none is spent
     out, err = io.StringIO(), io.StringIO()
@@ -368,7 +386,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
-                    own = {"compositions": _compositions, "verdicts": _verdicts, "scopes": _scopes}.get(argv[0] if argv else "")
+                    own = {"compositions": _compositions, "verdicts": _verdicts, "scopes": _scopes,
+                           "closings": _closings}.get(argv[0] if argv else "")
                     code = own(root, argv[1:]) if own else \
                         main(["--root", root, *argv[:head], "--json", *argv[head:]])
                 except SystemExit as exc:
