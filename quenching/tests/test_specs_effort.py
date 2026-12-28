@@ -147,14 +147,27 @@ class TheHistory(unittest.TestCase):
         self.assertIn("trivial", " ".join(got["warnings"]))
         self.assertIn(got["method"], effort.METHODS)
 
-    def test_samples_of_a_single_builder_are_said_in_the_answer(self):
-        def warned(*builders):
-            rows = [{**a_row(n, 30), "builder": builders[n % len(builders)]} for n in range(20)]
+    def test_the_one_builder_warning_counts_the_builders_of_unmeasured_specs_too(self):
+        def warned(other):
+            done = [{"id": n, "date": "2026-01-01", "frontmatter": {
+                        "outcome": "done", "owner": "ana", "released": {"date": "2026-01-02"},
+                        "agentTime": {"total": "30"}}} for n in range(20)]
+            unmeasured = {"id": 99, "frontmatter": {"outcome": "done", "owner": other}}
+            events = {str(i["id"]): [{"kind": "archive", "at": "2026-01-02T00:00:00Z"}] for i in done}
+            rows = effort.measured([*done, unmeasured], events)
+            self.assertEqual(20, len(rows))
             return "built by one person" in " ".join(effort.estimate(rows, a_target())["warnings"])
 
-        self.assertTrue(warned("ana"))
-        for builders in (("ana", "bia"), (None,), ("ana", None)):
-            self.assertFalse(warned(*builders), builders)
+        self.assertTrue(warned("bia"))
+        self.assertFalse(warned("ana"))
+
+    def test_the_estimate_says_it_covers_active_time_and_a_done_spec_keeps_the_background_apart(self):
+        got = effort.estimate([a_row(n, 30) for n in range(20)], a_target())
+        self.assertEqual("active", got["covers"])
+        self.assertIn("active time only", effort.range_text(effort.agent_view(None, got)))
+        done = {"id": 1, "frontmatter": {"agentTime": {"total": "20.0", "backgroundOpen": "2"}}}
+        said = effort.concluded([], done, [])
+        self.assertEqual((20, None, 2), (said["measured"], said["background"], said["backgroundOpen"]))
 
     def test_the_builder_is_who_ran_the_build_else_the_owner_or_only_assignee(self):
         event = {"kind": "record", "actor": "ana", "fields": ["branch"]}

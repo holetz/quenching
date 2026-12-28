@@ -84,6 +84,63 @@ class AgentTimeTests(unittest.TestCase):
                          ("20.0", "15.0", "2", "opencode", "build"))
         self.assertIsNone(self.stored(self.ids[1]))
 
+    def jobs(self, *jobs, at=0):
+        """`(session, shell id, start, end or None)` in minutes, added to the stored sessions."""
+        db = sqlite3.connect(self.db)
+        for session, shell, start, end in jobs:
+            db.execute("INSERT INTO session_message VALUES (?, 'assistant', 2, ?)", (session, json.dumps(
+                {"content": [{"type": "tool", "name": "shell", "time": {"ran": 1 + start * MINUTE},
+                              "state": {"metadata": {"shellID": shell, "status": "running"}}}]})))
+            if end is not None:
+                db.execute("INSERT INTO session_message VALUES (?, 'synthetic', 3, ?)", (session, json.dumps(
+                    {"metadata": {"source": "shell", "shellID": shell}, "time": {"created": 1 + end * MINUTE}})))
+        db.commit()
+        db.close()
+
+    def test_background_time_counts_once_outside_the_active_time(self):
+        self.jobs(("s0", "a", 5, 30), ("s1", "b", 20, 40))
+        _, got = self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual((rec["total"], rec["elapsed"], rec["background"]), ("20.0", "15.0", "25.0"), got)
+        self.assertNotIn("backgroundOpen", rec)
+        self.assertEqual(got["measured"][0]["background"], 25.0)
+
+    def test_an_open_job_is_counted_never_a_zero_and_its_result_is_added_later(self):
+        self.jobs(("s0", "a", 5, None))
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual(rec["backgroundOpen"], "1")
+        self.assertNotIn("background", rec)
+        self.store([(0, 10), (5, 15)])
+        self.jobs(("s0", "a", 5, 25))
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual(rec["background"], "10.0")
+        self.assertNotIn("backgroundOpen", rec)
+
+    def test_a_record_from_before_gains_the_background_fields_without_moving_its_numbers(self):
+        self.run_verb(self.ids[0], "--write")
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        old = {k: v for k, v in self.stored(self.ids[0]).items() if not k.startswith("background")}
+        self.backend.write_spec(info, set_frontmatter_record(
+            drop_frontmatter_record(info["text"], "agentTime"), "agentTime", old))
+        self.run_verb(self.ids[0], "--write")
+        self.assertNotIn("background", self.stored(self.ids[0]))
+        self.jobs(("s0", "a", 5, 30))
+        self.run_verb(self.ids[0], "--write")
+        rec = self.stored(self.ids[0])
+        self.assertEqual({k: rec[k] for k in old}, old)
+        self.assertEqual(rec["background"], "15.0")
+
+    def test_active_time_that_comes_in_later_takes_its_overlap_out_of_the_background(self):
+        self.jobs(("s0", "a", 5, 45))
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["background"], "30.0")
+        self.store([(0, 10), (5, 15), (20, 30)])
+        self.jobs(("s0", "a", 5, 45))
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.stored(self.ids[0])["background"], "20.0")
+
     def test_a_second_run_changes_nothing(self):
         self.run_verb("--all", "--write")
         before = dict(self.backend.docs)
@@ -185,7 +242,8 @@ class AgentTimeTests(unittest.TestCase):
         self.run_verb(self.ids[0], "--write")
         entry = next(e for e in kept["bySession"].split() if e.split(":")[2] == "300")
         self.assertEqual(self.stored(self.ids[1]),
-                         {**kept, "total": "10.0", "elapsed": "5.0", "sessions": "1", "bySession": entry})
+                         {**kept, "total": "10.0", "elapsed": "5.0", "sessions": "1", "bySession": entry,
+                          "backgroundBySession": f"{entry.split(':')[0]}:0:0"})
 
     def test_a_dry_run_lists_every_field_the_write_changes(self):
         for extra in ((), ("--all",)):

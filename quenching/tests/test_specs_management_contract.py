@@ -137,7 +137,7 @@ class Validator(unittest.TestCase):
             self.assertEqual([], contract.validate(view, "effort"), view)
             self.assertIn("p85", view["agent"])
         self.assertEqual({"p50", "p85", "method", "group", "scaledFor", "samples", "examples",
-                          "warnings", "backtest"},
+                          "warnings", "backtest", "covers"},
                          set(effort.RANGE))
         declared = contract.load_contract()["$defs"]["effort"]["properties"]["agent"]["properties"]
         self.assertLessEqual(set(effort.RANGE), set(declared))
