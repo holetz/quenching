@@ -1,7 +1,8 @@
 // O Gantt: linhas por marco, épico, time ou carga, em semanas ou meses, com a coluna de nomes fixa à esquerda, a marca
 // de hoje e um losango na data de cada marco. Os escopos e as contagens dos marcos vêm do painel (o mesmo verbo da tela
-// Marcos); as barras vão das datas da própria spec, nunca derivadas aqui. Arrastar barra não existe: datas não mudam
-// por esta tela. A situação vai também no texto da linha, então a cor nunca a carrega sozinha.
+// Marcos); as barras vão das datas da própria spec, nunca derivadas aqui: o plano (`start`/`end`) e, sem ele, o que o
+// store registrou (`recorded`). Arrastar barra não existe: datas não mudam por esta tela. A situação e o tipo de data
+// vão também no texto da linha, então a cor nunca os carrega sozinha.
 import {
   html, useState, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
   LANGUAGE, Checking, tr, trn,
@@ -13,6 +14,8 @@ const PER_DAY = { week: 46 / 7, month: 22 / 7 };
 // A coluna de nomes; numa tela estreita ela encolhe (o mesmo corte do `portal.css`).
 const LEFT = globalThis.matchMedia?.("(max-width: 600px)").matches ? 190 : 320;
 const SOON = 28;
+// Até onde, antes de hoje, o que foi registrado estica a escala; o plano, os marcos e as etapas a esticam como sempre.
+const BACK = 84;
 const MONTH = [tr("jan"), tr("fev"), tr("mar"), tr("abr"), tr("mai"), tr("jun"), tr("jul"), tr("ago"), tr("set"), tr("out"), tr("nov"), tr("dez")];
 // Em inglês o ano vai inteiro: "Dec 26" seria um dia.
 const monthYear = (d) => `${MONTH[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(LANGUAGE === "en" ? 0 : 2)}`;
@@ -26,8 +29,9 @@ const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
 const monday = (ms) => ms - ((new Date(ms).getUTCDay() + 6) % 7) * DAY;
 
 // A escala: do início da semana da primeira data a pelo menos oito semanas depois de hoje.
-export function scale(dates, today, zoom) {
-  const times = dates.map(parse);
+export function scale(dates, today, zoom, recorded = []) {
+  const floor = parse(today) - BACK * DAY;
+  const times = [...dates.map(parse), ...recorded.map((d) => Math.max(parse(d), floor))];
   const from = monday(Math.min(...times, parse(today)) - 7 * DAY);
   const to = Math.max(...times.map((t) => t + 14 * DAY), parse(today) + 56 * DAY);
   const perDay = PER_DAY[zoom] || PER_DAY.week;
@@ -42,10 +46,35 @@ export function scale(dates, today, zoom) {
 }
 
 const percent = (tasks) => (tasks && tasks.total ? Math.round((tasks.done / tasks.total) * 100) : null);
-const span = (items) => {
-  const dated = items.filter((i) => i.start);
-  return dated.length ? { start: dated.map((i) => i.start).sort()[0], end: dated.map((i) => i.end).sort().pop() } : null;
+const KINDS = ["planned", "recorded", "waiting"];
+const DATING = { planned: tr("Planejado"), recorded: tr("Registrado"), waiting: tr("Esperando") };
+// O período que a linha desenha: o plano, senão o registro. `span` é o de uma linha que junta outras.
+export const shown = (i) => (i.span !== undefined ? i.span
+  : i.start ? { start: i.start, end: i.end, kinds: ["planned"] }
+    : i.recorded ? { ...i.recorded, kinds: [i.recorded.kind] } : null);
+// Vários períodos num só, com cada tipo que ele cobre.
+const union = (spans) => {
+  const held = spans.filter(Boolean);
+  if (held.length < 2) return held[0] || null;
+  return { start: held.map((s) => s.start).sort()[0], end: held.map((s) => s.end).sort().pop(),
+    kinds: KINDS.filter((k) => held.some((s) => s.kinds.includes(k))) };
 };
+export function datingText(s) {
+  if (!s) return tr("sem data");
+  const start = shortDate(s.start), end = shortDate(s.end);
+  if (s.kinds.join() === "waiting") return tr("Esperando desde {start}", { start });
+  if (s.unended) return tr("Registrado: início {start}, fim sem registro", { start });
+  if (s.open && s.kinds.join() === "recorded") return tr("Registrado: desde {start}", { start });
+  const dating = s.kinds.map((k) => DATING[k]).join(" + ");
+  return s.start === s.end ? `${dating}: ${end}` : `${dating}: ${tr("{start} a {end}", { start, end })}`;
+}
+// Onde o período cai na escala; o que começa antes dela é cortado na borda, com uma marca.
+function place(axis, s) {
+  const from = axis.x(parse(s.start)), to = axis.x(parse(s.end) + DAY), left = Math.max(0, from);
+  return { left, width: Math.max(from < 0 ? 14 : 8, to - left), cut: from < 0 };
+}
+const look = (s, cut) => (s.kinds.includes("planned") ? "" : s.kinds.includes("recorded") ? " rec" : " wait")
+  + (cut ? " cut" : "") + (s.unended ? " unended" : "");
 const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
@@ -58,14 +87,16 @@ export function groupsOf(data, mode, filters) {
   if (mode === "marcos") {
     return data.milestones.map((m) => {
       const rows = m.stories.map((id) => items[id]).filter((i) => i && keep(i))
-        .sort((a, b) => (a.start || "9999").localeCompare(b.start || "9999"));
-      const all = span(m.stories.map((id) => items[id]).filter(Boolean));
+        .sort((a, b) => (shown(a)?.start || "9999").localeCompare(shown(b)?.start || "9999"));
+      const all = union(m.stories.map((id) => items[id]).filter(Boolean).map(shown));
+      // A barra cobre as linhas e chega à data do marco, que é um plano.
+      const late = all && m.due && m.due > all.end;
       const t = m.totals;
       return {
         key: m.id, date: dayMonth(m.due), title: m.name, due: m.due, tone: m.situation && m.situation.tone,
         sub: !t.total ? tr("sem specs") : t.remaining ? [trn("faltam {left} de {n} story", "faltam {left} de {n} stories", t.total, { left: t.remaining }), m.situation ? m.situation.word.toLowerCase() : ""].filter(Boolean).join(" · ")
           : trn("entregue · {n} story", "entregue · {n} stories", t.total),
-        bar: all && { start: all.start, end: m.due && m.due > all.start ? m.due : all.end, share: t.total ? t.done / t.total : 0 },
+        bar: all && { ...(late ? union([all, { start: m.due, end: m.due, kinds: ["planned"] }]) : all), share: t.total ? t.done / t.total : 0 },
         rows: rows.map((i) => ({ item: i, sub: [i.type, i.person, m.stories.length && alsoText(data, i.id, m.id)].filter(Boolean).join(" · ") })),
       };
     });
@@ -76,14 +107,16 @@ export function groupsOf(data, mode, filters) {
   Object.values(items).forEach((i) => i.features.forEach((f) => features.has(f) && features.get(f).push(i)));
   const featureRow = (id) => {
     const f = items[id], own = f.state === "dropped" ? [] : features.get(id) || [];
-    const range = span([...own, f]);
+    const lines = own.map(shown).filter(Boolean), self = shown(f);
+    // A espera da própria feature não entra quando uma story já diz o período dela.
+    const range = union(self && !(lines.length && self.kinds.includes("waiting")) ? [...lines, self] : lines);
     const kept = own.filter((s) => s.state !== "dropped");
     // As stories sem linha no cronograma não têm barra, mas contam no estado e nas contas da feature.
     const all = [...kept, ...(f.unlisted || []).map((state) => ({ state }))];
     const work = all.filter((s) => s.level !== "release");
     const done = work.filter((s) => s.state === "done").length;
     const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
-    return { item: { ...f, start: range && range.start, end: range && range.end, state,
+    return { item: { ...f, span: range, state,
       tasks: work.length ? { done, total: work.length } : f.tasks }, units: work.length ? work : null, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? tr("Release") : tr("Story"), i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
@@ -92,7 +125,7 @@ export function groupsOf(data, mode, filters) {
     .sort((a, b) => (b.level === "feature") - (a.level === "feature"))
     .map((i) => (i.level === "feature" ? featureRow(i.id) : storyRow(i)));
   const groupBar = (rows) => {
-    const range = span(rows.map((r) => r.item));
+    const range = union(rows.map((r) => shown(r.item)));
     // A contagem do Portfólio: cada story uma vez, uma feature valendo pelas dela.
     const found = new Map();
     rows.forEach((r) => (r.units || (r.item.level !== "release" && r.item.state !== "dropped" ? [r.item] : []))
@@ -145,7 +178,9 @@ function alsoText(data, id, here) {
 // ---- carga ------------------------------------------------------------------------------------------------------
 
 function loadRows(data, count, filters) {
-  const items = Object.values(data.items).filter((i) => i.start && !["done", "dropped"].includes(i.state) && i.person
+  // Só o trabalho começado conta: o que espera não está na mão de ninguém.
+  const items = Object.values(data.items).filter((i) => shown(i) && !shown(i).kinds.includes("waiting")
+    && !["done", "dropped"].includes(i.state) && i.person
     && (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team));
   const byTeam = new Map();
   items.forEach((i) => {
@@ -160,7 +195,7 @@ function loadRows(data, count, filters) {
   }));
 }
 
-const inWeek = (i, week) => parse(i.start) < week + 7 * DAY && parse(i.end) >= week;
+const inWeek = (i, week) => parse(shown(i).start) < week + 7 * DAY && parse(shown(i).end) >= week;
 const loadTone = (n, limit) => (n > limit ? "over" : n === limit ? "at" : n > limit / 2 ? "near" : "low");
 
 function Load({ data, axis, count, limit, filters, shut, toggle }) {
@@ -191,22 +226,36 @@ function Load({ data, axis, count, limit, filters, shut, toggle }) {
       })}<//>
       ${teams.length ? null : html`<p class="lane-empty">${tr("Nenhuma spec datada com responsável.")}</p>`}
       <div class="legend"><${Keys} group=${tr("Épico")} /><span>${tr("Carga:")}</span><span><span class="swatch load-low"></span>${tr("até metade do limite")}</span><span><span class="swatch load-near"></span>${tr("perto do limite")}</span>
-        <span><span class="swatch load-at"></span>${tr("no limite")}</span><span><span class="swatch load-over"></span>${tr("acima do limite")}</span></div></section>`;
+        <span><span class="swatch load-at"></span>${tr("no limite")}</span><span><span class="swatch load-over"></span>${tr("acima do limite")}</span>
+        <span>${tr("Conta o planejado e o registrado; o que espera não conta.")}</span></div></section>`;
 }
 
 export const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${tr("{group} (cor de destaque = concluído)", { group })}</span><span><span class="swatch seg-done"></span>${tr("Concluída")}</span>
   <span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span><span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span>
   <span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span><span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span><span><span class="swatch-goal"></span>${tr("Marco")}</span><span><span class="step-mark"></span>${tr("Etapa humana")}</span>`;
 
+export const DatingKeys = () => html`<span data-test="dating-keys"><span class="swatch-planned"></span>${tr("Planejado")}</span>
+  <span><span class="swatch-rec"></span>${tr("Registrado")}</span><span><span class="swatch-wait"></span>${tr("Esperando")}</span>
+  <span>${tr("◂ começa antes do período mostrado")}</span>`;
+
 // As barras em tabela: o que a linha do tempo diz por posição e cor, por escrito, com dependências, caminho crítico e atraso.
-function BarTable({ bars, steps }) {
-  if (!bars.length && !steps.length) return null;
+function BarTable({ bars, lines, steps }) {
+  const planned = new Set(bars.map((b) => b.id));
+  const rest = [...new Map(lines.map((i) => [i.id, i])).values()].filter((i) => !planned.has(i.id));
+  if (!bars.length && !rest.length && !steps.length) return null;
   const named = Object.fromEntries(steps.map((s) => ["step:" + s.id, s.name]));
+  const row = (i) => {
+    const s = shown(i);
+    return html`<tr data-bar-row=${i.id}><td>#${i.id} ${i.title}</td><td>${s ? s.kinds.map((k) => DATING[k]).join(" + ") : tr("sem data")}</td>
+      <td class="num">${s ? shortDate(s.start) : "—"}</td><td class="num">${!s ? "—" : s.unended ? tr("sem registro") : s.open ? tr("em aberto") : shortDate(s.end)}</td>
+      <td>${STATE[i.state]}</td><td></td><td>—</td><td>—</td></tr>`;
+  };
   return html`<details class="card" data-test="gantt-table"><summary>${tr("As mesmas barras em tabela")}</summary><div class="scroll-x"><table class="table">
-    <thead><tr><th>${tr("Spec")}</th><th>${tr("Início@@start")}</th><th>${tr("Fim")}</th><th>${tr("Situação")}</th><th>${tr("Depois de")}</th><th>${tr("Caminho")}</th><th>${tr("Atraso")}</th></tr></thead>
-    <tbody>${bars.map((b) => html`<tr data-bar-row=${b.id}><td>#${b.id} ${b.title}</td><td class="num">${b.milestone ? tr("só a meta") : shortDate(b.start)}</td><td class="num">${shortDate(b.end)}</td>
+    <thead><tr><th>${tr("Spec")}</th><th>${tr("Datas")}</th><th>${tr("Início@@start")}</th><th>${tr("Fim")}</th><th>${tr("Situação")}</th><th>${tr("Depois de")}</th><th>${tr("Caminho")}</th><th>${tr("Atraso")}</th></tr></thead>
+    <tbody>${bars.map((b) => html`<tr data-bar-row=${b.id}><td>#${b.id} ${b.title}</td><td>${DATING.planned}</td><td class="num">${b.milestone ? tr("só a meta") : shortDate(b.start)}</td><td class="num">${shortDate(b.end)}</td>
       <td>${STATE[b.state]}</td><td>${[...b.depends_on.map((d) => "#" + d), ...b.waits_for.map((d) => named[d] || d)].join(", ")}</td><td>${b.critical ? tr("crítico") : tr("fora do crítico")}</td><td>${b.slip_days ? trn("{n} dia", "{n} dias", b.slip_days) : tr("nenhum")}</td></tr>`)}
-      ${steps.map((s) => html`<tr data-step-row=${s.id}><td>${tr("Etapa humana: {name}", { name: s.name })}</td><td class="num">—</td><td class="num">${s.day ? shortDate(s.day) : tr("sem data")}</td>
+      ${rest.map(row)}
+      ${steps.map((s) => html`<tr data-step-row=${s.id}><td>${tr("Etapa humana: {name}", { name: s.name })}</td><td></td><td class="num">—</td><td class="num">${s.day ? shortDate(s.day) : tr("sem data")}</td>
         <td>${STEP[s.state]}</td><td></td><td>${s.critical ? tr("crítico") : tr("fora do crítico")}</td><td>—</td></tr>`)}</tbody></table></div></details>`;
 }
 
@@ -226,13 +275,14 @@ export function Frame({ data, axis, head, sub, children }) {
 export function SpecRow({ row, axis, zoom }) {
   const i = row.item;
   const share = percent(i.tasks) || 0;
-  const left = i.start ? axis.x(parse(i.start)) : 0;
-  const width = i.start ? Math.max(8, axis.x(parse(i.end) + DAY) - left) : 0;
+  const s = shown(i), at = s && place(axis, s), dating = datingText(s);
+  const waiting = s && s.kinds.join() === "waiting";
+  const sub = [dating, row.sub].filter(Boolean).join(" · ");
   return html`<div class="gantt-row" data-bar=${i.id}>
     <div class="gantt-left"><span class=${"dot " + (FILL[i.state] ? "dot-" + FILL[i.state] : "")} aria-hidden="true"></span>
-      <div class="gantt-name"><a href=${specHref(i.id)} title=${i.title}>${i.title}</a><span class="sub">${[row.sub, i.start ? "" : tr("sem data")].filter(Boolean).join(" · ")}${row.say ? null : html`<span class="sr-only"> ${STATE[i.state]}</span>`}</span></div></div>
-    <div class="gantt-lane">${i.start ? html`<span class=${"gantt-bar bar-" + i.state} title=${`#${i.id} ${i.title}: ${tr("{start} a {end}", { start: shortDate(i.start), end: shortDate(i.end) })} · ${STATE[i.state]}`}
-      style=${{ left: left + "px", width: width + "px" }}>${i.state === "design" ? html`<i style=${{ width: share + "%" }}></i>` : null}<span>${width > 40 && zoom === "week" ? share + "%" : ""}</span></span>` : null}</div></div>`;
+      <div class="gantt-name"><a href=${specHref(i.id)} title=${i.title}>${i.title}</a><span class="sub" title=${sub}>${sub}${row.say ? null : html`<span class="sr-only"> ${STATE[i.state]}</span>`}</span></div></div>
+    <div class="gantt-lane">${s ? html`<span class=${"gantt-bar bar-" + i.state + look(s, at.cut)} title=${`#${i.id} ${i.title}: ${dating} · ${STATE[i.state]}`}
+      style=${{ left: at.left + "px", width: at.width + "px" }}>${i.state === "design" && !waiting ? html`<i style=${{ width: share + "%" }}></i>` : null}<span>${at.width > 40 && zoom === "week" && !waiting ? share + "%" : ""}</span></span>` : null}</div></div>`;
 }
 
 // Uma etapa humana: trabalho que nenhum agente faz e que segura uma spec, um marco ou o projeto. Losango vazado, nunca
@@ -262,13 +312,15 @@ export function StepGroup({ steps, axis, open, onToggle, missing }) {
 }
 
 export function GroupRow({ group, axis, open, onToggle }) {
-  const left = group.bar ? axis.x(parse(group.bar.start)) : 0;
-  const width = group.bar ? Math.max(8, axis.x(parse(group.bar.end) + DAY) - left) : 0;
+  const bar = group.bar, at = bar && place(axis, bar);
+  // A barra da tela Projeto não traz o tipo: é sempre a do cronograma, o plano.
+  const s = bar && { kinds: ["planned"], ...bar };
+  const kinds = bar && bar.kinds && bar.kinds.map((k) => DATING[k]).join(" + ");
   return html`<div class=${"gantt-row of-epic" + (group.tone ? " edge-" + group.tone : "")} data-group=${group.key}>
     <div class="gantt-left"><button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title: group.title }) : tr("Abrir {title}", { title: group.title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       ${group.date ? html`<span class="note num">${group.date}</span>` : null}
-      <div class="gantt-name">${group.href ? html`<a href=${group.href} title=${group.title}>${group.title}</a>` : html`<strong>${group.title}</strong>`}<span class="sub">${group.sub}</span></div></div>
-    <div class="gantt-lane">${group.bar ? html`<span class="gantt-epic" style=${{ left: left + "px", width: width + "px" }}><span style=${{ width: Math.round(group.bar.share * 100) + "%" }}></span></span>` : null}
+      <div class="gantt-name">${group.href ? html`<a href=${group.href} title=${group.title}>${group.title}</a>` : html`<strong>${group.title}</strong>`}<span class="sub">${[kinds, group.sub].filter(Boolean).join(" · ")}${kinds ? html`<span class="sr-only"> ${datingText(s)}</span>` : null}</span></div></div>
+    <div class="gantt-lane">${bar ? html`<span class=${"gantt-epic" + look(s, at.cut)} title=${datingText(s)} style=${{ left: at.left + "px", width: at.width + "px" }}><span style=${{ width: Math.round(bar.share * 100) + "%" }}></span></span>` : null}
       ${group.due ? html`<span class="gantt-goal" title=${tr("Marco {date}", { date: dayMonth(group.due) })} style=${{ left: axis.x(parse(group.due)) - 7 + "px" }}></span>` : null}</div></div>`;
 }
 
@@ -306,8 +358,10 @@ export function GanttView({ tick }) {
       const groups = active === "carga" ? [] : groupsOf(d, active, filters);
       const shut = closed || (active === "marcos" ? d.milestones.filter((m) => m.done).map((m) => m.id) : []);
       const toggle = (id) => setClosed(shut.includes(id) ? shut.filter((c) => c !== id) : [...shut, id]);
-      const dates = [...Object.values(d.items).flatMap((i) => (i.start ? [i.start, i.end] : [])), ...d.milestones.map((m) => m.due).filter(Boolean), ...d.steps.map((s) => s.day).filter(Boolean)];
-      const axis = scale(dates, d.today, zoom);
+      const all = Object.values(d.items);
+      const dates = [...all.flatMap((i) => (i.start ? [i.start, i.end] : [])), ...d.milestones.map((m) => m.due).filter(Boolean), ...d.steps.map((s) => s.day).filter(Boolean)];
+      const axis = scale(dates, d.today, zoom, all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : [])));
+      const lines = active === "carga" ? loadRows(d, count, filters).flatMap((t) => t.people.flatMap((p) => p.own)) : groups.flatMap((g) => g.rows.map((r) => r.item));
       const heads = active === "marcos" ? trn("{n} marco", "{n} marcos", groups.length) : active === "epicos" ? trn("{n} épico", "{n} épicos", groups.filter((g) => g.key !== "none").length) : trn("{n} time", "{n} times", groups.length);
       const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.map((r) => r.item.id))).size)
         : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !["done", "dropped"].includes(r.item.state)).length, 0));
@@ -331,9 +385,9 @@ export function GanttView({ tick }) {
           <${StepGroup} steps=${d.steps} missing=${active === "marcos" && missing} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />
           ${groups.map((g) => html`<${GroupRow} key=${"g" + g.key} group=${g} axis=${axis} open=${!shut.includes(g.key)} onToggle=${() => toggle(g.key)} />
             ${shut.includes(g.key) ? null : g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom=${zoom} />`)}`)}<//>
-          <div class="legend"><${Keys} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")} /></div></section>`
+          <div class="legend"><${Keys} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")} /><${DatingKeys} /></div></section>`
         : html`<${Card}><p data-test="gantt-empty">${d.reason ? tr("Nada para desenhar com estes filtros: {reason}.", { reason: d.reason }) : tr("Nada para desenhar com estes filtros.")}</p><//>`}
       <${Summary} data=${d} />
-      <${BarTable} bars=${d.bars} steps=${d.steps} />`;
+      <${BarTable} bars=${d.bars} lines=${lines} steps=${d.steps} />`;
     }}<//><//>`;
 }

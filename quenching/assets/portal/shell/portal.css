@@ -638,6 +638,18 @@ h3 + .rows { margin-top: 6px; }
 .bar-critical { outline: 2px solid var(--text); outline-offset: 1px; }
 .gantt-epic { position: absolute; top: 15px; height: 14px; border-radius: 3px; background: var(--pressed); overflow: hidden; }
 .gantt-epic span { display: block; height: 100%; background: var(--primary); }
+/* O que foi registrado é listrado e o que espera é só um contorno tracejado; o plano é cheio. */
+.gantt-bar.rec, .gantt-epic.rec, .swatch-rec { background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgb(128 128 128 / 0.45) 4px 7px); }
+.gantt-epic.rec span { opacity: 0.6; }
+.gantt-bar.wait, .gantt-epic.wait { background: transparent; box-shadow: none; border: 1px dashed var(--muted); color: var(--muted); }
+.gantt-epic.wait span { display: none; }
+.gantt-bar.cut, .gantt-epic.cut { border-radius: 0 4px 4px 0; border-left: 0; }
+.gantt-bar.cut { padding: 0 4px 0 2px; }
+.gantt-bar.cut::before { content: "◂"; margin-right: 3px; }
+.gantt-epic.cut::before { content: "◂"; position: absolute; left: 1px; top: -1px; z-index: 1; font-size: 11px; line-height: 14px; color: var(--text); }
+.gantt-bar.unended { border-right: 2px dotted var(--text); }
+.swatch-planned, .swatch-rec, .swatch-wait { flex: none; width: 22px; height: 8px; border-radius: 2px; background-color: var(--muted); }
+.swatch-wait { background: transparent; border: 1px dashed var(--muted); }
 :root[data-theme="dark"] .gantt-epic { background: #8f8f8f; }
 .gantt-goal { position: absolute; top: 12px; width: 14px; height: 14px; border: 2px solid var(--surface); background: var(--text); transform: rotate(45deg); }
 .gantt-slip { position: absolute; top: 11px; font-size: 11px; font-weight: 700; color: var(--critical-fg); white-space: nowrap; }
