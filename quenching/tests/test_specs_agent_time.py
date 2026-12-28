@@ -1,5 +1,6 @@
 import _paths  # noqa: F401
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -314,6 +315,74 @@ class AgentTimeTests(unittest.TestCase):
         _, got = self.run_verb(self.ids[0], "--write")
         self.assertEqual(([m["from"] for m in got["moved"]], self.stored(self.ids[1])), ([self.ids[1]], None), got)
         self.assertIsNotNone(self.stored(self.ids[0]))
+
+    def transcript(self, name, hour, written, spec=None, request=None):
+        """A Claude Code transcript of one minute at `hour`, last written on `written`."""
+        path = self.repo.parent / "projects" / "p" / f"{name}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        common = {"cwd": str(self.repo), "sessionId": name.partition("/")[0]}
+        lines = [{**common, "type": "user", "timestamp": f"2026-12-01T{hour:02}:00:00.000Z",
+                  "message": {"role": "user", "content": f"Spec: {spec}" if spec else "go on"}},
+                 {**common, "type": "assistant", "timestamp": f"2026-12-01T{hour:02}:01:00.000Z",
+                  "message": {"role": "assistant", "id": request or name, "model": "m", "content": [],
+                              "usage": {"input_tokens": 5000, "output_tokens": 9}}}]
+        path.write_text("".join(json.dumps(line) + "\n" for line in lines))
+        at = datetime.datetime.fromisoformat(f"{written}T12:00:00+00:00").timestamp()
+        os.utime(path, (at, at))
+        return path
+
+    def old_and_mirrored(self):
+        """An old session, a subagent older than the spec under a newer session, and a mirror."""
+        spec = self.ids[0]
+        old = self.transcript("old", 2, "2026-11-01")
+        parent = self.transcript("live", 3, "2026-12-02", spec=spec)
+        child = self.transcript("live/subagents/agent-a", 4, "2026-11-01")
+        mirror = self.transcript("mirror", 5, "2026-12-02", spec=spec)
+        db = sqlite3.connect(self.db)
+        at = datetime.datetime.fromisoformat("2026-12-01T05:01:00+00:00").timestamp() * 1000
+        db.execute("INSERT INTO session_message VALUES ('s0', 'assistant', 2, ?)", (json.dumps(
+            {"model": {"id": "m"}, "time": {"created": at, "completed": at},
+             "tokens": {"input": 5000, "output": 9, "cache": {"read": 0, "write": 0}}}),))
+        db.commit()
+        db.close()
+        return old, parent, child, mirror
+
+    def test_one_spec_skips_the_sessions_older_than_it_and_reads_the_same_numbers(self):
+        old, parent, child, mirror = self.old_and_mirrored()
+        opened = []
+        read = pathlib.Path.open
+
+        def spy(path, *args, **kwargs):
+            opened.append(path)
+            return read(path, *args, **kwargs)
+
+        _, every = self.run_verb("--all")
+        with mock.patch.object(agent_time.spec_sessions, "_READ", {}), \
+                mock.patch.object(agent_time.spec_sessions, "claude_spec",
+                                  wraps=agent_time.spec_sessions.claude_spec) as asked:
+            _, one = self.run_verb(self.ids[0])
+        self.assertEqual(one["measured"], [m for m in every["measured"] if m["id"] == self.ids[0]])
+        judged = {call.args[0] for call in asked.call_args_list}
+        self.assertIn(child, judged)
+        self.assertNotIn(old, judged)
+        with mock.patch.object(pathlib.Path, "open", spy):
+            self.run_verb(self.ids[0])
+        with mock.patch.object(agent_time.cache, "claude_timeline_requests",
+                               wraps=agent_time.cache.claude_timeline_requests) as timed:
+            self.run_verb(self.ids[0])
+        self.assertEqual(sorted(call.args[0] for call in timed.call_args_list), sorted([parent, child, mirror]))
+        # The parent and child under `live`, two OpenCode sessions; the mirror and the old one are out.
+        self.assertEqual(one["measured"][0]["sessions"], 4, one)
+
+    def test_only_the_asked_spec_is_timed_and_a_spec_with_no_date_reads_everything(self):
+        other = self.transcript("other", 6, "2026-12-02", spec=self.ids[1])
+        with mock.patch.object(agent_time.cache, "claude_timeline_requests",
+                               wraps=agent_time.cache.claude_timeline_requests) as timed:
+            self.run_verb(self.ids[0])
+        self.assertNotIn(other, [call.args[0] for call in timed.call_args_list])
+        self.assertEqual((agent_time.cutoff(None), agent_time.cutoff("soon")), (0, 0))
+        self.assertEqual(agent_time.cutoff("2026-12-02"),
+                         datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc).timestamp())
 
     def old_record_of(self, sid, record):
         info = self.backend.read_specs([sid])[sid]

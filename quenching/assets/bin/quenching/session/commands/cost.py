@@ -152,20 +152,25 @@ def _requests(transcript: Path, anomalies: list) -> dict:
             if not isinstance(rec, dict):
                 anomalies.append({"file": transcript.name, "line": n, "message": "record is not a JSON object"})
                 continue
-            msg = rec.get("message") if rec.get("type") == "assistant" else None
-            usage = msg.get("usage") if isinstance(msg, dict) else None
-            if not isinstance(usage, dict):
-                continue
-            key = msg.get("id") or rec.get("requestId") or rec.get("uuid")
-            if key is None:
-                continue
-            prev = seen.get(key)
-            if prev is None or (usage.get("output_tokens") or 0) >= (prev[1].get("output_tokens") or 0):
-                model = msg.get("model")
-                seen[key] = (model if isinstance(model, str) and model else UNKNOWN, usage,
-                             parse_instant(rec.get("timestamp")), n,
-                             (msg.get("id"), bool(rec.get("forkedFrom")), rec.get("sessionId")))
+            _take_request(seen, rec, n)
     return seen
+
+
+def _take_request(seen: dict, rec: dict, n: int) -> None:
+    """Add the request one record holds to `seen`, in the shape `_requests` returns."""
+    msg = rec.get("message") if rec.get("type") == "assistant" else None
+    usage = msg.get("usage") if isinstance(msg, dict) else None
+    if not isinstance(usage, dict):
+        return
+    key = msg.get("id") or rec.get("requestId") or rec.get("uuid")
+    if key is None:
+        return
+    prev = seen.get(key)
+    if prev is None or (usage.get("output_tokens") or 0) >= (prev[1].get("output_tokens") or 0):
+        model = msg.get("model")
+        seen[key] = (model if isinstance(model, str) and model else UNKNOWN, usage,
+                     parse_instant(rec.get("timestamp")), n,
+                     (msg.get("id"), bool(rec.get("forkedFrom")), rec.get("sessionId")))
 
 
 def _n(usage: dict, key: str) -> int:

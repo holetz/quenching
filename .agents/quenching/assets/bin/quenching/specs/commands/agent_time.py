@@ -6,13 +6,15 @@ it; lowering or dropping one of this machine's takes `--replace`. A record with 
 not name its sessions: `--replace` rewrites it only when this machine reproduces its numbers, and
 `--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason. A spec
 with no session here, or whose store cannot be read, gets no record and the reason, never a zero.
-`--all` covers the concluded (archived) specs in one local write. Reading the sessions has a time
+`--all` covers the concluded (archived) specs in one local write. With one spec, a Claude Code
+session last written before the spec's `date` is not read: it cannot hold work on it. Reading the sessions has a time
 limit (`--time-limit`): reached, nothing is measured or written, never a partial number."""
 from __future__ import annotations
 
 import hashlib
 import sqlite3
 import time
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from quenching.common.dates import today
@@ -131,8 +133,21 @@ def _ran_in(where: str | None, root: Path, known: dict) -> bool:
     return known[where]
 
 
-def _claude(root: Path, seen: dict, deadline: _Deadline) -> list:
-    """`(spec, path, role, agent, intervals, unseen)` of every attributed Claude Code transcript."""
+def cutoff(created) -> float:
+    """The instant before which no session worked a spec created on `created`: the start of the day
+    before it, in UTC, whatever zone the date was written in. 0 (read everything) with no date."""
+    try:
+        day = date.fromisoformat(str(created)[:10])
+        start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
+        return (start - timedelta(days=1)).timestamp()
+    except (ValueError, OverflowError):
+        return 0
+
+
+def _claude(root: Path, seen: dict, deadline: _Deadline, only: str | None, since: float) -> list:
+    """`(spec, path, role, agent, intervals, unseen, requests)` of every attributed Claude Code
+    transcript, or of `only` that spec's. A session last written before `since` is listed in `seen`
+    and not read."""
     files, _, _ = cache.claude_files(None)
     found, known = [], {}
     for role, agent, path in files:
@@ -142,33 +157,42 @@ def _claude(root: Path, seen: dict, deadline: _Deadline) -> list:
             continue
         name = path.stem if role == "main" else f"{session_folder(path).name}/{path.stem}"
         seen["sessions"].setdefault(session_key("claude", name), []).append(("claude", path))
+        # A subagent may take the spec its session works later: the session's last write counts.
+        if since and max(p.stat().st_mtime for p in (path, main if main.is_file() else path)) < since:
+            continue
         seen["proven"].setdefault(session_key("claude", name), set()).update(
             spec_sessions.claude_evidence(path, root))
         # A verifier is not a builder, whatever spec its transcript names.
-        if not spec_sessions.is_verifier(agent) and (spec := spec_sessions.claude_spec(path, root)):
+        if spec_sessions.is_verifier(agent) or not (spec := spec_sessions.claude_spec(path, root)):
+            continue
+        if only is None or spec == only:
             asked: list = []
-            intervals = active_time.active(*claude_timeline(path, asked))
-            found.append((spec, path, role, agent, intervals, any(map(active_time.is_work, asked))))
+            messages, tools, requests = cache.claude_timeline_requests(path, asked)
+            found.append((spec, path, role, agent, active_time.active(messages, tools),
+                          any(map(active_time.is_work, asked)), requests))
     return found
 
 
-def measure(root: Path, database: Path, seen: dict | None = None, limit: float = 0) -> tuple[dict, dict]:
+def measure(root: Path, database: Path, seen: dict | None = None, limit: float = 0,
+            only: str | None = None, since: float = 0) -> tuple[dict, dict]:
     """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
     `seen` is filled for `clock_of`, with the specs each session's own calls work and with the count of
-    rows passed over. Past `limit` seconds nothing is measured, and the source is `time-limit`.
+    rows passed over. `only` and `since` narrow the Claude Code reading to one spec and to the
+    sessions written from then on (`cutoff`). Past `limit` seconds nothing is measured, and the source is `time-limit`.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     seen = {} if seen is None else seen
     seen.update(sessions={}, proven={}, skipped=0, database=database)
     deadline = _Deadline(limit)
     try:
-        return _measure(root, database, seen, deadline)
+        return _measure(root, database, seen, deadline, only, since)
     except _OutOfTime:
         return {}, {"time-limit": f"reached {limit:g} s: agent time was not measured, and nothing is "
                                   "written; run agent-time again with a larger --time-limit (0: none)"}
 
 
-def _measure(root: Path, database: Path, seen: dict, deadline: _Deadline) -> tuple[dict, dict]:
+def _measure(root: Path, database: Path, seen: dict, deadline: _Deadline, only: str | None,
+             since: float) -> tuple[dict, dict]:
     unavailable: dict = {}
     opencode, claude = [], []
     try:
@@ -179,15 +203,13 @@ def _measure(root: Path, database: Path, seen: dict, deadline: _Deadline) -> tup
             raise _OutOfTime from exc
         unavailable["opencode"] = str(exc)
     try:
-        claude = _claude(root, seen, deadline)
+        claude = _claude(root, seen, deadline, only, since)
         if opencode and claude:
             # One harness running through the other writes both stores: count the session once.
             anomalies: list = []
             requests = cache.opencode_requests(database, None, anomalies, attributed=False,
                                                only=seen.get("trees"), progress=deadline.passed)[0]
-            for _, path, role, agent, _, _ in claude:
-                deadline.check()
-                requests += [req for req, _ in cache._claude_file(path, role, agent, anomalies, attributed=False)]
+            requests += [req for row in claude for req in row[6]]
             kept = {r.session for r in cache.dedupe(requests)[0] if r.harness == "claude"}
             mirrored = {r.session for r in requests if r.harness == "claude"} - kept
             claude = [row for row in claude if str(row[1]) not in mirrored]
@@ -198,7 +220,7 @@ def _measure(root: Path, database: Path, seen: dict, deadline: _Deadline) -> tup
     by_spec: dict = {}
     for spec, sid, intervals, unseen, before in opencode:
         by_spec.setdefault(spec, []).append(("opencode", sid, intervals, unseen, before))
-    for spec, path, role, _, intervals, unseen in claude:
+    for spec, path, role, _, intervals, unseen, _ in claude:
         name = path.stem if role == "main" else f"{session_folder(path).name}/{path.stem}"
         by_spec.setdefault(spec, []).append(("claude", name, intervals, unseen, intervals))
     return by_spec, unavailable
@@ -430,8 +452,9 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                         "message": "--overwrite names specs outside this run: "
                                                    + ", ".join(unnamed)})
     seen: dict = {"sessions": {}, "skipped": 0}
+    created = (infos[str(spec)].get("frontmatter") or {}).get("date") if spec else None
     sessions, unavailable = measure(Path(root).resolve(), cache.opencode_db(args.opencode_db), seen,
-                                    args.time_limit)
+                                    args.time_limit, str(spec) if spec else None, cutoff(created))
     unread = "time-limit" if "time-limit" in unavailable else "unreadable-source"
     measured, kept, pending, overwritten = [], [], [], []
     held_by, documents = held_elsewhere(backend) if sessions else ({}, {})

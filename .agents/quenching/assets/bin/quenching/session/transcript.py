@@ -78,7 +78,7 @@ def ran_here(transcript: Path, cwd: Path) -> bool:
     return where is not None and same_repository(where, cwd)
 
 
-def claude_timeline(transcript: Path, unseen: list | None = None) -> tuple[list, list]:
+def claude_timeline(transcript: Path, unseen: list | None = None, each=None) -> tuple[list, list]:
     """`(messages, tools)` of a Claude Code transcript as `active_time` reads them.
 
     A message runs from the record before it (the prompt or the tool result it answers) to its own;
@@ -86,13 +86,18 @@ def claude_timeline(transcript: Path, unseen: list | None = None) -> tuple[list,
 
     `unseen` collects the names of the calls that may hold a wait for an approval: a person decided
     it (`permissionDecision.source` `user…`) or the record carries no decision. No record says when
-    the answer came, so that wait cannot be cut."""
+    the answer came, so that wait cannot be cut.
+
+    `each` takes `(record, line number)` of every record, so a caller that needs the records too
+    reads the file once."""
     messages, tools, pending = [], [], {}
     previous = None
     with transcript.open(encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+        for n, line in enumerate(fh, 1):
             try:
                 rec = json.loads(line)
+                if each:
+                    each(rec, n)
                 kind = rec.get("type")
                 at = datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp()
             except (ValueError, AttributeError, KeyError, TypeError):
