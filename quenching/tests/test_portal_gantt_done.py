@@ -38,8 +38,8 @@ class Panel(StoreCase):
     def hidden(self, **query):
         data = self.panel.gantt(self.ctx, query)
         items = data["items"]
-        self.assertFalse(items[self.loose]["hidden"], "an open spec is never hidden")
-        return data["done"]["shown"], {i for i in items if items[i]["hidden"]}
+        self.assertNotIn("hidden", items[self.loose], "an open spec is never hidden")
+        return data["done"]["shown"], {i for i in items if items[i].get("hidden")}
 
     def test_the_concluded_are_hidden_by_default(self):
         self.assertEqual((False, {self.recent, self.old, self.dropped}), self.hidden())

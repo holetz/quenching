@@ -917,17 +917,17 @@ class Portfolio(Panel):
 
     @staticmethod
     def _hide(items: Mapping[str, dict], rows: Mapping[str, dict], held: Window | None) -> None:
-        """Mark `hidden` each concluded item the screen does not draw: all of them when `held` is None, else the ones
+        """Mark `hidden` (the key is absent otherwise) each concluded item the screen does not draw: all of them when `held` is None, else the ones
         neither rule holds. One unmerged or not read is not proven concluded, and stays. The day a spec was concluded
         is the end of its recorded span; one with no recorded end is held by no rule."""
         for spec, item in items.items():
             row = rows.get(spec) or {}
             if row.get("phase") != "archive" or item["state"] not in ("done", "dropped"):
-                item["hidden"] = False
                 continue
             span = item["recorded"] or {}
             closed = "" if span.get("unended") else str(span.get("end") or "")
-            item["hidden"] = held is None or not held.holds(row, closed)
+            if held is None or not held.holds(row, closed):
+                item["hidden"] = True
 
     def _states(self, ctx: PortalContext, epics: list[str], lists: Mapping[str, dict],
                 composites: Mapping[str, list[dict]], specs: Mapping[str, dict], rows: Mapping[str, dict],
