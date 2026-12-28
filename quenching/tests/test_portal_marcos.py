@@ -128,6 +128,23 @@ class Screen(MarcosCase):
         self.assertIsNone(selected["situation"])
         self.assertIsNone(self.panel.marcos(self.ctx, {"id": "vazio"})["selected"]["situation"])
 
+    def test_the_rows_come_by_date_the_undated_last_with_owner_and_projects(self):
+        config = {"specs": {"people": [{"id": "ana", "name": "Ana"}], "milestones": [
+            {"id": "sem-data", "name": "Sem data"}, {"id": "depois", "name": "Depois", "due": "2099-05-01"},
+            {"id": "antes", "name": "Antes", "due": "2099-01-01", "owner": "ana"}]}}
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        projects = [{"id": "p1", "name": "Um", "milestones": ["antes"]}]
+        real = self.panel._verb
+        with mock.patch.object(self.panel, "_verb", lambda ctx, *argv: {"projects": projects}
+                               if argv == ("projects",) else real(ctx, *argv)):
+            data = self.panel.marcos(self.ctx, {})
+        rows = data["milestones"]
+        self.assertEqual([m["id"] for m in rows], ["antes", "depois", "sem-data"])
+        self.assertEqual((rows[0]["owner"], rows[0]["projects"]), ("Ana", [{"id": "p1", "name": "Um"}]))
+        self.assertEqual((rows[1]["owner"], rows[1]["projects"]), (None, []))
+        self.assertIsNone(data["selected"])
+
     def test_an_unknown_milestone_is_a_404(self):
         with self.assertRaises(pm.Refused) as caught:
             self.panel.marcos(self.ctx, {"id": "nada"})
@@ -549,13 +566,13 @@ class Leadership(git_store.GitStoreFixture):
     def read(self, ident="a"):
         return self.panel.marcos(self.ctx, {"id": ident})
 
-    def test_the_cards_follow_the_leadership_order_and_the_write_moves_them(self):
+    def test_the_rows_keep_the_date_order_whatever_the_leadership_order_is(self):
         data = self.read()
         self.assertEqual([m["id"] for m in data["milestones"]], ["a", "b"])
         self.panel.milestone_order(self.ctx, {"order": ["b", "a"], "version": data["version"]})
         after = self.read()
         self.assertEqual([(m["id"], m["order"], m["motive"]) for m in after["milestones"]],
-                         [("b", 1, "O contrato vence"), ("a", 2, None)])
+                         [("a", 2, None), ("b", 1, "O contrato vence")])
         self.assertNotEqual(after["version"], data["version"])
 
     def test_an_order_made_over_a_stale_screen_is_a_409_and_writes_nothing(self):
@@ -564,7 +581,7 @@ class Leadership(git_store.GitStoreFixture):
         with self.assertRaises(pm.Refused) as caught:
             self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
         self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
-        self.assertEqual([m["id"] for m in self.read()["milestones"]], ["b", "a"])
+        self.assertEqual([(m["id"], m["order"]) for m in self.read()["milestones"]], [("a", 2), ("b", 1)])
 
     def other_clone(self):
         """A second writer on the same remote, whose writes this clone has not fetched."""

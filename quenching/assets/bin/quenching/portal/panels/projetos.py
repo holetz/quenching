@@ -30,6 +30,19 @@ def listing(verb: marcos.Verb, ctx: PortalContext) -> list[dict[str, Any]]:
     return [{"id": str(p["id"]), "name": str(p.get("name") or p["id"]), "state": p.get("state")} for p in found]
 
 
+def by_milestone(verb: marcos.Verb, ctx: PortalContext) -> dict[str, list[dict[str, str]]]:
+    """`{milestone id: [{id, name}]}` of the projects that link it, by name; none where the store cannot say."""
+    try:
+        found = verb(ctx, "projects").get("projects") or []
+    except Refused:
+        return {}
+    held: dict[str, list[dict[str, str]]] = {}
+    for p in sorted(found, key=lambda p: order(str(p.get("name") or p["id"]))):
+        for ident in p.get("milestones") or ():
+            held.setdefault(str(ident), []).append({"id": str(p["id"]), "name": str(p.get("name") or p["id"])})
+    return held
+
+
 def _detail(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict:
     # The id comes from the address: it must be an id, never a flag of the verb.
     wanted = marcos.element_id(ident)

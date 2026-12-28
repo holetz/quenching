@@ -187,19 +187,12 @@ class Milestones:
         return {**self.chip(open_ones[0]["id"]), "more": len(open_ones) - 1} if open_ones else None
 
     def current(self, wanted: str) -> dict[str, Any] | None:
-        """The one asked for, else the first still open with a date from today on, else the first."""
-        if wanted:
-            if wanted not in self.index:
-                raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=wanted))
-            return self.index[wanted]
-        ahead = [m for m in self.list if not m["delivered"] and m["totals"]["remaining"]]
-        return next((m for m in ahead if (m["due"] or "") >= today()), ahead[0] if ahead else
-                    (self.list[0] if self.list else None))
-
-
-def queue_key(m: Mapping[str, Any]) -> tuple:
-    """The leadership's order, as the ranking reads it: the ordered ones first, then by date and id."""
-    return (0 if m.get("order") else 1, m.get("order") or 0, m.get("due") or "9999-12-31", m["id"])
+        """The one asked for, or None when none is: the screen opens no detail of its own choosing."""
+        if not wanted:
+            return None
+        if wanted not in self.index:
+            raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=wanted))
+        return self.index[wanted]
 
 
 def order_version(milestones: list[Mapping[str, Any]]) -> str:

@@ -568,14 +568,16 @@ class Portfolio(Panel):
                 "writable": not ctx.read_only, "cli": f"{CQ} status {tr('<épico>')} --json"}
 
     def marcos(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The milestones by date, and the one asked for: its forecast, "pronto quando", what it shares and every
+        """The milestones by date, each with its owner and projects, and the one asked for, if one is: its forecast, "pronto quando", what it shares and every
         story of its scope with why it is there."""
         config = self._verb(ctx, "config")
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
+        linked = projetos.by_milestone(self._verb, ctx)
         cards = [{**marcos.card(m), "order": m["order"], "motive": m["motive"], "orderable": marcos.orderable(m),
-                  "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
+                  "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
+                  "impediments": len(m["impediments"]), "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "version": marcos.order_version(config.get("milestones") or []),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
@@ -639,7 +641,9 @@ class Portfolio(Panel):
         if wanted:
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
+        subjects, default = tarefas.Tarefas(loan=self.loan())._subjects(ctx, self._verb(ctx, "config"))
         return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
+                "subjects": subjects, "default_subject": default,       # what a capture in the project asks
                 # the id of the address this answers: the screen draws no project another address asked for
                 "asked": query.get("id") or "", "writable": not ctx.read_only,
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
