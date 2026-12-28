@@ -94,7 +94,7 @@ def _redundant(root: str, document: dict) -> list[dict]:
     rows = []
     for key, value in registry_leaves(document):
         spec = REGISTRY.get(key)
-        if (spec is None or not spec["editable"] or spec["scope"] not in ("project", "either")
+        if (spec is None or spec["type"] == "object" or spec["scope"] not in ("project", "either")
                 or key in seeded or key.startswith(PROTECTED)
                 or any(name == key or name.startswith(key + ".") for name in renames)
                 or not _same(value, spec["default"])):
