@@ -23,6 +23,22 @@ assert.deepEqual(bulkProjects(all, holding, ["1", "2"]).map((p) => p.id), ["one"
 assert.deepEqual(bulkProjects(all, null, ["1"]), []);
 """ , stubs=STUBS + line.removeprefix("export ") + "\n", own=OWN + ("heldThrough",))
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class StateFocus(unittest.TestCase):
+    def test_a_lost_focus_goes_to_a_state_button_and_a_held_one_stays(self):
+        run("portfolio/projeto.js", """
+let taken = 0, asked = "";
+const body = {}, button = {focus: () => { taken += 1; }};
+const page = (held) => ({body, activeElement: held, querySelector: (q) => { asked = q; return button; }});
+refocusState(page(body));
+refocusState(page(null));
+refocusState(page({isConnected: false}));
+assert.equal(taken, 3);
+refocusState(page({isConnected: true}));
+assert.equal(taken, 3);
+assert.match(asked, /project-reactivate/);
+""")
+
 
 if __name__ == "__main__":
     unittest.main()
