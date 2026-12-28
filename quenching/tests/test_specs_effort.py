@@ -336,6 +336,31 @@ class TheVerb(unittest.TestCase):
     def record(self, name):
         return self.backend.read_specs(["1"])["1"]["frontmatter"].get(name)
 
+    def test_the_history_read_counts_a_second_builder_among_the_unmeasured_specs(self):
+        def archive(owner, timed):
+            self.backend.create_spec("archive", "---\ntitle: T\ndate: 2026-01-01\n"
+                                     f"owner: {owner}\noutcome: done\nreviewed: {{date: 2026-01-02}}\n"
+                                     + ("agentTime: {total: 30}\n" if timed else "") + "---\n")
+
+        for _ in range(10):
+            archive("ana", True)
+
+        def warned():
+            rows = effort_mod._history(self.backend)
+            self.assertEqual(10, len(rows))
+            return "built by one person" in " ".join(effort.estimate(rows, a_target())["warnings"])
+
+        with mock.patch.object(self.backend, "read_archived_marked",
+                               wraps=self.backend.read_archived_marked) as read:
+            self.assertFalse(warned())
+            self.assertEqual(["agentTime", ""], [c.args[0] for c in read.call_args_list])
+            archive("bia", False)
+            self.assertTrue(warned())
+            archive("bia", True)
+            read.reset_mock()
+            effort_mod._history(self.backend)
+            self.assertEqual(["agentTime"], [c.args[0] for c in read.call_args_list])
+
     def person_fixes(self):
         code, _ = self.effort(decide="15", review="30", act="0", why="two open calls, one PR")
         self.assertEqual(0, code)

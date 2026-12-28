@@ -121,14 +121,19 @@ def builder_of(info: dict, events: list) -> str | None:
     return str(assignees[0]) if isinstance(assignees, list) and len(assignees) == 1 else None
 
 
+def done_builders(infos: list[dict], events: dict) -> set[str]:
+    """The person ids that built the `done` specs among `infos`."""
+    found = {builder_of(info, events.get(str(info["id"]), []))
+             for info in infos if is_done(info.get("frontmatter") or {})}
+    return found - {None}
+
+
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
     first. `start`/`end` bound the instant it left, a bare day covering the whole day, and
     `captured` is the day the spec was written. A time off the scale is left out. `several` says
     whether more than one person built the `done` specs, the ones with no row included."""
-    builders = {builder_of(info, events.get(str(info["id"]), []))
-                for info in archived if is_done(info.get("frontmatter") or {})}
-    several = len(builders - {None}) > 1
+    several = len(done_builders(archived, events)) > 1
     rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
