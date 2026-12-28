@@ -750,6 +750,10 @@ details.card[open] > summary { margin-bottom: 10px; }
 .gantt-row.edge-attention .gantt-left { box-shadow: inset 3px 0 0 var(--fill-attention); }
 .gantt-row.edge-critical .gantt-left { box-shadow: inset 3px 0 0 var(--fill-critical); }
 .load { position: absolute; top: 6px; display: flex; align-items: center; justify-content: center; height: 26px; border-radius: 3px; font-size: 11px; font-weight: 700; }
+/* O subtítulo da carga quebra em vez de cortar; a primeira linha deixa o topo para o rótulo de hoje. */
+.gantt-row[data-load] .gantt-name .sub { white-space: normal; }
+.gantt-head + [data-load] .gantt-lane { min-height: 52px; }
+.gantt-head + [data-load] .load { top: 20px; }
 .load-low { background: var(--sunken); }
 .load-near { background: var(--accent-soft); color: var(--on-accent-soft); }
 .load-at { background: var(--primary); color: var(--on-primary); }

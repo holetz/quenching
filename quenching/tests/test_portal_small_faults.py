@@ -39,6 +39,23 @@ assert.equal(taken, 3);
 assert.match(asked, /project-reactivate/);
 """)
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TodayLabel(unittest.TestCase):
+    def test_the_timeline_opens_with_the_whole_label_of_today_in_sight(self):
+        run("portfolio/gantt.js", """
+assert.equal(todayScroll(1000, 800, 90), 400);      // sobra lugar: hoje a três quartos
+assert.equal(todayScroll(1000, 160, 90), 930);      // estreito: o rótulo de 90 cabe à direita de hoje
+assert.equal(todayScroll(1000, 60, 90), 1000);      // menor que o rótulo: hoje na borda esquerda
+assert.equal(todayScroll(20, 800, 90), 0);
+""")
+
+
+class LoadRows(unittest.TestCase):
+    def test_the_load_subtitle_wraps_and_the_label_of_today_has_room_above_the_first_row(self):
+        css = (SHELL / "portal.css").read_text("utf-8")
+        self.assertIn(".gantt-row[data-load] .gantt-name .sub { white-space: normal; }", css)
+        self.assertIn(".gantt-head + [data-load] .load { top: 20px; }", css)
+
 
 if __name__ == "__main__":
     unittest.main()
