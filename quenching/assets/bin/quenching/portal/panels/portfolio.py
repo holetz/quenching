@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 from quenching.common.lent import borrow
 from quenching.config import done as done_rules
+from quenching.specs.directory import WEEKLY_HOURS
 from quenching.portal.panel import (Action, Card, CardRow, Link, Metric, Panel, PortalContext, Refused, Search,
                                     SearchItem, Summary, said_by)
 from quenching.portal.panels import marcos, projetos, tarefas
@@ -101,6 +102,47 @@ def _drawn(span: dict[str, Any], today: str) -> dict[str, Any]:
     """`span` with no day after `today` to draw; where that moves one, `said` keeps the recorded days for the text."""
     drawn = {**span, "start": min(span["start"], today), "end": min(span["end"], today)}
     return drawn if drawn == span else {**drawn, "said": {"start": span["start"], "end": span["end"]}}
+
+
+def stories_in_hand(rows: Mapping[str, dict], ids, nodes: Mapping[str, dict], closed: Mapping[str, str],
+                    today: str) -> list[dict[str, Any]]:
+    """What a load sums, of the specs `ids` (the open ones and the archived proven unmerged): each story with its
+    person, its human minutes and the period its bar draws, `waiting` with none. `rows` are full rows of `list` and
+    `nodes` those of the schedule. The Gantt and the detail of an epic read the same."""
+    found = []
+    for spec in ids:
+        row = rows.get(spec) or {}
+        if (row.get("level") or "story") != "story":
+            continue
+        span = _span(nodes.get(spec) or {})
+        if span is None:
+            span = _recorded(row, row.get("phase") == "archive", closed.get(spec), today)
+            span = None if span and span.get("kind") == "waiting" else span
+        load = row.get("load") or {}
+        found.append({"id": spec, "title": str(row.get("title") or ""), "person": person_of(row),
+                      "team_id": row.get("team") or None, "minutes": int(load.get("minutes") or 0),
+                      "origin": load.get("origin") or "default", "waiting": span is None,
+                      "start": span["start"] if span else None, "end": span["end"] if span else None})
+    return found
+
+
+def week_load(stories: list[dict], day: str) -> dict[str, tuple[float, int]]:
+    """`{person: (minutes, estimated specs)}` of the week of `day`: the minutes of a story are split evenly over the
+    calendar weeks of its period."""
+    def monday(value: str) -> date:
+        found = date.fromisoformat(value)
+        return found - timedelta(days=found.weekday())
+
+    week, found = monday(day), {}
+    for story in stories:
+        if not story["person"] or story["waiting"]:
+            continue
+        first, last = monday(story["start"]), monday(story["end"])
+        if first <= week <= last:
+            minutes, estimated = found.get(story["person"], (0.0, 0))
+            found[story["person"]] = (minutes + story["minutes"] / ((last - first).days // 7 + 1),
+                                      estimated + (story["origin"] == "default"))
+    return found
 
 
 def _blocked(member: Mapping[str, Any]) -> bool:
@@ -985,7 +1027,7 @@ class Portfolio(Panel):
             raise Refused(422, "sp-portal-bad-input", tr("zoom deve ser {list}", list=tr(" ou ").join(ZOOMS)))
         epic_id = query.get("epic", "").lstrip("#")
         schedule = self._schedule(ctx)
-        nodes_all = [n for n in schedule.get("nodes") or () if n.get("kind") != "step"]
+        every_node = nodes_all = [n for n in schedule.get("nodes") or () if n.get("kind") != "step"]
         path = [str(c) for c in schedule.get("criticalPath") or ()]
         members = {m["spec"] for m in self._epic(ctx, epic_id)["members"] if m["spec"]} if epic_id else None
         specs = self._open_specs(ctx)
@@ -1066,6 +1108,10 @@ class Portfolio(Panel):
             if unlisted and feature in items:
                 items[feature]["unlisted"] = unlisted
         labels, team_of = marcos.type_names(config), marcos.team_names(config)
+        chosen = {str(n["id"]) for n in every_node
+                  if (members is None or str(n["id"]) in members) and (within is None or str(n["id"]) in within)}
+        load = self._load(ctx, every_node, specs, everything, states, config, gone,
+                          None if members is None and within is None else chosen)
         used = {i["type_id"] for i in items.values() if i["type_id"]}
         listed = milestones.list
         if within is not None:
@@ -1075,6 +1121,7 @@ class Portfolio(Panel):
             "projects": projetos.listing(self._verb, ctx),
             "groups": groups,
             "items": items,
+            "load": load,
             "milestones": [{**marcos.card(m), "stories": sorted(k for k, r in m["rows"].items() if r.get("story")),
                             "done": m["delivered"]} for m in listed],
             "teams": [{"id": k, "name": team_of.get(k, k)}
@@ -1092,6 +1139,32 @@ class Portfolio(Panel):
             "cli": f"{CQ} schedule --all --json",
         }
 
+
+    def _load(self, ctx: PortalContext, nodes: list[dict], specs: Mapping[str, dict], rows: Mapping[str, dict],
+              states: Mapping[str, str], config: Mapping[str, Any], gone: set[str],
+              chosen: set[str] | None) -> dict[str, Any]:
+        """What the load view sums: the directory's people, each with their weekly load and teams, and every story
+        still in hand with its human minutes and the period its bar draws. No filter cuts it: `chosen` marks the
+        specs the filter of the read picks, and the screen picks whole rows by them."""
+        held = {str(n["id"]): n for n in nodes}
+        unmerged = {i for i, n in held.items() if i not in specs and n.get("phase") == "archive"
+                    and self._bar_state(n, states, specs, gone) == "unmerged"}
+        found = [{**story, "chosen": chosen is None or story["id"] in chosen}
+                 for story in stories_in_hand({**rows, **specs}, [*specs, *sorted(unmerged)], held, self._closings(ctx),
+                                              marcos.today())
+                 if story["id"] not in gone]
+        teams = config.get("teams") or ()
+        declared = {str(p["id"]): p for p in config.get("people") or ()}
+        hours = config.get("weeklyHours") or WEEKLY_HOURS
+        names = marcos.people_names(config)
+        return {
+            "people": [{"id": who, "name": names.get(who, who),
+                        "teams": [str(t["id"]) for t in teams if who in (t.get("members") or ())],
+                        "weekly_hours": (declared.get(who) or {}).get("weeklyHours") or hours}
+                       for who in sorted({*declared, *(s["person"] for s in found if s["person"])})],
+            "teams": [{"id": k, "name": v} for k, v in marcos.team_names(config).items()],
+            "specs": found,
+        }
 
     @staticmethod
     def _hide(items: Mapping[str, dict], rows: Mapping[str, dict], held: Window | None) -> None:
@@ -1143,9 +1216,6 @@ class Portfolio(Panel):
         composites = self._schedule(ctx).get("composites") or {}
         dated = {str(n["id"]): (n, span) for n in nodes if (span := _span(n)) is not None}
         closed, today = self._closings(ctx), marcos.today()
-        # A person's load is drawn once, under their own team in the directory.
-        home = {str(p["id"]): teams.get(str(p["teams"][0]), p["teams"][0])
-                for p in config.get("people") or () if p.get("teams")}
         found = {}
         for node in nodes:
             spec = str(node["id"])
@@ -1158,7 +1228,6 @@ class Portfolio(Panel):
                 "level": row.get("level") or "story", "type": marcos.type_label(labels, kind),
                 "type_id": kind, "team": teams.get(str(row.get("team")), row.get("team")) if row.get("team") else None,
                 "team_id": row.get("team") or None, "person": people.get(who, who) if who else None,
-                "person_team": home.get(str(who)),
                 "state": self._bar_state(node, states, specs, gone), "tasks": progress(row.get("tasks")),
                 "features": [str(c["epic"]) for c in listed
                              if c["level"] == "feature" and not moved(spec, str(c["epic"]), composites, rows)],

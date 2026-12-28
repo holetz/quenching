@@ -27,6 +27,7 @@
   "people": [],
   "teams": [],
   "directoryIssues": [],
+  "weeklyHours": 30,
   "areas": [],
   "areaIssues": [],
   "iterationsDeclared": false,

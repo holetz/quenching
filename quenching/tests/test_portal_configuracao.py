@@ -89,6 +89,13 @@ class Read(Case):
 
 
 class Write(Case):
+    def test_the_weekly_load_is_saved_and_one_beyond_a_week_is_refused(self):
+        for bad in (0, 169):
+            self.assertEqual(400, self.set(key="specs.weeklyHours", value=bad, confirm=True)[0], bad)
+        status, body = self.set(key="specs.weeklyHours", value=36, confirm=True)
+        self.assertEqual(200, status, body)
+        self.assertEqual(36, json.loads(self.project.read_text())["specs"]["weeklyHours"])
+
     def test_without_confirm_it_answers_the_preview_and_writes_nothing(self):
         status, body = self.set()
         self.assertEqual(status, 200, body)

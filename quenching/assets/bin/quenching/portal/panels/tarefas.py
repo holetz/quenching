@@ -24,6 +24,7 @@ from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metr
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, projetos
 from quenching.specs.parse import execution
+from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, Window, age_days, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
@@ -58,8 +59,6 @@ CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "revoked": no
            "Handoff": noted("Passagem"), "Outcome": noted("Resultado")}
 #: How many times a write is sent again when another process wrote the document in between.
 ATTEMPTS = 3
-#: Epics one person holds in a week before the epic screen says so.
-WEEK_LIMIT = 2
 #: How many cards of the Concluída step carry their detail.
 MAX_DONE = 10
 MAX_TODAY = 7
@@ -1004,7 +1003,7 @@ class Tarefas(Panel):
             "objective": words["about"], "done_when": words["accepted"], "criteria": words["criteria"],
             **({"unread": unread} if unread else {}),
             "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
-            "teams": self._epic_teams(ctx, team, features, loose_stories, releases, rows, nodes),
+            "teams": self._epic_teams(ctx, team, features, loose_stories, releases, nodes),
             "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
             **self._rights(ctx),
             "command": marcos.ready_command([{"id": s["spec"], "stage": s["stage"], "blocked": s["blocked"],
@@ -1155,31 +1154,36 @@ class Tarefas(Panel):
             for name, ties in (("depends_on", needs), ("frees", frees)):
                 feature[name] = named({owner.get(d, d) for i in own for d in ties.get(i, ()) if d not in own})
 
+    def _overloaded(self, ctx: PortalContext, nodes: Mapping[str, dict], config: Mapping[str, Any]) -> dict[str, dict]:
+        """`{name: {name, minutes, limit, estimated}}` of the people whose hours of this week, over every story in
+        hand, pass their weekly load: the sum the Gantt's load draws."""
+        from quenching.portal.panels.portfolio import stories_in_hand, week_load     # portfolio imports this module
+        rows = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+        ids = [i for i, r in rows.items() if r.get("phase", "plans") == "plans"]
+        unmerged = [i for i, said in pr_verdicts(partial(self._verb, ctx), rows,
+                                                 (i for i, n in nodes.items() if n.get("phase") == "archive")).items()
+                    if said == "unmerged" and not abandoned(rows.get(i) or {})]
+        try:
+            closed = self._verb(ctx, "closings").get("closings") or {} if unmerged else {}
+        except Refused:
+            closed = {}
+        hours = config.get("weeklyHours") or WEEKLY_HOURS
+        declared = {str(p["id"]): p.get("weeklyHours") or hours for p in config.get("people") or ()}
+        names = marcos.people_names(config)
+        found = {}
+        for who, (minutes, estimated) in week_load(stories_in_hand(rows, [*ids, *unmerged], nodes, closed, today()),
+                                                   today()).items():
+            limit, name = declared.get(who, hours), names.get(who, who)
+            if minutes > limit * 60 + 1e-6:
+                found[name] = {"name": name, "minutes": minutes, "limit": limit, "estimated": estimated}
+        return found
+
     def _epic_teams(self, ctx: PortalContext, lead: object, features: list[dict], loose: list[dict],
-                    releases: list[dict], rows: Mapping[str, dict], nodes: Mapping[str, dict]) -> list[dict]:
-        """The epic's stories per team, with who is on them; a person in more than `WEEK_LIMIT` epics this week is
-        named (the same count the Gantt's load draws)."""
+                    releases: list[dict], nodes: Mapping[str, dict]) -> list[dict]:
+        """The epic's stories per team, with who is on them; a person whose week passes their load is named."""
         config = self._verb(ctx, "config")
-        names, people = marcos.team_names(config), marcos.people_names(config)
-        composites = self._composites(ctx) or {}
-        monday = date.fromisoformat(today()) - timedelta(days=date.fromisoformat(today()).weekday())
-        first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
-
-        def epics_of(spec: str) -> set[str]:
-            listed = composites.get(spec) or []
-            found = {str(c["epic"]) for c in listed if c["level"] == "epic"}
-            for c in listed:
-                if c["level"] == "feature":
-                    found |= {str(x["epic"]) for x in composites.get(str(c["epic"])) or () if x["level"] == "epic"}
-            return found
-
-        week: dict[str, set[str]] = {}
-        for spec, row in rows.items():
-            who, node = person_of(row), nodes.get(spec) or {}
-            days = [str(d)[:10] for k in ("start", "target", "end") if (d := node.get(k))]
-            if who and days and min(days) <= last and max(days) >= first:
-                week.setdefault(who, set()).update(epics_of(spec))
-        busy = {people.get(p, p): len(found) for p, found in week.items() if len(found) > WEEK_LIMIT}
+        names = marcos.team_names(config)
+        busy = self._overloaded(ctx, nodes, config)
         every = [s for s in (*(s for f in features for s in f["stories"]), *loose, *releases) if not s["dropped"]]
         stories = [s for s in every if s["level"] != "release"]
         shipped = [s for s in every if s["level"] == "release"]
@@ -1191,7 +1195,7 @@ class Tarefas(Panel):
             who = sorted({s["assignee"] for s in (*own, *out.values()) if s.get("assignee")}, key=order)
             found.append({"name": team, "lead": team == lead_name, "total": len(own), "releases": len(out),
                           "done": sum(1 for s in own if s["done"]), "people": who,
-                          "busy": [{"name": p, "epics": busy[p], "limit": WEEK_LIMIT} for p in who if p in busy]})
+                          "busy": [busy[p] for p in who if p in busy]})
         return found
 
     def _words(self, ctx: PortalContext, status: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
