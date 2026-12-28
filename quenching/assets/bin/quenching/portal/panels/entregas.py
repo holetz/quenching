@@ -155,7 +155,9 @@ class Entregas(Panel):
         undefined = any(m["spec"] is None and m["state"] not in ("done", "dropped") for m in epic["members"])
         within = {ident, *unfinished}
         holding = [s for s in steps if s["state"] in HOLDING and within.intersection(holds.get(str(s["id"]), ()))]
-        row.update(done=done, total=total, impediments=segments.get("blocked", 0) + len(holding),
+        held = {spec for s in holding for spec in holds.get(str(s["id"]), ())}
+        stuck = sum(spec not in held for spec in epic["blocked_specs"])    # a held one is its step, counted once
+        row.update(done=done, total=total, impediments=stuck + len(holding),
                    depends_on=sorted({s["dependsOn"] for s in holding if s.get("dependsOn")}),
                    delivered=bool(total) and done == total and not leaves and not undefined)
         try:
