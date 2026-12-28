@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from datetime import date
 from unittest import mock
@@ -446,6 +447,34 @@ class HistoryNotRead(StoreCase):
                          {(i["value"], i["unread"]) for i in shown if "unread" in i})
         loan.refused = False
         self.assertEqual(["Espera por decisão"], [i["label"] for i in panel.portfolio(self.ctx, {})["indicators"]])
+
+
+class Series(StoreCase):
+    """Each card draws its weeks, the last point the number it shows (spec 3264)."""
+
+    def indicators(self, series, **flow):
+        flow = {"throughput": {"status": "ok", "perWeek": [1] * 12}, "sle": {"status": "ok", "percentiles": {"50": 4}},
+                "aging": {"count": 2, "overSle": 1}, "series": {"weeks": [f"w{n}" for n in range(12)], **series}, **flow}
+        self.panel._history[self.ctx.root] = (time.monotonic(), flow)
+        return {i["label"]: i for i in self.panel.portfolio(self.ctx, {})["indicators"]}
+
+    def test_the_last_point_of_every_chart_is_the_number_shown(self):
+        found = self.indicators({"deliveries": [1] * 12, "cycleTime": [3] * 11 + [4], "decisionWait": [5] * 12,
+                                 "overSle": [0] * 11 + [1]})
+        for label, last in (("Entregas em 4 semanas", 4), ("Ciclo mediano", 4), ("Espera por decisão", 0),
+                            ("Acima do prazo habitual", 1)):
+            with self.subTest(label):
+                self.assertEqual(last, found[label]["series"][-1]["value"])
+                self.assertEqual("w11", found[label]["series"][-1]["week"])
+                self.assertTrue(found[label]["help"])
+        self.assertEqual(9, len(found["Entregas em 4 semanas"]["series"]))
+
+    def test_fewer_than_eight_weeks_with_data_say_no_history(self):
+        short = [None] * 5 + [1] * 7
+        found = self.indicators({"deliveries": short, "cycleTime": short, "decisionWait": short, "overSle": short})
+        for label, card in found.items():
+            with self.subTest(label):
+                self.assertEqual((True, False), (card.get("no_history"), "series" in card))
 
 
 class FeatureLineStore(StoreCase):

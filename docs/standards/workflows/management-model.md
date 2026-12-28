@@ -534,6 +534,8 @@ required, and there is no project inside a project.
   `sp-unknown-project` for a project removed meanwhile) without writing. `exists` compares no value and creates
   nothing. `--remove-project` removes only a project that links no epic, milestone, spec or human step
   (`sp-project-linked` otherwise); notes about it stay, and the answer counts the open questions.
+- **Several at once.** `cq specs place --batch '[{"spec", "milestones", "projects"}]'` adds each spec to
+  milestones and to several projects in ONE commit, all or none; `project`, one id, is accepted beside `projects`.
 - **Scope, computed.** From the linked epics and specs down the composition and across
   `dependsOn`, as a milestone's (§Milestones), plus what each linked milestone's scope holds. A story
   reached only through a milestone counts and says `via: milestone`. An abandoned spec leaves the
@@ -967,12 +969,17 @@ forecast does not read them.
   `near-sle` (older than the p50), `ok`, or `insufficient-history`, oldest first, with its class
   of service.
 - **The verbs.** `cq specs flow [--team] [--area]` (kind `flow`: `history`, `throughput`, `sle`,
-  `production`, `aging`); `cq specs forecast --items N | --epic E | --milestone M | --by D
+  `production`, `aging`, `series`); `cq specs forecast --items N | --epic E | --milestone M | --by D
   | --dues | --what-if ITEM… [--due D] [--team] [--area] [--seed] [--trials]` (kind `forecast`: `target`,
   `forecast`), one question per call, refused `sp-forecast-target` otherwise. Each takes `--json`
   and `--contract management/v1`; the MCP serves them as `specs_read(verb="flow"|"forecast")`.
   `capacity` and `--by-iteration` left with the iterations (spec 2613). Percentiles are the `percentiles` entity,
   keyed `"50"`, `"85"`, `"95"`.
+- **The series** (spec 3264) is one point per week for the last 12, `weeks` naming the last day of each, the newest
+  today: `deliveries` of the week, `leadTime` and `cycleTime` (the median over the history window ending that week, the
+  rule of today's number), `decisionWait` (the specs between `refined` and approval: past readiness is not kept) and
+  `overSle` (the open specs then older than today's SLE, rebuilt from each start and departure). A week the store says
+  nothing about is null. Only the JSON answer carries it.
 - **The policy** is `specs.flow` in the branch store's `quenching.json` (or
   `.agents/quenching.json`): `{minSamples, historyDays, cycleStart, slePercentile, trials}`,
   defaults 10, 90, `commitment`, 85 and 2000. A malformed knob keeps its default and is

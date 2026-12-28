@@ -33,6 +33,8 @@ ZOOMS = ("week", "month")
 FLOW_SECONDS = 600.0
 #: The most specs one write of the selection takes.
 MAX_CHOSEN = 100
+#: The weeks with data a chart needs; with fewer the card says it has no history.
+SERIES_MINIMUM = 8
 #: A refusal code naming a write that lost a race: the page reloads and asks again.
 CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 
@@ -919,39 +921,75 @@ class Portfolio(Panel):
             self._history[ctx.root] = held
         return held[1], ""
 
-    def _indicators(self, ctx: PortalContext, specs: Mapping[str, dict]) -> list[dict[str, str]]:
-        """The numbers over the table. One the store has too little history for is left out; one whose history was not
-        read keeps its place, with why."""
+    def _indicators(self, ctx: PortalContext, specs: Mapping[str, dict]) -> list[dict[str, Any]]:
+        """The numbers over the table, each with what it counts (`help`) and its `series` over the weeks, the last point
+        the number shown, or `no_history`. One the store has too little history for is left out; one whose history was
+        not read keeps its place, with why."""
         (flow, why), found = self._flow(ctx), []
+        series = flow.get("series") or {}
+        ends = series.get("weeks") or []
 
-        def lost(label: str) -> dict[str, str]:
-            return {"label": label, "value": "—", "unread": why}
+        def card(label: str, value: str, help_text: str, points: list, shown: int | None, have: int, **more: Any) -> None:
+            drawn = {"no_history": True}
+            if have >= SERIES_MINIMUM and shown is not None and points and points[-1] is not None:
+                drawn = {"series": [{"week": w, "value": v} for w, v in zip(ends[-len(points):], points)]}
+                drawn["series"][-1]["value"] = shown
+            found.append({"label": label, "value": value, "help": help_text, **drawn, **more})
+
+        def lost(label: str, help_text: str) -> None:
+            found.append({"label": label, "value": "—", "unread": why, "help": help_text})
+
+        def known(points: list) -> int:
+            return sum(1 for v in points if v is not None)
+
+        delivered = tr("Specs concluídas nas últimas 4 semanas, contadas pelo dia em que foram arquivadas. O gráfico soma "
+                       "as 4 semanas que terminam em cada semana.")
+        leading = tr("Metade das specs entregues na janela de histórico levou até este tempo da captura até produção. Cada "
+                     "ponto é a mediana da janela que termina naquela semana.")
+        cycling = tr("Metade das specs concluídas na janela de histórico levou até este tempo da aprovação à conclusão. "
+                     "Cada ponto é a mediana da janela que termina naquela semana.")
+        waiting = tr("Specs prontas que esperam a aprovação de uma pessoa. O que estava pronto no passado não é guardado: "
+                     "cada ponto anterior conta as specs entre o dia do refino e o da aprovação.")
+        overdue = tr("Specs em andamento há mais tempo que o prazo habitual de hoje. Os pontos passados são reconstruídos "
+                     "do início e da saída de cada spec.")
         weeks = (flow.get("throughput") or {}).get("perWeek") or []
         if why:
-            found += [lost(tr("Entregas em 4 semanas")), lost(tr("Lead time mediano"))]
+            lost(tr("Entregas em 4 semanas"), delivered)
+            lost(tr("Lead time mediano"), leading)
         if (flow.get("throughput") or {}).get("status") == "ok" and len(weeks) >= 8:
             last, before = sum(weeks[-4:]), sum(weeks[-8:-4])
-            found.append({"label": tr("Entregas em 4 semanas"), "value": str(last),
-                          "text": tr("{change} sobre as 4 anteriores", change=f"{last - before:+d}")})
+            single = series.get("deliveries") or []
+            rolling = [None if None in single[n - 3:n + 1] else sum(single[n - 3:n + 1]) for n in range(3, len(single))]
+            card(tr("Entregas em 4 semanas"), str(last), delivered, rolling, last, known(single),
+                 text=tr("{change} sobre as 4 anteriores", change=f"{last - before:+d}"))
         lead = (flow.get("production") or {}).get("leadTime") or {}
         cycle = flow.get("sle") or {}
-        if lead.get("status") == "ok":
-            found.append({"label": tr("Lead time mediano"), "value": tr("{n} d", n=lead["percentiles"]["50"]),
-                          "text": tr("captura até produção")})
-        elif cycle.get("status") == "ok":
-            found.append({"label": tr("Ciclo mediano"), "value": tr("{n} d", n=cycle["percentiles"]["50"]),
-                          "text": tr("aprovação até concluída")})
+        for block, key, label, help_text, text in (
+                (lead, "leadTime", tr("Lead time mediano"), leading, tr("captura até produção")),
+                (cycle, "cycleTime", tr("Ciclo mediano"), cycling, tr("aprovação até concluída"))):
+            if block.get("status") == "ok":
+                points = series.get(key) or []
+                median = block["percentiles"]["50"]
+                card(label, tr("{n} d", n=median), help_text, points, median, known(points), text=text)
+                break
         ready = sum(1 for s in specs.values() if s.get("stage") == "ready" and s.get("level") != "epic"
                     and "approved" not in marked(s.get("records")))
-        found.append({"label": tr("Espera por decisão"), "value": str(ready),
-                      "text": tr("spec pronta sem aprovação") if ready == 1 else tr("specs prontas sem aprovação")})
+        points = series.get("decisionWait") or []
+        if why:     # this number comes from the list, not from the history: only its chart is missing
+            found.append({"label": tr("Espera por decisão"), "value": str(ready), "help": waiting, "no_history": True,
+                          "text": tr("spec pronta sem aprovação") if ready == 1 else tr("specs prontas sem aprovação")})
+        else:
+            card(tr("Espera por decisão"), str(ready), waiting, points, ready, known(points),
+                 text=tr("spec pronta sem aprovação") if ready == 1 else tr("specs prontas sem aprovação"))
         aging = flow.get("aging") or {}
         if why:
-            found.append(lost(tr("Acima do prazo habitual")))
+            lost(tr("Acima do prazo habitual"), overdue)
         elif cycle.get("status") == "ok":
-            found.append({"label": tr("Acima do prazo habitual"), "value": str(int(aging.get("overSle") or 0)),
-                          "text": tr("de {n} em andamento · habitual {days} d", n=int(aging.get("count") or 0),
-                                     days=cycle.get("sleDays"))})
+            over = int(aging.get("overSle") or 0)
+            points = series.get("overSle") or []
+            card(tr("Acima do prazo habitual"), str(over), overdue, points, over, known(points),
+                 text=tr("de {n} em andamento · habitual {days} d", n=int(aging.get("count") or 0),
+                         days=cycle.get("sleDays")))
         return found
 
     def gantt(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:

@@ -30,6 +30,19 @@ def listing(verb: marcos.Verb, ctx: PortalContext) -> list[dict[str, Any]]:
     return [{"id": str(p["id"]), "name": str(p.get("name") or p["id"]), "state": p.get("state")} for p in found]
 
 
+def by_milestone(verb: marcos.Verb, ctx: PortalContext) -> dict[str, list[dict[str, str]]]:
+    """`{milestone id: [{id, name}]}` of the projects that link it, by name; none where the store cannot say."""
+    try:
+        found = verb(ctx, "projects").get("projects") or []
+    except Refused:
+        return {}
+    held: dict[str, list[dict[str, str]]] = {}
+    for p in sorted(found, key=lambda p: order(str(p.get("name") or p["id"]))):
+        for ident in p.get("milestones") or ():
+            held.setdefault(str(ident), []).append({"id": str(p["id"]), "name": str(p.get("name") or p["id"])})
+    return held
+
+
 def _detail(verb: marcos.Verb, ctx: PortalContext, ident: str) -> dict:
     # The id comes from the address: it must be an id, never a flag of the verb.
     wanted = marcos.element_id(ident)
@@ -147,6 +160,16 @@ def holding(verb: marcos.Verb, ctx: PortalContext, asked: str) -> dict[str, Any]
                       "state": item.get("state") or "active", "holds": holds})
     found.sort(key=lambda p: (STATES.index(p["state"]) if p["state"] in STATES else len(STATES), order(p["name"])))
     return {"projects": found}
+
+
+def of_specs(verb: marcos.Verb, ctx: PortalContext, ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """`{spec id: [{id, name, state}]}`: the projects that reach each spec, active ones first. None where the store
+    cannot say."""
+    try:
+        found = holding(verb, ctx, ",".join(ids))["projects"]
+    except Refused:
+        return {}
+    return {spec: [{k: p[k] for k in ("id", "name", "state")} for p in found if spec in p["holds"]] for spec in ids}
 
 
 def _direct(project: Mapping[str, Any]) -> set[str]:
@@ -360,6 +383,7 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
         })
     shown = {m["id"] for m in found}
     loose = [spec(r) for r in missing if not shown.intersection(r.get("otherMilestones") or ())]
+    finished = [spec(r) for r in rows if r.get("story") and r.get("done")]
     composites = []
     for row in rows:
         spec_id = str(row["id"])
@@ -384,7 +408,7 @@ def view(verb: marcos.Verb, ctx: PortalContext, ident: str, everything: Mapping[
                    "milestones": [{"id": str(i), "title": str((declared.get(str(i)) or {}).get("name") or i)}
                                   for i in item.get("milestones") or ()]},
         "totals": totals,
-        "milestones": found, "loose": loose, "composites": composites,
+        "milestones": found, "loose": loose, "done": finished, "composites": composites,
         "steps": step_rows(detail.get("steps"), people),
         "unresolved": [str(i) for i in detail.get("unresolved") or ()],
         "foreign": [str(i) for i in detail.get("foreign") or ()],

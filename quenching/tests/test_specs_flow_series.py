@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unittest
 
+import _paths  # noqa: F401
 from quenching.specs import forecast as fc
 from test_specs_forecast import CFG, POLICY, TODAY, daily, done, event, noon, spec
 
