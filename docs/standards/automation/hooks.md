@@ -342,7 +342,8 @@ recognised as quenching's by its marker path, so `cq deploy --check` reports `se
 **No pattern may backtrack over a long run.** A hook past the harness timeout lets the call through,
 so the patterns the dispatcher and the shell bodies read a command with, `guard-shell`'s `FAST`
 among them, are timed on 20,000 hostile characters (`test_hook_dispatch.py`). `guard-shell`'s own
-parsing is not: some hostile commands of a few thousand characters take it past the deadline.
+parsing reads each nested text and judges each token list once per command, in Python and in
+`judge.ts`; a hostile command of many thousand characters can still take it past the deadline.
 
 **A body is loaded only if it may have something to say.** Compiling and running `guard-shell.py`
 costs about 10 ms, the other bodies under 1 ms each, so the dispatcher loads `guard-shell` only when
