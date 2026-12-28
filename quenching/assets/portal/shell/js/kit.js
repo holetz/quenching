@@ -356,7 +356,12 @@ export const SEGMENT_WORD = {
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
 // O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
-export const detailHref = (kind, id) => `${location.hash.split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
+export const detailHref = (kind, id) => `${(globalThis.location?.hash || "").split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
+// Um endereço que o servidor deu para um item abre na tela de agora; o resto segue como veio.
+export const itemHref = (href) => {
+  const found = /[?]d=(spec|milestone|project):([^&]+)$/.exec(href);
+  return found ? detailHref(found[1], decodeURIComponent(found[2])) : href;
+};
 export const unreadPanels = (panels) => panels
   .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 
@@ -397,7 +402,7 @@ export function LevelTag({ level }) {
 
 export const milestoneText = (m) => (m.due ? `${m.name} · ${dayMonth(m.due)}` : m.name);
 export function MilestoneChip({ milestone }) {
-  return html`<span class="chip-marco" data-test="milestone">${milestoneText(milestone)}</span>`;
+  return html`<a class="chip-marco" data-test="milestone" href=${detailHref("milestone", milestone.id)}>${milestoneText(milestone)}</a>`;
 }
 
 // Um modal; Escape ou clique fora fecha sem escrever e o foco fica preso nele.
@@ -698,7 +703,7 @@ function Cited({ item, tick }) {
     <strong>${d.word} · ${d.title}</strong>
     <span class="note">${d.facts.join(" · ")}</span>
     ${d.text ? html`<p>${d.text.length > 600 ? d.text.slice(0, 600) + "…" : d.text}</p>` : null}
-    <a href=${d.href}>${tr("Abrir a tela do item")}</a></div>`}<//>`;
+    <a href=${itemHref(d.href)}>${tr("Abrir a tela do item")}</a></div>`}<//>`;
 }
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`

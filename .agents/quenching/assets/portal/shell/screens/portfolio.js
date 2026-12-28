@@ -3,14 +3,13 @@
 // Vistas: "portfolio" (padrão) e "gantt". Datas vêm do cronograma, nunca inventadas. O Gantt fica em
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
-  html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented, SearchField,
+  detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented, SearchField,
   Select, StepPill, MultiPick, projectLabel, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
 import { ProjetoView } from "/static/screens/portfolio/projeto.js";
 import { BASE, write } from "/static/screens/portfolio/common.js";
-const taskHref = (view) => "#/tarefas/" + encodeURIComponent(view);
 
 const segments = (row) => [...["done", "build", "design", "blocked"].map((name) => [name, row.segments[name]]),
   ["unmerged", row.segments.unmerged || 0], ["unknown", row.segments.unread || 0]];
@@ -64,7 +63,7 @@ function Row({ row, depth, folds, open, onToggle, context, team, person, pick })
       ${folds ? html`<button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title: row.title }) : tr("Abrir {title}", { title: row.title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>` : html`<span class="pf-nofold"></span>`}
       ${depth ? html`<span class="pf-nest" aria-hidden="true">└</span>` : null}
       <span class="pf-icon" title=${word}><${Icon} name=${row.level} size=${15} /><span class="sr-only">${word}</span></span>
-      <span class="pf-name"><a href=${taskHref((row.level === "epic" ? "epic:" : "spec:") + row.id)}>${row.title}</a>
+      <span class="pf-name"><a href=${detailHref("spec", row.id)}>${row.title}</a>
         <span class="pf-size"><span>#${row.id}</span><${TypeTag} id=${row.type_id} name=${row.type} />${row.tags.map((t) => html`<${Tag}>${t}<//>`)}
           ${row.also && row.also.length ? html`<span data-test="also">${tr("também em {list}", { list: row.also.map((a) => `#${a.id} ${a.title}`).join(", ") })}</span>` : null}
           ${context ? html`<span class="sr-only">${tr("aparece por causa de um filho")}</span>` : null}</span></span></span></td>
@@ -198,7 +197,7 @@ function PortfolioView({ tick }) {
     ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} project=${chosen} onClose=${() => setCapturing(false)}
       onDone=${(done) => { if (done) setMade(done); res.reload(); }} />` : null}
     ${made ? html`<p class="notice" role="status" data-test="made">${made.spec ? tr("Criada a #{spec}.", { spec: made.spec }) : made.message || tr("Criada.")} ${made.spec
-      ? html`<a href=${taskHref("spec:" + made.spec)}>${tr("Abrir")}</a>` : null}</p>` : null}
+      ? html`<a href=${detailHref("spec", made.spec)}>${tr("Abrir")}</a>` : null}</p>` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`
       ${d.projects.length ? html`<div class="toolbar"><${Select} label=${tr("Projeto")} value=${project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="pf-project" /></div>` : null}
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} retry=${res.reload} />`)}</div>

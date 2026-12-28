@@ -161,12 +161,12 @@ def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[s
         quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
         return label if quiet else tr("{name} espera", name=label), href
     if wait.get("spec"):
-        return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+        return f"#{wait['spec']}", f"#/tarefas?d=spec:{wait['spec']}"
     if wait.get("finding"):
         source = wait.get("source")
         return tr("achado da #{id}", id=source) if source else tr("achado"), f"#/tarefas/finding:{wait['finding']}"
     if wait.get("milestone"):
-        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
+        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}?d=milestone:{quote(wait['milestone'])}"
     if gone(wait["project"]):
         return tr("o projeto {id} não existe mais", id=wait["project"]), "#/tarefas"
     return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
@@ -530,7 +530,7 @@ class Tarefas(Panel):
                     title, state = tr(_UNPROVEN[verdict]), "attention"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
-                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
+                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas?d=spec:{spec_id}",
                                state))
         return found
 

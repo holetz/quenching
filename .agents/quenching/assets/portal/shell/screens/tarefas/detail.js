@@ -1,6 +1,6 @@
 // As vistas de uma spec e de Esperando.
 import {
-  told, floor, madeNotice, html, useState, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag, StepPill, Dialog,
+  itemHref, told, floor, madeNotice, html, useState, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag, StepPill, Dialog,
   LEVEL_WORD, ago, dayMonth, longDate, daysSince, NotesCard, minutesText, may, RoleNote, Checking, SpecProjects,
   Markdown, inline, safeHref, tr, trn, read, write, viewHref, Notice, toNotice, Confirm, NoteForm, NoteCard,
   approveText, TAB_SECTIONS, OVERVIEW, FIRST_TASKS, FIRST_FINDINGS, unreadOf, unreadNotes, Sections,
@@ -161,12 +161,12 @@ export function DecideView({ tick }) {
     const readable = item.kind === "approval" && !item.gone;   // só a tela da spec, que mostra o texto, aprova
     return html`<li data-spec=${item.spec} data-kind=${item.kind} key=${item.id}>
       <${Tag} tone=${item.kind === "approval" ? "accent" : item.kind === "step" ? "neutral" : "critical"}>${item.kind === "approval" ? tr("Aprovar") : item.kind === "step" ? tr("Etapa humana") : tr("Decidir")}<//>
-      <div class="queue-text"><a href=${item.href}>${item.title}</a><span class="note" data-test=${item.gone ? "decide-gone" : undefined}>${item.where} · ${item.gone ? tr("saiu da fila enquanto você escrevia") : item.reason}</span></div>
+      <div class="queue-text"><a href=${itemHref(item.href)}>${item.title}</a><span class="note" data-test=${item.gone ? "decide-gone" : undefined}>${item.where} · ${item.gone ? tr("saiu da fila enquanto você escrevia") : item.reason}</span></div>
       ${item.spec ? html`<span class="note" data-test="minutes">${tr("atenção: {minutes}", { minutes: minutesText(item.minutes) })}</span>` : null}
       <span class="note">${ago(daysSince(item.since))}</span>
       ${notable || readable ? html`<span class="page-actions">
         ${notable ? html`<button type="button" class="btn btn-small" data-test="decide-note" aria-expanded=${open} onClick=${() => setNoting(open ? null : { id: item.id, item, at: group.ids.indexOf(item.id), person: group.person || "-", name: group.name })}>${item.note ? tr("Nota") : tr("Anotar")}</button>` : null}
-        ${readable ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${item.href}>${tr("Ler e aprovar")}</a>` : null}</span>` : null}
+        ${readable ? html`<a class="btn btn-small btn-accent" data-test="decide-read" href=${itemHref(item.href)}>${tr("Ler e aprovar")}</a>` : null}</span>` : null}
       ${open ? html`<div class="queue-note"><${NoteForm} spec=${item.spec} wait=${item} onDone=${done} onStale=${decide.reload} /></div>` : null}
     </li>`;
   };

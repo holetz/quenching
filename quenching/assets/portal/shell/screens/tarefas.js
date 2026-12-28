@@ -5,6 +5,7 @@
 // em /screens/tarefas.js, então os imports são absolutos). A ordem é a do ranking e o portal
 // não a muda.
 import {
+  detailHref,
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, StepPill, Checking, tr, trn,
   useSelection,
@@ -27,13 +28,13 @@ function Card({ card, step, place, pick }) {
   const who = [card.team ? html`<strong>${card.team_name}</strong>` : null, card.person_name].filter(Boolean);
   return html`<li class=${"task-card" + (card.waits ? " waits" : "")} data-test="card" data-id=${card.id}>
     <span class="card-top">${card.verdict ? html`<${StepPill} step=${card.verdict} />` : null}${place ? html`<strong class="num" data-test="place">${tr("{place}º", { place })}</strong>` : null}<code>${card.id}</code><${LevelTag} level=${card.level === "story" ? "" : card.level} /><${TypeTag} id=${card.type_id} name=${card.type} />${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
-    <a class="card-title" href=${viewHref("spec:" + card.id)}>${card.title}</a>
+    <a class="card-title" href=${detailHref("spec", card.id)}>${card.title}</a>
     ${place ? html`<span class="card-why" data-test="why">${card.reason}</span>` : null}
     ${card.block_reason ? html`<span class="card-why" data-test="block-reason">${card.block_reason}</span>` : null}
-    ${(card.feature_titles || []).map((f) => html`<span class="card-epic" data-test="feature">${tr("Feature · {title}", { title: f.title })}</span>`)}
+    ${(card.feature_titles || []).map((f) => html`<a class="card-epic" data-test="feature" href=${detailHref("spec", f.id)}>${tr("Feature · {title}", { title: f.title })}</a>`)}
     ${card.loose ? html`<span class="card-epic loose" data-test="loose">${card.loose}</span>` : null}
-    ${card.epic ? html`<span class="card-epic">${tr("Épico · {title}", { title: card.epic.title })}${card.epic.wave ? tr(" · onda {wave}", { wave: card.epic.wave }) : ""}</span>`
-      : card.loose ? null : (card.epics || []).map((id) => html`<span class="card-epic">${tr("Épico · #{id}", { id })}</span>`)}
+    ${card.epic ? html`<a class="card-epic" href=${detailHref("spec", card.epic.id)}>${tr("Épico · {title}", { title: card.epic.title })}${card.epic.wave ? tr(" · onda {wave}", { wave: card.epic.wave }) : ""}</a>`
+      : card.loose ? null : (card.epics || []).map((id) => html`<a class="card-epic" href=${detailHref("spec", id)}>${tr("Épico · #{id}", { id })}</a>`)}
     ${card.malformed && card.malformed.length ? html`<${Tag} tone="critical" data-test="malformed"
       title=${card.malformed.map((m) => `linha ${m.line}: ${m.text}`).join("\n")}>${trn("{n} linha fora da gramática", "{n} linhas fora da gramática", card.malformed.length)}<//>` : null}
     ${step || place || (card.milestones || []).length ? html`<span class="card-marcos">${step || place ? html`<${Pill}>${STEP_WORD[card.lane] || tr("Sem etapa")}<//>` : null}${(card.milestones || []).map((m) => html`<${MilestoneChip} milestone=${m} />`)}</span>` : null}
@@ -57,7 +58,7 @@ function EpicsUnread({ epics, retry }) {
   if (!epics || !epics.length) return null;
   return html`<div class="notice notice-stale" role="status" data-test="epics-unread"><div class="notice-text">
       <strong>${trn("{n} épico não pôde ser lido.", "{n} épicos não puderam ser lidos.", epics.length)}</strong> ${tr("Os cartões ligados podem aparecer incompletos.")}
-      <ul>${epics.map((e) => html`<li key=${e.id}><a href=${viewHref("spec:" + e.id)}>#${e.id} ${e.title}</a>: ${e.reason}</li>`)}</ul></div>
+      <ul>${epics.map((e) => html`<li key=${e.id}><a href=${detailHref("spec", e.id)}>#${e.id} ${e.title}</a>: ${e.reason}</li>`)}</ul></div>
     <button type="button" class="btn btn-small" onClick=${retry}>${tr("Ler de novo")}</button></div>`;
 }
 
@@ -93,19 +94,20 @@ const byRank = (a, b) => (a.rank === null) - (b.rank === null) || a.rank - b.ran
 // Colunas por feature, marco, time, pessoa ou complexidade: um cartão que serve a dois marcos aparece nos dois; o total conta cada um uma vez.
 function grouped(group, cards, data) {
   const columns = new Map();
-  const put = (key, title, card) => columns.set(key, { key, title, cards: [...((columns.get(key) || {}).cards || []), card] });
-  if (group === "milestone") data.milestones.forEach((m) => columns.set(m.id, { key: m.id, title: milestoneText(m), cards: [] }));
+  // `item` é o que o título da coluna abre: um marco ou uma feature.
+  const put = (key, title, card, item) => columns.set(key, { key, title, item, cards: [...((columns.get(key) || {}).cards || []), card] });
+  if (group === "milestone") data.milestones.forEach((m) => columns.set(m.id, { key: m.id, title: milestoneText(m), item: ["milestone", m.id], cards: [] }));
   cards.forEach((c) => {
     if (group === "milestone") {
       const serves = c.milestones || [];
       if (!serves.length) put("-", tr("Sem marco"), c);
-      serves.forEach((m) => put(m.id, milestoneText(m), c));
+      serves.forEach((m) => put(m.id, milestoneText(m), c, ["milestone", m.id]));
     } else if (group === "feature") {
       const features = c.feature_titles || [];
       if (c.level === "feature") return; // a feature é o cabeçalho da coluna, não um cartão dela
       if (c.level === "release") put("release", tr("Releases"), c);
       else if (!features.length) put("-", tr("Sem feature"), c);
-      if (c.level !== "release") features.forEach((f) => put(f.id, f.title, c));
+      if (c.level !== "release") features.forEach((f) => put(f.id, f.title, c, ["spec", f.id]));
     } else if (group === "person") put(c.assignee || "-", c.person_name || tr("Sem pessoa"), c);
     else if (group === "complexity") put(c.complexity || "-", LEVELS[c.complexity] || c.complexity || tr("Sem complexidade"), c);
     else put(c.team || "-", c.team_name || tr("Sem time"), c);
@@ -195,7 +197,7 @@ function Board({ tick, project, capture }) {
           : d.partial ? tr("Nenhuma spec lida aqui.") : tr("Nenhuma spec aberta.")}</p>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${columns.map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
           aria-label=${columnName(col.title, col.cards.length, d.partial)}>
-        <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
+        <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.item ? html`<a href=${detailHref(...col.item)}>${col.title}</a>` : col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
         <ol>${col.cards.map((card) => html`<${Card} card=${card} key=${card.id} pick=${picking} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
           aria-label=${lane.unread ? `${lane.title}: ${tr("Não foi lido.")}` : columnName(lane.title, counted(lane), d.partial || lane.floor)}>

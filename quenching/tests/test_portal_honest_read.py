@@ -295,7 +295,7 @@ const draw = () => show(html`<${Tarefas} view="board" tick=${0} project="p" />`)
 assert.match(await draw(), /1 épico não pôde ser lido/);
 const notice = by("epics-unread")[0];
 assert.match(notice.text, /Programa.*o store recusou o pedido; o detalhe está no terminal do portal/);
-assert.equal(notice.all((n) => n.localName === "a")[0].attrs.href || notice.all((n) => n.localName === "a")[0].href, "#/tarefas/spec%3A" + data.epics[0].id);
+assert.equal(notice.all((n) => n.localName === "a")[0].attrs.href || notice.all((n) => n.localName === "a")[0].href, "#/?d=spec:" + data.epics[0].id);
 assert.match(words(), /ao menos 3 de 3 specs abertas/);
 assert.match(words(), /ao menos 1 spec bloqueada/);
 assert.match(words(), /reservas de agente ativas: não se sabe/);

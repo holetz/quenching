@@ -1,12 +1,13 @@
 // O que a tela Marcos, o Portfólio e o Gantt dividem: a escrita no painel e o formulário curto em diálogo (do kit). Cada
 // escrita é um verbo do store; a tela recarrega depois.
-import { html, useState, Dialog, api, FormDialog, tr } from "/static/js/kit.js";
+import { html, useState, Dialog, api, FormDialog, detailHref, tr } from "/static/js/kit.js";
 
 export { FormDialog };
 export const BASE = "/api/panels/portfolio";
 export const write = (name, body) => api(`${BASE}/${name}`, { method: "POST", body });
-export const specHref = (id) => "#/tarefas/" + encodeURIComponent("spec:" + id);
-export const milestoneHref = (id) => "#/portfolio/marcos/" + encodeURIComponent(id);
+export const specHref = (id) => detailHref("spec", id);
+// Escolhe o marco na tela "Marcos" e abre o painel dele.
+export const milestoneHref = (id) => `#/portfolio/marcos/${encodeURIComponent(id)}?d=milestone:${encodeURIComponent(id)}`;
 
 // "Novo marco", nas telas Marcos e Projeto. Com `project`, o marco nasce ligado a ele; a ligação recusada deixa o marco
 // criado, que o diálogo nomeia e liga de novo.

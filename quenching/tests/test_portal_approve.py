@@ -126,7 +126,7 @@ class Approval(fixtures.StoreCase):
         item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i.get("spec") == self.beta)
         inbox = next(i for i in self.panel.inbox(self.ctx) if i.id == f"approval-{self.beta}")
         self.assertEqual(("approval", ["note"], None), (item["kind"], item["actions"], item.get("version")))
-        self.assertEqual(("approval", f"#/tarefas/spec:{self.beta}", {}), (inbox.kind, inbox.href, dict(inbox.action)))
+        self.assertEqual(("approval", f"#/tarefas?d=spec:{self.beta}", {}), (inbox.kind, inbox.href, dict(inbox.action)))
 
     def test_the_command_line_stamps_as_before(self):
         self.rewrite(lambda t: edited(t, "Proposal"))

@@ -272,6 +272,26 @@ for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 0, name);
 """)
 
 
+class Links(Frame):
+    """Every screen names an item through the one helper of the kit."""
+
+    def test_an_address_from_the_server_opens_over_the_screen_now_shown(self):
+        self.shell("""
+const { detailHref, itemHref } = await import(ROOT + "/js/kit.mjs");
+location.hash = "#/portfolio/marcos/m1?d=spec:2";
+assert.equal(detailHref("spec", "7"), "#/portfolio/marcos/m1?d=spec:7");
+assert.equal(itemHref("#/tarefas?d=spec:9"), "#/portfolio/marcos/m1?d=spec:9");
+assert.equal(itemHref("#/tarefas/finding:3"), "#/tarefas/finding:3");
+""")
+
+    def test_no_screen_builds_the_address_of_a_spec_by_hand(self):
+        for source in sorted((SHELL / "screens").rglob("*.js")):
+            if source.parent.name == "tarefas" and source.name in ("detail.js", "epic.js"):
+                continue
+            with self.subTest(source=source.name):
+                self.assertNotRegex(source.read_text("utf-8"), r'viewHref\("(spec|epic):|"(spec|epic):" \+')
+
+
 class Layout(unittest.TestCase):
     def test_up_to_1100_px_the_panel_covers_the_content(self):
         sheet = (SHELL / "portal.css").read_text("utf-8")

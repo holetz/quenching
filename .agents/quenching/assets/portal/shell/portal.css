@@ -1079,3 +1079,6 @@ button.cfg-layer { cursor: pointer; }
 .help-more { display: flex; flex-wrap: wrap; gap: 14px 48px; }
 .help-more h3 { margin-bottom: 6px; font-size: 13px; }
 .help-more li + li { margin-top: 4px; }
+
+a.card-epic, a.chip-marco { text-decoration: none; }
+a.card-epic { position: relative; z-index: 1; }
