@@ -1396,7 +1396,8 @@
     {
      "title": "Aprovar pelo portal",
      "blocks": [{"p": "Um portal aberto por um agente não aprova specs. Para aprovar, abra o portal no seu terminal."}]
-    }
+    },
+    {"title": "A carga no Gantt", "blocks": [{"p": "A visão Carga do Gantt mostra uma linha por pessoa, com as horas de execução humana (decidir, revisar e agir) de cada semana contra a carga semanal dela: a do cadastro, senão a do projeto, que é de 30 horas."}, {"ul": ["Só stories contam, para o dono ou o primeiro responsável.", "\"Estimado\" marca a spec sem esforço registrado, que entra com o valor automático.", "O filtro de time ou de projeto escolhe as linhas e não corta a carga de ninguém.", "A legenda nomeia só o que está desenhado."]}]}
    ],
    "words": "tela painel extensão extension"
   },
