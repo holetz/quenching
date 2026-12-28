@@ -1,8 +1,10 @@
 """The Gantt's planned, recorded and waiting bars as the screen draws and says them (spec 3252)."""
+import json
 import shutil
 import unittest
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+from quenching.portal.panels import portfolio
 from test_portal_screens import OWN, STUBS, run
 
 DATES = STUBS + "const shortDate = (d) => d || '';\n"
@@ -35,6 +37,42 @@ assert.match(said(waiting), /Esperando desde 2026-01-12/);
 assert.match(said(waiting), /gantt-bar bar-design wait/);
 assert.match(said(none), /sem data/);
 assert.doesNotMatch(said(none), /gantt-bar/);
+""")
+
+    def framed(self, held, archived, body: str) -> None:
+        """Draw the span the panel reads from `held` in the frame of the screen, today being 2026-02-01."""
+        span = portfolio._recorded(held, archived, None, "2026-02-01")
+        check(f"""
+const i = item("8", {{recorded: {json.dumps(span)}}});
+const span = i.recorded;
+const drawn = scale([], "2026-02-01", "week", span ? [span.start, span.end] : []);
+const frame = Frame({{data: {{today: "2026-02-01", zoom: "week"}}, axis: drawn}});
+const line = SpecRow({{row: {{item: i, sub: "Story", say: true}}, axis: drawn, zoom: "week"}});
+""" + body)
+
+    def test_a_date_written_as_a_week_still_draws_the_scale(self):
+        self.framed({"records": {"approved": {"date": "2025-W50-1"}}}, False, """
+assert.equal(span.start, "2025-12-08");
+assert.match(frame, /data-tick=/);
+assert.doesNotMatch(frame + line, /NaN|"left":(null|"NaN)/);
+assert.match(line, /Registrado: desde 2025-12-08/);
+""")
+
+    def test_a_date_in_the_future_neither_stretches_the_axis_nor_reads_as_today(self):
+        self.framed({"date": "2026-01-05", "records": {"reviewed": {"date": "9999-12-20"}}}, True, """
+assert.ok(drawn.width < 1000);
+assert.match(line, /Registrado: início 2026-01-05, fim sem registro/);
+assert.doesNotMatch(line, /2026-02-01|9999/);
+""")
+        self.framed({"date": "9999-12-20"}, False, """
+assert.equal(span, null);
+assert.match(line, /sem data/);
+""")
+
+    def test_the_human_steps_row_says_why_it_has_no_bar(self):
+        check("""
+const row = StepGroup({steps: [{id: "s", name: "S", state: "open", day: null}], axis, open: false});
+assert.match(row, /sem barra: uma etapa marca um dia/);
 """)
 
     def test_the_axis_is_clipped_and_an_earlier_bar_is_marked_with_its_real_start(self):

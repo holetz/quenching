@@ -314,7 +314,8 @@ export function StepGroup({ steps, axis, open, onToggle, missing }) {
   const shown = [...(missing ? held : steps)].sort(byDay);
   if (!shown.length) return null;
   const left = held.length;
-  return html`<${GroupRow} group=${{ key: "steps", title: tr("Etapas humanas"), sub: tr("{n} em aberto de {total}", { n: left, total: steps.length }) }}
+  return html`<${GroupRow} group=${{ key: "steps", title: tr("Etapas humanas"), 
+      sub: [tr("{n} em aberto de {total}", { n: left, total: steps.length }), tr("sem barra: uma etapa marca um dia, não um período")].join(" · ") }}
       axis=${axis} open=${open} onToggle=${onToggle} />
     ${open ? shown.map((s) => html`<${StepRow} key=${"step/" + s.id} step=${s} axis=${axis} />`) : null}`;
 }
@@ -327,7 +328,7 @@ export function GroupRow({ group, axis, open, onToggle }) {
   return html`<div class=${"gantt-row of-epic" + (group.tone ? " edge-" + group.tone : "")} data-group=${group.key}>
     <div class="gantt-left"><button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title: group.title }) : tr("Abrir {title}", { title: group.title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       ${group.date ? html`<span class="note num">${group.date}</span>` : null}
-      <div class="gantt-name">${group.href ? html`<a href=${group.href} title=${group.title}>${group.title}</a>` : html`<strong>${group.title}</strong>`}<span class="sub">${[kinds, group.sub].filter(Boolean).join(" · ")}${kinds ? html`<span class="sr-only"> ${datingText(s)}</span>` : null}</span></div></div>
+      <div class="gantt-name">${group.href ? html`<a href=${group.href} title=${group.title}>${group.title}</a>` : html`<strong>${group.title}</strong>`}<span class="sub" title=${group.sub}>${[kinds, group.sub].filter(Boolean).join(" · ")}${kinds ? html`<span class="sr-only"> ${datingText(s)}</span>` : null}</span></div></div>
     <div class="gantt-lane">${bar ? html`<span class=${"gantt-epic" + look(s, at.cut)} title=${datingText(s)} style=${{ left: at.left + "px", width: at.width + "px" }}><span style=${{ width: Math.round(bar.share * 100) + "%" }}></span></span>` : null}
       ${group.due ? html`<span class="gantt-goal" title=${tr("Marco {date}", { date: dayMonth(group.due) })} style=${{ left: axis.x(parse(group.due)) - 7 + "px" }}></span>` : null}</div></div>`;
 }

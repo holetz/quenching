@@ -430,7 +430,8 @@ the Gantt gives each item a **recorded** span (spec 3252), what the store alread
 an open spec that has not started is `waiting` from its capture to today; a started one (approved, or with a `branch`,
 `pr`, `reviewed`, `run`, `buildCost`, `agentTime` or `swept` record) runs from its approval, else the first dated one
 of those records, else its capture, to today; an archived one ends on its last `archive` event, else `reviewed.date`,
-else `pr.date`, and with none only the start is drawn and said so. A line draws the plan when it has one, else the
+else `pr.date`, and with none only the start is drawn and said so. A recorded date after today is a wrong one and counts
+as not recorded. A line draws the plan when it has one, else the
 recorded span; the legend, the line text, the tooltip and the table say planned, recorded or waiting, so the pattern
 and colour never carry it alone. The bar of a team, epic or milestone covers its lines and names each kind; the load
 view counts planned and recorded work, never what waits. Recorded dates stretch the axis at most 12 weeks before

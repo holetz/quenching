@@ -33,14 +33,13 @@ CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 
 
 def _day(value: object) -> str | None:
-    """`value` when it is an ISO calendar date, else None (an unreadable date is no date)."""
+    """The calendar date of `value` written `YYYY-MM-DD`, else None (an unreadable date is no date)."""
     if not value:
         return None
-    try:
-        date.fromisoformat(str(value)[:10])
+    try:   # `fromisoformat` also reads `20251208` and `2025-W50-1`, which the browser does not
+        return date.fromisoformat(str(value)[:10]).isoformat()
     except ValueError:
         return None
-    return str(value)[:10]
 
 
 def _span(node: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -57,25 +56,33 @@ def _span(node: Mapping[str, Any]) -> dict[str, Any] | None:
 WORK_RECORDS = ("pr", "reviewed", "run", "buildCost", "agentTime", "swept")
 
 
-def _record_day(records: Mapping[str, Any], name: str) -> str | None:
+def _past_day(value: object, today: str) -> str | None:
+    """`_day` of something already recorded: a date after today is a wrong one, and no date."""
+    day = _day(value)
+    return day if day is not None and day <= today else None
+
+
+def _record_day(records: Mapping[str, Any], name: str, today: str) -> str | None:
     held = records.get(name)
-    return _day(held.get("date")) if isinstance(held, Mapping) else None
+    return _past_day(held.get("date"), today) if isinstance(held, Mapping) else None
 
 
 def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today: str) -> dict[str, Any] | None:
     """What the store recorded of a spec's time, apart from its plan, or None when it holds no date. An open spec runs
     to today (`open`): `waiting` from its capture until its work starts, else `recorded` from its approval or the
     first record of work. An archived one ends on `closed`, its archive day, else on its review or pull request; with
-    none of those only the start is known (`unended`)."""
+    none of those only the start is known (`unended`). A date after today counts as not recorded."""
     records = row.get("records") or {}
-    worked = [day for name in WORK_RECORDS if (day := _record_day(records, name))]
-    start = _record_day(records, "approved") or min(worked, default=None) or _day(row.get("date"))
+    worked = [day for name in WORK_RECORDS if (day := _record_day(records, name, today))]
+    start = (_record_day(records, "approved", today) or min(worked, default=None)
+             or _past_day(row.get("date"), today))
     if start is None:
         return None
     if not archived:
         started = any(records.get(name) for name in ("approved", "branch", *WORK_RECORDS))
-        return {"start": min(start, today), "end": today, "kind": "recorded" if started else "waiting", "open": True}
-    end = closed or _record_day(records, "reviewed") or _record_day(records, "pr")
+        return {"start": start, "end": today, "kind": "recorded" if started else "waiting", "open": True}
+    end = (_past_day(closed, today) or _record_day(records, "reviewed", today)
+           or _record_day(records, "pr", today))
     if end is None:
         return {"start": start, "end": start, "kind": "recorded", "unended": True}
     return {"start": min(start, end), "end": end, "kind": "recorded"}
