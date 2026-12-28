@@ -59,6 +59,9 @@ log.
 
 - **It is read on purpose only:** by its id, by its spec (`findings --spec <id>`, `show <id>`, the
   detail of the spec in the portal), with `--state spec` or with `--closed`.
+- **How many each open spec holds** is `findings --held`, which reads the log of the open specs
+  alone. The "Com spec" number of the findings screen adds it to the repairs under a spec, and names
+  those specs; `doctor` reads the whole log to name what cannot be read.
 - **Whatever closes it, it stays under the spec that took it**: resolved by that spec, by a commit, by
   another spec or on a person's word, or dismissed. So `show` and `findings --spec` never lose one.
   Only going back to `open`, `waiting` or `repair` takes it out. The spec is read from the file name.

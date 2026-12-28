@@ -87,6 +87,18 @@ class Read(Store):
         self.ok("finding-set", got["hostile"], "--from", "spec:2", "--dismiss", "no defect")
         self.assertNotIn(got["hostile"], [r["id"] for r in self.read(closed="1")["findings"]])
 
+    def test_how_many_each_open_spec_holds_is_said_apart_from_the_list(self):
+        got = self.three()
+        self.assertEqual({}, self.read()["held"])
+        other = self.new("other", "low", "session")
+        for ident in (got["hostile"], other):
+            self.ok("finding-set", ident, "--spec", "2")
+        self.assertEqual({"2": 2}, self.read()["held"])
+        self.ok("finding-set", other, "--from", "spec:2", "--dismiss", "no defect")
+        self.assertEqual({"2": 1}, self.read()["held"])
+        self.archive("2", outcome=None)
+        self.assertEqual({}, self.read()["held"])
+
     def test_one_closed_before_the_log_is_among_the_closed_and_in_the_detail_of_its_spec(self):
         old = log_test.LogVerbs.closed_before(self)
         for when in ("before", "after"):
@@ -172,6 +184,18 @@ assert.equal(rows().length, 1);
 await go("#/tarefas/achados/path=src&q=onerror&spec=1");
 assert.equal(rows().length, 0);
 assert.ok(one("findings-none"));
+""")
+
+    def test_the_spec_tile_counts_what_open_specs_hold_and_names_them(self):
+        got = self.three()
+        self.ok("finding-set", got["hostile"], "--spec", "2")
+        self.draw(self.read(), """
+await go("#/tarefas/achados");
+assert.deepEqual(by("number", root).map((n) => n.text.replace(/\\D/g, "")), ["1", "1", "1", "0"]);
+assert.equal(by("findings-held", root).length, 0);
+await go("#/tarefas/achados/n=spec");
+assert.equal(rows().length, 0);
+assert.match(one("findings-held").text, /#\\s*2\\s+\\(\\s*1\\s*\\)/);
 """)
 
     def test_what_is_typed_in_a_text_filter_comes_back_whole_from_the_address(self):

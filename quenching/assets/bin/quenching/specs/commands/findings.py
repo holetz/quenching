@@ -54,9 +54,27 @@ def _no_spec(given) -> BackendRefusal:
 
 
 # -- findings ------------------------------------------------------------------- #
+def _held(args, root: str, out: Emitter) -> int:
+    """How many findings in state `spec` each open spec holds, which no list of the open ones shows.
+    Of the log, only the files of the open specs are read."""
+    held = model.sift(_store(root).list_findings(held=True))
+    taken = [model.taker(f) for f in held["closed"] if f["status"]["state"] == "spec"]
+    said = {str(spec): taken.count(spec) for spec in sorted(set(taken))
+            if held["phases"].get(spec) == "plans"}
+    unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}
+    out.emit(args.json, {"ok": True, "held": said, **unreadable},
+             "  ".join(f"#{spec}: {n}" for spec, n in said.items()) or "no open spec holds a finding")
+    return 0
+
+
 def cmd_findings(args, root: str, out: Emitter) -> int:
     ident, state = args.finding, args.state
     others = [f for f in ("state", "closed", "path", "overdue") if getattr(args, f)]
+    if args.held:
+        if ident or others or args.spec or args.theme or args.count:
+            return out.emit_err(args.json, _refusal("sp-scope-conflict",
+                                                    "`--held` takes no other filter"))
+        return _held(args, root, out)
     if args.count and (ident or others) or ident and (others or args.spec or args.theme):
         return out.emit_err(args.json, _refusal(
             "sp-scope-conflict", "`--count` takes `--spec` and `--theme` alone, and one finding "
