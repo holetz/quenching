@@ -9,6 +9,7 @@ import {
   History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, stepOf, parts, Member, Feature, Teams,
   withSteps, EpicGraph, NewChild, api, LevelTag, FeatureDetail, floor, doneOf, linesTold, unreadCount, storiesTold,
   releasesTold, range, daysLeft, shortDate, ago, safeHref, longDate, unwrittenLine,
+  requesting, askLine, wanted, askList, RequestCard,
 } from "/static/js/kit.js";
 import { tr, trn } from "/static/js/words.js";
 
@@ -85,10 +86,18 @@ const trailOf = (projects, ...rest) => [...(projects.length ? [{ kind: "project"
 // "Trocar" o que já tem valor, "Definir" o que não tem.
 const change = (has, name, onClick) => html`<button type="button" class="btn btn-small" data-test=${"change-" + name} onClick=${onClick}>${has ? tr("Trocar") : tr("Definir")}</button>`;
 
-// Os marcos que a spec já atende saem um a um; os outros entram pela lista.
+// Os marcos que a spec já atende saem um a um; os outros entram pela lista. No pedido, cada escolha refaz a lista querida.
 function Milestones({ data, onDone, onClose }) {
-  const free = data.all_milestones.filter((m) => !data.milestones.some((s) => s.id === m.id));
+  const picking = requesting();
+  const [, redraw] = useState(0);
+  const ids = data.milestones.map((m) => m.id);
+  const held = picking ? wanted(data.id, "milestones", ids) : ids;
+  const rows = held.map((id) => data.milestones.find((m) => m.id === id) || data.all_milestones.find((m) => m.id === id) || { id, name: id });
+  const free = data.all_milestones.filter((m) => !held.includes(m.id));
+  const can = (name) => picking || may(data, "tarefas/" + name);
+  const pick = (next) => { askList(data.id, "milestones", next); redraw((n) => n + 1); };
   const unlink = async (milestone) => {
+    if (picking) { pick(held.filter((id) => id !== milestone)); return; }
     try {
       await write("milestone-unlink", { spec: data.id, milestone });
       onDone({ kind: "ok", text: tr("#{id} saiu do marco.", { id: data.id }) });
@@ -97,16 +106,17 @@ function Milestones({ data, onDone, onClose }) {
   const link = async (event) => {
     const milestone = event.target.value;
     if (!milestone) return;
+    if (picking) { pick([...held, milestone]); return; }
     try {
       await write("milestone-link", { spec: data.id, milestone });
       onDone({ kind: "ok", text: tr("#{id} ligada ao marco.", { id: data.id }) });
     } catch (error) { onDone(toNotice(error)); }
   };
   return html`<${Dialog} title=${tr("Marcos da #{id}", { id: data.id })} onClose=${onClose} test="change-milestone">
-    ${data.milestones.length ? html`<ul class="rows">${data.milestones.map((m) => html`<li key=${m.id}><span class="grow">${m.name}</span>
-      ${may(data, "tarefas/milestone-unlink") ? html`<button type="button" class="btn btn-small" data-unlink=${m.id} onClick=${() => unlink(m.id)}>${tr("Tirar")}</button>` : null}</li>`)}</ul>`
+    ${rows.length ? html`<ul class="rows">${rows.map((m) => html`<li key=${m.id}><span class="grow">${m.name}</span>
+      ${can("milestone-unlink") ? html`<button type="button" class="btn btn-small" data-unlink=${m.id} onClick=${() => unlink(m.id)}>${tr("Tirar")}</button>` : null}</li>`)}</ul>`
       : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
-    ${free.length && may(data, "tarefas/milestone-link") ? html`<label>${tr("Ligar a um marco")}<select data-test="add-milestone" onChange=${link}><option value="">${tr("Escolha…")}</option>
+    ${free.length && can("milestone-link") ? html`<label>${tr("Ligar a um marco")}<select data-test="add-milestone" value="" onChange=${link}><option value="">${tr("Escolha…")}</option>
       ${free.map((m) => html`<option value=${m.id}>${m.name}</option>`)}</select></label>` : null}
     <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
 }
@@ -118,8 +128,17 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
   const [on, setOn] = useState(null);
   const ask = (what) => { setOn(data); setAsking(what); };
   const close = () => setAsking("");
-  const can = (name) => open && data.writable && may(data, "tarefas/" + name);
+  // sobre a Revisão a troca é um pedido: não grava, e não depende de quem pode gravar
+  const picking = requesting();
+  const may_ = (name) => picking || (data.writable && may(data, "tarefas/" + name));
+  const can = (name) => open && may_(name);
+  const projects = (mode, project) => {
+    const held = wanted(data.id, "projects", data.projects.map((p) => p.id)).filter((id) => id !== project);
+    askList(data.id, "projects", mode === "add" ? [...held, project] : held);
+  };
+  const action = picking ? tr("Anotar no pedido") : tr("Trocar");
   const save = (name) => async (values) => {
+    if (picking) { askLine(on.id, name, values[name] || "-"); return; }
     try {
       await write(name, { spec: on.id, [name]: values[name], was: (name === "owner" ? on.owner_id : on.due_declared) || "" });
     } finally { reload(); }
@@ -128,17 +147,17 @@ function SpecFacts({ data, open, reload, onNotice, children }) {
       <${Fact} name="milestone" label=${tr("Marco")} value=${itemList("milestone", data.milestones, tr("nenhum"))}
         action=${can("milestone-link") || can("milestone-unlink") ? change(data.milestones.length, "milestone", () => ask("milestone")) : null} />
       <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", data.projects, tr("nenhum"))}
-        action=${data.writable && may(data, "tarefas/project-link") ? change(data.projects.length, "project", () => ask("project")) : null} />
+        action=${may_("project-link") ? change(data.projects.length, "project", () => ask("project")) : null} />
       <${Fact} name="owner" label=${tr("Dono")} value=${data.owner || tr("ninguém")}
         action=${can("owner") && (data.people.length || data.owner_id) ? change(data.owner_id, "owner", () => ask("owner")) : null} />
       <${Fact} name="due" label=${tr("Prazo")} value=${data.due ? date(data.due) : tr("sem data")}
         action=${can("due") ? change(data.due_declared, "due", () => ask("due")) : null} />
       ${children}</dl>
     ${asking === "milestone" ? html`<${Milestones} data=${data} onClose=${close} onDone=${(n) => { close(); onNotice(n); reload(); }} />` : null}
-    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} />` : null}
-    ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono da #{id}", { id: on.id })} action=${tr("Trocar")} onClose=${close} onSubmit=${save("owner")}
+    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} onRequest=${picking ? projects : null} />` : null}
+    ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono da #{id}", { id: on.id })} action=${action} onClose=${close} onSubmit=${save("owner")}
       fields=${[{ name: "owner", label: tr("Dono"), value: on.owner_id || "", optional: true, options: on.people.map((p) => [p.id, p.name]) }]} />` : null}
-    ${asking === "due" ? html`<${FormDialog} title=${tr("Prazo da #{id}", { id: on.id })} action=${tr("Trocar")} onClose=${close} onSubmit=${save("due")}
+    ${asking === "due" ? html`<${FormDialog} title=${tr("Prazo da #{id}", { id: on.id })} action=${action} onClose=${close} onSubmit=${save("due")}
       fields=${[{ name: "due", label: tr("Prazo"), type: "date", value: on.due_declared || "", optional: true }]}
       note=${tr("Sem data, vale a do marco mais próximo.")} />` : null}<//>`;
 }
@@ -476,7 +495,7 @@ function Milestone({ data, resource, tick, wrote }) {
   const [on, setOn] = useState(null);     // o marco que o diálogo mostrava ao abrir
   const rows = m.rows.map((r) => ({ ...r, sub: [r.who, r.why].filter(Boolean).join(" · ") }));
   const waits = rows.filter((r) => r.waits).map((r) => `#${r.id}`);
-  const rights = (name) => data.writable && may(data, "portfolio/" + name);
+  const rights = (name) => !requesting() && data.writable && may(data, "portfolio/" + name);
   const save = (name) => async (values) => {
     try { await postPortfolio(name, values); } finally { resource.reload(); wrote(); }
   };
@@ -531,7 +550,7 @@ function Project({ data, resource, tick, wrote }) {
   const p = data.selected;
   const [tab, setTab] = useState("overview");
   const [asking, setAsking] = useState("");
-  const can = (name) => data.writable && may(data, "portfolio/" + name);
+  const can = (name) => !requesting() && data.writable && may(data, "portfolio/" + name);
   const specs = new Map([...p.milestones.flatMap((m) => m.specs), ...p.loose, ...p.done].map((s) => [s.id, s]));
   const rows = [...specs.values()].map((s) => ({ id: s.id, title: s.title, step: s.state === "dropped" ? "dropped" : s.state, sub: [s.type, s.person].filter(Boolean).join(" · ") }));
   const counts = [["done", p.totals.done], ...counted(rows.filter((r) => r.step !== "done" && r.step !== "dropped").map((r) => r.step)).filter(([name]) => name !== "done")];
@@ -583,5 +602,5 @@ function ProjectDetail({ id, tick, wrote }) {
 const LEVELS = { spec: SpecDetail, milestone: MilestoneDetail, project: ProjectDetail };
 export function Detail({ target, tick, wrote }) {
   const Level = LEVELS[target.kind];
-  return html`<${Level} id=${target.id} tick=${tick} wrote=${wrote} key=${target.kind + ":" + target.id} />`;
+  return html`${requesting() ? html`<${RequestCard} />` : null}<${Level} id=${target.id} tick=${tick} wrote=${wrote} key=${target.kind + ":" + target.id} />`;
 }

@@ -3,7 +3,7 @@
 import {
   detailHref, html, useState, useRef, useLayoutEffect, useKeptFocus, api, useResource, ResourceView, NotRead, Card, Tag,
   TypeTag, LevelTag, MilestoneChip, StepPill, Dialog, Progress, SegBar, STEP_WORD, ago, shortDate, dayMonth,
-  waveName, Effort, minutesText, FormDialog, writeNote, useSendKey, UNSURE, may, formatNumber,
+  waveName, Effort, minutesText, FormDialog, writeNote, useSendKey, UNSURE, may, formatNumber, requesting, askLine,
 } from "/static/js/kit.js";
 import { LANGUAGE, tr, trn } from "/static/js/words.js";
 import {
@@ -304,7 +304,7 @@ export function effortSides(data, dropped) {
   };
 }
 
-export function PinDialog({ spec, version, bands, onClose, onDone, onStale, agentRun }) {
+export function PinDialog({ spec, version, bands, onClose, onDone, onStale, agentRun, picking }) {
   const options = bands.map((b) => [String(b), tr("{n} min", { n: b })]);
   const fields = [
     { name: "agent", label: tr("Agente, em minutos"), type: "number", optional: true },
@@ -313,9 +313,13 @@ export function PinDialog({ spec, version, bands, onClose, onDone, onStale, agen
     { name: "act", label: tr("Você: agir fora do sistema"), options, optional: true },
     { name: "why", label: tr("Motivo") },
   ];
-  return html`<${FormDialog} title=${tr("Fixar o esforço da #{spec}", { spec })} action=${tr("Fixar")} fields=${fields} onClose=${onClose}
+  return html`<${FormDialog} title=${tr("Fixar o esforço da #{spec}", { spec })} action=${picking ? tr("Anotar no pedido") : tr("Fixar")} fields=${fields} onClose=${onClose}
     note=${tr("Preencha o que quer fixar. A primeira atenção sua pede as três partes (0 é um valor). O motivo fica gravado na spec, sem e-mail.") + (agentRun ? tr(" Este portal roda dentro de um agente: o valor é gravado como do agente e não substitui o que uma pessoa fixou.") : "")}
     onSubmit=${async (values) => {
+      if (picking) {
+        askLine(spec, "effort", fields.filter((f) => values[f.name]).map((f) => `${f.name} ${values[f.name]}`).join(", "));
+        return;
+      }
       try { await write("effort", { spec, version, ...values }); } catch (e) { if (e.status === 409) onStale(); throw e; }
       onDone();
     }} />`;
@@ -327,12 +331,12 @@ export function EffortCard({ spec, tick }) {
   const done = () => res.reload();
   return html`<${Card} class="card" data-test="spec-effort">
     <header class="card-head"><h2>${tr("Esforço")}</h2>
-      ${res.data && res.data.writable && may(res.data, "tarefas/effort") && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>${["human", "agent"].includes(res.data.effort.agent.origin) ? tr("Trocar") : tr("Definir")}</button>` : null}</header>
+      ${res.data && (requesting() || (res.data.writable && may(res.data, "tarefas/effort"))) && spec.phase === "plans" ? html`<button type="button" class="btn btn-small" data-test="effort-pin" onClick=${() => setPinning(res.data.version)}>${["human", "agent"].includes(res.data.effort.agent.origin) ? tr("Trocar") : tr("Definir")}</button>` : null}</header>
     <${ResourceView} resource=${res}>${(d) => html`
       <${Effort} ...${effortSides(d, spec.lane === "dropped")} />
       <p class="note sub-head">${tr("Os dois não se somam.")}</p>
       ${pinning ? html`<${PinDialog} spec=${spec.id} version=${pinning} bands=${d.bands} agentRun=${d.agent_run} onClose=${() => setPinning(null)}
-        onDone=${done} onStale=${done} />` : null}`}<//><//>`;
+        onDone=${done} onStale=${done} picking=${requesting()} />` : null}`}<//><//>`;
 }
 
 export const RECORD = {

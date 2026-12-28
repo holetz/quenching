@@ -15,9 +15,13 @@ from quenching.portal import server as srv
 from quenching.specs import store_loan
 
 ORIGIN = "https://portal.example.com"
+#: Every write the portal has or had: each is refused or gone.
 WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefas/capture", "portfolio/epic-new",
           "portfolio/epic-team", "portfolio/owner", "portfolio/place",
-          "tarefas/owner", "tarefas/due", "tarefas/milestone-unlink")
+          "tarefas/owner", "tarefas/due", "tarefas/milestone-unlink",
+          "tarefas/approve", "tarefas/note", "tarefas/effort", "tarefas/milestone-link", "tarefas/child-new",
+          "portfolio/milestone-new", "portfolio/milestone-date", "portfolio/milestone-link", "okrs/objective",
+          "revisao/message")
 
 
 class AHostThatAsksToRank(Hosted):

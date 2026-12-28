@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261, 3266; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -618,14 +618,21 @@ features into their stories with the stories of no feature apart, and has a pane
 acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
 Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
 
-**Revisão (spec 2795).** The panel `revisao` (`panels/revisao.py`, section `work`, order 5) reads and writes notes
-and places specs in a batch. Its reads are the verbs' answers and it keeps no rule of its own about what is unread,
-what is open or who closes a question: `notes[?since=&subject=&author=&spec=&milestone=&project=]` (`notes`, unread
-first), `unplaced` (`list --unplaced`, each with the text and the milestones or projects of the newest `milestone`
-note on it) and `cited?kind=&id=` (one spec, milestone or project, shown beside the note). The screen has the tabs
-Notas and Sem lugar (`#/revisao/lugar`); the spec detail, the chosen milestone and the project show their own notes
-from the same read (`NotesCard` of the kit). The summary counts the unread notes and the home queue holds one item
-of kind `note`.
+**Revisão (specs 2795 and 3262) only reads.** The panel `revisao` (`panels/revisao.py`, section `work`, order 5)
+shows what the PO has not attended to yet and records nothing, neither about a spec nor about who read a note. Its
+reads are the verbs' answers and it keeps no rule of its own about what is unread, what is open or who closes a
+question: `cards`, `notes[?since=&subject=&author=&spec=&milestone=&project=]` (`notes`, unread first) and
+`cited?kind=&id=` (one spec, milestone or project, shown beside the note). `cards` answers one card per spec that has
+unread notes or lacks what the Gantt needs, with its effective milestones and projects, and apart the unread notes
+about a milestone or a project (`heads`). A card says what is missing: `dates` (no bar on the Gantt), `place`
+(neither milestone nor due) and `effort` (no record of effort). Only an open story or feature is listed for missing
+`dates` or `place`; a missing effort is shown and filtered, and lists no spec by itself, since almost none records it.
+The screen groups the cards by milestone or by project: a spec of several is in each group and the totals count it
+once, and a note about a milestone or a project heads its own group. It filters questions, decisions, changes and
+what is missing; `#/revisao/lugar` opens the list of what is missing. In a store that keeps no notes it shows that
+list alone. A shortcut opens the help page of the PO (`#/ajuda/po`). The spec view, the chosen milestone and the
+project show their own notes from `notes` (`NotesCard` of the kit). The summary counts the unread notes and the home
+queue holds one item of kind `note`.
 
 **One question counts once** (spec 2876). An open question or decision is in Decidir and, unread, in Revisão; each
 screen lists its own. The sums do not repeat it: the summary's `overlap` says how many of its `waiting` another panel
@@ -641,17 +648,14 @@ the verb's text.
   does (`QUENCHING_ACTOR`, else the git identity); nothing on the page chooses it. `store_loan.verb` keys a kept
   `notes` answer by that identity, so one person is never answered from another's. With no `specs.people` the reading
   is shared and the screen says so; with people and no match it says nothing can be marked.
-- **Opening marks nothing.** Only the write `read` (`note-read`) does, with the ids sent: one note, or the ones on
-  screen ("Marcar as mostradas como lidas"). Adiar is doing nothing.
-- **Writes**, each refused under `--read-only`: `message` (`note`, role `capture`), `read` (`note-read`, which the
-  role policy does not guard) and `place` (`place --batch`, role `plan`, at most 50 specs). An answer given in the
-  portal is a person's note and closes the question, unless the server itself runs inside an agent
-  (`store_loan.agent_run`): then it is an agent's note, closes nothing and the screen says so. The page never sends
-  `by`. The text passes the verb's e-mail and leak barriers.
-- **A lost race writes nothing.** `place` fetches the store first (`store_loan.fetch`) and reads `list --unplaced`
-  again: a selected spec that left it, or one the verb refuses as closed or gone, is
-  `409 sp-portal-place-conflict` with `conflicts`, and the selection stays on screen.
-- A write of this screen or of a notes card dispatches `portal:changed`, and the shell reads `/api/shell` again at
+- **The portal marks nothing.** A note leaves Revisão when the PO flow marks it (`note-read`), after the person
+  answers: the portal has no write that marks, on any screen, so nobody marks a note the PO flow never handled.
+- **The screen offers no write**: no reply on its cards, only the link that opens the item. The panel's one route,
+  `message` (`note`, role `capture`), refused under `--read-only`, serves Esperando você and the notes card of the
+  detail panel. An answer given in the portal is a person's note, marks its own question as read and closes it, unless the server
+  itself runs inside an agent (`store_loan.agent_run`): then it is an agent's note, closes nothing and the screen says
+  so. The page never sends `by`. The text passes the verb's e-mail and leak barriers.
+- A write of a notes card or of Esperando você dispatches `portal:changed`, and the shell reads `/api/shell` again at
   once.
 - The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec
   (`note --subject=risk`, 600 characters). The same form with `decision: ` calls `discover`, which writes to

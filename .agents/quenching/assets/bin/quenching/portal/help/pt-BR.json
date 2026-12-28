@@ -342,6 +342,98 @@
    ],
    "words": "plano backlog quadro user story história card"
   },
+  "po": {
+   "title": "Ajuda do PO",
+   "summary": "O que pedir ao agente para cada tarefa de gerir o projeto, com o comando e um exemplo.",
+   "facts": [
+    [
+     "Comando",
+     "`/quenching-specs po`"
+    ],
+    [
+     "Quem decide",
+     "Você: ele propõe e espera o seu OK"
+    ]
+   ],
+   "sections": [
+    {
+     "title": "Como funciona",
+     "blocks": [
+      {
+       "p": "O agente do PO lê o plano e responde. Quando há algo a mudar, mostra uma tabela com cada escrita e espera uma resposta sua: aprovar, ajustar ou recusar. Sem resposta, nada é gravado."
+      },
+      {
+       "p": "A tela Revisão só lê. A lista de mudanças dela só encolhe quando este fluxo roda."
+      }
+     ]
+    },
+    {
+     "title": "O que pedir",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-specs po news",
+         "Ver o que é novo, responder perguntas e marcar como lido",
+         "/quenching-specs po news"
+        ],
+        [
+         "/quenching-specs po review",
+         "Fazer a revisão da semana",
+         "/quenching-specs po review --team web"
+        ],
+        [
+         "/quenching-specs po intake",
+         "Registrar e classificar uma demanda crítica",
+         "/quenching-specs po intake um cliente não consegue pagar"
+        ],
+        [
+         "/quenching-specs po deadlines",
+         "Propor um prazo a partir da previsão",
+         "/quenching-specs po deadlines quando a #812 fica pronta?"
+        ],
+        [
+         "/quenching-specs po prepare",
+         "Dividir uma demanda e preparar os próximos itens",
+         "/quenching-specs po prepare --person @me"
+        ],
+        [
+         "/quenching-specs po chat",
+         "Perguntar sobre o projeto sem gravar",
+         "/quenching-specs po chat o que está em risco?"
+        ],
+        ["/quenching-specs po organize", "Reorganizar épicos, features e stories", "/quenching-specs po organize agrupe as stories de pagamento numa feature"],
+        [
+         "/quenching-specs develop",
+         "Detalhar uma spec e aprová-la",
+         "/quenching-specs develop 812"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "O pedido copiado do portal",
+     "blocks": [
+      {
+       "p": "Uma mudança escolhida na tela Revisão não é gravada: ela vira um pedido para copiar. Cole-o no agente. Cada linha entra na tabela ao lado do valor atual, e o OK continua sendo seu."
+      },
+      {
+       "code": "/quenching-specs po\n#812 due: 2026-12-18\n#812 milestones: m1, m2"
+      }
+     ]
+    },
+    {
+     "title": "Começo e fim no Gantt",
+     "blocks": [
+      {
+       "p": "Começo e fim não são escritos por ninguém: o cronograma os deriva. Para uma spec ganhar barra, peça um prazo ou um marco."
+      }
+     ]
+    }
+   ],
+   "words": "po product owner prazo marco revisão gerir projeto"
+  },
   "git": {
    "title": "Git",
    "summary": "Branches, commits, PRs, merge e release, com as proteções que evitam perder trabalho.",

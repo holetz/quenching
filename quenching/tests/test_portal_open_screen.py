@@ -510,27 +510,28 @@ const note = (n, over = {}) => ({ id: "n" + n, target: { kind: "spec", id: "1", 
   text: "nota " + n, author: "Ana", at: "2026-01-01T10:00:00Z", unread: true, open: true, ...over });
 const notes = (...list) => ({ ...day, notes: list, reader: { known: true, name: "Ana" }, subjects: [], milestones: [], projects: [], authors: [], skipped: 0, agent: false });
 const P = "/api/panels/revisao/notes";
+const C = "/api/panels/revisao/cards";
+const cards = (...list) => ({ ...day, cards: list.length ? [{ id: "1", title: "Uma spec", notes: list, missing: [], milestones: [], projects: [] }] : [], heads: [],
+  milestones: [], projects: [], kept: true, reader: { known: true, name: "Ana" }, skipped: 0, agent: false });
 const reply = () => root.all((n) => n.localName === "textarea")[0];
 """
 
     def test_a_reply_outlives_the_note_that_left_the_list(self):
-        for screen, gone in (("[NotesCard, { kind: 'spec', id: '1' }]", "notes()"),
-                             ("[NotesCard, { kind: 'spec', id: '1' }]", "notes(...Array.from({ length: 12 }, (_, n) => note(n + 2)), note(1))"),
-                             ("[Revisao, { view: 'notas' }]", "notes(note(1, { unread: false, open: false }), note(2))"),
-                             ("[Revisao, { view: 'notas' }]", "notes()")):
+        for screen, gone in (("[NotesCard, { kind: 'spec', id: '1' }, P, notes]", "notes()"),
+                             ("[NotesCard, { kind: 'spec', id: '1' }, P, notes]", "notes(...Array.from({ length: 12 }, (_, n) => note(n + 2)), note(1))")):
             with self.subTest(screen=screen, gone=gone):
                 self.typing(self.NOTES + f"""
-const [Screen, props] = {screen};
-routes[P] = [notes(note(1), note(2))];
+const [Screen, props, read, answered] = {screen};
+routes[read] = [answered(note(1), note(2))];
 await draw(Screen, props, 0);
 await hit("note-reply");
 const box = reply();
 await write(box, "meio escrito");
-routes[P] = [DOWN];
+routes[read] = [DOWN];
 await draw(Screen, props, 1);
 kept(box, "meio escrito");
 assert.doesNotMatch(said(), /saiu da lista/);
-routes[P] = [{gone}];
+routes[read] = [{gone}];
 await draw(Screen, props, 2);
 kept(box, "meio escrito");
 assert.equal(/saiu da lista/.test(said()), {'false' if 'length: 12' in gone else 'true'});
@@ -543,6 +544,54 @@ await rest();
 assert.equal(sent.reply, "n1");
 assert.equal(sent.text, "meio escrito");
 assert.ok(!reply(), "the dialog closes once it was sent");
+""")
+
+    def test_an_answer_in_the_queue_outlives_the_question_that_left_it(self):
+        for left in ("queue(false, [2], [group('', 2)])", "queue(false, [], [])"):
+            with self.subTest(left=left):
+                self.typing(self.QUEUE + f"""
+const asked = (n) => ({{ ...wait(n), kind: "question", note: "n" + n, subject: "question" }});
+const named = (q) => ({{ ...q, items: q.items.map((i) => asked(Number(i.spec))) }});
+routes[P] = [named(queue(false, [1, 2], [group("", 1, 2)]))];
+await draw(DecideView, {{}}, 0);
+await hit("decide-note");
+const box = field();
+await write(box, "meio escrito");
+routes[P] = [DOWN];
+await draw(DecideView, {{}}, 1);
+kept(box, "meio escrito");
+routes[P] = [named({left})];
+await draw(DecideView, {{}}, 2);
+kept(box, "meio escrito");
+assert.equal(by("decide-gone", root).length, 1);
+let sent;
+const answer = globalThis.fetch;
+globalThis.fetch = async (path, init) => {{ if (init.method === "POST") sent = [path, JSON.parse(init.body)]; return answer(path, init); }};
+routes["/api/panels/revisao/message"] = [{{ ok: true }}];
+await submit(root.all((n) => n.localName === "form")[0]);
+await rest();
+assert.equal(sent[0], "/api/panels/revisao/message");
+assert.equal(sent[1].reply, "n1");
+assert.equal(sent[1].text, "meio escrito");
+assert.ok(!field() || field().value === "", "the text leaves once it was sent");
+""")
+
+    def test_revisao_offers_no_reply_and_sends_nothing(self):
+        self.typing(self.NOTES + """
+const posted = [];
+const answer = globalThis.fetch;
+globalThis.fetch = async (path, init) => { if (init && init.method === "POST") posted.push(path); return answer(path, init); };
+const about = note(3, { target: { kind: "milestone", id: "m1", word: "Marco", label: "Marco Um" } });
+routes[C] = [{ ...cards(note(1)), heads: [{ kind: "milestone", id: "m1", label: "Marco Um", notes: [about] }],
+  milestones: [["m1", "Marco Um"]], writable: true }];
+await draw(Revisao, { view: "" }, 0);
+assert.equal(by("note-reply", root).length, 0);
+assert.match(said(), /nota 1/);
+assert.match(said(), /nota 3/);
+assert.ok(by("about", root)[0].all((n) => n.localName === "a" && /d=milestone:m1/.test(n.attrs.href || "")).length, "the milestone opens");
+for (const button of root.all((n) => n.localName === "button")) { button.click(); await rest(); }
+assert.equal(root.all((n) => ["form", "textarea"].includes(n.localName)).length, 0);
+assert.deepEqual(posted, []);
 """)
 
     SPEC = """

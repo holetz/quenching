@@ -46,6 +46,8 @@ SECTIONS = {
                      'specs_write(verb="link_move"', "sp-link-moved", "sp-epic-move-dependents",
                      "What is lost"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
+    "A copied request": ("`#<id> <field>: <value>`", "not an approval", 'specs_read(verb="status"',
+                         'specs_write(verb="project_set"'),
 }
 
 

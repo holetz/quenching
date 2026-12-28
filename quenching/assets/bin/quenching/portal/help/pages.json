@@ -12,6 +12,7 @@
    "see": ["git", "execucao-autonoma", "achados"],
    "settings": ["specs", "objectives", "people", "azure", "autonomy"]
   },
+  {"id": "po", "group": "core", "see": ["specs", "achados", "portal"]},
   {
    "id": "git",
    "group": "core",

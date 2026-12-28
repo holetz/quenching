@@ -272,6 +272,57 @@ for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 0, name);
 """)
 
 
+class Requests(Changes):
+    """Over Revisão a change is a line of one request to copy, and nothing is written."""
+
+    def test_three_changes_picked_over_revisao_make_one_request_and_write_nothing(self):
+        given = self.payloads()
+        given["tarefas/spec"].update(people=[{"id": "ana", "name": "Ana"}], owner_id="ana", due_declared="2027-01-05",
+                                     milestones=[{"id": "primeiro", "name": "Primeiro"}], writable=False, denied={})
+        self.draw(given, f"""
+location.hash = "#/revisao?d=spec:{self.story}";
+const sent = [];
+const real = globalThis.fetch;
+globalThis.fetch = (path, init) => {{ if (init && init.method === "POST") sent.push(path); return real(path, init); }};
+await draw("spec", "{self.story}");
+assert.equal(by("request").length, 0);
+const send = async () => {{
+  const form = page.all((n) => n.localName === "form")[0];
+  const [type, submit] = form.on.submit;
+  await submit.call(form, {{ type, preventDefault() {{}} }});
+  await rest();
+}};
+for (const name of ["change-due", "change-owner"]) {{ await by(name)[0].click(); await rest(); await send(); }}
+await by("change-milestone")[0].click();
+await rest();
+await page.all((n) => n.attrs["data-unlink"] === "primeiro")[0].click();
+await rest();
+assert.deepEqual(sent, []);
+assert.equal(by("request").length, 1);
+assert.equal(by("next", by("request")[0])[0].text,
+  "/quenching-specs po\\n#{self.story} due: 2027-01-05\\n#{self.story} owner: ana\\n#{self.story} milestones: -");
+""")
+
+
+    def test_over_revisao_a_milestone_and_a_project_offer_no_change(self):
+        got = self.panel.reads()
+        for kind, ident, name in (("milestone", "primeiro", "marcos"), ("project", "p1", "projeto")):
+            with self.subTest(kind=kind):
+                read = {**got[name](self.ctx, {"id": ident}), "writable": True, "denied": {}}
+                self.draw({f"portfolio/{name}": read}, f"""
+const offered = () => ["change-due", "change-owner", "change-milestone", "milestone-new", "project-story", "project-milestone"]
+  .flatMap((test) => by(test)).length + page.all((n) => n.localName === "button"
+    && ["Ligar uma spec", "Ligar", "Editar", "Pausar", "Concluir", "Remover"].includes(n.text.trim())).length;
+location.hash = "#/portfolio?d={kind}:{ident}";
+await draw("{kind}", "{ident}");
+assert.ok(offered() > 0, "elsewhere the panel changes it");
+render(null, page);
+location.hash = "#/revisao?d={kind}:{ident}";
+await draw("{kind}", "{ident}");
+assert.equal(offered(), 0);
+""")
+
+
 #: Every section a spec may hold, and the tab of an epic or a feature that shows each one.
 SECTIONS = {"document": ["Out of Scope", "Design", "Alternatives Considered", "Open Decisions", "Risks", "Validation",
                          "Handoff", "Execution", "Outcome"], "impact": ["Impact"]}

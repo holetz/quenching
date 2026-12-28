@@ -31,7 +31,7 @@ FOR_PO = {"tarefas/approve", "tarefas/child-new", "tarefas/milestone-link",
           "tarefas/milestone-unlink", "tarefas/owner", "tarefas/due",
           "portfolio/milestone-new", "portfolio/milestone-date",
           "portfolio/milestone-link", "portfolio/place", "portfolio/epic-team", "portfolio/owner",
-          "okrs/objective", "okrs/result", "revisao/place",
+          "okrs/objective", "okrs/result",
           "tarefas/project-link", "portfolio/project-new", "portfolio/project-edit", "portfolio/project-link",
           "portfolio/project-remove"}
 

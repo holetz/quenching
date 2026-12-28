@@ -59,8 +59,6 @@ WRITES = {
     "tarefas/effort": ({"spec": "{a}", "decide": 5, "review": 5, "act": 5, "why": "because", "version": ""},
                        "sp-git-fetch-failed"),
     "revisao/message": ({"kind": "spec", "id": "999", "subject": "risk", "text": "a message"}, "sp-unknown-id"),
-    "revisao/read": ({"ids": ["n1"]}, "sp-note-unknown"),
-    "revisao/place": ({"specs": ["{a}"], "milestone": "m1"}, "sp-git-fetch-failed"),
     "portfolio/milestone-new": ({"name": "Milestone", "due": "2027-01-01"}, "sp-git-fetch-failed"),
     "portfolio/milestone-date": ({"milestone": "m1", "due": "2027-01-01", "why": "x", "was": ""},
                                  "sp-unknown-milestone"),
@@ -78,8 +76,7 @@ WRITES = {
 #: With no copy of the store every write of the role policy stops at the guard, which reads the remote; the ones the
 #: policy does not cover stop at their own refusal.
 NO_COPY = {"configuracao/set": "cq-config-key-unknown", "configuracao/apply": "cq-config-branch-unread",
-           "deploy/apply": "sp-deploy-bad-modules",
-           "revisao/read": "sp-note-unknown"}
+           "deploy/apply": "sp-deploy-bad-modules"}
 READS = ("/api/send", "/api/shell", "/api/search", "/api/panels/tarefas/board", "/api/panels/portfolio/portfolio")
 
 

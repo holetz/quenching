@@ -4,7 +4,7 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), AskUserQuestion
 
 # /quenching-specs po — the digital PO agent: it proposes, the human decides
 
-**Input**: `$ARGUMENTS` — an optional mode (`intake`, `deadlines`, `prepare`, `review`, `news`, `organize`, `chat`),
+**Input**: `$ARGUMENTS` — an optional mode (`intake`, `deadlines`, `prepare`, `review`, `news`, `organize`, `chat`, `request`),
 an optional scope (`--team <id>` or `--person <id|@me>`), then the request in the human's words.
 
 A conversational recommender over the management model, for a project with no PO and, later, as a
@@ -60,6 +60,7 @@ The mode in the input picks it; with none, the request's words do:
 | `news` | §What is new for you | a daily pass, "what is new", "what came in" |
 | `organize` | §Reorganising | stories to group into a feature, an item to move to another parent or take out of one |
 | `chat` | §Chat mode | a question about the project, with no write asked |
+| `request` | §A copied request | the input carries the lines copied from the portal, `#<id> <field>: <value>` |
 
 A request that fits two is asked on a decision sheet
 ([questions.md](.agents/quenching/references/specs-develop/questions.md) §The four shared mechanics
