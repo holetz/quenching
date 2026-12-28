@@ -15,6 +15,12 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 // Os diálogos de projeto, usados pelo Board, pela página da spec e pela tela Projeto.
 export { SpecProjects, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
 
+export { Markdown, inline, safeHref } from "/static/js/markdown.js";
+// As peças de uma spec e de um épico (painel de detalhe e telas).
+export {
+  read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Confirm, NoteForm, NoteCard, approveText, Malformed, HEADING, TAB_SECTIONS, OVERVIEW, unreadOf, unreadNotes, Sections, unwrittenLine, taskWord, Tasks, Links, OpenFindings, addedLine, Findings, STEP, Steps, OKR_WORD, OKR_BASIS, OKR_LEFT, Okrs, PART, fixedLine, rangeLine, effortSides, PinDialog, EffortCard, RECORD, History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, clip, parts, ORDER, unreadCount, storiesTold, releasesTold, doneTold, doneOf, linesTold, stepOf, withSteps, NODE, GAP, LANE, EDGE, clamp, twoLines, rounded, laneOf, lanes, layout, nodeState, reveal, EpicGraph, Ties, BOTH, Member, daysLeft, range, Feature, FeatureDetail, Teams, NewChild, LANE_PART,
+} from "/static/js/parts.js";
+
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
 export const CONTRACT = "1.4";
@@ -317,6 +323,13 @@ export const SEGMENT_WORD = {
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
+// O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
+export const detailHref = (kind, id) => `${(globalThis.location?.hash || "").split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
+// Um endereço que o servidor deu para um item abre na tela de agora; o resto segue como veio.
+export const itemHref = (href) => {
+  const found = /[?]d=(spec|milestone|project):([^&]+)$/.exec(href);
+  return found ? detailHref(found[1], decodeURIComponent(found[2])) : href;
+};
 export const unreadPanels = (panels) => panels
   .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 
@@ -357,7 +370,7 @@ export function LevelTag({ level }) {
 
 export const milestoneText = (m) => (m.due ? `${m.name} · ${dayMonth(m.due)}` : m.name);
 export function MilestoneChip({ milestone }) {
-  return html`<span class="chip-marco" data-test="milestone">${milestoneText(milestone)}</span>`;
+  return html`<a class="chip-marco" data-test="milestone" href=${detailHref("milestone", milestone.id)}>${milestoneText(milestone)}</a>`;
 }
 
 // Um modal; Escape ou clique fora fecha sem escrever e o foco fica preso nele.
@@ -646,7 +659,7 @@ function Cited({ item, tick }) {
     <strong>${d.word} · ${d.title}</strong>
     <span class="note">${d.facts.join(" · ")}</span>
     ${d.text ? html`<p>${d.text.length > 600 ? d.text.slice(0, 600) + "…" : d.text}</p>` : null}
-    <a href=${d.href}>${tr("Abrir a tela do item")}</a></div>`}<//>`;
+    <a href=${itemHref(d.href)}>${tr("Abrir a tela do item")}</a></div>`}<//>`;
 }
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`

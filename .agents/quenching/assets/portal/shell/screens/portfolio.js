@@ -3,7 +3,7 @@
 // (padrão) e "gantt". As duas só leem. Datas vêm do cronograma, nunca inventadas. O Gantt fica em
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
-  html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, LevelTag, SegBar, Segmented, SearchField,
+  detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, LevelTag, SegBar, Segmented, SearchField,
   Select, StepPill, shortDate, dayMonth, waveName, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
@@ -48,7 +48,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
       onDragStart=${(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; drag.start(row.id); }} onDragEnd=${drag.end}
       onKeyDown=${(e) => { if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); drag.step(row.id, e.key === "ArrowUp" ? -1 : 1); } }}>⠿</button>` : null}</td>` : null}`;
   const over = drag ? { onDragOver: (e) => e.preventDefault(), onDrop: (e) => { e.preventDefault(); drag.drop(row.id); } } : {};
-  const name = html`<span class="pf-name"><a href=${taskHref("epic:" + row.id)}>${row.title}</a>
+  const name = html`<span class="pf-name"><a href=${detailHref("spec", row.id)}>${row.title}</a>
     <span class="pf-size">${row.tags.map((t) => html`<${Tag}>${t}<//>`)}<span>#${row.id}${row.error ? "" : ` · ${sizeText(row)}`}</span></span></span>`;
   if (row.error) {
     return html`<tr class="pf-row" data-epic=${row.id} ...${over}>${select}<td></td><td class="num">${String(row.position).padStart(2, "0")}</td><td>${name}</td>
@@ -64,7 +64,7 @@ function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
       <td data-test="epic-dates">${row.next_milestone ? html`<strong>${row.next_milestone.name}</strong><span class="sub num">${[dayMonth(row.next_milestone.due), row.next_milestone.more ? tr("e mais {more}", { more: row.next_milestone.more }) : ""].filter(Boolean).join(" · ")}</span>`
         : row.due ? html`<span class="muted">${tr("Sem marco")}</span><span class="sub num">${tr("previsto {date}", { date: shortDate(row.due) })}</span>` : html`<span class="muted">${tr("Sem marco")}</span>`}</td>
       <td><${Pill} tone=${tone} data-health=${row.health}>${word}<//><span class="sub" data-test="health-reason">${row.health_reason}</span></td>
-      <td>${row.next.spec ? html`<a class="next" href=${taskHref("spec:" + row.next.spec)}>${row.next.text}</a>` : row.next.text || "—"}</td>
+      <td>${row.next.spec ? html`<a class="next" href=${detailHref("spec", row.next.spec)}>${row.next.text}</a>` : row.next.text || "—"}</td>
     </tr>${open ? html`<${Waves} row=${row} span=${span} />` : null}`;
 }
 
@@ -175,7 +175,7 @@ function Loose({ specs, epics, writable, onDone }) {
     <header class="card-head start"><h2>${tr("Fora de épico")}</h2><span class="note">${tr("{counts} · trabalho pequeno não precisa de épico nem de feature", { counts })}</span></header>
     <div class="scroll-x"><table class="table"><thead><tr><th>${tr("Nível")}</th><th>${tr("Tipo")}</th><th>${tr("Título")}</th><th>${tr("Etapa")}</th>${team ? html`<th>${tr("Time")}</th>` : null}<th>${tr("Marco")}</th><th><span class="sr-only">${tr("Ações")}</span></th></tr></thead>
       <tbody>${shown.map((s) => html`<tr data-loose=${s.id} key=${s.id}><td><${LevelTag} level=${s.level} /></td><td><${TypeTag} id=${s.type_id} name=${s.type} /></td>
-        <td><a href=${taskHref("spec:" + s.id)}>${s.title}</a><span class="sub">${s.stories !== null ? [trn("{n} story", "{n} stories", s.stories), s.releases ? trn("{n} release", "{n} releases", s.releases) : ""].filter(Boolean).join(" · ") : `${s.id} · ${s.tasks.total ? trn("{done} de {total} tasks@@one", "{done} de {total} tasks", s.tasks.total, { done: s.tasks.done, total: s.tasks.total }) : tr("sem tasks ainda")}`}</span></td>
+        <td><a href=${detailHref("spec", s.id)}>${s.title}</a><span class="sub">${s.stories !== null ? [trn("{n} story", "{n} stories", s.stories), s.releases ? trn("{n} release", "{n} releases", s.releases) : ""].filter(Boolean).join(" · ") : `${s.id} · ${s.tasks.total ? trn("{done} de {total} tasks@@one", "{done} de {total} tasks", s.tasks.total, { done: s.tasks.done, total: s.tasks.total }) : tr("sem tasks ainda")}`}</span></td>
         <td><${StepPill} step=${s.lane} /></td>${team ? html`<td><strong>${s.team || "—"}</strong><span class="sub">${s.person || ""}</span></td>` : null}
         <td>${s.milestone ? html`${s.milestone.name}<span class="sub num">${dayMonth(s.milestone.due)}</span>` : html`<span class="muted">${tr("Sem marco")}</span>`}</td>
         <td>${writable && epics.length ? html`<button type="button" class="btn btn-small" onClick=${() => setLinking(s)}>${tr("Ligar a um épico")}</button>` : null}</td></tr>`)}</tbody></table></div>

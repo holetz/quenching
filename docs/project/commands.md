@@ -79,7 +79,7 @@ commands share is explained in [The spec lifecycle](../documentation/spec-lifecy
 | `/quenching-specs autopilot` | Typed only. Unattended improvement — triage, map, epic, orchestrate `autonomous`, correctness review, gate. Runs ONE round by default; `--until-dry` or `--until` repeat rounds (each resumable from a round record, the next in a fresh context), and `--max-launches` (provisional 40) caps the launches of the whole tree. Never forces a widening decision. |
 | `/quenching-specs triage` | Ranks the whole front in ONE confirmed table, writing `priority:` per spec and nothing else — merging, never clobbering a human's ranking. |
 | `/quenching-specs po` | The digital PO agent: opens on the management snapshot, runs one playbook (critical demands, deadlines from the forecast, preparation per team and person, the weekly review, or a chat) and shows every write as ONE proposal table with its evidence; writes only what the human approved, never `priority` or `approved`. |
-| `/quenching-specs board` | Launcher, run only when the request names it, for the project portal (`cq portal serve`): board, epics, Decidir, portfolio, capture, note and approve in the browser, over the same backend; its contract is [specs-portal.md](../standards/architecture/specs-portal.md). |
+| `/quenching-specs board` | Launcher, run only when the request names it, for the project portal (`cq portal serve`): board, epics, Decidir, portfolio, capture, note and approve in the browser, each item opening in one detail panel, over the same backend; its contract is [specs-portal.md](../standards/architecture/specs-portal.md). |
 
 ## The design front
 

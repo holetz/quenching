@@ -960,9 +960,17 @@
 
     ".agents/quenching/assets/portal/shell/index.html": "source",
 
+    ".agents/quenching/assets/portal/shell/js/detail.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/kit.js": "source",
 
+    ".agents/quenching/assets/portal/shell/js/markdown.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/numbers.js": "source",
+
+    ".agents/quenching/assets/portal/shell/js/panel.js": "source",
+
+    ".agents/quenching/assets/portal/shell/js/parts.js": "source",
 
     ".agents/quenching/assets/portal/shell/js/projects.js": "source",
 
@@ -1010,11 +1018,7 @@
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
 
-    ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
-
     ".agents/quenching/assets/portal/shell/screens/tarefas/findings.js": "source",
-
-    ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 
     ".agents/quenching/assets/portal/shell/vendor/htm-preact-standalone.module.js": "source",
 

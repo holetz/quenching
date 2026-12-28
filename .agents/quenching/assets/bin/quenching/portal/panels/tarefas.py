@@ -170,12 +170,12 @@ def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[s
         quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
         return label if quiet else tr("{name} espera", name=label), href
     if wait.get("spec"):
-        return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+        return f"#{wait['spec']}", f"#/tarefas?d=spec:{wait['spec']}"
     if wait.get("finding"):
         source = wait.get("source")
         return tr("achado da #{id}", id=source) if source else tr("achado"), f"#/tarefas/finding:{wait['finding']}"
     if wait.get("milestone"):
-        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
+        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}?d=milestone:{quote(wait['milestone'])}"
     if gone(wait["project"]):
         return tr("o projeto {id} não existe mais", id=wait["project"]), "#/tarefas"
     return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
@@ -609,7 +609,7 @@ class Tarefas(Panel):
                     title, state = tr(_UNPROVEN[verdict]), "attention"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
-                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
+                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas?d=spec:{spec_id}",
                                state))
         return found
 
@@ -865,6 +865,7 @@ class Tarefas(Panel):
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         links, verdict = self._links(ctx, str(status["id"]), {"phase": status.get("phase"),
                                      "outcome": records.get("outcome"), "records": records}, rows, nodes)
+        owner = status.get("owner")
         rights = self._rights(ctx, str(status["id"]))
         if missed and rights["can_approve"]:
             rights.update(can_approve=False, approve_how=tr("Uma seção desta spec não foi lida, e só se aprova o texto "
@@ -884,6 +885,7 @@ class Tarefas(Panel):
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
             "waiting": waiting, **links,
+            **self._held(ctx, status, people),
             **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
@@ -919,6 +921,18 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _held(self, ctx: PortalContext, status: Mapping[str, Any], people: Mapping[str, str]) -> dict[str, Any]:
+        """What the panel shows beside "Trocar", and writes back as what it saw: the owner, the declared due (none when
+        a milestone gives the date), the people who may own and the projects."""
+        service = status.get("service") or {}
+        owner, ident = status.get("owner"), str(status["id"])
+        return {"owner": people.get(owner, owner) if owner else None, "owner_id": owner or None,
+                "due_declared": service.get("due") if service.get("dueVia") == "declared" else None,
+                "people": [{"id": k, "name": v} for k, v in people.items()],
+                "projects": projetos.of_specs(self._verb, ctx, [ident]).get(ident, []),
+                "subject": next((s["name"] for s in self._subjects(ctx)[0] if s["id"] == status.get("area")),
+                                status.get("area") or None)}
 
     @staticmethod
     def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
@@ -1047,7 +1061,13 @@ class Tarefas(Panel):
         judged = [(s["spec"] or s["label"], s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
+        composites = self._composites(ctx) or {}
+        above = [str(c["epic"]) for c in composites.get(epic_id) or () if c["level"] == "epic"]
+        parent = {"id": above[0], "title": str((rows.get(above[0]) or {}).get("title") or f"#{above[0]}")} if above else None
         return {
+            **self._held(ctx, status, marcos.people_names(config)),
+            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
+            "milestones": milestones.of(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
@@ -1066,7 +1086,7 @@ class Tarefas(Panel):
             "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}
                        for g in comp.get("groups") or ()],
             "id": epic_id, "title": status.get("title", ""), "stage": status.get("stage"),
-            "level": comp.get("level"),
+            "level": comp.get("level") or level_of(rows.get(epic_id) or {}),
             "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
@@ -1303,6 +1323,9 @@ class Tarefas(Panel):
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture", also=("plan",)),
                 "milestone-link": Action(self.milestone_link, action="plan"),
+                "milestone-unlink": Action(self.milestone_unlink, action="plan"),
+                "owner": Action(self.owner, action="scope"),
+                "due": Action(self.due, action="prioritize"),
                 "project-link": Action(self.project_link, action="plan"),
                 "effort": Action(self.fix_effort, action="assign")}
 
@@ -1316,6 +1339,48 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "milestone", spec_id, "--add", ident)
         return {"spec": spec_id, "milestone": ident}
+
+    def milestone_unlink(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Take `spec` off a milestone the panel showed on it; one it no longer holds refuses."""
+        self._writable(ctx)
+        ident = marcos.milestone_id(body.get("milestone"))
+        spec_id = spec_ref(body.get("spec"), "spec")
+        code, payload = self._write_over_read(ctx, ["milestone", spec_id, "--remove", ident])
+        if payload.get("code") == "sp-not-linked":
+            raise Refused(409, "sp-portal-milestone-changed", tr("a #{id} já não está no marco `{milestone}`, e nada foi "
+                          "gravado: recarregue e confira", id=spec_id, milestone=ident))
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id, "milestone": ident}
+
+    def owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the owner of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "owner",
+                                    noted("o dono da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o dono atual e troque de novo"))
+
+    def due(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the declared due of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "due",
+                                    noted("o prazo da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o prazo atual e troque de novo"))
+
+    def _set_over_shown(self, ctx: PortalContext, body: Mapping[str, Any], verb: str, moved: str) -> dict[str, Any]:
+        self._writable(ctx)
+        spec_id = spec_ref(body.get("spec"), "spec")
+        value, was = body.get(verb), body.get("was")
+        if not isinstance(was, str):
+            raise Refused(409, "sp-portal-shown-missing", tr("esta tela não informa o valor que mostrou, e nada foi "
+                          "gravado: recarregue a página, confira e envie de novo"))
+        if not isinstance(value, str) or len(value) > 200 or value.startswith("-"):
+            raise Refused(422, "sp-portal-bad-input", tr("`{name}` é um texto", name=verb))
+        argv = [verb, spec_id, value] if value else [verb, spec_id, "--clear"]
+        code, payload = self._write_over_read(ctx, [*argv, f"--expect={was}"])
+        if payload.get("code") == f"sp-{verb}-changed":
+            raise Refused(409, f"sp-{verb}-changed", tr(moved, id=spec_id), {"current": payload.get("current")})
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id}
 
     def fix_effort(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Fix the agent's minutes and the attention bands of `spec`, with the reason the verb records."""

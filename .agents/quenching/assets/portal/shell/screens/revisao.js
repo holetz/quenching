@@ -1,7 +1,7 @@
 // A tela "Revisão": as notas, não lidas primeiro, e as specs sem lugar para ligar a um marco ou projeto de uma vez. O que
 // é não lido e o que está aberto vêm dos verbos. Abrir não marca; "Marcar as mostradas" manda os ids que estão na tela.
 import {
-  html, useState, useEffect, useRef, useResource, ResourceView, Page, Card, Segmented, Select, SearchField, Empty,
+  detailHref, html, useState, useEffect, useRef, useResource, ResourceView, Page, Card, Segmented, Select, SearchField, Empty,
   NoteItem, NoteReply, writeNote, useSelection, AGENT_WARNING, may, RoleNote, tr, trn,
 } from "/static/js/kit.js";
 
@@ -148,7 +148,7 @@ function Unplaced({ tick }) {
           ${placing ? html`<input type="checkbox" id=${"pick-" + s.id} checked=${selection.has(s.id)}
             disabled=${!selection.has(s.id) && selection.full} onChange=${() => selection.toggle(s.id, s.title)} />` : null}
           <div class="place-text"><label for=${"pick-" + s.id}>#${s.id} · ${s.title}</label>
-            <a class="note" href=${"#/tarefas/" + encodeURIComponent("spec:" + s.id)}>${tr("Abrir a spec")}</a>
+            <a class="note" href=${detailHref("spec", s.id)}>${tr("Abrir a spec")}</a>
             ${s.gone ? html`<span class="action-error">${tr("Não está mais sem lugar.")}</span>` : null}
             ${s.suggestion ? html`<span class="note">${tr("Sugestão da nota: {text}", { text: s.suggestion.text })}</span>` : null}</div>
           ${placing && s.suggestion && s.suggestion.places.length ? html`<button type="button" class="btn btn-small" onClick=${() => use(s.suggestion.places)}>
