@@ -301,8 +301,7 @@ function Board({ tick, project, capture }) {
       const said = tell(all.filter(test).length, data.partial);
       return id === "waits" ? html`<a data-count=${id} href=${viewHref("decide")}>${said}</a>`
         : html`<button type="button" aria-pressed=${only === id} data-count=${id} onClick=${() => setOnly(only === id ? "" : id)}>${said}</button>`;
-    })}
-    <span class="end">${data.writable ? tr("escritas ligadas") : tr("só leitura")}</span></div>` : null}`;
+    })}</div>` : null}`;
 }
 
 // O endereço antigo da lista de épicos: a lista é o Portfólio.
