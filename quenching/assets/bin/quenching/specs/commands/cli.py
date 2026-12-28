@@ -391,6 +391,9 @@ def _add_section_and_fields(sub) -> None:
         if field == "team":
             sp.add_argument("--expect", metavar="TEAM",
                             help="write only if the effective team is still this one (empty: none)")
+        if field == "owner":
+            sp.add_argument("--expect", metavar="PERSON",
+                            help="write only if the owner is still this one (empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")
@@ -525,8 +528,8 @@ def _add_place(sub) -> None:
     sp = add_json(sub.add_parser("place", help="link several specs to milestones and projects in "
                                                "one commit, all or none"))
     sp.add_argument("--batch", required=True,
-                    help='a JSON list of {"spec": id, "milestones": [ids], "project": id}; a row '
-                         "takes a milestone, a project or both, and adds to what the spec has")
+                    help='a JSON list of {"spec": id, "milestones": [ids], "projects": [ids]}; a row '
+                         "takes milestones, projects or both, and adds to what the spec has")
 
 
 def _add_project_set(sub) -> None:

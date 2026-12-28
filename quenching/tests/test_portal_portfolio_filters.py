@@ -11,18 +11,20 @@ const slots = [];
 let at = 0;
 const useState = (first) => { const i = at++; if (!(i in slots)) slots[i] = first; return [slots[i], (v) => { slots[i] = v; }]; };
 const html = (parts, ...values) => ({parts, values});
-const Select = () => null, Segmented = () => null;
+const Select = () => null, Segmented = () => null, SearchField = () => null;
+const write = async (name, body) => { globalThis.sent && globalThis.sent.push([name, body]); };
 const HEALTH = {"on-time": ["No prazo", "ok"], unread: ["Não julgada", "attention"]};
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const dayMonth = (d) => d || "";
 """
-OWN = ("html", "useState", "Select", "Segmented", "HEALTH", "byText", "dayMonth")
+OWN = ("html", "useState", "Select", "Segmented", "SearchField", "HEALTH", "byText", "dayMonth", "write")
 TABLE = """
-const epic = (id, extra = {}) => ({id, title: "E" + id, health: "on-time", team: null, person: null, types: [], milestones: [],
-  segments: {done: 0, build: 1, design: 0, blocked: 0}, open_releases: 0, position: Number(id), ...extra});
-let rows = [], tree;
-const render = () => { at = 0; tree = Epics({rows, milestones: [], rankable: true, teamable: false, allTeams: [], version: "v",
-                                              onDone() {}}); };
+const node = (id, level, extra = {}) => ({id, level, parent: null, title: "E" + id, health: undefined, team: null, person: null,
+  type_id: undefined, milestones: [], tags: [], also: [], tasks: {done: 0, total: 0}, ...extra});
+const epic = (id, extra = {}) => node(id, "epic", {health: "on-time", segments: {done: 0, build: 1, design: 0, blocked: 0},
+  open_releases: 0, ...extra});
+let rows = [], tree, can = {};
+const render = () => { at = 0; tree = Table({rows, milestones: [], projects: [], allPeople: [], allTeams: [], can, onDone() {}}); };
 const draw = (given) => { rows = given; render(); };
 const nodes = (node, found = []) => {
   if (Array.isArray(node)) node.forEach((part) => nodes(part, found));
@@ -36,12 +38,19 @@ const control = (label) => nodes(tree).flatMap((n) => n.values.flatMap((v, i) =>
 const attr = (label, name) => { const [n, i] = control(label); return prop(n, name, i); };
 const pick = (label, value) => { attr(label, "onPick")(value); render(); };
 const options = (label) => attr(label, "options").map(([id, text]) => text);
-const drawn = () => nodes(tree).filter((n) => n.values[0] === EpicRow).map((n) => prop(n, "row"));
+const drawn = () => nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(n, "row"));
 const ids = () => drawn().map((r) => r.id);
-// cada linha da tabela, na ordem: o título de um grupo ou o id de um épico
-const table = () => nodes(tree).flatMap((n) => (n.values[0] === EpicRow ? [prop(n, "row").id]
+// cada linha da tabela, na ordem: o título de um grupo ou o id de uma spec
+const table = () => nodes(tree).flatMap((n) => (n.values[0] === Row ? [prop(n, "row").id]
   : n.parts.some((p) => p.includes('class="pf-group"')) ? [n.values[n.parts.findIndex((p) => p.endsWith("<strong>"))]] : []));
 const count = (word) => attr("Saúde", "options").find(([, text]) => text === word)[2];
+const search = (value) => {
+  const [n, i] = nodes(tree).flatMap((n) => n.values.flatMap((v, i) => (v === SearchField ? [[n, i]] : [])))[0];
+  prop(n, "onInput", i)(value); render();
+};
+const context = () => nodes(tree).filter((n) => n.values[0] === Row).filter((n) => prop(n, "context")).map((n) => prop(n, "row").id);
+const tree3 = () => [epic("1"), node("2", "feature", {parent: "1", segments: {done: 0, build: 0, design: 1, blocked: 0}}),
+  node("3", "story", {parent: "2", title: "Alvo"}), node("4", "story")];
 """
 
 
@@ -54,7 +63,7 @@ class Table(unittest.TestCase):
 class GoneOption(Table):
     def test_a_team_or_type_that_is_no_longer_offered_stops_filtering(self):
         self.table("""
-const typed = (id, team, kind) => epic(id, {team, types: [{id: kind, name: kind.toUpperCase(), count: 1}]});
+const typed = (id, team, kind) => epic(id, {team, type_id: kind, type: kind.toUpperCase()});
 for (const [label, chosen] of [["Time", "B"], ["Tipo", "bug"]]) {
   draw([typed("1", "A", "feat"), typed("2", "B", "bug")]);
   pick(label, chosen);
@@ -109,6 +118,56 @@ assert.equal(attr("Responsável", "value"), "");
 pick("Responsável", "p:Bia");
 draw([epic("1"), epic("2", {person: "Bia"})]);
 assert.deepEqual(ids(), ["1", "2"]);
+""")
+
+
+class Nested(Table):
+    def test_children_sit_under_their_parent_in_order(self):
+        self.table("""
+draw(tree3());
+assert.deepEqual(ids(), ["1", "2", "3", "4"]);
+assert.deepEqual(nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(n, "depth")), [0, 1, 2, 0]);
+""")
+
+    def test_a_filter_that_matches_a_story_shows_its_parents_as_context_and_out_of_the_count(self):
+        self.table("""
+draw(tree3());
+search("alvo");
+assert.deepEqual(ids(), ["1", "2", "3"]);
+assert.deepEqual(context(), ["1", "2"]);
+assert.deepEqual(nodes(tree).flatMap((n) => n.values).filter((v) => typeof v === "string" && v.startsWith("1 de ")), ["1 de 4 specs"]);
+""")
+
+    def test_with_more_than_twenty_roots_the_epics_open_folded_and_a_filter_opens_them(self):
+        self.table("""
+const many = Array.from({length: 20}, (_, i) => node(String(100 + i), "story"));
+draw([...tree3(), ...many]);
+assert.equal(ids().includes("2"), false);
+search("alvo");
+assert.deepEqual(ids(), ["1", "2", "3"]);
+""")
+
+    def test_an_epic_with_everything_done_is_hidden_with_its_stories_still_open(self):
+        self.table("""
+draw([epic("1", {segments: {done: 1, build: 0, design: 0, blocked: 0}}), node("4", "story")]);
+assert.deepEqual(ids(), ["4"]);
+""")
+
+
+class TheSelectionBar(Table):
+    def test_the_bar_offers_only_what_the_role_allows_and_sends_one_place(self):
+        self.table("""
+const sent = [];
+globalThis.sent = sent;
+can = {place: true, owner: true};
+draw([node("1", "story", {owner: "ana"}), node("2", "story")]);
+const box = () => nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(n, "pick"));
+box()[0].toggle(); render(); box()[1].toggle(); render();
+const tags = (name) => nodes(tree).filter((n) => n.parts.some((p) => p.includes(name)));
+assert.equal(tags('data-test="bulk-team"').length, 0);
+const owner = tags('data-test="bulk-owner"')[0];
+await prop(owner, "onChange", owner.parts.findIndex((p) => p.includes("bulk-owner")))({target: {value: "-"}});
+assert.deepEqual(sent[0], ["owner", {specs: ["1", "2"], owner: "", shown: {1: "ana", 2: ""}}]);
 """)
 
 

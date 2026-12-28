@@ -15,7 +15,8 @@ from quenching.portal import server as srv
 from quenching.specs import store_loan
 
 ORIGIN = "https://portal.example.com"
-WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefas/capture", "portfolio/epic-new")
+WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefas/capture", "portfolio/epic-new",
+          "portfolio/epic-team", "portfolio/owner", "portfolio/place")
 
 
 class AHostThatAsksToRank(Hosted):

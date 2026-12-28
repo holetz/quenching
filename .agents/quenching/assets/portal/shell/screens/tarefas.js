@@ -8,7 +8,7 @@ import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, StepPill, Checking, tr, trn,
   useSelection,
-  SpecProjects, projectLabel, projectHref, NEW_PROJECT,
+  SpecProjects, CaptureDialog, projectLabel, projectHref, NEW_PROJECT,
 } from "/static/js/kit.js";
 import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
@@ -46,48 +46,6 @@ function Card({ card, step, place, pick }) {
       <button type="button" class="btn btn-small" data-test="card-projects" aria-label=${tr("Projetos da #{id}", { id: card.id })}
         onClick=${() => pick.open([card.id])}>${tr("Projeto…")}</button></span>` : null}
   </li>`;
-}
-
-function CaptureDialog({ subjects, defaultSubject, project, onClose, onDone }) {
-  // Com o board filtrado por um projeto, começar nele é uma escolha à vista: marcada só quando está ativo.
-  const [inProject, setInProject] = useState(Boolean(project && project.state === "active"));
-  const [made, setMade] = useState(false);   // criada, mas fora do projeto: o formulário não é enviado de novo
-  const [subject, setSubject] = useState(defaultSubject);
-  const [title, setTitle] = useState("");
-  const [problem, setProblem] = useState("");
-  const [formKey] = useState(() => crypto.randomUUID());   // reenviar este formulário não cria outra spec
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const save = async (event) => {
-    event.preventDefault();
-    setBusy(true);
-    try {
-      const done = await write("capture", { title, problem, subject, form_key: formKey,
-        ...(project && inProject ? { project: project.id } : {}) });
-      onDone(done.project ? { kind: "ok", text: tr("#{id} criada no projeto {name}.", { id: done.spec, name: project.name }) } : madeNotice(done));
-      onClose();
-    } catch (e) {
-      setError(e.message);
-      if (e.body && e.body.created) { setMade(true); onDone(null); }
-      setBusy(false);
-    }
-  };
-  return html`<${Dialog} title=${tr("Nova story")} onClose=${onClose} test="capture">
-    <form onSubmit=${save} class="form">
-      <label>${tr("Título")}<input value=${title} maxlength="200" required data-test="capture-title"
-        onInput=${(e) => setTitle(e.target.value)} /></label>
-      ${subjects.length ? html`<label>${tr("Assunto")}<select value=${subject} required data-test="capture-subject"
-        onChange=${(e) => setSubject(e.target.value)}><option value="">${tr("Escolha")}</option>
-        ${subjects.map((s) => html`<option value=${s.id}>${s.name}</option>`)}</select></label>` : null}
-      <label>${tr("Problema")}<textarea rows="5" value=${problem} required data-test="capture-problem"
-        onInput=${(e) => setProblem(e.target.value)}></textarea></label>
-      ${project ? html`<label class="check"><input type="checkbox" checked=${inProject} data-test="capture-project"
-        onChange=${(e) => setInProject(e.target.checked)} />${tr("Começar no projeto {name}", { name: projectLabel(project) })}</label>` : null}
-      ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
-      <div class="dialog-actions">
-        <button type="button" class="btn" onClick=${onClose}>${tr("Cancelar")}</button>
-        <button type="submit" class="btn primary" disabled=${busy || made || !title.trim() || !problem.trim() || (subjects.length > 0 && !subject)} data-test="capture-save">${tr("Criar")}</button></div>
-    </form><//>`;
 }
 
 // O rótulo de uma coluna diz a mesma conta que a coluna mostra.
@@ -247,7 +205,10 @@ function Board({ tick, project, capture }) {
         ${lane.unread ? html`<${NotRead} reason=${lane.unread} retry=${board.reload} />` : lane.shown.length ? html`<ol>${lane.shown.map((card) => html`<${Card} card=${card} key=${card.id} pick=${picking} />`)}</ol>` : html`<p class="lane-empty">${lane.off ? tr("Passo {rule}.", { rule: lane.rule }) : d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
       </section>`)}</div>`}`}<//>
     ${capturing && data && may(data, "tarefas/capture") ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject}
-      project=${may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === filters.project) : null} onClose=${closeCapture} onDone=${(n) => { if (n) setNotice(n); board.reload(); }} />` : null}
+      project=${may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === filters.project) : null} onClose=${closeCapture} onDone=${(done, name) => {
+        if (done) setNotice(done.project ? { kind: "ok", text: tr("#{id} criada no projeto {name}.", { id: done.spec, name }) } : madeNotice(done));
+        board.reload();
+      }} />` : null}
     ${placing ? html`<${SpecProjects} specs=${placing} onClose=${() => setPlacing(null)} onDone=${() => { selection.clear(); board.reload(); }} />` : null}
   <//>
   ${data ? html`<div class="board-foot" role="group" aria-label=${tr("Resumo do quadro")}>${COUNTS.map(([id, tell, test]) => {
