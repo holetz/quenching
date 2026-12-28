@@ -1517,7 +1517,8 @@
     {
      "title": "Approve in the portal",
      "blocks": [{"p": "A portal opened by an agent does not approve specs. To approve, open the portal in your own terminal."}]
-    }
+    },
+    {"title": "The load in the Gantt", "blocks": [{"p": "The Load view of the Gantt shows one row per person, with the hours of human execution (deciding, reviewing and acting) of each week against their weekly load: the one of their entry, else the project's, which is 30 hours."}, {"ul": ["Only stories count, for the owner or the first assignee.", "\"Estimated\" marks a spec with no recorded effort, which counts with the automatic value.", "A filter of team or project picks the rows and cuts no one's load.", "The legend names only what is drawn."]}]}
    ],
    "words": "screen panel extension"
   },

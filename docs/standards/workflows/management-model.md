@@ -66,7 +66,8 @@ milestones, projects and the waiting list; `1.27.0` with the
 `openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
 with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` with the `verdict` of
 `contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
-`totals` of `keyResult`).
+`totals` of `keyResult`; `1.32.0` with the `load` of full `specRow`s and the `weeklyHours` of a
+person).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -146,6 +147,9 @@ an `id`, so a duplicate id stays visible instead of vanishing in the JSON parse:
   A role guards against mistakes; it is not access control.
 - **A team** lists its `members` by person id; `areas` names area ids (spec 752) and `scale` the
   team's relative estimation scale (t-shirt by default).
+- **The weekly load** (spec 3267) is `weeklyHours` on a person and `specs.weeklyHours` for the project, hours of
+  human work a week, each a number above 0 and up to 168; 30 where neither declares one. A bad value is left out,
+  so the next one stands, and `doctor` warns `sp-directory-weekly-hours`.
 - **The read never refuses.** `read_directory` keeps what it can and returns the rest as issues;
   `cq specs doctor` reports each as a `warn`: `sp-directory-malformed` (not a list, or an entry
   without `id`/`name`, dropped), `sp-directory-duplicate-id` (the first kept),
@@ -784,7 +788,8 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 
   It is computed on read and never written, so it follows the task count; a descoped task does not
   count. A reader tells this ceiling from a pinned value by `origin: default`, not by `origin`
-  being filled. It is a ceiling for one spec, not a measure, and **is never summed**: `status`, totals,
+  being filled. It is a ceiling for one spec, not a measure, and **is never summed**, with the one exception of
+  §The load of a spec: `status`, totals,
   `service`, `rank`, the WSJF and the waiting view count recorded values alone. The portal names it
   an automatic ceiling. develop records `humanEffort` only for an exception: an action outside the
   system (`act` above 0) or a written reason to pass the default.
@@ -849,6 +854,14 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   (`sp-effort-no-comparables`) where the history has a base: 10 measured specs, and 10 of the
   spec's task band where it has one. Without a base the value is recorded with `basis: none`. A
   person's value needs no id.
+
+### The load of a spec
+
+Full rows of `list` carry `load: {minutes, origin}` (spec 3267), computed by the tool so that no reader repeats the
+rule: `recorded` is the sum of decide, review and act of a whole `humanEffort`; `default` is the default attention
+above, where there is none. **This is the one place where the default is summed**, and it is always marked: the
+portal's load view says "estimado" with how many specs. Totals, `rank` and the WSJF keep counting recorded values
+alone. Only human time counts; the agent's time never does.
 
 ### Totals over a scope
 
