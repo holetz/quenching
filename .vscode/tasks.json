@@ -1,6 +1,6 @@
-// The quenching VS Code tasks: the gate, the deploy check, the spec status and the slot
-// report run in the terminal, with no model turn. `cq doctor --workspace` checks this file;
-// the deploy seeds it only when absent.
+// The quenching VS Code tasks: the gate, the deploy check, the spec status, the slot report
+// and the portal run in the terminal, with no model turn. `cq doctor --workspace` checks
+// this file; the deploy seeds it only when absent.
 {
   "version": "2.0.0",
   "tasks": [
@@ -103,6 +103,22 @@
       "presentation": {
         "reveal": "always",
         "panel": "dedicated"
+      }
+    },
+    {
+      "label": "quenching: portal",
+      "type": "shell",
+      "command": ".agents/quenching/bin/cq portal serve --open",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      },
+      "windows": {
+        "command": ".agents\\quenching\\bin\\cq.cmd portal serve --open"
       }
     }
   ],

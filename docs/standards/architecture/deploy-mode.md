@@ -4,7 +4,7 @@ title: Deploy mode — install the surface in a target repository
 description: "`cq deploy` materializes the selected quenching modules in a target's generic layer — AGENTS.md, .agents/skills and a vendored runtime — while Claude Code receives only a generated bridge under .claude; install is not alignment and never calls a model."
 resource: quenching/assets/bin/quenching/deploy/**, quenching/assets/bin/cq, quenching/assets/modules.json, quenching/pyproject.toml, quenching/assets/bin/quenching/components/commands/bridge.py, quenching/assets/bin/quenching/components/commands/migrate.py
 tags: [architecture, deploy, installation, agents, skills, bridge]
-timestamp: 2026-12-27
+timestamp: 2026-12-28
 audience: both
 authority: current
 source: deploy-mode implementation (2026-10-28); spec 2126, spec 2160, spec 2168, spec 2174 (absorbs surface-translation.md), spec 314 (harness approvals), spec 416 (MCP replaces the covered cq grants), spec 539, spec 656, spec 740; lineage in ADR 0017, ADR 0019 and ADR 0022
@@ -548,8 +548,9 @@ only when absent, never listed in the manifest, never drift-checked and never re
 - **The tasks.** `quenching: gate` (`cq proof run ci`, the default test task),
   `quenching: deploy check`, `quenching: specs status` (prompting for a `specId`),
   `quenching: worktree slots`, `quenching: slots workspace` (writes the machine-local
-  `.code-workspace`) and `quenching: open slots` (depends on the previous task and opens that file
-  in a new window). Each runs in `${workspaceFolder}` with an empty `problemMatcher` and a
+  `.code-workspace`), `quenching: open slots` (depends on the previous task and opens that file
+  in a new window) and `quenching: portal` (`cq portal serve --open`, which stays in its terminal
+  until that terminal closes). Each runs in `${workspaceFolder}` with an empty `problemMatcher` and a
   dedicated panel; the `cq` tasks use the target-local `.agents/quenching/bin/cq`, with `cq.cmd`
   in the `windows` override. A task runs in the client's terminal and spends no model turn.
 - **Created only when absent.** Like the settings file: `--write` seeds it when the file does not

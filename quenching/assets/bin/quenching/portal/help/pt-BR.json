@@ -147,6 +147,7 @@
        "ul": [
         "Registre a primeira ideia: `/quenching-specs create` e a descrição do problema.",
         "Abra este portal com `cq portal serve --open` para acompanhar as specs.",
+       "No VS Code, quando a instalação criou as tarefas do workspace, abra sem digitar comando: Tasks: Run Task e depois `quenching: portal`. Fechar o terminal da tarefa encerra o portal.",
         "Ajuste a autonomia dos agentes em Configuração."
        ]
       }
