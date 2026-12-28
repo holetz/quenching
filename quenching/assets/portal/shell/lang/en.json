@@ -993,6 +993,7 @@
  "não é um número: use vírgula para decimais, como em 1.500,25": "not a number: use a point for decimals, as in 1,500.25",
  "núcleo": "core",
  "o assunto `{subject}` não está declarado no store": "the subject `{subject}` is not declared in the store",
+"o campo {field} tem um e-mail, que o store não grava: remova e envie de novo; nada foi gravado": "the field {field} has an e-mail, which the store does not write: remove it and send again; nothing was written",
  "o campo {field} traz conteúdo do tipo `{kind}`, que o store não grava: remova e envie de novo; nada foi gravado": "the field {field} has content of the type `{kind}`, which the store does not write: remove it and send again; nothing was written",
  "o campo {field} traz um termo da lista privada, que o store não grava: remova e envie de novo; nada foi gravado": "the field {field} has a term of the private list, which the store does not write: remove it and send again; nothing was written",
  "o cronograma não respondeu": "the schedule did not answer",
