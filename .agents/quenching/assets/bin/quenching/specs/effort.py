@@ -8,8 +8,8 @@ the history's estimate, else none ("no basis").
 
 The history's estimate (spec 2801) is the agent's time only: a p50/p85 range from the latest
 measured specs, by a method a replay of the history picks (`METHODS`), each end scaled by the error
-that replay observed on specs that had already finished. Human attention has no measure and no
-history: with nothing fixed, the `effort` read alone shows a default ceiling by the task count
+that replay observed on specs that had already finished. Human attention has no history, and what
+the sessions measure of it (`humanTime`) feeds none: with nothing fixed, the `effort` read alone shows a default ceiling by the task count
 (spec 2887), never stored and never summed. Pure and stdlib only; nothing here reads the store."""
 from __future__ import annotations
 
