@@ -12,8 +12,8 @@ SHELL = Path(__file__).resolve().parent.parent / "assets" / "portal" / "shell"
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
 class BulkProjects(unittest.TestCase):
     def test_a_project_every_chosen_spec_only_inherits_is_not_offered(self):
-        line = next(l for l in (SHELL / "js" / "projects.js").read_text("utf-8").splitlines()
-                    if l.startswith("export const heldThrough"))
+        line = next(row for row in (SHELL / "js" / "projects.js").read_text("utf-8").splitlines()
+                    if row.startswith("export const heldThrough"))
         run("portfolio.js", """
 const inherited = {direct: false}, direct = {direct: true};
 const holding = {projects: [{id: "all", holds: {1: inherited, 2: inherited}}, {id: "one", holds: {1: inherited}},
@@ -59,7 +59,7 @@ class LoadRows(unittest.TestCase):
 class Words(unittest.TestCase):
     def test_a_label_of_a_field_never_breaks_inside_a_word(self):
         css = (SHELL / "portal.css").read_text("utf-8")
-        rule = next(l for l in css.splitlines() if l.startswith(".field {"))
+        rule = next(row for row in css.splitlines() if row.startswith(".field {"))
         self.assertIn("overflow-wrap: normal", rule)
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
