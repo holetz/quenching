@@ -64,8 +64,8 @@ WRITES = {
                                  "sp-unknown-milestone"),
     "portfolio/milestone-order": ({"order": ["m1"], "version": "x"}, "sp-portal-order-changed"),
     "portfolio/milestone-link": ({"spec": "{a}", "milestone": "m1"}, "sp-unknown-milestone"),
-    "portfolio/epic-link": ({"epic": "999", "spec": "{a}"}, "sp-unknown-id"),
-    "portfolio/epic-new": ({"title": "Epic", "problem": "x\n## Design"}, "sp-write-nested-heading"),
+    "portfolio/place": ({"specs": ["{a}"], "milestones": ["m1"]}, "sp-git-fetch-failed"),
+    "portfolio/owner": ({"specs": ["{a}"], "owner": "x", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
     "portfolio/epic-team": ({"specs": ["{a}"], "team": "t", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
     "portfolio/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
     "tarefas/project-link": ({"project": "p", "add": ["{a}"]}, "sp-project-removed"),
@@ -204,9 +204,8 @@ class UnreachableRemote(GitStoreFixture):
                  {"spec": b, "before": a, "version": version("tarefas", "board")})
             call("POST", "/api/panels/portfolio/rank",
                  {"spec": a, "before": b, "version": version("portfolio", "portfolio")})
-            epic = call("POST", "/api/panels/portfolio/epic-new", {"title": "Epic", "problem": "x"})["spec"]
             team = call("POST", "/api/panels/portfolio/epic-team",
-                        {"specs": [epic], "team": "t1", "shown": {epic: ""}}, status=409)
+                        {"specs": [a], "team": "t1", "shown": {a: ""}}, status=409)
             unsent = call("GET", "/api/send")["unsent"]
         self.assertEqual("sp-git-fetch-failed", team["code"])
         self.assertEqual("sp-git-fetch-failed", unsent["code"])

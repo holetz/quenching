@@ -10,6 +10,7 @@ and `status` carry a spec's tags, the panel does not offer one.
 """
 from __future__ import annotations
 
+import json
 import time
 from datetime import date, timedelta
 from typing import Any, Callable, Mapping
@@ -30,6 +31,8 @@ CQ = "cq specs"
 ZOOMS = ("week", "month")
 #: The history behind the indicators moves by the day: one reading serves this many seconds.
 FLOW_SECONDS = 600.0
+#: The most specs one write of the selection takes.
+MAX_CHOSEN = 100
 #: A refusal code naming a write that lost a race: the page reloads and asks again.
 CONFLICT_MARKERS = tarefas.CONFLICT_MARKERS
 
@@ -494,9 +497,9 @@ class Portfolio(Panel):
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
                 "milestone-order": Action(self.milestone_order, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
-                "epic-link": Action(self.epic_link, action="plan"),
-                "epic-new": Action(self.epic_new, action="capture"),
+                "place": Action(self.place, action="plan"),
                 "epic-team": Action(self.epic_team, action="scope"),
+                "owner": Action(self.owner, action="scope"),
                 "project-new": Action(self.project_new, action="plan"),
                 "project-edit": Action(self.project_edit, action="plan"),
                 "project-link": Action(self.project_link, action="plan"),
@@ -758,61 +761,86 @@ class Portfolio(Panel):
         self._verb(ctx, "milestone", spec, "--add", ident)
         return {"spec": spec, "milestone": ident}
 
-    def epic_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+    def place(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Add the selected specs to milestones and projects in ONE `place` call: one commit, all or none."""
         self._writable(ctx)
-        epic, spec = spec_ref(body.get("epic"), "epic"), spec_ref(body.get("spec"), "spec")
-        self._verb(ctx, "link", "add", epic, spec)
-        return {"spec": spec, "epic": epic}
-
-    def epic_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """A new declared epic: the board's capture with `level: epic`."""
-        self._writable(ctx)
-        return tarefas.Tarefas(loan=self.loan()).capture(ctx, {**body, "level": "epic"})
+        specs = self._chosen(body)
+        wanted = {key: body.get(key) or [] for key in ("milestones", "projects")}
+        if not all(isinstance(v, list) and all(isinstance(i, str) for i in v) for v in wanted.values()):
+            raise Refused(422, "sp-portal-bad-input", tr("`milestones` e `projects` são listas de ids"))
+        milestones = [marcos.element_id(i) for i in wanted["milestones"]]
+        projects = [marcos.element_id(i) for i in wanted["projects"]]
+        if not (milestones or projects):
+            raise Refused(422, "sp-portal-bad-input", tr("escolha um marco ou um projeto"))
+        rows = [{"spec": int(s), "milestones": milestones, "projects": projects} for s in specs]
+        code, payload = self.loan().verb(ctx.root, ["place", f"--batch={json.dumps(rows)}"], None)
+        if code != 0 or payload.get("ok") is False:
+            tarefas.Tarefas._refuse(payload)
+        return {"specs": specs, "milestones": milestones, "projects": projects}
 
     def epic_team(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Set the team of the selected epics, one `team` verb each, only over the team `shown` for each, the one
+        """Set the team of the selected specs, one `team` verb each, only over the team `shown` for each, the one
         the screen read."""
-        self._writable(ctx)
-        chosen = body.get("specs")
-        if not isinstance(chosen, list) or not chosen or len(chosen) > 100:
-            raise Refused(422, "sp-portal-bad-input", tr("`specs` é a lista dos épicos escolhidos"))
-        specs = [spec_ref(s, "specs") for s in chosen]
         team = str(body.get("team") or "")
-        if team not in marcos.team_names(self._verb(ctx, "config")):
-            raise Refused(422, "sp-portal-bad-input", tr("`team` não é um time do store"))
+        return {"team": team, **self._set_each(
+            ctx, body, "team", team, marcos.team_names(self._verb(ctx, "config")), tr("`team` não é um time do store"),
+            noted("o time de {list}"), noted("o time de {named} mudou depois que esta tela o leu, e nada foi gravado nele: "
+                                       "confira a tabela recarregada e escolha de novo"))}
+
+    def owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set the owner of the selected specs, "" for none, one `owner` verb each, over the owner `shown` for each."""
+        owner = str(body.get("owner") or "")
+        return {"owner": owner, **self._set_each(
+            ctx, body, "owner", owner, {"": "", **marcos.people_names(self._verb(ctx, "config"))},
+            tr("`owner` não é uma pessoa do store"), noted("o responsável de {list}"),
+            noted("o responsável de {named} mudou depois que esta tela o leu, e nada foi gravado nele: confira a tabela "
+               "recarregada e escolha de novo"))}
+
+    @staticmethod
+    def _chosen(body: Mapping[str, Any]) -> list[str]:
+        chosen = body.get("specs")
+        if not isinstance(chosen, list) or not chosen or len(chosen) > MAX_CHOSEN:
+            raise Refused(422, "sp-portal-bad-input", tr("`specs` é a lista das specs escolhidas"))
+        return [spec_ref(s, "specs") for s in chosen]
+
+    def _set_each(self, ctx: PortalContext, body: Mapping[str, Any], field: str, value: str,
+                  known: Mapping[str, str], unknown: str, written: str, moved_text: str) -> dict[str, Any]:
+        self._writable(ctx)
+        specs = self._chosen(body)
+        if value not in known:
+            raise Refused(422, "sp-portal-bad-input", unknown)
         shown = body.get("shown")
         if shown is None:
-            raise Refused(409, "sp-team-shown-missing", tr("esta tela não informa o time que mostrou, e nada foi "
+            raise Refused(409, f"sp-{field}-shown-missing", tr("esta tela não informa o que mostrou, e nada foi "
                           "gravado: recarregue a página, confira e escolha de novo"))
         if not isinstance(shown, dict) or not all(isinstance(shown.get(s), str) for s in specs):
-            raise Refused(400, "sp-portal-bad-type", tr("`shown` é o time que a tela mostrava em cada épico"))
+            raise Refused(400, "sp-portal-bad-type", tr("`shown` é o que a tela mostrava em cada spec"))
+
+        def changed(ids: list[str]) -> Refused:
+            return Refused(409, f"sp-{field}-changed", tr(moved_text, named=", ".join("#" + i for i in ids)))
+
         # Every choice is checked before the first write, over what the remote holds now.
         board = tarefas.Tarefas(loan=self.loan())
         board._fetch(ctx)
-        epics = {e["id"]: e for e in self._epics_of(self._open_specs(ctx))}
-        if missing := [s for s in specs if s not in epics]:
+        rows = self._open_specs(ctx)
+        if missing := [s for s in specs if s not in rows]:
             raise Refused(422, "sp-portal-bad-input",
-                          tr("não são épicos abertos: {list}", list=", ".join("#" + s for s in missing)))
-        if changed := [s for s in specs if str(epics[s].get("team") or "") != shown[s]]:
-            raise self._team_moved(changed)
+                          tr("não são specs abertas: {list}", list=", ".join("#" + s for s in missing)))
+        if stale := [s for s in specs if str(rows[s].get(field) or "") != shown[s]]:
+            raise changed(stale)
         for n, spec in enumerate(specs):
             try:
-                code, payload = board._retried(ctx, ["team", spec, team, f"--expect={shown[spec]}"])
-                if payload.get("code") == "sp-team-changed":
-                    raise self._team_moved([spec])
+                argv = [field, spec, value] if value else [field, spec, "--clear"]
+                code, payload = board._retried(ctx, [*argv, f"--expect={shown[spec]}"])
+                if payload.get("code") == f"sp-{field}-changed":
+                    raise changed([spec])
                 if code != 0 or payload.get("ok") is False:
                     board._refuse(payload)
             except Refused as error:
                 if not n:
                     raise
-                raise partial(error, tr("o time de {list}", list=", ".join("#" + s for s in specs[:n]))) from None
-        return {"specs": specs, "team": team}
-
-    @staticmethod
-    def _team_moved(ids: list[str]) -> Refused:
-        named = ", ".join(f"#{i}" for i in ids)
-        return Refused(409, "sp-team-changed", tr("o time de {named} mudou depois que esta tela o leu, e nada foi "
-                       "gravado nele: confira a tabela recarregada e escolha de novo", named=named))
+                raise partial(error, tr(written, list=", ".join("#" + s for s in specs[:n]))) from None
+        return {"specs": specs}
 
     def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """A drag on the table is the board's rank move, with the same version check."""

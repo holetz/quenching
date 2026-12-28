@@ -118,7 +118,7 @@ class Contract(StoreCase):
         self.assertEqual({k: a.action for k, a in self.panel.writes().items()},
                          {"milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
                           "milestone-order": "prioritize",
-                          "epic-link": "plan", "epic-new": "capture", "epic-team": "scope", "rank": "prioritize",
+                          "place": "plan", "epic-team": "scope", "owner": "scope", "rank": "prioritize",
                           "project-new": "plan", "project-edit": "plan", "project-link": "plan",
                           "project-remove": "plan"})
         self.assertEqual(set(self.panel.reads()), {"portfolio", "gantt", "marcos", "projeto", "effort-milestone",

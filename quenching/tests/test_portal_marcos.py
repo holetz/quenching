@@ -343,7 +343,7 @@ class PartialWrites(MarcosCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             teams = [{"id": "um", "name": "Um"}, {"id": "dois", "name": "Dois"}]
             json.dump({"specs": {**CONFIG["specs"], "teams": teams}}, handle)
-        other = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        other = self.tasks.capture(self.ctx, {"title": "Outro programa", "problem": "x", "level": "epic"})["spec"]
         specs = [other, self.epic]
         page = {r["id"]: r["team_id"] for r in epics(self.panel.portfolio(self.ctx, {}))}
         self.cli("team", self.epic, "dois")                             # someone else, after the page
@@ -368,7 +368,7 @@ class PortfolioWrites(MarcosCase):
     def test_a_new_epic_is_a_row_and_a_selection_changes_its_team(self):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
-        made = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        made = self.tasks.capture(self.ctx, {"title": "Outro programa", "problem": "x", "level": "epic"})["spec"]
         self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja",
                                         "shown": {made: "", self.epic: ""}})
         data = self.panel.portfolio(self.ctx, {})
@@ -383,11 +383,45 @@ class PortfolioWrites(MarcosCase):
 
 
 class Writes(MarcosCase):
-    def test_linking_a_spec_and_an_epic_run_the_verbs(self):
+    def test_linking_a_spec_to_a_milestone_runs_the_verb(self):
         self.panel.milestone_link(self.ctx, {"spec": self.loose, "milestone": "segundo"})
         self.assertIn(self.loose, {str(m["id"]) for m in self.cli("milestones", "segundo")["missing"]})
-        self.panel.epic_link(self.ctx, {"spec": self.loose, "epic": self.epic})
-        self.assertIn(self.loose, {s["spec"] for s in self.tasks.epic(self.ctx, {"id": self.epic})["loose_stories"]})
+
+    def test_the_owner_of_the_selection_is_written_only_over_what_the_page_showed(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "people": [{"id": "ana", "name": "Ana"}]}}, handle)
+        body = {"specs": [self.loose, self.story], "owner": "ana", "shown": {self.loose: "", self.story: ""}}
+        self.panel.owner(self.ctx, body)
+        self.assertEqual(["ana", "ana"], [self.cli("owner", i)["owner"] for i in (self.loose, self.story)])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.owner(self.ctx, body)
+        self.assertEqual((409, "sp-owner-changed"), (caught.exception.status, caught.exception.code))
+        self.panel.owner(self.ctx, {"specs": [self.loose], "owner": "", "shown": {self.loose: "ana"}})
+        self.assertIsNone(self.cli("owner", self.loose)["owner"])
+        self.assertEqual("sp-owner-changed", self.cli("owner", self.story, "ana", "--expect=")["code"])
+        with self.assertRaises(pm.Refused):
+            self.panel.owner(self.ctx, {"specs": [self.loose], "owner": "ninguem", "shown": {self.loose: ""}})
+
+    def test_a_selection_goes_into_milestones_in_one_place_call(self):
+        calls = []
+
+        class Counting:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                calls.append(argv)
+                return 0, {"ok": True}
+
+        portfolio.Portfolio(loan=Counting()).place(
+            self.ctx, {"specs": [self.loose, self.story], "milestones": ["segundo", "vazio"], "projects": ["a", "b"]})
+        (argv,) = calls
+        rows = json.loads(argv[1].removeprefix("--batch="))
+        self.assertEqual([(int(self.loose), ["segundo", "vazio"], ["a", "b"]),
+                          (int(self.story), ["segundo", "vazio"], ["a", "b"])],
+                         [(r["spec"], r["milestones"], r["projects"]) for r in rows])
+        for body in ({"specs": [self.loose]}, {"specs": [], "milestones": ["segundo"]},
+                     {"specs": [self.loose], "milestones": "segundo"}):
+            with self.subTest(body=body), self.assertRaises(pm.Refused):
+                self.panel.place(self.ctx, body)
 
     def test_a_bad_input_or_a_repeated_name_refuses_before_any_verb(self):
         for body, write in (({"name": "Primeiro", "due": "2099-01-01"}, self.panel.milestone_new),

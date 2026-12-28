@@ -391,6 +391,9 @@ def _add_section_and_fields(sub) -> None:
         if field == "team":
             sp.add_argument("--expect", metavar="TEAM",
                             help="write only if the effective team is still this one (empty: none)")
+        if field == "owner":
+            sp.add_argument("--expect", metavar="PERSON",
+                            help="write only if the owner is still this one (empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")
