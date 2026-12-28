@@ -355,12 +355,17 @@ def _what_if(ctx: dict, changes: dict, *, seed, trials: int) -> dict:
     return {**block, "scenario": changes["given"]}
 
 
+def _at(percent: str, day: str | None) -> str:
+    """`85% by <day>`; a percentile the ten-year horizon does not reach has no day."""
+    return f"{percent}% by {day}" if day else f"{percent}% beyond the horizon"
+
+
 def _side_text(side: dict | None) -> str:
     if not side:
         return "—"
     chance = f", {round(side['probabilityByDue'] * 100)}% {side['risk']}" \
         if "probabilityByDue" in side else ""
-    return f"#{side['position']} 85% by {side['p85']}{chance}"
+    return f"#{side['position']} {_at('85', side['p85'])}{chance}"
 
 
 def _what_if_lines(block: dict) -> list[str]:
@@ -471,8 +476,8 @@ def _when_text(block: dict) -> list[str]:
     if block["status"] == "done":
         return ["  nothing left to do"]
     pct = block["percentiles"]
-    lines = [f"  {block['items']} item(s): 50% by {pct['50']['date']} · 85% by "
-             f"{pct['85']['date']} · 95% by {pct['95']['date']}"]
+    lines = [f"  {block['items']} item(s): "
+             + " · ".join(_at(p, pct[p]["date"]) for p in ("50", "85", "95"))]
     if block.get("due"):
         lines.append(f"  due {block['due']}: {round(block['probabilityByDue'] * 100)}% likely "
                      f"— {block['risk']}")
@@ -521,7 +526,7 @@ def cmd_forecast(args, root: str, out: Emitter) -> int:
     elif target["kind"] == "dues":
         lines.append(f"  assumption: {block['assumption']}")
         lines += [f"    #{r['position']:<3} {str(r['id']):<8} due {r['due']} "
-                  f"({r['dueVia']}): 85% by {r['p85']} — "
+                  f"({r['dueVia']}): {_at('85', r['p85'])} — "
                   f"{round(r['probabilityByDue'] * 100)}% {r['risk']}" for r in block["specs"]]
         if not block["specs"]:
             lines.append("  no open spec in scope has a due")
