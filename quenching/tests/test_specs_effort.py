@@ -610,6 +610,22 @@ class TheVerb(unittest.TestCase):
         self.assertNotEqual("attention", service.job_size(info["frontmatter"])["jobSizeVia"])
         self.assertIsNone(waiting._minutes(info))
 
+    def test_the_load_takes_the_recorded_attention_else_the_default_marked(self):
+        self.tasks(2)
+
+        def load():
+            return effort.load_of(self.backend.read_specs(["1"])["1"])
+
+        self.assertEqual({"minutes": 30, "origin": "default"}, load())
+        self.person_fixes()
+        self.assertEqual({"minutes": 45, "origin": "recorded"}, load())
+        parser, _ = cli.build_parser()
+        for flags, expected in ((["--full"], load()), ([], None)):
+            args = parser.parse_args(["list", "--json", *flags])
+            given = {k: v for k, v in vars(args).items() if k != "root"}
+            _, raw = run_verb(read_mod.cmd_list, self.root, **given)
+            self.assertEqual(expected, json.loads(raw)["specs"][0].get("load"))
+
     def test_the_date_forecast_does_not_read_the_minutes(self):
         def forecast():
             parser, _ = cli.build_parser()
