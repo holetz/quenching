@@ -1803,6 +1803,8 @@
   "`by` é marco ou épico": "`by` is milestone or epic",
   "Sem previsão: marco sem data.": "No forecast: the milestone has no date.",
   "Sem previsão: o store ainda não tem histórico.": "No forecast: the store has no history yet.",
+  "Sem previsão: não foi possível ler a previsão.": "No forecast: the forecast could not be read.",
+  "Sem previsão: além do horizonte de dez anos.": "No forecast: beyond the ten-year horizon.",
   "Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.": "No forecast: the epic is in no milestone, and only milestones have a place in the queue.",
   "escolha passar o marco à frente ou acrescentar specs": "choose to move the milestone ahead or to add specs",
   "passe o marco \"{name}\" à frente na fila": "move the milestone \"{name}\" ahead in the queue",

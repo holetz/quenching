@@ -15,7 +15,7 @@ from __future__ import annotations
 from datetime import date
 
 from quenching.specs.okrs import writable
-from quenching.specs.parse.epics import reach
+from quenching.specs.parse.epics import local_members, reach
 from quenching.specs.parse.fields import has_email, scalar_break
 from quenching.specs.projects import links
 
@@ -131,11 +131,37 @@ def nodes(items: list[dict]) -> dict[str, dict]:
     return out
 
 
-def of_scope(items: list[dict], specs, milestones=(), projects=()) -> list[dict]:
+def held_specs(item: dict, read) -> set[str]:
+    """The specs a step holds, in a milestone and in an epic alike: each one it names and, under a
+    composite, only what is still open. An archived spec is over, and so is a composite whose listed
+    members all are. `read(ids)` gives `{id: info}`."""
+    named = links(item, "specs")
+    held, seen = set(named), {}
+
+    def still_open(ident: str, info: dict | None) -> bool:
+        if ident not in seen:
+            seen[ident] = False      # a composition that lists itself ends here
+            members = local_members(info) if info else []
+            found = {str(i["id"]): i for i in (read(members) if members else {}).values() if i}
+            below = [still_open(m, found.get(m)) for m in members]
+            seen[ident] = bool(info) and info.get("phase") != "archive" and (any(below) or not members)
+            if seen[ident]:
+                held.add(ident)
+        return seen[ident]
+
+    for info in (read(named) if named else {}).values():
+        if info:
+            still_open(str(info["id"]), info)
+    return held
+
+
+def of_scope(items: list[dict], read, specs, milestones=(), projects=()) -> list[dict]:
     """The steps of a milestone or a project: linked to it, to one of its milestones or to a spec
-    of its scope."""
+    of its scope, itself or through a composite (`held_specs`)."""
     wanted = {"specs": set(specs), "milestones": set(milestones), "projects": set(projects)}
-    return [item for item in items if any(wanted[key].intersection(links(item, key)) for key in LINKS)]
+    return [item for item in items
+            if wanted["specs"] & held_specs(item, read)
+            or any(wanted[key].intersection(links(item, key)) for key in ("milestones", "projects"))]
 
 
 def issues(items: list[dict], unreadable: list[str], specs, milestones, projects) -> list[dict]:
