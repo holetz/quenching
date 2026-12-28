@@ -137,9 +137,9 @@ class TheAction(unittest.TestCase):
         self.assertEqual(set(ACTIONS), set(DEFAULT_POLICY["actions"]))
 
     def test_every_portal_write_names_an_action_and_the_action_covers_it(self):
-        self.assertLessEqual({"capture", "approve", "rank", "note"}, set(roles.PORTAL_ACTIONS))
+        self.assertLessEqual({"capture", "approve", "note"}, set(roles.PORTAL_ACTIONS))
         self.assertEqual(("prioritize", "capture"),
-                         (roles.PORTAL_ACTIONS["rank"], roles.PORTAL_ACTIONS["note"]))
+                         (roles.PORTAL_ACTIONS["milestone-new"], roles.PORTAL_ACTIONS["note"]))
         self.assertEqual(("prioritize", "prioritize", "assign"),
                          tuple(roles.PORTAL_ACTIONS[r] for r in ("objective", "result", "contribution")))
         for route, action in roles.PORTAL_ACTIONS.items():
@@ -513,16 +513,16 @@ class TheChokePoint(GitStoreFixture):
 
     def test_the_portal_refuses_a_reorder_out_of_role(self):
         from quenching.portal import server as srv
-        from quenching.portal.panels import tarefas
+        from quenching.portal.panels import portfolio
         from quenching.specs import store_loan
         portal = srv.Portal(self.path, "t0ken", lender=store_loan, port=4321,
-                            panels=[tarefas.Tarefas(loan=store_loan)])
+                            panels=[portfolio.Portfolio(loan=store_loan)])
         headers = {"Host": "127.0.0.1:4321", "X-Quenching-Token": "t0ken",
                    "Origin": "http://127.0.0.1:4321", "Content-Type": "application/json"}
-        move = json.dumps({"spec": 1, "before": 1, "version": ""}).encode()
+        move = json.dumps({"name": "Marco", "due": "2099-01-01"}).encode()
         for agent in ("0", "1"):   # whoever runs the server, the portal's role check is a person's
             with mock.patch.dict(os.environ, {roles.AGENT_ENV: agent}):
-                status, _, body = portal.handle("POST", "/api/panels/tarefas/rank", headers, move)
+                status, _, body = portal.handle("POST", "/api/panels/portfolio/milestone-new", headers, move)
             self.assertEqual((403, "sp-role-forbidden"), (status, json.loads(body)["code"]), agent)
         self.assertIsNone(self.priority())
 

@@ -133,15 +133,6 @@ pick("Saúde", "unread");
 assert.deepEqual(table(), ["Não lidos", "2"]);
 """)
 
-    def test_grouped_by_quarter_the_rows_are_not_dragged(self):
-        self.table("""
-draw([epic("1", {due: "2027-02-10", due_is: "epic"})]);
-const drags = () => nodes(tree).filter((n) => n.values[0] === EpicRow).map((n) => !!prop(n, "drag"));
-assert.deepEqual(drags(), [true]);
-pick("Agrupar", "quarter");
-assert.deepEqual(drags(), [false]);
-""")
-
     def test_a_grouping_whose_option_is_gone_goes_back_to_priority(self):
         self.table("""
 draw([epic("1", {due: "2027-02-10", due_is: "epic"}), epic("2", {team: "T"})]);
