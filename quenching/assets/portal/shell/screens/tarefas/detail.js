@@ -4,9 +4,9 @@ import {
   html, useState, useRef, useKeptFocus, api, useResource, ResourceView, NotRead, Page, Card, Pill, Tag, TypeTag,
   LevelTag, StepPill, Dialog, LEVEL_WORD, ago, shortDate, dayMonth, longDate, daysSince, NotesCard, Effort,
   minutesText, NO_BASIS, FormDialog, writeNote, useSendKey, UNSURE, may, RoleNote, Checking, tr, trn, formatNumber,
+  SpecProjects,
 } from "/static/js/kit.js";
 import { Markdown, inline, safeHref } from "/static/screens/tarefas/markdown.js";
-import { SpecProjects } from "/static/js/projects.js";
 
 const BASE = "/api/panels/tarefas";
 export const read = (name, params = {}) => {

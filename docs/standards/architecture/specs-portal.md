@@ -494,7 +494,7 @@ hosted portal may write. The Projeto screen lists the projects and creates, edit
 links, unlinks and removes them; its reads are `projects` and `project-form`, and its writes `project-new`,
 `project-edit`, `project-link` and `project-remove`. The board selects cards (checkbox and bar, as `epic-team`) or
 opens one card's dialog, and the spec page has the same dialog: they read `project-holding?specs=` only when opened
-and write `project-link` of the Tarefas panel. The dialogs live in `/static/js/projects.js`. A link that would change
+and write `project-link` of the Tarefas panel. The dialogs live in `/static/js/projects.js`, which the kit re-exports, so the screens still import only the kit. A link that would change
 nothing is not written: a spec the project already reaches by itself, an epic or a feature is answered in `already`,
 one reached only through a dependency or a milestone is linked, and taking out a spec with no link of its own is
 answered in `kept`. A capture under the project filter takes `project`, a checkbox checked for an active project.

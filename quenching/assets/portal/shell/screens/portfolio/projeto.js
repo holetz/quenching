@@ -4,10 +4,8 @@
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
   NotesCard, may, RoleNote, Checking, tr, trn,
-} from "/static/js/kit.js";
-import {
   ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT,
-} from "/static/js/projects.js";
+} from "/static/js/kit.js";
 import { BASE, write, specHref, milestoneHref } from "/static/screens/portfolio/common.js";
 import { scale, Frame, GroupRow, SpecRow, StepGroup, Keys, STATE } from "/static/screens/portfolio/gantt.js";
 

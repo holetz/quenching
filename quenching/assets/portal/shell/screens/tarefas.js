@@ -8,8 +8,8 @@ import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, StepPill, Checking, tr, trn,
   useSelection,
+  SpecProjects, projectLabel, projectHref, NEW_PROJECT,
 } from "/static/js/kit.js";
-import { SpecProjects, projectLabel, projectHref, NEW_PROJECT } from "/static/js/projects.js";
 import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 import { FindingsView, FindingView } from "/static/screens/tarefas/findings.js";

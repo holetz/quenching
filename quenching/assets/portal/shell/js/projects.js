@@ -1,8 +1,10 @@
 // Os diálogos de projeto, que a tela Projeto, o Board e a tela de uma spec dividem. Cada escrita é um `project-set`
 // pelo painel; o que já foi digitado fica na tela quando o store recusa. Quem não abre um diálogo não lê nada por ele.
 import {
-  html, useState, useResource, ResourceView, Dialog, SearchField, api, tr, trn,
+  html, useState, useResource, ResourceView, Dialog, SearchField, api,
 } from "/static/js/kit.js";
+// direto de words.js: o kit reexporta este módulo, e as palavras do topo são lidas antes do corpo do kit
+import { tr, trn } from "/static/js/words.js";
 
 const PORTFOLIO = "/api/panels/portfolio";
 const TASKS = "/api/panels/tarefas";
