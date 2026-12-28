@@ -43,7 +43,7 @@ exit 2) when nothing is lent. A new cross-pillar capability takes the same route
 No page waits on the network (spec 2753). `cq portal serve` turns three things on through the loan's
 `serve_in_background`; the CLI and the MCP server keep asking inline.
 
-- **Fetch.** Only a person brings the store up to date: "Atualizar", at the foot of the navigation, posts
+- **Fetch.** Only a person brings the store up to date: "Atualizar", at the right of the top bar, posts
   `/api/refresh`, which fetches the store branch, the reservations and the foreign stores in use
   (`store_loan.refresh`) and waits for them; the page reads its screen again when it answers. No timer, in the
   server or in the page, fetches or reads anything. One refresh runs at a time and who asks meanwhile waits
@@ -64,7 +64,7 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
   `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
   others answer from the same ones. The next page resolves them again. A write never runs inside it.
-- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `findings`, `flow`, `forecast`, `list`, `milestones`,
   `notes`, `okrs`,
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations and the `.agents/quenching*.json` mtimes stand (a `notes`
@@ -138,7 +138,8 @@ down (spec 3069).
   holds each to the code of the refusal it must reach.
 - **A reread that fails keeps the screen.** `ResourceView` draws `Stale` above it: "Pode estar desatualizado", the time
   of the last good read, the reason and "Tentar de novo". A screen that draws its data without `ResourceView` places
-  `Stale` itself. The foot of the navigation says the same of its counts. A first read that fails is still an error.
+  `Stale` itself. A notice of the page says the same of the counts of the shell, and a refresh that failed keeps its
+  reason in another (`role="alert"`). A first read that fails is still an error.
 - **An open screen outlives the frame.** Once the shell drew the screen of a panel, a summary that comes back failed, or
   a panel that stopped being set up, is a notice above it: what failed, since when, why and "Tentar de novo". The panel
   that was not open yet says "indisponível" in its place. A first `/api/shell` that fails keeps the navigation and the
@@ -297,7 +298,8 @@ verb that writes, on the document it writes, never on an earlier read.
   extension contract); asked when the palette opens.
 - `GET /api/shell` — `project`, `root`, `sections`, `refreshing`, `refreshedAt` (ms, null before the first), `read_only`, every panel's
   declaration with its `summary`, `inbox`, the items of every available panel, `cards`, `today`, the 7 newest
-  events of the day, `brand` (`name`, and `logo`, a path or empty) and `store`, the backend's name.
+  events of the day, `brand` (`name`, and `logo`, a path or empty), `store`, the backend's name, and `user` (§The
+  user; `GET /api/frame` carries it too, without the person of the directory).
 - `GET /brand/logo` and `GET /brand/brand.css` — what §The brand describes; both need the token.
 - `GET /api/panels/<id>/<read>` — the panel's read, with the query string (last value per key).
 - `POST /api/panels/<id>/<write>` — the panel's write on a JSON object body; before it runs, the role
@@ -363,7 +365,7 @@ pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
-lists, with its groups per person; §Effort on the screens). `spec` carries
+lists, with its groups per person; §Effort on the screens) and `findings` (§The findings screen). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
@@ -621,6 +623,26 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` and its alias
 (`quenching/common/loopback.py`'s `bind_refusal`).
+
+### The findings screen
+
+"Achados" stands beside Board in the menu (spec 3254): the list at `#/tarefas/achados`, one finding at
+`#/tarefas/finding:<id>`. It reads and never writes. What waits for a person, in the queue, the notices and Home, opens
+the finding; the page of a spec links to the list filtered by that spec.
+
+- **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
+  and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
+  rows it has; only asking for the closed ones reads again. The filters stand in the address
+  (`#/tarefas/achados/<query>`), a query the screen alone decodes, once, so a reload, "back" and a saved link bring back
+  what was typed. Changing one replaces the address, with no history entry, and moves neither focus nor scroll.
+- **Who may see** is the rule of the portal's other reads: the token on loopback, a `Caller` under a host.
+- **A finding's text is data** ([findings.md](../workflows/findings.md) §A finding's text is data). Title, effect,
+  recommendation, question, options, answer, outcome, reason, author and reproduction come quoted on one line, every
+  character a reader obeys written as its escape. A path of the code is unquoted text with its line, escaped alike.
+  Nothing of a finding is markdown, markup, a link, a process or a link to a code host. The one command with a copy
+  button is `next`, which the verb builds from a fixed table.
+- **What is missing has a sentence:** a store that keeps no findings, an unreadable finding (the counts become floors),
+  an id the store does not have, an empty registry and an empty filter.
 
 ## The extension contract
 
@@ -902,8 +924,8 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | Piece | Rule |
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
-| Top bar | 48 px at every width: brand, search that opens the palette, notices (the `inbox`), theme; up to 720 px, the menu button first |
-| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits, the store, "Atualizar" and the age of the last refresh at the foot |
+| Top bar | 48 px at every width: brand, search that opens the palette and, at the right, the read-only mark (only when so), the age of the last refresh, "Atualizar", notices (the `inbox`), theme and the user; up to 720 px, the menu button first, the search and the refresh as icons and the refresh state as a dot (its text stays for a screen reader) |
+| Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits; it ends with its screens |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
 | State | a word or a number always comes with the color |
@@ -922,8 +944,29 @@ who shows the list draws `NoteReply` outside it.
 **A narrow screen folds the menu.** Up to 720 px, where the navigation no longer fits beside the content, it is
 closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and opens in the flow, above the content.
 Choosing a screen closes it and moves the focus to `main`; `Escape` closes it and gives the focus back to the button,
-unless the key belongs to an open dialog. "Atualizar" lives inside it, so a refresh that failed, or counts that may
-be old, mark the closed menu's button.
+unless the key belongs to an open dialog.
+
+**No screen ends in a footer and no card names its source.** A panel's `source` and `cli`, and the `source` of a
+card's number, stay in the contract and in `/api/shell`; neither the frame nor `Kpi` draws them. A command to copy
+inside a screen stays with its question, and Sobre keeps the details of the project. Whether the portal writes is said
+only when it does not, by the mark of the top bar. A `value` of `Kpi` that is a floor ("ao menos 57") draws the words
+small, so the number stays inside its card.
+
+### The user
+
+`user` is `{name, person}`, whom the portal is open as. On loopback `name` is `GIT_AUTHOR_NAME`, else
+`git config user.name` as git resolves it for the repository (includes and `GIT_CONFIG_*`), never a name git would
+guess from the system account: empty, the page says there is no identity and how to set one. It is read as the
+server starts and again after a refresh, not on each request. `person` is the directory's, matched as
+`cq specs whoami` does. Under a host `name` is the caller's `person`, by the directory's name when it has one; a
+caller with no person has no `user`, and git is never asked. No e-mail reaches the page: a name that holds one keeps
+what comes before the `@`.
+
+The top bar draws the user at every width as one round button with one letter, of the person's name else of `name`,
+by code point, upper case, skipping leading characters that draw nothing; with an empty `name`, or none that draws, a
+neutral icon. Its accessible name says who the user is. It opens a menu that is a list of rows (the name, the person of
+the directory, or that git has no name and how to set it); a new detail is a new row. A top-bar menu closes when a
+click or the focus goes outside it, so only one is open, and on `Escape`, which gives the focus back to its button.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`

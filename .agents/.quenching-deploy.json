@@ -422,6 +422,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/achados.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/ajuda.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/configuracao.py": "source",
@@ -1005,6 +1007,8 @@
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/tarefas/findings.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/markdown.js": "source",
 

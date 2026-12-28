@@ -1,4 +1,4 @@
-// A tela "Início": os números de cada painel em cartões, com a fonte de cada um, a "Minha fila" (a caixa de entrada de
+// A tela "Início": os números de cada painel em cartões, a "Minha fila" (a caixa de entrada de
 // todos os painéis numa lista só, com a ação primária de cada item) e o que o store registrou hoje. A ação é a escrita
 // do painel dono, que continua passando pela política de papéis. O dado é o que o shell já serve em "/api/shell".
 import {
