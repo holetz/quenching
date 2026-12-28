@@ -1,8 +1,11 @@
 """`projects` and `project-set` — the store's projects (`quenching.specs.projects`).
 
 `projects` lists them or, given an id, shows one with everything its links reach. `project-set`
-creates or edits one project, writing the store element with its history."""
+creates or edits one project, writing the store element with its history, or removes one that
+links nothing (`--remove-project`)."""
 from __future__ import annotations
+
+import json
 
 from quenching.common.output import say as print
 from quenching.specs import activity
@@ -10,7 +13,8 @@ from quenching.specs.areas import resolve_person
 from quenching.specs.backends import open_backend
 from quenching.specs.backends.base import BackendRefusal
 from quenching.specs.commands.output import Emitter
-from quenching.specs.commands.plan import _emit_json, _ids, fetch_first, scope_steps, scope_view, unknown
+from quenching.specs.commands.plan import (_emit_json, _ids, _open_questions, fetch_first, scope_steps,
+                                          scope_view, unknown)
 from quenching.specs.config import load_config
 from quenching.specs.directory import resolve_actor
 from quenching.specs.elements import absorb, declared_problem, render, revise, valid_id
@@ -24,6 +28,8 @@ from quenching.specs.steps import HOLDING, said
 
 _SET_FLAGS = ("name", "goal", "owner", "state", "text")
 _LINK_FLAGS = ("add", "remove", "add_milestones", "remove_milestones")
+#: What `--expect` compares: the fields a screen shows and a person edits.
+_EXPECTED = ("name", "goal", "owner", "state")
 
 
 def _refusal(code: str, message: str, **extra) -> dict:
@@ -134,11 +140,63 @@ def _is_entry(entry, ident: str) -> bool:
     return isinstance(entry, dict) and str(entry.get("id", "")).strip() == ident
 
 
+def _expected_of(text: str) -> "str | dict | None":
+    """The value of `--expect`: `none`, `exists`, or an object of `_EXPECTED` fields; None for anything else."""
+    if text.strip() in ("none", "exists"):
+        return text.strip()
+    try:
+        held = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(held, dict) or not held or set(held) - set(_EXPECTED) \
+            or not all(v is None or isinstance(v, str) for v in held.values()):
+        return None
+    return held
+
+
+def _check_expected(ident: str, expect, found: dict | None) -> None:
+    """Refuses when the view being written no longer holds what the writer saw (`--expect`)."""
+    if expect is None:
+        return
+    if expect == "none":
+        if found is not None:
+            raise BackendRefusal(_refusal(
+                "sp-project-exists", f"project `{ident}` already exists (`{printable(str(found.get('name') or ''))}`): "
+                "nothing was written", id=ident, name=found.get("name")))
+        return
+    if found is None:
+        raise BackendRefusal(unknown_project(ident, [], False))
+    if expect == "exists":
+        return
+    now = {k: (found.get(k) or None) for k in _EXPECTED}
+    now["state"] = now["state"] or "active"
+    moved = [k for k, v in expect.items() if (v or None) != now[k]]
+    if moved:
+        raise BackendRefusal(_refusal(
+            "sp-project-changed", f"the {', '.join(moved)} of project `{ident}` changed: someone wrote it "
+            "first, and nothing was written", current=now, changed=moved))
+
+
+def _linked_refusal(ident: str, held: list[dict], steps: list[str]) -> dict | None:
+    """What still links a project that is to be removed, or None."""
+    linked = {key: list(dict.fromkeys(i for one in held for i in links(one, key))) for key in LINKS}
+    linked["steps"] = steps
+    linked = {key: ids for key, ids in linked.items() if ids}
+    if not linked:
+        return None
+    said = "; ".join(f"{key}: {printable(', '.join(ids))}" for key, ids in linked.items())
+    return _refusal("sp-project-linked", f"project `{ident}` still links {said}: nothing was removed. Unlink "
+                    "them first, or set its state to `done` or `paused`", linked=linked)
+
+
 def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, asked: dict,
-                   composites: set, why: str | None, at: str, create: bool = True):
+                   composites: set, why: str | None, at: str, create: bool = True,
+                   expect=None, remove_over: list[str] | None = None):
     """The `change(current, specs)` a store write applies to one project: `given` fields and the
     `asked` link lists over the view being written. `said` gets what happened. It runs again over
-    a newer view after a lost push; `create=False` refuses a project that view no longer holds."""
+    a newer view after a lost push; `create=False` refuses a project that view no longer holds.
+    `expect` is `--expect`, checked over that view; `remove_over`, the human steps that link the
+    project, makes the change a removal."""
     def linked(before: dict) -> dict:
         """The link lists the `--add`/`--remove` flags change, over the view being written."""
         now = {key: links(before, key) for key in LINKS}
@@ -170,6 +228,15 @@ def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, a
         listed_as = [{**{k: v for k, v in e.items() if v not in (None, "", [])}, "id": ident}
                      for e in dropped]
         moved = current is None and bool(dropped)
+        found = current if current is not None else (listed_as[0] if listed_as else None)
+        _check_expected(ident, expect, found)
+        if remove_over is not None:
+            if found is None:
+                raise BackendRefusal(unknown_project(ident, [], False))
+            refusal = _linked_refusal(ident, [*([current] if current else []), *listed_as], remove_over)
+            if refusal:
+                raise BackendRefusal(refusal)
+            return None, without if dropped else None
         if current is None and not dropped and not create:
             raise BackendRefusal(unknown_project(ident, [], False))
         before = current or (dict(listed_as[0]) if moved else {"id": ident})
@@ -212,9 +279,12 @@ def project_change(backend, cfg: dict, ident: str, said: dict, *, given: dict, a
 
 
 def cmd_project_set(args, root: str, out: Emitter) -> int:
-    """Create or edit one project; no flag reads it. A blank `--goal`, `--owner` or `--text`
+    """Create, edit or remove one project; no flag reads it. A blank `--goal`, `--owner` or `--text`
     clears that field. `--add`/`--remove` take spec ids: an epic or a feature is linked as an
-    epic, any other as a loose spec. `--add-milestones`/`--remove-milestones` take milestone ids."""
+    epic, any other as a loose spec. `--add-milestones`/`--remove-milestones` take milestone ids.
+    `--expect` writes nothing when the project no longer holds what it names (`none`: no project;
+    `exists`: any values, but never a new one),
+    and `--remove-project` removes one that links nothing and no human step names."""
     ident = args.project.strip()
     cfg = load_config(root)
     given = {k: getattr(args, k, None) for k in _SET_FLAGS}
@@ -222,10 +292,23 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
     lists = {k: getattr(args, k, None) for k in _LINK_FLAGS}
     asked = {k: [i.removeprefix("#") for i in _ids(v)] for k, v in lists.items() if v is not None}
     why = (getattr(args, "why", None) or "").strip() or None
+    remove = bool(getattr(args, "remove_project", False))
+    expect = getattr(args, "expect", None)
+    if remove and (given or asked or why or expect == "none"):
+        return out.emit_err(args.json, _refusal("sp-scope-conflict",
+                            "--remove-project takes no other flag but `--expect` of what was seen"))
     if why and not given and not asked:
         return out.emit_err(args.json, _refusal("sp-scope-conflict",
                             "--why explains a change: give the field that changes"))
-    if not given and not asked:
+    if expect is not None:
+        if not given and not asked and not remove:
+            return out.emit_err(args.json, _refusal("sp-scope-conflict",
+                                "--expect guards a write: give the field that changes"))
+        expect = _expected_of(expect)
+        if expect is None:
+            return out.emit_err(args.json, _refusal("sp-project-invalid", "`--expect` is `none`, `exists` or a JSON "
+                                f"object of {', '.join(f'`{k}`' for k in _EXPECTED)}"))
+    if not given and not asked and not remove:
         args.contract = None
         return cmd_projects(args, root, out)
     typed = [*given.items(), ("why", why or ""),
@@ -272,10 +355,30 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
                                 f"no spec `{printable(', '.join(missing))}` in this store",
                                 given=missing))
         composites = composite_ids(backend, asked["add"])
+    if expect not in (None, "exists") or remove:    # a write that changes nothing is never pushed, so never re-read
+        fetch_first(backend)
+    steps = None
+    if remove:
+        read = getattr(backend, "read_elements", None)
+        held_steps, unread = read("step") if read else ([], [])
+        if unread or (read and (backend.read_refusal or backend.element_refusals.get("step"))):
+            return out.emit_err(args.json, _refusal("sp-element-unreadable", "the human steps could not be "
+                                "read, so one may name this project: nothing was removed"))
+        steps = [str(s["id"]) for s in held_steps if ident in links(s, "projects")]
     said: dict = {}
     write = project_change(backend, cfg, ident, said, given=given, asked=asked,
-                           composites=composites, why=why, at=activity.stamp(activity.now_utc()))
+                           composites=composites, why=why, at=activity.stamp(activity.now_utc()),
+                           expect=expect, remove_over=steps, create=expect in (None, "none"))
     backend.update_element("project", ident, write)
+    if remove:
+        questions = _open_questions(backend, "project", ident)
+        out.emit(args.json, {"ok": True, "removed": ident,
+                             **({"openQuestions": questions} if questions else {}),
+                             **({"declared": said["declared"]} if "declared" in said else {})},
+                 f"project {ident}: removed"
+                 + (f"\n  {questions} open question(s) or decision(s) still target it; a reply "
+                    "with --reply still closes them" if questions else ""))
+        return 0
     item = with_elements([], [said.pop("item")])[0]
     obj = {"ok": True, "project": item, **said}
     out.emit(args.json, obj,

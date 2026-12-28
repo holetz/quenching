@@ -12,6 +12,8 @@ export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numb
 // `LANGUAGE` e `words` são do contrato: o idioma da página e as palavras da própria extensão. `tr` e `trn` são as frases
 // do portal, com entrada no catálogo dele.
 export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
+// Os diálogos de projeto, usados pelo Board, pela página da spec e pela tela Projeto.
+export { SpecProjects, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
@@ -188,8 +190,11 @@ export function useResource(path, tick) {
   const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
   const good = useRef(null);
+  const shown = useRef(path);
+  shown.current = path;
   const load = useCallback(async (silent) => {
-    if (!path) return;
+    // Um `reload` guardado de um endereço que já saiu da tela não passa à frente da leitura do atual.
+    if (!path || path !== shown.current) return;
     const mine = ++seq.current;
     const settle = (next) => { if (mine === seq.current) setState(next); };
     try {

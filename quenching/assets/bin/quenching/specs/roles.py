@@ -50,7 +50,8 @@ PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "priori
                   "child-new": "capture", "epic-new": "capture", "epic-team": "scope",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
                   "message": "capture", "place": "plan",
-                  "effort": "assign"}
+                  "effort": "assign",
+                  "project-new": "plan", "project-edit": "plan", "project-link": "plan", "project-remove": "plan"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "note", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
@@ -63,7 +64,8 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link",
-                   "portal place"],
+                   "portal place", "portal project-new", "portal project-edit", "portal project-link",
+                   "portal project-remove"],
           "scope": ["team", "area", "owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
@@ -159,9 +161,10 @@ def action_of(cmd: str | None, args) -> str | None:
             getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "project-set":
-        writes = any(getattr(args, k, None) is not None
-                     for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
-                               "add_milestones", "remove_milestones"))
+        writes = getattr(args, "remove_project", False) or any(
+            getattr(args, k, None) is not None
+            for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
+                      "add_milestones", "remove_milestones"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "step-set":
         writes = any(getattr(args, k, None) not in (None, False)
