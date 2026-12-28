@@ -9,6 +9,14 @@ from quenching.common.remote import commit_base
 from quenching.specs import store_loan
 
 
+#: A password with a raw `/`, in each shape, on each host and transport.
+LEAKS = tuple(template.format(password) for password in ("pa/SECRETTOK", "/SECRETTOK", "12/SECRETTOK")
+              for template in ("https://u:{}@github.com/o/r", "https://u:{}@dev.azure.com/org/p/_git/r",
+                               "https://u:{}@org.visualstudio.com/_git/r", "ssh://u:{}@github.com/o/r",
+                               "ssh://u:{}@ssh.dev.azure.com/v3/org/p/r", "u:{}@github.com:o/r",
+                               "u:{}@vs-ssh.visualstudio.com:v3/org/p/r"))
+
+
 class CommitBase(unittest.TestCase):
     def test_github_in_every_form_is_one_https_base(self):
         for remote in ("git@github.com:Owner/repo.git", "ssh://git@ssh.github.com:443/Owner/repo",
@@ -29,6 +37,20 @@ class CommitBase(unittest.TestCase):
             with self.subTest(remote=remote):
                 self.assertEqual(commit_base(remote), "")
 
+    def test_a_password_with_a_raw_slash_never_becomes_a_name(self):
+        for remote in LEAKS:
+            with self.subTest(remote=remote):
+                self.assertEqual(commit_base(remote), "")
+
+    def test_a_name_with_a_character_it_cannot_hold_gets_no_link(self):
+        for remote in ("https://dev.azure.com/org/pro%40ject/_git/r", "https://dev.azure.com/org/p/_git/r%3Ax",
+                       "https://dev.azure.com/org/a%2Fb/_git/r", "git@ssh.dev.azure.com:v3/org/p@x/r",
+                       "git@ssh.dev.azure.com:v3/org/p/r:x", "https://dev.azure.com/or%40g/p/_git/r",
+                       "https://github.com/o:x/r", "https://github.com/o/r%40x", "git@github.com:o/r@x",
+                       "https://token-SECRETTOK@vs-ssh.visualstudio.com/p/_git/r"):
+            with self.subTest(remote=remote):
+                self.assertEqual(commit_base(remote), "")
+
 
 class SpecRead(marcos_case.MarcosCase):
     def test_the_detail_names_the_commit_pages_of_origin_without_its_password(self):
@@ -37,6 +59,17 @@ class SpecRead(marcos_case.MarcosCase):
             data = self.tasks.spec(self.ctx, {"id": self.story})
         self.assertEqual(data["commit_base"], "https://github.com/Owner/repo/commit/")
         self.assertNotIn("secret-token", json.dumps(data, default=str))
+
+    def test_no_read_of_a_story_feature_or_epic_carries_a_password_of_origin(self):
+        reads = [(self.tasks.spec, ident) for ident in (self.story, self.feature, self.epic)]
+        reads += [(self.tasks.epic, ident) for ident in (self.feature, self.epic)]
+        for remote in LEAKS:
+            with mock.patch.object(store_loan, "origin_url", return_value=remote):
+                for read, ident in reads:
+                    with self.subTest(remote=remote, read=read.__name__, spec=ident):
+                        data = read(self.ctx, {"id": ident})
+                        self.assertNotIn("SECRETTOK", json.dumps(data, default=str))
+                        self.assertEqual(data.get("commit_base", ""), "")
 
     def test_an_origin_on_another_host_names_none(self):
         self.assertEqual(self.tasks.spec(self.ctx, {"id": self.story})["commit_base"], "")

@@ -237,19 +237,45 @@ def azure_target(remote: str) -> tuple[str, str, str] | None:
     return f"https://dev.azure.com/{org}", rest[0], rest[1]
 
 
+# What a name in a commit page address may hold. GitHub's is a list of what is allowed; an Azure project or
+# repository takes spaces and letters of any script, so its list is of what neither takes.
+_GITHUB_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
+_AZURE_ORG_RE = re.compile(r"[A-Za-z0-9_.-]+")
+_AZURE_NOT_IN_NAME_RE = re.compile(r"""[\x00-\x1f\x7f@:/\\?#%*"'<>;|$,+={}\[\]]""")
+
+
+def _login_could_spill(remote: str) -> bool:
+    """Whether an `@` stands where the host or the path is read. A password with a raw `/` puts one there, and so
+    does a remote of any other shape than `scheme://authority/path` or `[user@]host:path`."""
+    value = remote.strip()
+    if "://" in value:
+        after = value.split("://", 1)[1]
+        return "/" in after and "@" in after[after.index("/"):]
+    left, separator, path = value.partition(":")
+    return not separator or "/" in left or "@" in path
+
+
 def commit_base(remote: str) -> str:
     """The `https` address a commit sha is appended to for its page, or "" where `remote` is not by its own host
-    GitHub or Azure DevOps. It is rebuilt from the names alone, so no user or password of `remote` is in it."""
-    if is_github(remote):
+    GitHub or Azure DevOps. It is rebuilt from the names alone, read in what `without_credentials` leaves, and
+    where part of a login could be taken for a name there is none."""
+    if _login_could_spill(remote):
+        return ""
+    shown = without_credentials(remote.strip())
+    if is_github(shown):
         # A URL may name the port (`ssh.github.com:443`); in the scp form what follows the colon is the owner.
-        slug = github_slug(re.sub(r"(github\.com):\d+/", r"\1/", remote) if "://" in remote else remote)
-        if not _GITHUB_PATH_RE.fullmatch(slug):
+        slug = github_slug(re.sub(r"(github\.com):\d+/", r"\1/", shown) if "://" in shown else shown)
+        names = slug.split("/")
+        if len(names) != 2 or not all(_GITHUB_NAME_RE.fullmatch(n) and n not in (".", "..") for n in names):
             return ""
         return f"https://github.com/{slug}/commit/"
-    target = azure_target(remote) if host_provider(remote_host(remote)) == "azure-boards" else None
-    if not target or any(name in (".", "..") for name in target[1:]):
+    target = azure_target(shown) if host_provider(remote_host(shown)) == "azure-boards" else None
+    if not target:
         return ""
     org, project, repository = target
+    if not _AZURE_ORG_RE.fullmatch(org.rsplit("/", 1)[-1]) or any(
+            name in (".", "..") or _AZURE_NOT_IN_NAME_RE.search(name) for name in (project, repository)):
+        return ""
     return f"{org}/{quote(project, safe='')}/_git/{quote(repository, safe='')}/commit/"
 
 
