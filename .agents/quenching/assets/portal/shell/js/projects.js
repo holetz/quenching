@@ -175,13 +175,15 @@ export function RemoveDialog({ project, onClose, onDone, onStale }) {
 }
 
 // Pôr num projeto, ou tirar dele, as specs escolhidas no Board ou na tela de uma spec.
-export function SpecProjects({ specs, onClose, onDone }) {
+// Com `onRequest` a escolha não é gravada: vai para o pedido ao fluxo do PO.
+export function SpecProjects({ specs, onClose, onDone, onRequest }) {
   const res = useResource(`${TASKS}/project-holding?specs=${encodeURIComponent(specs.join(","))}`);
   const [picked, setPicked] = useState("");
   const [said, setSaid] = useState("");
   const form = useSubmit(async (event) => {
     const mode = (event.submitter && event.submitter.value) || "add";
     setSaid("");
+    if (onRequest) { onRequest(mode, picked); setSaid(tr("Anotado no pedido.")); return; }
     const done = await post(TASKS, "project-link", { project: picked, [mode]: specs });
     setSaid(linkWords(done));
     res.reload();

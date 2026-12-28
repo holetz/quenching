@@ -44,12 +44,13 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "repair-set": "capture"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
+                  "owner": "scope", "due": "prioritize", "milestone-unlink": "plan",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
                   "milestone-order": "prioritize",
                   "epic-link": "plan",
                   "child-new": "capture", "epic-new": "capture", "epic-team": "scope",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
-                  "message": "capture", "place": "plan",
+                  "message": "capture",
                   "effort": "assign",
                   "project-new": "plan", "project-edit": "plan", "project-link": "plan", "project-remove": "plan"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
@@ -60,13 +61,13 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                       "portal message"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set", "milestone-order", "okr-set",
-                         "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date",
+                         "portal reorder", "portal rank", "portal due", "portal milestone-new", "portal milestone-date",
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link",
-                   "portal place", "portal project-new", "portal project-edit", "portal project-link",
-                   "portal project-remove"],
-          "scope": ["team", "area", "owner", "portal epic-team"],
+          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link",
+                   "portal milestone-unlink", "portal epic-link", "portal project-new", "portal project-edit",
+                   "portal project-link", "portal project-remove"],
+          "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"

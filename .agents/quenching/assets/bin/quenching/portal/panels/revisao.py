@@ -1,20 +1,19 @@
-"""The `revisao` panel: the notes a person has not read, and the open specs with no place.
+"""The `revisao` panel: the notes a person has not read, and what each open spec lacks for the Gantt.
 
 Every read and write is a verb run in this process through the `portal.store` loan (`notes`, `note`, `note-read`,
-`list --unplaced`, `place --batch`). The panel keeps no rule of its own about what is unread, what is open or who
-closes a question: it shows the flags the verbs answer. Opening marks nothing; only the `read` write does, with the
-ids the screen sends.
+`list`, `schedule`, `projects`). The panel keeps no rule of its own about what is unread, what is open or who
+closes a question: it shows the flags the verbs answer. Opening marks nothing, and no write marks a note as read but
+an answer to it: the PO flow is what marks.
 
 The reader is who runs the server, resolved by the verbs; the loan keys its kept answers by that identity.
 """
 from __future__ import annotations
 
-import json
 from typing import Any, Mapping
 
 from quenching.common.lent import borrow
 from quenching.portal.panel import Action, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary
-from quenching.portal.panels import marcos, tarefas
+from quenching.portal.panels import marcos, portfolio, projetos, tarefas
 from quenching.portal.panels.reading import LANES, lane, marked, spec_ref
 from quenching.portal.words import noted, shown_day, tr, trn
 
@@ -24,11 +23,10 @@ SUBJECTS = {"milestone": noted("Marco"), "dependency": noted("Dependência"), "e
             "risk": noted("Risco"), "question": noted("Pergunta"), "decision": noted("Decisão")}
 KINDS = {"spec": noted("Spec"), "milestone": noted("Marco"), "project": noted("Projeto")}
 PERIODS = ("7d", "30d", "90d")
-MAX_PLACE = 50
 #: The refusals of `notes` that mean this store keeps none.
 NO_NOTES = ("sp-note-unsupported", "sp-note-no-store")
-#: The refusals of `place` that name a spec that changed under the selection.
-RACE_CODES = ("sp-place-closed", "sp-not-found", "sp-unknown-id", "sp-git-stale-write")
+#: The levels listed as lacking something: an epic has no bar or effort of its own.
+LISTED_LEVELS = ("story", "feature")
 
 
 class Revisao(Panel):
@@ -38,7 +36,7 @@ class Revisao(Panel):
     order = 5
     icon = "notes"
     screen = True
-    source = noted("as notas e as specs sem lugar do store de specs")
+    source = noted("as notas e o que falta às specs abertas no store de specs")
     cli = f"{CQ} notes --unread --json"
     links = (Link("", noted("Revisão"), "notes"),)
 
@@ -63,13 +61,20 @@ class Revisao(Panel):
         try:
             self._unread(ctx)
         except Refused as error:
-            if error.code in NO_NOTES:
-                return tr("este store não guarda notas: a Revisão precisa do store git")
             return error.message
         return None
 
+    def _notes(self, ctx: PortalContext, *flags: str) -> dict | None:
+        """The answer of `notes`, or None for a store that keeps none."""
+        try:
+            return self._verb(ctx, "notes", *flags)
+        except Refused as error:
+            if error.code not in NO_NOTES:
+                raise
+            return None
+
     def _unread(self, ctx: PortalContext) -> list[dict]:
-        return self._verb(ctx, "notes", "--unread")["notes"]
+        return (self._notes(ctx, "--unread") or {"notes": []})["notes"]
 
     def _counted_elsewhere(self, ctx: PortalContext, unread: list[dict]) -> set[str]:
         """The unread notes Decidir already lists: an open question or decision is one thing to count."""
@@ -99,11 +104,10 @@ class Revisao(Panel):
                           since=min(n["at"] for n in unread), text=tr("Abrir não marca como lida."))]
 
     def reads(self):
-        return {"notes": self.notes, "unplaced": self.unplaced, "cited": self.cited}
+        return {"cards": self.cards, "notes": self.notes, "cited": self.cited}
 
     def writes(self):
-        return {"message": Action(self.message, "capture"), "read": Action(self.read, ""),
-                "place": Action(self.place, "plan")}
+        return {"message": Action(self.message, "capture")}
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def _names(self, ctx: PortalContext) -> dict[str, Any]:
@@ -166,11 +170,8 @@ class Revisao(Panel):
         for kind in ("milestone", "project"):
             if query.get(kind):
                 flags.append(f"--{kind}={marcos.element_id(query[kind])}")
-        try:
-            answer = self._verb(ctx, "notes", *flags)
-        except Refused as error:
-            if error.code not in NO_NOTES:
-                raise
+        answer = self._notes(ctx, *flags)
+        if answer is None:
             # a store that keeps no notes: the card of a spec, milestone or project has nothing to show
             return {"notes": [], "writable": False, "agent": False,
                     "reader": {"known": False, "single": False, "name": None}}
@@ -196,36 +197,56 @@ class Revisao(Panel):
             "cli": f"{CQ} notes --json",
         }
 
-    def unplaced(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
-        """The open specs with no milestone, project or due, each with what a note on it suggests."""
-        free = self._verb(ctx, "list", "--unplaced").get("specs") or []
+    def cards(self, ctx: PortalContext, _query: Mapping[str, str]) -> dict[str, Any]:
+        """One card per spec with unread notes or lacking what the Gantt needs, with the milestones and projects it
+        is in; the unread notes about a milestone or a project head that group."""
+        answer = self._notes(ctx)
         names = self._names(ctx)
-        notes = self._verb(ctx, "notes")["notes"]
-        about: dict[str, list[dict]] = {}
-        for note in notes:
-            if note["target"]["kind"] == "spec" and note["subject"] == "milestone":
-                about.setdefault(str(note["target"]["id"]), []).append(note)
+        specs = {str(s["id"]): s for s in self._verb(ctx, "list", "--full", "--phase=all").get("specs") or ()}
+        projects = {i: projetos.scope(self._verb, ctx, i) for i in names["project"]}
+        dated = {str(n["id"]) for n in self._verb(ctx, "schedule", "--all").get("nodes") or ()
+                 if portfolio._span(n) is not None}
 
-        def suggestion(spec_id: str) -> dict[str, Any] | None:
-            found = about.get(spec_id)
-            if not found:
-                return None
-            newest = sorted(found, key=lambda n: (n["at"], n["id"]), reverse=True)
-            for note in newest:
-                places = [r for r in (self._ref(names, x) for x in note["refs"])
-                          if r["kind"] in ("milestone", "project") and not r["missing"]]
-                if places:
-                    return {"text": note["text"], "places": places}
-            return {"text": newest[0]["text"], "places": []}
+        def missing(row: Mapping[str, Any]) -> list[str]:
+            if row.get("phase", "plans") != "plans" or row.get("level") not in LISTED_LEVELS:
+                return []
+            records = row.get("records") or {}
+            lacks = (("dates", str(row["id"]) not in dated),
+                     ("place", not (row.get("milestones") or row.get("due"))),
+                     ("effort", not (records.get("agentEffort") or records.get("humanEffort"))))
+            return [word for word, lacking in lacks if lacking]
 
+        def card(ident: str, notes: list[dict]) -> dict[str, Any]:
+            row = specs.get(ident) or {"id": ident}
+            return {"id": ident, "title": str(row.get("title") or ""), "notes": notes, "missing": missing(row),
+                    "milestones": [str(m) for m in row.get("milestones") or ()],
+                    "projects": [i for i, held in projects.items() if ident in held]}
+
+        notes = answer["notes"] if answer else []
+        texts = {n["id"]: n["text"] for n in notes}
+        about: dict[tuple[str, str], list[dict]] = {}
+        for note in sorted((n for n in notes if n["unread"]), key=lambda n: (n["at"], n["id"]), reverse=True):
+            row = {**self._row(names, note), "parent": texts.get(note.get("replyTo"))}
+            about.setdefault((row["target"]["kind"], row["target"]["id"]), []).append(row)
+        noted_specs = [card(ident, found) for (kind, ident), found in about.items() if kind == "spec"]
+        held = {c["id"] for c in noted_specs}
+        # an effort alone lists no spec: almost none records it
+        lacking = [c for c in (card(i, []) for i in specs if i not in held) if {"dates", "place"} & set(c["missing"])]
+        reader = answer["reader"] if answer else {"id": None, "single": False}
+        who = reader["id"]
+        milestones = sorted(names["milestone"].items(), key=lambda kv: (kv[1].get("due") or "9999-12-31", kv[0]))
         return {
-            "specs": [{"id": str(s["id"]), "title": str(s.get("title") or ""),
-                       "suggestion": suggestion(str(s["id"]))} for s in free],
-            "milestones": [[i, str(m.get("name") or i)] for i, m in names["milestone"].items()
-                           if not m.get("delivered")],
-            "projects": [[i, str(p.get("name") or i)] for i, p in names["project"].items()
-                         if p.get("state") != "done"],
-            "limit": MAX_PLACE, "writable": not ctx.read_only, "cli": f"{CQ} list --unplaced --json",
+            "cards": noted_specs + lacking,
+            "heads": [{"kind": kind, "id": ident, "label": found[0]["target"]["label"], "notes": found}
+                      for (kind, ident), found in about.items() if kind != "spec"],
+            "milestones": [[i, str(m.get("name") or i)] for i, m in milestones],
+            "projects": sorted(([i, str(p.get("name") or i)] for i, p in names["project"].items()),
+                               key=lambda p: p[1].lower()),
+            "kept": answer is not None,
+            "reader": {"known": who is not None, "single": reader["single"],
+                       "name": names["people"].get(who, who) if who and not reader["single"] else None},
+            "writable": not ctx.read_only, "agent": bool(self.loan().agent_run()),
+            "skipped": (answer or {}).get("skipped") or 0, "cli": f"{CQ} notes --unread --json",
         }
 
     def cited(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -295,54 +316,6 @@ class Revisao(Panel):
             # who answers has read it: the item leaves "Para ler" too. No person to mark for is no failure.
             self.loan().verb(ctx.root, ["note-read", str(reply)], None)
         return {"note": note["id"], "agent": note["agent"]}
-
-    def read(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Mark exactly the ids sent as read for the reader."""
-        self._writable(ctx)
-        ids = body.get("ids")
-        if not isinstance(ids, list) or not ids or not all(
-                isinstance(i, str) and i and not i.startswith("-") and "," not in i for i in ids):
-            raise Refused(422, "sp-portal-bad-input", tr("`ids` é uma lista de ids de nota"))
-        found = self._verb(ctx, "note-read", *ids)
-        return {"marked": found["marked"], "already": found["already"]}
-
-    def place(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Link the selected specs to a milestone or project, all or none."""
-        self._writable(ctx)
-        wanted = body.get("specs")
-        if not isinstance(wanted, list) or not wanted:
-            raise Refused(422, "sp-portal-bad-input", tr("selecione ao menos uma spec"))
-        specs = list(dict.fromkeys(spec_ref(s, "specs") for s in wanted))
-        if len(specs) > MAX_PLACE:
-            raise Refused(422, "sp-portal-bad-input", tr("no máximo {n} specs por vez", n=MAX_PLACE))
-        if not all(s.isdigit() for s in specs):
-            raise Refused(422, "sp-portal-bad-input", tr("só specs deste store podem ser ligadas"))
-        milestone = marcos.element_id(body["milestone"]) if body.get("milestone") else None
-        project = marcos.element_id(body["project"]) if body.get("project") else None
-        if not (milestone or project):
-            raise Refused(422, "sp-portal-bad-input", tr("escolha um marco ou um projeto"))
-        self.loan().fetch(ctx.root)
-        free = {str(s["id"]) for s in self._verb(ctx, "list", "--unplaced").get("specs") or ()}
-        if gone := [s for s in specs if s not in free]:
-            raise self._race(gone)
-        rows = [{"spec": int(s), **({"milestones": [milestone]} if milestone else {}),
-                 **({"project": project} if project else {})} for s in specs]
-        code, payload = self.loan().verb(ctx.root, ["place", f"--batch={json.dumps(rows)}"], None)
-        if code != 0 or payload.get("ok") is False:
-            ids = payload.get("ids") or [payload.get("spec", payload.get("id"))]
-            found = [str(i) for i in ids if i is not None and str(i) in specs]
-            if payload.get("code") in RACE_CODES and found:
-                raise self._race(found)
-            tarefas.Tarefas._refuse(payload)
-        return {"placed": specs}
-
-    @staticmethod
-    def _race(ids: list[str]) -> Refused:
-        named = ", ".join(f"#{i}" for i in ids)
-        return Refused(409, "sp-portal-place-conflict",
-                       tr("{list}: mudou depois da leitura, e nada foi gravado. Confira a seleção e tente de novo.",
-                          list=named),
-                       {"conflicts": ids})
 
 
 PANEL = Revisao()
