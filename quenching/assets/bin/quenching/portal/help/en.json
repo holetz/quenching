@@ -1,0 +1,1605 @@
+{
+ "groups": {"start": "Start", "core": "Everyday verticals", "align": "Align verticals", "platform": "Autonomy and platform"},
+ "pages": {
+  "o-que-e": {
+   "title": "What quenching is",
+   "summary": "What it takes care of in the repository, what a vertical is and where each thing lives.",
+   "facts": [],
+   "sections": [
+    {
+     "title": "In one sentence",
+     "blocks": [
+      {
+       "p": "Quenching is a set of commands and checks installed inside the repository. It gives people and AI agents the same way to plan, build, document and publish."
+      },
+      {
+       "p": "The agent does the work (Claude Code, Codex, OpenCode or Copilot). Quenching gives it the flows, and a command line tool, `cq`, that reads and writes in a predictable way."
+      }
+     ]
+    },
+    {
+     "title": "What a vertical is",
+     "blocks": [
+      {"p": "A vertical is an area of the repository quenching takes care of. Each one has a page in this help."},
+      {
+       "table": {
+        "head": ["Kind", "Which", "How it works"],
+        "rows": [
+         [
+          "With flows of its own",
+          "Specs, Git, Knowledge, Components",
+          "They are the core. They have everyday commands, such as creating a spec or opening a PR."
+         ],
+         [
+          "With an align",
+          "Design, Operations, Tests, Toolchain, Delivery, Open source",
+          "The align checks the area, proposes a plan and fixes it after your OK."
+         ],
+         [
+          "Check only",
+          "Flows, Security",
+          "They read what exists and point at what is missing. Security never fixes anything; Flows asks for a yes for almost every change."
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "Where each thing lives",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Place", "What it holds"],
+        "rows": [
+         [
+          "Branch `quenching`",
+          "The specs, the findings and the catalogues of the plan (people, teams, milestones). It stays out of the code tree."
+         ],
+         ["`/docs/`", "The knowledge of the project: standards, decisions, glossary, vision."],
+         ["`AGENTS.md`", "The short instructions every agent reads when it starts."],
+         ["`.agents/quenching.json`", "The configuration of the project."],
+         [
+          "`.agents/skills/` and `.agents/quenching/`",
+          "The installed commands and the `cq` tool. They are generated: do not edit them by hand."
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "What it is not",
+     "blocks": [
+      {
+       "ul": [
+        "It is not a security barrier: an agent with access to the terminal can still write files.",
+        "It does not replace the CI or the review of a person.",
+        "It does not choose for you what needs a decision, such as a license, the version of the language or how to publish."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": ""
+  },
+  "primeiros-passos": {
+   "title": "First steps",
+   "summary": "Install, check, look at the repository without changing anything and run the first align.",
+   "facts": [["Needs", "Git and Python 3.11 or newer"], ["What changes", "The install writes the commands and the settings of quenching. The rest changes only after your OK, in step 4"]],
+   "sections": [
+    {
+     "title": "From zero to the first align",
+     "blocks": [
+      {
+       "ol": [
+        "Install it in the repository, from a published version (replace `<tag>` with its number).",
+        "Check that the tool answers.",
+        "Read the state of the repository. This step writes nothing.",
+        "Run the align. It shows a plan for each area and writes only after your OK."
+       ]
+      },
+      {
+       "code": "uvx --from \"git+https://github.com/holetz/quenching@<tag>#subdirectory=quenching\" \\\n  cq deploy --target . --modules core --write\n\npython3 .agents/quenching/bin/cq --version"
+      },
+      {
+       "commands": [
+        [
+         "/quenching-align status",
+         "Reads every area and shows what is out of the standard.",
+         "\"how aligned is this repository?\""
+        ],
+        ["/quenching-align", "Checks, proposes a plan and fixes it after the OK.", "\"align the repo\""]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What to install",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Option", "Values"],
+        "rows": [
+         [
+          "`--modules`",
+          "`core` brings Specs, Git, Knowledge and Components. `all` brings every vertical. It also takes a list."
+         ],
+         [
+          "`--harness`",
+          "Which agents receive the commands: `claude`, `codex`, `opencode`. The default is all three."
+         ],
+         [
+          "`--runtime`",
+          "`vendor` copies the tool into the repository and works with no network. `uvx` uses the published version."
+         ]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "After the install",
+     "blocks": [
+      {
+       "ul": [
+        "Register the first idea: `/quenching-specs create` and the description of the problem.",
+        "Open this portal with `cq portal serve --open` to follow the specs.",
+        "Set how far the agents go on their own in Settings."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": ""
+  },
+  "alinhamento": {
+   "title": "Align",
+   "summary": "The cycle every vertical repeats: check, plan, ask for one OK, apply and verify.",
+   "facts": [["Command", "`/quenching-align`"], ["Writes", "Only after the OK"]],
+   "sections": [
+    {
+     "title": "How it works",
+     "blocks": [
+      {
+       "ol": [
+        "Check: the area runs its own check. If it is up to date, it stops here.",
+        "List: it gathers everything out of the standard, without writing.",
+        "Plan: it presents a single plan.",
+        "Wait for your OK. Without it, nothing changes.",
+        "Apply, and verify with the same check of the start."
+       ]
+      },
+      {"note": "Running it again is safe and cheap: in an area that is up to date, the align only checks and ends."}
+     ]
+    },
+    {
+     "title": "What asks for an OK of its own",
+     "blocks": [
+      {
+       "ul": [
+        "Any change that reaches the code of the product.",
+        "Any step that cannot be undone.",
+        "Almost everything of the Flows vertical, such as turning a protection on or changing a branch rule."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The order",
+     "blocks": [
+      {
+       "p": "With no area named, the align goes through all of them in this order, because each one feeds the next: Knowledge, Design, Components, Operations, Tests, Toolchain, Delivery, Open source and, last, Flows."
+      },
+      {
+       "commands": [
+        ["/quenching-align <area>", "Aligns one area only.", "\"align the tests\""],
+        ["/quenching-align status <area>", "Reads one area only, without writing.", "\"how are the tests?\""]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The three kinds of finding",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Kind", "What happens"],
+        "rows": [
+         ["Mechanical", "It has a single possible fix. The align fixes it."],
+         ["Structural", "It has a safe fix within a limit. The align fixes it and shows it."],
+         ["Of judgement", "It depends on a choice of yours. The align describes it and says which command closes it."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "How to read the result of a command",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Exit code", "Means"],
+        "rows": [
+         ["0", "All good."],
+         ["1", "It ran and found points to handle."],
+         ["2", "It refused: something is missing or the request is not valid. The message says how to solve it."]
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "words": ""
+  },
+  "specs": {
+   "title": "Specs",
+   "summary": "The plan of each change, from the problem to the merge, in a single document.",
+   "facts": [
+    ["Command", "`/quenching-specs`"],
+    ["Lives in", "branch `quenching`"],
+    ["Module", "`quenching-specs`"]
+   ],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "Each change has one document: what the problem is, what changes, how to validate it and which tasks to build. The agent builds from it, and each task becomes a commit."
+      },
+      {
+       "ul": [
+        "One place to know what is in progress, who decides and what is missing.",
+        "Work that another session or another agent can take up again.",
+        "The record of what was approved, by whom and how it ended.",
+        "Optional cards on GitHub or Azure Boards, updated from the spec."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The life of a spec",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Stage", "What happens", "Command"],
+        "rows": [
+         ["Capture", "A sentence or a plan becomes a spec.", "`create`"],
+         ["Design", "The agent fills in what is missing, asks what only you decide and asks for the OK.", "`develop`"],
+         ["Execution", "In an isolated copy of the code, one task at a time, with a test and a commit.", "`execute`"],
+         ["Review", "The whole diff is reviewed, and what was learned goes to `/docs/`.", "`conclude`"],
+         ["Concluded", "After the merge, the spec is archived.", "automatic"]
+        ]
+       }
+      },
+      {"note": "The stage is computed from the document. Nobody writes it by hand, so it does not go out of date."}
+     ]
+    },
+    {
+     "title": "Commands",
+     "blocks": [
+      {
+       "commands": [
+        ["/quenching-specs create", "Registers a problem, an idea or a plan.", "\"capture this problem\""],
+        [
+         "/quenching-specs develop <id>",
+         "Completes and discusses the spec until it is ready to build.",
+         "\"refine the spec\""
+        ],
+        ["/quenching-specs execute <id>", "Builds the tasks.", "\"build this spec\""],
+        ["/quenching-specs conclude <id>", "Reviews, documents and closes.", "\"conclude the spec\""],
+        ["/quenching-specs triage", "Puts the open specs in order of priority.", "\"rank the backlog\""],
+        ["/quenching-specs status", "Shows what is open, or the state of one spec.", "\"how is the spec?\""],
+        [
+         "/quenching-specs po",
+         "Proposes dates, priorities and next items. You confirm each one.",
+         "\"what is critical now?\""
+        ],
+        ["/quenching-specs findings", "Asks about the findings that wait for a decision.", "\"answer the findings\""],
+        [
+         "/quenching-specs handoff",
+         "Sums up the conversation for another session to go on.",
+         "\"prepare the next session\""
+        ],
+        ["/quenching-specs board", "Opens this portal.", "\"show the board\""]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Epic, feature, spec and task",
+     "blocks": [
+      {
+       "ul": [
+        "Epic: a large result, which gathers features or specs.",
+        "Feature: a part that can be delivered, which gathers specs.",
+        "Spec: the smallest unit with a plan, an approval and a PR of its own.",
+        "Task: one step inside the spec, with one commit."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What to expect",
+     "blocks": [
+      {
+       "ul": [
+        "When no decision depends on you, the agent approves the plan and goes on. When one does, it asks first.",
+        "In a run of a list of specs, the ones of low complexity go on without your OK. In an epic, only the approved ones do. The limit is under Autonomy, in Settings.",
+        "The merge is always the last action.",
+        "A block only you can solve shows up in the portal, under what waits for you."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "plan backlog board user story card"
+  },
+  "git": {
+   "title": "Git",
+   "summary": "Branches, commits, PRs, merge and release, with the protections that avoid losing work.",
+   "facts": [["Command", "`/quenching-git`"], ["Module", "`quenching-git`"], ["Align", "None. Flows is what checks it"]],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "A flow for each moment of the work with Git, following the conventions of your project where they exist."
+      },
+      {
+       "ul": [
+        "Each spec in a worktree of its own: a separate folder, so two fronts do not mix.",
+        "Messages, branch names and PRs in the format of the project.",
+        "A release conducted in steps, which any session can take up again."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Everyday commands",
+     "blocks": [
+      {
+       "commands": [
+        ["/quenching-git branch", "Sets the work apart in a worktree or a branch.", "\"create a worktree\""],
+        ["/quenching-git commit", "Commits what is already staged.", "\"commit this\""],
+        [
+         "/quenching-git commit-incremental",
+         "Splits the pending changes into coherent commits.",
+         "\"split into commits\""
+        ],
+        ["/quenching-git pr-create", "Sends the branch and opens the PR.", "\"open a PR\""],
+        ["/quenching-git pr-status", "Shows checks, reviews and whether it can be merged.", "\"how is the PR?\""],
+        [
+         "/quenching-git pr-review",
+         "Handles the open comments of the PR, one at a time.",
+         "\"address the comments\""
+        ],
+        ["/quenching-git merge", "Takes the branch to its base.", "\"merge this branch\""],
+        ["/quenching-git sync", "Updates the branch with its base.", "\"update with main\""],
+        [
+         "/quenching-git conflict-resolve",
+         "Solves a merge stopped on a conflict, keeping the intent of both sides.",
+         "\"resolve the conflict\""
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Only when you ask by name",
+     "blocks": [
+      {
+       "commands": [
+        ["/quenching-git push", "Publishes the branch without opening a PR.", "\"push\""],
+        ["/quenching-git revert", "Undoes a commit with another commit.", "\"revert\""],
+        [
+         "/quenching-git cleanup",
+         "Lists branches and worktrees nobody needs and deletes the ones you choose.",
+         "\"cleanup\""
+        ],
+        [
+         "/quenching-git promote",
+         "Takes the integration branch, or only the chosen specs, to the primary one.",
+         "\"promote\""
+        ],
+        [
+         "/quenching-git release",
+         "Conducts the release: select, test, promote, publish and bring back.",
+         "\"release\""
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What is stopped",
+     "blocks": [
+      {
+       "ul": [
+        "A commit that names an AI agent as co-author.",
+        "A write or a commit straight to a protected branch, when the protection is on.",
+        "`git add` of everything at once: it gives a warning.",
+        "A secret in a commit or a push: it warns or blocks, as configured."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "branch commit merge pull request release worktree"
+  },
+  "conhecimento": {
+   "title": "Knowledge",
+   "summary": "The documentation of the project in /docs/, always in the same format and with an owner for each piece of information.",
+   "facts": [["Command", "`/quenching-knowledge`"], ["Lives in", "`/docs/`"], ["Module", "`quenching-knowledge`"]],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "A `/docs/` folder with the same structure in every repository. People find what they look for, and agents read only the part they need."
+      },
+      {
+       "ul": [
+        "Each rule written in one place only, saying whether it is already proven or not.",
+        "A single glossary with the terms of the project.",
+        "What a spec taught goes back to the documentation when it closes."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What goes in each folder",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Folder", "What it holds"],
+        "rows": [
+         ["`standards/`", "How the team works: architecture, code, names, tests, Git."],
+         ["`decisions/`", "Decisions taken, and why."],
+         ["`catalog/`", "The data of the project: systems, schemas and tables."],
+         ["`vision/`", "Where each area is going."],
+         [
+          "`documentation/`, `how-to/`, `tutorials/`",
+          "Explanations, recipes and step by step guides for who uses it."
+         ],
+         ["`concepts/`", "General knowledge that holds beyond this repository."],
+         ["`external/`", "Tools, libraries and norms from outside."],
+         ["`glossary.md`", "The terms, in alphabetical order."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "Commands",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align knowledge",
+         "Puts `/docs/` in the format and gathers what is scattered.",
+         "\"align the docs\""
+        ],
+        [
+         "/quenching-knowledge add",
+         "Registers a standard or another document in the right place.",
+         "\"add a standard\""
+        ],
+        [
+         "/quenching-knowledge learn",
+         "Keeps something learned that holds beyond the project.",
+         "\"record what we learned\""
+        ],
+        ["/quenching-knowledge define", "Creates or adjusts a term of the glossary.", "\"define this term\""],
+        [
+         "/quenching-knowledge glossary-backfill",
+         "Looks for terms in use and never defined.",
+         "\"backfill the glossary\""
+        ],
+        [
+         "/quenching-knowledge import",
+         "Brings files, folders or pages into the documentation, with their source.",
+         "\"import this source\""
+        ],
+        [
+         "/quenching-knowledge import-memory",
+         "Moves the memory of the agent to `/docs/` and empties it.",
+         "\"import the memory\""
+        ],
+        ["/quenching-knowledge status", "Shows what conforms and what left the format.", "\"how are the docs?\""]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "ul": [
+        "A document with no type, or with the wrong type for its folder.",
+        "A folder with no index, an index that points at a file that does not exist and a document nobody cites.",
+        "`AGENTS.md` with rules that should be in `/docs/`."
+       ]
+      },
+      {"code": "python3 .agents/quenching/bin/cq knowledge validate docs"}
+     ]
+    }
+   ],
+   "words": "documentation docs glossary OKF standards"
+  },
+  "componentes": {
+   "title": "Components",
+   "summary": "The commands, subagents and hooks of the repository: create, review and measure.",
+   "facts": [["Command", "`/quenching-components`"], ["Lives in", "`.agents/skills/`"], ["Module", "`quenching-components`"]],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "The way to create the project's own automation for agents, with the same rules quenching uses on itself."
+      },
+      {
+       "ul": [
+        "One file for each command, with a copy generated for each agent.",
+        "A short `AGENTS.md`, which points at `/docs/`.",
+        "A measure of how much context each command costs and whether it does help."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The pieces",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Piece", "When to use it"],
+        "rows": [
+         ["Command (skill)", "Work that repeats and has steps."],
+         ["Subagent", "A part of the work that runs in a separate context, with fewer permissions."],
+         ["Hook", "Something that has to be checked every time, without counting on the agent to remember."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "Commands",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align components",
+         "Organises the folder of commands and reviews each text.",
+         "\"align the commands\""
+        ],
+        ["/quenching-components rules", "Shows the rules for writing a piece.", "\"how do I write a skill?\""],
+        ["/quenching-components command-new", "Creates or edits a command.", "\"create a command\""],
+        ["/quenching-components agent-new", "Creates or edits a subagent.", "\"create a subagent\""],
+        [
+         "/quenching-components hook-new",
+         "Wires a hook. By default it warns; it blocks only if you ask.",
+         "\"wire a hook\""
+        ],
+        [
+         "/quenching-components command-eval",
+         "Compares the result with and without the command.",
+         "\"does this command help?\""
+        ],
+        [
+         "/quenching-components command-retro",
+         "Reads a session and shows what the command cost and where it went wrong.",
+         "\"what did this command cost?\""
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Pieces of other verticals",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-components entrypoint-new",
+         "Creates an operation script. It uses the Operations vertical.",
+         "\"create an entrypoint\""
+        ],
+        [
+         "/quenching-components layer-new",
+         "Creates a test layer. It uses the Tests vertical.",
+         "\"create a test layer\""
+        ],
+        [
+         "/quenching-components genre-new",
+         "Creates a kind of document with a layout. It uses the Design vertical.",
+         "\"create an editorial genre\""
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "ul": [
+        "A command with a long description, or one that is taken for another.",
+        "A command nobody used in the configured period. It only points at it: deleting is your decision.",
+        "A generated copy that differs from the original."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "skill skills hook subagent command AGENTS.md"
+  },
+  "design": {
+   "title": "Design",
+   "summary": "Colors, fonts and sizes in a single source, from which the files for web, documents and code come out.",
+   "facts": [["Command", "`/quenching-align design`"], ["Lives in", "`/.design/tokens.json`"], ["Module", "`quenching-design`"]],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "The look of the project lives in `/.design/tokens.json`, in the open DTCG format. Quenching generates the rest from it."
+      },
+      {
+       "table": {
+        "head": ["For", "Generated files"],
+        "rows": [
+         ["Design tools", "`PRODUCT.md`, `DESIGN.md`"],
+         ["Documents", "`MEDIUM.md` and the documents of each genre in HTML, Typst or PDF"],
+         ["Code", "`tokens.css`, `tokens.typ`, `tokens.py`"]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align design",
+         "Installs the base or brings what was generated up to date.",
+         "\"align the design\""
+        ],
+        [
+         "/quenching-align status design",
+         "Shows whether the generated files match the source.",
+         "\"how is the design?\""
+        ],
+        ["cq design build", "Generates every file again.", "in the terminal"],
+        ["cq design import", "Brings a `DESIGN.md` made outside into the source.", "in the terminal"],
+        ["cq design render", "Puts together a document in HTML, Typst or PDF.", "in the terminal"]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "ul": [
+        "A generated file that is missing or was edited by hand.",
+        "Text contrast below the level the project requires.",
+        "A font or an image that is cited and does not exist, and an image nobody uses.",
+        "A color of the tokens repeated by hand in the non-web files the project declares."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What stays with you",
+     "blocks": [
+      {
+       "ul": [
+        "Choosing the look. The starter package is only a starting point.",
+        "Deciding which side holds when `DESIGN.md` and the source differ."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "tokens colors fonts brand visual"
+  },
+  "operacoes": {
+   "title": "Operations",
+   "summary": "The scripts of the project in one place, with predictable names and a generated registry.",
+   "facts": [
+    ["Command", "`/quenching-align ops`"],
+    ["Lives in", "the folder declared in `ops.opsRoot`"],
+    ["Module", "`quenching-ops`"]
+   ],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "Who arrives at the project finds the scripts, knows which ones still hold and runs them all the same way."
+      },
+      {
+       "ul": [
+        "One folder of operations and a single door to call the scripts: `pyproject.toml`, `justfile` or `Taskfile.yml`.",
+        "A generated registry with each script and its state.",
+        "The retired ones stay visible in `_archive/`, apart from the active ones."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What is expected of each script",
+     "blocks": [
+      {
+       "ul": [
+        "To be reached by the door and listed in the registry.",
+        "To exit 0 for success, 1 for findings and 2 for wrong use.",
+        "To send data to the standard output and messages to the error one.",
+        "To show a preview before writing to a system outside."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align ops",
+         "Checks, updates the registry and makes the safe repairs.",
+         "\"align the operations\""
+        ],
+        ["/quenching-align status ops", "Shows scripts, their state and the findings.", "\"how are the scripts?\""],
+        [
+         "/quenching-components entrypoint-new",
+         "Creates a new script already in the format.",
+         "\"create an entrypoint\""
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Finding", "Who solves it"],
+        "rows": [
+         ["A script outside the registry, or a registry out of date", "The align"],
+         ["A script with no defined exit code", "The align"],
+         ["A script that writes with no preview", "You"],
+         ["A script the door does not reach", "You: wire it, archive it or remove it"],
+         ["A check commented out in the code", "You: turn it back on or declare it off"]
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "words": "scripts ops automation registry"
+  },
+  "testes": {
+   "title": "Tests",
+   "summary": "Test layers, coverage and cost declared, so the agent knows what to run and when.",
+   "facts": [
+    ["Command", "`/quenching-align proof`"],
+    ["Lives in", "`tests/`, or the folder in `proof.proofRoot`"],
+    ["Module", "`quenching-proof`"]
+   ],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "The project says which tests exist, what each layer reaches and how much it costs to run. With that, the agent runs the smallest test that answers the question."
+      },
+      {
+       "table": {
+        "head": ["Moment", "What runs"],
+        "rows": [
+         ["In each task", "Only the tests of what the task changed."],
+         ["When the spec closes", "The tests the branch affects."],
+         ["In the CI", "The whole suite, or the part the project declares."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "Layers",
+     "blocks": [
+      {
+       "p": "The suggested names are `unit`, `contract`, `data` and `integration`. The project may use others. Each layer declares what it reaches, how long it may take and whether it is required."
+      }
+     ]
+    },
+    {
+     "title": "Coverage",
+     "blocks": [
+      {
+       "p": "The coverage floor only goes up. It starts at the value measured today and stops a change from lowering it."
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align proof",
+         "Checks and makes the safe repairs. It does not run the suite.",
+         "\"align the tests\""
+        ],
+        ["/quenching-align status proof", "Shows layers, floors and findings.", "\"how are the tests?\""],
+        [
+         "/quenching-components layer-new",
+         "Creates a layer and proposes which tests to move.",
+         "\"create a test layer\""
+        ],
+        ["cq proof run", "Runs one of the declared scopes and records what it proved.", "in the terminal"]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Finding", "Who solves it"],
+        "rows": [
+         ["The index of the tests is out of date", "The align"],
+         ["A fixture repeated in several files", "The align"],
+         ["Coverage with no floor", "The align"],
+         ["A test outside every layer", "You"],
+         ["Code no measure reaches", "You"],
+         ["No CI running the tests", "You"],
+         ["A cost not declared, or the same command for the task and for the closing", "You"]
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "words": "proof coverage suite pytest CI"
+  },
+  "ferramentas": {
+   "title": "Toolchain",
+   "summary": "Dependencies, version locks and the configuration of the tools, coherent with each other.",
+   "facts": [
+    ["Command", "`/quenching-align toolchain`"],
+    ["Reads", "`pyproject.toml`, `uv.lock`, `package.json` and the like"],
+    ["Module", "`quenching-toolchain`"]
+   ],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "ul": [
+        "The same version of the language in the project, in the CI and on the machine.",
+        "A dependency lock up to date with what was declared.",
+        "Each configuration in one file only.",
+        "A list of what has a new version or a known vulnerability."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align toolchain",
+         "Checks, and fixes locks and repeated configuration.",
+         "\"align the toolchain\""
+        ],
+        ["/quenching-align status toolchain", "Shows what exists and the findings.", "\"how are the dependencies?\""],
+        [
+         "cq toolchain outdated",
+         "Lists new versions and known vulnerabilities of `uv`, npm and GitHub Actions.",
+         "in the terminal"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Finding", "Who solves it"],
+        "rows": [
+         ["A version lock out of date", "The align"],
+         ["The same configuration in two files", "The align"],
+         [
+          "A version of the language that differs between the project and the CI",
+          "The align, if the project already says which one holds"
+         ],
+         ["A tool with no fixed version", "The align, if there is a version in use"],
+         ["Worktrees going into the published package", "You"]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "What stays with you",
+     "blocks": [{"p": "Choosing the version of the language, the test framework, the formatter and the pace of the updates."}]
+    }
+   ],
+   "words": "dependencies lock versions uv npm vulnerability"
+  },
+  "entrega": {
+   "title": "Delivery",
+   "summary": "The CI and publishing pipelines: whether each step runs and is put together well.",
+   "facts": [
+    ["Command", "`/quenching-align delivery`"],
+    ["Reads", "GitHub Actions or Azure Pipelines"],
+    ["Module", "`quenching-delivery`"]
+   ],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "It reads the pipeline files and shows what never runs, what runs with no setup and what is spent for nothing. It runs no pipeline."
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align delivery",
+         "Checks and fixes how the pipelines are put together.",
+         "\"align the pipelines\""
+        ],
+        ["/quenching-align status delivery", "Shows pipelines, reached steps and findings.", "\"how is the CI?\""]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Finding", "Who solves it"],
+        "rows": [
+         ["A trigger or a step that is never reached", "The align"],
+         ["A job that uses the code without checking out the repository", "The align"],
+         ["A job without the language or the dependencies installed", "The align"],
+         ["A write permission in the pipeline", "You"],
+         ["A PR whose new commit does not cancel the previous run", "You: the fix comes ready to paste"],
+         ["A job with no time limit", "You: the fix comes ready to paste"]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "What stays with you",
+     "blocks": [
+      {
+       "p": "Provider, environments, promotion, publishing and permissions. Quenching shows the evidence and does not choose."
+      }
+     ]
+    }
+   ],
+   "words": "pipeline CI CD actions azure deploy"
+  },
+  "codigo-aberto": {
+   "title": "Open source",
+   "summary": "License, contribution guide and governance, and the check before a repository is opened.",
+   "facts": [["Command", "`/quenching-align opensource`"], ["Module", "`quenching-opensource`"]],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "ul": [
+        "The files the community expects, from known templates.",
+        "The level reached in the OSPS Baseline, the reference of the OpenSSF for open projects.",
+        "A full check before the repository is made public."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-align opensource",
+         "Shows what is missing and writes the files you approve.",
+         "\"prepare it for open source\""
+        ],
+        [
+         "/quenching-align status opensource",
+         "Shows the level, what is missing and what stops the publication.",
+         "\"can we open this repository?\""
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "Before it is made public",
+     "blocks": [
+      {
+       "p": "The check looks for secrets in the files and in the history, internal names, terms you declare and the state of the license. It tells apart what stops it, what is a warning and what could not be measured. The decision to publish is always yours."
+      }
+     ]
+    },
+    {
+     "title": "The files",
+     "blocks": [
+      {
+       "table": {
+        "head": ["File", "What you have to tell"],
+        "rows": [
+         ["`LICENSE`", "The license, the year and who holds the rights"],
+         ["`CONTRIBUTING.md`", "The name of the project and where to talk"],
+         ["`CODE_OF_CONDUCT.md`", "A contact"],
+         ["`SUPPORT.md`", "Where to ask for help"],
+         ["Governance and `CODEOWNERS`", "Who maintains and who reviews"],
+         ["Issue and PR templates", "Nothing"]
+        ]
+       }
+      },
+      {"note": "A file that already exists is never overwritten."}
+     ]
+    }
+   ],
+   "words": "opensource license community public"
+  },
+  "fluxos": {
+   "title": "Flows",
+   "summary": "Compares how the project uses branches, CI, release and specs with what is recommended.",
+   "facts": [
+    ["Command", "`/quenching-align flows`"],
+    ["Reads", "Git, configuration and specs"],
+    ["Module", "comes with `quenching-specs`"]
+   ],
+   "sections": [
+    {
+     "title": "What it delivers",
+     "blocks": [
+      {
+       "p": "A table with what is out of the recommended, the evidence and the fix. Almost every fix asks for a yes of its own, because it changes how the team works."
+      }
+     ]
+    },
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "commands": [
+        ["/quenching-align flows", "Shows the table and asks item by item.", "\"check the git flows\""],
+        ["/quenching-align status flows", "Only shows the table.", "\"how are the flows?\""]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "What it checks",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Point", "Why it matters"],
+        "rows": [
+         ["A check that is not required on the branch", "A PR with a red test can be merged."],
+         ["The CI proves the same code twice", "Twice the time and the cost."],
+         ["Protections turned off", "A commit straight to the primary branch goes through."],
+         ["Git hooks inactive in this clone", "A secret or a message out of the format goes through with no warning."],
+         ["A release stopped halfway", "A tag with no publication, or a promotion with no way back."],
+         ["`CHANGELOG.md` edited in each PR", "A conflict at each merge."],
+         ["A configuration key nobody reads", "It looks on and does nothing."]
+        ]
+       }
+      }
+     ]
+    }
+   ],
+   "words": "protected branch release"
+  },
+  "seguranca": {
+   "title": "Security",
+   "summary": "Security questions answered with evidence, without changing anything.",
+   "facts": [["Command", "`/quenching-align status security`"], ["Writes", "Never"], ["Module", "`quenching-security`"]],
+   "sections": [
+    {
+     "title": "What it answers",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Question", "Where it looks"],
+        "rows": [
+         ["Do the pipelines ask only for the permission they need?", "CI files"],
+         ["Are the secret files ignored by Git?", "`.gitignore`"],
+         [
+          "Does anybody follow the vulnerabilities of the dependencies?",
+          "Dependabot, Renovate or `cq toolchain outdated`"
+         ],
+         ["Is it clear who reviews what?", "`CODEOWNERS`"],
+         ["Does the agent have too much permission?", "`.claude/settings.json` and `.mcp.json`"],
+         ["Can it be merged with no CI?", "`shared.ci.enforce`"],
+         ["Would a secret be stopped at the commit?", "Git hooks and `shared.git.leakCheck`"]
+        ]
+       }
+      },
+      {
+       "p": "Each answer says whether it is present, missing or not measured. No value of a secret shows in the report."
+      }
+     ]
+    },
+    {
+     "title": "Look for secrets",
+     "blocks": [
+      {"code": "python3 .agents/quenching/bin/cq security leak --all"},
+      {"p": "It checks every versioned file. With the Git hooks on, the same search runs at each commit and push."}
+     ]
+    },
+    {
+     "title": "The limit",
+     "blocks": [
+      {
+       "note": "The protections of quenching avoid carelessness. They do not contain an agent with bad intent: for that, use the permissions of the agent and an isolated environment."
+      }
+     ]
+    }
+   ],
+   "words": "secret permission leak"
+  },
+  "execucao-autonoma": {
+   "title": "Autonomous execution",
+   "summary": "What the agent does without asking, who checks the work and where it stops.",
+   "facts": [["Who decides the limit", "The autonomy settings"], ["Default", "Specs of low complexity run on their own"]],
+   "sections": [
+    {
+     "title": "Four ways to delegate",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Way", "When to use it", "Command"],
+        "rows": [
+         ["A spec", "You already know what you want ready.", "`/quenching-specs execute <id>`"],
+         [
+          "An epic, a milestone or a queue",
+          "Several specs, respecting what depends on what.",
+          "`/quenching-specs orchestrate <id>`"
+         ],
+         [
+          "Autopilot",
+          "A run in which the agent finds what to improve, builds and reviews.",
+          "`/quenching-specs autopilot`"
+         ],
+         [
+          "A map of improvements",
+          "You want the list of what to improve, as an epic, before any building.",
+          "`/quenching-specs improve`"
+         ]
+        ]
+       }
+      },
+      {
+       "note": "The autopilot runs only when you call it by name. Calling it authorises building, opening PRs and merging during the run."
+      }
+     ]
+    },
+    {
+     "title": "Who works",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Agent", "Role"],
+        "rows": [
+         ["Orchestrator", "Splits the work in waves and accepts or refuses each delivery. It edits no code."],
+         ["Runner", "Builds one spec in a worktree of its own."],
+         ["Verifier", "Checks Git and the spec before accepting. It only reads."],
+         ["Scout", "Maps the code and the standards before the start. It only reads."],
+         ["Reviewer", "Looks for defects in the whole and reports only what it reproduced. It only reads."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "The limits",
+     "blocks": [
+      {
+       "ul": [
+        "Complexity: above the configured limit, the spec waits for a person.",
+        "Merge: the policy says which PRs are merged without asking.",
+        "How many work at once and how many agents a run starts have a ceiling.",
+        "A decision that widens permissions or executable code stays with you."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "When it stops",
+     "blocks": [
+      {
+       "ul": [
+        "A decision only you can take is missing. It shows up in the portal, under what waits for you.",
+        "The machine is at its limit.",
+        "An action with no way back that you did not authorise."
+       ]
+      }
+     ]
+    }
+   ],
+   "words": "autopilot autonomy orchestrator agents workers"
+  },
+  "protecoes": {
+   "title": "Protections",
+   "summary": "The hooks that check what the agent does, and what each one warns about or refuses.",
+   "facts": [["Installed by", "`cq deploy`"], ["If a hook fails", "The work goes on"]],
+   "sections": [
+    {
+     "title": "During the session",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Moment", "What it checks", "Effect"],
+        "rows": [
+         [
+          "A command in the terminal",
+          "`git push --force` with no lease, a merge that ignores the rules, a branch switch in the main folder",
+          "Refuses"
+         ],
+         ["A command in the terminal", "A push that publishes", "Asks"],
+         ["A command in the terminal", "`git add` of everything", "Warns"],
+         ["A commit or PR message", "An AI agent as co-author", "Refuses"],
+         ["The edit of a file", "A file generated by quenching, a text with a secret, or the main folder when the session works in a worktree", "Refuses"],
+         ["The start of the session", "An incomplete install, an old version or inactive Git hooks", "Warns"],
+         ["The end of the turn", "Code changed and no test run, when the project declares its tests", "Reminds"]
+        ]
+       }
+      },
+      {"p": "Some of them depend on a key turned on in Settings, such as the branch switch in the main folder."}
+     ]
+    },
+    {
+     "title": "In the Git hooks",
+     "blocks": [
+      {
+       "p": "They hold for people and agents, in each clone that turns them on. They check secrets, the e-mail of the author, the format of the message, protected branches and the test beside the code."
+      },
+      {"code": "python3 .agents/quenching/bin/cq git hooks --write"}
+     ]
+    },
+    {
+     "title": "Add a protection of yours",
+     "blocks": [
+      {
+       "p": "A project declares hooks of its own in `shared.dispatch`. They run after the ones of quenching and do not undo a refusal of its."
+      },
+      {"commands": [["/quenching-components hook-new", "Creates and wires a hook.", "\"wire a hook\""]]}
+     ]
+    }
+   ],
+   "words": "hooks guard block refusal"
+  },
+  "achados": {
+   "title": "Findings",
+   "summary": "What a review or a run found and still needs a destination.",
+   "facts": [["Command", "`/quenching-specs findings`"], ["Lives in", "branch `quenching`"]],
+   "sections": [
+    {
+     "title": "What it is for",
+     "blocks": [
+      {
+       "p": "A defect seen outside the scope of the spec is not lost in the conversation: it becomes a finding, with an effect, a severity and a recommendation."
+      }
+     ]
+    },
+    {
+     "title": "States",
+     "blocks": [
+      {
+       "table": {
+        "head": ["State", "Means"],
+        "rows": [
+         ["Open", "Still with no destination."],
+         ["Waiting", "A person has to choose between 2 to 4 options."],
+         ["In repair", "A spec or a branch is fixing it."],
+         ["Became a spec", "An open spec takes care of it."],
+         ["Resolved", "Fixed. A severe finding asks for the proof: the commit, the spec or your word."],
+         ["Dismissed", "It was no problem. The reason is recorded."],
+         ["Returned", "It was a defect of quenching itself, and was taken to its repository."]
+        ]
+       }
+      },
+      {"p": "After 30 days in the same state with no open spec taking care of it, it comes back for a decision."}
+     ]
+    },
+    {
+     "title": "What only a person does",
+     "blocks": [{"ul": ["Answer a finding that is waiting.", "Dismiss a severe finding, or lower its severity."]}]
+    }
+   ],
+   "words": "review defect"
+  },
+  "carga-da-maquina": {
+   "title": "Machine load",
+   "summary": "Before heavy work, the agent checks whether the machine can take it, and waits if it has to.",
+   "facts": [["Command", "`cq config machine`"], ["Stops what is already running", "Never"]],
+   "sections": [
+    {
+     "title": "What makes it wait",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Signal", "Default limit"],
+        "rows": [
+         ["Busy disk", "More than 25% of the time waiting"],
+         ["Free memory", "Less than 4 GB or 15% of the total, whichever is lower"],
+         ["Disk space", "Less than 2 GB"],
+         ["Disk in memory, on Linux", "Less than 1.5 GB or 15% of the total, whichever is lower"],
+         ["Temperature of the SSD", "74 °C"],
+         ["Graphics card, when used", "90% of use or of memory"]
+        ]
+       }
+      },
+      {"p": "CPU and memory pressure only show in the reading, unless you set a limit."}
+     ]
+    },
+    {
+     "title": "Use it in your test command",
+     "blocks": [
+      {"code": "cq config machine --wait && <your test command>"},
+      {
+       "p": "It waits up to 5 minutes. If the machine is still busy, it exits with code 75, which does not mean a red test. When space is missing, it exits at once and says what to free, because waiting does not help."
+      }
+     ]
+    }
+   ],
+   "words": "cpu memory temperature disk wait"
+  },
+  "portal": {
+   "title": "Portal",
+   "summary": "The screens to follow, decide and configure, and how a project adds its own.",
+   "facts": [["Open", "`cq portal serve --open`"], ["Who has access", "Only this machine, by default"]],
+   "sections": [
+    {
+     "title": "The screens of quenching",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Screen", "What for"],
+        "rows": [
+         ["Home", "What waits for you and what happened today."],
+         ["Board", "The specs by stage and in order of priority, and the page of each one."],
+         ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
+         ["OKRs", "The objectives, and what each spec delivered to them."],
+         ["Review", "The unread notes and the specs with no place in the plan yet."],
+         ["Settings", "Every key, with its value in each layer."],
+         ["Deploy", "Installed modules and the update."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "What a project can add",
+     "blocks": [
+      {
+       "ul": [
+        "Screens and sections in the menu.",
+        "Items in the search, cards on Home and notices in the bell.",
+        "Settings, with the layers each one takes.",
+        "Pages and groups in this help, and a note of the project on a page of quenching."
+       ]
+      },
+      {
+       "p": "The project does it with a program of its own that uses `quenching.portal.host`. `cq portal serve` never loads code of the project."
+      }
+     ]
+    },
+    {
+     "title": "Approve in the portal",
+     "blocks": [{"p": "A portal opened by an agent does not approve specs. To approve, open the portal in your own terminal."}]
+    }
+   ],
+   "words": "screen panel extension"
+  },
+  "configuracao": {
+   "title": "Configuration",
+   "summary": "Where each value is kept, and which one holds when there is more than one.",
+   "facts": [["Screen", "Settings"], ["Command", "`cq config show`"]],
+   "sections": [
+    {
+     "title": "The layers",
+     "blocks": [
+      {
+       "table": {
+        "head": ["Layer", "File", "Holds for"],
+        "rows": [
+         ["User", "`~/.config/quenching/config.json`", "You, in every project"],
+         ["Project", "`.agents/quenching.json`", "Everybody in the repository"],
+         ["Branch", "`quenching.json`, on the branch `quenching`", "The catalogues of the specs"],
+         ["Local", "`.agents/quenching.local.json`", "This folder, on this machine only"]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "Which value holds",
+     "blocks": [
+      {"p": "It depends on what the key describes, and not every key takes every layer."},
+      {
+       "table": {
+        "head": ["The key describes", "Who wins"],
+        "rows": [
+         ["A rule of the project", "Only the Project sets it (or the Branch, for the keys of the specs)."],
+         ["A preference the project may rule", "Project wins over Local, which wins over User."],
+         ["A limit of the machine", "Local wins over Project, which wins over User."],
+         ["Something private to the machine", "Local wins over User. The Project is ignored."]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "In the terminal",
+     "blocks": [
+      {
+       "code": "cq config show --effective\ncq config set shared.autonomy.maxWorkers 2 --layer local\ncq config unset shared.autonomy.maxWorkers --layer local"
+      }
+     ]
+    }
+   ],
+   "words": "settings scope user project local key value"
+  },
+  "cq": {
+   "title": "The cq tool",
+   "summary": "The command line behind everything, and the MCP server that offers it to agents.",
+   "facts": [["Lives in", "`.agents/quenching/bin/cq`"], ["Needs", "Python 3.11 or newer, with no dependencies"]],
+   "sections": [
+    {
+     "title": "How to use it",
+     "blocks": [
+      {
+       "p": "Each vertical is a group of commands. `--help` shows the ones of each, and `--json` answers in a machine format."
+      },
+      {
+       "table": {
+        "head": ["Command", "Shows"],
+        "rows": [
+         ["`cq doctor`", "Whether the machine has what quenching needs"],
+         ["`cq specs list`", "The open specs"],
+         ["`cq specs next --front --table`", "What to do next, in order"],
+         ["`cq git state`", "The state of the working folder"],
+         ["`cq config show --effective`", "Each value in force and where it comes from"],
+         ["`cq deploy --check`", "Whether the install is up to date"]
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "title": "MCP server",
+     "blocks": [
+      {
+       "p": "The same set reaches the agents as MCP tools, split into reads, writes and external actions. The install already registers the server."
+      }
+     ]
+    }
+   ],
+   "words": "cli terminal mcp server command line"
+  },
+  "atualizar": {
+   "title": "Update and remove",
+   "summary": "Bring a new version, check the install and uninstall without leaving anything behind.",
+   "facts": [],
+   "sections": [
+    {
+     "title": "Update",
+     "blocks": [
+      {
+       "ol": [
+        "Run the install again from the new version, without `--modules`: it keeps what is already installed.",
+        "See whether the version asks for an action.",
+        "Run the align."
+       ]
+      },
+      {
+       "code": "uvx --from \"git+https://github.com/holetz/quenching@<tag>#subdirectory=quenching\" \\\n  cq deploy --target . --write\n\npython3 .agents/quenching/bin/cq deploy --actions"
+      }
+     ]
+    },
+    {
+     "title": "Check",
+     "blocks": [
+      {"code": "python3 .agents/quenching/bin/cq deploy --check"},
+      {"p": "It exits 1 when an installed file changed or is missing."}
+     ]
+    },
+    {
+     "title": "Remove",
+     "blocks": [
+      {
+       "code": ".agents/quenching/bin/cq deploy --target . --remove\n.agents/quenching/bin/cq deploy --target . --remove --write"
+      },
+      {
+       "p": "The first line only shows what would go. `/docs/`, `AGENTS.md`, the configuration and the files you edited stay."
+      },
+      {
+       "note": "Do not delete the files by hand: the hooks and the MCP server would stay registered, pointing at nothing."
+      }
+     ]
+    }
+   ],
+   "words": "upgrade version uninstall deploy install"
+  }
+ },
+ "terms": {
+  "finding": {"title": "Finding", "text": "What a review or a run found and still needs a destination."},
+  "align": {"title": "Align", "text": "Check an area, propose a plan, apply it with one OK and verify."},
+  "autonomy": {"title": "Autonomy", "text": "How far the agent goes without asking."},
+  "integration-branch": {
+   "title": "Integration branch",
+   "text": "The branch that receives the PRs of the specs before they go to the primary one."
+  },
+  "layer": {"title": "Layer", "text": "The place where a configuration value is kept: user, project, branch or local."},
+  "cq": {"title": "cq", "text": "The command line of quenching."},
+  "extension": {"title": "Extension", "text": "What a project adds to the portal: screens, settings and help pages."},
+  "gate": {"title": "Gate", "text": "A check that has to pass before going on, such as the tests before the merge."},
+  "hook": {"title": "Hook", "text": "A check that runs by itself at a fixed moment, such as before a command."},
+  "milestone": {"title": "Milestone", "text": "A date with a set of specs that has to be ready by then."},
+  "module": {"title": "Module", "text": "The installable part of a vertical."},
+  "claim": {"title": "Claim", "text": "The mark that a session is building a spec, so another one does not take it."},
+  "skill": {"title": "Skill", "text": "A command of the agent, called with `/`."},
+  "spec": {"title": "Spec", "text": "The document of a change, from the problem to the merge."},
+  "subagent": {"title": "Subagent", "text": "An agent called by another one, with a context and permissions of its own."},
+  "vertical": {"title": "Vertical", "text": "An area of the repository quenching takes care of."},
+  "worktree": {"title": "Worktree", "text": "An extra folder of the same repository, with a branch of its own."}
+ },
+ "questions": {
+  "merge-alone": {
+   "title": "Can the agent merge on its own?",
+   "text": "Only what the merge policy allows. By default, what the spec asks for holds, and a green CI is still required. The autopilot, which you call by name, merges during its run."
+  },
+  "write-without-ok": {
+   "title": "Does the align change anything without my knowing?",
+   "text": "No. It checks, shows a plan and waits for your OK. `/quenching-align status` only reads."
+  },
+  "value-ignored": {
+   "title": "I changed a value and nothing happened. Why?",
+   "text": "Another layer may hold in its place. The Settings screen shows the value in each one and which one wins. Some keys only take effect after a deploy."
+  },
+  "spec-waiting": {
+   "title": "Why is a spec stopped?",
+   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The page of the spec says which of the three."
+  },
+  "approve": {
+   "title": "Why can I not approve in the portal?",
+   "text": "The portal was opened by an agent. Open it in your own terminal, with `cq portal serve --open`, and approve there."
+  },
+  "remove": {
+   "title": "Can it be removed without losing anything?",
+   "text": "Yes. `/docs/`, `AGENTS.md`, the configuration and the files you edited stay. The removal first shows what would go."
+  }
+ },
+ "starts": {
+  "arrive": {"title": "I have just arrived", "text": "Install, check and run the first align"},
+  "follow": {"title": "I want to follow", "text": "The screens, what waits for me and what happened"},
+  "plan": {"title": "I have a change to make", "text": "From the problem to the merge, in one document"},
+  "delegate": {"title": "I want to delegate", "text": "What the agent does alone and where it stops"},
+  "adjust": {"title": "I want to adjust", "text": "Where each value is and which one holds"}
+ }
+}

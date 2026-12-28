@@ -52,21 +52,25 @@ const DATING = { planned: tr("Planejado"), recorded: tr("Registrado"), waiting: 
 export const shown = (i) => (i.span !== undefined ? i.span
   : i.start ? { start: i.start, end: i.end, kinds: ["planned"] }
     : i.recorded ? { ...i.recorded, kinds: [i.recorded.kind] } : null);
+// Os dias que o texto diz: os registrados, quando o desenho os segurou em hoje.
+const days = (s) => s.said || s;
 // Vários períodos num só, com cada tipo que ele cobre.
 const union = (spans) => {
   const held = spans.filter(Boolean);
   if (held.length < 2) return held[0] || null;
+  const said = held.some((s) => s.said) && { start: held.map((s) => days(s).start).sort()[0],
+    end: held.flatMap((s) => [days(s).start, days(s).end]).sort().pop() };
   return { start: held.map((s) => s.start).sort()[0], end: held.map((s) => s.end).sort().pop(),
-    kinds: KINDS.filter((k) => held.some((s) => s.kinds.includes(k))) };
+    kinds: KINDS.filter((k) => held.some((s) => s.kinds.includes(k))), ...(said && { said }) };
 };
 export function datingText(s) {
   if (!s) return tr("sem data");
-  const start = shortDate(s.start), end = shortDate(s.end);
+  const on = days(s), start = shortDate(on.start), end = shortDate(on.end);
   if (s.kinds.join() === "waiting") return tr("Esperando desde {start}", { start });
   if (s.unended) return tr("Registrado: início {start}, fim sem registro", { start });
   if (s.open && s.kinds.join() === "recorded") return tr("Registrado: desde {start}", { start });
   const dating = s.kinds.map((k) => DATING[k]).join(" + ");
-  return s.start === s.end ? `${dating}: ${end}` : `${dating}: ${tr("{start} a {end}", { start, end })}`;
+  return on.start === on.end ? `${dating}: ${end}` : `${dating}: ${tr("{start} a {end}", { start, end })}`;
 }
 // Onde o período cai na escala; o que começa antes dela é cortado na borda, com uma marca.
 function place(axis, s) {
@@ -80,8 +84,8 @@ const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", 
 // `hidden`, a concluída que o painel manda não desenhar: sai das linhas e da tabela, nunca das contas. Uma feature com
 // story ainda aberta não está concluída, e fica.
 const isConcluded = (i) => Boolean(i.concluded) || ["done", "dropped"].includes(i.state);
-const drawn = (i) => !i.hidden;
-const visible = (rows) => rows.filter((r) => drawn(r.item));
+const unhidden = (i) => !i.hidden;
+const visible = (rows) => rows.filter((r) => unhidden(r.item));
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
 
@@ -91,7 +95,7 @@ export function groupsOf(data, mode, filters) {
   const keep = (i) => (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team);
   if (mode === "marcos") {
     return data.milestones.map((m) => {
-      const rows = m.stories.map((id) => items[id]).filter((i) => i && keep(i) && drawn(i))
+      const rows = m.stories.map((id) => items[id]).filter((i) => i && keep(i) && unhidden(i))
         .sort((a, b) => (shown(a)?.start || "9999").localeCompare(shown(b)?.start || "9999"));
       const all = union(m.stories.map((id) => items[id]).filter(Boolean).map(shown));
       // A barra cobre as linhas e chega à data do marco, que é um plano.
@@ -140,7 +144,7 @@ export function groupsOf(data, mode, filters) {
     return range && { ...range, share: found.size ? done / found.size : 0 };
   };
   // Fora do agrupamento por épico, uma feature com story aberta continua membro, e as stories ficam sob ela.
-  const seen = (i) => drawn(i.level === "feature" ? featureRow(i.id).item : i);
+  const seen = (i) => unhidden(i.level === "feature" ? featureRow(i.id).item : i);
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {
       const listed = Object.values(items).filter((i) => i.epics.includes(e.id));
@@ -255,7 +259,7 @@ function BarTable({ bars, lines, steps }) {
   const row = (i) => {
     const s = shown(i);
     return html`<tr data-bar-row=${i.id}><td>#${i.id} ${i.title}</td><td>${s ? s.kinds.map((k) => DATING[k]).join(" + ") : tr("sem data")}</td>
-      <td class="num">${s ? shortDate(s.start) : "—"}</td><td class="num">${!s ? "—" : s.unended ? tr("sem registro") : s.open ? tr("em aberto") : shortDate(s.end)}</td>
+      <td class="num">${s ? shortDate(days(s).start) : "—"}</td><td class="num">${!s ? "—" : s.unended ? tr("sem registro") : s.open ? tr("em aberto") : shortDate(days(s).end)}</td>
       <td>${STATE[i.state]}</td><td></td><td>—</td><td>—</td></tr>`;
   };
   return html`<details class="card" data-test="gantt-table"><summary>${tr("As mesmas barras em tabela")}</summary><div class="scroll-x"><table class="table">
@@ -270,7 +274,15 @@ function BarTable({ bars, lines, steps }) {
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
 export function Frame({ data, axis, head, sub, children }) {
-  return html`<div class="gantt" data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
+  // Onde hoje não cabe (tela estreita), a linha do tempo abre rolada até ele; depois a rolagem é de quem lê.
+  const toToday = (el) => {
+    if (!el?.dataset || el.dataset.placed === data.zoom) return;   // sem `dataset`, não há rolagem
+    el.dataset.placed = data.zoom;
+    // Depois do quadro pintado: na primeira chamada a largura do conteúdo ainda pode não existir.
+    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - LEFT) * 0.75); };
+    (globalThis.requestAnimationFrame || ((run) => run()))(place);
+  };
+  return html`<div class="gantt" ref=${toToday} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
     <div class="gantt-inner" style=${{ minWidth: LEFT + axis.width + "px" }}>
       <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: LEFT + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
       <div class="gantt-head"><div class="gantt-left">${head}<span class="sub">${sub}</span></div>
@@ -314,7 +326,8 @@ export function StepGroup({ steps, axis, open, onToggle, missing }) {
   const shown = [...(missing ? held : steps)].sort(byDay);
   if (!shown.length) return null;
   const left = held.length;
-  return html`<${GroupRow} group=${{ key: "steps", title: tr("Etapas humanas"), sub: tr("{n} em aberto de {total}", { n: left, total: steps.length }) }}
+  return html`<${GroupRow} group=${{ key: "steps", title: tr("Etapas humanas"), 
+      sub: [tr("{n} em aberto de {total}", { n: left, total: steps.length }), tr("sem barra: uma etapa marca um dia, não um período")].join(" · ") }}
       axis=${axis} open=${open} onToggle=${onToggle} />
     ${open ? shown.map((s) => html`<${StepRow} key=${"step/" + s.id} step=${s} axis=${axis} />`) : null}`;
 }
@@ -327,7 +340,7 @@ export function GroupRow({ group, axis, open, onToggle }) {
   return html`<div class=${"gantt-row of-epic" + (group.tone ? " edge-" + group.tone : "")} data-group=${group.key}>
     <div class="gantt-left"><button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher {title}", { title: group.title }) : tr("Abrir {title}", { title: group.title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button>
       ${group.date ? html`<span class="note num">${group.date}</span>` : null}
-      <div class="gantt-name">${group.href ? html`<a href=${group.href} title=${group.title}>${group.title}</a>` : html`<strong>${group.title}</strong>`}<span class="sub">${[kinds, group.sub].filter(Boolean).join(" · ")}${kinds ? html`<span class="sr-only"> ${datingText(s)}</span>` : null}</span></div></div>
+      <div class="gantt-name">${group.href ? html`<a href=${group.href} title=${group.title}>${group.title}</a>` : html`<strong>${group.title}</strong>`}<span class="sub" title=${group.sub}>${[kinds, group.sub].filter(Boolean).join(" · ")}${kinds ? html`<span class="sr-only"> ${datingText(s)}</span>` : null}</span></div></div>
     <div class="gantt-lane">${bar ? html`<span class=${"gantt-epic" + look(s, at.cut)} title=${datingText(s)} style=${{ left: at.left + "px", width: at.width + "px" }}><span style=${{ width: Math.round(bar.share * 100) + "%" }}></span></span>` : null}
       ${group.due ? html`<span class="gantt-goal" title=${tr("Marco {date}", { date: dayMonth(group.due) })} style=${{ left: axis.x(parse(group.due)) - 7 + "px" }}></span>` : null}</div></div>`;
 }
@@ -367,7 +380,7 @@ export function GanttView({ tick }) {
       const groups = active === "carga" ? [] : groupsOf(d, active, filters);
       const shut = closed || (active === "marcos" ? d.milestones.filter((m) => m.done).map((m) => m.id) : []);
       const toggle = (id) => setClosed(shut.includes(id) ? shut.filter((c) => c !== id) : [...shut, id]);
-      const all = Object.values(d.items).filter(drawn);
+      const all = Object.values(d.items).filter(unhidden);
       const dates = [...all.flatMap((i) => (i.start ? [i.start, i.end] : [])), ...d.milestones.map((m) => m.due).filter(Boolean), ...d.steps.map((s) => s.day).filter(Boolean)];
       const axis = scale(dates, d.today, zoom, all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : [])));
       const lines = active === "carga" ? loadRows(d, count, filters).flatMap((t) => t.people.flatMap((p) => p.own)) : groups.flatMap((g) => g.rows.map((r) => r.item));
@@ -397,6 +410,6 @@ export function GanttView({ tick }) {
           <div class="legend"><${Keys} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")} /><${DatingKeys} /></div></section>`
         : html`<${Card}><p data-test="gantt-empty">${d.reason ? tr("Nada para desenhar com estes filtros: {reason}.", { reason: d.reason }) : tr("Nada para desenhar com estes filtros.")}</p><//>`}
       <${Summary} data=${d} />
-      <${BarTable} bars=${d.bars.filter((b) => !d.items[b.id] || drawn(d.items[b.id]))} lines=${lines} steps=${d.steps} />`;
+      <${BarTable} bars=${d.bars.filter((b) => !d.items[b.id] || unhidden(d.items[b.id]))} lines=${lines} steps=${d.steps} />`;
     }}<//><//>`;
 }

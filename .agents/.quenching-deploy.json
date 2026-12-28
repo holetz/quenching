@@ -184,7 +184,17 @@
 
     ".agents/quenching/assets/bin/quenching/config/effective.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/guide.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/layout.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/guide/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/config/layers.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/review.py": "source",
 
@@ -400,11 +410,21 @@
 
     ".agents/quenching/assets/bin/quenching/portal/extension.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/help.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pages.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/host.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/ajuda.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/configuracao.py": "source",
 
@@ -429,6 +449,8 @@
     ".agents/quenching/assets/bin/quenching/portal/panels/tarefas.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/server.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/settings.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/settings_data.py": "source",
 
@@ -948,7 +970,17 @@
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/ajuda.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/ajuda/model.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/editors.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/model.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/review.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
 

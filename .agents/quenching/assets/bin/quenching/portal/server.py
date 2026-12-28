@@ -326,7 +326,8 @@ class Portal:
         extensions = tuple(extensions)
         with speaking(self._language({})):       # what a panel says of itself is read once, here
             self.mounted = mount(extensions, {p.id for p in all_panels()} if extensions else set())
-        self.panels = [*self._core(panels, core), *self.mounted.panels]
+        kept = {guest.id for guest in self.mounted.panels}       # one that was there before the core's own of that id
+        self.panels = [*(p for p in self._core(panels, core) if p.id not in kept), *self.mounted.panels]
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
         #: (`_who`, route, key) of each written form, the oldest first -> (digest of the body, status, what it created)
@@ -498,7 +499,9 @@ class Portal:
         return PortalContext(self.root, os.path.basename(os.path.normpath(self.root)) or self.root,
                              store=None if guest else self.store,
                              read_only=bool(self.writes_blocked(guest)) and not writable,
-                             caller=_CALLER.get(), language=spoken())
+                             caller=_CALLER.get(), language=spoken(),
+                             settings=None if guest else self.mounted.settings,
+                             help=None if guest else self.mounted.help)
 
     def panel(self, panel_id: str) -> Panel | None:
         return next((p for p in self.panels if p.id == panel_id), None)

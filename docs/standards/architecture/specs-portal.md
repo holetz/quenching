@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128; B-O1–B-O4 of epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128, 3250; epics 1768/1810, D1-A of 2026-10-30, D4 of 732
 maintainer: quenching
 ---
 
@@ -117,8 +117,8 @@ the same machine at the same load (about 9 on 12 threads), and 1.5 s after one s
 at three times its capacity the same start took 12 to 18 s: the time is CPU, not the network.
 
 The portal is the interface of configuration and board: the Configuração panel edits every key of
-the registry through `cq config set|unset` in process, with a preview and a confirmation, and
-`cq config set` stays the only writer behind it. The portal runs on demand from the CLI; nothing
+the registry, in every layer the key takes, and the settings an extension declares, with a review of the lines that change
+before anything is written, through the writer of `cq config set`. The portal runs on demand from the CLI; nothing
 starts it by itself, and no daemon or service keeps it alive.
 
 ## A read that failed or came back incomplete
@@ -219,10 +219,19 @@ name, never the shell's failure.
 old portal onto the panel model (spec 2694). Their payloads are the old portal's, moved to
 `quenching/portal/settings_data.py` and `deploy_data.py`. Neither write is covered
 by the role policy (`Action(run, action="")`), as before: the token, `Origin` and `--read-only` guard
-them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit.
+them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the kit and, in `configuracao/`, the modules of the
+first.
 
 - `configuracao` (`#/configuracao`): the read `schema[?category=&key=]` is the carrier of `cq config schema
-  --values` (an unknown category is `404 cq-config-category-unknown`). The write `set` takes `{key,
+  --values` (an unknown category is `404 cq-config-category-unknown`), and `guide` answers the groups, sections, parts,
+  editors and words of the keys in the portal's language, those of the extensions after them. **The screen writes with
+  `apply`** `{changes: [{key, layer, action, value}], confirm, versions}`, in the layers `user`, `project`, `branch` and
+  `local`. Without `confirm: true` it judges every change, writes nothing and answers `errors`, one per refused change, and
+  `files`, one per layer that moves, each with its path, its `version` and the lines of the diff; a private value of a
+  versioned file is masked there. With it, one error refuses the whole set, `versions` must repeat the ones the review
+  showed (`409 sp-settings-version-missing`), and a layer that moved since is `409 cq-config-changed` with nothing
+  written. The branch is written first, because it is the write a remote can refuse; a layer that fails after another was
+  written answers `409` with `changed`, the layers already on disk. The older write `set` takes `{key,
   layer, action, value, confirm, expected}`: only `project` and `local` layers (`sp-settings-bad-layer`), `set` or
   `unset`, run as `cq config set|unset` in process; without `confirm: true` it answers the preview
   (`dryRun`, `previous`, `value`, `path`) and writes nothing; with it and `expected` (the `previous` the screen
@@ -239,6 +248,13 @@ them. Screens `shell/screens/configuracao.js` and `deploy.js` import only the ki
   portal has no hot-reload notice: after a deploy the screen tells the person to restart `cq portal
   serve`. The summary is `attention` (and an inbox item) without a deploy or with an update,
   `critical` when the installed major differs, `ok` otherwise.
+- `ajuda` (`#/ajuda/<page>[/<section>]`): the read `content` answers the whole help in the portal's language, and the screen
+  searches what it already read. The pages are data in `quenching/portal/help/`: `pages.json` holds what does not depend on
+  the language (the order, the group, the module, the links to other pages and to settings) and `pt-BR.json` and `en.json`
+  hold the words. Text between backquotes is code; no markup is read. **A page never names what does not exist**:
+  `test_portal_help.py` compares the commands, the flows, the fronts, the settings and the modules the pages name with what
+  is shipped, and the two languages piece by piece. Every vertical has a page, which says whether its module is in the
+  deploy manifest of the project.
 - Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
   because the verbs print to the captured stdout.
 
@@ -257,7 +273,8 @@ verb that writes, on the document it writes, never on an earlier read.
   nothing. The spec screen reloads and the person approves the current text.
 - **Effort.** `effort?id=` answers `version` over the fixed values (an estimate moves with the history and is left
   out); the write takes it and runs `effort --expect`: `409 sp-effort-changed` or `sp-effort-version-missing`.
-- **Configuration.** The confirmation takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
+- **Configuration.** The confirmation of `apply` takes `versions`, one per file the review showed, and that of `set`
+  takes `expected`: `409 cq-config-changed` or `sp-settings-version-missing`.
 - **Epic team.** `epic-team` takes `shown`, the team the table showed for each chosen epic (empty: none):
   `409 sp-team-changed` or `sp-team-shown-missing`. Every choice is compared before the first write, and each write
   runs `team <id> <team> --expect=<shown>`. A second approval of an approved spec is `409 sp-record-write-once`,
@@ -424,9 +441,20 @@ the next step; a member whose store cannot be read is `unread` in the segments, 
 epic, each with level, type and next milestone, and `indicators`, from `cq specs flow` read at most every 10 minutes,
 each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
-selection keeps only specs with an edge of their own). A date is the schedule's own `start`, `target` or `end`, never
-derived: a spec with none of them says so, and the critical path and the slip are the schedule's. `zoom` is `week` or
-`month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
+selection keeps only specs with an edge of their own). A planned date is the schedule's own `start`, `target` or
+`end`, never derived, and the critical path, the slip and the forecast are read from the plan alone. Apart from it,
+the Gantt gives each item a **recorded** span (spec 3252), what the store already holds of its time and never a guess:
+an open spec that has not started is `waiting` from its capture to today; a started one (approved, or with a `branch`,
+`pr`, `reviewed`, `run`, `buildCost`, `agentTime` or `swept` record) runs from its approval, else the first dated one
+of those records, else its capture, to today; an archived one ends on its last `archive` event, else `reviewed.date`,
+else `pr.date`, and with none only the start is drawn and said so. A recorded date one day after the reader's today is
+a writer whose day already turned: it is drawn as today, and the text keeps the recorded date; one further ahead is wrong
+and counts as not recorded. A line draws the plan when it has one, else the
+recorded span; the legend, the line text, the tooltip and the table say planned, recorded or waiting, so the pattern
+and colour never carry it alone. The bar of a team, epic or milestone covers its lines and names each kind; the load
+view counts planned and recorded work, never what waits. Recorded dates stretch the axis at most 12 weeks before
+today: an earlier bar starts at the edge with a mark and its text gives the real start. Where today does not fit, the
+timeline opens scrolled to it. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
 measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
 stories outside one) and load (epics or features per person per week against a limit of 1 to 3, each person once
 under their team in the directory). Team filters every mode; type filters the milestone mode, and "Mostrar concluídas" shows or hides the concluded
@@ -650,6 +678,8 @@ extension declares.
 | `Panel.search(ctx)` → `Search(items, unread)` | since 1.2, optional: `SearchItem(panel, id, title, href, text, kind)` for the palette, from what the panel already holds and never by a new read of its source; `unread` names the kinds it has not read |
 | `Panel.card(ctx)` → `Card(title, rows, unread)` or None | since 1.2, optional: one card of Home, of `CardRow(text, state, href, detail)` with a state of `STATES`; the shell draws it, and no markup or action comes from the panel |
 | `InboxItem.unread` | since 1.2, optional: the item is something that was not read |
+| `Extension.settings`, `Extension.setting_sections`; `Setting`, `SettingField`, `SettingsSection`, `setting_values` | since 1.3, optional: the settings the extension declares and how it reads them (below) |
+| `Extension.help`; `Help`, `HelpGroup`, `HelpPage`, `HelpSection`, `HelpEntry` | since 1.4, optional: the pages the extension adds to the help (below) |
 
 **Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
 every asset. A path is judged by the file it leads to, at the start and at each request, so a link cannot serve
@@ -673,6 +703,43 @@ count and leaves its panel's summary `partial`, which is how the bell, the menu 
 panel leaves it out of `Summary.waiting`, and the bell does not list it. The core lists its objectives and milestones in
 the search, gives the card of the next milestones, and emits no unread item. An extension written for 1.1 mounts and
 answers as before.
+
+**The settings of an extension** (contract 1.3). An extension declares its settings, and the Configuração screen edits
+them beside the core's, under the extension's name, with the same layers, review and refusals.
+
+- `Setting(key, type, title, text, section, part, scopes, default, …)`: the type is `boolean`, `integer`, `number`,
+  `string`, `prose`, `command`, `color`, `list`, `enum`, `choices` or `table`, and a `table` names its columns with
+  `SettingField`. `SettingsSection(id, title, text, order)` is one entry of the menu, and `part` a block inside it.
+- **`scopes` are the layers that take the setting, the weakest first**, out of `user`, `project` and `local`: a board the
+  team shares declares `("project",)`, and a preference of the person adds the other two. The screen shows no layer a
+  setting does not take. The store branch is not one of them: it holds only the `specs` namespace.
+- The value lives in `extensions.<name>.<key>`. The extension reads it with `setting_values(root, extension)`, which
+  answers the default where no layer declares a value that fits; the screen shows a value that does not fit in the
+  layer that holds it, and never as the one in force.
+- A declaration that breaks a rule (a repeated key, a section with no setting, a default that does not fit) refuses the
+  start with `sp-portal-extension`, naming the setting and the rule; settings under a contract older than 1.3 refuse it
+  with `sp-portal-contract`.
+
+An extension written for 1.2 mounts and answers as before.
+
+**The help of an extension** (contract 1.4). `Extension.help` is a `Help`, or a function returning one, and the Ajuda
+screen shows its pages before the core's, in the same menu, search and glossary.
+
+- `Help(pages, groups, terms, questions, starts, notes)`. A `HelpPage(id, title, summary, sections, …)` is made of
+  `HelpSection(title, blocks)`, and a block is a dict with one key: `p`, `note` or `code` (a text), `ul` or `ol` (texts),
+  `table` (`{head, rows}`) or `commands` (rows of command, what it does and how to ask). `notes` maps the id of a page of
+  the core to what this project does differently there.
+- An id is the extension's own: page `queue` of `acme` is served as `acme.queue`, with a dot, which no id holds. In `see` and in an entry's `page`, an id
+  of the extension wins over one of the core. `settings` names the setting sections the extension declares.
+- **It is asked once for each language, when the portal starts**, with `Words` answering in that language. What it says
+  about the project is what was true at that moment.
+- **A piece that breaks a rule is left out alone**: the rest is shown, the screen says that part of the help of that
+  extension is missing, and stderr names the piece by its place in the list and the rule, never by a declared value. A link to a page or to a
+  section of settings that does not exist counts as a missing part. A function that fails
+  costs only that extension's help. Help under a contract older than 1.4 refuses the start with `sp-portal-contract`.
+
+An extension written for 1.3 mounts and answers as before. The panel id `ajuda` was free until 1.4: a panel with that id
+from an older extension keeps it, and the core's help is not mounted in that portal.
 
 **What hangs is bounded where the core asks, not where a screen does.** The summary, the lists, the card, the search and
 `renew` of a panel run outside the portal's lock, on threads of the core, under one deadline for all the panels
