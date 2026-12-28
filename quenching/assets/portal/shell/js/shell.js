@@ -151,7 +151,8 @@ function Brand({ data }) {
     : html`<span data-test="brand-name">${brand.name}</span>`}</a>`;
 }
 
-// O botão de um menu do topo: um clique fora e Esc o fecham, e Esc devolve o foco ao botão.
+// O botão de um menu do topo: um clique ou o foco fora dele e Esc o fecham, e Esc devolve o foco ao botão. Assim abrir o
+// outro menu, também pelo teclado, e sair dele com Tab o fecham.
 function usePopover() {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
@@ -159,9 +160,10 @@ function usePopover() {
     if (!open) return undefined;
     const away = (event) => { if (box.current && !box.current.contains(event.target)) setOpen(false); };
     const keys = (event) => { if (event.key === "Escape") { setOpen(false); box.current.querySelector("button").focus(); } };
-    window.addEventListener("pointerdown", away);
+    const outside = ["pointerdown", "click", "focusin"];
+    for (const type of outside) window.addEventListener(type, away);
     window.addEventListener("keydown", keys);
-    return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", keys); };
+    return () => { for (const type of outside) window.removeEventListener(type, away); window.removeEventListener("keydown", keys); };
   }, [open]);
   return [open, setOpen, box];
 }
@@ -183,8 +185,10 @@ function Fresh({ at, offline, busy, failed, stale, refresh }) {
       <span class="fresh-word">${tr("Atualizar")}</span><span class=${dot + " fresh-dot"} aria-hidden="true"></span></button></div>`;
 }
 
-// A primeira letra de um nome, por ponto de código: um acento composto e um emoji ficam inteiros.
-const letter = (name) => Array.from((Array.from(name.normalize("NFC"))[0] || "").toUpperCase())[0] || "";
+// A primeira letra visível de um nome, por ponto de código: um acento composto e um emoji ficam inteiros, e um
+// caractere que não se desenha (marca de direção, espaço de largura zero) é pulado.
+const UNSEEN = /^[\s\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]+/u;
+const letter = (name) => Array.from((Array.from(name.normalize("NFC").replace(UNSEEN, ""))[0] || "").toUpperCase())[0] || "";
 
 // Como quem o portal está aberto: um botão redondo com a letra, que abre os detalhes. Sem `user` não há ninguém a
 // mostrar; um nome vazio é um git sem identidade, e o botão leva um ícone. O menu é uma lista de linhas.
@@ -195,10 +199,11 @@ function User({ user }) {
   const known = name || tr("Sem identidade no git");
   const also = person && person.toLowerCase() !== name.toLowerCase() ? person : "";
   const who = also ? `${known} (${also})` : known;
+  const initial = name ? letter(person || "") || letter(name) : "";
   return html`<div class="who" ref=${box}>
     <button type="button" class="who-button" aria-expanded=${open} onClick=${() => setOpen(!open)} data-test="user"
       title=${who} aria-label=${tr("Usuário: {name}", { name: who })}>
-      <span class="who-mark" aria-hidden="true">${name ? letter(person || name) : html`<${Icon} name="user" size=${16} />`}</span></button>
+      <span class="who-mark" aria-hidden="true">${initial || html`<${Icon} name="user" size=${16} />`}</span></button>
     ${open ? html`<div class="top-menu who-menu" data-test="user-menu"><strong class="menu-title">${tr("Usuário")}</strong>
       <ul class="who-rows">
         ${name ? html`<li><span>${tr("Nome")}</span><strong>${name}</strong></li>` : null}

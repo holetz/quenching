@@ -905,9 +905,10 @@ caller with no person has no `user`, and git is never asked. No e-mail reaches t
 what comes before the `@`.
 
 The top bar draws the user at every width as one round button with one letter, of the person's name else of `name`,
-by code point, upper case; with an empty `name`, a neutral icon. Its accessible name says who the user is. It opens a
-menu that is a list of rows (the name, the person of the directory, or that git has no name and how to set it); a new
-detail is a new row.
+by code point, upper case, skipping leading characters that draw nothing; with an empty `name`, or none that draws, a
+neutral icon. Its accessible name says who the user is. It opens a menu that is a list of rows (the name, the person of
+the directory, or that git has no name and how to set it); a new detail is a new row. A top-bar menu closes when a
+click or the focus goes outside it, so only one is open, and on `Escape`, which gives the focus back to its button.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`

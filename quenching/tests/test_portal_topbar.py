@@ -13,7 +13,8 @@ SETUP = """
 const data = (more) => ({ ...shell(tarefas()), read_only: false, refreshedAt: Date.now(), ...more });
 const state = () => one("freshness").text.trim();
 const label = () => one("refresh").attrs["aria-label"];
-const fire = async (name) => { for (const run of [...(heard[name] || [])]) run({}); await rest(); };
+const fire = async (name, target) => { for (const run of [...(heard[name] || [])]) run({ type: name, target }); await rest(); };
+proto.contains = function (node) { return node === this || this.childNodes.some((c) => c.contains(node)); };
 """
 
 
@@ -89,6 +90,38 @@ assert.equal(by("user-menu", root).length, 0);
                 self.shell(f"""
 await open(data({{ user: {{ name: "{name}", person: "" }} }}));
 assert.equal(one("user").text.trim(), "{letter}");
+""")
+
+    def test_the_letter_skips_the_characters_that_draw_nothing(self):
+        for name, letter in (("\\u202Eana", "A"), ("\\u200Bbia", "B"), ("\\u200B \\u202E\\u00e9rico", "\\u00c9")):
+            with self.subTest(name=name):
+                self.shell(f"""
+await open(data({{ user: {{ name: "{name}", person: "" }} }}));
+assert.equal(one("user").text.trim(), "{letter}");
+""")
+        self.shell("""
+await open(data({ user: { name: "\\u200B\\u202E", person: "" } }));
+assert.equal(one("user").text.trim(), "");
+assert.equal(one("user").all((n) => n.localName === "svg").length, 1);
+""")
+
+    def test_one_top_bar_menu_at_a_time_and_tab_out_closes_it(self):
+        # `click` is what Enter and Space send; `focusin` is where Tab arrives; `pointerdown` is the mouse.
+        self.shell("""
+await open(data({ user: { name: "ana", person: "" } }));
+const shown = () => [by("user-menu", root).length, by("notices-menu", root).length];
+for (const type of ["click", "focusin", "pointerdown"]) {
+  for (const [first, second, left] of [["user", "notices", [0, 1]], ["notices", "user", [1, 0]]]) {
+    await click(one(first));
+    await click(one(second));
+    await fire(type, one(second));
+    assert.deepEqual(shown(), left, type);
+    await fire("focusin", one(second + "-menu"));
+    assert.deepEqual(shown(), left, "the focus inside the menu keeps it");
+    await fire("focusin", tagged("main")[0]);
+    assert.deepEqual(shown(), [0, 0], "Tab out closes it");
+  }
+}
 """)
 
     def test_a_git_with_no_name_says_how_to_set_it(self):
