@@ -4,7 +4,7 @@
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
   detailHref, html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented, SearchField,
-  Select, StepPill, MultiPick, projectLabel, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
+  ApplyPick, Select, StepPill, MultiPick, projectLabel, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -158,10 +158,10 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> ${tr("Ocultar concluídos")}</label>
       <span class="note end" data-test="pf-shown">${trn("{shown} de {n} spec", "{shown} de {n} specs", rows.length, { shown: hits.size })}</span></div>
     ${chosen.length ? html`<div class="filter-note" role="status"><span>${trn("{n} spec selecionada", "{n} specs selecionadas", chosen.length)}</span>
-      ${can.owner ? html`<label class="field">${tr("Responsável")} <select value="" data-test="bulk-owner" onChange=${(e) => e.target.value && set("owner", "owner", "owner", e.target.value === "-" ? "" : e.target.value)}>
-        <option value="">${tr("Escolha…")}</option><option value="-">${tr("Sem responsável")}</option>${allPeople.map((p) => html`<option value=${p.id}>${p.name}</option>`)}</select></label>` : null}
-      ${can.team && allTeams.length ? html`<label class="field">${tr("Time")} <select value="" data-test="bulk-team" onChange=${(e) => e.target.value && set("epic-team", "team", "team_id", e.target.value)}>
-        <option value="">${tr("Escolha…")}</option>${allTeams.map((t) => html`<option value=${t.id}>${t.name}</option>`)}</select></label>` : null}
+      ${can.owner ? html`<${ApplyPick} label=${tr("Responsável")} options=${[["-", tr("Sem responsável")], ...allPeople.map((p) => [p.id, p.name])]} action=${tr("Aplicar")}
+        onApply=${(id) => set("owner", "owner", "owner", id === "-" ? "" : id)} test="bulk-owner" />` : null}
+      ${can.team && allTeams.length ? html`<${ApplyPick} label=${tr("Time")} options=${allTeams.map((t) => [t.id, t.name])} action=${tr("Aplicar")}
+        onApply=${(id) => set("epic-team", "team", "team_id", id)} test="bulk-team" />` : null}
       ${can.place && milestones.length ? html`<${MultiPick} label=${tr("Marcos")} options=${milestones.map((m) => [m.id, m.name])} chosen=${wanted.milestones} onChange=${(ids) => setWanted({ ...wanted, milestones: ids })} test="bulk-milestones" />` : null}
       ${can.place && projects.length ? html`<${MultiPick} label=${tr("Projetos")} options=${projects.map((p) => [p.id, projectLabel(p)])} chosen=${wanted.projects} onChange=${(ids) => setWanted({ ...wanted, projects: ids })} test="bulk-projects" />` : null}
       ${can.place && (wanted.milestones.length || wanted.projects.length) ? html`<button type="button" class="btn btn-small primary" data-test="bulk-place" onClick=${() => run("place", { specs: chosen, ...wanted })}>${tr("Adicionar")}</button>` : null}

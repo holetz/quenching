@@ -1516,6 +1516,7 @@
   " vence ": " wins over ",
   "A configuração das specs, na branch do store. A gravação vai direto para o remoto.": "The configuration of the specs, on the store branch. A write goes straight to the remote.",
   "Adicionar": "Add",
+  "Aplicar": "Apply",
   "Adicionar item": "Add item",
   "Alteradas, não gravadas": "Changed, not saved",
   "Alterações não gravadas": "Unsaved changes",

@@ -164,9 +164,9 @@ draw([node("1", "story", {owner: "ana"}), node("2", "story")]);
 const box = () => nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(n, "pick"));
 box()[0].toggle(); render(); box()[1].toggle(); render();
 const tags = (name) => nodes(tree).filter((n) => n.parts.some((p) => p.includes(name)));
-assert.equal(tags('data-test="bulk-team"').length, 0);
-const owner = tags('data-test="bulk-owner"')[0];
-await prop(owner, "onChange", owner.parts.findIndex((p) => p.includes("bulk-owner")))({target: {value: "-"}});
+assert.equal(tags('test="bulk-team"').length, 0);
+const owner = tags('test="bulk-owner"')[0];
+await prop(owner, "onApply")("-");
 assert.deepEqual(sent[0], ["owner", {specs: ["1", "2"], owner: "", shown: {1: "ana", 2: ""}}]);
 """)
 

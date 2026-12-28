@@ -300,6 +300,7 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 .toolbar .end { margin-left: auto; }
 .field { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; }
+.apply-pick { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 select {
   height: 36px; max-width: 190px; padding: 0 8px; border: 1px solid var(--control); border-radius: 8px; background: var(--surface);
   font-size: 13px; font-weight: 500; text-overflow: ellipsis;
