@@ -554,6 +554,16 @@ class RecordedStart(unittest.TestCase):
         self.assertEqual(self.bar({"agentTime": {"reason": "no-time", "date": "2026-03-05"},
                                    "run": {"date": "2026-03-10"}}), ("2026-03-10", "recorded"))
 
+    def test_a_record_written_as_a_plain_value_still_says_the_work_started(self):
+        for records in ({"approved": "2026-03-02"}, {"branch": "feat/x"}):
+            self.assertEqual(self.bar(records), ("2026-03-01", "recorded"), records)
+
+    def test_every_record_read_says_the_work_started_in_both_shapes(self):
+        for name in ("approved", "branch", *portfolio.WORK_RECORDS):
+            for held in ("x", {"date": "2026-03-02"}):
+                with self.subTest(name=name, held=held):
+                    self.assertEqual(self.bar({name: held})[1], "recorded")
+
     def test_the_reason_of_another_record_still_says_the_work_started(self):
         self.assertEqual(self.bar({"branch": {"work": "b", "reason": "rebuilt"}}), ("2026-03-01", "recorded"))
         self.assertEqual(self.bar({"buildCost": {"reason": "no-source", "date": "2026-03-10"}}),

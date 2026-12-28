@@ -73,14 +73,15 @@ def _past_day(value: object, today: str) -> str | None:
 
 def _record_day(records: Mapping[str, Any], name: str, today: str) -> str | None:
     held = _work_record(records, name)
-    return _past_day(held.get("date"), today) if held else None
+    return _past_day(held.get("date"), today) if isinstance(held, Mapping) else None
 
 
-def _work_record(records: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
-    """The stored record `name`, or None. An `agentTime` with a `reason` says there is no measure, so it records no
-    work; the `reason` of another record (`branch`, `buildCost`) says something else."""
+def _work_record(records: Mapping[str, Any], name: str) -> Any:
+    """What is stored as the record `name`, a mapping or a plain value, when it records work. Only an `agentTime`
+    with a `reason` does not: it says there is no measure. The `reason` of `branch` or `buildCost` says something
+    else."""
     held = records.get(name)
-    if not isinstance(held, Mapping) or (name == "agentTime" and "reason" in held):
+    if name == "agentTime" and isinstance(held, Mapping) and "reason" in held:
         return None
     return held
 
