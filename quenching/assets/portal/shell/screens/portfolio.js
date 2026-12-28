@@ -4,7 +4,7 @@
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
   html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented, SearchField,
-  Select, StepPill, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
+  Select, StepPill, MultiPick, projectLabel, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -77,8 +77,9 @@ function Row({ row, depth, folds, open, onToggle, context, team, person, pick })
     <td class="num">${row.due ? shortDate(row.due) : "—"}</td></tr>`;
 }
 
-function Table({ rows, milestones, teamable, allTeams, onDone }) {
+function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone }) {
   const [picked, setPicked] = useState([]);
+  const [wanted, setWanted] = useState({ milestones: [], projects: [] });   // o que a barra vai adicionar
   const [shutGroups, setShut] = useState([]);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
@@ -125,14 +126,19 @@ function Table({ rows, milestones, teamable, allTeams, onDone }) {
     try {
       await write(name, body);
       setPicked([]);
+      setWanted({ milestones: [], projects: [] });
     } catch (e) {
       setError(e.message);
     }
     onDone();
   };
   const chosen = picked.filter((id) => rows.some((r) => r.id === id));
-  const pickable = (id) => (teamable ? { on: chosen.includes(id), toggle: () => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]) } : null);
-  const columns = 5 + (teams.length ? 1 : 0) + (people ? 1 : 0) + (teamable ? 1 : 0);
+  const selectable = Boolean(can.team || can.owner || can.place);
+  // O que a tela mostrava em cada uma vai junto: o painel só grava por cima disso.
+  const set = (name, field, key, value) => run(name, { specs: chosen, [field]: value,
+    shown: Object.fromEntries(chosen.map((id) => [id, (rows.find((r) => r.id === id) || {})[key] || ""])) });
+  const pickable = (id) => (selectable ? { on: chosen.includes(id), toggle: () => setPicked(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]) } : null);
+  const columns = 5 + (teams.length ? 1 : 0) + (people ? 1 : 0) + (selectable ? 1 : 0);
   // Um filtro que casa um filho abre o pai, sem mudar o que a pessoa escolheu.
   const isOpen = (r) => (filtering && (below.get(r.id) || []).some((c) => shown.has(c.id)))
     || (toggled.includes(r.id) !== !(r.level === "epic" && roots.length > FOLD_OVER));
@@ -153,12 +159,16 @@ function Table({ rows, milestones, teamable, allTeams, onDone }) {
       <label class="field"><input type="checkbox" checked=${hideDone} onChange=${(e) => setHideDone(e.target.checked)} /> ${tr("Ocultar concluídos")}</label>
       <span class="note end" data-test="pf-shown">${trn("{shown} de {n} spec", "{shown} de {n} specs", rows.length, { shown: hits.size })}</span></div>
     ${chosen.length ? html`<div class="filter-note" role="status"><span>${trn("{n} spec selecionada", "{n} specs selecionadas", chosen.length)}</span>
-      ${allTeams.length ? html`<label class="field">${tr("Trocar de time")} <select value="" onChange=${(e) => e.target.value && run("epic-team", { specs: chosen, team: e.target.value,
-        shown: Object.fromEntries(chosen.map((id) => [id, (rows.find((r) => r.id === id) || {}).team_id || ""])) })}>
+      ${can.owner ? html`<label class="field">${tr("Responsável")} <select value="" data-test="bulk-owner" onChange=${(e) => e.target.value && set("owner", "owner", "owner", e.target.value === "-" ? "" : e.target.value)}>
+        <option value="">${tr("Escolha…")}</option><option value="-">${tr("Sem responsável")}</option>${allPeople.map((p) => html`<option value=${p.id}>${p.name}</option>`)}</select></label>` : null}
+      ${can.team && allTeams.length ? html`<label class="field">${tr("Time")} <select value="" data-test="bulk-team" onChange=${(e) => e.target.value && set("epic-team", "team", "team_id", e.target.value)}>
         <option value="">${tr("Escolha…")}</option>${allTeams.map((t) => html`<option value=${t.id}>${t.name}</option>`)}</select></label>` : null}
+      ${can.place && milestones.length ? html`<${MultiPick} label=${tr("Marcos")} options=${milestones.map((m) => [m.id, m.name])} chosen=${wanted.milestones} onChange=${(ids) => setWanted({ ...wanted, milestones: ids })} test="bulk-milestones" />` : null}
+      ${can.place && projects.length ? html`<${MultiPick} label=${tr("Projetos")} options=${projects.map((p) => [p.id, projectLabel(p)])} chosen=${wanted.projects} onChange=${(ids) => setWanted({ ...wanted, projects: ids })} test="bulk-projects" />` : null}
+      ${can.place && (wanted.milestones.length || wanted.projects.length) ? html`<button type="button" class="btn btn-small primary" data-test="bulk-place" onClick=${() => run("place", { specs: chosen, ...wanted })}>${tr("Adicionar")}</button>` : null}
       <button type="button" class="btn btn-small" onClick=${() => setPicked([])}>${tr("Limpar seleção")}</button></div>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
-    <div class="scroll-x"><table class="table pf-table"><thead><tr>${teamable ? html`<th><span class="sr-only">${tr("Selecionar")}</span></th>` : null}<th>${tr("Spec")}</th>${teams.length ? html`<th>${tr("Time")}</th>` : null}${people ? html`<th>${tr("Responsável")}</th>` : null}
+    <div class="scroll-x"><table class="table pf-table"><thead><tr>${selectable ? html`<th><span class="sr-only">${tr("Selecionar")}</span></th>` : null}<th>${tr("Spec")}</th>${teams.length ? html`<th>${tr("Time")}</th>` : null}${people ? html`<th>${tr("Responsável")}</th>` : null}
         <th>${tr("Progresso")}</th><th>${tr("Estado")}</th><th>${tr("Próximo marco")}</th><th>${tr("Prazo")}</th></tr></thead>
       <tbody>${sections.filter((s) => s.list.length).map((s) => {
         const shut = shutGroups.includes(s.key);
@@ -187,7 +197,8 @@ function PortfolioView({ tick }) {
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.",
         "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.", d.checking)}</p>` : null}
       ${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/epic-team", tr("trocar o time")], ["portfolio/owner", tr("trocar o responsável")], ["portfolio/place", tr("ligar a marcos e projetos")]]} />` : null}
-      <${Table} rows=${d.rows} milestones=${d.milestones} teamable=${d.writable && may(d, "portfolio/epic-team")} allTeams=${d.teams} onDone=${res.reload} />`}<//><//>`;
+      <${Table} rows=${d.rows} milestones=${d.milestones} projects=${d.projects} allPeople=${d.people} allTeams=${d.teams} onDone=${res.reload}
+        can=${{ team: d.writable && may(d, "portfolio/epic-team"), owner: d.writable && may(d, "portfolio/owner"), place: d.writable && may(d, "portfolio/place") }} />`}<//><//>`;
 }
 
 export default function PortfolioScreen({ view, item, tick }) {

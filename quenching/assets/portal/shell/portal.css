@@ -610,6 +610,10 @@ h3 + .rows { margin-top: 6px; }
 .pf-nest { flex: none; color: var(--muted); }
 .pf-icon { flex: none; display: inline-flex; padding-top: 2px; color: var(--muted); }
 .pf-context > td { color: var(--muted); }
+.multi { position: relative; }
+.multi > summary { list-style: none; cursor: pointer; }
+.multi > summary::-webkit-details-marker { display: none; }
+.multi > fieldset { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; gap: 6px; min-width: 220px; max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; color: var(--text); }
 
 /* ---- Gantt ---- */
 .gantt { max-height: 660px; overflow: auto; overflow-wrap: normal; }

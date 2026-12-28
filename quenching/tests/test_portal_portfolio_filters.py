@@ -12,18 +12,19 @@ let at = 0;
 const useState = (first) => { const i = at++; if (!(i in slots)) slots[i] = first; return [slots[i], (v) => { slots[i] = v; }]; };
 const html = (parts, ...values) => ({parts, values});
 const Select = () => null, Segmented = () => null, SearchField = () => null;
+const write = async (name, body) => { globalThis.sent && globalThis.sent.push([name, body]); };
 const HEALTH = {"on-time": ["No prazo", "ok"], unread: ["Não julgada", "attention"]};
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const dayMonth = (d) => d || "";
 """
-OWN = ("html", "useState", "Select", "Segmented", "SearchField", "HEALTH", "byText", "dayMonth")
+OWN = ("html", "useState", "Select", "Segmented", "SearchField", "HEALTH", "byText", "dayMonth", "write")
 TABLE = """
 const node = (id, level, extra = {}) => ({id, level, parent: null, title: "E" + id, health: undefined, team: null, person: null,
   type_id: undefined, milestones: [], tags: [], also: [], tasks: {done: 0, total: 0}, ...extra});
 const epic = (id, extra = {}) => node(id, "epic", {health: "on-time", segments: {done: 0, build: 1, design: 0, blocked: 0},
   open_releases: 0, ...extra});
-let rows = [], tree;
-const render = () => { at = 0; tree = Table({rows, milestones: [], teamable: false, allTeams: [], onDone() {}}); };
+let rows = [], tree, can = {};
+const render = () => { at = 0; tree = Table({rows, milestones: [], projects: [], allPeople: [], allTeams: [], can, onDone() {}}); };
 const draw = (given) => { rows = given; render(); };
 const nodes = (node, found = []) => {
   if (Array.isArray(node)) node.forEach((part) => nodes(part, found));
@@ -150,6 +151,23 @@ assert.deepEqual(ids(), ["1", "2", "3"]);
         self.table("""
 draw([epic("1", {segments: {done: 1, build: 0, design: 0, blocked: 0}}), node("4", "story")]);
 assert.deepEqual(ids(), ["4"]);
+""")
+
+
+class TheSelectionBar(Table):
+    def test_the_bar_offers_only_what_the_role_allows_and_sends_one_place(self):
+        self.table("""
+const sent = [];
+globalThis.sent = sent;
+can = {place: true, owner: true};
+draw([node("1", "story", {owner: "ana"}), node("2", "story")]);
+const box = () => nodes(tree).filter((n) => n.values[0] === Row).map((n) => prop(n, "pick"));
+box()[0].toggle(); render(); box()[1].toggle(); render();
+const tags = (name) => nodes(tree).filter((n) => n.parts.some((p) => p.includes(name)));
+assert.equal(tags('data-test="bulk-team"').length, 0);
+const owner = tags('data-test="bulk-owner"')[0];
+await prop(owner, "onChange", owner.parts.findIndex((p) => p.includes("bulk-owner")))({target: {value: "-"}});
+assert.deepEqual(sent[0], ["owner", {specs: ["1", "2"], owner: "", shown: {1: "ana", 2: ""}}]);
 """)
 
 

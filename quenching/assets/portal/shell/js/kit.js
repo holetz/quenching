@@ -455,6 +455,20 @@ export function Select({ label, value, onPick, all, options, test }) {
     ${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>`;
 }
 
+// Uma lista suspensa de várias escolhas, `[[valor, texto]]`: um `details`, que o teclado abre e percorre sem script; Escape
+// fecha e devolve o foco ao rótulo.
+export function MultiPick({ label, options, chosen, onChange, test }) {
+  const shut = (e) => {
+    if (e.key !== "Escape" || !e.currentTarget.open) return;
+    e.stopPropagation();
+    e.currentTarget.open = false;
+    e.currentTarget.querySelector("summary").focus();
+  };
+  return html`<details class="multi" data-test=${test} onKeyDown=${shut}><summary class="btn btn-small">${label}${chosen.length ? ` (${chosen.length})` : ""}</summary>
+    <fieldset><legend class="sr-only">${label}</legend>${options.map(([id, text]) => html`<label key=${id}><input type="checkbox" checked=${chosen.includes(id)}
+      onChange=${() => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])} /> ${text}</label>`)}</fieldset></details>`;
+}
+
 export function SearchField({ label, value, onInput, test }) {
   return html`<label class="search"><${Icon} name="search" size=${15} width=${2} /><input type="search" aria-label=${label}
     placeholder=${label} value=${value} data-test=${test} onInput=${(e) => onInput(e.target.value)} /></label>`;
