@@ -10,7 +10,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as tarefas_tests
 from test_specs_git_backend import _sh
-from test_specs_notes import PEOPLE, Store
+from test_specs_notes import Store
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
 from quenching.portal.panels import all_panels, revisao, tarefas
