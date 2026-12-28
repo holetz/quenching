@@ -2039,7 +2039,6 @@ class GitBackend(SpecBackend):
     def near_findings(self, item: dict) -> dict:
         """`list_findings` with every open finding and, of the others, the ones the local index says
         may be `item` again and the unreadable ones. With no index, all of them."""
-        import sqlite3  # deferred: only the search of a repeat pays for it
         snapshot = self._view()
         left = {snapshot.blobs[held[-1]] for held in self._finding_files(snapshot).values()
                 if not elements.is_open_finding(held[-1])}
@@ -2049,10 +2048,10 @@ class GitBackend(SpecBackend):
 
         digest = hashlib.sha256(f"{self.remote}\0{self.branch}".encode()).hexdigest()[:32]
         try:
-            from quenching.specs.backends.finding_index import search
+            from quenching.specs.backends.finding_index import search   # deferred: it loads SQLite
             near = search(os.path.join(folder, f"quenching-specs-findings-{digest}.sqlite"), left,
                           self._readable, item)
-        except (sqlite3.Error, OSError):
+        except Exception:       # whatever a derived file does to its reader, the store has the answer
             return self.list_findings(closed=True)
         return self._findings_view(lambda path: snapshot.blobs.get(path) in near)
 

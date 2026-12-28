@@ -6,25 +6,27 @@ the long words, the places, the `about` and the key. It answers which blobs MAY 
 reads those and judges them by the same rule, so a wrong answer needs a wrong row and a row is never
 changed: a blob is immutable and a file of another version is built again.
 
-It sits in the git directory: never in the store, never merged, shared by the worktrees. One call is
-one transaction: the index is made to hold exactly the blobs of the caller's view, checked, and
-asked, so a process with another view cannot take a row away in between. A file that is damaged, or
-that misses rows it should hold, is built again. A failure that a new file does not mend is a
-`sqlite3.Error` or an `OSError`, and the caller then reads every text."""
+It sits in the git directory: never in the store, never merged, shared by the worktrees. SQLite never
+opens the file itself, because it takes a changed byte of a row for what the row says: a word that
+reads otherwise is a repeat nobody is told of, and no error is raised. The file ends in the digest of
+all that is before it; `search` reads it whole, works on a copy in memory, and replaces it at once when
+the caller's view holds other blobs. So a file with one byte changed is as good as none, and is built
+again, and a process with another view changes nothing under a reader. Any failure left is the
+caller's to answer by reading every text."""
 from __future__ import annotations
 
 import hashlib
 import os
 import sqlite3
+import tempfile
 from collections.abc import Callable
 
 from quenching.specs import elements, findings
 
-_WAIT_S = 2.0               # for another process that writes; past it, every text is read
 _TABLES = """
 CREATE TABLE print (value TEXT);
 CREATE TABLE held (n INTEGER PRIMARY KEY, blob TEXT UNIQUE, bad INTEGER, title TEXT, key TEXT,
-                   flow TEXT, code TEXT, words INTEGER, places INTEGER);
+                   flow TEXT, code TEXT, words INTEGER);
 CREATE TABLE word (word TEXT, n INTEGER, PRIMARY KEY (word, n)) WITHOUT ROWID;
 CREATE TABLE place (path TEXT, line INTEGER, n INTEGER, PRIMARY KEY (path, line, n)) WITHOUT ROWID;
 """
@@ -39,6 +41,7 @@ def _fingerprint() -> str:
     return digest.hexdigest()
 
 
+_SEAL = hashlib.sha256().digest_size
 # A long-running `cq mcp` outlives edits: a later read of the disk would vouch for code it never loaded.
 _VERSION = _fingerprint()
 
@@ -46,40 +49,45 @@ _VERSION = _fingerprint()
 def search(path: str, blobs: set[str], read: Callable[[list[str]], dict[str, str | None]],
            item: dict) -> set[str]:
     """Of `blobs`, the ones that may be `item` again and the ones nobody can read. `read` gives the
-    text of each blob asked for. A damaged file is removed and built again, once."""
+    text of each blob asked for."""
+    db = sqlite3.connect(":memory:", isolation_level=None)
     try:
-        return _asked(path, blobs, read, item)
-    except sqlite3.Error as failure:
-        if not _damaged(failure):
-            raise
-    for name in (path, path + "-journal"):
-        if os.path.exists(name):
-            os.remove(name)
-    return _asked(path, blobs, read, item)
-
-
-def _damaged(failure: sqlite3.Error) -> bool:
-    """Whether a new file mends it. A lock, a full disk or a folder nobody can write is an
-    `OperationalError` too, and none of them says so."""
-    return not isinstance(failure, sqlite3.OperationalError) \
-        or str(failure).startswith(("no such ", "malformed", "table ", "index "))
-
-
-def _asked(path: str, blobs: set[str], read, item: dict) -> set[str]:
-    db = sqlite3.connect(path, timeout=_WAIT_S, isolation_level=None)
-    try:
-        db.execute("PRAGMA synchronous=OFF")        # derived: a lost write is built again
-        db.execute("BEGIN")
-        if not _holds(db, blobs):
-            db.execute("ROLLBACK")
-            db.execute("BEGIN IMMEDIATE")
-            if not _holds(db, blobs):
-                _fill(db, blobs, read)
-        found = _near(db, item)
-        db.execute("COMMIT")
-        return found
+        held = _sealed(path)
+        if held:
+            db.deserialize(held)
+        if not _current(db) or {b for b, in db.execute("SELECT blob FROM held")} != blobs:
+            db.execute("BEGIN")
+            _fill(db, blobs, read)
+            db.execute("COMMIT")
+            _keep(path, db.serialize())
+        return _near(db, item)
     finally:
-        db.close()                                  # an open transaction is rolled back
+        db.close()
+
+
+def _sealed(path: str) -> bytes | None:
+    """What `_keep` wrote at `path`, None when there is no file or it is not what was written."""
+    try:
+        with open(path, "rb") as handle:
+            held = handle.read()
+    except OSError:
+        return None
+    body, seal = held[:-_SEAL], held[-_SEAL:]
+    return body if hashlib.sha256(body).digest() == seal else None
+
+
+def _keep(path: str, body: bytes) -> None:
+    """Replace the file whole. One that cannot be written costs the next search its time, and this one
+    nothing."""
+    scratch = None
+    try:
+        handle, scratch = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path))
+        with open(handle, "wb") as out:
+            out.write(body + hashlib.sha256(body).digest())
+        os.replace(scratch, path)
+    except OSError:
+        if scratch and os.path.exists(scratch):
+            os.remove(scratch)
 
 
 def _current(db: sqlite3.Connection) -> bool:
@@ -87,22 +95,9 @@ def _current(db: sqlite3.Connection) -> bool:
     return "print" in tables and db.execute("SELECT value FROM print").fetchone() == (_VERSION,)
 
 
-def _whole(db: sqlite3.Connection) -> bool:
-    """Whether the rows each finding says it has are there."""
-    said = db.execute("SELECT coalesce(sum(words), 0), coalesce(sum(places), 0) FROM held").fetchone()
-    return said == db.execute("SELECT (SELECT count(*) FROM word), "
-                              "(SELECT count(*) FROM place)").fetchone()
-
-
-def _holds(db: sqlite3.Connection, blobs: set[str]) -> bool:
-    return _current(db) and {b for b, in db.execute("SELECT blob FROM held")} == blobs \
-        and _whole(db)
-
-
 def _fill(db: sqlite3.Connection, blobs: set[str], read) -> None:
-    """Make the index hold exactly `blobs`; from nothing when it is of another version or misses
-    rows."""
-    if not _current(db) or not _whole(db):
+    """Make the index hold exactly `blobs`; from nothing when it is of another version."""
+    if not _current(db):
         for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall():
             db.execute(f'DROP TABLE "{name}"')
         for statement in _TABLES.split(";"):
@@ -126,15 +121,14 @@ def _add(db: sqlite3.Connection, texts: dict[str, str | None], first: int) -> No
     for n, (blob, text) in enumerate(sorted(texts.items()), first):
         finding = elements.parse(text, blob)
         if finding is None or not findings.readable(finding, True):
-            rows.append((n, blob, 1, None, None, None, None, 0, 0))
+            rows.append((n, blob, 1, None, None, None, None, 0))
             continue
         marks = findings.marks(finding)
-        where = set(marks["places"])
         rows.append((n, blob, 0, marks["title"], marks["key"], marks["flow"], marks["code"],
-                     len(marks["words"]), len(where)))
+                     len(marks["words"])))
         words += [(word, n) for word in marks["words"]]
-        places += [(path, line, n) for path, line in where]
-    db.executemany("INSERT INTO held VALUES (?,?,?,?,?,?,?,?,?)", rows)
+        places += [(path, line, n) for path, line in set(marks["places"])]
+    db.executemany("INSERT INTO held VALUES (?,?,?,?,?,?,?,?)", rows)
     db.executemany("INSERT INTO word VALUES (?,?)", sorted(words))
     db.executemany("INSERT INTO place VALUES (?,?,?)", places)
 

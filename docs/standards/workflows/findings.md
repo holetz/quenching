@@ -180,10 +180,12 @@ open ones, reading every text took 0.74 s against 0.28 s with it. It is an SQLit
 directory, one row per blob, never in the store, and nothing merges it. It names candidates and the
 rule above judges their text, so it changes the time and never the answer:
 
-- each search is one transaction, which first makes the index hold exactly the findings of its own
-  view, so a process with another view takes no row away in between;
-- one that is absent, damaged, short of rows or of another version of its own code is built again;
-- one nobody can use (a lock, a folder with no write) is passed over, and every text is read.
+- the file ends in a digest of its own content, and each search reads it whole before it believes any of
+  it. SQLite alone gives a changed byte back as data, with no error, and a repeat goes unnamed;
+- one that is absent, damaged in any byte or of another version of its own code is built again;
+- a search works on a copy in memory and replaces the file at once, so a process with another view
+  takes no row away from it, and no lock is waited for;
+- whatever else fails there, every text is read: no failure of the index reaches the caller.
 
 No other read uses it.
 

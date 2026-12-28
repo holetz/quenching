@@ -18,8 +18,8 @@ from unittest import mock
 
 import _paths  # noqa: F401
 import test_specs_findings as verbs_test
-from quenching.specs import elements, findings as model
-from quenching.specs.backends import finding_index
+from quenching.specs import activity, elements, findings as model
+from quenching.specs.backends import finding_index, git as git_mod
 from quenching.specs.backends.git import GitBackend
 
 AT = "2026-12-26T18:00:00Z"
@@ -203,10 +203,47 @@ class Index(verbs_test.Verbs):
                 self.repeated(ident)
                 self.assertEqual(whole, self.counts())
 
+    def test_no_damage_of_the_file_changes_an_answer(self):
+        """600 files with bytes changed at random, or cut: `finding-new` and each read answer what they
+        answer with no index. A changed byte may break the file, or only one word of one row."""
+        rnd = random.Random(1754)
+        self.hold([made(rnd, f"20261226-{n:08x}") for n in range(60)])
+        asks = [("finding-new", "--title", f["title"], "--severity", "low", "--stage", "session", "--effect",
+                 f["effect"], "--recommendation", "repair it", *(("--where", "src/a.py:30") if n % 2 else ()))
+                for n, f in enumerate(made(rnd, "20261227-00000001") for _ in range(12))]
+        reads = [("findings",), ("findings", "--count"), ("findings", "--closed"), ("findings", "--spec", "2"),
+                 ("show", "2")]
+        # One fetch and one clock for all: neither is what is damaged here.
+        self.enterContext(mock.patch.object(git_mod, "FETCH_TTL_S", 3600))
+        self.enterContext(mock.patch.object(activity, "now_utc", return_value=activity.now_utc()))
+        with mock.patch.object(finding_index, "search", side_effect=OSError("no index")) as unused:
+            expected = {argv: self.fresh(*argv) for argv in asks + reads}
+        self.assertEqual(len(asks), unused.call_count)
+        self.assertEqual({(1, "sp-finding-similar")}, {(expected[a][0], expected[a][1]["code"]) for a in asks})
+        self.assertEqual(expected[asks[0]], self.fresh(*asks[0]))
+        path = pathlib.Path(self.file())
+        whole = path.read_bytes()
+        for n in range(600):
+            harmed = bytearray(whole)
+            for _ in range(rnd.choice((1, 1, 2, 8, 64, 512))):
+                harmed[rnd.randrange(len(harmed))] = rnd.randrange(256)
+            path.write_bytes(harmed[:rnd.randrange(len(harmed))] if n % 10 == 0 else harmed)
+            for argv in (asks[n % len(asks)], reads[n % len(reads)]):
+                with self.subTest(file=n, argv=argv):
+                    self.assertEqual(expected[argv], self.fresh(*argv))
+
+    def test_whatever_fails_in_the_index_every_text_is_read(self):
+        ident = self.filled()
+        for failure in (UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad"), TypeError("a"), ValueError("b"),
+                        MemoryError(), OverflowError("c"), sqlite3.DatabaseError("d"), OSError("e")):
+            with self.subTest(failure=type(failure).__name__), \
+                    mock.patch.object(finding_index, "_near", side_effect=failure) as asked:
+                self.repeated(ident)
+                self.assertTrue(asked.called)
+
     def test_a_file_nobody_can_use_reads_every_text(self):
         ident = self.filled()
-        with contextlib.closing(sqlite3.connect(self.file(), isolation_level=None)) as db, \
-                mock.patch.object(finding_index, "_WAIT_S", 0.05):
+        with contextlib.closing(sqlite3.connect(self.file(), isolation_level=None)) as db:
             db.execute("BEGIN EXCLUSIVE")
             self.repeated(ident)
         os.unlink(self.file())
