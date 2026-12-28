@@ -224,6 +224,32 @@ class Answer(Case):
         self.assertEqual((code, bool(json.loads(said)["skipped"][0]["declared"])), (0, True), said)
 
 
+class OlderRecord(Case):
+    """Release 14.0.0 wrote `empty` and no conflict mark (spec 3304)."""
+
+    def empty_by_resolution(self, **keys) -> str:
+        """The branch and record of a run that skipped spec 101's copy, `keys` added to the record."""
+        a = self.conflict()
+        git(self.repo, "cherry-pick", "--skip")
+        record = {"cut": self.flow.head("origin/main"), "empty": [a], "unfinished": None, **keys}
+        with open(promotion._record_path(self.repo, "promo/1"), "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        return a
+
+    def test_its_empty_copy_is_never_declared_until_a_person_answers(self):
+        a = self.empty_by_resolution()
+        for _ in range(2):   # the mark survives the rewrite of the record
+            out = self.resume()
+            self.assertEqual((self.rows(out), out["discarded"]), ([(a, "discarded", False)], ["101"]))
+        out = self.resume(delivered=["101"], by="human-in-context")
+        self.assertEqual(self.rows(out), [(a, "discarded", True)])
+        self.assertIn("was not recorded", git(self.repo, "log", "-1", "--format=%B"))
+
+    def test_a_record_with_no_conflict_still_declares(self):
+        a = self.empty_by_resolution(conflicted=[])
+        self.assertEqual(self.rows(self.resume()), [(a, "empty", True)])
+
+
 class StillDeclared(Case):
     """What the primary already has is declared by the run, beside a conflict too."""
 

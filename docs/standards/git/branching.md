@@ -228,6 +228,8 @@ the copy is `discarded` by whatever route it came out empty.
   `git-promotion-needs-person`). The declaring commit says that the changes were discarded. The answer
   covers the copies known then, on that branch.
 - A conflict in generated files alone discards nothing: the copy is declared as any empty one.
+- A record with no `conflicted` key is an older version's (release 14.0.0): its empty copies are of
+  unknown origin, held, reported and answered as discarded ones.
 - The limit: in a clone without the record, an empty commit made by hand is not told from a declaration.
 
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds

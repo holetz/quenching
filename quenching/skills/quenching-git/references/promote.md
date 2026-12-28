@@ -100,7 +100,8 @@ stages it, then the same call with `resume=true`. Exit 2 `git-promotion-hook-ref
 `resume=true`. Any other exit 2 is reported with its `remedy` and stops.
 
 **`discarded` in the answer** (or exit 2 `git-promotion-discarded`: an empty commit made by hand) → the
-resolution of a conflict dropped every change of a commit, so its spec was not delivered. Show the
+resolution of a conflict dropped every change of a commit, so its spec was not delivered (or a record of an
+older version cannot say why the copy is empty). Show the
 person each spec and the `remedy`: leave it out, build again under another name to bring the changes, or
 count it as delivered all the same. Only that last answer, naming the spec, is sent back:
 `git_write(verb="promotion_branch", specs=[…], name="<branch>", resume=true, delivered=["<id>"], by="human-in-context")`.
