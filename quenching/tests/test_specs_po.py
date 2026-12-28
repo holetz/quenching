@@ -42,6 +42,9 @@ SECTIONS = {
     "What is new for you": ('specs_read(verb="notes"', "unread=True", "open=True", "unplaced=True",
                             'specs_write(verb="place"', 'specs_write(verb="note_read"',
                             'by="human-in-context"', "autonomous", "25"),
+    "Reorganising": ('specs_read(verb="list"', 'specs_read(verb="epic_progress"',
+                     'specs_write(verb="link_move"', "sp-link-moved", "sp-epic-move-dependents",
+                     "What is lost"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
 }
 
@@ -85,7 +88,7 @@ class Playbooks(unittest.TestCase):
         table = section(PLAYBOOKS, "The proposal")
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))
         self.assertTrue(verbs)
-        self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"finding_new", "link_add"})
+        self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"finding_new", "link_add", "link_move"})
 
     def test_every_read_is_in_the_chat_tool_contract(self):
         reads = set(re.findall(r'specs_read\(verb="([a-z_]+)"', PLAYBOOKS.read_text(encoding="utf-8")))
