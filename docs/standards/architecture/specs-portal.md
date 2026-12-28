@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266; epics 1768/1810, D1-A (2026-10-30), 732-D4
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262, 3266, 3274; epics 1768/1810, D1-A (2026-10-30), 732-D4
 maintainer: quenching
 ---
 
@@ -515,9 +515,14 @@ filter that is on by default, and one with no date is marked.
 `#/portfolio/marcos/<id>` addresses one milestone (the shell passes the third segment of the hash to the screen as
 `item`), whose detail is the side panel: the motive, impediments, history, stories, effort, notes and what it shares with other
 milestones live there and the screen keeps none of them. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
-screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast is
-`cq specs forecast --milestone <id> --seed 1`, so two screens agree; with too little history no date and no chance are
-written. The situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked
+screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast of a milestone on
+a screen is the queue's (spec 3274): the `before` side of `cq specs forecast --what-if "" --seed 1`, which judges each
+milestone at the place of its last spec in the `rank` order, so the work ahead of it is counted. One read answers all
+the milestones of a page, and none is made when no milestone needs a date (open, dated, with stories left and no
+doubt about them); `forecast --milestone` keeps its own question, the stories of one milestone as if everybody worked
+on them, and no screen asks it. One seed, so two screens agree; with too little history, a refused read or a milestone
+the answer does not carry, no date and no chance are written. The Marcos screen says once that the forecasts assume the
+team pulls the specs in the order of the ranking, and the milestone panel says it beside the date. The situation is `Entregue` (delivered, or nothing left), `Atrasado` (the date passed), `Em risco` (a blocked
 story, or a forecast off track), `No prazo` (a forecast on track) and otherwise no seal. "Executar o que está pronto"
 shows `/quenching-specs orchestrate <ids>` to copy: the portal starts no process. Today, for the situation and for the
 "hoje" line of the Gantt, is the local day of the machine that serves the portal (`common/dates.py`, spec 3153), not the
