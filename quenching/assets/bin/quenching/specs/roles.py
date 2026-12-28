@@ -40,6 +40,9 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "finding-new": "capture", "finding-set": "capture",
                   "finding-return": "capture", "findings-mark": "capture",
                   "repair-set": "capture"}
+# The fields of an otherwise unguarded record that hold what a person says, with the action of the
+# verb that writes them: `record` asks the same role as that verb.
+RECORD_PERSON_FIELDS = {"humanTime": {"outside": SETTER_ACTIONS["effort"]}}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
                   "milestone-owner": "prioritize",
@@ -65,7 +68,8 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                    "portal milestone-unlink", "portal place", "portal project-new", "portal project-edit",
                    "portal project-link", "portal project-remove"],
           "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
-          "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
+          "assign": ["assignees", "effort", "record humanTime outside", "okr-link", "portal contribution",
+                     "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
 _TRUE, _FALSE = ("1", "true", "yes"), ("0", "false", "no")
@@ -150,7 +154,15 @@ def action_of(cmd: str | None, args) -> str | None:
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None) \
             or getattr(args, "revoke", None) is not None
-        return RECORD_ACTIONS.get(getattr(args, "name", None)) if writes else None
+        if not writes:
+            return None
+        name = getattr(args, "name", None)
+        person = RECORD_PERSON_FIELDS.get(name, {})
+        for pair in getattr(args, "set", None) or []:
+            field = pair.partition("=")[0].strip()       # read as `record` itself reads it
+            if field in person:
+                return person[field]
+        return RECORD_ACTIONS.get(name)
     if cmd == "milestone-set":
         writes = getattr(args, "remove", False) or any(
             getattr(args, k, None) is not None
@@ -158,7 +170,7 @@ def action_of(cmd: str | None, args) -> str | None:
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "effort":
         writes = getattr(args, "clear", False) or any(
-            getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
+            getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act", "outside"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "project-set":
         writes = getattr(args, "remove_project", False) or any(

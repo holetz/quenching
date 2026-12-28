@@ -27,6 +27,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CQ = ROOT / "quenching" / "assets" / "bin" / "cq"
 THEMES = ("light", "dark")
 LANGUAGES = ("pt-BR", "en")
+# The signals that end a run. Once the cleanup starts, none of them interrupts it.
+STOPS = tuple(getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name))
 SPECS = ("a story to look at on the board", "a second story with a longer title that has to wrap on a narrow screen")
 MILESTONE, STEP, EPIC = "round-release", "round-access", "an epic of the two stories"
 # The specs archived as delivered: how many days ago each was approved and then delivered.
@@ -42,8 +44,25 @@ class Refusal(Exception):
     """What stops the round, said to the person."""
 
 
+@contextlib.contextmanager
+def _deferred():
+    """A stop signal inside the block is taken when it ends. Raised inside `Popen` it would leave a child nobody owns,
+    still writing into the store."""
+    pending: list[int] = []
+    handlers = {signum: signal.signal(signum, lambda taken, frame: pending.append(taken))
+                for signum in STOPS if signal.getsignal(signum) not in (None, signal.SIG_IGN)}
+    try:
+        yield
+    finally:
+        for signum, handler in handlers.items():
+            signal.signal(signum, handler)
+        if pending:
+            signal.raise_signal(pending[0])
+
+
 def _run(cwd: Path, env: dict, *argv: str, stdin: str | None = None) -> str:
-    done = subprocess.run(argv, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, encoding="utf-8")
+    with _deferred():  # the whole command: a kill would leave its own children running
+        done = subprocess.run(argv, cwd=cwd, env=env, input=stdin, capture_output=True, text=True, encoding="utf-8")
     if done.returncode != 0:
         raise Refusal(f"`{' '.join(argv)}` failed:\n{done.stdout}{done.stderr}")
     return done.stdout
@@ -110,35 +129,60 @@ def seed(base: Path) -> tuple[Path, dict]:
     return project, env
 
 
+def _ignore(signum, frame) -> None:
+    """A stop signal during the cleanup: a handler, not `SIG_IGN`, so one already pending is taken too."""
+
+
+def _hold() -> dict:
+    """Make the stop signals do nothing, and give the handlers they had."""
+    return {signum: signal.signal(signum, _ignore) for signum in STOPS if signal.getsignal(signum) is not None}
+
+
+def _stop(signum, frame) -> None:
+    """The first stop signal of a run: it ends the run as Ctrl-C does, and the ones after it wait."""
+    _hold()
+    raise KeyboardInterrupt
+
+
 @contextlib.contextmanager
 def served():
     """`(project, payload of cq portal serve)` over a fresh store; the server and the store go on exit."""
-    with tempfile.TemporaryDirectory(prefix="portal-round-", ignore_cleanup_errors=True) as tmp:
-        project, env = seed(Path(tmp))
-        server = subprocess.Popen([sys.executable, str(CQ), "portal", "serve", "--port", "0", "--json"],
-                                  cwd=project, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    store = server = None
+    try:
+        with _deferred():
+            store = tempfile.TemporaryDirectory(prefix="portal-round-", ignore_cleanup_errors=True)
+        project, env = seed(Path(store.name))
+        with _deferred():
+            server = subprocess.Popen([sys.executable, str(CQ), "portal", "serve", "--port", "0", "--json"],
+                                      cwd=project, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        said = ""
+        for line in server.stdout:
+            said += line
+            if line.rstrip() == "}":
+                break
+        payload = json.loads(said) if said.rstrip().endswith("}") else {}
+        if not payload.get("url"):
+            raise Refusal(f"`cq portal serve` did not start:\n{said}")
+        yield project, payload
+    finally:
+        handlers = _hold()
         try:
-            said = ""
-            for line in server.stdout:
-                said += line
-                if line.rstrip() == "}":
-                    break
-            payload = json.loads(said) if said.rstrip().endswith("}") else {}
-            if not payload.get("url"):
-                raise Refusal(f"`cq portal serve` did not start:\n{said}")
-            yield project, payload
+            if server:
+                server.terminate()
+                server.wait()
+                server.stdout.close()
+            if store:
+                store.cleanup()
         finally:
-            server.terminate()
-            server.wait()
-            server.stdout.close()
+            for signum, handler in handlers.items():
+                signal.signal(signum, handler)
 
 
 def cmd_serve(args) -> int:
-    with served() as (project, payload):
+    with served() as (project, payload), contextlib.suppress(KeyboardInterrupt):
         print(f"project: {project}\nurl (opens once): {payload['url']}\nCtrl-C to stop and remove the store", flush=True)
-        with contextlib.suppress(KeyboardInterrupt):
-            while True:  # a bare Event.wait() does not see Ctrl-C on Windows
-                time.sleep(1)
+        while True:  # a bare Event.wait() does not see Ctrl-C on Windows
+            time.sleep(1)
     return 0
 
 
@@ -222,12 +266,20 @@ def main(argv: list[str] | None = None) -> int:
     around.set_defaults(run=cmd_round)
     args = parser.parse_args(argv)
     if argv is None:
-        signal.signal(signal.SIGTERM, signal.default_int_handler)  # a kill still stops the server and drops the store
+        # A kill or a closed terminal still stops the server and drops the store. A signal already ignored stays
+        # ignored (`nohup`), but for the kill.
+        for signum in STOPS:
+            if signum == signal.SIGTERM or signal.getsignal(signum) != signal.SIG_IGN:
+                signal.signal(signum, _stop)
     try:
         return args.run(args)
     except Refusal as refusal:
         print(f"portal_round: {refusal}", file=sys.stderr)
         return 2
+    finally:
+        if argv is None:  # nothing is left to stop, and a late signal would change the exit code as Python shuts down
+            for signum in STOPS:
+                signal.signal(signum, signal.SIG_IGN)
 
 
 if __name__ == "__main__":

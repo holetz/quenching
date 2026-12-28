@@ -72,8 +72,18 @@ def _past_day(value: object, today: str) -> str | None:
 
 
 def _record_day(records: Mapping[str, Any], name: str, today: str) -> str | None:
-    held = records.get(name)
+    held = _work_record(records, name)
     return _past_day(held.get("date"), today) if isinstance(held, Mapping) else None
+
+
+def _work_record(records: Mapping[str, Any], name: str) -> Any:
+    """What is stored as the record `name`, a mapping or a plain value, when it records work. Only an `agentTime`
+    with a `reason` does not: it says there is no measure. The `reason` of `branch` or `buildCost` says something
+    else."""
+    held = records.get(name)
+    if name == "agentTime" and isinstance(held, Mapping) and "reason" in held:
+        return None
+    return held
 
 
 def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today: str) -> dict[str, Any] | None:
@@ -89,7 +99,7 @@ def _recorded(row: Mapping[str, Any], archived: bool, closed: str | None, today:
     if start is None:
         return None
     if not archived:
-        started = any(records.get(name) for name in ("approved", "branch", *WORK_RECORDS))
+        started = any(_work_record(records, name) for name in ("approved", "branch", *WORK_RECORDS))
         return _drawn({"start": start, "end": today, "kind": "recorded" if started else "waiting", "open": True}, today)
     end = (_past_day(closed, today) or _record_day(records, "reviewed", today)
            or _record_day(records, "pr", today))
