@@ -126,7 +126,7 @@ export function groupsOf(data, mode, filters) {
     const done = work.filter((s) => s.state === "done").length;
     const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
     const open = f.state !== "dropped" && !all.every(isConcluded);
-    return { item: { ...f, span: range, state, hidden: f.hidden && !open, concluded: f.concluded && !open,
+    return { item: { ...f, span: range, state, hidden: f.hidden && !open, concluded: isConcluded(f) && !open,
       tasks: work.length ? { done, total: work.length } : f.tasks }, units: work.length ? work : null, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? tr("Release") : tr("Story"), i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });

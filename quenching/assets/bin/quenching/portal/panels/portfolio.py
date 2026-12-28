@@ -932,15 +932,16 @@ class Portfolio(Panel):
 
     @staticmethod
     def _hide(items: Mapping[str, dict], rows: Mapping[str, dict], held: Window | None) -> None:
-        """Mark `concluded` each archived item not proven unmerged, whatever else its pull request says, and `hidden`
-        the concluded ones the screen does not draw: all of them when `held` is None, else the ones neither rule holds.
-        Both keys are absent otherwise. The day a spec was concluded is the end of its recorded span; one with no
-        recorded end is held by no rule."""
+        """Mark `hidden` the concluded items the screen does not draw: all of them when `held` is None, else the ones
+        neither rule holds. Concluded is archived and not proven unmerged, whatever else its pull request says;
+        `concluded` marks those whose state does not say so. Both keys are absent otherwise. The day a spec was
+        concluded is the end of its recorded span; one with no recorded end is held by no rule."""
         for spec, item in items.items():
             row = rows.get(spec) or {}
             if row.get("phase") != "archive" or item["state"] == "unmerged":
                 continue
-            item["concluded"] = True
+            if item["state"] not in ("done", "dropped"):    # those two states say it already, in every read
+                item["concluded"] = True
             span = item["recorded"] or {}
             closed = "" if span.get("unended") else str(span.get("said", span).get("end") or "")
             if held is None or not held.holds(row, closed):
