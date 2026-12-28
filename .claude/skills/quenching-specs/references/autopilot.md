@@ -11,6 +11,7 @@ launch ceiling; without it the ceiling is `shared.autonomy.maxLaunches` from `.a
 (default **40**, provisional: fixed after the human reads the measurement of the last three runs), and the flag wins over the key. `--max-tree-tokens <n>` sets an opt-in ceiling on the tokens measured per
 model across the tree, with **no default**: without it nothing is read or compared. Optionally focus areas as in `/quenching-specs improve`.
 A declared epic id or `milestone:<id>` (a numeric id is always a spec) scopes the run to that set.
+Words that are none of these are the **direction**: what the person wants first, which step 2 ranks by.
 **The invocation is the human's delegation** for the whole run, and it authorizes every
 forced execution, push, PR and merge below.
 
@@ -86,7 +87,7 @@ declares in its operating section (`AGENTS.md`; legacy `CLAUDE.md`), whose comma
   in `resumes:` of the round block and in no `launches`.
 - **The round record is resumable.** Each round writes `<ephemeral area>/autopilot/<date>/rounds.md`
   (one block per round: number, start ref, composite, specs placed, `launches`, `resumes`, next step,
-  `open|closed`, and `reviewer:` with the reviewer's `agentId` and the review it made) at the end of every step 1–7. A round that returns `continue` stays `open`.
+  `direction:`, `open|closed`, and `reviewer:` with the reviewer's `agentId` and the review it made) at the end of every step 1–7. A round that returns `continue` stays `open`.
 - **The deadline binds launches.** With `--until`, a worker starts only if it can finish before the
   deadline; what is in flight at the deadline is reported `continue` with its state.
 
@@ -186,7 +187,44 @@ rows go to the final report with their reason, and the map of step 3 is skipped.
 - a "decide with the human" epic with an open member → stays open, its members are not queued;
 - otherwise its open members join the queue **through the composite**: the composite keeps its waves and steps 4–5 reuse it as is.
 
-**Done when:** every loose spec and every open member of an open composite (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human composite, every complete composite with members is closed, and no finding is left with `settle: true`.
+**The ranking.** Once per round, with the stale specs out of the queue and before the waves are
+composed. A scoped run keeps the order of `next` and ranks nothing outside its scope. The direction is
+the words of `$ARGUMENTS`, else the `direction:` of the last round block, else `none`; write it
+verbatim as `direction:` in this round's block, since a next round reads only the record.
+
+Save `specs_read(verb="rank", limit=200)` (every page) and, when it has milestones, `specs_read(verb="milestones")`
+beside the record, then launch one `quenching-spec-scout` (it counts in `launches`) with this brief and
+the paths:
+
+> Ranking, not a map. Order the specs of these `rank` rows by the direction `<direction>`, their dues
+> and milestones, and each spec's `## Problem`. Return one table, one row per spec: spec, level (1 is
+> next, contiguous), criticality (`critical`·`high`·`medium`·`low`), class of service and cost of
+> delay (business, time, risk on 1 2 3 5 8 13 20) or `—`, reason with its source (the direction, a
+> date, a `rank` field, a line of the spec). Below it, the milestone order only when the direction
+> names one. Write nothing.
+
+**Check the table** against the rows: each open spec once, none unknown, levels contiguous from 1,
+words and numbers on those scales, every reason with a source. A refused table goes back once; a
+second refusal writes no ranking, and the report says so.
+
+**Write only what changed**, each change with its reason in the round block as `ranking:`:
+
+- `level` and `criticality`: `specs_write(verb="record", spec=<id>, name="priority", fields={"level": "<n>", "criticality": "<word>", "date": "<today>"})`;
+  `complexity` survives the merge.
+- `level` only breaks ties inside a `group` of `rank`. A direction that crosses groups is written
+  where the order reads it: the class of service (`specs_write(verb="service", spec=<id>, value=<class>)`),
+  the cost of delay (`specs_write(verb="record", spec=<id>, name="costOfDelay", fields={…})`) or the
+  milestones (`specs_write(verb="milestone_order", ids=<ids>, why=<reason>, expect_order=<places read>)`,
+  every ordered milestone listed).
+- A class of service is the PO flow's proposal and is written here only for a direction. A cost of
+  delay needs grounds in the direction or in the spec's `## Problem`.
+- A class, cost of delay or milestone order already stored is a person's: it changes only when the
+  direction says so, and the record quotes those words.
+- A due is never invented; one the direction asks for goes to the report.
+
+The queue then follows a new `specs_read(verb="rank")`.
+
+**Done when:** every loose spec and every open member of an open composite (a scoped run: every `order` and `leftOut` row) is queued, abandoned with evidence, reported or in the human composite, every complete composite with members is closed, no finding is left with `settle: true`, and, out of a scoped run, the ranking is written and recorded.
 
 ### 3. Map
 When the queue has fewer than three specs, run the mapping of
@@ -331,7 +369,8 @@ End the report with the findings line of
 [questions.md](.agents/quenching/references/specs-develop/questions.md) §The findings line (after the
 next-step block, before the sheet's reply format), read with `specs_read(verb="findings", count=true)`.
 
-Print: in a scoped run, the `leftOut` rows with why; the launches used against `--max-launches` and the resumes it made; per composite, the merged
+Print: the ranking — the direction quoted (or `none`), the order, what moved (spec, from, to, reason) and
+each due asked for and left unwritten; in a scoped run, the `leftOut` rows with why; the launches used against `--max-launches` and the resumes it made; per composite, the merged
 specs with their PRs; the human composite and its members; every decision
 this session took as the delegated owner; specs in flight at the deadline, as `continue` with their
 state; second stalls; and the tokens the run spent per model and agent type, read with

@@ -179,7 +179,8 @@ function Table({ rows, milestones, projects, allPeople, allTeams, can, onDone })
         ${hits.size ? null : html`<tr><td colspan=${columns} class="muted">${rows.length ? tr("Nenhuma spec com os filtros atuais.") : tr("Nenhuma spec aberta neste store.")}</td></tr>`}</tbody></table></div>
     <div class="legend"><span><span class="swatch seg-done"></span>${tr("Stories concluídas")}</span><span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span>
       <span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span><span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span>
-      <span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span></div></section>`;
+      <span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span>
+      <span class="end">${tr("A ordem é o ranking que o autopilot escreve a cada sessão; o portal só a mostra.")}</span></div></section>`;
 }
 
 function PortfolioView({ tick }) {

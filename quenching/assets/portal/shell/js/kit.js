@@ -534,9 +534,7 @@ export function RoleNote({ data, writes }) {
   writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
   if (!who.size) return null;
   const what = [...who].map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ");
-  // under a host that writes, a write can be closed for a reason that is no role
-  return html`<p class="note role-note" data-test="role-note">${data.hosted ? tr("Por este portal você não pode {what}.", { what })
-    : tr("O seu papel não permite {what}.", { what })}</p>`;
+  return html`<p class="note role-note" data-test="role-note">${tr("O seu papel não permite {what}.", { what })}</p>`;
 }
 
 // ---- estados -------------------------------------------------------------------------------------------------

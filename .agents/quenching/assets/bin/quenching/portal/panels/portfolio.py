@@ -497,7 +497,6 @@ class Portfolio(Panel):
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
-                "milestone-order": Action(self.milestone_order, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "place": Action(self.place, action="plan"),
                 "epic-team": Action(self.epic_team, action="scope"),
@@ -657,10 +656,9 @@ class Portfolio(Panel):
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
-        cards = [{**marcos.card(m), "order": m["order"], "motive": m["motive"], "orderable": marcos.orderable(m),
-                  "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
+        cards = [{**marcos.card(m), "motive": m["motive"], "impediments": len(m["impediments"])}
+                 for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
-                "version": marcos.order_version(config.get("milestones") or []),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
@@ -750,10 +748,6 @@ class Portfolio(Panel):
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
-
-    def milestone_order(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        self._writable(ctx)
-        return marcos.reorder(self._verb, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)

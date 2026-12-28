@@ -6,8 +6,8 @@ the pillar is part of the contract.
 * `serve` is the portal of `cq portal serve`, on loopback with its token, plus the extensions.
 * `embed` is for a host that serves other people, each request answered for the `Caller` its function names. The host
   owns the socket and calls `Portal.handle` on a worker thread. It proves who is calling and checks the Origin of a
-  request that changes something, because the loopback gates are off; a host with writes of the core also declares
-  its `origin`, and the portal checks every POST against it.
+  request that changes something, because the loopback gates are off; a host that declares its `origin` has every
+  POST checked against it.
 """
 from __future__ import annotations
 
@@ -60,10 +60,8 @@ def embed(root: str, caller: Callable[[Request], Caller | None], *, extensions: 
     screens only read; `read_only` stops the extensions' own writes too. `language` (`pt-BR` or `en`) wins over the
     `shared.portal.language` of the project.
 
-    `writes` are the writes of the core the portal takes from its callers, none by default: `rank` is the only one, and
-    each also needs `Caller.writes`, `specs.hostWrites` in the repository and a role that admits it. A host with writes
-    declares `origin`, the public address its pages are served from (`https://host`), which every POST must carry, and
-    `name`, a short name the store records beside the person."""
+    `writes`, `origin` and `name` are accepted as before. No write of the core is left for a host: `rank` grants
+    nothing, and a declared `origin` still has to come on every POST."""
     root, store, lender = _open(root)
     portal = Portal(root, caller=caller, extensions=extensions, core=core, read_only=read_only, store=store,
                     lender=lender, language=language, writes=writes, origin=origin, name=name)

@@ -292,7 +292,6 @@
         ],
         ["/quenching-specs execute <id>", "Constrói as tarefas.", "\"construir essa spec\""],
         ["/quenching-specs conclude <id>", "Revisa, documenta e fecha.", "\"fechar a spec\""],
-        ["/quenching-specs triage", "Põe as specs abertas em ordem de prioridade.", "\"priorizar o backlog\""],
         ["/quenching-specs status", "Mostra o que está aberto ou a situação de uma spec.", "\"como está a spec?\""],
         [
          "/quenching-specs po",

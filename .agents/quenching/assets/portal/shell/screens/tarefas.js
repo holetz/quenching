@@ -1,16 +1,16 @@
-// A tela "Tarefas": o board de specs (colunas por etapa, filtros, rank por arrastar ou teclado, captura), uma spec, um
+// A tela "Tarefas": o board de specs (colunas por etapa, filtros, captura), uma spec, um
 // épico e o que espera uma decisão. Vistas: "board" (padrão), "new" (o board com a captura aberta), "spec:<id>",
 // "epic:<id>", "decide", "achados" (os filtros
 // no item da rota), "finding:<id>" e "epics", que hoje é o Portfólio. As peças ficam em /static/screens/tarefas/ (a tela é servida
-// em /screens/tarefas.js, então os imports são absolutos). Um movimento muda só o rank, depois de confirmar; um board
-// que mudou desde a carga responde 409, mostrado e recarregado.
+// em /screens/tarefas.js, então os imports são absolutos). A ordem é a do ranking e o portal
+// não a muda.
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Pill, Tag, TypeTag, LevelTag, MilestoneChip, Segmented,
   Progress, SearchField, Select, STEP_WORD, ago, milestoneText, may, RoleNote, NotRead, LANGUAGE, StepPill, Checking, tr, trn,
   useSelection,
   SpecProjects, CaptureDialog, projectLabel, projectHref, NEW_PROJECT,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
+import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
 import { EpicView } from "/static/screens/tarefas/epic.js";
 import { FindingsView, FindingView } from "/static/screens/tarefas/findings.js";
 
@@ -23,21 +23,11 @@ function Marker({ card }) {
   return null;
 }
 
-function Card({ card, index, count, writable, onMove, drag, step, place, pick }) {
-  const movable = Boolean(writable && card.lane !== "done" && !step);
-  const keys = (event) => {
-    if (!movable || !event.altKey || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
-    event.preventDefault();
-    onMove(card, event.key === "ArrowUp" ? -1 : 1);
-  };
+function Card({ card, step, place, pick }) {
   const who = [card.team ? html`<strong>${card.team_name}</strong>` : null, card.person_name].filter(Boolean);
-  return html`<li class=${"task-card" + (card.waits ? " waits" : "")} data-test="card" data-id=${card.id} draggable=${movable}
-      onDragStart=${(e) => { e.dataTransfer.setData("text/plain", card.id); e.dataTransfer.effectAllowed = "move"; drag.start(card); }}
-      onDragEnd=${() => drag.end()}
-      onDragOver=${(e) => { if (drag.accepts(card)) e.preventDefault(); }}
-      onDrop=${(e) => { e.preventDefault(); drag.drop(card); }}>
+  return html`<li class=${"task-card" + (card.waits ? " waits" : "")} data-test="card" data-id=${card.id}>
     <span class="card-top">${card.verdict ? html`<${StepPill} step=${card.verdict} />` : null}${place ? html`<strong class="num" data-test="place">${tr("{place}º", { place })}</strong>` : null}<code>${card.id}</code><${LevelTag} level=${card.level === "story" ? "" : card.level} /><${TypeTag} id=${card.type_id} name=${card.type} />${card.tags.slice(0, 2).map((t) => html`<${Tag} tone="outline">${t}<//>`)}<${Marker} card=${card} /></span>
-    <a class="card-title" href=${viewHref("spec:" + card.id)} onKeyDown=${keys} aria-keyshortcuts=${movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}>${card.title}</a>
+    <a class="card-title" href=${viewHref("spec:" + card.id)}>${card.title}</a>
     ${place ? html`<span class="card-why" data-test="why">${card.reason}</span>` : null}
     ${card.block_reason ? html`<span class="card-why" data-test="block-reason">${card.block_reason}</span>` : null}
     ${(card.feature_titles || []).map((f) => html`<span class="card-epic" data-test="feature">${tr("Feature · {title}", { title: f.title })}</span>`)}
@@ -55,11 +45,6 @@ function Card({ card, index, count, writable, onMove, drag, step, place, pick })
         onChange=${() => pick.toggle(card.id)} /> ${tr("Selecionar")}</label>
       <button type="button" class="btn btn-small" data-test="card-projects" aria-label=${tr("Projetos da #{id}", { id: card.id })}
         onClick=${() => pick.open([card.id])}>${tr("Projeto…")}</button></span>` : null}
-    ${movable ? html`<span class="card-moves">
-      <button type="button" class="btn btn-small" disabled=${index === 0} aria-label=${tr("Subir a #{id}", { id: card.id })} title=${tr("Subir (Alt + ↑)")}
-        data-test="move-up" onClick=${() => onMove(card, -1)}>↑</button>
-      <button type="button" class="btn btn-small" disabled=${index === count - 1} aria-label=${tr("Descer a #{id}", { id: card.id })} title=${tr("Descer (Alt + ↓)")}
-        data-test="move-down" onClick=${() => onMove(card, 1)}>↓</button></span>` : null}
   </li>`;
 }
 
@@ -138,9 +123,7 @@ function Board({ tick, project, capture }) {
   const [text, setText] = useState("");
   const [only, setOnly] = useState("");
   const [notice, setNotice] = useState(null);
-  const [asking, setAsking] = useState(null);
   const [capturing, setCapturing] = useState(Boolean(capture));
-  const [dragging, setDragging] = useState(null);
   const selection = useSelection(100);
   const [placing, setPlacing] = useState(null);   // as specs do diálogo de projetos aberto
   const board = useResource(read("board", filters), tick);
@@ -168,33 +151,6 @@ function Board({ tick, project, capture }) {
   const filtered = Boolean(q || count || Object.values(filters).some(Boolean));
   const none = filtered && !(group === "fila" ? queue : shown).length;
   const clear = () => { setFilters(NO_FILTERS); setText(""); setOnly(""); };
-  const ask = (card, target, place) => setAsking({ card, target, place });
-  const move = (lane, card, delta) => {
-    const target = lane.shown[lane.shown.findIndex((c) => c.id === card.id) + delta];
-    if (target) ask(card, target, delta < 0 ? "before" : "after");
-  };
-  const drag = {
-    start: (card) => setDragging(card),
-    end: () => setDragging(null),
-    accepts: (card) => Boolean(dragging && dragging.id !== card.id && (group === "fila" || dragging.lane === card.lane) && card.lane !== "done"),
-    drop: (target) => {
-      if (!drag.accepts(target)) return;
-      const order = (group === "fila" ? queue : lanes.find((l) => l.lane === target.lane).shown).map((c) => c.id);
-      ask(dragging, target, order.indexOf(dragging.id) < order.indexOf(target.id) ? "after" : "before");
-      setDragging(null);
-    },
-  };
-  const confirmMove = async () => {
-    const { card, target, place } = asking;
-    try {
-      await write("rank", { spec: card.id, [place]: target.id, version: data.version });
-      setNotice({ kind: "ok", text: place === "before" ? tr("#{id} movida para antes da #{target}.", { id: card.id, target: target.id })
-        : tr("#{id} movida para depois da #{target}.", { id: card.id, target: target.id }) });
-    } catch (error) {
-      setNotice(toNotice(error));
-    }
-    board.reload();
-  };
   const closeCapture = () => { setCapturing(false); if (capture) location.hash = viewHref("board"); };
   const pick = (name) => (value) => setFilters({ ...filters, [name]: value });
   const all = data ? data.columns.flatMap((c) => c.cards) : [];
@@ -221,36 +177,33 @@ function Board({ tick, project, capture }) {
       </div>
       <${EpicsUnread} epics=${d.epics_unread} retry=${board.reload} />
       <${Checking} n=${d.checking} />
-      <${RoleNote} data=${d} writes=${[["tarefas/capture", tr("criar story")], ["tarefas/rank", tr("mudar a ordem")], ["tarefas/project-link", tr("pôr em projeto")]]} />
+      <${RoleNote} data=${d} writes=${[["tarefas/capture", tr("criar story")], ["tarefas/project-link", tr("pôr em projeto")]]} />
       ${links && selection.count ? html`<div class="filter-note" role="status" data-test="board-selection"><span>${trn("{n} spec selecionada", "{n} specs selecionadas", selection.count)}</span>
         <button type="button" class="btn btn-small" data-test="selection-projects" onClick=${() => setPlacing(selection.ids)}>${tr("Projeto…")}</button>
         <button type="button" class="btn btn-small" onClick=${selection.clear}>${tr("Limpar seleção")}</button></div>` : null}
       <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
+      <p class="note" data-test="who-orders">${tr("A ordem é o ranking que o autopilot escreve a cada sessão; o portal só a mostra.")}</p>
       ${count && !none ? html`<div class="filter-note" role="status"><span>${tr("Mostrando {what}", { what: html`<strong>${count[3]}</strong>` })} · ${told("{n} cartão", "{n} cartões", "cartões: não se sabe")(open, d.partial)}</span>
         <button type="button" class="btn btn-small" onClick=${() => setOnly("")}>${tr("Limpar filtro")}</button></div>` : null}
       ${none ? html`<div class="lane-empty board-none" role="status" data-test="board-none">
           <span>${d.partial ? tr("Nenhuma spec lida combina com o filtro.") : tr("Nenhuma spec combina com o filtro.")}</span>
           <button type="button" class="btn btn-small" data-test="clear-filters" onClick=${clear}>${tr("Limpar filtro")}</button></div>`
-      : group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card, i) => html`<${Card} card=${card} key=${card.id}
-            index=${i} count=${queue.length} place=${card.place} pick=${picking} writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} onMove=${(c, delta) => move({ shown: queue }, c, delta)} />`)}</ol>`
+      : group === "fila" ? html`<div class="fila" data-test="board" data-group="fila">${queue.length ? html`<ol>${queue.map((card) => html`<${Card} card=${card} key=${card.id}
+            place=${card.place} pick=${picking} />`)}</ol>`
           : html`<p class="lane-empty">${d.partial ? tr("Nenhuma spec lida aqui.") : tr("Nenhuma spec aberta.")}</p>`}</div>`
       : group !== "step" && !columns.length ? html`<p class="lane-empty">${shown.length ? tr("Aqui as features são só o cabeçalho das colunas, e nenhuma outra spec aparece.")
           : d.partial ? tr("Nenhuma spec lida aqui.") : tr("Nenhuma spec aberta.")}</p>`
       : group !== "step" ? html`<div class="lanes lanes-group" data-test="board" data-group=${group}>${columns.map((col) => html`<section class="lane" data-test="column" data-stage=${col.key} key=${col.key}
           aria-label=${columnName(col.title, col.cards.length, d.partial)}>
         <div class="lane-head"><span class="mark mark-review" aria-hidden="true"></span><h2>${col.title}</h2><span class="note num">${floor(col.cards.length, d.partial)}</span></div>
-        <ol>${col.cards.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${col.cards.length} writable=${false} drag=${drag} pick=${picking} step />`)}</ol></section>`)}</div>`
+        <ol>${col.cards.map((card) => html`<${Card} card=${card} key=${card.id} pick=${picking} step />`)}</ol></section>`)}</div>`
       : html`<div class=${"lanes" + (lanes.length < 3 ? " lanes-few" : "")} data-test="board">${lanes.map((lane) => html`<section class="lane" data-test="column" data-stage=${lane.lane} key=${lane.lane}
           aria-label=${lane.unread ? `${lane.title}: ${tr("Não foi lido.")}` : columnName(lane.title, counted(lane), d.partial || lane.floor)}>
         <div class="lane-head"><span class=${"mark mark-" + lane.lane} aria-hidden="true"></span><h2>${lane.title}</h2>
           <span class="note num">${lane.unread ? "—" : floor(counted(lane), d.partial || lane.floor)}</span>
           ${lane.short && !lane.unread ? html`<span class="end" title=${tr("concluídas {rule}; aparecem as {n} mais novas", { rule: lane.rule, n: lane.shown.length })}>${lane.short}</span>` : null}</div>
-        ${lane.unread ? html`<${NotRead} reason=${lane.unread} retry=${board.reload} />` : lane.shown.length ? html`<ol>${lane.shown.map((card, i) => html`<${Card} card=${card} key=${card.id} index=${i} count=${lane.shown.length}
-            writable=${d.writable && may(d, "tarefas/rank")} drag=${drag} pick=${picking} onMove=${(c, delta) => move(lane, c, delta)} />`)}</ol>` : html`<p class="lane-empty">${lane.off ? tr("Passo {rule}.", { rule: lane.rule }) : d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
+        ${lane.unread ? html`<${NotRead} reason=${lane.unread} retry=${board.reload} />` : lane.shown.length ? html`<ol>${lane.shown.map((card) => html`<${Card} card=${card} key=${card.id} pick=${picking} />`)}</ol>` : html`<p class="lane-empty">${lane.off ? tr("Passo {rule}.", { rule: lane.rule }) : d.partial ? tr("Nenhuma spec lida nesta etapa.") : tr("Nenhuma spec nesta etapa.")}</p>`}
       </section>`)}</div>`}`}<//>
-    ${asking ? html`<${Confirm} action=${tr("Mover")} onClose=${() => setAsking(null)} onConfirm=${confirmMove}
-      text=${asking.place === "before" ? tr("Mover a #{id} para antes da #{target}? Isso muda só o rank; a etapa segue a mesma.", { id: asking.card.id, target: asking.target.id })
-        : tr("Mover a #{id} para depois da #{target}? Isso muda só o rank; a etapa segue a mesma.", { id: asking.card.id, target: asking.target.id })} />` : null}
     ${capturing && data && may(data, "tarefas/capture") ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject}
       project=${may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === filters.project) : null} onClose=${closeCapture} onDone=${(done, name) => {
         if (done) setNotice(done.project ? { kind: "ok", text: tr("#{id} criada no projeto {name}.", { id: done.spec, name }) } : madeNotice(done));
