@@ -398,7 +398,8 @@ def _proven(finding: dict, phases: dict, delivered: dict | None, ask: dict,
     seen = source.get("commit")
     # Given to the spec it was seen in, it was given after it was seen: the delivery covers it.
     if proof.get("spec") is not None and proof["spec"] == source.get("spec") \
-            and finding["status"].get("ref") != proof["spec"] or seen and any(
+            and (finding["status"]["state"], finding["status"].get("ref")) != ("spec", proof["spec"]) \
+            or seen and any(
             s.startswith(seen) or seen.startswith(s) for s in shas):
         raise refuse("sp-finding-no-proof", "the proof is where the finding was seen, which has "
                      f"the defect: give the commit of the fix — {ways}")

@@ -620,26 +620,33 @@ def _show_human(obj: dict, info: dict) -> str:
 
 
 def _open_findings(backend, spec: int) -> dict:
-    """`{findings: {open, list}}`: the open findings of the registry seen in this spec, counted on
-    each read and never stored. `{}` on a store with no registry: it has no count, not a 0."""
+    """`{findings: {open, taken?, list}}`: how many open findings of the registry were seen in this
+    spec, and the ones it took, `[{id, state, severity, title}]`, whatever became of them. Read each
+    time and never stored; of the log, only this spec's files are read. `{}` on a store with no registry: it has no count, not a 0."""
     if backend.name != "git":
         return {}
     from quenching.specs import findings
     held = {"list": f"cq specs findings --spec {spec}"}
     try:
-        view = findings.sift(backend.list_findings())
+        view = findings.sift(backend.list_findings(spec=spec))
     except BackendRefusal as refused:
         return {"findings": {"notRead": refused.err.get("code"), **held}}
     lost = {"unreadable": len(view["unreadable"])} if view["unreadable"] else {}
-    return {"findings": {"open": sum(f["source"]["spec"] == spec for f in view["open"]), **lost,
-                         **held}}
+    taken = [{"id": f["id"], "state": f["status"]["state"], "severity": f["severity"],
+              "title": f["title"]}
+             for f in view["closed"] if findings.taker(f["status"]) == spec]
+    return {"findings": {"open": sum(f["source"]["spec"] == spec for f in view["open"]),
+                         **({"taken": taken} if taken else {}), **lost, **held}}
 
 
 def _findings_line(held: dict) -> str:
     if "open" not in held:
         return f"  open findings: not read ({held['notRead']}) — {held['list']}"
     lost = f" ({held['unreadable']} file(s) of the registry not read)" if "unreadable" in held else ""
-    return f"  open findings: {held['open']}{lost} — {held['list']}"
+    from quenching.specs.findings import quoted
+    return "\n".join([f"  open findings: {held['open']}{lost} — {held['list']}",
+                      *(f"  took finding {f['id']} ({f['severity']}, {f['state']}): "
+                        f"{quoted(f['title'])}" for f in held.get("taken", ()))])
 
 
 def cmd_show(args, root: str, out: Emitter) -> int:

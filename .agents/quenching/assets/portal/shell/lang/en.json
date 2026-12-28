@@ -1442,6 +1442,8 @@
  "Abertos": "Open",
  "Achado": "Finding",
  "Achados": "Findings",
+ "Achados que viraram esta spec": "Findings that became this spec",
+ "nesta spec": "in this spec",
  "Arquivo ou pasta": "File or folder",
  "Atrasados": "Overdue",
  "Buscar no texto": "Search the text",

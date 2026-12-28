@@ -268,8 +268,8 @@ def _step_findings(root: str, cfg: dict) -> list[dict]:
 
 
 def _finding_findings(root: str) -> list[dict]:
-    """The findings of the registry (`quenching.specs.findings`) nobody can read, and the ids held
-    open and closed at once. Of a closed one only the path is read."""
+    """The findings of the registry (`quenching.specs.findings`) nobody can read, and the ids with
+    more than one file. Of one that is not open only the path is read."""
     backend = _element_store(root)
     if backend is None:
         return []
@@ -282,8 +282,8 @@ def _finding_findings(root: str) -> list[dict]:
                      "is no JSON object or holds what no finding holds, so no list shows it", id=ident,
                      remedy="edit or remove its file under `specs/artifacts/_findings/`")
             for ident in held["unreadable"]] + [
-        _finding("sp-finding-both-folders", "warn", f"the finding `{ident}` is open and closed at "
-                 "once, and reads as closed", id=ident,
+        _finding("sp-finding-both-folders", "warn", f"the finding `{ident}` has more than one "
+                 "file, and reads as the one that is not open", id=ident,
                  remedy=f"`{_element_command('finding-set', ident)} --reopen \"<why>\"` leaves it "
                         "open and one file; to keep it closed, remove the one under "
                         "`specs/artifacts/_findings/`")
