@@ -632,6 +632,8 @@ def _add_findings(sub) -> None:
                          "somewhere")
     sp.add_argument("--count", action="store_true",
                     help="only the numbers: open, waiting and overdue")
+    sp.add_argument("--held", action="store_true",
+                    help="only how many findings each open spec holds")
 
     sp = add_json(sub.add_parser("finding-new", help="register one finding nobody corrected on "
                                                      "the spot; public where the store is"))
