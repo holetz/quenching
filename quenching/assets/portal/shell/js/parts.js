@@ -158,6 +158,13 @@ export function unwrittenLine(s) {
 
 export const taskWord = (task, running) => (task.checked ? [tr("Feito"), "ok"] : task.blocked ? [tr("Bloqueada"), "critical"] : running ? [tr("Em curso"), "accent"] : [tr("A fazer"), "neutral"]);
 
+// O sha curto do commit de uma task, com o link para a página dele quando o servidor deu o endereço.
+function commitMark(base, sha) {
+  const code = html`<code data-test="task-commit" title=${tr("Commit desta task")}>${sha.slice(0, 7)}</code>`;
+  return base && /^[0-9a-f]{7,64}$/.test(sha)
+    ? html`<a href=${base + sha} target="_blank" rel="noopener noreferrer" data-test="task-commit-link">${code}</a>` : code;
+}
+
 export function Tasks({ spec: s, limit, more, retry }) {
   if (unreadOf(s, "Tasks")) return html`<${Card} title=${tr("Tasks")} data-test="tasks-list"><${NotRead} reason=${unreadOf(s, "Tasks")} retry=${retry} /><//>`;
   const done = s.tasks.filter((t) => t.checked).length;
@@ -173,7 +180,7 @@ export function Tasks({ spec: s, limit, more, retry }) {
     ${s.tasks.length ? html`<ul class="rows">${shown.map((t, i) => {
       const [word, tone] = taskWord(t, from + i === next);
       return html`<li><${Tag} tone=${tone}>${word}<//><span class="grow">${inline(t.text)}</span>${
-        t.checked && t.commit ? html`<code data-test="task-commit" title=${tr("Commit desta task")}>${t.commit.slice(0, 7)}</code>` : null}</li>`;
+        t.checked && t.commit ? commitMark(s.commit_base, t.commit) : null}</li>`;
     })}</ul>` : html`<p class="muted">${tr("Nenhuma task ainda.")}</p>`}
     ${shown.length < s.tasks.length ? html`<p class="sub-head"><span class="note" data-test="tasks-left">${left} · </span><button type="button" class="link-btn" onClick=${more}>${tr("Ver as {n} tasks", { n: s.tasks.length })}</button></p>` : null}
     <${Malformed} lines=${s.malformedTasks} /><//>`;

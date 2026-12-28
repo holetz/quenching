@@ -3,7 +3,7 @@ a message may show."""
 from __future__ import annotations
 
 import re
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 _GITHUB_REMOTE_RE = re.compile(r"github\.com[:/]+([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 
@@ -235,6 +235,22 @@ def azure_target(remote: str) -> tuple[str, str, str] | None:
     if not re.fullmatch(r"[\w.-]+", org) or len(rest) != 2:
         return None
     return f"https://dev.azure.com/{org}", rest[0], rest[1]
+
+
+def commit_base(remote: str) -> str:
+    """The `https` address a commit sha is appended to for its page, or "" where `remote` is not by its own host
+    GitHub or Azure DevOps. It is rebuilt from the names alone, so no user or password of `remote` is in it."""
+    if is_github(remote):
+        # A URL may name the port (`ssh.github.com:443`); in the scp form what follows the colon is the owner.
+        slug = github_slug(re.sub(r"(github\.com):\d+/", r"\1/", remote) if "://" in remote else remote)
+        if not _GITHUB_PATH_RE.fullmatch(slug):
+            return ""
+        return f"https://github.com/{slug}/commit/"
+    target = azure_target(remote) if host_provider(remote_host(remote)) == "azure-boards" else None
+    if not target or any(name in (".", "..") for name in target[1:]):
+        return ""
+    org, project, repository = target
+    return f"{org}/{quote(project, safe='')}/_git/{quote(repository, safe='')}/commit/"
 
 
 def azure_org(value: str) -> str:

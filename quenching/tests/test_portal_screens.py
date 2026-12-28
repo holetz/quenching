@@ -286,6 +286,15 @@ assert.doesNotMatch(text, /abcdef01|9999999/);
 assert.doesNotMatch(text, /<a /);
 """)
 
+    def test_the_sha_links_to_the_commit_page_the_server_named(self):
+        self.tasks("""
+const s = {...spec(1, 2), commit_base: "https://github.com/o/r/commit/"};
+s.tasks[0].commit = "abcdef0123456789";
+assert.match(Tasks({spec: s}), /<a href=https:\\/\\/github.com\\/o\\/r\\/commit\\/abcdef0123456789 [^>]*data-test="task-commit-link"[^>]*><code[^>]*>abcdef0</);
+s.tasks[0].commit = "../../settings";
+assert.doesNotMatch(Tasks({spec: s}), /<a /);
+""")
+
     def test_a_blocked_task_is_not_the_next_one(self):
         self.tasks("""
 assert.deepEqual(shown(spec(3, 20, [3, 4, 5, 6, 7, 8])), [8, 9, 10, 11, 12, 13, 14, 15]);

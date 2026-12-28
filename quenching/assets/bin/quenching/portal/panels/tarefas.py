@@ -913,6 +913,8 @@ class Tarefas(Panel):
                                for d in (status.get("afterApproval") or {}).get("decisions") or ()},
             **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
+            # A spec of another repository has its commits elsewhere than this `origin`.
+            "commit_base": self._commit_base(ctx, str(status["id"])),
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
             "cli": f"{CQ} show {status['id']} --json",
@@ -921,6 +923,12 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _commit_base(self, ctx: PortalContext, spec_id: str) -> str:
+        """Where a task's sha links to, or "": a spec of another repository has its commits elsewhere than this
+        `origin`."""
+        pages = getattr(self.loan(), "commit_pages", None)
+        return pages(ctx.root) if pages and "/" not in spec_id else ""
 
     def _held(self, ctx: PortalContext, status: Mapping[str, Any], people: Mapping[str, str]) -> dict[str, Any]:
         """What the panel shows beside "Trocar", and writes back as what it saw: the owner, the declared due (none when
