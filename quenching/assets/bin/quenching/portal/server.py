@@ -850,9 +850,10 @@ class Portal:
         """git's name and e-mail for a loopback portal, read once and again after a refresh; `cq portal serve` reads
         them as it starts, so no page waits for it."""
         configured = getattr(self.lender, "configured_identity", None)
-        if self._identity is None and self.caller_of is None and configured is not None:
-            self._identity = configured(self.root)
-        return self._identity
+        found = self._identity          # a refresh may drop it while this request uses it
+        if found is None and self.caller_of is None and configured is not None:
+            found = self._identity = configured(self.root)
+        return found
 
     def frame(self) -> dict:
         """The shell with nothing counted yet: no verb and no lock, so the page draws its navigation at
