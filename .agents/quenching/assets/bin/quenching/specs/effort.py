@@ -44,7 +44,7 @@ METHODS = ("median", "median-scaled", "tasks", "tasks-scaled", "similar", "simil
 COVERED, TARGET = (0.75, 0.92), 0.85
 # What an estimate adds to the agent's view, beside `minutes`.
 RANGE = ("p50", "p85", "method", "group", "scaledFor", "samples", "examples", "warnings",
-         "backtest")
+         "backtest", "covers")
 
 
 def minutes_of(value) -> int | None:
@@ -124,7 +124,11 @@ def builder_of(info: dict, events: list) -> str | None:
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
     first. `start`/`end` bound the instant it left, a bare day covering the whole day, and
-    `captured` is the day the spec was written. A time off the scale is left out."""
+    `captured` is the day the spec was written. A time off the scale is left out. `several` says
+    whether more than one person built the `done` specs, the ones with no row included."""
+    builders = {builder_of(info, events.get(str(info["id"]), []))
+                for info in archived if is_done(info.get("frontmatter") or {})}
+    several = len(builders - {None}) > 1
     rows = []
     for info in archived:
         fm = info.get("frontmatter") or {}
@@ -144,7 +148,7 @@ def measured(archived: list[dict], events: dict) -> list[dict]:
                      "tasks": bucket_of(info), "start": at[-1] if via == "event" else day,
                      "end": at[-1] if via == "event" else f"{day}T~",
                      "captured": _day(info.get("date") or fm.get("date")),
-                     "builder": builder_of(info, mine)})
+                     "builder": builder_of(info, mine), "several": several})
     rows.sort(key=lambda r: (r["end"], str(r["spec"])))
     return rows
 
@@ -341,21 +345,33 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     examples = [{"id": r["spec"], "minutes": round(r["minutes"])} for r in peers[-3:][::-1]]
     warnings = _warnings(pool, complexity, tasks, method, fell_back, test)
     builders = {r.get("builder") for r in peers}
-    if len(builders) == 1 and None not in builders:
+    # Where one person builds everything the sentence is always true and says nothing.
+    if any(r.get("several") for r in others) and len(builders) == 1 and None not in builders:
         warnings.append("every sample was built by one person: the range describes their machine "
                         "and pace, not the team's")
     return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,
             "scaledFor": tasks if method.endswith("-scaled") else None, "samples": len(peers),
             "examples": examples,
-            "warnings": warnings, "backtest": test}
+            "warnings": warnings, "backtest": test,
+            # The history is the measured active time: background jobs are not in it.
+            "covers": "active"}
 
 
 def concluded(rows: list[dict], info: dict, events: list) -> dict:
-    """What a done spec is compared with: `{measured, before, times}`. `before` is the range as it
+    """What a done spec is compared with: `{measured, background, backgroundOpen, before, times}`,
+    `measured` the active time and the two beside it the record's background jobs, None where the
+    record does not say. `before` is the range as it
     stood before the build, from what had finished before the day the spec was written (the
     backtest's `capture` cut), so no number knows the result; `before.p50` is None where that was
     not enough, and `times` (measured over that p50) is None with it or with no measure."""
     got = _measured_minutes(info.get("frontmatter") or {})
+    rec = (info.get("frontmatter") or {}).get("agentTime")
+    apart = {}
+    for name, kind in (("background", float), ("backgroundOpen", int)):
+        try:
+            apart[name] = kind(rec[name])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            apart[name] = None
     minutes = None if got is None else max(1, round(got))
     written = _day(info.get("date") or (info.get("frontmatter") or {}).get("date"))
     day, _ = departure_of(info, events)
@@ -367,7 +383,7 @@ def concluded(rows: list[dict], info: dict, events: list) -> dict:
                   **{k: v for k, v in estimate(rows[:bisect.bisect_left(ends, cut)], info).items()
                      if k in ("p50", "p85", "method", "group", "samples", "warnings")}}
     p50 = before and before["p50"]
-    return {"measured": minutes, "before": before,
+    return {"measured": minutes, **apart, "before": before,
             "times": round(minutes / p50, 1) if minutes is not None and p50 else None}
 
 
@@ -517,7 +533,7 @@ def range_text(view: dict) -> str:
     """The history's range with its method and warnings; empty without one."""
     if view.get("p50") is None:
         return ""
-    named = [f"method {view['method']}"]
+    named = [f"method {view['method']}", "active time only"]
     named += [f"{k} {v}" for k, v in view["group"].items() if v]
     if view["scaledFor"]:
         named.append(f"scaled for {view['scaledFor']} tasks")
