@@ -232,7 +232,10 @@ the copy is `discarded` by whatever route it came out empty.
 
 **The PR into the primary.** `/quenching-git promote` under `selective` takes the chosen ids, builds
 the branch, pushes it and opens its PR under `shared.ci.enforce` and a `full` record, stamps
-`released` only on the ids it promoted, and back-merges as above. The integration branch stays ahead
+`released` only on the ids it promoted, and back-merges as above. `cq specs record <id> released`, the
+MCP tool included, fetches both branches and refuses a new or changed `date` on a spec the inventory
+still lists as missing from the primary or in doubt (`sp-released-not-on-primary`), or when it cannot
+be read (`sp-released-unread`); adding `version` to a stored date is not asked. The integration branch stays ahead
 of the primary by design, so the release no longer waits for a promote. Under `selective` the
 `guard-shell` hook lets a `gh pr create --base <release>` / `az repos pr create --target-branch
 <release>` through when every merge base of the head with `origin/<integration>` is in
