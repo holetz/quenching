@@ -9,7 +9,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / "bin"))
 
 from quenching.session import active_time  # noqa: E402
-from quenching.session.opencode_transcript import opencode_timeline  # noqa: E402
+from quenching.session.opencode_transcript import opencode_jobs, opencode_timeline  # noqa: E402
 from quenching.session.transcript import claude_timeline  # noqa: E402
 
 
@@ -82,6 +82,46 @@ class TimelineTests(unittest.TestCase):
             unseen: list = []
             claude_timeline(path, unseen)
         self.assertEqual(unseen, ["Approved", "Unrecorded"])
+
+    def test_opencode_takes_a_background_job_to_its_result_and_leaves_one_open(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE session_message (session_id TEXT, type TEXT, data TEXT)")
+
+        def call(shell, ran, status="running"):
+            return {"type": "tool", "name": "shell", "time": {"ran": ran, "completed": ran + 10},
+                    "state": {"metadata": {"shellID": shell, "status": status}}}
+
+        def result(shell, at, source="shell"):
+            return ("s", "synthetic", json.dumps({"metadata": {"source": source, "shellID": shell},
+                                                  "time": {"created": at}}))
+
+        db.execute("INSERT INTO session_message VALUES ('s', 'assistant', ?)", (json.dumps(
+            {"content": [call("a", 1000), call("b", 2000), call("c", 3000, "completed")]}),))
+        db.executemany("INSERT INTO session_message VALUES (?, ?, ?)", [result("a", 61_000), result("b", 5000, "x")])
+        self.assertEqual(opencode_jobs(db, {"session_message"}, "s"), {"a": (1.0, 61.0), "b": (2.0, None)})
+
+    def test_claude_takes_a_background_job_to_its_notification_and_leaves_one_open(self):
+        def record(kind, minute, **rest):
+            return {"type": kind, "timestamp": f"2026-10-01T10:{minute:02d}:00Z", **rest}
+
+        def started(minute, task):
+            return [record("assistant", minute, message={"content": [{"type": "tool_use", "id": task, "name": "Bash"}]}),
+                    record("user", minute, message={"content": [{"type": "tool_result", "tool_use_id": task}]},
+                           toolUseResult={"backgroundTaskId": task})]
+
+        told = "<task-notification>\n<task-id>{}</task-id>\n{}</task-notification>"
+        records = [*started(0, "a"), *started(1, "b"),
+                   record("queue-operation", 5, content=told.format("b", "<event>line</event>")),
+                   record("queue-operation", 10, content=told.format("a", "<status>completed</status>")),
+                   record("user", 12, message={"content": told.format("a", "<status>completed</status>")})]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "s.jsonl"
+            path.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+            jobs: dict = {}
+            claude_timeline(path, jobs=jobs)
+        first, second = jobs["a"], jobs["b"]
+        self.assertEqual((first[1] - first[0], second[1]), (600.0, None))
 
     def test_claude_skips_the_pause_before_a_prompt(self):
         def record(kind, second, content, **msg):

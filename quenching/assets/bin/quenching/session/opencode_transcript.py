@@ -166,6 +166,30 @@ def malformed_rows(db: sqlite3.Connection, tables: set, sids) -> int:
     return found
 
 
+def opencode_jobs(db: sqlite3.Connection, tables: set, sid: str) -> dict:
+    """`id -> (start, end)` of the commands a session left running in the background: a call that
+    returned with its shell still `running`, to the message that delivers the result. `end` is None
+    while no message has."""
+    running = ("json_extract({0}, '$.state.metadata.shellID'), "
+               "coalesce(json_extract({0}, '$.time.ran'), json_extract({0}, '$.time.created'))")
+    where = "json_extract({0}, '$.state.metadata.status') = 'running'"
+    rows = list(db.execute(
+        f"SELECT {running.format('block.value')} FROM session_message AS m, "  # noqa: S608 — fixed text
+        f"json_each(CASE WHEN json_type(iif(json_valid(m.data), m.data, '{{}}'), '$.content') = 'array' "
+        "THEN json_extract(iif(json_valid(m.data), m.data, '{}'), '$.content') "
+        "ELSE '[]' END) AS block WHERE m.session_id = ? AND m.type = 'assistant' "
+        f"AND json_extract(block.value, '$.type') = 'tool' AND {where.format('block.value')}", (sid,)))
+    if "session_part" in tables:
+        rows += db.execute(f"SELECT {running.format(_ROW)} FROM session_part "  # noqa: S608
+                           f"WHERE session_id = ? AND {where.format(_ROW)}", (sid,))
+    ends = dict(db.execute(
+        f"SELECT json_extract({_ROW}, '$.metadata.shellID'), json_extract({_ROW}, '$.time.created') "  # noqa: S608
+        "FROM session_message WHERE session_id = ? AND type = 'synthetic' "
+        f"AND json_extract({_ROW}, '$.metadata.source') = 'shell'", (sid,)))
+    return {str(job): (_seconds(ran), _seconds(ends.get(job)))
+            for job, ran in rows if job and _seconds(ran) is not None}
+
+
 def opencode_timeline(db: sqlite3.Connection, tables: set, sid: str) -> tuple[list, list]:
     """`(messages, tools)` of one session as `active_time` reads them: only names and instants leave
     the database. A message or a call that never finished has no end and contributes nothing, and
