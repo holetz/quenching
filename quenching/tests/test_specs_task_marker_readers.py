@@ -312,7 +312,7 @@ class TheProjectPortal(ThePortal):
         self.assertEqual(out[:2], [None, None])
         self.assertIn("linha 7: * [ ] x", out[2])
         self.assertIn("<${Malformed} lines=${s.malformedTasks} />", js)
-        epic = (SCREENS / "tarefas" / "epic.js").read_text(encoding="utf-8")
+        epic = (SCREENS.parent / "js" / "detail.js").read_text(encoding="utf-8")
         self.assertIn("<${Malformed} lines=${e.malformedTasks} />", epic)
         self.assertIn("card.malformed", (SCREENS / "tarefas.js").read_text(encoding="utf-8"))
 

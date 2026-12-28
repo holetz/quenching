@@ -153,6 +153,8 @@ def cmd_flow(args, root: str, out: Emitter) -> int:
                      "overSle": sum(1 for r in aged if r["flag"] == "over-sle"),
                      "specs": aged}}
     if args.json:
+        obj["series"] = fc.series(ctx["open"], ctx["archived"], ctx["store"]["events"],
+                                  ctx["rows"], sle, policy, ctx["day"])
         return _print_json(args, obj, "flow")
     lines = [f"flow — {ctx['day']}" + (f", scope {ctx['scope']}" if ctx["scope"] else ""),
              "  " + _history_line(hist)]

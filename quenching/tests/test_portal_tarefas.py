@@ -658,7 +658,7 @@ class Reads(StoreCase):
                 return 0, {"count": len(events), "omitted": 0, "events": events}
 
         found = tarefas.Tarefas(loan=Feed()).today(self.ctx)
-        self.assertEqual([f"#/tarefas/spec:{self.alfa}"], [e.href for e in found])
+        self.assertEqual([f"#/tarefas?d=spec:{self.alfa}"], [e.href for e in found])
         self.assertEqual([(datetime.date.today() - datetime.timedelta(days=1)).isoformat()], asked)
         self.assertEqual(0, age_days(events[-1]["at"]))
         self.assertEqual(1, age_days(events[0]["at"]))
@@ -801,7 +801,7 @@ class Reads(StoreCase):
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
         self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
-        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
+        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas?d=spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
     def test_a_human_step_is_in_the_queue_on_the_card_and_on_the_spec(self):
@@ -811,7 +811,7 @@ class Reads(StoreCase):
                  "closed": {"outcome": "done", "by": "ana", "date": "2027-01-02", "result": "só leitura"}}]
         self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
         item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "step")
-        self.assertEqual(("step-regra", f"#/tarefas/spec:{self.alfa}", []),
+        self.assertEqual(("step-regra", f"#/tarefas?d=spec:{self.alfa}", []),
                          (item["id"], item["href"], item["actions"]))
         self.assertIn("2027-01-15", item["reason"])
         self.assertIn("step-regra", [i.id for i in self.panel.inbox(self.ctx)])
@@ -1121,93 +1121,9 @@ class DetailReads(StoreCase):
 
 
 class Writes(StoreCase):
-    def order(self):
-        return [str(r["id"]) for r in sorted(self.cli("rank")["specs"], key=lambda r: r["rank"])]
-
-    def test_rank_moves_the_spec_and_writes_only_priority_levels(self):
-        before = self.order()
-        moved, anchor = before[-1], before[0]
-        done = self.panel.rank(self.ctx, {"spec": moved, "before": anchor, "version": self.board()["version"]})
-        self.assertEqual(self.order()[0], moved)
-        self.assertEqual(done["order"], self.order())
-        self.assertEqual(done["changed"], [moved])
-        self.assertEqual(self.cli("status", moved)["records"]["priority"]["level"], "10")
-        again = self.panel.rank(self.ctx, {"spec": moved, "before": self.order()[1],
-                                           "version": self.board()["version"]})
-        self.assertEqual(again["changed"], [])  # the order already stored writes nothing
-
-    def move(self, spec_id, where, anchor):
-        return self.panel.rank(self.ctx, {"spec": spec_id, where: anchor, "version": self.board()["version"]})
-
-    def level(self, **levels):
-        for spec_id, value in levels.items():
-            store_loan.verb(self.root, ["record", getattr(self, spec_id), "priority", f"--set=level={value}"])
-
-    def test_a_move_into_a_free_level_writes_one_spec(self):
-        self.level(alfa=10, beta=20, gama=30)
-        done = self.move(self.gama, "before", self.beta)
-        self.assertEqual(done["changed"], [self.gama])
-        self.assertEqual(self.order()[:3], [self.alfa, self.gama, self.beta])
-
-    def test_a_move_without_a_free_level_writes_only_the_neighbours_it_needs(self):
-        self.level(alfa=1, beta=2, gama=3)
-        self.backend.create_spec("plans", CAPTURED.format(title="Delta"))
-        last = str(self.backend.list_specs("plans")[-1]["id"])
-        store_loan.verb(self.root, ["record", last, "priority", "--set=level=40"])
-        done = self.move(last, "before", self.beta)
-        self.assertEqual(sorted(done["changed"]), sorted([last, self.beta, self.gama]))
-        self.assertEqual(self.order(), done["order"])
-        self.assertEqual(self.cli("status", self.alfa)["records"]["priority"]["level"], "1")
-
-    def test_every_move_leaves_the_order_that_was_asked(self):
-        self.level(alfa=5, beta=5)
-        for spec_id, where, anchor in [(a, w, b) for a in self.order() for b in self.order() if a != b
-                                       for w in ("before", "after")]:
-            with self.subTest(spec=spec_id, where=where, anchor=anchor):
-                done = self.move(spec_id, where, anchor)
-                self.assertEqual(self.order(), done["order"])
-
-    def test_a_move_the_class_of_service_would_undo_is_refused_and_writes_nothing(self):
-        self.cli("service", "--spec", self.gama, "expedite")
-        before = self.order()
-        with self.assertRaises(pm.Refused) as caught:
-            self.move(self.gama, "after", self.alfa)
-        self.assertEqual((caught.exception.status, caught.exception.code), (422, "sp-portal-rank-group"))
-        self.assertEqual(self.order(), before)
-
-    def test_a_refused_move_names_what_orders_the_two_apart(self):
-        self.cli("service", "--spec", self.gama, "expedite")
-        with self.assertRaises(pm.Refused) as caught:
-            self.move(self.gama, "after", self.alfa)
-        self.assertIn("classe de serviço", caught.exception.message)
-        self.assertNotIn("WSJF", caught.exception.message)
-        self.cli("service", "--spec", self.gama, "standard")
-        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
-        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
-            json.dump({"specs": {"milestones": [{"id": "marco", "due": "2099-01-10"}]}}, handle)
-        self.cli("milestone", self.gama, "--add", "marco")
-        rows = self.cli("rank")["specs"]
-        inside, outside = (next(str(r["id"]) for r in rows if r["group"][0] == tier) for tier in (2, 3))
-        with self.assertRaises(pm.Refused) as caught:
-            self.move(outside, "before", inside)
-        self.assertIn("ordem dos marcos", caught.exception.message)
-        self.assertNotIn("WSJF", caught.exception.message)
-
-    def test_rank_with_a_stale_version_is_409_and_writes_nothing(self):
-        before = self.order()
-        with self.assertRaises(pm.Refused) as caught:
-            self.panel.rank(self.ctx, {"spec": before[-1], "before": before[0], "version": "old"})
-        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-board-changed"))
-        self.assertEqual(self.order(), before)
-
-    def test_rank_validates_its_input(self):
-        version = self.board()["version"]
-        for body in ({"spec": self.alfa, "version": version},
-                     {"spec": self.alfa, "before": self.beta, "after": self.gama, "version": version},
-                     {"spec": self.alfa, "before": self.alfa, "version": version}):
-            with self.subTest(body=body), self.assertRaises(pm.Refused) as caught:
-                self.panel.rank(self.ctx, body)
-            self.assertEqual(caught.exception.status, 422)
+    def test_the_board_writes_no_rank(self):
+        self.assertNotIn("rank", self.panel.writes())
+        self.assertNotIn("version", self.board())
 
     def test_capture_creates_a_spec_holding_its_problem(self):
         done = self.panel.capture(self.ctx, {"title": "  Nova   ideia ", "problem": "Falta algo."})
@@ -1376,11 +1292,9 @@ class Routes(StoreCase):
         self.call("POST", "/api/panels/tarefas/approve", {"spec": self.beta})
         self.assertEqual(self.guarded, ["capture", "approve"])
         self.refusal = {"code": "sp-role-forbidden", "message": "não é seu papel", "exit": 2}
-        status, data = self.call("POST", "/api/panels/tarefas/rank",
-                                 {"spec": self.alfa, "before": self.beta, "version": self.board()["version"]})
+        status, data = self.call("POST", "/api/panels/tarefas/capture", {"title": "Delta", "problem": "p"})
         self.assertEqual((status, data["code"]), (403, "sp-role-forbidden"))
-        self.assertEqual(self.guarded[-1], "prioritize")
-        self.assertIsNone(self.cli("status", self.alfa)["records"]["priority"])
+        self.assertEqual(self.guarded[-1], "capture")
 
 
 if __name__ == "__main__":

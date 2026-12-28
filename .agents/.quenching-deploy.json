@@ -960,6 +960,8 @@
 
     ".agents/quenching/assets/portal/shell/index.html": "source",
 
+    ".agents/quenching/assets/portal/shell/js/capture.js": "source",
+
     ".agents/quenching/assets/portal/shell/js/detail.js": "source",
 
     ".agents/quenching/assets/portal/shell/js/kit.js": "source",
@@ -1017,8 +1019,6 @@
     ".agents/quenching/assets/portal/shell/screens/tarefas.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/detail.js": "source",
-
-    ".agents/quenching/assets/portal/shell/screens/tarefas/epic.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/tarefas/findings.js": "source",
 
@@ -1087,6 +1087,8 @@
     ".agents/quenching/assets/upgrades/3131-keep-the-cards.json": "source",
 
     ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
+
+    ".agents/quenching/assets/upgrades/3263-host-writes.json": "source",
 
     ".agents/quenching/bin/cq": "source",
 
@@ -1396,8 +1398,6 @@
 
     ".agents/skills/quenching-specs/references/status.md": "source",
 
-    ".agents/skills/quenching-specs/references/triage.md": "source",
-
     ".claude/agents/quenching-spec-orchestrator.md": "source",
 
     ".claude/agents/quenching-spec-reviewer.md": "source",
@@ -1623,8 +1623,6 @@
     ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".claude/skills/quenching-specs/references/status.md": "source",
-
-    ".claude/skills/quenching-specs/references/triage.md": "source",
 
     ".claude/skills/release/SKILL.md": "source",
 

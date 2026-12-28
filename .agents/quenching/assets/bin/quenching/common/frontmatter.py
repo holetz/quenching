@@ -540,7 +540,7 @@ def frontmatter_anomalies(text: str) -> list[dict]:
     """What the frontmatter parse could not represent faithfully.
 
     A SIDECAR: `parse_frontmatter` keeps returning a bare dict, so none of its call sites change —
-    `status`, `next` and `triage` never have to decide mid-cycle what an un-understood frontmatter
+    `status`, `next` and `rank` never have to decide mid-cycle what an un-understood frontmatter
     means, which would be a behaviour change in commands that today refuse nothing.
 
     Every entry is a suspicion the tool cannot resolve, never a proven violation: a stripped comment

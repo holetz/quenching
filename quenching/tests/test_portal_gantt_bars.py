@@ -7,7 +7,9 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 from quenching.portal.panels import portfolio
 from test_portal_screens import OWN, STUBS, run
 
-DATES = STUBS + "const shortDate = (d) => d || '';\n"
+#: The hooks the frame measures its column with: a first draw, with nothing on screen to measure.
+HOOKS = "const useState = (v) => [v, () => {}];\nconst useRef = (v) => ({current: v});\nconst useLayoutEffect = () => {};\n"
+DATES = STUBS + HOOKS + "const shortDate = (d) => d || '';\n"
 ITEMS = """
 const item = (id, extra) => ({id, title: "T" + id, level: "story", state: "design", features: [], epics: ["7"],
                               team: null, person: "Ana", start: null, end: null, recorded: null, tasks: null, ...extra});
@@ -22,7 +24,7 @@ const said = (i) => SpecRow({row: {item: i, sub: "Story", say: true}, axis, zoom
 
 
 def check(body: str) -> None:
-    run("portfolio/gantt.js", ITEMS + body, stubs=DATES, own=OWN + ("shortDate",))
+    run("portfolio/gantt.js", ITEMS + body, stubs=DATES, own=OWN + ("shortDate", "useState", "useRef", "useLayoutEffect"))
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")

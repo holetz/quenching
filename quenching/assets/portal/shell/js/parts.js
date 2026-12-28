@@ -129,10 +129,6 @@ export const TAB_SECTIONS = { impact: ["Impact"], proof: ["Validation", "Outcome
 
 export const OVERVIEW = ["Problem", "Proposal", "Tasks"];
 
-export const FIRST_TASKS = 8;
-
-export const FIRST_FINDINGS = 6;
-
 // O motivo de uma parte da spec não ter sido lida, ou nada.
 export const unreadOf = (spec, heading) => (spec.unread || {})[heading];
 
@@ -226,24 +222,6 @@ export function Steps({ items }) {
   return html`<div data-test="spec-steps"><h3>${tr("Etapas humanas")}</h3><ul class="rows">${items.map((s) => html`<li key=${s.id}><${Tag} tone=${STEP[s.state][1]}>${STEP[s.state][0]}<//>
     <span class="grow">${s.name}<span class="note"> · ${s.result ? `${s.by || tr("sem autor")}, ${shortDate(s.day)}: ${s.result}`
       : `${s.owner || tr("sem responsável")}, ${s.due ? shortDate(s.due) : tr("sem data")}`}</span></span></li>`)}</ul></div>`;
-}
-
-export function LinkForm({ spec, onDone, onClose }) {
-  const [milestone, setMilestone] = useState("");
-  const free = spec.all_milestones.filter((m) => !spec.milestones.some((s) => s.id === m.id));
-  const save = async (event) => {
-    event.preventDefault();
-    try {
-      await write("milestone-link", { spec: spec.id, milestone });
-      onDone({ kind: "ok", text: tr("#{id} ligada ao marco.", { id: spec.id }) });
-    } catch (error) {
-      onDone(toNotice(error));
-    }
-  };
-  return html`<${Dialog} title=${tr("Ligar a um marco")} onClose=${onClose} test="link-marco"><form class="form" onSubmit=${save}>
-    <label>${tr("Marco")}<select value=${milestone} onChange=${(e) => setMilestone(e.target.value)} required><option value="">${tr("Escolha…")}</option>
-      ${free.map((m) => html`<option value=${m.id}>${m.name}</option>`)}</select></label>
-    <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Cancelar")}</button><button type="submit" class="btn primary" disabled=${!milestone}>${tr("Ligar")}</button></div></form><//>`;
 }
 
 export const OKR_WORD = { planned: tr("prevista"), linked: tr("participa"), pending: tr("medição pendente"), valued: tr("com valor") };

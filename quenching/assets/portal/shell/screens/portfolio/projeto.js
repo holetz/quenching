@@ -2,7 +2,7 @@
 // um losango na sua data, com as specs que faltam abaixo; só uma spec com data ganha barra; as sem marco ficam num grupo
 // à parte. O endereço é "#/portfolio/projeto/<id>". As contagens são as do `cq specs projects` e `milestones`.
 import {
-  html, useState, useEffect, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
+  detailHref, html, useState, useEffect, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
   NotesCard, may, RoleNote, Checking, Loading, tr, trn,
   ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT,
 } from "/static/js/kit.js";
@@ -22,7 +22,7 @@ const rowOf = (item) => ({ item, say: true, sub: [item.type, STATE[item.state], 
 // Os grupos da linha do tempo: um por marco, as specs sem marco e os épicos com as features.
 function groupsOf(p) {
   const groups = p.milestones.map((m) => ({
-    key: "m-" + m.id, date: dayMonth(m.due) || tr("sem data"), title: m.name, due: m.due, href: "#/portfolio/marcos/" + encodeURIComponent(m.id),
+    key: "m-" + m.id, date: dayMonth(m.due) || tr("sem data"), title: m.name, due: m.due, href: detailHref("milestone", m.id),
     tone: m.situation && m.situation.tone, shut: Boolean(m.delivered),
     sub: [m.totals.remaining ? trn("faltam {left} de {n} story", "faltam {left} de {n} stories", m.totals.total, { left: m.totals.remaining }) : trn("entregue · {n} story", "entregue · {n} stories", m.totals.total),
       m.situation && m.totals.remaining ? m.situation.word.toLowerCase() : "", m.outside ? tr("{outside} fora deste projeto", { outside: m.outside }) : ""].filter(Boolean).join(" · "),
@@ -72,7 +72,7 @@ function Projects({ current, tick }) {
     <${ResourceView} resource=${res}>${(d) => html`<div class="scroll-x"><table class="table project-table"><thead><tr><th>${tr("Projeto")}</th>
         <th>${tr("Estado")}</th><th>${tr("Dono")}</th><th>${tr("Progresso")}</th><th>${tr("Falta")}</th></tr></thead>
       <tbody>${d.projects.map((p) => html`<tr key=${p.id} data-project=${p.id} aria-current=${p.id === current ? "true" : undefined}>
-        <td><a href=${projectHref(p.id)}>${p.name}</a></td>
+        <td><a href=${projectHref(p.id) + "?d=project:" + encodeURIComponent(p.id)}>${p.name}</a></td>
         <td><${Pill} tone=${TONE[p.state] || "neutral"}>${STATE_WORD[p.state] || p.state}<//></td><td>${p.owner || "—"}</td>
         <td class="project-progress">${p.totals.total ? html`<${Progress} done=${p.totals.done} total=${p.totals.total} tone="done" />` : html`<span class="muted">${tr("sem specs")}</span>`}</td>
         <td>${p.totals.remaining ? trn("{n} story", "{n} stories", p.totals.remaining) : "—"}${p.totals.blocked ? html`<span class="sub">${trn("{n} bloqueada", "{n} bloqueadas", p.totals.blocked)}</span>` : null}</td></tr>`)}</tbody></table></div>`}<//></section>`;
@@ -91,7 +91,7 @@ function Links({ p, writable, onUnlink }) {
 }
 
 function Project({ p, today, tick, rights, onAsk, onUnlink }) {
-  return html`<${Card} data-test="project-head"><h2>${p.name}</h2>
+  return html`<${Card} data-test="project-head"><h2><a href=${detailHref("project", p.id)}>${p.name}</a></h2>
       ${p.goal ? html`<p class="project-goal">${p.goal}</p>` : null}
       <span class="note">${[p.owner ? tr("Dono {owner}", { owner: p.owner }) : "", STATE_WORD[p.state] || p.state].filter(Boolean).join(" · ")}</span>
       <div class="page-actions project-actions">

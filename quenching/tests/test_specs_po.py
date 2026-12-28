@@ -8,7 +8,7 @@ finding code and environment variable exist, the steps keep their order and Done
 the format rules (no bare CLI citation, no pipe in a cell). The behavior once pinned as sentences —
 every number read from a payload, writing only after the human's OK on the shown table (silence is
 no answer), storing no e-mail, no override the human did not state, `priority`/`approved` left to
-`triage`/`develop`, citing spec ids, flagging duplicates, percentiles in plain words with no hour
+`autopilot`/`develop`, citing spec ids, flagging duplicates, percentiles in plain words with no hour
 estimate — moves to an eval (spec 2618 task 1.5).
 """
 from __future__ import annotations
@@ -98,7 +98,7 @@ class Playbooks(unittest.TestCase):
     def test_priority_and_approved_stay_with_their_flows(self):
         # Structure: the owning flows are named, and no playbook writes either record.
         body = section(PLAYBOOKS, "The proposal")
-        self.assertIn("/quenching-specs triage", body)
+        self.assertIn("/quenching-specs autopilot", body)
         self.assertIn("/quenching-specs develop", body)
         self.assertNotRegex(PLAYBOOKS.read_text(encoding="utf-8"), r'name="(priority|approved)"')
 

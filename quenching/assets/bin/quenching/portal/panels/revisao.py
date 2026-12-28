@@ -242,7 +242,7 @@ class Revisao(Panel):
             _code, read = self.loan().verb(ctx.root, ["section", ident, "Proposal", "Problem"], None)
             sections = {s["heading"]: s["body"] for s in read.get("sections") or () if s["state"] == "filled"}
             out.update(title=status.get("title", ""), text=sections.get("Proposal") or sections.get("Problem") or "",
-                       href=f"#/tarefas/spec:{ident}",
+                       href=f"#/tarefas?d=spec:{ident}",
                        facts=[tr("etapa: {step}",
                                  step=tr(dict(LANES)[lane(status.get("stage"), marked(status.get("records")))])),
                               trn("{done} de {total} tasks@@one", "{done} de {total} tasks", tasks.get("total", 0),
@@ -251,7 +251,7 @@ class Revisao(Panel):
             found = self._verb(ctx, "milestones", ident)
             item, totals = found.get("milestone") or {}, found.get("totals") or {}
             out.update(title=item.get("name") or ident, text=item.get("motive") or item.get("text") or "",
-                       href=f"#/portfolio/marcos/{ident}",
+                       href=f"#/portfolio/marcos/{ident}?d=milestone:{ident}",
                        facts=[tr("data: {date}", date=shown_day(str(item["due"]))) if item.get("due") else tr("sem data"),
                               trn("faltam {left} de {n} stories@@one", "faltam {left} de {n} stories",
                                   totals.get("total", 0), left=totals.get("remaining", 0))])
@@ -259,7 +259,7 @@ class Revisao(Panel):
             found = self._verb(ctx, "projects", ident)
             item, totals = found.get("project") or {}, found.get("totals") or {}
             out.update(title=item.get("name") or ident, text=item.get("goal") or "",
-                       href=f"#/portfolio/projeto/{ident}",
+                       href=f"#/portfolio/projeto/{ident}?d=project:{ident}",
                        facts=[trn("faltam {left} de {n} stories@@one", "faltam {left} de {n} stories",
                                   totals.get("total", 0), left=totals.get("remaining", 0))])
         return out
