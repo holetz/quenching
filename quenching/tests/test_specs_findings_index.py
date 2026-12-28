@@ -1,10 +1,18 @@
 """The local index of the findings that left the open ones (spec 3289): `finding-new` answers with it
 what it answers reading every text. Every finding here is invented."""
 
+import contextlib
 import glob
+import hashlib
+import json
 import os
+import pathlib
 import random
+import shutil
 import sqlite3
+import subprocess
+import sys
+import time
 import unittest
 from unittest import mock
 
@@ -125,8 +133,164 @@ class Index(verbs_test.Verbs):
             said = self.ok(*self.argv(title, "low", "session"))
             self.assertEqual(["20261226-00000001"], said["unreadable"])
 
-    def test_the_rows_of_the_file_come_from_the_loaded_code(self):
-        self.assertRegex(finding_index._fingerprint(), r"^[0-9a-f]{64}$")
+    def test_the_version_covers_the_code_that_fills_the_rows(self):
+        read = []
+        real = open
+
+        def opened(path, *args, **kw):
+            read.append(os.path.basename(path))
+            return real(path, *args, **kw)
+        with mock.patch.object(finding_index, "open", opened, create=True):
+            finding_index._fingerprint()
+        self.assertEqual({"finding_index.py", "findings.py", "elements.py"}, set(read))
+
+    def filled(self):
+        """The index over one finding in the log that `repeat` asks about."""
+        ident = self.new("a defect", "low", "review", "1", "--where", "src/a.py:7")
+        self.ok("finding-set", ident, "--spec", "2")
+        self.new("fills it", "low", "session")
+        return ident
+
+    def repeated(self, ident):
+        """The answer names `ident`, and the file holds what it should again."""
+        code, said = self.fresh(*self.argv("a defect", "low", "review", "1", "--where", "src/a.py:9"))
+        self.assertEqual((1, [ident], [["path", "title"]]),
+                         (code, [c["id"] for c in said["candidates"]],
+                          [c["matched"] for c in said["candidates"]]))
+
+    def counts(self):
+        with contextlib.closing(sqlite3.connect(self.file())) as db:
+            return tuple(db.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+                         for t in ("held", "word", "place"))
+
+    def test_an_index_that_misses_rows_is_filled_again(self):
+        ident = self.filled()
+        whole = self.counts()
+        for table in ("held", "word", "place", "print"):
+            with self.subTest(table=table):
+                with contextlib.closing(sqlite3.connect(self.file())) as db, db:
+                    db.execute(f"DELETE FROM {table}")
+                self.repeated(ident)
+                self.assertEqual(whole, self.counts())
+
+    def test_a_damaged_index_is_built_again(self):
+        ident = self.filled()
+        whole = self.counts()
+        with open(self.file(), "rb") as handle:
+            size = len(handle.read())
+
+        def cut(to):
+            os.truncate(self.file(), to)
+
+        def garbage():
+            with open(self.file(), "wb") as handle:
+                handle.write(b"no database at all, " * 500)
+
+        def pages():
+            with open(self.file(), "r+b") as handle:
+                handle.seek(4096)
+                handle.write(b"\xff" * (size - 4096))
+
+        def drop(table):
+            with contextlib.closing(sqlite3.connect(self.file())) as db, db:
+                db.execute(f"DROP TABLE {table}")
+        for name, harm in (("half", lambda: cut(size // 2)), ("odd", lambda: cut(size // 2 + 77)),
+                           ("empty", lambda: cut(0)), ("header", lambda: cut(50)), ("garbage", garbage),
+                           ("pages", pages), *((t, lambda t=t: drop(t))
+                                               for t in ("held", "word", "place", "print"))):
+            with self.subTest(harm=name):
+                harm()
+                self.repeated(ident)
+                self.assertEqual(whole, self.counts())
+
+    def test_a_file_nobody_can_use_reads_every_text(self):
+        ident = self.filled()
+        with contextlib.closing(sqlite3.connect(self.file(), isolation_level=None)) as db, \
+                mock.patch.object(finding_index, "_WAIT_S", 0.05):
+            db.execute("BEGIN EXCLUSIVE")
+            self.repeated(ident)
+        os.unlink(self.file())
+        os.mkdir(os.path.join(self.path, ".git", self.name()))
+        self.repeated(ident)
+
+    def name(self):
+        digest = hashlib.sha256(b"origin\0quenching").hexdigest()[:32]
+        return f"quenching-specs-findings-{digest}.sqlite"
+
+    def test_what_another_clone_moved_or_changed_is_followed(self):
+        """The index was filled before; the store then advanced by a fetch."""
+        ident = self.filled()
+        other = self.clone("other")
+        os.makedirs(os.path.join(other, ".agents"))
+        shutil.copy(os.path.join(self.path, ".agents", "quenching.json"), os.path.join(other, ".agents"))
+        for argv in (("--from", "spec:2", "--dismiss", "no defect"), ("--reopen", "it is one"),
+                     ("--spec", "1"), ("--from", "spec:1", "--severity", "medium", "--why", "worse")):
+            with self.subTest(argv=argv):
+                self.ok("finding-set", ident, *argv, root=other)
+                self.repeated(ident)
+
+        def renamed(held, _):
+            return {**held, "title": "all other words", "effect": "nothing alike", "where": []}, True
+        backend = GitBackend(other)
+        backend.update_findings([ident], lambda _, held, *view: renamed(held, view))
+        self.assertFalse(self.ok(*self.argv("a defect", "low", "review", "1"))["known"])
+
+    def test_two_processes_with_two_views_share_the_file(self):
+        """The first stops when it is about to ask the index; the second, whose view no longer has the
+        finding in the log, then makes the index follow its own view."""
+        ident, stays = self.new("a defect", "low"), self.new("it stays in the log", "low")
+        self.ok("finding-set", f"{ident},{stays}", "--spec", "2")
+        self.new("fills it", "low", "session")
+        asks, goes = (os.path.join(self.tmp, name) for name in ("asks", "goes"))
+        env = {**os.environ, "PYTHONPATH": BIN, "QUENCHING_AGENT": "1"}
+
+        def start(title, *files):
+            return subprocess.Popen(
+                [sys.executable, "-c", PAUSED, title, *(files or ("", "")), "--root", self.path,
+                 *self.argv(title, "low"), "--json"], env=env, stdout=subprocess.PIPE, text=True)
+        first = start("a defect", asks, goes)
+        self.addCleanup(first.stdout.close)
+        self.addCleanup(first.kill)
+        for _ in range(600):
+            if os.path.exists(asks):
+                break
+            time.sleep(.05)
+        self.assertTrue(os.path.exists(asks), "the first never asked the index")
+        other = self.clone("other")
+        os.makedirs(os.path.join(other, ".agents"))
+        shutil.copy(os.path.join(self.path, ".agents", "quenching.json"), os.path.join(other, ".agents"))
+        self.ok("finding-set", ident, "--from", "spec:2", "--reopen", "again", root=other)
+        second = start("another thing")
+        said, _ = second.communicate(timeout=60)
+        self.assertEqual(0, second.returncode, said)
+        with open(goes, "w", encoding="utf-8"):
+            pass
+        said, _ = first.communicate(timeout=60)
+        self.assertEqual((1, [ident]), (first.returncode,
+                                        [c["id"] for c in json.loads(said).get("candidates", ())]), said)
+
+
+BIN = str(pathlib.Path(elements.__file__).parents[2])
+# One `cq specs` verb that fetches, and that waits for a file before it asks the index about `title`.
+PAUSED = """
+import os, sys, time
+from quenching.specs import findings
+from quenching.specs.backends import git
+git.FETCH_TTL_S = -1
+title, asks, goes, *argv = sys.argv[1:]
+real = findings.marks
+def marks(finding):
+    if asks and "id" not in finding and finding["title"] == title:
+        open(asks, "w").close()
+        for _ in range(1200):
+            if os.path.exists(goes):
+                break
+            time.sleep(.05)
+    return real(finding)
+findings.marks = marks
+from quenching.specs.commands.cli import main
+sys.exit(main(argv))
+"""
 
 
 if __name__ == "__main__":

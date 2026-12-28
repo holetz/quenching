@@ -2040,7 +2040,6 @@ class GitBackend(SpecBackend):
         """`list_findings` with every open finding and, of the others, the ones the local index says
         may be `item` again and the unreadable ones. With no index, all of them."""
         import sqlite3  # deferred: only the search of a repeat pays for it
-        from quenching.specs import findings as model
         snapshot = self._view()
         left = {snapshot.blobs[held[-1]] for held in self._finding_files(snapshot).values()
                 if not elements.is_open_finding(held[-1])}
@@ -2048,18 +2047,11 @@ class GitBackend(SpecBackend):
         if not left or folder is None:
             return self.list_findings(closed=True)
 
-        def read(blobs: list[str]) -> dict[str, dict | None]:
-            texts = self._readable(blobs)
-            found = {blob: elements.parse(texts[blob], blob) for blob in blobs}
-            return {blob: f if f is not None and model.readable(f, True) else None
-                    for blob, f in found.items()}
         digest = hashlib.sha256(f"{self.remote}\0{self.branch}".encode()).hexdigest()[:32]
         try:
-            from quenching.specs.backends.finding_index import FindingIndex
-            with FindingIndex(os.path.join(folder, f"quenching-specs-findings-{digest}.sqlite")) \
-                    as index:
-                index.fill(left, read)
-                near = index.near(item) | index.unreadable()
+            from quenching.specs.backends.finding_index import search
+            near = search(os.path.join(folder, f"quenching-specs-findings-{digest}.sqlite"), left,
+                          self._readable, item)
         except (sqlite3.Error, OSError):
             return self.list_findings(closed=True)
         return self._findings_view(lambda path: snapshot.blobs.get(path) in near)
