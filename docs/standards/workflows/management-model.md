@@ -901,7 +901,7 @@ closed (`step`, §Human steps).
 - **Public.** Names only: no e-mail is printed, in titles and note texts included.
 
 **The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` (where block lines
-stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Where the lines of a build go) with no
+stay until major 15, [plan-artifacts.md](plan-artifacts.md) §Where the lines of a build go) with no
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count

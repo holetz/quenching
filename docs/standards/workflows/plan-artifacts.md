@@ -112,7 +112,7 @@ are the record of the build, tied to none of the three.
 
 | Line | Written by | Place |
 | --- | --- | --- |
-| `blocked:` / `unblocked:` | `discover` | `## Discoveries`, until the next major version |
+| `blocked:` / `unblocked:` | `discover` | `## Discoveries`, until major 15 |
 | `decision:` | `discover` | `## Design`, under `### Decisions during the build`, dated |
 | `claim:` (a taken lease) | `discover` | `## Execution` |
 | `files-added:`, a reopened task or spec, a withdrawn effort, an abandoned release window | `cq` | `## Execution` |
