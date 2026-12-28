@@ -10,6 +10,7 @@ import re
 from datetime import date
 from typing import Any, Mapping
 
+from quenching.common.dates import local_day
 from quenching.common.lent import borrow
 from quenching.common.output import shell_line
 from quenching.portal.panel import Link, Panel, PortalContext, Refused
@@ -133,12 +134,13 @@ class Entregas(Panel):
         specs, epics, _, _ = board._rows(ctx, milestones)
         composites = board._schedule(ctx).get("composites") or {}
         stories_of = board._stories_of(composites, specs)
-        rows = [self._epic_row(ctx, e, specs, stories_of, milestones, steps) for e in epics]
+        holds = self._verb(ctx, "holds")["holds"] if steps else {}
+        rows = [self._epic_row(ctx, e, specs, stories_of, milestones, steps, holds) for e in epics]
         return sorted(rows, key=lambda r: (r["due"] is None, r["due"] or "", r["name"]))
 
     def _epic_row(self, ctx: PortalContext, epic: Mapping[str, Any], specs: Mapping[str, dict],
                   stories_of: Mapping[str, list[str]], milestones: marcos.Milestones,
-                  steps: list[dict]) -> dict[str, Any]:
+                  steps: list[dict], holds: Mapping[str, list[str]]) -> dict[str, Any]:
         ident, name = epic["id"], epic["title"]
         row = {"kind": "epic", "id": ident, "name": name, "due": None, "situation": None, "forecast": None,
                "forecast_off": None, "command": None, "done": 0, "total": 0, "effort": _left({}),
@@ -151,7 +153,7 @@ class Entregas(Panel):
         leaves = [s for s in unfinished if not stories_of.get(s)]
         undefined = any(m["spec"] is None and m["state"] not in ("done", "dropped") for m in epic["members"])
         within = {ident, *unfinished}
-        holding = [s for s in steps if s["state"] in HOLDING and within.intersection(map(str, s.get("specs") or ()))]
+        holding = [s for s in steps if s["state"] in HOLDING and within.intersection(holds.get(str(s["id"]), ()))]
         row.update(done=done, total=total, impediments=segments.get("blocked", 0) + len(holding),
                    depends_on=sorted({s["dependsOn"] for s in holding if s.get("dependsOn")}),
                    delivered=bool(total) and done == total and not leaves and not undefined)
@@ -186,7 +188,10 @@ class Entregas(Panel):
         else:
             found = [m["forecast"] for m in held.values()]
             risk = next((f["risk"] for f in found if f["risk"] != "on-track"), "on-track")
-            seen = row["forecast"] = {"date": max(f["date"] for f in found), "risk": risk, "chance": None}
+            dates = [f["date"] for f in found]
+            seen = row["forecast"] = {"date": None if None in dates else max(dates), "risk": risk, "chance": None}
+            if None in dates:
+                row["forecast_off"] = tr(marcos.BEYOND)
         totals = {"total": total, "done": done, "remaining": total - done, "blocked": segments.get("blocked", 0)}
         word = marcos.situation({"due": row["due"]}, totals, seen) if total > done else None
         if word:
@@ -200,9 +205,10 @@ class Entregas(Panel):
         """What the store records since that day: dates moved, deliveries, impediments opened and closed."""
         moved, delivered = [], []
         for m in milestones.list:
-            moved += [{"id": m["id"], "name": m["name"], "day": str(h.get("at") or "")[:10], "from": h.get("from"),
+            moved += [{"id": m["id"], "name": m["name"], "day": day, "from": h.get("from"),
                        "to": h.get("to"), "why": h.get("why")}
-                      for h in m["history"] if h.get("field") == "due" and h.get("from") and str(h.get("at") or "")[:10] >= since]
+                      for h in m["history"] if h.get("field") == "due" and h.get("from")
+                      and (day := local_day(str(h.get("at") or ""))) >= since]
             if m["delivered"] and str(m["delivered"])[:10] >= since:
                 delivered.append({"kind": "milestone", "id": m["id"], "name": m["name"],
                                   "day": str(m["delivered"])[:10]})
@@ -255,15 +261,16 @@ class Entregas(Panel):
             if str(row["id"]) not in open_ones or not after:
                 continue
             due = after.get("due")
-            late = bool(due) and after["p85"] is not None and after["p85"] > due
-            was_late = bool(before) and before["p85"] is not None and bool(due) and before["p85"] > due
+            late = bool(due) and _past(after, due)
+            was_late = bool(due) and bool(before) and _past(before, due)
             rows.append({"id": str(row["id"]), "name": str(open_ones[str(row["id"])].get("name") or row["id"]),
                          "due": due, "before": _side(before), "after": _side(after), "worse": bool(row.get("worse")),
                          "loses": late and not was_late})
         return {"ok": block.get("status") == "ok", "milestone": ident, "rows": rows,
                 "command": po_command("; ".join(asks)),
                 "cli": shell_line(["cq", "specs", "forecast",
-                                   *(p for i in items for p in ("--what-if", i)), "--json"])}
+                                   *(p for i in items for p in ("--what-if", i)), "--seed", marcos.SEED,
+                                   "--json"])}
 
 
 def _left(total: Mapping[str, Any]) -> dict[str, Any]:
@@ -271,11 +278,17 @@ def _left(total: Mapping[str, Any]) -> dict[str, Any]:
     return {side: (total.get(side) or {}).get("ahead") for side in ("agent", "human")}
 
 
+def _past(side: Mapping[str, Any], due: str) -> bool:
+    """Whether one side of a simulation ends after `due`; no date is past the horizon, later than any."""
+    return side["p85"] is None or side["p85"] > due
+
+
 def _side(side: Mapping[str, Any] | None) -> dict[str, Any] | None:
     if not side:
         return None
     chance = side.get("probabilityByDue")
-    return {"date": side.get("p85"), "chance": None if chance is None else round(float(chance) * 100)}
+    out = {"date": side.get("p85"), "chance": None if chance is None else round(float(chance) * 100)}
+    return out if out["date"] else {**out, "off": tr(marcos.BEYOND)}
 
 
 PANEL = Entregas()

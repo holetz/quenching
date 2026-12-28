@@ -152,6 +152,12 @@ def unblock_command(spec_id) -> str:
     return shell_line(["cq", "specs", "discover", str(spec_id), "unblocked: <what was decided>"])
 
 
+def local_members(info: dict) -> list[str]:
+    """The ids of this store that a composite lists; none for a spec that composes nothing."""
+    found = (str(item["spec"] or "").strip().removeprefix("#") for item in parse_items(info))
+    return [member for member in found if member and not is_remote(member)]
+
+
 def reach(ids: list[str], read) -> set[str]:
     """`ids` and every local spec their composition lists, at any depth: a step on an epic holds
     its stories. `read(ids)` gives `{id: info}`."""
@@ -159,9 +165,8 @@ def reach(ids: list[str], read) -> set[str]:
     while front:
         found, front = read(front), []
         for info in found.values():
-            for item in parse_items(info) if info else ():
-                member = str(item["spec"] or "").strip().removeprefix("#")
-                if member and not is_remote(member) and member not in seen:
+            for member in local_members(info) if info else ():
+                if member not in seen:
                     seen.add(member)
                     front.append(member)
     return seen

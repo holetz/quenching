@@ -168,7 +168,7 @@ def action_of(cmd: str | None, args) -> str | None:
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "step-set":
         writes = any(getattr(args, k, None) not in (None, False)
-                     for k in ("name", "owner", "due", "add", "remove", "add_milestones",
+                     for k in ("name", "owner", "depends_on", "due", "add", "remove", "add_milestones",
                                "remove_milestones", "add_projects", "remove_projects", "confirm",
                                "done", "drop", "reopen"))
         return SETTER_ACTIONS[cmd] if writes else None

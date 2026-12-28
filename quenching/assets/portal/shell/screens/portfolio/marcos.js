@@ -16,7 +16,7 @@ function Table({ list }) {
       <td class="num">${m.due ? dayMonth(m.due) : html`<${Pill} tone="attention">${tr("sem data")}<//>`}</td>
       <td><a href=${detailHref("milestone", m.id)}>${m.name}</a></td>
       <td>${m.situation ? html`<${Pill} tone=${m.situation.tone}>${m.situation.word}<//>` : null}
-        ${m.forecast ? html`<span class="sub" data-test="forecast">${tr("Previsão {date}", { date: dayMonth(m.forecast.date) })}</span>` : null}
+        ${m.forecast?.date ? html`<span class="sub" data-test="forecast">${tr("Previsão {date}", { date: dayMonth(m.forecast.date) })}</span>` : null}
         ${m.forecast_off ? html`<span class="sub" data-test="forecast-off">${m.forecast_off}</span>` : null}</td>
       <td>${m.owner || "—"}</td>
       <td>${m.totals.total ? html`<${Progress} done=${m.totals.done} total=${m.totals.total} tone="done" />` : html`<span class="muted">${tr("sem specs")}</span>`}</td>

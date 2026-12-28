@@ -13,7 +13,7 @@ const seal = (s) => (s ? html`<${Pill} tone=${s.tone}>${s.word}<//>` : html`<spa
 const since = (iso) => (iso ? tr("desde {date}", { date: shortDate(iso) }) : tr("sem data de abertura"));
 
 function Forecast({ row }) {
-  if (row.forecast) return html`<span class="num">${dayMonth(row.forecast.date)}</span>`;
+  if (row.forecast?.date) return html`<span class="num">${dayMonth(row.forecast.date)}</span>`;
   return html`<span class="sub" data-test="forecast-off">${row.forecast_off || "—"}</span>
     ${row.command ? html`<${CopyCommand} command=${row.command} />` : null}`;
 }
@@ -29,7 +29,7 @@ function Act({ data }) {
       : html`<p class="muted">${tr("Nada em aberto depende de alguém de fora.")}</p>`}
     <h3>${tr("Datas em risco")}</h3>
     ${risky.length ? html`<ul class="rows">${risky.map((r) => html`<li key=${r.id} data-risk=${r.id}>
-      <span class="grow">${link(r)}<span class="sub">${tr("data {date}", { date: day(r.due) })}${r.forecast
+      <span class="grow">${link(r)}<span class="sub">${tr("data {date}", { date: day(r.due) })}${r.forecast?.date
         ? " · " + tr("Previsão {date}", { date: dayMonth(r.forecast.date) }) : ""}</span></span>${seal(r.situation)}</li>`)}</ul>`
       : html`<p class="muted">${tr("Nenhuma data em risco.")}</p>`}<//>`;
 }
@@ -71,7 +71,7 @@ function Changes({ changes }) {
     })}</ul></div>`);
 }
 
-const chance = (side) => (!side || !side.date ? "—"
+const chance = (side) => (!side ? "—" : !side.date ? side.off || "—"
   : side.chance === null ? dayMonth(side.date) : tr("{date} ({n}% de chance)", { date: dayMonth(side.date), n: side.chance }));
 
 function Effect({ path, tick }) {

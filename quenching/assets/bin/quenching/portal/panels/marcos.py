@@ -14,7 +14,7 @@ import unicodedata
 from functools import partial
 from typing import Any, Callable, Mapping
 
-from quenching.common.dates import today
+from quenching.common.dates import local_day, today
 from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels.reading import archived_verdicts, unproven
@@ -31,6 +31,9 @@ NO_FORECAST = {("unmerged",): noted("Sem previsão: há story com pull request s
                ("unread",): noted("Sem previsão: há story ainda não lida."),
                ("unmerged", "unread"): noted("Sem previsão: há story com pull request sem merge e story ainda não "
                                              "lida.")}
+UNREAD = noted("Sem previsão: não foi possível ler a previsão.")
+#: A forecast with no date: the queue is not done within `forecast.HORIZON_DAYS`.
+BEYOND = noted("Sem previsão: além do horizonte de dez anos.")
 #: A forecast is asked with one seed, so two screens never disagree.
 SEED = "1"
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -93,11 +96,9 @@ def what_if(verb: Verb, ctx: PortalContext, items: list[str]) -> dict[str, Any]:
 
 def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]:
     """`{id: {date, risk, chance}}` of the milestones with something to do, each judged at its place in the `rank`
-    queue, at 85%; empty when the store cannot forecast or refuses the read."""
-    try:
-        block = what_if(verb, ctx, [""])
-    except Refused:
-        return {}
+    queue, at 85%; `date` is None past the horizon, and the whole is empty when the store cannot forecast. A refused
+    read raises `Refused`."""
+    block = what_if(verb, ctx, [""])
     if block.get("status") != "ok":
         return {}
     found = {}
@@ -105,7 +106,7 @@ def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]
         side = row["before"]
         if side:
             chance = side.get("probabilityByDue")
-            found[str(row["id"])] = {"date": str(side["p85"]), "risk": side.get("risk"),
+            found[str(row["id"])] = {"date": side["p85"], "risk": side.get("risk"),
                                      "chance": None if chance is None else round(float(chance) * 100)}
     return found
 
@@ -158,6 +159,7 @@ class Milestones:
             partial(verb, ctx), archived,
             lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
         queued: dict[str, dict[str, Any]] | None = None     # one read, only if a milestone needs a date
+        unread = False
         for meta, view in views:
             ident = str(meta["id"])
             totals = unproven(view.get("totals") or {}, view.get("specs") or (), verdicts)
@@ -168,8 +170,15 @@ class Milestones:
             seen = None
             if open_due and not off:
                 if queued is None:
-                    queued = queue_forecasts(verb, ctx)
+                    try:
+                        queued = queue_forecasts(verb, ctx)
+                    except Refused:
+                        queued, unread = {}, True
                 seen = queued.get(ident)
+                if unread:
+                    off = tr(UNREAD)
+                elif seen and seen["date"] is None:
+                    off = tr(BEYOND)
             word = situation(meta, totals, seen)
             rows = {str(r["id"]): r for r in view.get("specs") or ()}
             self.list.append({
@@ -236,7 +245,7 @@ def _said(value: object) -> str:
 
 def history(m: Mapping[str, Any], people: Mapping[str, str]) -> list[dict[str, Any]]:
     """The changes of one milestone, newest first: what, from and to, who and why."""
-    rows = [{"at": str(row.get("at") or ""), "who": people.get(str(row.get("actor")), row.get("actor")),
+    rows = [{"at": str(row.get("at") or ""), "day": local_day(str(row.get("at") or "")), "who": people.get(str(row.get("actor")), row.get("actor")),
              "agent": bool(row.get("agent")), "field": str(row.get("field") or ""),
              "label": tr(_FIELD.get(str(row.get("field") or "").split(".")[0], str(row.get("field") or ""))),
              "from": _said(row.get("from")), "to": _said(row.get("to")), "why": row.get("why") or None}

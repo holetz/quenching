@@ -503,7 +503,7 @@ function Shared({ list }) {
 function MilestoneHistory({ rows }) {
   return html`<${Card} title=${tr("Histórico")} data-test="history">
     ${rows.length ? html`<ul class="rows">${rows.map((r, n) => html`<li key=${n}><span class="grow"><strong>${r.label}: ${changed(r.from)} → ${changed(r.to)}</strong>
-      <span class="sub">${[dayMonth(r.at.slice(0, 10)), r.who ? (r.agent ? tr("por {who} (agente)", { who: r.who }) : tr("por {who}", { who: r.who })) : ""].filter(Boolean).join(" · ")}</span>
+      <span class="sub">${[dayMonth(r.day), r.who ? (r.agent ? tr("por {who} (agente)", { who: r.who }) : tr("por {who}", { who: r.who })) : ""].filter(Boolean).join(" · ")}</span>
       ${r.why ? html`<span class="sub">${r.why}</span>` : null}</span></li>`)}</ul>` : html`<p class="muted">${tr("Nenhuma mudança registrada.")}</p>`}<//>`;
 }
 
@@ -539,7 +539,7 @@ function Milestone({ data, resource, tick, wrote }) {
         <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", m.projects, tr("nenhum"))} />
         <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")}
           action=${rights("milestone-owner") && (data.people?.length || m.owner_id) ? change(m.owner_id, "owner", () => { setOn(m); setAsking("owner"); }) : null} /></dl>
-        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}${tr(" Supõe que o time puxa as specs na ordem do ranking.")}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
+        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast?.date ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}${tr(" Supõe que o time puxa as specs na ordem do ranking.")}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
       ${m.text ? html`<${Card}><${Markdown} text=${m.text} level=${4} /><//>` : null}
       <${Card} title=${tr("Pronto quando")}>${m.done_when.length ? html`<ul class="rows">${m.done_when.map((r) => html`<li>
           <span aria-label=${r.done ? tr("feito") : tr("em aberto")}>${r.done ? "✓" : "○"}</span><span class="grow">${inline(r.text)}</span></li>`)}</ul>`

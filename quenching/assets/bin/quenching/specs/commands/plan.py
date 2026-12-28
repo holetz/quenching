@@ -312,9 +312,10 @@ def scope_steps(backend, scope, milestones, projects=()) -> dict:
     if not held:
         return {}
     from quenching.specs import steps
+    from quenching.specs.commands.steps import reader
     from quenching.specs.projects import links
     found = [{**steps.brief(i), **{k: links(i, k) for k in steps.LINKS if links(i, k)}}
-             for i in steps.of_scope(held, scope, milestones, projects)]
+             for i in steps.of_scope(held, reader(backend), scope, milestones, projects)]
     found.sort(key=lambda r: (r["state"] not in steps.HOLDING, r["due"] or "9999", r["id"]))
     return {"steps": found} if found else {}
 
