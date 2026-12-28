@@ -635,7 +635,7 @@ h3 + .rows { margin-top: 6px; }
 .pf-waves li { display: contents; }
 
 /* ---- Gantt ---- */
-.gantt { max-height: 660px; overflow: auto; overflow-wrap: normal; }
+.gantt { container-type: inline-size; max-height: 660px; overflow: auto; overflow-wrap: normal; }
 .gantt-inner { position: relative; }
 .gantt-row { display: flex; border-top: 1px solid var(--line); }
 .gantt-row.of-epic { background: var(--surface-2); }
@@ -889,7 +889,8 @@ details.card[open] > summary { margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none; transition: none; } }
 
 /* A tela Projeto e o Gantt numa tela estreita: a coluna de nomes encolhe (o mesmo corte do `gantt.js`). */
-@media (max-width: 600px) { .gantt-left { width: 190px; padding-left: 12px; } }
+/* Pela largura do quadro, não da janela: o painel de detalhe ao lado também o estreita. */
+@container (max-width: 560px) { .gantt-left { width: 190px; padding-left: 12px; } }
 
 /* Revisão: notas, o item citado ao lado e a seleção de specs sem lugar. */
 .note-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }
