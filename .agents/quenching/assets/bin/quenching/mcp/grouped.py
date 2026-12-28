@@ -280,8 +280,10 @@ def logical(group: str, verb: str) -> str | None:
 def signature(verb: str, schema: dict) -> str:
     """`verb(required, optional?)`, read off the schema that validates the call."""
     required = set(schema.get("required", ()))
-    args = [name if name in required else f"{name}?" for name in schema.get("properties", {})
-            if name in required or name not in PLUMBING]
+    properties = schema.get("properties", {})
+    hidden = PLUMBING if "as_role" in properties else PLUMBING - {"reason"}
+    args = [name if name in required else f"{name}?" for name in properties
+            if name in required or name not in hidden]
     return f"{verb}({', '.join(args)})"
 
 
