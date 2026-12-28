@@ -419,6 +419,53 @@ def concluded(rows: list[dict], info: dict, events: list) -> dict:
             "times": round(minutes / p50, 1) if minutes is not None and p50 else None}
 
 
+def estimate_ratios(archived: list[dict], events: dict, since: str, until: str,
+                    minimum: int) -> dict:
+    """The recorded estimates against the measured time of the `done` specs that left from `since`
+    to `until`, in all and by task band: `specs` behind each, and `ratio`, the sum of the measured
+    over the sum of the recorded minutes, None below `minimum` specs. `notCounted` are the specs
+    left out because their estimate is no forecast (`recorded_of`)."""
+    everyone: list[tuple] = []
+    bands: dict[str, list[tuple]] = {name: [] for _, _, name in BUCKETS}
+    skipped = 0
+    for info in archived:
+        fm = info.get("frontmatter") or {}
+        if not is_done(fm):
+            continue
+        mine = events.get(str(info["id"]), [])
+        day = departure_of(info, mine)[0]
+        measure, recorded = _measured_minutes(fm), recorded_of(info, mine)
+        if not day or not since <= day <= until or measure is None or recorded is None:
+            continue
+        if recorded["notCounted"]:
+            skipped += 1
+            continue
+        pair = (measure, recorded["minutes"])
+        everyone.append(pair)
+        if bucket_of(info):
+            bands[bucket_of(info)].append(pair)
+
+    def side(pairs: list[tuple]) -> dict:
+        ratio = None
+        if pairs and len(pairs) >= minimum:
+            ratio = round(sum(m for m, _ in pairs) / sum(r for _, r in pairs), 2)
+        return {"specs": len(pairs), "ratio": ratio}
+
+    return {"since": since, "until": until, "minSamples": minimum, "all": side(everyone),
+            "bySize": {name: side(pairs) for name, pairs in bands.items()}, "notCounted": skipped}
+
+
+def ratios_text(block: dict) -> str:
+    def said(side: dict) -> str:
+        if side["ratio"] is None:
+            return f"no number ({side['specs']} of {block['minSamples']} specs needed)"
+        return f"{side['ratio']:g}x over {side['specs']} specs"
+
+    sizes = " · ".join(f"{name} tasks {said(side)}" for name, side in block["bySize"].items())
+    return (f"  measured / recorded estimate, {block['since']}..{block['until']}: "
+            f"{said(block['all'])}; {sizes}; {block['notCounted']} not a forecast, left out")
+
+
 def estimator(rows, memo: dict | None = None):
     """`info → estimate` over one history. `rows` may be a function: it is called, once, on the
     first spec asked about. A `memo` kept beside the same rows replays the history once for every
