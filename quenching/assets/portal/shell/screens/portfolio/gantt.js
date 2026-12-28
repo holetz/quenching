@@ -241,6 +241,8 @@ function Load({ data, axis, load }) {
     return n ? html`<span class=${"load load-" + loadTone(n, r.hours)} title=${tr("Semana de {date}: {hours} h de {limit} h", { date: dayMonth(iso(w)), hours: hoursText(n), limit: hoursText(r.hours * 60) })}
       style=${{ left: axis.x(w) + 1 + "px", width: axis.x(w + WEEK) - axis.x(w) - 2 + "px" }}>${hoursText(n)}</span>` : null;
   });
+  const tones = new Set(rows.flatMap((r) => axis.weeks.filter((w) => r.weeks.get(w)).map((w) => loadTone(r.weeks.get(w), r.hours))));
+  const named = [["low", tr("até metade do limite")], ["near", tr("perto do limite")], ["at", tr("no limite")], ["over", tr("acima do limite")]].filter(([t]) => tones.has(t));
   const sub = (r) => [tr("limite {limit} h por semana · pico {peak} h", { limit: hoursText(r.hours * 60), peak: hoursText(peakOf(r)) }),
     r.estimated ? trn("estimado: {n} spec", "estimado: {n} specs", r.estimated) : ""].filter(Boolean).join(" · ");
   return html`${over.length ? html`<${Card} data-test="over-limit"><header class="card-head start"><h2>${tr("Acima do limite daqui em diante")}</h2>
@@ -252,21 +254,42 @@ function Load({ data, axis, load }) {
           <div class="gantt-name"><span title=${r.name}>${r.name}</span><span class="sub" title=${sub(r)}>${sub(r)}</span></div></div>
         <div class="gantt-lane">${cells(r)}</div></div>`)}<//>
       ${rows.length ? null : html`<p class="lane-empty">${tr("Nenhuma spec datada com responsável.")}</p>`}
-      <div class="legend"><span>${tr("Carga:")}</span><span><span class="swatch load-low"></span>${tr("até metade do limite")}</span><span><span class="swatch load-near"></span>${tr("perto do limite")}</span>
-        <span><span class="swatch load-at"></span>${tr("no limite")}</span><span><span class="swatch load-over"></span>${tr("acima do limite")}</span></div>
+      ${named.length ? html`<div class="legend" data-test="load-legend"><span>${tr("Carga:")}</span>${named.map(([t, text]) => html`<span><span class=${"swatch load-" + t}></span>${text}</span>`)}</div>` : null}
       <div class="load-notes" data-test="load-notes"><p>${tr("Horas de execução humana de cada story (decidir, revisar e agir), divididas pelas semanas da barra dela, contra a carga semanal de cada pessoa. Um filtro escolhe as linhas e não corta a carga de nenhuma.")}</p>
         ${estimated ? html`<p data-test="load-estimated">${trn("Estimado: {n} spec sem esforço registrado entra com o valor automático.", "Estimado: {n} specs sem esforço registrado entram com o valor automático.", estimated)}</p>` : null}
         <${LeftOut} specs=${waiting} test="load-waiting" title=${trn("{n} spec esperando ou sem data fica fora da carga", "{n} specs esperando ou sem data ficam fora da carga", waiting.length)} />
         <${LeftOut} specs=${nobody} test="load-nobody" title=${trn("{n} spec sem pessoa: ver a lista", "{n} specs sem pessoa: ver a lista", nobody.length)} /></div></section>`;
 }
 
-export const Keys = ({ group }) => html`<span><span class="swatch-epic"></span>${tr("{group} (cor de destaque = concluído)", { group })}</span><span><span class="swatch seg-done"></span>${tr("Concluída")}</span>
-  <span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span><span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span>
-  <span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span><span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span><span><span class="swatch-goal"></span>${tr("Marco")}</span><span><span class="step-mark"></span>${tr("Etapa humana")}</span>`;
+// A legenda nasce do que as linhas desenhadas têm: os tipos de barra, as marcas e os tons delas. Uma linha recolhida
+// não está desenhada, e o que não está na tela não é nomeado.
+export function drawnIn(groups, axis, { open, steps = [], missing = false }) {
+  const marks = new Set();
+  const bar = (s) => {
+    marks.add(s.kinds.includes("planned") ? "planned" : s.kinds.includes("recorded") ? "recorded" : "waiting");
+    if (place(axis, s).cut) marks.add("cut");
+  };
+  groups.forEach((g) => {
+    if (g.bar) { marks.add("group"); bar({ kinds: ["planned"], ...g.bar }); }
+    if (g.due) marks.add("goal");
+    if (open(g)) g.rows.forEach((r) => { const s = shown(r.item); if (s) { marks.add(r.item.state); bar(s); } });
+  });
+  if (open({ key: "steps" }) && stepsShown(steps, missing).length) marks.add("step");
+  return marks;
+}
 
-export const DatingKeys = () => html`<span data-test="dating-keys"><span class="swatch-planned"></span>${tr("Planejado")}</span>
-  <span><span class="swatch-rec"></span>${tr("Registrado")}</span><span><span class="swatch-wait"></span>${tr("Esperando")}</span>
-  <span>${tr("◂ começa antes do período mostrado")}</span>`;
+const STATE_KEYS = [["done", "seg-done"], ["build", "seg-build"], ["design", "seg-design"], ["blocked", "seg-blocked"], ["unmerged", "seg-unmerged"], ["unread", "seg-unknown"]];
+const DATE_KEYS = [["planned", "swatch-planned"], ["recorded", "swatch-rec"], ["waiting", "swatch-wait"]];
+
+export function Legend({ group, marks }) {
+  if (!marks.size) return null;
+  const item = (swatch, text) => html`<span><span class=${swatch}></span>${text}</span>`;
+  return html`<div class="legend" data-test="gantt-legend">${marks.has("group") ? item("swatch-epic", tr("{group} (cor de destaque = concluído)", { group })) : null}
+    ${STATE_KEYS.filter(([k]) => marks.has(k)).map(([k, tone]) => item("swatch " + tone, STATE[k]))}
+    ${marks.has("goal") ? item("swatch-goal", tr("Marco")) : null}${marks.has("step") ? item("step-mark", tr("Etapa humana")) : null}
+    ${DATE_KEYS.filter(([k]) => marks.has(k)).map(([k, swatch]) => item(swatch, DATING[k]))}
+    ${marks.has("cut") ? html`<span>${tr("◂ começa antes do período mostrado")}</span>` : null}</div>`;
+}
 
 // As barras em tabela: o que a linha do tempo diz por posição e cor, por escrito, com dependências, caminho crítico e atraso.
 function BarTable({ bars, lines, steps }) {
@@ -338,12 +361,13 @@ export function StepRow({ step: s, axis }) {
 }
 
 const byDay = (a, b) => (a.day || "9999").localeCompare(b.day || "9999");
+const heldSteps = (steps) => steps.filter((s) => ["proposed", "open"].includes(s.state));
+export const stepsShown = (steps, missing) => [...(missing ? heldSteps(steps) : steps)].sort(byDay);
 
 export function StepGroup({ steps, axis, open, onToggle, missing }) {
-  const held = steps.filter((s) => ["proposed", "open"].includes(s.state));
-  const shown = [...(missing ? held : steps)].sort(byDay);
+  const shown = stepsShown(steps, missing);
   if (!shown.length) return null;
-  const left = held.length;
+  const left = heldSteps(steps).length;
   return html`<${GroupRow} group=${{ key: "steps", title: tr("Etapas humanas"), 
       sub: [tr("{n} em aberto de {total}", { n: left, total: steps.length }), tr("sem barra: uma etapa marca um dia, não um período")].join(" · ") }}
       axis=${axis} open=${open} onToggle=${onToggle} />
@@ -424,7 +448,8 @@ export function GanttView({ tick }) {
           <${StepGroup} steps=${d.steps} missing=${active === "marcos" && !showDone} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />
           ${groups.map((g) => html`<${GroupRow} key=${"g" + g.key} group=${g} axis=${axis} open=${!shut.includes(g.key)} onToggle=${() => toggle(g.key)} />
             ${shut.includes(g.key) ? null : g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom=${zoom} />`)}`)}<//>
-          <div class="legend"><${Keys} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")} /><${DatingKeys} /></div></section>`
+          <${Legend} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")}
+            marks=${drawnIn(groups, axis, { open: (g) => !shut.includes(g.key), steps: d.steps, missing: active === "marcos" && !showDone })} /></section>`
         : html`<${Card}><p data-test="gantt-empty">${d.reason ? tr("Nada para desenhar com estes filtros: {reason}.", { reason: d.reason }) : tr("Nada para desenhar com estes filtros.")}</p><//>`}
       <${Summary} data=${d} />
       <${BarTable} bars=${d.bars.filter((b) => !d.items[b.id] || unhidden(d.items[b.id]))} lines=${lines} steps=${d.steps} />`;
