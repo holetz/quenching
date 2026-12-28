@@ -47,6 +47,7 @@ export function MarcosView({ tick, item: id }) {
         <div class="marco-bar"><label class="check"><input type="checkbox" checked=${hidden} data-test="hide-delivered"
           onChange=${(e) => setHidden(e.target.checked)} />${tr("Esconder entregues")}</label></div>
         <${Table} list=${d.milestones.filter((m) => !hidden || !m.situation || m.situation.key !== "delivered")} /></section>
+      ${d.milestones.some((m) => m.forecast) ? html`<p class="note" data-test="assumes">${tr("As previsões supõem que o time puxa as specs na ordem do ranking.")}</p>` : null}
       <p class="note" data-test="who-orders">${tr("Os marcos aparecem por data; a ordem das specs é o ranking que o autopilot escreve.")}</p>`
       : html`<${Card} data-test="no-milestone"><h2>${tr("Nenhum marco declarado")}</h2>
           <p>${tr("Um marco é uma data de entrega combinada, com o que precisa estar pronto até ela. Ligue specs, features ou épicos a ele: as dependências entram sozinhas.")}</p>

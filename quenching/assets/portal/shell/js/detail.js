@@ -516,7 +516,7 @@ function Milestone({ data, resource, tick, wrote }) {
           action=${rights("milestone-date") ? html`<button type="button" class="btn btn-small" data-test="change-due" onClick=${() => { setOn(m); setAsking("date"); }}>${m.due ? tr("Trocar") : tr("Definir")}</button>` : null} />
         <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", m.projects, tr("nenhum"))} />
         <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")} /></dl>
-        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
+        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}${tr(" Supõe que o time puxa as specs na ordem do ranking.")}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
       ${m.text ? html`<${Card}><${Markdown} text=${m.text} level=${4} /><//>` : null}
       <${Card} title=${tr("Pronto quando")}>${m.done_when.length ? html`<ul class="rows">${m.done_when.map((r) => html`<li>
           <span aria-label=${r.done ? tr("feito") : tr("em aberto")}>${r.done ? "✓" : "○"}</span><span class="grow">${inline(r.text)}</span></li>`)}</ul>`
