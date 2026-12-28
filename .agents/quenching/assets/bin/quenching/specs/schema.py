@@ -106,7 +106,7 @@ DEFAULT_SCHEMA: dict = {
                           "status": {"levels": ["measured", "unavailable"]},
                           "writtenBy": "conclude", "writeOnce": False},
             "agentTime": {"fields": ["total", "elapsed", "sessions", "runtime", "scope", "date",
-                                     "permissionWait", "bySession"],
+                                     "permissionWait", "bySession", "reason"],
                           "permissionWait": {"levels": ["none", "not-discounted"]},
                           "scope": {"levels": ["build"]},
                           "writtenBy": "conclude", "writeOnce": False},

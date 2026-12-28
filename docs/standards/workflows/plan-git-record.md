@@ -369,8 +369,16 @@ OpenCode worktree is recognised by its project id; a removed Claude Code worktre
 checkout still on disk. A store row that is not JSON is passed over and counted under `skipped`.
 Only ids and instants leave a session store.
 
-**No session, no record.** A spec with no session here, or whose store cannot be read, gets no
-`agentTime` and the reason, never a zero.
+**No session, no measure.** A spec with no session here, or whose store cannot be read, gets no
+number and the reason, never a zero. A run of that one spec, the conclude's included, stores the
+reason as `agentTime: {reason, date}`: `no-session`, `no-time`, `held-elsewhere`, `time-limit` or
+`unreadable-source`. A later measure replaces it. A run with `--all` stores none, so one machine does
+not stamp its own gaps on everybody's specs, and a stored measure is never replaced by a reason.
+
+`agent-time --coverage` writes nothing. It counts the `done` specs and the measured ones by builder
+and month, with the stored reasons, and lists as `recoverable` those without a measure that this
+machine's sessions can still measure, which `--all --write` stores. It reads the sessions under the
+same time limit; when it cannot, `recoverable` is null and `unavailable` says why.
 
 ## The branch also carries a git-native mark, outside any frontmatter record
 

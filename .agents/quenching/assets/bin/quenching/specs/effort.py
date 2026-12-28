@@ -107,6 +107,20 @@ def load_of(info: dict) -> dict:
     return {"minutes": total, "origin": "recorded"}
 
 
+def builder_of(info: dict, events: list) -> str | None:
+    """The person id of who built a spec: the actor of its first `branch` or `run` record event,
+    else its owner, else its only assignee; None where nothing names one."""
+    for event in events:
+        if (event["kind"] == "record" and event.get("actor")
+                and {"branch", "run"} & set(event.get("fields") or [])):
+            return event["actor"]
+    fm = info.get("frontmatter") or {}
+    owner, assignees = fm.get("owner"), fm.get("assignees")
+    if owner:
+        return str(owner)
+    return str(assignees[0]) if isinstance(assignees, list) and len(assignees) == 1 else None
+
+
 def measured(archived: list[dict], events: dict) -> list[dict]:
     """The history: one row per `done` spec with a measured agent time and a departure, oldest
     first. `start`/`end` bound the instant it left, a bare day covering the whole day, and
@@ -129,7 +143,8 @@ def measured(archived: list[dict], events: dict) -> list[dict]:
         rows.append({"spec": info["id"], "minutes": minutes, "complexity": complexity_of(info),
                      "tasks": bucket_of(info), "start": at[-1] if via == "event" else day,
                      "end": at[-1] if via == "event" else f"{day}T~",
-                     "captured": _day(info.get("date") or fm.get("date"))})
+                     "captured": _day(info.get("date") or fm.get("date")),
+                     "builder": builder_of(info, mine)})
     rows.sort(key=lambda r: (r["end"], str(r["spec"])))
     return rows
 
@@ -324,11 +339,15 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     factors = _factors(method, ratios, tasks)
     p50, p85 = _scaled(_quantiles(peers), factors)
     examples = [{"id": r["spec"], "minutes": round(r["minutes"])} for r in peers[-3:][::-1]]
+    warnings = _warnings(pool, complexity, tasks, method, fell_back, test)
+    builders = {r.get("builder") for r in peers}
+    if len(builders) == 1 and None not in builders:
+        warnings.append("every sample was built by one person: the range describes their machine "
+                        "and pace, not the team's")
     return {"minutes": p50, "p50": p50, "p85": p85, "method": method, "group": group,
             "scaledFor": tasks if method.endswith("-scaled") else None, "samples": len(peers),
             "examples": examples,
-            "warnings": _warnings(pool, complexity, tasks, method, fell_back, test),
-            "backtest": test}
+            "warnings": warnings, "backtest": test}
 
 
 def concluded(rows: list[dict], info: dict, events: list) -> dict:

@@ -147,6 +147,23 @@ class TheHistory(unittest.TestCase):
         self.assertIn("trivial", " ".join(got["warnings"]))
         self.assertIn(got["method"], effort.METHODS)
 
+    def test_samples_of_a_single_builder_are_said_in_the_answer(self):
+        def warned(*builders):
+            rows = [{**a_row(n, 30), "builder": builders[n % len(builders)]} for n in range(20)]
+            return "built by one person" in " ".join(effort.estimate(rows, a_target())["warnings"])
+
+        self.assertTrue(warned("ana"))
+        for builders in (("ana", "bia"), (None,), ("ana", None)):
+            self.assertFalse(warned(*builders), builders)
+
+    def test_the_builder_is_who_ran_the_build_else_the_owner_or_only_assignee(self):
+        event = {"kind": "record", "actor": "ana", "fields": ["branch"]}
+        owned = {"frontmatter": {"owner": "bia", "assignees": ["caio"]}}
+        self.assertEqual("ana", effort.builder_of(owned, [event]))
+        self.assertEqual("bia", effort.builder_of(owned, [{**event, "fields": ["priority"]}]))
+        self.assertEqual("caio", effort.builder_of({"frontmatter": {"assignees": ["caio"]}}, []))
+        self.assertIsNone(effort.builder_of({"frontmatter": {"assignees": ["caio", "bia"]}}, []))
+
     def test_a_band_the_range_runs_short_on_is_said_in_the_answer(self):
         rows = [a_row(n, 10 * 1.05 ** n if n % 2 else 10, tasks="8+" if n % 2 else "1-3")
                 for n in range(120)]
