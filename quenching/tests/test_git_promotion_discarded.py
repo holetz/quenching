@@ -245,6 +245,64 @@ class OlderRecord(Case):
         self.assertEqual(self.rows(out), [(a, "discarded", True)])
         self.assertIn("was not recorded", git(self.repo, "log", "-1", "--format=%B"))
 
+    def stopped_by_the_older_run(self) -> str:
+        """The conflict of spec 101 as 14.0.0 leaves it: nothing noted, no conflict mark."""
+        a = self.conflict()
+        record = {"cut": self.flow.head("origin/main"), "empty": [], "unfinished": None}
+        with open(promotion._record_path(self.repo, "promo/1"), "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        return a
+
+    def test_an_empty_copy_it_never_noted_is_held(self):
+        def committed(_a):
+            self.ours()
+            git(self.repo, "commit", "-q", "--no-verify", "--allow-empty", "--no-edit")
+
+        def continued(_a):
+            self.ours()
+            git(self.repo, "-c", "core.editor=true", "cherry-pick", "--continue", check=False)
+
+        def picked_again_by_hand(a):
+            git(self.repo, "cherry-pick", "--abort")
+            git(self.repo, "cherry-pick", "-x", a, check=False)
+            committed(a)
+
+        def resumed_once_while_unresolved(a):
+            self.stopped("git-promotion-conflict", self.resume)
+            committed(a)
+
+        for route in (committed, continued, picked_again_by_hand, resumed_once_while_unresolved):
+            with self.subTest(route=route.__name__):
+                self.setUp()
+                a = self.stopped_by_the_older_run()
+                route(a)
+                for _ in range(2):   # the second resume reads the record the first one rewrote
+                    try:
+                        out = self.resume()
+                    except PromotionStop as stop:
+                        self.assertEqual(stop.err["code"], "git-promotion-discarded", stop.err)
+                        self.assertEqual([d["source"] for d in stop.err["discarded"]], [a])
+                    else:
+                        self.assertEqual((self.rows(out), out["discarded"]),
+                                         ([(a, "discarded", False)], ["101"]))
+                self.resume(delivered=["101"], by="human-in-context")
+                self.assertEqual(self.land(), [])
+
+    def test_a_copy_this_code_finds_empty_under_it_is_declared(self):
+        a = self.flow.spec("plan/101-a", {"a.txt": "a\n"})["commit"]
+        b = self.flow.spec("plan/102-b", {"app.txt": "one\nfeature\n"})["commit"]
+        self.flow.hotfix({"a.txt": "a\n", "app.txt": "one\nhotfix\n"})
+        self.stopped("git-promotion-conflict", self.promote, ["101", "102"])
+        git(self.repo, "cherry-pick", "--abort")
+        git(self.repo, "reset", "-q", "--hard", "origin/main")   # 14.0.0 stopped before 101
+        with open(promotion._record_path(self.repo, "promo/1"), "w", encoding="utf-8") as fh:
+            json.dump({"cut": self.flow.head("origin/main"), "empty": [], "unfinished": None}, fh)
+        self.stopped("git-promotion-conflict", self.resume, ["101", "102"])
+        self.ours()
+        out = self.resume(["101", "102"])
+        self.assertEqual((self.rows(out), out["discarded"]),
+                         ([(a, "empty", True), (b, "discarded", False)], ["102"]))
+
     def test_a_record_with_no_conflict_still_declares(self):
         a = self.empty_by_resolution(conflicted=[])
         self.assertEqual(self.rows(self.resume()), [(a, "empty", True)])

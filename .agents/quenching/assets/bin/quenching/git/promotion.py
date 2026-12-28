@@ -15,8 +15,9 @@ the amend of a regeneration — run with the repository's hooks on; a hook that 
 A record inside the git directory keeps what the branch cannot say: the commit it was `cut` from, the
 copies that came out `empty`, the sources that `conflicted`, those a person `answered` for and the one
 `unfinished`, a clean copy whose commit is being completed. A record with no `conflicted` key is an
-older version's (release 14.0.0): why its copies came out empty is `unknown`, and they are held as
-discarded ones (spec 3304).
+`older` version's (release 14.0.0): every empty copy on its branch, noted or committed by hand, is of
+unknown origin and held as a discarded one, except those this code `seen` come out empty (spec
+3304).
 A commit is handled once: the trailers since the cut and `empty` say which are. With one still to
 copy, `--resume` refuses (`git-promotion-state-unknown`) without the record, or when the integration
 branch has it before one already copied. It rewrites a commit only when `unfinished` names HEAD, HEAD
@@ -65,7 +66,8 @@ from quenching.specs.roles import is_agent_run
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
 PERSON = "human-in-context"
-_FRESH = {"cut": None, "empty": [], "conflicted": [], "unknown": [], "answered": [], "unfinished": None}
+_FRESH = {"cut": None, "empty": [], "conflicted": [], "older": False,
+          "seen": [], "answered": [], "unfinished": None}
 _ABSENT_REMEDY = ("a spec merged on the integration branch and not listed is already on the primary by "
                   "a `(cherry picked from commit <sha>)` line; to bring it again, cherry-pick it on a "
                   "branch cut from the primary and open its PR")
@@ -155,7 +157,7 @@ def _record(repo: str, branch: str) -> dict | None:
         with open(_record_path(repo, branch), encoding="utf-8") as fh:
             held = json.load(fh)
         if "conflicted" not in held:
-            held["unknown"] = held.get("empty", [])
+            held["older"] = True
         return {**_FRESH, **held}
     except (OSError, ValueError, TypeError):
         return None
@@ -263,8 +265,8 @@ def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | 
     back; `resuming` never drops a commit)."""
     touches = any(is_generated(p, globs) for p in _touched(repo, source)) if globs else False
     branch = _out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    record = _record(repo, branch) or {"empty": []}
-    empty = [*record["empty"], source]
+    record = _record(repo, branch) or _FRESH
+    noted = {"empty": [*record["empty"], source], "seen": [*record["seen"], source]}
     if touches:
         if not picking:
             _note(repo, branch, unfinished=[_out(repo, "rev-parse", "HEAD").strip(), source])
@@ -273,7 +275,7 @@ def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | 
         if _run(repo, "diff", "--cached", "--quiet").returncode == 0:
             if _source_conflict(repo, globs):
                 _note_conflict(repo, source)
-            _note(repo, branch, empty=empty)
+            _note(repo, branch, **noted)
             _run(repo, "cherry-pick", "--skip")
             return None
         _commit(repo, ["--cleanup=verbatim", "-F", "-"], source, spec,
@@ -284,7 +286,7 @@ def _finish(repo: str, source: str, spec: str, globs: list[str], command: str | 
             # regenerated back to the branch's own content: the copy carries nothing
             if not resuming:
                 _run(repo, "reset", "-q", "--soft", "HEAD~1")
-                _note(repo, branch, empty=empty, unfinished=None)
+                _note(repo, branch, **noted, unfinished=None)
                 return None
             amend.append("--allow-empty")
         _commit(repo, amend, source, spec)
@@ -368,9 +370,11 @@ def _hollow(repo: str, since: str, tip: str = "HEAD") -> dict[str, str]:
 
 
 def _discarded(record: dict, hollow: dict[str, str], todo: dict[str, str]) -> dict[str, str]:
-    """`{source: spec}` of the copies emptied after a conflict in a source file, or for a reason
-    nobody recorded."""
-    held = {*record["conflicted"], *record["unknown"]}
+    """`{source: spec}` of the copies emptied after a conflict in a source file, or, under an older
+    version's record, for a reason nobody recorded."""
+    held = set(record["conflicted"])
+    if record["older"]:
+        held |= {*record["empty"], *hollow} - set(record["seen"])
     return {source: spec for source, spec in todo.items() if source in held
             and (source in record["empty"] or source in hollow)}
 
@@ -399,18 +403,18 @@ def _answer(repo: str, name: str, base: str, todo: dict[str, str], delivered: li
 
 
 def _declare_empty(repo: str, since: str, sources: list[str], todo: dict[str, str],
-                   answered: list[str], unknown: list[str]) -> dict[str, str]:
+                   answered: list[str], conflicted: list[str]) -> dict[str, str]:
     """`{source: declaring commit}`: an empty commit for each of `sources` the branch has no trailer
     for yet, under the source's own message, which the target's hooks have already taken. The commit
-    of a copy in `answered` says that its changes were discarded, or that nobody recorded why it is
-    empty when it is in `unknown`."""
+    of a copy in `answered` says that its changes were discarded, or, outside `conflicted`, that
+    nobody recorded why it is empty."""
     there = _applied_sources(repo, since)
     declared = {}
     for source in sources:
         if source in todo and source not in there:
             body = _out(repo, "log", "-1", "--format=%B", source).strip()
             if source in answered:
-                why = ("Why its copy came out empty was not recorded." if source in unknown else
+                why = ("Why its copy came out empty was not recorded." if source not in conflicted else
                        "Its changes were discarded in a conflict of the promotion.")
                 body += f"\n\n{why}\nA person counts it as delivered."
             _commit(repo, ["--allow-empty", "--cleanup=verbatim", "-F", "-"], source, todo[source],
@@ -545,6 +549,8 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
                         output=without_credentials(proc.stdout + proc.stderr))
     applied = []
     if picking:
+        if (_record(repo, name) or _FRESH)["older"]:
+            _note_conflict(repo, picking)   # it stopped under a version that marked no conflict
         if _unmerged(repo):
             if _source_conflict(repo, globs):
                 _note_conflict(repo, picking)
@@ -572,7 +578,7 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
                     remedy=_ways_out(unsettled.values()))
     # what an earlier run declared is said again: the PR body is written from the last answer
     declared = hollow | _declare_empty(repo, since, [s for s in record["empty"] if s not in unsettled],
-                                       todo, answered, record["unknown"])
+                                       todo, answered, record["conflicted"])
     skipped = [{"spec": spec, "source": sha, "reason": handled[sha]} for sha, spec in todo.items()
                if sha in handled and all(a["source"] != sha for a in applied)]
     skipped += [{"spec": a["spec"], "source": a["source"], "reason": "empty"}

@@ -96,6 +96,35 @@ class Stamp(unittest.TestCase):
         self.assertEqual(self.stamp(spec, date="2026-08-01")[1]["code"], "sp-released-not-on-primary")
         self.assertEqual(self.released(spec), {"date": DAY, "version": "1.0.0"})
 
+    def test_an_empty_commit_under_a_14_0_0_record_opens_no_way_to_the_stamp(self):
+        spec = self.new("older")
+        self.flow.spec(f"plan/{spec}-a", {"app.txt": "one\nfeature\n"})
+        self.flow.hotfix({"app.txt": "one\nhotfix\n"})
+        self.promote(spec, code=2)
+        record = os.path.join(self.repo, ".git", "quenching-promotion", "promo%2F1")
+        with open(record, encoding="utf-8") as fh:
+            cut = json.load(fh)["cut"]
+        with open(record, "w", encoding="utf-8") as fh:   # as release 14.0.0 writes it
+            json.dump({"cut": cut, "empty": [], "unfinished": None}, fh)
+        git(self.repo, "checkout", "--ours", "--", "app.txt")
+        git(self.repo, "add", "app.txt")
+        git(self.repo, "commit", "-q", "--no-verify", "--allow-empty", "--no-edit")
+        said = self.promote(spec, extra=("--resume",), code=2)
+        self.assertEqual(said["code"], "git-promotion-discarded", said)
+        self.assertEqual(self.stamp(spec)[1]["code"], "sp-released-not-on-primary")
+        self.assertIsNone(self.released(spec))
+        self.promote(spec, extra=("--resume", "--delivered", spec, "--by", "human-in-context"))
+        self.land()
+        self.assertEqual(self.stamp(spec)[0], 0)
+
+    def test_selective_with_no_integration_branch_is_unread(self):
+        self.declare({"shared": {"git": {"releaseBranch": "main", "promotion": "selective"}}})
+        spec = self.new("misdeclared")
+        code, said = self.stamp(spec)
+        self.assertEqual((code, said["code"], said["cause"]),
+                         (2, "sp-released-unread", "git-promotion-needs-integration"), said)
+        self.assertIsNone(self.released(spec))
+
     def test_what_cannot_be_read_refuses(self):
         spec = self.new("unread")
         os.rename(self.flow.bare, self.flow.bare + ".away")
