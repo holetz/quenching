@@ -60,7 +60,7 @@ class Contract(unittest.TestCase):
         self.assertIsNone(pm.check(panel))
         ids = [p.id for p in all_panels()]
         self.assertLess(ids.index("revisao"), ids.index("portfolio"))
-        self.assertEqual({"notes", "unplaced", "cited"}, set(panel.reads()))
+        self.assertEqual({"cards", "notes", "unplaced", "cited"}, set(panel.reads()))
         self.assertEqual({"message": "capture", "read": "", "place": "plan"},
                          {k: a.action for k, a in panel.writes().items()})
 
@@ -128,6 +128,44 @@ class Reading(Portal):
         started = time.perf_counter()
         self.assertEqual(0, store_loan.verb(self.a, ["notes", "--unread"])[0])
         return time.perf_counter() - started
+
+
+class Cards(Portal):
+    def card(self, ident):
+        return next((c for c in self.get("cards")["cards"] if c["id"] == ident), None)
+
+    def test_a_spec_with_three_notes_is_one_card_and_a_read_note_leaves_it(self):
+        made = [self.note(self.a, "1", text, actor="bruno") for text in ("one", "two", "three")]
+        cards = self.get("cards")["cards"]
+        self.assertEqual(1, [c["id"] for c in cards].count("1"))
+        self.assertEqual(["three", "two", "one"], [n["text"] for n in self.card("1")["notes"]])
+        code, got = self.run_cli(self.a, "note-read", *(n["id"] for n in made), "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        self.assertEqual([], self.card("1")["notes"])
+
+    def test_a_card_carries_every_milestone_and_project_of_its_spec(self):
+        for argv in (("milestone-set", "m2", "--name", "Two"), ("milestone", "1", "m1,m2"),
+                     ("project-set", "p1", "--name", "One", "--add", "1")):
+            code, got = self.run_cli(self.a, *argv, "--json", actor="ana")
+            self.assertEqual(0, code, got)
+        self.note(self.a, "milestone:m1", "about the milestone", actor="bruno")
+        data = self.get("cards")
+        self.assertEqual([("milestone", "m1", 1)], [(h["kind"], h["id"], len(h["notes"])) for h in data["heads"]])
+        self.note(self.a, "1", "a risk", actor="bruno")
+        card = self.card("1")
+        self.assertEqual((["m1", "m2"], ["p1"]), (sorted(card["milestones"]), card["projects"]))
+        self.assertNotIn("place", card["missing"])
+        self.assertEqual(1, [c["id"] for c in self.get("cards")["cards"]].count("1"))
+
+    def test_an_open_spec_with_no_place_is_listed_and_an_effort_alone_lists_nothing(self):
+        card = self.card("2")
+        self.assertEqual(([], ["dates", "place", "effort"]), (card["notes"], card["missing"]))
+        code, got = self.run_cli(self.a, "due", "2", "2030-01-10", "--json", actor="ana")
+        self.assertEqual(0, code, got)
+        store_loan._ANSWERS.clear()
+        card = self.card("2")
+        self.assertTrue(card is None or "place" not in card["missing"], card)
 
 
 class Writing(Portal):
@@ -249,10 +287,15 @@ class WithoutNotes(tarefas_tests.StoreCase):
             data = json.loads(raw)
             self.assertEqual((200, []), (status, data.get("notes")), data)
 
-    def test_the_reason_the_screen_shows_is_in_portuguese(self):
+    def test_the_screen_still_lists_what_the_open_specs_lack(self):
         portal = srv.Portal(self.root, TOKEN, lender=store_loan, port=PORT, panels=[revisao.Revisao(loan=store_loan)])
         _, _, raw = portal.handle("GET", "/api/shell", HEADERS)
-        self.assertIn("não guarda notas", json.loads(raw)["panels"][0]["summary"]["reason"])
+        self.assertEqual(0, json.loads(raw)["panels"][0]["summary"]["waiting"])
+        status, _, raw = portal.handle("GET", "/api/panels/revisao/cards", HEADERS)
+        data = json.loads(raw)
+        self.assertEqual((200, False, []), (status, data["kept"], data["heads"]), data)
+        self.assertTrue(data["cards"])
+        self.assertEqual({("dates", "place")}, {tuple(c["missing"][:2]) for c in data["cards"]})
 
 
 class Placing(Portal):
