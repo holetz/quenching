@@ -93,8 +93,10 @@ class Page(unittest.TestCase):
             self.assertIn(view, text)
         # a spec and an epic are no view of the screen: their old addresses open the panel, which holds their writes
         self.assertIn('(spec|epic)', (SHELL / "js" / "shell.js").read_text("utf-8"))
-        for write in ('"rank"', '"capture"', '"note"', '"approve"', '"child-new"'):
-            self.assertIn(f"write({write}", text + (SHELL / "js" / "detail.js").read_text("utf-8"))
+        text += (SHELL / "js" / "detail.js").read_text("utf-8")
+        for write in ('"capture"', '"note"', '"approve"', '"child-new"'):
+            self.assertIn(f"write({write}", text)
+        self.assertNotIn('"rank",', text)
 
     def test_the_portfolio_screen_talks_only_to_its_panel_and_writes_milestones_and_links(self):
         text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "portfolio.js",
@@ -103,8 +105,10 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
         for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
             self.assertIn(write, text)
+        for gone in ('write("rank"', 'write("milestone-order"', 'run("rank"', "draggable"):
+            self.assertNotIn(gone, text)
 
     def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
         screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")

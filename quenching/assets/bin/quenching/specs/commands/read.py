@@ -299,7 +299,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             "claim": None if snap is None else claims.reading(snap, s["id"], s["phase"] == "archive"),
             "outcome": info["frontmatter"].get("outcome") or None,
             # The seven records, on every row. Without them a caller that wants the front's
-            # rankings — `triage` reading `priority`, `status` narrating a spec's history —
+            # rankings — the autopilot reading `priority`, `status` narrating a spec's history —
             # has to open each file itself, which is a path read and so only works while the
             # backend happens to be `files`.
             "records": spec_records(info["frontmatter"]),

@@ -527,7 +527,7 @@ conditions hold:
    the tick.
 
 The rung lives per task, inside execute: the whole-spec route (the orchestrator's spec-runner) does
-not change, and judgment — develop, triage, conclude, spec-orchestrator, spec-verifier,
+not change, and judgment — develop, conclude, spec-orchestrator, spec-verifier,
 spec-reviewer, spec-runner, every `/docs/standards/` write — never descends.
 
 The orchestrator keeps, without exception: spec selection, the isolation, every
