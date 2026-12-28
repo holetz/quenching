@@ -88,7 +88,7 @@ class MarcosAndProjeto(Archived):
         class Watching:
             @staticmethod
             def verb(root, argv, stdin=None):
-                asked.extend(argv[2:3] if argv[0] == "forecast" else ())
+                asked.extend([argv] if argv[0] == "forecast" else ())
                 return store_loan.verb(root, argv, stdin)
 
         panel = portfolio.Portfolio(loan=Watching())

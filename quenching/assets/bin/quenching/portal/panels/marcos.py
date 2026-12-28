@@ -2,8 +2,8 @@
 
 The scope of a milestone has one computation (`specs/milestone_scope.py`), which `cq specs milestones <id>`
 answers; every screen that counts what is missing (Marcos, Gantt, board, portfolio, spec) reads that verb and counts
-nothing on its own. The forecast is `cq specs forecast --milestone`; a store with too little history answers no date
-and no chance, and no screen then invents one. No panel of its own: the `portfolio` and `tarefas` panels use it.
+nothing on its own. The forecast is the `before` side of `cq specs forecast --what-if ""`, each milestone at its place
+in the `rank` queue; a store with too little history answers no date and no chance, and no screen then invents one. No panel of its own: the `portfolio` and `tarefas` panels use it.
 Every function takes the panel's `verb` (`verb(ctx, *argv)`).
 
 `today` is the local day of the machine that serves the portal (`common/dates.py`), not the browser's and not UTC."""
@@ -83,17 +83,23 @@ def type_names(config: Mapping[str, Any]) -> dict[str, str]:
             for key, value in (config.get("workItemTypes") or {}).items()}
 
 
-def forecast(verb: Verb, ctx: PortalContext, ident: str) -> dict[str, Any] | None:
-    """`{date, chance}` of the milestone at 85%, or None when the store cannot forecast it."""
+def queue_forecasts(verb: Verb, ctx: PortalContext) -> dict[str, dict[str, Any]]:
+    """`{id: {date, risk, chance}}` of the milestones with something to do, each judged at its place in the `rank`
+    queue, at 85%; empty when the store cannot forecast or refuses the read."""
     try:
-        block = verb(ctx, "forecast", "--milestone", ident, "--seed", SEED).get("forecast") or {}
+        block = verb(ctx, "forecast", "--what-if", "", "--seed", SEED).get("forecast") or {}
     except Refused:
-        return None
+        return {}
     if block.get("status") != "ok":
-        return None
-    chance = block.get("probabilityByDue")
-    return {"date": str(block["percentiles"]["85"]["date"]), "risk": block.get("risk"),
-            "chance": None if chance is None else round(float(chance) * 100)}
+        return {}
+    found = {}
+    for row in block["milestones"]:
+        side = row["before"]
+        if side:
+            chance = side.get("probabilityByDue")
+            found[str(row["id"])] = {"date": str(side["p85"]), "risk": side.get("risk"),
+                                     "chance": None if chance is None else round(float(chance) * 100)}
+    return found
 
 
 def situation(meta: Mapping[str, Any], totals: Mapping[str, int], seen: Mapping[str, Any] | None) -> str | None:
@@ -143,6 +149,7 @@ class Milestones:
         verdicts = archived_verdicts(       # one read for every milestone
             partial(verb, ctx), archived,
             lambda: {str(r["id"]): r for r in verb(ctx, "list", "--full", "--phase", "all")["specs"]})
+        queued: dict[str, dict[str, Any]] | None = None     # one read, only if a milestone needs a date
         for meta, view in views:
             ident = str(meta["id"])
             totals = unproven(view.get("totals") or {}, view.get("specs") or (), verdicts)
@@ -150,7 +157,11 @@ class Milestones:
                                    if r.get("story") and r.get("verdict")}))
             off = tr(NO_FORECAST[doubts]) if doubts and not meta.get("delivered") else None
             open_due = not meta.get("delivered") and totals["remaining"] and meta.get("due")
-            seen = forecast(verb, ctx, ident) if open_due and not off else None
+            seen = None
+            if open_due and not off:
+                if queued is None:
+                    queued = queue_forecasts(verb, ctx)
+                seen = queued.get(ident)
             word = situation(meta, totals, seen)
             rows = {str(r["id"]): r for r in view.get("specs") or ()}
             self.list.append({
