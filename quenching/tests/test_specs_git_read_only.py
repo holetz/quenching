@@ -72,6 +72,7 @@ WRITES = {
     ("epic", "add"): ["epic", "add", "2", "1"],
     ("link", "add"): ["link", "add", "2", "1"],
     ("link", "remove"): ["link", "remove", "3", "1"],
+    ("link", "move"): ["link", "move", "1", "--from", "3"],
     ("push",): ["push"],
     ("artifact", "write"): ["artifact", "write", "1", "--name", "new.md", "--from", "{text}"],
     ("artifact", "rm"): ["artifact", "rm", "1", "--name", "note.md"],

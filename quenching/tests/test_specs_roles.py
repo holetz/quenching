@@ -131,6 +131,11 @@ class TheAction(unittest.TestCase):
         for cmd in ("task", "section", "promote", "tags", "assignee", "list", "status", None):
             self.assertIsNone(action_of(cmd, ns(value="x", set=["a=b"], name="priority")), cmd)
 
+    def test_only_the_move_of_a_link_is_planning(self):
+        self.assertEqual("plan", action_of("link", ns(link_cmd="move")))
+        for cmd in ("add", "remove"):
+            self.assertIsNone(action_of("link", ns(link_cmd=cmd)), cmd)
+
     def test_every_guarded_verb_carries_the_override(self):
         self.assertEqual({"new", "note", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
