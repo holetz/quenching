@@ -464,11 +464,25 @@ function StoryRows({ rows, label }) {
 
 const changed = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? dayMonth(value) : value);
 
-function Impediments({ list }) {
-  return html`<${Card} title=${tr("O que impede")} data-test="impediments">
-    ${list.length ? html`<ul class="rows">${list.map((i) => html`<li key=${i.spec}><span class="grow">${item("spec", i.spec, i.title || "#" + i.spec)}
-      <span class="sub">${i.why === "blocked" ? tr("bloqueada") : tr("outra spec espera por ela")}${i.waiting.length ? tr(", esperada por {list}", { list: i.waiting.map((w) => "#" + w).join(", ") }) : ""}</span></span></li>`)}</ul>`
-      : html`<p class="muted">${tr("Nada bloqueado nem esperado neste marco.")}</p>`}<//>`;
+function ImpedingSpecs({ list }) {
+  if (!list.length) return null;
+  return html`<ul class="rows">${list.map((i) => html`<li key=${i.spec}><span class="grow">${item("spec", i.spec, i.title || "#" + i.spec)}
+    <span class="sub">${i.why === "blocked" ? tr("bloqueada") : tr("outra spec espera por ela")}${i.waiting.length ? tr(", esperada por {list}", { list: i.waiting.map((w) => "#" + w).join(", ") }) : ""}</span></span></li>`)}</ul>`;
+}
+
+// O que está parado (stories bloqueadas e etapas humanas em aberto) e, à parte, a ordem entre specs.
+function Impediments({ list, steps = [] }) {
+  const blocked = list.filter((i) => i.why === "blocked");
+  const order = list.filter((i) => i.why !== "blocked");
+  const open = steps.filter((s) => s.state === "open" || s.state === "proposed");
+  const closed = steps.filter((s) => !open.includes(s));
+  return html`<${Card} title=${tr("Bloqueado")} data-test="impediments">
+      <${ImpedingSpecs} list=${blocked} /><${Steps} items=${open} />
+      ${blocked.length || open.length ? null : html`<p class="muted">${tr("Nada bloqueado neste marco.")}</p>`}<//>
+    <${Card} title=${tr("Ordem entre specs")} data-test="order">
+      <${ImpedingSpecs} list=${order} />
+      ${order.length ? null : html`<p class="muted">${tr("Nenhuma story espera por outra neste marco.")}</p>`}<//>
+    ${closed.length ? html`<${Card} data-test="closed-steps"><${Steps} items=${closed} /><//>` : null}`;
 }
 
 function Shared({ list }) {
@@ -521,7 +535,7 @@ function Milestone({ data, resource, tick, wrote }) {
       <${Card} title=${tr("Pronto quando")}>${m.done_when.length ? html`<ul class="rows">${m.done_when.map((r) => html`<li>
           <span aria-label=${r.done ? tr("feito") : tr("em aberto")}>${r.done ? "✓" : "○"}</span><span class="grow">${inline(r.text)}</span></li>`)}</ul>`
         : html`<p class="muted">${tr("Ainda não foi escrito.")}</p>`}<//>
-      <${Impediments} list=${m.impediments} />
+      <${Impediments} list=${m.impediments} steps=${m.steps} />
       <${Shared} list=${m.shared} />
       <${MilestoneHistory} rows=${m.history} />
       <code class="command" data-test="view-cli">${data.cli}</code>` : null}

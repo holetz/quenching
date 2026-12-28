@@ -574,6 +574,8 @@ def _add_steps(sub) -> None:
     sp.add_argument("step", help="id of the step (letters, digits, `.`, `_`, `-`)")
     sp.add_argument("--name", help="what has to happen, one line")
     sp.add_argument("--owner", help="the person who answers for it: an id, a handle or @me")
+    sp.add_argument("--depends-on", help="the outside person or area it waits for, one line; no e-mail, "
+                                        "and prefer the area's name on a public store")
     sp.add_argument("--due", help="the day it is expected, YYYY-MM-DD")
     for flag, what in (("--add", "spec ids that wait for it: they do not start before; an epic or "
                                  "a feature holds its stories"),

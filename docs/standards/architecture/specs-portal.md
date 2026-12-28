@@ -508,13 +508,18 @@ right corner, outside the card's link, says how the number is counted. The serie
 
 **Marcos (spec 3266).** The panel's read `marcos[?id=]` (`panels/marcos.py`; an unknown id is `404
 sp-unknown-milestone`) answers every milestone as a row **ordered by date, always**, those with no date last: date,
-situation with forecast, owner, progress, what is missing, impediments and the projects that link it. With no id it
+situation with forecast, owner, progress, what is missing, impediments and the projects that link it. The impediments
+count of a row is what is blocked: its blocked stories and its steps nobody has closed, never the order between specs
+(spec 3275). With no id it
 chooses no milestone. The screen is a table with that fixed order, with no order number; the portal writes no order
 and the screen says that the autopilot writes the order of the specs (spec 3263). Delivered milestones are hidden by a
 filter that is on by default, and one with no date is marked.
 `#/portfolio/marcos/<id>` addresses one milestone (the shell passes the third segment of the hash to the screen as
 `item`), whose detail is the side panel: the motive, impediments, history, stories, effort, notes and what it shares with other
-milestones live there and the screen keeps none of them. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
+milestones live there and the screen keeps none of them. The panel shows two groups: "Bloqueado", the stories
+`impediments` answers as `blocked` and the open and proposed human steps (each with who follows it up and, when said,
+whom it depends on), and "Ordem entre specs", the stories another one waits for (`dependency`). A blocked story with
+no step shows its reason in the Tasks of its own detail and asks for no "depends on". Closed steps show apart, with their result. The scope and the counts are `cq specs milestones <id>` and nothing recomputes them: the Marcos
 screen, the Gantt, the board filter, the portfolio and the spec view read the same verb. The forecast of a milestone on
 a screen is the queue's (spec 3274): the `before` side of `cq specs forecast --what-if "" --seed 1`, which judges each
 milestone at the place of its last spec in the `rank` order, so the work ahead of it is counted. One read answers all

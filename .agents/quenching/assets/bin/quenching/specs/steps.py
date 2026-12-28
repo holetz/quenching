@@ -1,9 +1,11 @@
 """Human steps — the `step` element (`quenching.specs.elements`): work no agent builds and somebody
 waits for (a definition from another area, an access, an acceptance, a decision).
 
-A step is `{id, name, owner?, due?, specs?, milestones?, projects?, proposed?, closed?, history?}`.
+A step is `{id, name, owner?, dependsOn?, opened?, due?, specs?, milestones?, projects?, proposed?, closed?, history?}`.
 The link lives in the step alone, and one link at least is required: a step nothing waits for is a
-task of somebody's list, not of the store. Its state is derived, never stored: `closed` holds
+task of somebody's list, not of the store. `owner` follows it up inside the team; `dependsOn` is one
+line naming the outside person or area it waits for; `opened` is the day it was created, absent from
+a step written before it was stored. Its state is derived, never stored: `closed` holds
 `{outcome, by, date, result}` whole, so two writers never mix two closings, and `proposed` marks one
 an agent wrote and no person confirmed. A proposed step holds like an open one.
 
@@ -23,6 +25,7 @@ LINKS = ("specs", "milestones", "projects")
 # How a step is named where the ids of specs are too: a schedule node, a critical path.
 NODE = "step:"
 MAX_RESULT = 300
+MAX_DEPENDS_ON = 120
 
 
 def state_of(item: dict) -> str:
@@ -36,11 +39,15 @@ def with_state(items: list[dict]) -> list[dict]:
     return [{**item, "state": state_of(item)} for item in items]
 
 
-def due_of(item: dict) -> str | None:
+def day_of(item: dict, key: str) -> str | None:
     try:
-        return date.fromisoformat(str(item.get("due"))).isoformat()
+        return date.fromisoformat(str(item.get(key))).isoformat()
     except ValueError:
         return None
+
+
+def due_of(item: dict) -> str | None:
+    return day_of(item, "due")
 
 
 def line_problem(value, limit: int | None = None) -> str | None:
@@ -61,6 +68,8 @@ def problems(item: dict) -> tuple[list[str], list[str]]:
     missing = [] if item.get("name") else ["name"]
     wrong = [f"`{key}` {why}" for key in ("name", "owner")
              if item.get(key) is not None and (why := line_problem(item[key]))]
+    if item.get("dependsOn") is not None and (why := line_problem(item["dependsOn"], MAX_DEPENDS_ON)):
+        wrong.append(f"`dependsOn` {why}")
     if item.get("due") is not None and due_of(item) is None:
         wrong.append("`due` is a day, YYYY-MM-DD")
     wrong += [f"`{key}` is a list of ids" for key in LINKS
@@ -78,8 +87,10 @@ def problems(item: dict) -> tuple[list[str], list[str]]:
 def brief(item: dict) -> dict:
     """One step as a spec, a milestone or a project shows it."""
     closed = item["closed"] if isinstance(item.get("closed"), dict) else {}
+    said_of = {"dependsOn": item.get("dependsOn"), "opened": day_of(item, "opened")}
     return {"id": item["id"], "name": str(item.get("name") or item["id"]), "state": state_of(item),
             "owner": item.get("owner") or None, "due": due_of(item),
+            **{key: value for key, value in said_of.items() if value},
             **({k: closed.get(k) for k in ("by", "date", "result")} if closed else {})}
 
 
@@ -87,6 +98,7 @@ def said(row: dict) -> str:
     """One `brief` row in one line, for a refusal or a list."""
     return (f"{row['name']} (step {row['id']}, "
             f"{'waits for ' + str(row['owner']) if row['owner'] else 'no owner'}"
+            f"{', depends on ' + str(row['dependsOn']) if row.get('dependsOn') else ''}"
             f"{', due ' + row['due'] if row['due'] else ''}"
             f"{', proposed' if row['state'] == 'proposed' else ''})")
 

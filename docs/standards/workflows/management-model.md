@@ -67,7 +67,8 @@ milestones, projects and the waiting list; `1.27.0` with the
 with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` with the `verdict` of
 `contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
 `totals` of `keyResult`; `1.32.0` with the `load` of full `specRow`s and the `weeklyHours` of a
-person).
+person); `1.33.0` with the `dependsOn` and
+`opened` of `step` and `stepRef`.
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -565,19 +566,28 @@ access, an acceptance, a meeting's decision. A spec cannot hold it, since it has
 and no PR to close it, and a note has no date and holds nothing.
 
 - **The element.** One JSON file per step, `specs/artifacts/_steps/<id>.json`, on the same base as
-  the milestone element (§The milestone element): `id`, `name`, `owner`, `due`, `specs`,
+  the milestone element (§The milestone element): `id`, `name`, `owner`, `dependsOn`, `opened`, `due`, `specs`,
   `milestones`, `projects`, `closed` and `history`. **The link lives in the step alone**, many to
   many, and at least one is required.
+- **Who follows up and who it waits for.** `owner` is the person of `specs.people` who follows the step
+  up inside the team. `dependsOn` is one line, at most 120 characters, naming the outside person or area
+  it waits for: no directory, no e-mail, and the store's leak guard judges it. The store is as public
+  as its repository, so prefer the area's name on a public one.
+- **Since when.** `opened` is the day the step was created. A step written before it was stored has
+  none and reads as with no date, never as today. A write keeps the keys it does not change, so an
+  older `cq` preserves both.
 - **The state is derived.** `proposed` (an agent wrote it, no person confirmed), `open`, `done` and
   `dropped`. The first two hold what is linked. The closing is one object, `{outcome, by, date,
   result}`, so two writers never mix two closings; the `result` is one line that a later reader
   can act on.
-- **Who writes.** `cq specs step-set <id> [--name] [--owner] [--due] [--add ids] [--remove ids]
+- **Who writes.** `cq specs step-set <id> [--name] [--owner] [--depends-on] [--due] [--add ids] [--remove ids]
   [--add-milestones] [--add-projects] …`, role action `capture`. An agent run proposes a step and
   edits one that is still proposed. `--remove` (a spec), `--confirm`, `--done RESULT`, `--drop
   REASON` and `--reopen` are a person's; an agent writes them only as the person's literal answer in the conversation, with
   `--by human-in-context`, the rule of §Notes. No text takes an e-mail address, and the store is as
   public as its repository.
+- **Who proposes it.** `develop`, when a design rests on work somebody outside owes, and `execute`, when a
+  task blocks on someone who is not building. Either one holds the spec like any proposed step.
 - **What it holds.** A linked spec does not start before the step is closed: `list`, `next` and
   `rank` name it (`waitsFor`), `claim acquire` answers exit 1 `waits-step`, and
   `cq git worktree acquire --spec` refuses `git-worktree-open-steps`, whose escape is the human's

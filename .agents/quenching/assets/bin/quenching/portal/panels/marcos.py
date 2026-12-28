@@ -19,6 +19,7 @@ from quenching.common.output import shell_line
 from quenching.portal.panel import PortalContext, Refused
 from quenching.portal.panels.reading import archived_verdicts, unproven
 from quenching.portal.words import noted, tr, trn
+from quenching.specs.steps import HOLDING
 
 Verb = Callable[..., dict]
 
@@ -174,6 +175,7 @@ class Milestones:
                 "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
                 "motive": meta.get("motive") or None, "text": meta.get("text") or None,
                 "history": list(meta.get("history") or ()), "impediments": list(view.get("impediments") or ()),
+                "steps": list(view.get("steps") or ()),
             })
             for spec in rows:
                 self.by_spec.setdefault(spec, []).append(ident)
@@ -229,6 +231,13 @@ def impediments(m: Mapping[str, Any]) -> list[dict[str, Any]]:
     """What holds the milestone back, as `cq specs milestones <id>` answers it."""
     return [{"spec": str(r["id"]), "title": str(r.get("title") or ""), "why": r.get("why"),
              "waiting": [str(w) for w in r.get("waiting") or ()]} for r in m.get("impediments") or ()]
+
+
+def blocked_count(m: Mapping[str, Any]) -> int:
+    """What is blocked in the milestone: its blocked stories and its steps nobody has closed. The order between specs
+    (a story another one waits for) is not counted."""
+    return (sum(r.get("why") == "blocked" for r in m.get("impediments") or ())
+            + sum(s.get("state") in HOLDING for s in m.get("steps") or ()))
 
 
 def card(m: Mapping[str, Any]) -> dict[str, Any]:
