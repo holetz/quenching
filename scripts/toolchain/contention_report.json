@@ -1,0 +1,323 @@
+{
+  "complete": true,
+  "repetitions": 5,
+  "fingerprint": {
+    "head": "f4b2ec72e2170ea12e9a3423b5ac0813e01a5fd0",
+    "tests": [
+      "quenching/tests/test_specs_okrs.py",
+      "quenching/tests/test_deploy_keep_format.py",
+      "quenching/tests/test_portal_tarefas.py",
+      "quenching/tests/test_specs_merge_record.py",
+      "quenching/tests/test_git_promotion_reverts.py"
+    ],
+    "cores": 10,
+    "temp_roots": {
+      "A-E": {
+        "path": "/run/user/1000/quenching-contention-1000",
+        "filesystem": "tmpfs"
+      },
+      "F": {
+        "path": "/var/tmp/quenching-contention-1000",
+        "filesystem": "ext4"
+      }
+    },
+    "limits": {
+      "outside_cpus": 2.5,
+      "outside_disk_mb_s": 10.0
+    }
+  },
+  "conditions": {
+    "A": {
+      "valid": 5,
+      "invalid": 0,
+      "seconds": {
+        "median": 26.7,
+        "min": 24.4,
+        "max": 27.9
+      },
+      "gate_seconds": {
+        "median": 26.7,
+        "min": 24.4,
+        "max": 27.9
+      },
+      "neighbour_seconds": null,
+      "cpu_seconds": {
+        "median": 117.3,
+        "min": 114.8,
+        "max": 118.8
+      },
+      "written_bytes": {
+        "median": 36864,
+        "min": 36864,
+        "max": 36864
+      },
+      "io_some_percent": {
+        "median": 0.3,
+        "min": 0.2,
+        "max": 0.6
+      },
+      "io_full_percent": {
+        "median": 0.2,
+        "min": 0.2,
+        "max": 0.5
+      },
+      "outside_cpus": {
+        "median": 1.26,
+        "min": 1.19,
+        "max": 1.33
+      },
+      "outside_disk_mb_s": {
+        "median": 1.99,
+        "min": 1.73,
+        "max": 2.1
+      }
+    },
+    "B": {
+      "valid": 5,
+      "invalid": 0,
+      "seconds": {
+        "median": 25.6,
+        "min": 24.5,
+        "max": 28.8
+      },
+      "gate_seconds": {
+        "median": 25.6,
+        "min": 24.5,
+        "max": 28.8
+      },
+      "neighbour_seconds": null,
+      "cpu_seconds": {
+        "median": 144.5,
+        "min": 143.9,
+        "max": 147.7
+      },
+      "written_bytes": {
+        "median": 57344,
+        "min": 57344,
+        "max": 77824
+      },
+      "io_some_percent": {
+        "median": 0.2,
+        "min": 0.2,
+        "max": 0.3
+      },
+      "io_full_percent": {
+        "median": 0.2,
+        "min": 0.1,
+        "max": 0.2
+      },
+      "outside_cpus": {
+        "median": 1.22,
+        "min": 1.18,
+        "max": 1.3
+      },
+      "outside_disk_mb_s": {
+        "median": 1.84,
+        "min": 1.54,
+        "max": 1.9
+      }
+    },
+    "C": {
+      "valid": 5,
+      "invalid": 0,
+      "seconds": {
+        "median": 39.9,
+        "min": 39.0,
+        "max": 40.5
+      },
+      "gate_seconds": {
+        "median": 39.9,
+        "min": 39.0,
+        "max": 40.5
+      },
+      "neighbour_seconds": {
+        "median": 28.0,
+        "min": 26.8,
+        "max": 30.3
+      },
+      "cpu_seconds": {
+        "median": 299.4,
+        "min": 296.9,
+        "max": 300.8
+      },
+      "written_bytes": {
+        "median": 45056,
+        "min": 45056,
+        "max": 45056
+      },
+      "io_some_percent": {
+        "median": 0.2,
+        "min": 0.2,
+        "max": 0.2
+      },
+      "io_full_percent": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 0.2
+      },
+      "outside_cpus": {
+        "median": 1.43,
+        "min": 1.4,
+        "max": 1.48
+      },
+      "outside_disk_mb_s": {
+        "median": 1.25,
+        "min": 1.08,
+        "max": 1.27
+      }
+    },
+    "D": {
+      "valid": 5,
+      "invalid": 0,
+      "seconds": {
+        "median": 36.4,
+        "min": 35.5,
+        "max": 36.9
+      },
+      "gate_seconds": {
+        "median": 35.0,
+        "min": 34.6,
+        "max": 36.8
+      },
+      "neighbour_seconds": {
+        "median": 36.2,
+        "min": 35.2,
+        "max": 36.9
+      },
+      "cpu_seconds": {
+        "median": 292.0,
+        "min": 290.3,
+        "max": 293.5
+      },
+      "written_bytes": {
+        "median": 81920,
+        "min": 81920,
+        "max": 81920
+      },
+      "io_some_percent": {
+        "median": 0.2,
+        "min": 0.2,
+        "max": 2.3
+      },
+      "io_full_percent": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 2.1
+      },
+      "outside_cpus": {
+        "median": 1.49,
+        "min": 1.47,
+        "max": 1.56
+      },
+      "outside_disk_mb_s": {
+        "median": 1.36,
+        "min": 1.17,
+        "max": 1.39
+      }
+    },
+    "E": {
+      "valid": 5,
+      "invalid": 0,
+      "seconds": {
+        "median": 52.6,
+        "min": 50.3,
+        "max": 56.1
+      },
+      "gate_seconds": {
+        "median": 25.8,
+        "min": 24.2,
+        "max": 29.1
+      },
+      "neighbour_seconds": {
+        "median": 47.6,
+        "min": 45.2,
+        "max": 51.0
+      },
+      "cpu_seconds": {
+        "median": 263.5,
+        "min": 259.7,
+        "max": 264.4
+      },
+      "written_bytes": {
+        "median": 98304,
+        "min": 98304,
+        "max": 98304
+      },
+      "io_some_percent": {
+        "median": 0.2,
+        "min": 0.1,
+        "max": 0.2
+      },
+      "io_full_percent": {
+        "median": 0.1,
+        "min": 0.1,
+        "max": 0.2
+      },
+      "outside_cpus": {
+        "median": 1.24,
+        "min": 1.21,
+        "max": 1.31
+      },
+      "outside_disk_mb_s": {
+        "median": 0.96,
+        "min": 0.84,
+        "max": 1.24
+      }
+    },
+    "F": {
+      "valid": 5,
+      "invalid": 0,
+      "seconds": {
+        "median": 27.7,
+        "min": 26.1,
+        "max": 28.1
+      },
+      "gate_seconds": {
+        "median": 27.7,
+        "min": 26.1,
+        "max": 28.1
+      },
+      "neighbour_seconds": null,
+      "cpu_seconds": {
+        "median": 122.4,
+        "min": 119.8,
+        "max": 122.5
+      },
+      "written_bytes": {
+        "median": 295235584,
+        "min": 295174144,
+        "max": 295317504
+      },
+      "io_some_percent": {
+        "median": 0.4,
+        "min": 0.2,
+        "max": 5.5
+      },
+      "io_full_percent": {
+        "median": 0.3,
+        "min": 0.1,
+        "max": 5.0
+      },
+      "outside_cpus": {
+        "median": 1.96,
+        "min": 1.82,
+        "max": 1.98
+      },
+      "outside_disk_mb_s": {
+        "median": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      }
+    }
+  },
+  "verdicts": {
+    "share_budget": false,
+    "lone_gate_all_cores": false
+  },
+  "limits": [
+    "The neighbour asks for `-n auto`; a fixed `-n N` ignores PYTEST_XDIST_AUTO_NUM_WORKERS.",
+    "Tree writes are pages the run's processes dirtied, files deleted before writeback included: an upper bound of what reaches the disk.",
+    "Not in them: the filesystem journal and metadata written by kernel threads, and the work of daemons outside the tree, an antivirus scanning the run's files included.",
+    "Outside disk use is the device total less the tree's reads and writes, so dropped writes hide some of it. Outside figures are run averages: a short burst is diluted."
+  ]
+}
