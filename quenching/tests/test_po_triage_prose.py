@@ -18,5 +18,15 @@ class ForecastProse(unittest.TestCase):
             self.assertRegex(call, QUESTION, call)
 
 
+class DirectLinksAndQueueProse(unittest.TestCase):
+    """Spec 3287: the copied lists are of direct links, and a milestone is dated by the queue."""
+
+    def test_the_playbook_says_both(self):
+        text = " ".join((REFS / "po/playbooks.md").read_text(encoding="utf-8").split())
+        self.assertIn("whole wanted list of direct links", text)
+        self.assertIn('specs_read(verb="forecast", what_if=[""])', text)
+        self.assertIn("`epic=<id>` and `milestone=<id>` ignore the queue", text)
+
+
 if __name__ == "__main__":
     unittest.main()

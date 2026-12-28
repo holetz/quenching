@@ -200,6 +200,14 @@ class Milestones:
         """The milestones the spec serves, the nearest date first."""
         return [self.chip(i) for i in self.by_spec.get(spec, ())]
 
+    def serving(self, spec: str) -> list[dict[str, Any]]:
+        """`of`, with why the spec is in each one; `direct` is its own link."""
+        found = []
+        for ident in self.by_spec.get(spec, ()):
+            row = self.index[ident]["rows"][spec]
+            found.append({**self.chip(ident), "why": why(row), "direct": row.get("via") == "direct"})
+        return found
+
     def next_of(self, specs: list[str]) -> dict[str, Any] | None:
         """The nearest open milestone any of `specs` serves, with how many more there are."""
         found = {i for s in specs for i in self.by_spec.get(s, ())}

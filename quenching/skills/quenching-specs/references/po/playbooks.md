@@ -126,10 +126,14 @@ For "many demands, the critical ones get lost":
 
 For "setting deadlines is hard":
 
-- **Ask the forecast.** `specs_read(verb="forecast", epic=<id>)`, `milestone=<id>`
-  or `items=<n>` (scoped by `team`/`area`) runs the Monte Carlo over the store's throughput. The
-  proposed `due` is `forecast.suggestedDue` (the p85 date) and its evidence is the three
-  percentiles and `probabilityByDue` against any due already declared.
+- **Ask the forecast.** `specs_read(verb="forecast", items=<n>)`, scoped by `team`/`area`, runs the
+  Monte Carlo over the store's throughput. The proposed `due` is `forecast.suggestedDue` (the p85
+  date) and its evidence is the three percentiles and `probabilityByDue` against any due already
+  declared. `epic=<id>` and `milestone=<id>` ignore the queue: they give the whole throughput to
+  that one scope, so their dates are too early to propose.
+- **A milestone that exists** is dated by the queue: `specs_read(verb="forecast", what_if=[""])`,
+  an empty scenario, gives each open milestone at its place. The proposed date is `before.p85` of its
+  row, with `before.position`, `before.probabilityByDue` when it has a due, and the `assumption`.
 - **Explain the percentiles in plain words**: "half of the simulated futures finish
   by the p50 date; 85 in 100 by the p85 date; 95 in 100 by the p95 date. The p85 date is the one to
   commit to; the p50 date is a coin toss." `risk` is said as what it means: `on-track` (85 in 100 or
@@ -140,7 +144,8 @@ For "setting deadlines is hard":
   p85 date), a `milestone` with room, or a reorder routed to `/quenching-specs autopilot`.
 - **A fixed date the human brings** is checked before it is written:
   `specs_read(verb="forecast", epic=<id>, due=<date>)` gives its `probabilityByDue`, and the row
-  says it.
+  says it, as a ceiling that ignores the queue. For a milestone, read `what_if=["due:<M>=<date>"]`
+  and quote `after.probabilityByDue`.
 - **Simulate before proposing a date or a swap.** "Can we deliver by D?", a new demand, a new
   due or a new milestone order runs first as
   `specs_read(verb="forecast", what_if=["new=5@2027-01-20"])`, which writes nothing. The items,
@@ -169,7 +174,7 @@ For "preparing specs, epics and tracks per team and per person without a PO":
 - **The next items of the ranking, made ready.** The work flows continuously:
   `specs_read(verb="rank", team=<team>)` gives the front in order, and the candidates are its top open items still short of building — captured, in development or
   ready without the go. For each, propose what would let it start: the scope rows above, a split,
-  a due from `specs_read(verb="forecast", items=<the item's position in that ranking>, team=<team>)` (or `epic=<id>` for a member of a composite; `forecast` with no question is refused), and the next step that is another flow's
+  a due from `specs_read(verb="forecast", items=<the item's position in that ranking>, team=<team>)` (`forecast` with no question is refused, and `epic=<id>` ignores the queue), and the next step that is another flow's
   (`/quenching-specs develop <id>` for the body and the go). Stop at the first items the team can
   take; the ranking itself stays `/quenching-specs autopilot`'s.
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans", limit=200)` per member, all pages, set
@@ -290,16 +295,18 @@ screen, **not an approval**.
 | --- | --- | --- |
 | `due` | a date, or `-` to clear | `specs_write(verb="due", spec=…)` |
 | `service` | a class of service | `specs_write(verb="service", spec=…)` |
-| `milestones` | every milestone the spec is to have, comma-separated, or `-` | `specs_write(verb="milestone", spec=…)` |
-| `projects` | every project that is to link the spec, comma-separated, or `-` | `specs_write(verb="project_set", …)`, one per project that gains or loses it |
+| `milestones` | every milestone the spec is to link directly, comma-separated, or `-` | `specs_write(verb="milestone", spec=…)` |
+| `projects` | every project that is to link the spec directly, comma-separated, or `-` | `specs_write(verb="project_set", …)`, one per project that gains or loses it |
 | `team`, `area`, `owner` | a declared id, or `-` | the verb of the same name |
 | `assignees` | person ids, comma-separated, or `-` | `specs_write(verb="assignees", spec=…)` |
 | `effort` | the parts to pin, `agent`, `decide`, `review`, `act` in minutes and `why`, comma-separated | `specs_write(verb="effort", spec=…)` |
 
 1. **Each line is a row** of the proposal table (§The proposal). Read the spec's current value first
    (`specs_read(verb="status", spec=<id>)`; `specs_read(verb="projects")` for `projects`) and put it
-   beside the wanted one as the evidence. `milestones` and `projects` carry the whole wanted list, so
-   the row names what is added and what is taken off.
+   beside the wanted one as the evidence. `milestones` and `projects` carry the whole wanted list of
+   direct links, so the row names what is added and what is taken off. Compare with direct links only:
+   `milestones` of `status`, and the `specs` and `epics` a project lists. A link the spec only
+   inherits, through an epic, a feature or a dependency, is not in the list and stays as it is.
 2. **A row that changes nothing**, because the current value already is the wanted one, is said and
    left out of the writes.
 3. **A line that cannot be read** (unknown field, unknown spec or id) is shown as such and never

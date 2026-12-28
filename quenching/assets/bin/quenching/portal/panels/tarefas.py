@@ -764,11 +764,10 @@ class Tarefas(Panel):
         milestones = marcos.Milestones(self._verb, ctx, config)
         titles = {r["id"]: str(r.get("title") or "") for r in rows}
         serves = []
-        for ident in milestones.by_spec.get(str(status["id"]), ()):
-            m = milestones.index[ident]
-            row = m["rows"][str(status["id"])]
-            serves.append({**milestones.chip(ident), "why": marcos.why(row), "situation": m["situation"],
-                           "forecast": m["forecast"], "forecast_off": m["forecast_off"]})
+        for chip in milestones.serving(str(status["id"])):
+            m = milestones.index[chip["id"]]
+            serves.append({**chip, "situation": m["situation"], "forecast": m["forecast"],
+                           "forecast_off": m["forecast_off"]})
         nodes, unscheduled = self._schedule_read(ctx)
         node = nodes.get(str(status["id"])) or {}
         planned = node.get("end") or node.get("target")
@@ -994,7 +993,7 @@ class Tarefas(Panel):
         return {
             **self._held(ctx, status, marcos.people_names(config)),
             "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
-            "milestones": milestones.of(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
+            "milestones": milestones.serving(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),

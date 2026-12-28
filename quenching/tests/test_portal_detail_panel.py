@@ -319,6 +319,63 @@ assert.equal(by("next", by("request")[0])[0].text,
 """)
 
 
+    def test_an_inherited_milestone_and_project_stay_out_of_the_request(self):
+        direct = self.tasks.spec(self.ctx, {"id": self.both})
+        self.assertEqual({"primeiro": True, "segundo": True}, {m["id"]: m["direct"] for m in direct["milestones"]})
+        self.assertEqual([False], [p["direct"] for p in self.tasks.spec(self.ctx, {"id": self.story})["projects"]])
+        self.assertEqual([("primeiro", False)],
+                         [(m["id"], m["direct"]) for m in self.tasks.spec(self.ctx, {"id": self.story})["milestones"]])
+
+        path = pathlib.Path(self.root, ".agents", "quenching.json")
+        config = json.loads(path.read_text("utf-8"))
+        config["specs"]["projects"].append({"id": "p2", "name": "Projeto Dois"})
+        path.write_text(json.dumps(config), "utf-8")
+        given = self.payloads()
+        given["tarefas/spec"].update(writable=False, denied={})
+        holding = self.tasks.reads()["project-holding"](self.ctx, {"specs": self.story})
+        self.draw({**given, "tarefas/project-holding": holding}, f"""
+location.hash = "#/revisao?d=spec:{self.story}";
+routes["/api/panels/tarefas/project-holding?specs={self.story}"] = [PAYLOADS["tarefas/project-holding"]];
+await draw("spec", "{self.story}");
+const request = () => by("next", by("request")[0])[0].text;
+await by("change-milestone")[0].click();
+await rest();
+assert.equal(by("inherited-milestones").length, 1);
+assert.equal(page.all((n) => n.attrs["data-unlink"] !== undefined).length, 0);
+const select = by("add-milestone")[0];
+assert.deepEqual(select.all((n) => n.localName === "option").map((n) => n.value).filter(Boolean), ["segundo", "vazio"]);
+select.value = "segundo";
+let [type, run] = select.on.change;
+await run.call(select, {{ type, target: select, currentTarget: select }});
+await rest();
+const form = (node) => (node.localName === "form" ? node : form(node.parentNode));
+[type, run] = form(select).on.submit;
+await run.call(form(select), {{ type, preventDefault() {{}}, target: form(select), currentTarget: form(select) }});
+await rest();
+assert.equal(request(), "/quenching-specs po\\n#{self.story} milestones: segundo");
+
+await by("change-project")[0].click();
+await rest();
+assert.equal(by("inherited-projects").length, 1);
+assert.equal(by("linked-projects").length, 0);
+const projects = page.all((n) => n.localName === "select" && n.attrs.name === "project")[0];
+const pick = async (value) => {{
+  projects.value = value;
+  const [kind, changed] = projects.on.change;
+  await changed.call(projects, {{ type: kind, target: projects, currentTarget: projects }});
+  await rest();
+}};
+await pick("p1");
+assert.equal(Boolean(by("project-take")[0].attrs.disabled), true);
+await pick("p2");
+assert.equal(Boolean(by("project-take")[0].attrs.disabled), false);
+const put = by("project-put")[0];
+[type, run] = form(put).on.submit;
+await run.call(form(put), {{ type, preventDefault() {{}}, submitter: put }});
+await rest();
+assert.equal(request(), "/quenching-specs po\\n#{self.story} milestones: segundo\\n#{self.story} projects: p2");
+""")
+
     def test_over_revisao_a_milestone_and_a_project_offer_no_change(self):
         got = self.panel.reads()
         for kind, ident, name in (("milestone", "primeiro", "marcos"), ("project", "p1", "projeto")):

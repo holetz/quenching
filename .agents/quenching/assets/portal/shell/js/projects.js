@@ -176,7 +176,7 @@ export function RemoveDialog({ project, onClose, onDone, onStale }) {
 
 // Pôr num projeto, ou tirar dele, as specs escolhidas no Board ou na tela de uma spec.
 // Com `onRequest` a escolha não é gravada: vai para o pedido ao fluxo do PO.
-export function SpecProjects({ specs, onClose, onDone, onRequest }) {
+export function SpecProjects({ specs, onClose, onDone, onRequest, asked = [] }) {
   const res = useResource(`${TASKS}/project-holding?specs=${encodeURIComponent(specs.join(","))}`);
   const [picked, setPicked] = useState("");
   const [said, setSaid] = useState("");
@@ -193,17 +193,23 @@ export function SpecProjects({ specs, onClose, onDone, onRequest }) {
   return html`<${Dialog} title=${title} onClose=${onClose} test="spec-projects">
     <${ResourceView} resource=${res}>${(d) => {
       const holding = d.projects.filter((p) => Object.keys(p.holds).length);
+      // De uma spec só, o projeto que a alcança sem ligação própria se mostra à parte e não se tira daqui.
+      const through = (p) => specs.length === 1 && p.holds[specs[0]] && !p.holds[specs[0]].direct;
+      const inherited = holding.filter(through);
+      const fixed = !asked.includes(picked) && inherited.some((p) => p.id === picked);
+      const listed = (rows, test) => html`<ul class="project-holds" data-test=${test}>${rows.map((p) => html`<li key=${p.id}><a href=${projectHref(p.id)}>${projectLabel(p)}</a>
+          <span class="note">${Object.entries(p.holds).map(([spec, row]) => reason({ spec, via: row.direct ? "direct" : row.via, because: row.because })).join("; ")}</span></li>`)}</ul>`;
       return d.projects.length ? html`<form class="form" onSubmit=${form.submit}>
-        ${holding.length ? html`<ul class="project-holds">${holding.map((p) => html`<li key=${p.id}><a href=${projectHref(p.id)}>${projectLabel(p)}</a>
-          <span class="note">${Object.entries(p.holds).map(([spec, row]) => reason({ spec, via: row.direct ? "direct" : row.via, because: row.because })).join("; ")}</span></li>`)}</ul>`
-          : html`<p class="note">${tr("Em nenhum projeto.")}</p>`}
+        ${holding.length > inherited.length ? listed(holding.filter((p) => !through(p)), "linked-projects")
+          : inherited.length ? null : html`<p class="note">${tr("Em nenhum projeto.")}</p>`}
+        ${inherited.length ? html`<h3 class="sub-head">${tr("Herdados")}</h3>${listed(inherited, "inherited-projects")}` : null}
         <label>${tr("Projeto")}<select name="project" value=${picked} required onChange=${(e) => { setPicked(e.target.value); setSaid(""); }}>
           <option value="">${tr("Escolha…")}</option>${d.projects.map((p) => html`<option value=${p.id} selected=${picked === p.id}>${projectLabel(p)}</option>`)}</select></label>
         ${said ? html`<p class="notice notice-ok" role="status" data-test="link-said">${said}</p>` : null}
         <${Refusal} error=${form.error} />
         <div class="dialog-actions">
           <button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button>
-          <button type="submit" class="btn" value="remove" disabled=${form.busy || !picked} data-test="project-take">${tr("Tirar do projeto")}</button>
+          <button type="submit" class="btn" value="remove" disabled=${form.busy || !picked || fixed} data-test="project-take">${tr("Tirar do projeto")}</button>
           <button type="submit" class="btn primary" value="add" disabled=${form.busy || !picked} data-test="project-put">${tr("Pôr no projeto")}</button></div></form>`
         : html`<p>${tr("Nenhum projeto declarado.")} <a href=${projectHref(NEW_PROJECT)}>${tr("Novo projeto")}</a></p>
           <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div>`;
