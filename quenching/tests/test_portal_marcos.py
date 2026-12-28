@@ -138,6 +138,23 @@ class Screen(MarcosCase):
         self.assertIsNone(selected["situation"])
         self.assertIsNone(self.panel.marcos(self.ctx, {"id": "vazio"})["selected"]["situation"])
 
+    def test_the_rows_come_by_date_the_undated_last_with_owner_and_projects(self):
+        config = {"specs": {"people": [{"id": "ana", "name": "Ana"}], "milestones": [
+            {"id": "sem-data", "name": "Sem data"}, {"id": "depois", "name": "Depois", "due": "2099-05-01"},
+            {"id": "antes", "name": "Antes", "due": "2099-01-01", "owner": "ana"}]}}
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        projects = [{"id": "p1", "name": "Um", "milestones": ["antes"]}]
+        real = self.panel._verb
+        with mock.patch.object(self.panel, "_verb", lambda ctx, *argv: {"projects": projects}
+                               if argv == ("projects",) else real(ctx, *argv)):
+            data = self.panel.marcos(self.ctx, {})
+        rows = data["milestones"]
+        self.assertEqual([m["id"] for m in rows], ["antes", "depois", "sem-data"])
+        self.assertEqual((rows[0]["owner"], rows[0]["projects"]), ("Ana", [{"id": "p1", "name": "Um"}]))
+        self.assertEqual((rows[1]["owner"], rows[1]["projects"]), (None, []))
+        self.assertIsNone(data["selected"])
+
     def test_each_row_carries_the_ids_of_its_epic_and_feature(self):
         rows = {r["id"]: r for r in self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["rows"]}
         self.assertEqual((rows[self.story]["epic_id"], rows[self.story]["feature_id"]), (self.epic, self.feature))

@@ -446,6 +446,29 @@ function StoryRows({ rows, label }) {
     <${StepPill} step=${r.step} /></li>`)}</ul>`;
 }
 
+const changed = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? dayMonth(value) : value);
+
+function Impediments({ list }) {
+  return html`<${Card} title=${tr("O que impede")} data-test="impediments">
+    ${list.length ? html`<ul class="rows">${list.map((i) => html`<li key=${i.spec}><span class="grow">${item("spec", i.spec, i.title || "#" + i.spec)}
+      <span class="sub">${i.why === "blocked" ? tr("bloqueada") : tr("outra spec espera por ela")}${i.waiting.length ? tr(", esperada por {list}", { list: i.waiting.map((w) => "#" + w).join(", ") }) : ""}</span></span></li>`)}</ul>`
+      : html`<p class="muted">${tr("Nada bloqueado nem esperado neste marco.")}</p>`}<//>`;
+}
+
+function Shared({ list }) {
+  return html`<${Card} title=${tr("Compartilhado com outros marcos")} data-test="shared">
+    ${list.length ? html`<ul class="rows">${list.map((s) => html`<li key=${s.spec}><span class="grow">${item("spec", s.spec, s.title)}
+      <span class="sub">${tr("também serve a {list}.", { list: s.others.map((o) => `${o.name}${o.due ? ` (${dayMonth(o.due)})` : ""}`).join(", ") })} ${s.holds}</span></span></li>`)}</ul>`
+      : html`<p class="muted">${tr("Nada em aberto aqui serve a outro marco.")}</p>`}<//>`;
+}
+
+function MilestoneHistory({ rows }) {
+  return html`<${Card} title=${tr("Histórico")} data-test="history">
+    ${rows.length ? html`<ul class="rows">${rows.map((r, n) => html`<li key=${n}><span class="grow"><strong>${r.label}: ${changed(r.from)} → ${changed(r.to)}</strong>
+      <span class="sub">${[dayMonth(r.at.slice(0, 10)), r.who ? (r.agent ? tr("por {who} (agente)", { who: r.who }) : tr("por {who}", { who: r.who })) : ""].filter(Boolean).join(" · ")}</span>
+      ${r.why ? html`<span class="sub">${r.why}</span>` : null}</span></li>`)}</ul>` : html`<p class="muted">${tr("Nenhuma mudança registrada.")}</p>`}<//>`;
+}
+
 function Milestone({ data, resource, tick, wrote }) {
   const m = data.selected;
   const [tab, setTab] = useState("overview");
@@ -477,8 +500,14 @@ function Milestone({ data, resource, tick, wrote }) {
           action=${rights("milestone-date") ? html`<button type="button" class="btn btn-small" data-test="change-due" onClick=${() => { setOn(m); setAsking("date"); }}>${m.due ? tr("Trocar") : tr("Definir")}</button>` : null} />
         <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", m.projects, tr("nenhum"))} />
         <${Fact} name="owner" label=${tr("Dono")} value=${m.owner || tr("ninguém")} /></dl>
-        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
-      <${Card} title=${tr("Pronto quando")}>${m.done_when ? html`<${Markdown} text=${m.done_when} level=${4} />` : html`<p class="muted">${tr("Ainda não foi escrito.")}</p>`}<//>
+        ${m.motive ? html`<p>${inline(m.motive)}</p>` : null}${m.forecast ? html`<p class="note" data-test="forecast">${tr("Previsão: {date}, com 85% de confiança.", { date: date(m.forecast.date) })}${m.forecast.chance !== null && m.due ? tr(" Chance de cumprir {date}: {n}%.", { date: dayMonth(m.due), n: m.forecast.chance }) : ""}</p>` : null}${m.forecast_off ? html`<p class="note">${m.forecast_off}</p>` : null}<//>
+      ${m.text ? html`<${Card}><${Markdown} text=${m.text} level=${4} /><//>` : null}
+      <${Card} title=${tr("Pronto quando")}>${m.done_when.length ? html`<ul class="rows">${m.done_when.map((r) => html`<li>
+          <span aria-label=${r.done ? tr("feito") : tr("em aberto")}>${r.done ? "✓" : "○"}</span><span class="grow">${inline(r.text)}</span></li>`)}</ul>`
+        : html`<p class="muted">${tr("Ainda não foi escrito.")}</p>`}<//>
+      <${Impediments} list=${m.impediments} />
+      <${Shared} list=${m.shared} />
+      <${MilestoneHistory} rows=${m.history} />
       <code class="command" data-test="view-cli">${data.cli}</code>` : null}
     ${tab === "stories" ? html`<${Card}><${StoryRows} rows=${rows} label=${tr("Stories do marco")} /><//>` : null}
     ${tab === "team" ? html`<${EffortTotals} path=${`${PORTFOLIO}/effort-milestone?id=${encodeURIComponent(m.id)}`} tick=${tick} />` : null}

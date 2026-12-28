@@ -692,14 +692,15 @@ class Portfolio(Panel):
         return out
 
     def marcos(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
-        """The milestones by date, and the one asked for: its forecast, "pronto quando", what it shares and every
+        """The milestones by date, each with its owner and projects, and the one asked for, if one is: its forecast, "pronto quando", what it shares and every
         story of its scope with why it is there."""
         config = self._verb(ctx, "config")
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
-        cards = [{**marcos.card(m), "motive": m["motive"], "impediments": len(m["impediments"])}
-                 for m in milestones.list]
+        linked = projetos.by_milestone(self._verb, ctx)
+        cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
+                  "impediments": len(m["impediments"]), "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
@@ -766,7 +767,9 @@ class Portfolio(Panel):
         if wanted:
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
+        subjects, default = tarefas.Tarefas(loan=self.loan())._subjects(ctx, self._verb(ctx, "config"))
         return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
+                "subjects": subjects, "default_subject": default,       # what a capture in the project asks
                 # the id of the address this answers: the screen draws no project another address asked for
                 "asked": query.get("id") or "", "writable": not ctx.read_only,
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
@@ -789,7 +792,20 @@ class Portfolio(Panel):
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
-        return marcos.create(self._verb, ctx, body)
+        if not (project := str(body.get("project") or "")):
+            return marcos.create(self._verb, ctx, body)
+        board = tarefas.Tarefas(loan=self.loan())
+        board._planning(ctx)        # both rights and the project, before anything is created
+        project = str(projetos._known(board, ctx, project)["project"]["id"])
+        made = marcos.create(self._verb, ctx, body)["milestone"]
+        try:
+            projetos.link(board, ctx, {"project": project, "add_milestones": [made]})
+        except Refused as error:
+            failed = partial(error, tr("o marco `{id}`; ele não entrou no projeto `{project}`", id=made,
+                                       project=project))
+            failed.extra = {**failed.extra, "created": [made]}
+            raise failed from None
+        return {"milestone": made, "project": project}
 
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
