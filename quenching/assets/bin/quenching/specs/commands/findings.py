@@ -62,8 +62,10 @@ def _held(args, root: str, out: Emitter) -> int:
     said = {str(spec): taken.count(spec) for spec in sorted(set(taken))
             if held["phases"].get(spec) == "plans"}
     unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}
-    out.emit(args.json, {"ok": True, "held": said, **unreadable},
-             "  ".join(f"#{spec}: {n}" for spec, n in said.items()) or "no open spec holds a finding")
+    text = ["  ".join(f"#{spec}: {n}" for spec, n in said.items()) or "no open spec holds a finding"]
+    if unreadable:
+        text.insert(0, f"not read: {', '.join(held['unreadable'])} — `cq specs doctor`")
+    out.emit(args.json, {"ok": True, "held": said, **unreadable}, "\n".join(text))
     return 0
 
 

@@ -1,6 +1,8 @@
 """What `cq specs doctor` says of the registry of findings (spec 3122): the ones nobody can read and
 the ids in both folders, the closed ones by their path alone."""
 
+import contextlib
+import io
 import unittest
 from unittest import mock
 
@@ -9,6 +11,7 @@ import test_specs_findings as findings_test
 import test_specs_findings_log as log_test
 from quenching.specs import elements
 from quenching.specs.backends.git import GitBackend
+from quenching.specs.commands import cli, promote
 from quenching.specs.parse.edit import upsert_section
 
 
@@ -111,6 +114,45 @@ class UnreadableInTheLog(log_test.LogVerbs):
         self.archive("2", outcome=None)
         said = self.ok("promote", "2", "--outcome", "abandoned")
         self.assertEqual(1, len([w for w in said["warn"] if lost in w]))
+
+    def said(self, *argv):
+        """`(exit, stdout)` of the verb as a person reads it."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--root", self.path, *argv])
+        return code, out.getvalue()
+
+    def test_findings_held_as_text_names_it_and_points_to_doctor(self):
+        """Review 1: same store, `cq specs findings --held` as text."""
+        lost = self.broken()
+        code, said = self.said("findings", "--held")
+        self.assertEqual(0, code)
+        self.assertIn(f"not read: {lost} — `cq specs doctor`", said)
+
+    def test_findings_held_as_text_of_a_whole_log_names_nothing(self):
+        self.taken()
+        code, said = self.said("findings", "--held")
+        self.assertEqual((0, "#2: 1"), (code, said.strip()))
+
+    def merged(self):
+        """Spec 2 isolated and ready to be archived by `reconcile`, its merge taken as proven."""
+        self.closable()
+        self.ok("record", "2", "branch", "--set", "work=plan/2-x", "--set", "base=main")
+        self.enterContext(mock.patch.object(promote, "merge_evidence", return_value=(True, "fixture")))
+
+    def test_reconcile_keeps_the_warning_of_its_promote(self):
+        """Review 1: spec 2 merged with an Outcome and an unreadable log finding."""
+        lost = self.broken()
+        self.merged()
+        [row] = self.ok("reconcile", "--write")["specs"]
+        self.assertEqual("archived", row["action"])
+        self.assertEqual(1, len([w for w in row.get("warn", ()) if lost in w]))
+
+    def test_reconcile_of_a_whole_log_warns_of_no_finding(self):
+        self.taken()
+        self.merged()
+        [row] = self.ok("reconcile", "--write")["specs"]
+        self.assertEqual([], [w for w in row.get("warn", ()) if "finding" in w])
 
     def test_findings_log_names_it_and_owes_nothing(self):
         lost = self.broken()
