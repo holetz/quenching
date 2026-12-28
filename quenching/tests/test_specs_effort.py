@@ -169,6 +169,24 @@ class TheHistory(unittest.TestCase):
         said = effort.concluded([], done, [])
         self.assertEqual((20, None, 2), (said["measured"], said["background"], said["backgroundOpen"]))
 
+    def test_a_done_spec_is_compared_with_the_estimate_recorded_before_its_build(self):
+        def said(events, **rec):
+            done = {"id": 1, "frontmatter": {"agentTime": {"total": "60"}, "agentEffort": {
+                "minutes": "40", "via": "agent", "date": "2026-03-01", **rec}}}
+            got = effort.concluded([], done, events)
+            return got["recorded"]["notCounted"], got["ratio"]
+
+        def wrote(hour, name):
+            return {"kind": "record", "at": f"2026-03-01T{hour:02}:00:00Z", "fields": [name]}
+
+        left = {"kind": "archive", "at": "2026-03-05T12:00:00Z"}
+        self.assertEqual((None, 1.5), said([wrote(10, "agentEffort"), wrote(12, "branch"), left]))
+        self.assertEqual(("after-start", None),
+                         said([wrote(10, "branch"), wrote(12, "agentEffort"), left]))
+        self.assertEqual((None, 1.5), said([left]))
+        self.assertEqual(("start-unknown", None), said([left], date="2026-03-05"))
+        self.assertIsNone(effort.recorded_of({"frontmatter": {}}, []))
+
     def test_the_builder_is_who_ran_the_build_else_the_owner_or_only_assignee(self):
         event = {"kind": "record", "actor": "ana", "fields": ["branch"]}
         owned = {"frontmatter": {"owner": "bia", "assignees": ["caio"]}}

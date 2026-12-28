@@ -18,7 +18,7 @@ import hashlib
 import json
 import math
 
-from quenching.specs.forecast import departure_of, percentile
+from quenching.specs.forecast import departure_of, local_day, percentile
 from quenching.specs.iterations import _day
 from quenching.specs.schema import is_done
 
@@ -357,9 +357,37 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
             "covers": "active"}
 
 
+def recorded_of(info: dict, events: list) -> dict | None:
+    """The estimate fixed on a spec, `{minutes, via, by, date, notCounted}`; None with none.
+    `notCounted` says why it is no forecast: `after-start`, changed after the first `branch` or
+    `run` record of the feed, or `start-unknown`, no such record and not dated before the day the
+    spec left."""
+    rec = fixed((info.get("frontmatter") or {}).get(AGENT_RECORD))
+    minutes = minutes_of(rec.get("minutes"))
+    if minutes is None or not 0 < minutes <= AGENT_MAX:
+        return None
+
+    def wrote(event: dict, *names: str) -> bool:
+        return event["kind"] in ("create", "record") and bool(set(names) & set(event.get("fields") or []))
+
+    start = next((e["at"] for e in events if wrote(e, "branch", "run")), None)
+    date = str(rec.get("date") or "")
+    if start:
+        changed = [e["at"] for e in events if wrote(e, AGENT_RECORD)]
+        late = changed[-1] > start if changed else date > local_day(start)
+        why = "after-start" if late else None
+    else:
+        left = departure_of(info, events)[0]
+        why = None if left and date and date < left else "start-unknown"
+    return {"minutes": minutes, "via": rec["via"], "by": rec.get("by") or None, "date": date or None,
+            "notCounted": why}
+
+
 def concluded(rows: list[dict], info: dict, events: list) -> dict:
-    """What a done spec is compared with: `{measured, background, backgroundOpen, before, times}`,
-    `measured` the active time and the two beside it the record's background jobs, None where the
+    """What a done spec is compared with: `{measured, background, backgroundOpen, recorded, ratio,
+    before, times}`. `recorded` is `recorded_of` and `ratio` the measured time over its minutes,
+    None without a measure or an estimate that counts.
+    `measured` is the active time and the two beside it the record's background jobs, None where the
     record does not say. `before` is the range as it
     stood before the build, from what had finished before the day the spec was written (the
     backtest's `capture` cut), so no number knows the result; `before.p50` is None where that was
@@ -383,7 +411,11 @@ def concluded(rows: list[dict], info: dict, events: list) -> dict:
                   **{k: v for k, v in estimate(rows[:bisect.bisect_left(ends, cut)], info).items()
                      if k in ("p50", "p85", "method", "group", "samples", "warnings")}}
     p50 = before and before["p50"]
-    return {"measured": minutes, **apart, "before": before,
+    recorded = recorded_of(info, events)
+    ratio = None
+    if minutes is not None and recorded and not recorded["notCounted"]:
+        ratio = round(minutes / recorded["minutes"], 2)
+    return {"measured": minutes, **apart, "recorded": recorded, "ratio": ratio, "before": before,
             "times": round(minutes / p50, 1) if minutes is not None and p50 else None}
 
 

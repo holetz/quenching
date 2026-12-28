@@ -203,7 +203,17 @@ def _concluded_line(done: dict | None) -> str:
     apart = "" if done["background"] is None else f" + {done['background']:g} min of background jobs"
     if done["backgroundOpen"]:
         apart += f" ({done['backgroundOpen']} with no result)"
-    return f"\n  measured {got} active{times}{apart}; before it was written: {said}"
+    fixed = ""
+    recorded = done["recorded"]
+    if recorded:
+        fixed = f"; recorded estimate {recorded['minutes']} min"
+        if recorded["notCounted"] == "after-start":
+            fixed += ", changed after the build started: not a forecast"
+        elif recorded["notCounted"]:
+            fixed += ", the store does not say when the build started: not a forecast"
+        elif done["ratio"] is not None:
+            fixed += f", measured {done['ratio']:g}x of it"
+    return f"\n  measured {got} active{times}{apart}{fixed}; before it was written: {said}"
 
 
 def cmd_effort(args, root: str, out: Emitter) -> int:
