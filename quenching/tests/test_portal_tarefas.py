@@ -1092,6 +1092,33 @@ class DetailReads(StoreCase):
         for read in (self.panel.epic(self.ctx, {"id": self.epic}), self.panel.spec(self.ctx, {"id": self.alfa})):
             self.assertEqual([p["id"] for p in read["projects"]], ["p1"])
 
+    def test_the_owner_and_the_due_are_written_only_over_what_the_panel_showed(self):
+        for name, value in (("owner", "ana"), ("due", "2027-01-05")):
+            with self.subTest(name=name):
+                self.assertEqual({"spec": self.alfa},
+                                 self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: value, "was": ""}))
+                with self.assertRaises(pm.Refused) as caught:
+                    self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: "", "was": ""})
+                self.assertEqual((409, f"sp-{name}-changed"), (caught.exception.status, caught.exception.code))
+                self.assertEqual(self.cli("status", self.alfa)[name] if name == "owner"
+                                 else self.cli("due", self.alfa)["due"], value)
+                self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: "", "was": value})
+        data = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual((data["owner_id"], data["due_declared"]), (None, None))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.owner(self.ctx, {"spec": self.alfa, "owner": "ana"})
+        self.assertEqual("sp-portal-shown-missing", caught.exception.code)
+
+    def test_a_milestone_is_taken_off_only_while_the_spec_holds_it(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "m1", "name": "M", "due": "2027-01-01"}]}}, handle)
+        self.cli("milestone", self.alfa, "--add", "m1")
+        self.panel.milestone_unlink(self.ctx, {"spec": self.alfa, "milestone": "m1"})
+        self.assertEqual([], self.cli("milestone", self.alfa)["milestones"])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_unlink(self.ctx, {"spec": self.alfa, "milestone": "m1"})
+        self.assertEqual("sp-portal-milestone-changed", caught.exception.code)
+
 
 class Writes(StoreCase):
     def order(self):

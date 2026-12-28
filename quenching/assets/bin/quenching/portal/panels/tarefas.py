@@ -1321,6 +1321,9 @@ class Tarefas(Panel):
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture", also=("plan",)),
                 "milestone-link": Action(self.milestone_link, action="plan"),
+                "milestone-unlink": Action(self.milestone_unlink, action="plan"),
+                "owner": Action(self.owner, action="scope"),
+                "due": Action(self.due, action="prioritize"),
                 "project-link": Action(self.project_link, action="plan"),
                 "effort": Action(self.fix_effort, action="assign")}
 
@@ -1334,6 +1337,48 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "milestone", spec_id, "--add", ident)
         return {"spec": spec_id, "milestone": ident}
+
+    def milestone_unlink(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Take `spec` off a milestone the panel showed on it; one it no longer holds refuses."""
+        self._writable(ctx)
+        ident = marcos.milestone_id(body.get("milestone"))
+        spec_id = spec_ref(body.get("spec"), "spec")
+        code, payload = self._write_over_read(ctx, ["milestone", spec_id, "--remove", ident])
+        if payload.get("code") == "sp-not-linked":
+            raise Refused(409, "sp-portal-milestone-changed", tr("a #{id} já não está no marco `{milestone}`, e nada foi "
+                          "gravado: recarregue e confira", id=spec_id, milestone=ident))
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id, "milestone": ident}
+
+    def owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the owner of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "owner",
+                                    noted("o dono da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o dono atual e troque de novo"))
+
+    def due(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the declared due of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "due",
+                                    noted("o prazo da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o prazo atual e troque de novo"))
+
+    def _set_over_shown(self, ctx: PortalContext, body: Mapping[str, Any], verb: str, moved: str) -> dict[str, Any]:
+        self._writable(ctx)
+        spec_id = spec_ref(body.get("spec"), "spec")
+        value, was = body.get(verb), body.get("was")
+        if not isinstance(was, str):
+            raise Refused(409, "sp-portal-shown-missing", tr("esta tela não informa o valor que mostrou, e nada foi "
+                          "gravado: recarregue a página, confira e envie de novo"))
+        if not isinstance(value, str) or len(value) > 200 or value.startswith("-"):
+            raise Refused(422, "sp-portal-bad-input", tr("`{name}` é um texto", name=verb))
+        argv = [verb, spec_id, value] if value else [verb, spec_id, "--clear"]
+        code, payload = self._write_over_read(ctx, [*argv, f"--expect={was}"])
+        if payload.get("code") == f"sp-{verb}-changed":
+            raise Refused(409, f"sp-{verb}-changed", tr(moved, id=spec_id), {"current": payload.get("current")})
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id}
 
     def fix_effort(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Fix the agent's minutes and the attention bands of `spec`, with the reason the verb records."""
