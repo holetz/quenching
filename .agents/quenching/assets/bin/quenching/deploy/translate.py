@@ -632,7 +632,7 @@ COPILOT_CHECKOUT = "actions/checkout@v7"
 COPILOT_SETUP_PYTHON = "actions/setup-python@v7"
 COPILOT_SETUP_UV = "astral-sh/setup-uv@v10"
 # For a setup that calls `uv`: the same commit this repository's CI runs.
-COPILOT_SETUP_UV_PINNED = "astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0"
+COPILOT_SETUP_UV_PINNED = "astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2"
 # The setup read as shell text: comments, separators (a backtick opens a command too) and words,
 # a quoted string staying inside its word.
 _SHELL_TOKEN = re.compile(r"""(?P<comment>(?<![^\s;&|()`])\#[^\n]*)|(?P<separator>[;&|()`\n])
