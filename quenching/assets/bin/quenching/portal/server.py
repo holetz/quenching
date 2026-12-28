@@ -80,6 +80,8 @@ from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel,
                                     weight)
 from quenching.portal.panels import all_panels
 from quenching.portal.words import Written, language as spoken, noted, speaking, tr
+from quenching.specs import directory
+from quenching.specs.config import load_config
 
 STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
@@ -134,6 +136,14 @@ def assets_dir() -> Path | None:
         if (candidate / "shell" / "index.html").is_file():
             return candidate / "shell"
     return None
+
+
+_MAIL_DOMAIN = re.compile(r"(?<=[^\s@<(])@[^\s@<>()]+")
+
+
+def _without_mail(name: str) -> str:
+    """A name as the page shows it: an e-mail in it keeps only what comes before the `@`."""
+    return _MAIL_DOMAIN.sub("", name).strip()
 
 
 def _encoded(obj) -> bytes:
@@ -329,6 +339,7 @@ class Portal:
         self.panels = [*self._core(panels, core), *self.mounted.panels]
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
+        self._identity: tuple[str, str] | None = None       # git's name and e-mail, until a refresh
         #: (`_who`, route, key) of each written form, the oldest first -> (digest of the body, status, what it created)
         self._written: dict = {}
         self._answered: dict = {}       # the same key -> (digest, answer, bytes, language), while its text is kept
@@ -716,6 +727,7 @@ class Portal:
     def refresh(self) -> dict:
         """Bring the store up to date, waiting for the network; `storeRead` when it did not answer. Then the extensions'
         panels drop what they keep, so what the page reads next is new too; one that hangs is left behind."""
+        self._identity = None
         renew = getattr(self.lender, "refresh", None)
         if renew is not None:
             renew(self.root)
@@ -814,6 +826,34 @@ class Portal:
         return {**said, "title": tr(said["title"]), "source": tr(said["source"]),
                 "links": [{**link, "title": tr(link["title"])} for link in said["links"]]}
 
+    def _user(self, directed: bool = False) -> dict:
+        """`{"user": {"name", "person"}}`, whom the page is open as, or {} when it names nobody; `directed` reads the
+        store's directory too. A host's caller is the person the host names, and git is never asked for one. No
+        e-mail leaves here."""
+        caller = _CALLER.get()
+        hosted = self.caller_of is not None
+        if hosted and not (directed and caller and caller.person):
+            return {}
+        name, email = ("", "") if hosted else self._git_user()
+        person = ""
+        if directed:
+            try:
+                people = load_config(self.root).get("people") or []
+                actor = next((p for p in people if p["id"] == caller.person), None) if hosted else \
+                    directory.match_actor(people, override=os.environ.get(directory.ACTOR_ENV),
+                                          name=name, email=email)["actor"]
+                person = str(actor["name"] or actor["id"]) if actor else ""
+            except Exception:  # noqa: BLE001 — a directory that cannot be read names nobody
+                pass
+        if hosted:
+            name, person = person or caller.person, ""
+        return {"user": {"name": _without_mail(name), "person": _without_mail(person)}}
+
+    def _git_user(self) -> tuple[str, str]:
+        if self._identity is None:
+            self._identity = directory.configured_identity(self.root)
+        return self._identity
+
     def frame(self) -> dict:
         """The shell with nothing counted yet: no verb and no lock, so the page draws its navigation at
         once while `shell` reads the store."""
@@ -821,7 +861,7 @@ class Portal:
         rows = [{**self._described(panel), "summary": {"state": "unknown", "waiting": 0, "text": "",
                                                        "source": tr(panel.source), "reason": ""}}
                 for panel in self.panels]
-        return {**self._frame(ctx, rows), "inbox": [], "today": [], "cards": [], **self._denied()}
+        return {**self._frame(ctx, rows), "inbox": [], "today": [], "cards": [], **self._user(), **self._denied()}
 
     def _frame(self, ctx: PortalContext, rows: list[dict]) -> dict:
         found = brand.read(self.root)
@@ -867,6 +907,7 @@ class Portal:
                         missed.append({"panel": rows[-1]["title"], "reason": why})
                     if type(panel).card is not Panel.card:
                         cards.extend(self._card(panel, ctx))
+            user = self._user(directed=True)
         for guest, question in asked:
             summary, items, events = self._answer_of(guest, question, until)
             rows.append({**guest.describe(), "summary": summary})
@@ -882,7 +923,7 @@ class Portal:
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
-        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
+        return {**self._frame(ctx, rows), **user, "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
                 **self._store_read(), **({"today_since": since} if since else {}),
                 **({"today_unread": missed} if missed else {}), **self._unsent(ctx), **denied}
 
