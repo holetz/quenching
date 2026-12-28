@@ -529,8 +529,8 @@ features. Only a spec with a date of the schedule draws a bar. A milestone carri
 situations that need no forecast. The listings (Portfólio, Board and Gantt) take `project=<id>` and keep the specs the
 project reaches.
 
-**Managing projects (spec 3255).** Every write is `project-set`, under `plan`; nothing is added to what a
-hosted portal may write. The Projeto screen lists the projects and creates, edits, pauses, concludes, reactivates,
+**Managing projects (spec 3255).** Every write is `project-set` or `place`, under `plan`; a hosted portal writes
+none of them. The Projeto screen lists the projects and creates, edits, pauses, concludes, reactivates,
 links, unlinks and removes them; its reads are `projects` and `project-form`, and its writes `project-new`,
 `project-edit`, `project-link` and `project-remove`. The board selects cards (checkbox and bar, as `epic-team`) or
 opens one card's dialog, and the spec detail has the same
@@ -645,11 +645,12 @@ the verb's text.
   is shared and the screen says so; with people and no match it says nothing can be marked.
 - **The portal marks nothing.** A note leaves Revisão when the PO flow marks it (`note-read`), after the person
   answers: the portal has no write that marks, on any screen, so nobody marks a note the PO flow never handled.
-- **One write**, refused under `--read-only`: `message` (`note`, role `capture`), from Revisão and from a notes card.
-  An answer given in the portal is a person's note, marks its own question as read and closes it, unless the server
+- **The screen offers no write**: no reply on its cards, only the link that opens the item. The panel's one route,
+  `message` (`note`, role `capture`), refused under `--read-only`, serves Esperando você and the notes card of the
+  detail panel. An answer given in the portal is a person's note, marks its own question as read and closes it, unless the server
   itself runs inside an agent (`store_loan.agent_run`): then it is an agent's note, closes nothing and the screen says
   so. The page never sends `by`. The text passes the verb's e-mail and leak barriers.
-- A write of this screen or of a notes card dispatches `portal:changed`, and the shell reads `/api/shell` again at
+- A write of a notes card or of Esperando você dispatches `portal:changed`, and the shell reads `/api/shell` again at
   once.
 - The write `note` of the Tarefas panel, the box the screens call "Descoberta", records a PO note on the spec
   (`note --subject=risk`, 600 characters). The same form with `decision: ` calls `discover`, which writes to
