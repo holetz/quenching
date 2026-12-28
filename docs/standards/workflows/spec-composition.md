@@ -161,6 +161,10 @@ addition is two writes and can leave a spec in no parent or in two, so a move is
 - `--from` is what the person saw. A spec no longer listed there refuses the whole move
   (`sp-link-moved`, naming where it is), checked on every attempt of the write. Without `--from` the
   spec must have no home; without `--to` it leaves its home and stays loose.
+- The move is one write sent at once, never kept pending: it is judged on what the remote holds with
+  the clone's unsent writes over it, and judged again after a lost push, so of two clones that move
+  one spec the second is refused. The unsent writes go in the same push; a refused move leaves them
+  pending. Offline the move is refused and nothing is saved.
 - The level is checked, unlike `link add`, which other flows depend on: a feature takes stories, an
   epic takes features and stories, an epic goes nowhere, and a story under a feature takes no member
   (`sp-link-level`). A spec never goes under its own descendant (`sp-link-member-cycle`).
