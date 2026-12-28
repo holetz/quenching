@@ -25,7 +25,7 @@ from quenching.common.lent import borrow
 from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
                                     shown_reason, said_by)
-from quenching.portal.panels import marcos, projetos
+from quenching.portal.panels import achados, marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
@@ -89,41 +89,10 @@ def _places(rows: list[dict]) -> dict[str, int]:
     return {r["id"]: n for n, r in enumerate(ranked, 1)}
 
 
-_OPTIONS = {"repair": noted("reparar"), "spec": noted("criar uma spec"),
-            "resolve": noted("encerrar como resolvido"), "dismiss": noted("descartar"), "reopen": noted("reabrir")}
-_SEVERITY = {"high": noted("alta"), "medium": noted("média"), "low": noted("baixa")}
-
-
-def _finding_wait(item: Mapping[str, Any]) -> dict:
-    """A finding that waits, its texts between quotes: an agent wrote them about code it read."""
-    said, status, days = item["reported"], item["status"], item["ageDays"]
-    asks, ref = said["question"], status.get("ref")
-    if asks.get("computed"):
-        asked = tr("a spec {id} já foi arquivada: falta dizer o que houve", id=ref) if item["settle"] else \
-            tr("nenhuma spec assumiu o reparo {name} há {n} dias", name=_quoted(ref), n=days) if ref else \
-            tr("sem destino há {n} dias: o que fazer com ele?", n=days)
-        options = [tr(_OPTIONS[o]) for o in asks["options"]]
-    else:
-        asked = tr("pergunta sem resposta: {reason}", reason=_quoted(asks["text"]))
-        options = [tr("{option} (recomendada)", option=_quoted(o)) if n == asks["recommended"] else _quoted(o)
-                   for n, o in enumerate(asks["options"], 1)]
-    source = item["source"]["spec"]
-    return {"finding": str(item["finding"]), "source": None if source is None else str(source),
-            "id": f"finding-{item['finding']}", "title": _quoted(said["title"]), "kind": "finding",
-            "since": str(item.get("since") or ""), "minutes": None,
-            "reason": tr("severidade {severity}, {asked} — opções: {options} — recomendação: {advice}",
-                         severity=tr(_SEVERITY[item["severity"]]), asked=asked, options="; ".join(options),
-                         advice=_quoted(said["recommendation"]))}
-
-
-def _quoted(text: Any) -> str:
-    return json.dumps(str(text), ensure_ascii=False)
-
-
 def _wait(item: Mapping[str, Any]) -> dict:
     """One entry of `waiting` in the words of the portal."""
     if item["kind"] == "finding":
-        return _finding_wait(item)
+        return achados.finding_wait(item)
     if item["kind"] == "step":
         proposed, due = item["state"] == "proposed", item.get("due")
         if due:
@@ -195,10 +164,9 @@ def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
         return label if wait.get("holdsNothing") else tr("{name} espera", name=label), href
     if wait.get("spec"):
         return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
-    if wait.get("finding"):     # it has no screen: the spec it was seen in, else the list
+    if wait.get("finding"):
         source = wait.get("source")
-        return (tr("achado da #{id}", id=source), f"#/tarefas/spec:{source}") if source \
-            else (tr("achado"), "#/tarefas/decide")
+        return tr("achado da #{id}", id=source) if source else tr("achado"), f"#/tarefas/finding:{wait['finding']}"
     if wait.get("milestone"):
         return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
     return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
@@ -422,7 +390,7 @@ class Tarefas(Panel):
     section = "work"
     order = 20
     icon = "board"
-    links = (Link("board", noted("Board"), "board"),)
+    links = (Link("board", noted("Board"), "board"), Link("achados", noted("Achados"), "search"))
     screen = True
     source = noted("o store de specs deste projeto")
     cli = f"{CQ} rank --json"
@@ -647,7 +615,8 @@ class Tarefas(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"board": self.board, "spec": self.spec, "epics": self.epics, "epic": self.epic,
-                "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic}
+                "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic,
+                "findings": self.findings}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
@@ -1277,6 +1246,9 @@ class Tarefas(Panel):
                    "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
         return {"items": items, "groups": groups, "people": found["people"], "cli": f"{CQ} waiting --json",
                 **rights}
+
+    def findings(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        return achados.read(partial(self._verb, ctx), query)
 
     def effort(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """One spec's effort as `cq specs effort` answers it, asked after the screen is up. The history's replay
