@@ -87,10 +87,12 @@ class Page(unittest.TestCase):
                                                      *(SHELL / "screens" / "tarefas").glob("*.js"), SHELL / "js" / "parts.js"])
         self.assertIn('const BASE = "/api/panels/tarefas"', text)
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
-        for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
+        for view in ('"epics"', '"decide"'):
             self.assertIn(view, text)
+        # a spec and an epic are no view of the screen: their old addresses open the panel, which holds their writes
+        self.assertIn('(spec|epic)', (SHELL / "js" / "shell.js").read_text("utf-8"))
         for write in ('"rank"', '"capture"', '"note"', '"approve"', '"child-new"'):
-            self.assertIn(f"write({write}", text)
+            self.assertIn(f"write({write}", text + (SHELL / "js" / "detail.js").read_text("utf-8"))
 
     def test_the_portfolio_screen_talks_only_to_its_panel_and_writes_milestones_and_links(self):
         text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "portfolio.js",
@@ -113,7 +115,7 @@ class Page(unittest.TestCase):
         # only a button marks: two in all (one note, the shown ones), none in an effect
         self.assertEqual(2, (screen + kit).count('writeNote("read"'))
         self.assertIn("ids: shown.map((n) => n.id)", screen)
-        for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
+        for owner in ("../js/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
 
@@ -269,7 +271,7 @@ class Page(unittest.TestCase):
 
     def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
         screens = SHELL / "screens"
-        for name, read in (("../js/parts.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
+        for name, read in (("../js/parts.js", 'read("effort"'), ("../js/detail.js", 'read("effort-epic"'),
                            ("portfolio/marcos.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
             self.assertIn(read, (screens / name).read_text("utf-8"), name)
         for source in OWN_JS:

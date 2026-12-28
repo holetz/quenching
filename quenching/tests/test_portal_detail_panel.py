@@ -250,8 +250,6 @@ assert.equal(itemHref("#/tarefas/finding:3"), "#/tarefas/finding:3");
 
     def test_no_screen_builds_the_address_of_a_spec_by_hand(self):
         for source in sorted((SHELL / "screens").rglob("*.js")):
-            if source.parent.name == "tarefas" and source.name in ("detail.js", "epic.js"):
-                continue
             with self.subTest(source=source.name):
                 self.assertNotRegex(source.read_text("utf-8"), r'viewHref\("(spec|epic):|"(spec|epic):" \+')
 

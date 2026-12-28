@@ -1,6 +1,6 @@
-// A tela "Tarefas": o board de specs (colunas por etapa, filtros, rank por arrastar ou teclado, captura), uma spec, um
-// épico e o que espera uma decisão. Vistas: "board" (padrão), "new" (o board com a captura aberta), "spec:<id>",
-// "epic:<id>", "decide", "achados" (os filtros
+// A tela "Tarefas": o board de specs (colunas por etapa, filtros, rank por arrastar ou teclado, captura) e o que espera
+// uma decisão; uma spec e um épico abrem no painel de detalhe. Vistas: "board" (padrão), "new" (o board com a captura
+// aberta), "decide", "achados" (os filtros
 // no item da rota), "finding:<id>" e "epics", que hoje é o Portfólio. As peças ficam em /static/screens/tarefas/ (a tela é servida
 // em /screens/tarefas.js, então os imports são absolutos). Um movimento muda só o rank, depois de confirmar; um board
 // que mudou desde a carga responde 409, mostrado e recarregado.
@@ -11,8 +11,7 @@ import {
   useSelection,
   SpecProjects, projectLabel, projectHref, NEW_PROJECT,
 } from "/static/js/kit.js";
-import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, SpecView, DecideView } from "/static/screens/tarefas/detail.js";
-import { EpicView } from "/static/screens/tarefas/epic.js";
+import { read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Dialog, Confirm, DecideView } from "/static/screens/tarefas/detail.js";
 import { FindingsView, FindingView } from "/static/screens/tarefas/findings.js";
 
 function Marker({ card }) {
@@ -315,9 +314,7 @@ function ToPortfolio() {
 export default function TarefasScreen({ view, item, tick, project }) {
   const [name, arg] = (view || "board").split(/:(.*)/s);
   let body;
-  if (name === "spec" && arg) body = html`<${SpecView} id=${arg} tick=${tick} key=${arg} />`;
-  else if (name === "epic" && arg) body = html`<${EpicView} id=${arg} tick=${tick} key=${arg} />`;
-  else if (name === "epics") body = html`<${ToPortfolio} />`;
+  if (name === "epics") body = html`<${ToPortfolio} />`;
   else if (name === "achados") body = html`<${FindingsView} query=${item} tick=${tick} />`;
   else if (name === "finding" && arg) body = html`<${FindingView} id=${arg} tick=${tick} key=${arg} />`;
   else if (name === "decide") body = html`<${DecideView} tick=${tick} />`;
