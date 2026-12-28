@@ -77,7 +77,8 @@ class Page(unittest.TestCase):
             owner = screen.relative_to(SHELL / "screens").parts[0].removesuffix(".js")
             with self.subTest(screen=str(screen.relative_to(SHELL))):
                 imports = set(re.findall(r'from "([^"]+)"', screen.read_text("utf-8")))
-                self.assertIn("/static/js/kit.js", imports)
+                if screen.parent == SHELL / "screens":      # a module of a screen's folder may need nothing
+                    self.assertIn("/static/js/kit.js", imports)
                 for path in imports - {"/static/js/kit.js"}:
                     self.assertTrue(path.startswith(f"/static/screens/{owner}/"), path)
 

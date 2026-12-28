@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from itertools import islice
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 _HOME = Path(__file__).resolve().parent / "help"
 _NAME = re.compile(r"[a-z0-9-]+")
-_LINK = re.compile(r"(?:#/|https?://)\S+")
+_LINK = re.compile(r"(?:#/|https://)\S+")
 #: The page the screen builds from the terms.
 GLOSSARY = "glossario"
 #: What one block holds: exactly one of these.
@@ -178,15 +178,15 @@ class _Shelf:
         self.core = {page["id"] for page in pages()["pages"]}
         self.sections = {section.id: section.title for section in extension.setting_sections}
         self.groups: dict[str, str] = {}
-        for item in self._each(said.groups, "group"):
-            with self._kept("group", item):
+        for at, item in self._each(said.groups, "groups"):
+            with self._kept(f"group {at}"):
                 group = _plain(item, HelpGroup)
                 _need(_text(group["id"]) and bool(_NAME.fullmatch(group["id"])) and _text(group["title"]) and group["id"] not in self.groups,
                       "it needs an id of its own and a title")
                 self.groups[group["id"]] = group["title"]
         self.own: dict[str, dict] = {}
-        for item in self._each(said.pages, "page"):
-            with self._kept("page", item):
+        for at, item in self._each(said.pages, "pages"):
+            with self._kept(f"page {at}"):
                 page = _plain(item, HelpPage)
                 _judge_page(page, set(self.groups))
                 _need(page["id"] not in self.own, "its id is already used")
@@ -197,54 +197,66 @@ class _Shelf:
         self.out["groups"] = [{"id": self._group(ident), "title": title, "extension": self.name}
                               for ident, title in {"": self.name, **self.groups}.items() if ident in used]
         for name in ("terms", "questions", "starts"):
-            for item in self._each(getattr(said, name), name):
-                with self._kept(name, item):
+            for at, item in self._each(getattr(said, name), name):
+                with self._kept(f"entry {at} of the {name}"):
                     entry = _plain(item, HelpEntry)
                     _need(_text(entry["title"]) and _text(entry["text"]) and all(_text(entry[k], blank=True) for k in ("page", "href")),
                           "it needs a title and a text")
                     _need(not entry["href"] or bool(_LINK.fullmatch(entry["href"])), "its `href` must start with `#/` or `https://`")
                     self.out[name].append({**entry, "page": self._page(entry["page"])})
-        with self._kept("notes", said.notes):
-            for page, text in islice(dict(said.notes).items(), MAX_ENTRIES):
-                with self._kept("note", page):
+        with self._kept("the notes"):
+            for at, (page, text) in enumerate(islice(dict(said.notes).items(), MAX_ENTRIES), 1):
+                with self._kept(f"note {at}"):
                     _need(page in self.core and _text(text), "it needs a page of quenching and a text")
                     self.out["notes"][page] = text
         self.out["lost"] = self.lost
 
-    def _kept(self, what: str, item: object):
-        return _Kept(self, what, item)
+    def _kept(self, what: str):
+        return _Kept(self, what)
 
-    def _each(self, found: object, what: str) -> list:
+    def _each(self, found: object, what: str) -> Iterable[tuple[int, Any]]:
+        """The entries of a list with their place, which is how stderr names one: never by what it declares."""
         given: list = []
-        with self._kept(what, found):
+        with self._kept(f"the {what}"):
             given = list(islice(iter(found), MAX_ENTRIES + 1))      # type: ignore[call-overload]
             _need(len(given) <= MAX_ENTRIES, f"it lists more than {MAX_ENTRIES}")
-        return given[:MAX_ENTRIES]
+        return enumerate(given[:MAX_ENTRIES], 1)
+
+    def _served(self, ident: str) -> str:
+        """An id of this extension as the portal serves it: the dot is in no id, so it can be nobody else's."""
+        return f"{self.name}.{ident}"
 
     def _group(self, ident: str) -> str:
-        return f"extension-{self.name}" + (f"-{ident}" if ident else "")
+        return "extension-" + (self._served(ident) if ident else self.name)
+
+    def _left_out(self, what: str) -> None:
+        self.lost += 1
+        self.tell(f"help of {self.name}: {what} that does not exist is named, and that link was left out")
 
     def _page(self, ident: str) -> str:
         """The page `ident` as it is served, "" for one nobody has: the extension's own first."""
         if ident in self.own:
-            return f"{self.name}-{ident}"
+            return self._served(ident)
         if ident and ident != GLOSSARY and ident not in self.core:
-            self.tell(f"help of {self.name}: a page that does not exist is named, and that link was left out")
+            self._left_out("a page")
             return ""
         return ident
 
     def _placed(self, page: dict) -> dict:
+        for ident in page["settings"]:
+            if ident not in self.sections:
+                self._left_out("a section of settings")
         settings = [{"id": f"extension-{self.name}" + (f"-{ident}" if ident else ""), "title": self.sections[ident]}
                     for ident in page["settings"] if ident in self.sections]
-        return {**page, "id": f"{self.name}-{page['id']}", "group": self._group(page["group"]), "settings": settings,
+        return {**page, "id": self._served(page["id"]), "group": self._group(page["group"]), "settings": settings,
                 "see": [to for ident in page["see"] if (to := self._page(ident))]}
 
 
 class _Kept:
     """One piece judged alone: what it raises is said by its rule, or its type, and only it is lost."""
 
-    def __init__(self, shelf: _Shelf, what: str, item: object) -> None:
-        self.shelf, self.what, self.item = shelf, what, item
+    def __init__(self, shelf: _Shelf, what: str) -> None:
+        self.shelf, self.what = shelf, what
 
     def __enter__(self) -> None:
         return None
@@ -253,9 +265,7 @@ class _Kept:
         if exc is None or not isinstance(exc, self.shelf.failures):
             return False
         self.shelf.lost += 1
-        named = getattr(self.item, "id", "")
-        named = f" {named}" if isinstance(named, str) and _NAME.fullmatch(named) else ""
-        self.shelf.tell(f"help of {self.shelf.name}: a {self.what}{named} was left out: "
+        self.shelf.tell(f"help of {self.shelf.name}: {self.what} was left out: "
                         f"{exc if isinstance(exc, _Wrong) else type(exc).__name__}")
         return True
 
@@ -268,7 +278,7 @@ def declared(extensions: tuple[Extension, ...], tell: Callable[[str], None]) -> 
         shelves = []
         for extension in given:
             shelf = _Shelf(extension, Help(), tell)
-            with speaking(language), shelf._kept("declaration", None):
+            with speaking(language), shelf._kept("the declaration"):
                 said = extension.help if isinstance(extension.help, Help) else extension.help()
                 _need(isinstance(said, Help), "it is not a Help")
                 shelf = _Shelf(extension, said, tell)

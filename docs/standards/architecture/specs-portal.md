@@ -693,12 +693,13 @@ screen shows its pages before the core's, in the same menu, search and glossary.
   `HelpSection(title, blocks)`, and a block is a dict with one key: `p`, `note` or `code` (a text), `ul` or `ol` (texts),
   `table` (`{head, rows}`) or `commands` (rows of command, what it does and how to ask). `notes` maps the id of a page of
   the core to what this project does differently there.
-- An id is the extension's own: page `queue` of `acme` is served as `acme-queue`. In `see` and in an entry's `page`, an id
+- An id is the extension's own: page `queue` of `acme` is served as `acme.queue`, with a dot, which no id holds. In `see` and in an entry's `page`, an id
   of the extension wins over one of the core. `settings` names the setting sections the extension declares.
 - **It is asked once for each language, when the portal starts**, with `Words` answering in that language. What it says
   about the project is what was true at that moment.
 - **A piece that breaks a rule is left out alone**: the rest is shown, the screen says that part of the help of that
-  extension is missing, and stderr names the kind of piece and the rule, never a declared value. A function that fails
+  extension is missing, and stderr names the piece by its place in the list and the rule, never by a declared value. A link to a page or to a
+  section of settings that does not exist counts as a missing part. A function that fails
   costs only that extension's help. Help under a contract older than 1.4 refuses the start with `sp-portal-contract`.
 
 An extension written for 1.3 mounts and answers as before. The panel id `ajuda` was free until 1.4: a panel with that id

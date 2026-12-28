@@ -91,7 +91,7 @@
   "primeiros-passos": {
    "title": "Primeiros passos",
    "summary": "Instalar, conferir, olhar o repositório sem mudar nada e fazer o primeiro alinhamento.",
-   "facts": [["Precisa de", "Git e Python 3.11 ou mais novo"], ["O que muda", "Nada até o seu OK no passo 4"]],
+   "facts": [["Precisa de", "Git e Python 3.11 ou mais novo"], ["O que muda", "A instalação grava os comandos e a configuração do quenching. O resto só muda depois do seu OK, no passo 4"]],
    "sections": [
     {
      "title": "Do zero ao primeiro alinhamento",
@@ -240,7 +240,7 @@
    "facts": [
     ["Comando", "`/quenching-specs`"],
     ["Fica em", "branch `quenching`"],
-    ["Módulo", "`quenching-specs`, sempre instalado"]
+    ["Módulo", "`quenching-specs`"]
    ],
    "sections": [
     {
@@ -332,7 +332,8 @@
      "blocks": [
       {
        "ul": [
-        "Nada é construído sem um OK registrado, a não ser que você tenha dado autonomia.",
+        "Se nenhuma decisão depende de você, o agente aprova o plano e segue. Se alguma depende, ele pergunta antes.",
+        "Ao rodar uma lista de specs, as de baixa complexidade seguem sem o seu OK. Em um épico, só as aprovadas. O limite fica em Autonomia, na Configuração.",
         "O merge é sempre a última ação.",
         "Um bloqueio que só você resolve aparece no portal, no que espera por você."
        ]
@@ -682,7 +683,7 @@
         "Arquivo gerado ausente ou editado à mão.",
         "Contraste de texto abaixo do nível que o projeto exige.",
         "Fonte ou imagem citada que não existe, e imagem que ninguém usa.",
-        "Cor ou medida escrita direto no código, fora dos tokens."
+        "Cor dos tokens repetida à mão nos arquivos não web que o projeto declara."
        ]
       }
      ]
@@ -1233,9 +1234,9 @@
          ["Comando no terminal", "Push que publica", "Pergunta"],
          ["Comando no terminal", "`git add` de tudo", "Avisa"],
          ["Mensagem de commit ou PR", "Agente de IA como coautor", "Recusa"],
-         ["Edição de arquivo", "Arquivo gerado pelo quenching ou da pasta de outra sessão", "Recusa"],
+         ["Edição de arquivo", "Arquivo gerado pelo quenching, texto com um segredo, ou a pasta principal quando a sessão trabalha em um worktree", "Recusa"],
          ["Início da sessão", "Instalação incompleta, versão antiga ou hooks de Git inativos", "Avisa"],
-         ["Fim do turno", "Mudança sem teste, quando o projeto declara os testes", "Lembra"]
+         ["Fim do turno", "Código mudado sem rodar um teste, quando o projeto declara os testes", "Lembra"]
         ]
        }
       },
@@ -1288,11 +1289,12 @@
          ["Em reparo", "Uma spec ou branch está corrigindo."],
          ["Virou spec", "Uma spec aberta cuida dele."],
          ["Resolvido", "Corrigido. Um achado grave pede a prova: o commit, a spec ou a sua palavra."],
-         ["Descartado", "Não era problema. O motivo fica registrado."]
+         ["Descartado", "Não era problema. O motivo fica registrado."],
+         ["Devolvido", "Era um defeito do próprio quenching e foi levado ao repositório dele."]
         ]
        }
       },
-      {"p": "Depois de 30 dias na mesma situação, ele volta a aparecer para decisão."}
+      {"p": "Depois de 30 dias na mesma situação sem uma spec aberta que cuide dele, ele volta a aparecer para decisão."}
      ]
     },
     {
@@ -1317,6 +1319,7 @@
          ["Disco ocupado", "Mais de 25% do tempo em espera"],
          ["Memória livre", "Menos de 4 GB ou de 15% do total, o que for menor"],
          ["Espaço em disco", "Menos de 2 GB"],
+         ["Disco em memória, no Linux", "Menos de 1,5 GB ou de 15% do total, o que for menor"],
          ["Temperatura do SSD", "74 °C"],
          ["Placa de vídeo, quando usada", "90% de uso ou de memória"]
         ]
@@ -1330,7 +1333,7 @@
      "blocks": [
       {"code": "cq config machine --wait && <seu comando de teste>"},
       {
-       "p": "Espera até 5 minutos. Se a máquina continuar ocupada, sai com o código 75, que não quer dizer teste vermelho."
+       "p": "Espera até 5 minutos. Se a máquina continuar ocupada, sai com o código 75, que não quer dizer teste vermelho. Se falta espaço, sai na hora e diz o que liberar, porque esperar não resolve."
       }
      ]
     }

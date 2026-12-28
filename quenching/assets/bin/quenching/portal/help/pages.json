@@ -8,20 +8,23 @@
    "id": "specs",
    "group": "core",
    "vertical": true,
+   "module": "quenching-specs",
    "see": ["git", "execucao-autonoma", "achados"],
-   "settings": ["specs", "objectives", "people"]
+   "settings": ["specs", "objectives", "people", "azure", "autonomy"]
   },
   {
    "id": "git",
    "group": "core",
    "vertical": true,
+   "module": "quenching-git",
    "see": ["fluxos", "protecoes", "entrega"],
-   "settings": ["git", "ci", "release", "worktrees"]
+   "settings": ["git", "ci", "release", "security", "worktrees"]
   },
   {
    "id": "conhecimento",
    "group": "core",
    "vertical": true,
+   "module": "quenching-knowledge",
    "see": ["componentes", "alinhamento", "glossario"],
    "settings": ["ops"]
   },
@@ -29,8 +32,9 @@
    "id": "componentes",
    "group": "core",
    "vertical": true,
+   "module": "quenching-components",
    "see": ["protecoes", "execucao-autonoma"],
-   "settings": ["guidance"]
+   "settings": ["guidance", "ops"]
   },
   {
    "id": "design",
@@ -67,7 +71,8 @@
    "group": "align",
    "vertical": true,
    "module": "quenching-delivery",
-   "see": ["git", "ferramentas", "seguranca"]
+   "see": ["git", "ferramentas", "seguranca"],
+   "settings": ["ci"]
   },
   {
    "id": "codigo-aberto",
@@ -80,6 +85,7 @@
    "id": "fluxos",
    "group": "align",
    "vertical": true,
+   "module": "quenching-specs",
    "see": ["git", "alinhamento", "configuracao"],
    "settings": ["git", "ci", "release"]
   },
@@ -89,7 +95,7 @@
    "vertical": true,
    "module": "quenching-security",
    "see": ["protecoes", "codigo-aberto", "entrega"],
-   "settings": ["security"]
+   "settings": ["security", "ci"]
   },
   {
    "id": "execucao-autonoma",
@@ -97,7 +103,7 @@
    "see": ["specs", "carga-da-maquina", "achados"],
    "settings": ["autonomy", "context"]
   },
-  {"id": "protecoes", "group": "platform", "see": ["seguranca", "componentes", "git"], "settings": ["git", "guidance"]},
+  {"id": "protecoes", "group": "platform", "see": ["seguranca", "componentes", "git"], "settings": ["git", "security", "integrations"]},
   {"id": "achados", "group": "platform", "see": ["specs", "execucao-autonoma"]},
   {"id": "carga-da-maquina", "group": "platform", "see": ["execucao-autonoma", "testes"], "settings": ["machine"]},
   {"id": "portal", "group": "platform", "see": ["configuracao", "specs"], "settings": ["portal"]},

@@ -55,14 +55,14 @@ class Declared(unittest.TestCase):
     def test_its_pieces_come_first_in_their_places(self):
         board = host.Setting("on", "boolean", "Ligado", section="board")
         said = self.content(acme(settings=(board,), setting_sections=(host.SettingsSection("board", "Quadro"),)))
-        self.assertEqual([("extension-acme", "acme"), ("extension-acme-run", "Operação")], [(g["id"], g["title"]) for g in said["groups"][:2]])
+        self.assertEqual([("extension-acme", "acme"), ("extension-acme.run", "Operação")], [(g["id"], g["title"]) for g in said["groups"][:2]])
         page = said["pages"][0]
-        self.assertEqual(("acme-closing", "extension-acme-run", "#/acme"), (page["id"], page["group"], page["href"]))
-        self.assertEqual(["acme-alerts", "testes", "glossario"], page["see"])
+        self.assertEqual(("acme.closing", "extension-acme.run", "#/acme"), (page["id"], page["group"], page["href"]))
+        self.assertEqual(["acme.alerts", "testes", "glossario"], page["see"])
         self.assertEqual([{"id": "extension-acme-board", "title": "Quadro"}], page["settings"])
         self.assertEqual([["1", "2"]], page["sections"][0]["blocks"][1]["table"]["rows"])
         self.assertEqual("extension-acme", said["pages"][1]["group"])
-        self.assertEqual([("Raia", "acme-closing"), ("Por quê?", "specs"), ("Gestor", "acme-closing")],
+        self.assertEqual([("Raia", "acme.closing"), ("Por quê?", "specs"), ("Gestor", "acme.closing")],
                          [(said[name][0]["title"], said[name][0]["page"]) for name in ("terms", "questions", "starts")])
         git = next(p for p in said["pages"] if p["id"] == "git")
         self.assertEqual([{"from": "acme", "text": "Os PRs vão para `hlg`."}], git["notes"])
@@ -85,8 +85,8 @@ class Declared(unittest.TestCase):
             with self.subTest(rule=rule):
                 found, err = mounted(acme(host.Help(pages=(page("good", "Boa", sections=ONE), piece))))
                 shelf = found.help["pt-BR"][0]
-                self.assertEqual((["acme-good"], 1), ([p["id"] for p in shelf["pages"]], shelf["lost"]))
-                self.assertIn("help of acme: a page", err)
+                self.assertEqual((["acme.good"], 1), ([p["id"] for p in shelf["pages"]], shelf["lost"]))
+                self.assertIn("help of acme: page 2 was left out", err)
                 self.assertNotIn("alert(1)", err)
                 self.assertEqual(["acme"], helping.payload("pt-BR", self.root, found.help)["lost"])
 
@@ -97,8 +97,32 @@ class Declared(unittest.TestCase):
         shelf = found.help["en"][0]
         self.assertEqual(([{"title": "B", "text": "b", "page": "", "href": ""}], {"specs": "ok"}, [], []),
                          (shelf["terms"], shelf["notes"], shelf["starts"], shelf["questions"]))
-        self.assertEqual(5, shelf["lost"])
+        self.assertEqual(6, shelf["lost"])
         self.assertIn("a page that does not exist is named", err)
+
+    def test_no_id_of_an_extension_takes_the_place_of_another(self):
+        def one(name, page, group=""):
+            groups = (host.HelpGroup(group, "G"),) if group else ()
+            return ex.Extension(name, "1.4", help=host.Help(groups=groups, pages=(host.HelpPage(page, "T", sections=ONE, group=group),)))
+
+        said = self.content(one("carga", "da-maquina"), one("a", "b-c", "b"), one("a-b", "c"))
+        for name in ("pages", "groups"):
+            ids = [piece["id"] for piece in said[name]]
+            self.assertEqual(len(set(ids)), len(ids), ids)
+
+    def test_stderr_names_a_piece_by_its_place_and_a_lost_link_is_counted(self):
+        class Bad(host.HelpPage):
+            @property
+            def id(self):
+                raise RuntimeError("a secret")
+
+        good = host.HelpPage("good", "Boa", sections=ONE, see=("nowhere",), settings=("nothing",))
+        found, err = mounted(acme(host.Help(pages=(good, host.HelpPage("hunter2-secret", ""), object.__new__(Bad)))))
+        shelf = found.help["en"][0]
+        self.assertEqual((["acme.good"], [], [], 4),
+                         ([page["id"] for page in shelf["pages"]], shelf["pages"][0]["see"], shelf["pages"][0]["settings"], shelf["lost"]))
+        self.assertIn("page 3 was left out", err)
+        self.assertNotIn("secret", err)
 
     def test_a_declaration_that_fails_or_never_ends_leaves_the_help_of_quenching(self):
         def broken():
@@ -147,10 +171,10 @@ class Served(unittest.TestCase):
     def test_the_panel_answers_the_whole_help_and_lists_each_page_in_the_search(self):
         portal = self.portal(acme())
         status, said = self.get(portal, "/api/panels/ajuda/content")
-        self.assertEqual((200, "acme-closing"), (status, said["pages"][0]["id"]))
+        self.assertEqual((200, "acme.closing"), (status, said["pages"][0]["id"]))
         items = [item for item in self.get(portal, "/api/search")[1]["items"] if item["panel"] == "ajuda"]
         self.assertEqual([page["id"] for page in said["pages"]], [item["id"] for item in items])
-        self.assertEqual(("Fechamento", "#/ajuda/acme-closing", "Ajuda"), (items[0]["title"], items[0]["href"], items[0]["kind"]))
+        self.assertEqual(("Fechamento", "#/ajuda/acme.closing", "Ajuda"), (items[0]["title"], items[0]["href"], items[0]["kind"]))
 
     def test_a_host_that_answers_for_people_serves_it(self):
         with contextlib.redirect_stderr(io.StringIO()):

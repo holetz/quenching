@@ -62,14 +62,14 @@ class Search(Case):
     def test_a_section_title_comes_before_a_mention_and_the_place_is_said(self):
         self.screen("""
 const hits = found("fila");
-assert.deepEqual([hits[0].page, hits[0].section, hits[0].where], ["acme-fila", 0, "Como a fila anda"]);
+assert.deepEqual([hits[0].page, hits[0].section, hits[0].where], ["acme.fila", 0, "Como a fila anda"]);
 assert.ok(hits.some((hit) => hit.section === 1 && hit.where === "No terminal"), "a later section enters by its own text");
 assert.equal(found("fechar o mês").length, 1, "the words of a page bring its first section, not every one");
 """)
 
     def test_accents_case_and_common_words_do_not_matter(self):
         self.screen("""
-assert.deepEqual(pages("ALGUEM reabre"), ["acme-fila"]);
+assert.deepEqual(pages("ALGUEM reabre"), ["acme.fila"]);
 assert.deepEqual(found("como está o CI"), found("ci"));
 assert.ok(found("como").length > 0, "a query of common words alone is still searched");
 assert.deepEqual([found(""), found("   "), found("xyzzy")], [[], [], []]);
@@ -124,13 +124,13 @@ const shown = (id, panels) => Topic({ page: page(id), titles, panels });
 assert.match(shown("testes", ["deploy"]), /não está instalada[\\s\\S]*#\\/deploy/);
 assert.doesNotMatch(shown("testes", []), /#\\/deploy/, "no link to a panel this portal does not serve");
 assert.match(shown("git", []), /Instalada/);
-assert.doesNotMatch(shown("acme-fila", ["deploy"]), /nstalada/, "only a vertical is installed or not");
+assert.doesNotMatch(shown("acme.fila", ["deploy"]), /nstalada/, "only a vertical is installed or not");
 """, installed=("git",))
 
     def test_the_settings_are_linked_only_where_the_panel_is(self):
         self.screen("""
-assert.match(Topic({ page: page("acme-fila"), titles, panels: ["configuracao"] }), /#\\/configuracao\\/extension-acme-board/);
-assert.doesNotMatch(Topic({ page: page("acme-fila"), titles, panels: [] }), /configuracao/);
+assert.match(Topic({ page: page("acme.fila"), titles, panels: ["configuracao"] }), /#\\/configuracao\\/extension-acme-board/);
+assert.doesNotMatch(Topic({ page: page("acme.fila"), titles, panels: [] }), /configuracao/);
 assert.match(Topic({ page: page("git"), titles, panels: [] }), /segundo acme/);
 """)
 

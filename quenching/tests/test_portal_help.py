@@ -84,9 +84,20 @@ class Content(unittest.TestCase):
         for page in layout["pages"]:
             self.assertLessEqual(set(page["see"]), known - {page["id"]}, page["id"])
             self.assertLessEqual(set(page.get("settings", ())), sections, page["id"])
-            self.assertIn(page.get("module", "quenching-specs"), modules)
+            self.assertEqual(bool(page.get("vertical")), "module" in page, page["id"])
+        self.assertEqual(modules, {page["module"] for page in layout["pages"] if "module" in page})
         for name in ("terms", "questions", "starts"):
             self.assertLessEqual(set(layout[name].values()), known, name)
+
+    def test_a_setting_a_page_names_is_in_a_section_it_links_to(self):
+        layout = guide.layout()
+        place = {key: section["id"] for section in layout["sections"] for part in section["parts"] for key in part["keys"]}
+        linked = {page["id"]: set(page.get("settings", ())) for page in helping.pages()["pages"]}
+        for language in LANGUAGES:
+            for ident, page in helping.words(language)["pages"].items():
+                for span in re.findall(r"`([^`]+)`", json.dumps(page, ensure_ascii=False)):
+                    found = {section for key, section in place.items() if key == span or key.startswith(span + ".")}
+                    self.assertTrue(not found or found & linked[ident], f"{language} {ident}: {span} is in {found}")
 
     def test_each_vertical_has_a_page(self):
         fronts = {*FRONT.findall((SKILLS / "quenching-align" / "SKILL.md").read_text("utf-8")), "security"}
@@ -150,8 +161,8 @@ class Payload(unittest.TestCase):
         self.assertIsNone(self.page("design")["installed"])
         manifest = self.root / ".agents" / ".quenching-deploy.json"
         manifest.parent.mkdir()
-        for content, design, specs in (('{"modules": ["quenching-specs", "quenching-design"]}', True, None),
-                                       ('{"modules": ["quenching-specs"]}', False, None), ("{", None, None), ("[]", None, None),
+        for content, design, specs in (('{"modules": ["quenching-specs", "quenching-design"]}', True, True),
+                                       ('{"modules": ["quenching-specs"]}', False, True), ("{", None, None), ("[]", None, None),
                                        ('{"modules": "all"}', None, None)):
             manifest.write_text(content, encoding="utf-8")
             self.assertEqual((design, specs), (self.page("design")["installed"], self.page("specs")["installed"]), content)
