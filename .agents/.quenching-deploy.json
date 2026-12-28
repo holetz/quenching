@@ -180,6 +180,8 @@
 
     ".agents/quenching/assets/bin/quenching/config/ci.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/config/done.py": "source",
+
     ".agents/quenching/assets/bin/quenching/config/effective.py": "source",
 
     ".agents/quenching/assets/bin/quenching/config/host.py": "source",

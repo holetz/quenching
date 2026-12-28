@@ -25,6 +25,7 @@ from quenching.common.machine import DEFAULTS as MACHINE_GUARD
 from quenching.common.output import printable
 from quenching.config.autonomy import COMPLEXITY, DEFAULTS as AUTONOMY, EXECUTE_VIA, MERGE
 from quenching.config.ci import DEFAULTS as CI, ENFORCE as CI_ENFORCE
+from quenching.config.done import DEFAULTS as DONE
 from quenching.config.host import DEFAULTS as WORK_HOST
 from quenching.session.commands.context import BUDGETS
 from quenching.session.cachebar import COST_STYLES, DEFAULTS as CACHE_BAR, TTL_CHOICES
@@ -659,6 +660,33 @@ _k("shared.portal.brand.accent", "string", None, "portal", "project", "cq portal
    ("Cor de destaque do portal", "`#rrggbb`: a ação principal e o que espera uma pessoa; o portal "
                                  "escolhe a cor do texto sobre ela. Sem ela, o azul padrão."),
    pattern=r"#[0-9a-fA-F]{6}", example="#2456d6")
+_k("shared.portal.board.doneDays", "integer", DONE["board"]["doneDays"], "portal", "project", "cq portal serve",
+   ("Days a concluded spec stays on the board", "The Concluída step keeps what was concluded in the last this "
+                                                "many days; 0 turns this rule off."),
+   ("Dias de uma spec concluída no quadro", "O passo Concluída guarda o que foi concluído nos últimos tantos "
+                                            "dias; 0 desliga esta regra."), minimum=0)
+_k("shared.portal.board.keepUnreleased", "boolean", DONE["board"]["keepUnreleased"], "portal", "project",
+   "cq portal serve",
+   ("Keep on the board what no release shipped", "Also keep a concluded spec closed since the last release "
+                                                 "the store records and with no release of its own."),
+   ("Manter no quadro o que não saiu em release", "Mantém também a spec concluída desde a última release que o "
+                                                  "store registra e sem release própria."))
+_k("shared.portal.gantt.showDone", "boolean", DONE["gantt"]["showDone"], "portal", "project", "cq portal serve",
+   ("Show concluded specs on the Gantt", "The starting state of the Gantt's control; a hidden concluded spec "
+                                         "still counts in progress."),
+   ("Mostrar concluídas no Gantt", "O estado inicial do controle do Gantt; uma concluída escondida continua "
+                                   "contando no avanço."))
+_k("shared.portal.gantt.doneDays", "integer", DONE["gantt"]["doneDays"], "portal", "project", "cq portal serve",
+   ("Days a concluded spec stays on the Gantt", "When concluded specs are shown, the ones concluded in the last "
+                                                "this many days; 0 turns this rule off."),
+   ("Dias de uma spec concluída no Gantt", "Com as concluídas à mostra, as concluídas nos últimos tantos dias; "
+                                           "0 desliga esta regra."), minimum=0)
+_k("shared.portal.gantt.keepUnreleased", "boolean", DONE["gantt"]["keepUnreleased"], "portal", "project",
+   "cq portal serve",
+   ("Keep on the Gantt what no release shipped", "When concluded specs are shown, also the ones closed since the "
+                                                 "last release the store records and with no release of their own."),
+   ("Manter no Gantt o que não saiu em release", "Com as concluídas à mostra, também as concluídas desde a última "
+                                                 "release que o store registra e sem release própria."))
 
 REGISTRY: dict[str, dict] = {entry["key"]: entry for entry in _ENTRIES}
 
