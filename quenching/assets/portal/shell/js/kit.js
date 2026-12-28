@@ -37,6 +37,7 @@ export const ICONS = {
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
+  delivery: "M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8",
   okr: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
