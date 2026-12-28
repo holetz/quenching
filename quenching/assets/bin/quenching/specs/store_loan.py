@@ -40,7 +40,7 @@ from quenching.specs.parse.sections import OMITTED_LINE
 # The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
-_READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
+_READS = frozenset({"activity", "effort", "findings", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "steps", "waiting",
                     "compositions", "verdicts", "scopes"})
 # (root, argv, reader or caller) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
