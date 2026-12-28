@@ -13,8 +13,8 @@ the amend of a regeneration — run with the repository's hooks on; a hook that 
 (`git-promotion-hook-refused`) with its output, the branch as it stands.
 
 A record inside the git directory keeps what the branch cannot say: the commit it was `cut` from, the
-copies that came out `empty`, the sources that `conflicted` and the one `unfinished`, a clean copy
-whose commit is being completed.
+copies that came out `empty`, the sources that `conflicted`, those a person `answered` for and the one
+`unfinished`, a clean copy whose commit is being completed.
 A commit is handled once: the trailers since the cut and `empty` say which are. With one still to
 copy, `--resume` refuses (`git-promotion-state-unknown`) without the record, or when the integration
 branch has it before one already copied. It rewrites a commit only when `unfinished` names HEAD, HEAD
@@ -39,7 +39,10 @@ Except one emptied after a conflict in a source file (spec 3299): somebody's res
 changes, so the primary lacks them. It is `discarded`, by whatever route it came out empty, and the
 run never declares it: the inventory goes on listing its spec. `conflicted` in the record holds the
 sources that conflicted. An empty commit a person made of such a copy would count as delivery once
-merged, so the run stops on it (`git-promotion-discarded`).
+merged, so the run stops on it (`git-promotion-discarded`). Only a person counts a discarded spec as
+delivered, by naming it in `--delivered` once the run reported it; an agent brings their word with
+`--by human-in-context`. The run then declares the copies known at that moment (`answered`), and the
+commit says what happened.
 
 Exit 0 ok · 2 refusal or a stop the caller resolves."""
 from __future__ import annotations
@@ -55,11 +58,12 @@ from quenching.common.remote import without_credentials
 from quenching.git.copies import is_generated
 from quenching.git.inventory import (TRAILER_RE, InventoryRefusal, build_inventory, copied_from,
                                      doubt_text, reverted_text)
+from quenching.specs.roles import is_agent_run
 
 REGENERATE_TIMEOUT_S = 900
 DIFF_LIMIT = 20000
-_REBUILD = ("nothing of a discarded copy reached the branch. To bring the changes, build the promotion "
-            "again under another --name and keep them in the resolution")
+PERSON = "human-in-context"
+_FRESH = {"cut": None, "empty": [], "conflicted": [], "answered": [], "unfinished": None}
 _ABSENT_REMEDY = ("a spec merged on the integration branch and not listed is already on the primary by "
                   "a `(cherry picked from commit <sha>)` line; to bring it again, cherry-pick it on a "
                   "branch cut from the primary and open its PR")
@@ -144,10 +148,10 @@ def _record_path(repo: str, branch: str) -> str:
 
 
 def _record(repo: str, branch: str) -> dict | None:
-    """`{cut, empty, conflicted, unfinished}`, None when this clone holds no readable record of it."""
+    """The keys of `_FRESH`, None when this clone holds no readable record of the branch."""
     try:
         with open(_record_path(repo, branch), encoding="utf-8") as fh:
-            return {"cut": None, "empty": [], "conflicted": [], "unfinished": None, **json.load(fh)}
+            return {**_FRESH, **json.load(fh)}
     except (OSError, ValueError, TypeError):
         return None
 
@@ -162,7 +166,7 @@ def _note(repo: str, branch: str, **changes) -> None:
 
 def _note_conflict(repo: str, source: str) -> None:
     branch = _out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
-    known = (_record(repo, branch) or {"conflicted": []})["conflicted"]
+    known = (_record(repo, branch) or _FRESH)["conflicted"]
     if source not in known:
         _note(repo, branch, conflicted=[*known, source])
 
@@ -343,12 +347,12 @@ def _complete(repo: str, source: str, spec: str, globs: list[str],
     return {"spec": spec, "source": source, "sha": after, "regenerated": bool(regenerated)}
 
 
-def _hollow(repo: str, since: str) -> dict[str, str]:
+def _hollow(repo: str, since: str, tip: str = "HEAD") -> dict[str, str]:
     """`{source: commit}` of the copies since `since` that change nothing, by trailer; a source that
     also has a copy that changes something is not among them."""
     found: dict[str, str] = {}
     whole: set[str] = set()
-    for entry in _out(repo, "log", "--format=%H%x00%B%x1e", f"{since}..HEAD").split("\x1e"):
+    for entry in _out(repo, "log", "--format=%H%x00%B%x1e", f"{since}..{tip}").split("\x1e"):
         sha, _, body = entry.strip("\n").partition("\0")
         named = copied_from(repo, body)
         if named and _run(repo, "diff", "--quiet", f"{sha}^", sha).returncode == 0:
@@ -364,14 +368,42 @@ def _discarded(record: dict, hollow: dict[str, str], todo: dict[str, str]) -> di
             and (source in record["empty"] or source in hollow)}
 
 
-def _declare_empty(repo: str, base: str, sources: list[str], todo: dict[str, str]) -> dict[str, str]:
+def _ways_out(specs) -> str:
+    return ("nothing of a discarded copy reached the branch. Only a person counts the spec as delivered "
+            f"all the same: this call with `--resume --delivered {','.join(dict.fromkeys(specs))} "
+            f"--by {PERSON}`. To bring the changes, or to drop an empty commit made by hand, build the "
+            "promotion again under another --name")
+
+
+def _answer(repo: str, name: str, base: str, todo: dict[str, str], delivered: list[str]) -> None:
+    """Record that a person counts each spec of `delivered` as delivered; one with no discarded copy
+    on the branch `name` refuses, and nothing is recorded."""
+    record = _record(repo, name) or _FRESH
+    exists = _run(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}").returncode == 0
+    gone = _discarded(record, _hollow(repo, record["cut"] or base, f"refs/heads/{name}"),
+                      todo) if exists else {}
+    if unknown := [spec for spec in delivered if spec not in gone.values()]:
+        raise _stop("git-promotion-not-discarded",
+                    "--delivered answers for a spec whose copy the run already reported as discarded",
+                    unknown=unknown, discarded=list(dict.fromkeys(gone.values())),
+                    remedy="run without --delivered first and read what it reports")
+    _note(repo, name, answered=list(dict.fromkeys(
+        [*record["answered"], *(source for source, spec in gone.items() if spec in delivered)])))
+
+
+def _declare_empty(repo: str, base: str, sources: list[str], todo: dict[str, str],
+                   answered: list[str]) -> dict[str, str]:
     """`{source: declaring commit}`: an empty commit for each of `sources` the branch has no trailer
-    for yet, under the source's own message, which the target's hooks have already taken."""
+    for yet, under the source's own message, which the target's hooks have already taken. The commit
+    of a copy in `answered` says that its changes were discarded."""
     there = _applied_sources(repo, base)
     declared = {}
     for source in sources:
         if source in todo and source not in there:
             body = _out(repo, "log", "-1", "--format=%B", source).strip()
+            if source in answered:
+                body += ("\n\nIts changes were discarded in a conflict of the promotion.\n"
+                         "A person counts it as delivered.")
             _commit(repo, ["--allow-empty", "--cleanup=verbatim", "-F", "-"], source, todo[source],
                     input_text=f"{body}\n\n(cherry picked from commit {source})\n")
             declared[source] = _out(repo, "rev-parse", "HEAD").strip()
@@ -434,14 +466,21 @@ def _left(repo: str, name: str, base: str, todo: dict[str, str], listed: set[str
 
 
 def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
-            remote: str = "origin", resume: bool = False) -> dict:
-    """Build or resume the promotion branch; raises `GitFlowRefusal`, `InventoryRefusal` or
+            remote: str = "origin", resume: bool = False, delivered: list[str] | None = None,
+            by: str | None = None) -> dict:
+    """Build or resume the promotion branch, `delivered` naming the specs whose discarded copy a
+    person counts as delivered; raises `GitFlowRefusal`, `InventoryRefusal` or
     `PromotionStop`."""
     if resolve_promotion(cfg, flow) != "selective":
         raise _stop("git-promotion-not-selective",
                     "shared.git.promotion is `merge`: /quenching-git promote merges the whole "
                     "integration branch, there is no promotion branch to build",
                     remedy="declare shared.git.promotion: selective")
+    delivered = [str(s).strip().lstrip("#") for s in delivered or [] if str(s).strip()]
+    if delivered and by != PERSON and is_agent_run():
+        raise _stop("git-promotion-needs-person",
+                    "an agent never counts a discarded spec as delivered: give the person's word from "
+                    f"this conversation with `--by {PERSON}`", delivered=delivered)
     picking = _picking(repo)
     if picking and not resume:
         raise _stop("git-promotion-pick-in-progress",
@@ -479,11 +518,14 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     order = sorted((c["at"], c["sha"], row["spec"]) for row in reversed(rows) for c in row["commits"])
     todo = {sha: spec for _, sha, spec in order}
     left, handled = list(todo), {}
+    if delivered:
+        _answer(repo, name, base, todo, delivered)
     if exists:
         left, handled = _left(repo, name, base, todo,
                               {c["sha"] for row in inventory["specs"] for c in row["commits"]}, picking)
     else:
-        _note(repo, name, cut=_out(repo, "rev-parse", base).strip(), empty=[], unfinished=None)
+        # whole: a branch deleted and cut again under its name keeps no answer of the old one
+        _note(repo, name, **{**_FRESH, "cut": _out(repo, "rev-parse", base).strip()})
     if current != name:
         proc = _run(repo, "switch", *([] if exists else ["--no-track", "-c"]), name,
                     *([] if exists else [base]))
@@ -504,17 +546,19 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
         if completed:
             applied.append(completed)
     applied += [_pick(repo, sha, todo[sha], globs, command) for sha in left]
-    record = _record(repo, name) or {"cut": None, "empty": [], "conflicted": []}
+    record = _record(repo, name) or _FRESH
+    answered = record["answered"]
     hollow = _hollow(repo, record["cut"] or base)
     gone = _discarded(record, hollow, todo)
-    byhand = {source: spec for source, spec in gone.items() if source in hollow}
-    if byhand:
+    unsettled = {source: spec for source, spec in gone.items() if source not in answered}
+    if any(source in hollow for source in unsettled):
         raise _stop("git-promotion-discarded",
                     "a copy that conflicted was committed empty: its spec would count as delivered "
                     "without its changes", branch=name,
-                    discarded=[{"spec": spec, "source": source, "commit": hollow[source]}
-                               for source, spec in byhand.items()], remedy=_REBUILD)
-    declared = _declare_empty(repo, base, [s for s in record["empty"] if s not in gone], todo)
+                    discarded=[{"spec": spec, "source": source, "commit": hollow.get(source)}
+                               for source, spec in unsettled.items()],
+                    remedy=_ways_out(unsettled.values()))
+    declared = _declare_empty(repo, base, [s for s in record["empty"] if s not in unsettled], todo, answered)
     skipped = [{"spec": spec, "source": sha, "reason": handled[sha]} for sha, spec in todo.items()
                if sha in handled and all(a["source"] != sha for a in applied)]
     skipped += [{"spec": a["spec"], "source": a["source"], "reason": "empty"}
@@ -522,14 +566,15 @@ def promote(repo: str, cfg: dict, flow: dict, specs: list[str], name: str,
     for row in skipped:
         if row["source"] in gone:
             row["reason"] = "discarded"
-        elif row["source"] in declared:
+        if row["source"] in declared:
             row["declared"] = declared[row["source"]]
     return {"branch": name, "base": base, "specs": [row["spec"] for row in rows],
             "resumed": bool(resume and exists),
             "doubts": [{"spec": row["spec"], **d} for row in rows for d in row["doubts"]],
             "applied": [a for a in applied if a.get("sha")],
             "skipped": skipped,
-            **({"discarded": list(dict.fromkeys(gone.values())), "remedy": _REBUILD} if gone else {})}
+            **({"discarded": list(dict.fromkeys(unsettled.values())), "remedy": _ways_out(unsettled.values())}
+               if unsettled else {})}
 
 
 def cmd_promotion_branch(args) -> int:
@@ -543,7 +588,8 @@ def cmd_promotion_branch(args) -> int:
     specs = [s for chunk in args.specs for s in chunk.split(",")]
     try:
         flow = branch_flow(top, cfg, remote=args.remote)
-        payload = promote(top, cfg, flow, specs, args.name, args.remote, args.resume)
+        payload = promote(top, cfg, flow, specs, args.name, args.remote, args.resume,
+                          [s for chunk in args.delivered or [] for s in chunk.split(",")], args.by)
     except PromotionStop as exc:
         return refuse({k: v for k, v in exc.err.items() if k != "exit"}, args.json, [])   # with the remedy
     except (GitFlowRefusal, InventoryRefusal) as exc:

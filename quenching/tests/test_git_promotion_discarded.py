@@ -2,12 +2,18 @@
 as discarded and never declares it, whatever route emptied it. Real repositories."""
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 import unittest
+from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_git_promotion_branch as branch
+from quenching.git import promotion
 from quenching.git.promotion import PromotionStop, promote
-from test_git_inventory import FLOW, SELECTIVE, Flow, git, ids
+from test_git_inventory import CQ, FLOW, SELECTIVE, Flow, git, ids
 from test_git_promotion_branch import GEN, trailers
 
 
@@ -124,6 +130,98 @@ class Discarded(Case):
         self.stopped("git-promotion-conflict", self.promote, ["101"], GEN)
         self.ours()
         self.assertEqual(self.rows(self.resume(cfg=GEN)), [(a, "discarded", False)])
+
+
+class Answer(Case):
+    """Only a person counts a discarded spec as delivered, by its id."""
+    PERSON = {"delivered": ["101"], "by": "human-in-context"}
+
+    def discard(self) -> str:
+        a = self.conflict()
+        self.ours()
+        self.resume()
+        return a
+
+    def test_the_answer_declares_the_spec_and_the_commit_says_why(self):
+        a = self.discard()
+        out = self.resume(**self.PERSON)
+        self.assertEqual((self.rows(out), "discarded" in out), ([(a, "discarded", True)], False))
+        self.assertEqual(trailers(self.repo, "origin/main..promo/1"), [a])
+        self.assertIn("discarded in a conflict", git(self.repo, "log", "-1", "--format=%B"))
+        head = self.flow.head()
+        self.resume(**self.PERSON)   # the same answer twice, and a resume without it
+        self.assertNotIn("discarded", self.resume())
+        self.assertEqual(self.flow.head(), head)
+        self.assertEqual(self.land(), [])
+
+    def test_the_answer_settles_an_empty_commit_made_by_hand(self):
+        self.conflict()
+        self.ours()
+        git(self.repo, "commit", "-q", "--no-verify", "--allow-empty", "--no-edit")
+        head = self.flow.head()
+        self.stopped("git-promotion-discarded", self.resume)
+        self.assertEqual(self.resume(**self.PERSON)["skipped"][0]["reason"], "discarded")
+        self.assertEqual((self.flow.head(), self.land()), (head, []))
+
+    def test_a_branch_built_again_under_its_name_needs_a_new_answer(self):
+        a = self.discard()
+        self.resume(**self.PERSON)
+        git(self.repo, "checkout", "-q", "develop")
+        git(self.repo, "branch", "-q", "-D", "promo/1")
+        self.stopped("git-promotion-conflict", self.promote, ["101"])
+        self.ours()
+        self.assertEqual(self.rows(self.resume()), [(a, "discarded", False)])
+
+    def test_an_agent_cannot_answer_alone(self):
+        self.discard()
+        head = self.flow.head()
+        with mock.patch.object(promotion, "is_agent_run", return_value=True):
+            self.stopped("git-promotion-needs-person", self.resume, delivered=["101"])
+        self.assertEqual((self.resume()["discarded"], self.flow.head()), (["101"], head))
+        with mock.patch.object(promotion, "is_agent_run", return_value=False):
+            self.assertNotIn("discarded", self.resume(delivered=["101"]))
+
+    def test_an_answer_for_what_was_not_reported_is_refused(self):
+        a = self.flow.spec("plan/101-a", {"app.txt": "one\nfeature\n"})["commit"]
+        self.flow.spec("plan/102-b", {"b.txt": "b\n"})
+        self.flow.hotfix({"app.txt": "one\nhotfix\n"})
+        git(self.repo, "checkout", "-q", "develop")
+        self.stopped("git-promotion-not-discarded", promote, self.repo, SELECTIVE, FLOW,
+                     ["101", "102"], "promo/1", **self.PERSON)   # in advance: nothing is cut
+        self.assertEqual(git(self.repo, "branch", "--list", "promo/1"), "")
+        self.stopped("git-promotion-conflict", self.promote, ["101", "102"])
+        self.ours()
+        self.stopped("git-promotion-not-discarded", self.resume, ["101", "102"], **self.PERSON)
+        self.resume(["101", "102"])
+        err = self.stopped("git-promotion-not-discarded", self.resume, ["101", "102"],
+                           delivered=["101", "102"], by="human-in-context")
+        self.assertEqual((err["unknown"], err["discarded"]), (["102"], ["101"]))
+        self.assertEqual(self.rows(self.resume(["101", "102"]))[0], (a, "discarded", False))
+
+    def test_the_cli_reports_the_discard_and_takes_the_answer(self):
+        self.flow.declare(SELECTIVE)
+        git(self.repo, "add", ".agents")
+        self.flow.commit("config")
+        git(self.repo, "branch", "-f", "develop", "main")
+        self.flow.push()
+        self.conflict()
+        self.ours()
+
+        def cq(*argv: str) -> tuple[int, str]:
+            proc = subprocess.run([sys.executable, CQ, "git", "promotion-branch", "--specs", "101",
+                                   "--name", "promo/1", "--resume", *argv], cwd=self.repo,
+                                  capture_output=True, text=True, encoding="utf-8",
+                                  env={**os.environ, "QUENCHING_AGENT": "1"})
+            return proc.returncode, proc.stdout + proc.stderr
+
+        code, said = cq()
+        self.assertEqual(code, 0, said)
+        self.assertIn("not delivered: spec 101", said)
+        self.assertIn("--delivered 101 --by human-in-context", said)
+        code, said = cq("--delivered", "101", "--json")
+        self.assertEqual((code, json.loads(said)["code"]), (2, "git-promotion-needs-person"))
+        code, said = cq("--delivered", "101", "--by", "human-in-context", "--json")
+        self.assertEqual((code, bool(json.loads(said)["skipped"][0]["declared"])), (0, True), said)
 
 
 class StillDeclared(Case):
