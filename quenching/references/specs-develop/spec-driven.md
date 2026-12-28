@@ -70,7 +70,7 @@ Frontmatter records human judgments. The filesystem, git and section presence re
 | `title` | always | `create` | one line that names the change; the source of the `Summary` column and of the card's title |
 | `date` | always | `create` | `YYYY-MM-DD`, the capture date |
 | `verification` | optional | `create` / `develop` | `per-task` · `per-section` (default) · `end-of-plan`; set later with `specs_write(verb="verification")` |
-| `priority` | once ranked | `triage` | `{level, criticality, complexity, date}`; `create` and `develop` may also write `complexity` |
+| `priority` | once ranked | `autopilot` | `{level, criticality, complexity, date}`; `create` and `develop` may also write `complexity` |
 | `refined` | once interrogated | `develop` | `{mode, date}` |
 | `approved` | once approved | `develop`, or `execute` inline | `{date, by}`: that this spec may be built, and on whose authority. `by: human` is a person's word the client confirmed; `human-in-context` a person's go read in the conversation; `orchestrator-forced` a declared-autonomy run's; `session` the simple path's; `low-gear` historical. Absent reads as `human` |
 | `branch` | once building | `execute` | `{base, work}`; equal values mean it was built in place |

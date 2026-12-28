@@ -288,7 +288,6 @@
         ],
         ["/quenching-specs execute <id>", "Builds the tasks.", "\"build this spec\""],
         ["/quenching-specs conclude <id>", "Reviews, documents and closes.", "\"conclude the spec\""],
-        ["/quenching-specs triage", "Puts the open specs in order of priority.", "\"rank the backlog\""],
         ["/quenching-specs status", "Shows what is open, or the state of one spec.", "\"how is the spec?\""],
         [
          "/quenching-specs po",

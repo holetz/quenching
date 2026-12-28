@@ -653,22 +653,13 @@ class Leadership(git_store.GitStoreFixture):
     def read(self, ident="a"):
         return self.panel.marcos(self.ctx, {"id": ident})
 
-    def test_the_rows_keep_the_date_order_whatever_the_leadership_order_is(self):
+    def test_the_cards_follow_the_date_and_the_portal_writes_no_order(self):
+        self.cli("milestone-order", "b,a")
         data = self.read()
         self.assertEqual([m["id"] for m in data["milestones"]], ["a", "b"])
-        self.panel.milestone_order(self.ctx, {"order": ["b", "a"], "version": data["version"]})
-        after = self.read()
-        self.assertEqual([(m["id"], m["order"], m["motive"]) for m in after["milestones"]],
-                         [("a", 2, None), ("b", 1, "O contrato vence")])
-        self.assertNotEqual(after["version"], data["version"])
-
-    def test_an_order_made_over_a_stale_screen_is_a_409_and_writes_nothing(self):
-        version = self.read()["version"]
-        self.cli("milestone-order", "b,a")
-        with self.assertRaises(pm.Refused) as caught:
-            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
-        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
-        self.assertEqual([(m["id"], m["order"]) for m in self.read()["milestones"]], [("a", 2), ("b", 1)])
+        self.assertNotIn("version", data)
+        self.assertNotIn("order", data["milestones"][0])
+        self.assertNotIn("milestone-order", self.panel.writes())
 
     def other_clone(self):
         """A second writer on the same remote, whose writes this clone has not fetched."""
@@ -683,17 +674,6 @@ class Leadership(git_store.GitStoreFixture):
 
     def remote_element(self, ident):
         return json.loads(self.remote_file(elements.element_path("milestone", ident)))
-
-    def test_an_order_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
-        other = self.other_clone()
-        version = self.read()["version"]
-        other("milestone-order", "b,a")
-        tip = self.remote_tip()
-        with self.assertRaises(pm.Refused) as caught:
-            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
-        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
-        self.assertEqual(self.remote_tip(), tip)
-        self.assertEqual([self.remote_element(i)["order"] for i in ("b", "a")], [1, 2])
 
     def test_a_date_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
         other = self.other_clone()
@@ -788,12 +768,6 @@ class Leadership(git_store.GitStoreFixture):
         with contextlib.redirect_stdout(out):
             main(["--root", self.root, "milestone-set", "c", "--due=2099-09-09"])
         self.assertNotIn("created", out.getvalue())
-
-    def test_a_bad_order_refuses_before_any_verb(self):
-        for order in ([], ["a", "a"], ["--why=x"], "a,b", [1]):
-            with self.subTest(order=order), self.assertRaises(pm.Refused) as caught:
-                self.panel.milestone_order(self.ctx, {"order": order, "version": "x"})
-            self.assertEqual(caught.exception.status, 422)
 
     def test_a_lost_race_of_the_store_is_a_409(self):
         class Lost:

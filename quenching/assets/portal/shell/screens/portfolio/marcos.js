@@ -46,7 +46,8 @@ export function MarcosView({ tick, item: id }) {
       <section class="card card-flush" aria-label=${tr("Marcos por data")} data-test="milestones">
         <div class="marco-bar"><label class="check"><input type="checkbox" checked=${hidden} data-test="hide-delivered"
           onChange=${(e) => setHidden(e.target.checked)} />${tr("Esconder entregues")}</label></div>
-        <${Table} list=${d.milestones.filter((m) => !hidden || !m.situation || m.situation.key !== "delivered")} /></section>`
+        <${Table} list=${d.milestones.filter((m) => !hidden || !m.situation || m.situation.key !== "delivered")} /></section>
+      <p class="note" data-test="who-orders">${tr("Os marcos aparecem por data; a ordem das specs é o ranking que o autopilot escreve.")}</p>`
       : html`<${Card} data-test="no-milestone"><h2>${tr("Nenhum marco declarado")}</h2>
           <p>${tr("Um marco é uma data de entrega combinada, com o que precisa estar pronto até ela. Ligue specs, features ou épicos a ele: as dependências entram sozinhas.")}</p>
           ${d.writable && may(d, "portfolio/milestone-new") ? html`<p class="sub-head"><button type="button" class="btn primary" onClick=${() => setAsking(true)}>${tr("Criar o primeiro marco")}</button></p>` : null}<//>`}`}<//>

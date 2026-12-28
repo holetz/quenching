@@ -230,8 +230,9 @@ is. A repository with no `origin` refuses `sp-git-no-remote` where a remote is n
   it (no lock support, or 10 s passed, or the thread's deadline) writes all the same, and the
   operating system drops the lock of a process that died. It is never held over the network, and a
   sync does not take it.
-- **A host's write has a pending ref of its own.** A write made for a person through a host (`store_loan.writing`,
-  [specs-portal.md](specs-portal.md) §The one write of the core a host may be given) builds on the fetched tip and moves
+- **A host's write has a pending ref of its own.** No caller makes one any more (spec 3263,
+  [specs-portal.md](specs-portal.md) §No write of the core is left for a host); the backend still knows the ref. Such a
+  write builds on the fetched tip and moves
   `refs/quenching/pending-host/<branch>/<token>`, with a writer token of its own in the activity feed. It never moves or
   sends the shared pending ref, and `cq specs push` never sends a host's ref. It is deleted once the push is accepted or
   refused, and kept only when the push got no answer that a second read could settle. A spec the shared ref holds a write

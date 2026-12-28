@@ -29,7 +29,7 @@ human — a decision, a go, a review, a merge — never on the execution. So que
 as a **continuous flow** (Kanban), not in sprints (spec 2613):
 
 - **A backlog ranked continuously.** The open front is ordered by `rank` (§Classes of service, due
-  dates and the cost of delay) and re-ranked by `/quenching-specs triage` whenever the demand changes;
+  dates and the cost of delay) and re-ranked by `/quenching-specs autopilot` in every round (spec 3263);
   there is no planning cadence to wait for.
 - **A visible queue of what waits on the human.** Whatever needs a person — an approval, a decision,
   a blocked task, a PR awaiting its merge — is marked where it sits and counted, so the bottleneck
@@ -713,7 +713,7 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   Tiers 2 and 3 hold `standard`, a `fixed-date` still `open` or undated and an `intangible` aged
   past `promoteAfterDays`. WSJF is highest first, none last. Among specs of one WSJF that record
   human attention, the one with less agent time comes first, ahead of those that record none; the
-  triage's `priority.level` then breaks ties before the capture date and the id.
+  `priority.level`, which the autopilot writes, then breaks ties before the capture date and the id.
 - **The agent's time only breaks ties.** It is the fixed `agentEffort`, else the history's p50,
   read only for a spec with recorded attention: a queue where no spec records attention is ordered,
   and printed, as if effort did not exist. Such a row's `service` also carries `attention`
@@ -737,7 +737,10 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   `specs_read(verb="rank")`, the setters as `specs_write(verb="service"|"due")`.
 - **Where it shows.** `status` carries `service` (class, due, state, components, WSJF) and a
   `service:` line; full and filtered `list` rows carry `classOfService`, `due` and `dueVia`.
-  `/quenching-specs triage` reads `rank` and drafts class and cost of delay on its one confirmation.
+  `/quenching-specs autopilot` reads `rank` in step 2 and writes what its direction asks: level and
+  criticality, and, only to cross a `group`, the class of service, the cost of delay or the milestone
+  order. A class, cost of delay or milestone order already stored is a person's and changes only when
+  the direction says so (spec 3263).
   A class or due write is a `field` event, a cost of delay a `record` event.
 - **The policy** is `specs.classesOfService` in the branch store's `quenching.json` (or
   `.agents/quenching.json`): `{expedite: {wipLimit}, fixed-date: {leadDays}, intangible:
@@ -986,8 +989,8 @@ stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, `type`, `step-set`, the portal's capture and note), `prioritize` (the
-  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`, the portal's rank), `approve` (the
-  `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
+  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`), `approve` (the
+  `approved` record, the portal's approve), `plan` (`milestone`, `link move`, the one `link` verb guarded), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
   `branch`, `pr`, `run` and `reviewed` records, `promote`, `push`) are outside the policy.
@@ -1210,7 +1213,7 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
   `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
   `place`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
-  (`priority`) stays `/quenching-specs triage`'s and the go of a spec (`approved`) stays
+  (`priority`) stays `/quenching-specs autopilot`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
 - **The guard rails.** No number that no payload of the conversation carries:
   `insufficient-history` is said as such, with no figure in its place. No write before the
@@ -1223,8 +1226,17 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
 - **Proof.** `quenching/tests/test_specs_po.py` pins the playbooks, the proposal's write set
   against the chat's tool contract and the guard rails on the text; the eval suite
   `quenching/assets/evals/specs/po/` measures the behaviour (a critical demand proposed and not
-  written, a deadline with no history and no invented date, a reorder routed to triage, a review
+  written, a deadline with no history and no invented date, a reorder routed to the autopilot, a review
   grouped in one table, silence writing and marking nothing, a second review with nothing new).
+
+**Reorganising.** The flow's mode `organize` groups stories into a feature, moves an item to another
+parent or takes it out of one. It suggests only with evidence (a shared subject, the same files, a
+note that says so), shows one table (spec, where it is, where it goes, why, what is lost) and writes
+after the answer with `link_move` ([spec-composition.md](spec-composition.md) §Moving a member
+between homes). Grouping into a new feature is two writes, `create` then `link_move`: a refused
+second one leaves a story with no member, which the report names. The verb's role action is `plan`,
+and like `link_add` it stays outside the chat's tool contract. The portal shows the result and
+reorganises nothing.
 
 ## Decisions added after the approval
 

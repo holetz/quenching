@@ -423,6 +423,12 @@ def cmd_doctor(args, root: str, out: Emitter) -> int:
                                  remedy=issue.get("remedy") or
                                  f"fix `specs.{issue['key']}` in the store branch's "
                                  f"quenching.json (or {name})", **extra))
+    if cfg.get("hostWrites"):
+        findings.append(_finding(
+            "sp-host-writes-no-effect", "warn",
+            "`specs.hostWrites` has no effect: the portal no longer ranks, and no write is left for a host",
+            path=CONFIG_FILE, remedy="remove `specs.hostWrites`; give the direction to "
+                                     "`/quenching-specs autopilot` instead"))
     for key in RESERVED_TYPES:
         if key in cfg.get("workItemTypes", {}):
             findings.append(_finding(

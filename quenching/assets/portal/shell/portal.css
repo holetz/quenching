@@ -492,7 +492,6 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 }
 .task-card:hover { border-color: var(--control); }
 .task-card.waits { padding: 11px; border: 2px solid var(--primary); }
-.task-card[draggable="true"] { cursor: grab; }
 .card-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .card-top code { font-size: 11px; color: var(--muted); }
 .card-top .tag { font-size: 10px; padding: 1px 6px; border-radius: 3px; }
@@ -507,10 +506,6 @@ a.kpi:hover { border-color: var(--control); color: var(--text); }
 .card-bottom .who { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card-bottom .who strong { color: var(--text); }
 .card-bottom .age { white-space: nowrap; }
-.card-moves { position: absolute; right: 8px; bottom: 30px; z-index: 1; display: flex; gap: 4px; opacity: 0; }
-.card-moves .btn { min-height: 24px; padding: 0 8px; }
-.task-card:hover .card-moves, .task-card:focus-within .card-moves { opacity: 1; }
-@media (hover: none) { .card-moves { position: static; opacity: 1; } }
 .lane-empty { padding: 12px; border: 1px dashed var(--border); border-radius: 8px; font-size: 12px; color: var(--muted); }
 .board-none { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .filter-note { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 14px; border: 1px solid var(--accent-pale); border-radius: 8px; background: var(--accent-soft); color: var(--on-accent-soft); }
@@ -705,7 +700,6 @@ details.card[open] > summary { margin-bottom: 10px; }
 /* ---- selos, Marcos e Gantt ---- */
 .card-marcos { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .lanes-group { grid-auto-columns: minmax(220px, 260px); }
-.handle { padding: 2px 4px; border: 0; background: transparent; color: var(--muted); font-size: 14px; cursor: grab; }
 .ready-when { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
 .ready-when li { display: flex; gap: 8px; }
 .wave-pick .sub strong { display: inline; font-size: 11px; }

@@ -1082,6 +1082,8 @@
 
     ".agents/quenching/assets/upgrades/3177-guidance-develop.json": "source",
 
+    ".agents/quenching/assets/upgrades/3263-host-writes.json": "source",
+
     ".agents/quenching/bin/cq": "source",
 
     ".agents/quenching/bin/cq.cmd": "source",
@@ -1390,8 +1392,6 @@
 
     ".agents/skills/quenching-specs/references/status.md": "source",
 
-    ".agents/skills/quenching-specs/references/triage.md": "source",
-
     ".claude/agents/quenching-spec-orchestrator.md": "source",
 
     ".claude/agents/quenching-spec-reviewer.md": "source",
@@ -1617,8 +1617,6 @@
     ".claude/skills/quenching-specs/references/specs-findings/import.md": "source",
 
     ".claude/skills/quenching-specs/references/status.md": "source",
-
-    ".claude/skills/quenching-specs/references/triage.md": "source",
 
     ".claude/skills/release/SKILL.md": "source",
 

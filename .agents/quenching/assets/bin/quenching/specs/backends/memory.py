@@ -67,6 +67,13 @@ class MemoryBackend(SpecBackend):
         phase, held = self.docs[info["id"]]
         self.docs[info["id"]] = (phase, guard_store_write(text, None, held, BackendRefusal))
 
+    def rewrite_specs(self, judge) -> None:
+        docs = {str(i): derive_info(self._descriptor(i), text) for i, (_, text) in self.docs.items()}
+        texts = {i: guard_store_write(text, None, docs[i]["text"], BackendRefusal)
+                 for i, text in judge(docs).items()}
+        for spec_id, text in texts.items():
+            self.docs[int(spec_id)] = (self.docs[int(spec_id)][0], text)
+
     def create_spec(self, phase: str, text: str) -> str:
         text = guard_store_write(text, None, None, BackendRefusal)
         spec_id = self._next_id

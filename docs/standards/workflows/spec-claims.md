@@ -55,7 +55,7 @@ machine or the compare-and-swap lost, 2 git could not answer.
 
 ## Who acquires, renews and releases
 
-Only the **build** reserves. `create`, `develop`, `triage` and `status` never do, so a spec
+Only the **build** reserves. `create`, `develop` and `status` never do, so a spec
 developed by one person and handed to another to build carries no lock.
 
 | Moment | Who | Action |

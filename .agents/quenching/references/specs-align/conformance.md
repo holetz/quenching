@@ -43,7 +43,7 @@ store selection, or required configuration is missing or invalid.
 
 ## Lifecycle ownership
 
-`create`, `develop`, `execute`, `status`, `triage`, and `conclude` own the spec lifecycle.
+`create`, `develop`, `execute`, `status`, and `conclude` own the spec lifecycle.
 There is no installer step for the specs branch: the first write creates it, and
 `.agents/quenching/bin/cq specs migrate --to git` moves the specs of a tracker onto it. A complete spec is closed by
 `conclude`, which records the outcome in the spec and distils durable knowledge into the OKF
