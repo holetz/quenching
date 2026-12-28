@@ -1,0 +1,138 @@
+"""The top right of the frame (spec 3256): the refresh and its state, whom the portal is open as and the read-only mark;
+no screen ends in a footer and the menu ends with its screens. The shipped shell runs in node, as in
+`test_portal_narrow`."""
+import json
+import re
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_honest_read as honest
+import test_portal_narrow as narrow
+from test_portal_shell import OWN_JS, SHELL
+
+SETUP = """
+const data = (more) => ({ ...shell(tarefas()), read_only: false, refreshedAt: Date.now(), ...more });
+const state = () => one("freshness").text.trim();
+const label = () => one("refresh").attrs["aria-label"];
+const fire = async (name) => { for (const run of [...(heard[name] || [])]) run({}); await rest(); };
+"""
+
+
+class TopBar(honest.Screens):
+    def shell(self, body: str) -> None:
+        self.node(narrow.FRAME + SETUP + body + "\nprocess.exit(0);")
+
+    def test_the_refresh_says_its_age_in_the_top_bar(self):
+        for at, said in (("null", "Ainda não atualizado"), ("Date.now()", "Atualizado agora"),
+                         ("Date.now() - 5 * 60000", "Atualizado há 5 min"), ("Date.now() - 3 * 3600000", "Atualizado há 3 h")):
+            with self.subTest(at=at):
+                self.shell(f"""
+await open(data({{ refreshedAt: {at} }}));
+assert.equal(state(), "{said}");
+assert.equal(label(), "Atualizar. {said}");
+assert.ok(tagged("header")[0].all((n) => n.attrs["data-test"] === "refresh").length);
+assert.equal(menu().all((n) => n.attrs["data-test"] === "refresh").length, 0);
+""")
+
+    def test_a_refresh_that_runs_then_fails_is_said_and_keeps_its_reason_under_the_bar(self):
+        self.shell("""
+await open(data());
+let done;
+const held = new Promise((answer) => { done = answer; });
+const fetched = globalThis.fetch;
+globalThis.fetch = async (url, options) => { if (String(url).includes("/api/refresh")) await held; return fetched(url, options); };
+routes["/api/refresh"] = [[500, { message: "o remoto não respondeu" }]];
+await click(one("refresh"));
+assert.equal(state(), "Atualizando…");
+assert.equal(String(one("refresh").attrs["aria-busy"]), "true");
+done();
+await rest(400);
+assert.equal(state(), "A atualização falhou");
+assert.equal(label(), "Atualizar. A atualização falhou. Atualizado agora");
+assert.equal(one("refresh-error").attrs.role, "alert");
+assert.match(one("refresh-error").text, /o remoto não respondeu/);
+assert.equal(tagged("main")[0].all((n) => n.attrs["data-test"] === "refresh-error").length, 1);
+assert.equal(one("menu").attrs["aria-label"], "Menu");
+""")
+
+    def test_offline_is_said(self):
+        self.shell("""
+await open(data());
+await fire("offline");
+assert.equal(state(), "Sem conexão");
+""")
+
+    def test_counts_that_could_not_be_read_again_are_said_on_the_page(self):
+        self.shell("""
+await open(data());
+routes["/api/shell"] = [[500, { message: "o store quebrou" }]];
+await click(one("refresh"));
+await rest(400);
+assert.match(one("shell-failed").text, /contagens do portal não puderam ser lidas.*o store quebrou/);
+assert.match(one("refresh").all((n) => (n.attrs.class || "").includes("fresh-dot"))[0].attrs.class, /dot-critical/);
+""")
+
+    def test_the_user_is_the_name_and_the_persons_of_the_directory(self):
+        self.shell("""
+await open(data({ user: { name: "anaf", person: "Ana Ficticia" } }));
+const user = one("user");
+assert.equal(user.attrs["aria-label"], "Usuário: anaf (Ana Ficticia)");
+assert.match(user.text, /AN?.*anaf.*Ana Ficticia/);
+await click(user);
+assert.match(one("user-menu").text, /Pessoa no diretório: Ana Ficticia/);
+await click(user);
+assert.equal(by("user-menu", root).length, 0);
+""")
+
+    def test_a_git_with_no_name_says_how_to_set_it(self):
+        self.shell("""
+await open(data({ user: { name: "", person: "" } }));
+assert.equal(one("user").attrs["aria-label"], "Usuário: Sem identidade no git");
+await click(one("user"));
+assert.match(one("user-menu").text, /git config user\\.name "Seu Nome"/);
+""")
+
+    def test_a_name_with_markup_is_text(self):
+        self.shell("""
+await open(data({ user: { name: "<img src=x onerror=alert(1)>", person: "" } }));
+assert.equal(tagged("img").length, 0);
+assert.match(one("user").text, /<img src=x onerror=alert\\(1\\)>/);
+""")
+
+    def test_a_portal_that_names_nobody_shows_no_user(self):
+        self.shell("""
+await open(data());
+assert.equal(by("user", root).length, 0);
+""")
+
+    def test_only_a_read_only_portal_says_it(self):
+        self.shell("""
+await open(data());
+assert.equal(by("read-only", root).length, 0);
+""")
+        self.shell("""
+await open(data({ read_only: true }));
+assert.equal(one("read-only").text, "só leitura");
+""")
+
+    def test_no_footer_and_nothing_about_the_project_at_the_foot_of_the_menu(self):
+        self.shell("""
+await open(data({ panels: [{ ...tarefas(), source: "o store", cli: "cq specs board" }] }));
+assert.equal(tagged("footer").length, 0);
+assert.doesNotMatch(said(), /Fonte|CLI:|cq specs board|Escritas|Store|loja\\b.*git/);
+""")
+        for source in [*OWN_JS, SHELL / "portal.css"]:
+            self.assertIsNone(re.search(r"ScreenFooter|screen-footer|nav-foot", source.read_text("utf-8")), source.name)
+
+    def test_the_narrow_bar_keeps_the_state_for_the_reader_and_the_user_as_initials(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        small = re.search(r"@media \(max-width: 720px\) \{(.*?)\n\}", sheet, re.S).group(1)
+        self.assertRegex(small, r"\.fresh-state, \.fresh-word \{\s*position: absolute")
+        self.assertRegex(small, r"\.fresh-dot \{ display: block")
+        self.assertRegex(small, r"\.who-text \{ display: none")
+        self.assertRegex(small, r"\.who-initials \{ display: flex")
+        self.assertRegex(sheet, r"(?m)^\.top \{[^}]*height: 48px")
+
+
+if __name__ == "__main__":
+    unittest.main()

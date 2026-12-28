@@ -3,7 +3,7 @@
 // "/screens/<id>.js". Nada se atualiza sozinho: quem busca o que há de novo é a pessoa, em "Atualizar".
 import {
   html, render, useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, useResource, Icon, StateBadge,
-  Loading, Empty, ErrorState, Offline, ScreenFooter, ago, clock, daysSince, api, refusalText, retryFailed, may,
+  Loading, Empty, ErrorState, Offline, ago, clock, daysSince, api, refusalText, retryFailed, may,
   useErrorBoundary, LANGUAGE, tr, trn, unreadPanels,
 } from "./kit.js";
 
@@ -99,21 +99,7 @@ function activeLink(route, panels) {
 
 // ---- menu ----------------------------------------------------------------------------------------------------
 
-// Quando o store foi buscado pela última vez, e o botão que busca de novo.
-function Fresh({ at, offline, busy, error, refresh }) {
-  const [, beat] = useState(0);
-  useEffect(() => { const timer = setInterval(() => beat((n) => n + 1), 30_000); return () => clearInterval(timer); }, []); // só a idade
-  const age = at ? Math.max(0, Math.round((Date.now() - at) / 60_000)) : 0;
-  const read = !at ? tr("Ainda não atualizado") : age < 1 ? tr("Atualizado agora") : age < 60 ? tr("Atualizado há {age} min", { age }) : tr("Atualizado há {n} h", { n: Math.round(age / 60) });
-  return html`<div class="fresh">
-    <button type="button" class="fresh-button" onClick=${refresh} data-test="refresh" aria-busy=${busy} aria-disabled=${busy}
-      title=${tr("Busca no remoto o que mudou no store e relê a tela")}><${Icon} name="refresh" size=${14} width=${2} />${busy ? tr("Atualizando…") : tr("Atualizar")}</button>
-    <span class="fresh-state" role="status" data-test="freshness"><span class=${"dot " + (offline || error ? "dot-critical" : "dot-ok")} aria-hidden="true"></span>
-      <span>${offline ? tr("Sem conexão") : read}</span></span>
-    ${error && !offline ? html`<span class="fresh-error" role="alert" data-test="refresh-error">${error}</span>` : null}</div>`;
-}
-
-function Nav({ data, active, status, open, onPick }) {
+function Nav({ data, active, open, onPick }) {
   const [closed, setClosed] = useState((stored("portal-nav-closed") || "").split(",").filter(Boolean));
   const toggle = (id) => {
     const next = closed.includes(id) ? closed.filter((c) => c !== id) : [...closed, id];
@@ -152,12 +138,6 @@ function Nav({ data, active, status, open, onPick }) {
     ${groups.filter((g) => g.id !== FOOT).map(group)}
     <div class="spacer"></div>
     ${groups.filter((g) => g.id === FOOT).map(group)}
-    <div class="nav-foot">
-      <div><span>${tr("Projeto")}</span><strong title=${data.root}>${data.project}</strong></div>
-      ${data.store ? html`<div><span>${tr("Store")}</span><strong>${data.store}</strong></div>` : null}
-      <div><span>${tr("Escritas")}</span><strong data-test=${data.read_only ? "read-only" : undefined}>${data.read_only ? tr("só leitura") : tr("ligadas")}</strong></div>
-      ${status}
-    </div>
   </nav>`;
 }
 
@@ -171,13 +151,8 @@ function Brand({ data }) {
     : html`<span data-test="brand-name">${brand.name}</span>`}</a>`;
 }
 
-const DOT = { critical: "dot-critical", attention: "dot-accent", ok: "dot-ok" };
-
-function Notices({ items, panels, counted, failed }) {
-  const lost = unreadPanels(panels);
-  const missing = lost.length ? tr("Não foi lido: {panels}.", { panels: lost.join(", ") }) : "";
-  const none = failed ? tr("Avisos: os avisos não foram lidos") : missing ? tr("Avisos: {missing}", { missing })
-    : counted ? tr("Avisos: nada espera por você") : tr("Avisos: lendo o store");
+// O botão de um menu do topo: um clique fora e Esc o fecham, e Esc devolve o foco ao botão.
+function usePopover() {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -188,6 +163,60 @@ function Notices({ items, panels, counted, failed }) {
     window.addEventListener("keydown", keys);
     return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", keys); };
   }, [open]);
+  return [open, setOpen, box];
+}
+
+// Quando o store foi buscado pela última vez, ou por que a última busca não trouxe nada, e o botão que busca de novo.
+// Na tela estreita o texto fica só para o leitor de tela, e o estado vira o ponto do botão.
+function Fresh({ at, offline, busy, failed, stale, refresh }) {
+  const [, beat] = useState(0);
+  useEffect(() => { const timer = setInterval(() => beat((n) => n + 1), 30_000); return () => clearInterval(timer); }, []); // só a idade
+  const age = at ? Math.max(0, Math.round((Date.now() - at) / 60_000)) : 0;
+  const read = !at ? tr("Ainda não atualizado") : age < 1 ? tr("Atualizado agora") : age < 60 ? tr("Atualizado há {age} min", { age }) : tr("Atualizado há {n} h", { n: Math.round(age / 60) });
+  const state = offline ? tr("Sem conexão") : busy ? tr("Atualizando…") : failed ? tr("A atualização falhou") : read;
+  const dot = "dot " + (offline || (!busy && (failed || stale)) ? "dot-critical" : busy ? "dot-running" : "dot-ok");
+  return html`<div class="fresh">
+    <span class="fresh-state" role="status" data-test="freshness" title=${read}><span class=${dot} aria-hidden="true"></span><span>${state}</span></span>
+    <button type="button" class="fresh-button" onClick=${refresh} data-test="refresh" aria-busy=${busy} aria-disabled=${busy}
+      aria-label=${[tr("Atualizar"), state, state === read ? "" : read].filter(Boolean).join(". ")}
+      title=${tr("Busca no remoto o que mudou no store e relê a tela")}><${Icon} name="refresh" size=${15} width=${2} />
+      <span class="fresh-word">${tr("Atualizar")}</span><span class=${dot + " fresh-dot"} aria-hidden="true"></span></button></div>`;
+}
+
+const initials = (name) => {
+  const words = name.split(/[\s._-]+/).filter(Boolean);
+  return [words[0], words.length > 1 ? words[words.length - 1] : ""].map((w) => (w ? Array.from(w)[0] : "")).join("").toUpperCase();
+};
+
+// Como quem o portal está aberto: o nome que o git tem para o repositório e a pessoa do diretório, ou, num portal
+// hospedado, a que o anfitrião nomeia. Sem `user` não há ninguém a mostrar; um nome vazio é um git sem identidade.
+function User({ user }) {
+  const [open, setOpen, box] = usePopover();
+  if (!user) return null;
+  const { name, person } = user;
+  const known = name || tr("Sem identidade no git");
+  const also = person && person.toLowerCase() !== name.toLowerCase() ? person : "";
+  return html`<div class="who" ref=${box}>
+    <button type="button" class="who-button" aria-expanded=${open} onClick=${() => setOpen(!open)} data-test="user"
+      title=${also ? `${known} · ${also}` : known} aria-label=${tr("Usuário: {name}", { name: also ? `${known} (${also})` : known })}>
+      <span class=${"who-initials" + (name ? "" : " who-none")} aria-hidden="true">${initials(name) || "?"}</span>
+      <span class="who-text"><span class=${"who-name" + (name ? "" : " who-none")}>${known}</span>${also ? html`<span class="who-person">${also}</span>` : null}</span></button>
+    ${open ? html`<div class="top-menu who-menu" data-test="user-menu"><strong class="menu-title">${known}</strong>
+      ${also ? html`<p>${tr("Pessoa no diretório: {person}", { person })}</p>` : null}
+      ${name ? null : html`<p>${tr("O git não tem um nome para este repositório: uma escrita seria recusada ou ficaria sem nome. Defina-o no terminal:")}</p>
+        <p><code class="command">${tr("git config user.name \"Seu Nome\"")}</code></p>`}
+      ${name && !also ? html`<p>${tr("As escritas feitas aqui levam este nome.")}</p>` : null}
+    </div>` : null}</div>`;
+}
+
+const DOT = { critical: "dot-critical", attention: "dot-accent", ok: "dot-ok" };
+
+function Notices({ items, panels, counted, failed }) {
+  const lost = unreadPanels(panels);
+  const missing = lost.length ? tr("Não foi lido: {panels}.", { panels: lost.join(", ") }) : "";
+  const none = failed ? tr("Avisos: os avisos não foram lidos") : missing ? tr("Avisos: {missing}", { missing })
+    : counted ? tr("Avisos: nada espera por você") : tr("Avisos: lendo o store");
+  const [open, setOpen, box] = usePopover();
   const shown = items.slice(0, 6);
   return html`<div class="notices" ref=${box}>
     <button type="button" class="top-btn" aria-expanded=${open} onClick=${() => setOpen(!open)} data-test="notices"
@@ -357,7 +386,6 @@ function Screen({ panel, view, item, tick, data, retry }) {
       what=${summary.unset ? tr("{panel} não está mais configurado desde as {time}.", { panel: panel.title, time: clock(since) })
         : tr("O resumo de {panel} não pôde ser lido desde as {time}.", { panel: panel.title, time: clock(since) })} />` : null}
     ${body}
-    <${ScreenFooter} panel=${panel} />
   </article>`;
 }
 
@@ -511,10 +539,6 @@ function App() {
   const announced = useRouteFocus(route, shownTitle ? shownTitle[1] : "", mainRef);
   const offline = !online || Boolean(shell.error && shell.error.offline);
   const since = useSince(offline || Boolean(shell.error));
-  const old = !shell.error ? "" : shell.data ? tr("As contagens do menu podem estar desatualizadas. {reason}", { reason: shell.error.message })
-    : tr("As contagens do menu não foram lidas. {reason}", { reason: shell.error.message });
-  const hidden = !offline && Boolean(error || old);   // o aviso que o menu fechado esconde marca o botão
-
   let main;
   if (!data) {
     main = html`<div class="alone">${shell.loading ? html`<${Loading} text=${tr("Carregando o portal…")} />`
@@ -535,21 +559,25 @@ function App() {
     <header class="top">
       ${data ? html`<button type="button" class="top-btn menu-btn" ref=${menu.button} onClick=${menu.toggle} data-test="menu"
         aria-expanded=${menu.open} aria-controls="side-menu" title=${tr("Menu")}
-        aria-label=${hidden ? tr("Menu: há um aviso sobre a atualização") : tr("Menu")}><${Icon} name="menu" size=${18} width=${2} />
-        ${hidden ? html`<span class="dot dot-critical menu-alert" aria-hidden="true"></span>` : null}</button>` : null}
+        aria-label=${tr("Menu")}><${Icon} name="menu" size=${18} width=${2} /></button>` : null}
       <${Brand} data=${data} />
       <div class="top-search"><button type="button" class="top-field" onClick=${() => setPalette(true)} data-test="open-palette"
         aria-keyshortcuts="Control+K Slash"><${Icon} name="search" size=${15} width=${2} /><span>${tr("Buscar telas e specs…")}</span><kbd>CTRL + K</kbd></button></div>
+      ${data && data.read_only ? html`<span class="top-mark" data-test="read-only">${tr("só leitura")}</span>` : null}
+      ${data ? html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} failed=${Boolean(error)} stale=${Boolean(shell.error)} refresh=${refresh} />` : null}
       <${Notices} items=${data ? data.inbox.filter((i) => !i.unread) : []} panels=${data ? data.panels : []} counted=${Boolean(shell.data)} failed=${Boolean(shell.error && !shell.data)} />
       <button type="button" class="top-btn" onClick=${toggle} data-test="theme" title=${theme === "dark" ? tr("Tema claro") : tr("Tema escuro")}
         aria-label=${theme === "dark" ? tr("Usar o tema claro") : tr("Usar o tema escuro")}><${Icon} name=${theme === "dark" ? "sun" : "moon"} size=${18} /></button>
+      <${User} user=${data && data.user} />
     </header>
     <div class="layout">
-      ${data ? html`<${Nav} data=${data} active=${active} open=${menu.open} onPick=${menu.pick} status=${html`<${Fresh} at=${data.refreshedAt} offline=${offline} busy=${busy} error=${error || old} refresh=${refresh} />`} />`
+      ${data ? html`<${Nav} data=${data} active=${active} open=${menu.open} onPick=${menu.pick} />`
         : html`<div class="side"></div>`}
       <main class="content" id="main-content" tabindex="-1" ref=${mainRef}>
         ${data && offline ? html`<div class="alone"><${Offline} retry=${retry} />
           <p class="note" data-test="offline-since">${tr("Sem resposta desde as {time}.", { time: clock(since) })}</p></div>` : null}
+        ${data && error && !offline ? html`<div class="notice notice-unsent" role="alert" data-test="refresh-error">
+          <p><strong>${tr("A atualização falhou.")}</strong> ${error}</p></div>` : null}
         ${data && shell.error && !offline ? html`<${Failed} test="shell-failed" reason=${shell.error.message} retry=${retry}
           what=${tr("As contagens do portal não puderam ser lidas desde as {time}.", { time: clock(since) })} />` : null}
         ${data ? html`<${Spoken} language=${data.language} />` : null}

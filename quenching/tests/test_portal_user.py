@@ -11,7 +11,7 @@ import test_portal_host as hosting
 import test_portal_server as base
 from quenching.portal import panel as pm
 from quenching.portal import server as srv
-from quenching.specs import directory
+from quenching.specs import directory, store_loan
 
 PEOPLE = [{"id": "ana", "name": "Ana Ficticia", "handles": {"github": "anaf"}},
           {"id": "bia", "name": "Bia Inventada", "handles": {}}]
@@ -29,15 +29,22 @@ def apart(case):
     patched = mock.patch.dict(os.environ, env, clear=True)
     patched.start()
     case.addCleanup(patched.stop)
-    reading = mock.patch.object(srv, "load_config", return_value={"people": PEOPLE})
+    reading = mock.patch.object(store_loan, "load_config", return_value={"people": PEOPLE})
     reading.start()
     case.addCleanup(reading.stop)
+
+
+def lends(lender):
+    """What `store_loan` lends for the user, on a lender of the server's tests."""
+    lender.configured_identity = store_loan.configured_identity
+    lender.person_name = store_loan.person_name
 
 
 class Local(base.Case):
     def setUp(self):
         super().setUp()
         apart(self)
+        lends(self.lender)
         git(self.root, "init", "-q")
 
     def user(self, route="shell"):
@@ -77,7 +84,7 @@ class Local(base.Case):
 
     def test_it_is_read_once_and_again_after_a_refresh(self):
         self.named("Primeiro")
-        with mock.patch.object(directory, "configured_identity", wraps=directory.configured_identity) as read:
+        with mock.patch.object(self.lender, "configured_identity", wraps=store_loan.configured_identity) as read:
             self.assertEqual("Primeiro", self.user("frame")["name"])
             self.named("Segundo")
             self.assertEqual("Primeiro", self.user()["name"])
@@ -94,6 +101,7 @@ class UnderAHost(hosting.Case):
     def setUp(self):
         super().setUp()
         apart(self)
+        lends(self.lender)
         git(self.root, "init", "-q")
         git(self.root, "config", "user.name", "Maquina Sentinela")
         git(self.root, "config", "user.email", "sentinela@example.invalid")
@@ -107,7 +115,7 @@ class UnderAHost(hosting.Case):
 
     def test_the_machines_git_identity_is_in_no_answer(self):
         portal = self.embedded()
-        with mock.patch.object(directory, "configured_identity") as configured, \
+        with mock.patch.object(self.lender, "configured_identity") as configured, \
                 mock.patch.object(directory, "git_identity") as author:
             for who in self.people:
                 for target in ("/api/frame", "/api/shell", "/api/search", "/api/send", "/api/panels/notes/list"):

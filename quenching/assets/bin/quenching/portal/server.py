@@ -80,8 +80,6 @@ from quenching.portal.panel import (ACTIONS, HOST_WRITES, Action, Caller, Panel,
                                     weight)
 from quenching.portal.panels import all_panels
 from quenching.portal.words import Written, language as spoken, noted, speaking, tr
-from quenching.specs import directory
-from quenching.specs.config import load_config
 
 STORE = "portal.store"  # the capability name `cq` lends under
 TOKEN_HEADER = "X-Quenching-Token"
@@ -834,24 +832,26 @@ class Portal:
         hosted = self.caller_of is not None
         if hosted and not (directed and caller and caller.person):
             return {}
-        name, email = ("", "") if hosted else self._git_user()
-        person = ""
-        if directed:
+        identity = None if hosted else self.read_identity()
+        if not (hosted or identity):
+            return {}                       # a store that cannot say who writes to it names nobody
+        name, email = identity or ("", "")
+        person, directory = "", getattr(self.lender, "person_name", None)
+        if directed and directory is not None:
             try:
-                people = load_config(self.root).get("people") or []
-                actor = next((p for p in people if p["id"] == caller.person), None) if hosted else \
-                    directory.match_actor(people, override=os.environ.get(directory.ACTOR_ENV),
-                                          name=name, email=email)["actor"]
-                person = str(actor["name"] or actor["id"]) if actor else ""
+                person = directory(self.root, name, email, caller.person if hosted else "")
             except Exception:  # noqa: BLE001 — a directory that cannot be read names nobody
                 pass
         if hosted:
             name, person = person or caller.person, ""
         return {"user": {"name": _without_mail(name), "person": _without_mail(person)}}
 
-    def _git_user(self) -> tuple[str, str]:
-        if self._identity is None:
-            self._identity = directory.configured_identity(self.root)
+    def read_identity(self) -> tuple[str, str] | None:
+        """git's name and e-mail for a loopback portal, read once and again after a refresh; `cq portal serve` reads
+        them as it starts, so no page waits for it."""
+        configured = getattr(self.lender, "configured_identity", None)
+        if self._identity is None and self.caller_of is None and configured is not None:
+            self._identity = configured(self.root)
         return self._identity
 
     def frame(self) -> dict:
@@ -1366,6 +1366,7 @@ def cmd_serve(args) -> int:
     portal = server.portal
     url = url_of(portal)
     why = portal.writes_blocked()
+    portal.read_identity()
     emit(as_json, {"ok": True, "url": url, "host": host, "port": portal.port, "root": root,
                    "backend": getattr(store, "name", ""), "writable": not why,
                    "readOnlyReason": why},
