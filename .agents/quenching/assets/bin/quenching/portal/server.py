@@ -136,6 +136,14 @@ def assets_dir() -> Path | None:
     return None
 
 
+_MAIL_DOMAIN = re.compile(r"(?<=[^\s@<(])@[^\s@<>()]+")
+
+
+def _without_mail(name: str) -> str:
+    """A name as the page shows it: an e-mail in it keeps only what comes before the `@`."""
+    return _MAIL_DOMAIN.sub("", name).strip()
+
+
 def _encoded(obj) -> bytes:
     return json.dumps(obj, ensure_ascii=False).encode("utf-8", "backslashreplace")
 
@@ -326,9 +334,11 @@ class Portal:
         extensions = tuple(extensions)
         with speaking(self._language({})):       # what a panel says of itself is read once, here
             self.mounted = mount(extensions, {p.id for p in all_panels()} if extensions else set())
-        self.panels = [*self._core(panels, core), *self.mounted.panels]
+        kept = {guest.id for guest in self.mounted.panels}       # one that was there before the core's own of that id
+        self.panels = [*(p for p in self._core(panels, core) if p.id not in kept), *self.mounted.panels]
         self.assets = assets if assets is not None else assets_dir()
         self.lock = threading.RLock()
+        self._identity: tuple[str, str] | None = None       # git's name and e-mail, until a refresh
         #: (`_who`, route, key) of each written form, the oldest first -> (digest of the body, status, what it created)
         self._written: dict = {}
         self._answered: dict = {}       # the same key -> (digest, answer, bytes, language), while its text is kept
@@ -498,7 +508,9 @@ class Portal:
         return PortalContext(self.root, os.path.basename(os.path.normpath(self.root)) or self.root,
                              store=None if guest else self.store,
                              read_only=bool(self.writes_blocked(guest)) and not writable,
-                             caller=_CALLER.get(), language=spoken())
+                             caller=_CALLER.get(), language=spoken(),
+                             settings=None if guest else self.mounted.settings,
+                             help=None if guest else self.mounted.help)
 
     def panel(self, panel_id: str) -> Panel | None:
         return next((p for p in self.panels if p.id == panel_id), None)
@@ -716,6 +728,7 @@ class Portal:
     def refresh(self) -> dict:
         """Bring the store up to date, waiting for the network; `storeRead` when it did not answer. Then the extensions'
         panels drop what they keep, so what the page reads next is new too; one that hangs is left behind."""
+        self._identity = None
         renew = getattr(self.lender, "refresh", None)
         if renew is not None:
             renew(self.root)
@@ -814,6 +827,37 @@ class Portal:
         return {**said, "title": tr(said["title"]), "source": tr(said["source"]),
                 "links": [{**link, "title": tr(link["title"])} for link in said["links"]]}
 
+    def _user(self, directed: bool = False) -> dict:
+        """`{"user": {"name", "person"}}`, whom the page is open as, or {} when it names nobody; `directed` reads the
+        store's directory too. A host's caller is the person the host names, and git is never asked for one. No
+        e-mail leaves here."""
+        caller = _CALLER.get()
+        hosted = self.caller_of is not None
+        if hosted and not (directed and caller and caller.person):
+            return {}
+        identity = None if hosted else self.read_identity()
+        if not (hosted or identity):
+            return {}                       # a store that cannot say who writes to it names nobody
+        name, email = identity or ("", "")
+        person, directory = "", getattr(self.lender, "person_name", None)
+        if directed and directory is not None:
+            try:
+                person = directory(self.root, name, email, caller.person if hosted else "")
+            except Exception:  # noqa: BLE001 — a directory that cannot be read names nobody
+                pass
+        if hosted:
+            name, person = person or caller.person, ""
+        return {"user": {"name": _without_mail(name), "person": _without_mail(person)}}
+
+    def read_identity(self) -> tuple[str, str] | None:
+        """git's name and e-mail for a loopback portal, read once and again after a refresh; `cq portal serve` reads
+        them as it starts, so no page waits for it."""
+        configured = getattr(self.lender, "configured_identity", None)
+        found = self._identity          # a refresh may drop it while this request uses it
+        if found is None and self.caller_of is None and configured is not None:
+            found = self._identity = configured(self.root)
+        return found
+
     def frame(self) -> dict:
         """The shell with nothing counted yet: no verb and no lock, so the page draws its navigation at
         once while `shell` reads the store."""
@@ -821,7 +865,7 @@ class Portal:
         rows = [{**self._described(panel), "summary": {"state": "unknown", "waiting": 0, "text": "",
                                                        "source": tr(panel.source), "reason": ""}}
                 for panel in self.panels]
-        return {**self._frame(ctx, rows), "inbox": [], "today": [], "cards": [], **self._denied()}
+        return {**self._frame(ctx, rows), "inbox": [], "today": [], "cards": [], **self._user(), **self._denied()}
 
     def _frame(self, ctx: PortalContext, rows: list[dict]) -> dict:
         found = brand.read(self.root)
@@ -867,6 +911,7 @@ class Portal:
                         missed.append({"panel": rows[-1]["title"], "reason": why})
                     if type(panel).card is not Panel.card:
                         cards.extend(self._card(panel, ctx))
+            user = self._user(directed=True)
         for guest, question in asked:
             summary, items, events = self._answer_of(guest, question, until)
             rows.append({**guest.describe(), "summary": summary})
@@ -882,7 +927,7 @@ class Portal:
         for item in inbox:
             if f"{item['panel']}/{item['action'].get('write')}" in denied.get("denied", {}):
                 item["action"] = {}
-        return {**self._frame(ctx, rows), "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
+        return {**self._frame(ctx, rows), **user, "inbox": inbox, "today": today[:MAX_TODAY], "cards": cards,
                 **self._store_read(), **({"today_since": since} if since else {}),
                 **({"today_unread": missed} if missed else {}), **self._unsent(ctx), **denied}
 
@@ -1325,6 +1370,7 @@ def cmd_serve(args) -> int:
     portal = server.portal
     url = url_of(portal)
     why = portal.writes_blocked()
+    portal.read_identity()
     emit(as_json, {"ok": True, "url": url, "host": host, "port": portal.port, "root": root,
                    "backend": getattr(store, "name", ""), "writable": not why,
                    "readOnlyReason": why},

@@ -20,7 +20,7 @@ from quenching.common.config import find_repo_root, keeps_git_store, repository_
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import PLAIN, own_streams, say
-from quenching.specs import claims, members, roles
+from quenching.specs import claims, directory, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
                                           transport_read_only)
@@ -40,9 +40,9 @@ from quenching.specs.parse.sections import OMITTED_LINE
 # The store's listing, its derived documents and the page being read are kept by the process: one verb at a time.
 _STDIO = threading.RLock()
 # The verbs that only read (`section` with `--write` is a write), whose answer may be reused.
-_READS = frozenset({"activity", "effort", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
+_READS = frozenset({"activity", "effort", "findings", "flow", "forecast", "list", "milestones", "notes", "okrs", "projects", "rank",
                     "schedule", "section", "show", "status", "steps", "waiting",
-                    "compositions", "verdicts", "scopes"})
+                    "compositions", "verdicts", "scopes", "closings"})
 # (root, argv, reader or caller) -> (signature, foreign stores read, payload as JSON, PR answers it was built on or None)
 _ANSWERS: dict = {}
 #: Who the request being served is for, where a host answers for people (`acting`): keys every kept answer.
@@ -328,12 +328,30 @@ def _scopes(root: str, ids: list[str]) -> int:
     return 0
 
 
+def _closings(root: str, ids: list[str]) -> int:
+    """Prints `{"ok": true, "closings": {id: day}}`: the local day of each spec's last `archive` event, from the one
+    kept read of the activity feed (`forecast.feed_events`). `ids` is not used."""
+    from quenching.specs.forecast import departure_of, feed_events
+    backend, err = open_backend(root)
+    if not err:
+        try:
+            found = {spec: day for spec, events in feed_events(backend).items()
+                     if (day := departure_of({}, events)[0])}
+        except BackendRefusal as refused:
+            err = refused.err
+    if err:
+        say(json.dumps({**err, "ok": False}, ensure_ascii=False))
+        return 2
+    say(json.dumps({"ok": True, "closings": found}, ensure_ascii=False))
+    return 0
+
+
 def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dict]:
     """`(exit, payload)` of `cq specs <argv> --json` on the store at `root`, run in this process
     the way the MCP server runs it: the same parser, role check and refusal codes as the CLI.
-    Output that is not one JSON object is the refusal `sp-portal-verb`. `compositions <id>...`, `verdicts <id>...` and
-    `scopes <milestone>...` are the loan's own reads, no verbs of `cq specs` (`_compositions`, `_verdicts`,
-    `_scopes`)."""
+    Output that is not one JSON object is the refusal `sp-portal-verb`. `compositions <id>...`, `verdicts <id>...`,
+    `scopes <milestone>...` and `closings` are the loan's own reads, no verbs of `cq specs` (`_compositions`,
+    `_verdicts`, `_scopes`, `_closings`)."""
     from quenching.specs.commands.cli import main
     from quenching.specs.notehint import muted     # a panel shows no hint, so none is spent
     out, err = io.StringIO(), io.StringIO()
@@ -368,7 +386,8 @@ def verb(root: str, argv: list[str], stdin: str | None = None) -> tuple[int, dic
                 try:
                     # `--json` right after the verb (and its subverb), so an argv that ends in `-- <text>` stays text
                     head = 2 if argv[:1] == ["link"] else 1
-                    own = {"compositions": _compositions, "verdicts": _verdicts, "scopes": _scopes}.get(argv[0] if argv else "")
+                    own = {"compositions": _compositions, "verdicts": _verdicts, "scopes": _scopes,
+                           "closings": _closings}.get(argv[0] if argv else "")
                     code = own(root, argv[1:]) if own else \
                         main(["--root", root, *argv[:head], "--json", *argv[head:]])
                 except SystemExit as exc:
@@ -630,6 +649,20 @@ def writes_blocked() -> str:
 def host_refusal(root: str, write: str) -> dict | None:
     """Why the person of this request may not make `write` through a host, or None (`roles.host_refusal`)."""
     return roles.host_refusal(write, ACTING.get() or "", load_config(root))
+
+
+def configured_identity(root: str) -> tuple[str, str]:
+    """The `(name, email)` git is configured with at `root`, "" for what is not."""
+    return directory.configured_identity(root)
+
+
+def person_name(root: str, name: str, email: str, person: str = "") -> str:
+    """What the directory calls `person`, or, with none given, the person that git identity is, matched as
+    `cq specs whoami` does; "" when it has nobody."""
+    people = load_config(root).get("people") or []
+    actor = next((p for p in people if p["id"] == person), None) if person else directory.match_actor(
+        people, override=os.environ.get(directory.ACTOR_ENV), name=name, email=email)["actor"]
+    return str(actor["name"] or actor["id"]) if actor else ""
 
 
 def guard(action: str, root: str) -> tuple[dict | None, dict | None]:
