@@ -1,0 +1,48 @@
+# /quenching-specs execute — 3b. The recap before the go
+
+Loaded only when [step 3](.agents/skills/quenching-specs/references/specs-execute/step-3-settle-the-approval.md)
+finds a `ready` spec with `approved` unset, outside `autonomous`. It lets the person see how the spec
+was developed, and change it, before the approval.
+
+**1. Read.** The base comes from `git_read(verb="base")`, unless already in hand:
+
+```text
+specs_read(verb="section", spec=<id>, headings=["Problem", "Proposal", "Out of Scope", "Impact", "Design", "Alternatives Considered", "Open Decisions", "Risks", "Tasks"])
+```
+
+```bash
+git fetch origin <base>
+git log --oneline --no-merges --since="<records.refined.date>T00:00:00" origin/<base> -- <each path of the tasks' files:>
+```
+
+Keep the `T00:00:00`: with a bare date git counts from the current time of day. No `refined` record
+→ use the spec's `date`. No path declared, or git failed → the recap says the changes were not measured.
+
+**2. Show the recap**, at most 40 lines, in the conversation language and in plain words, for a
+person who did not follow the development:
+
+- **Problem and result** — what is wrong today and what will be true after the build.
+- **Decisions** — each with its reason, the alternative left out and who took it: a person or an
+  agent, as the spec records it, else `not recorded`.
+- **Assumptions**, and **open decisions** with their recommendation.
+- **Out of scope**.
+- **Risks and cost** — the accepted risks, the task count and the `verification` policy.
+- **Changed since <date>** — the commits that touch what the spec will change, and any that puts a
+  decision in doubt.
+
+Write `none` for an empty item. What does not fit is cut from the least consequential decisions, with
+how many were left out. Close on the spec's `path`.
+
+**3. Ask**, in one question ([questions.md](.agents/quenching/references/specs-develop/questions.md)
+§The four shared mechanics §1), recommending what the recap supports. A sub-agent with no question
+tool returns `STATE: blocked` with `NOTE: needs-human:` carrying it.
+
+- **Approve** → `specs_write(verb="record", spec=<id>, name="approved", by="human-in-context")`, which
+  writes the date and that `by`: the yes is the go, so the stamp never asks it again.
+- **Refine** → take which decisions and what is wrong with them, then run
+  [develop](.agents/skills/quenching-specs/references/develop.md) from step 3 to step 7 with that as
+  its refine ask. Skip its step 8: this question is its close. Then start again at 1, showing first
+  what changed. A spec that is no longer `ready` goes back to step 3.
+- **Stop** → end the run and write nothing more. A refinement already made stays in the spec: say so.
+
+**Done when:** the person approved and the stamp is written, or the run ended on their stop.

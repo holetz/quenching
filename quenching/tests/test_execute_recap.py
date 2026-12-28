@@ -1,0 +1,61 @@
+"""Structure of the recap `execute` shows before it asks for a missing approval.
+
+It pins what breaks: the recap is reached from step 3 alone, the approval is settled before the
+claim, an `autonomous` run never reaches it, the person has the three answers, and the `git log`
+date carries a time. How the recap reads is not pinned; see
+`docs/standards/quality/prose-verify-pins-wording.md` §What a surface test may pin.
+"""
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+import _paths  # noqa: F401 — must precede the `quenching` import in _surface
+from _surface import assert_tool_call
+
+ROOT = Path(__file__).resolve().parents[2]
+REFERENCES = ROOT / "quenching/skills/quenching-specs/references"
+STEPS = REFERENCES / "specs-execute"
+RECAP = "step-3b-recap.md"
+
+
+def read(name: str) -> str:
+    return (STEPS / name).read_text(encoding="utf-8")
+
+
+class ExecuteRecapTests(unittest.TestCase):
+    def test_only_step_3_loads_the_recap(self):
+        citing = [p.name for p in sorted(REFERENCES.rglob("*.md"))
+                  if RECAP in p.read_text(encoding="utf-8")]
+        self.assertEqual(["step-3-settle-the-approval.md"], citing)
+
+    def test_the_autonomous_run_blocks_with_no_recap(self):
+        bullet = re.search(r"- \*\*`approved` unset\*\*.*?(?=\n- )",
+                           read("step-3-settle-the-approval.md"), re.S).group(0)
+        self.assertIn(RECAP, bullet)
+        self.assertIn("Under `autonomous`", bullet)
+        self.assertIn("STATE: blocked", bullet)
+
+    def test_the_approval_is_settled_before_the_claim(self):
+        step_2 = read("step-2-tree-isolation-state.md")
+        self.assertLess(step_2.index("step-3-settle-the-approval.md"),
+                        step_2.index('specs_external(verb="claim_acquire"'))
+
+    def test_the_person_approves_refines_or_stops(self):
+        recap = read(RECAP)
+        answers = re.findall(r"(?m)^- \*\*(\w+)\*\* →", recap)
+        self.assertEqual(["Approve", "Refine", "Stop"], answers)
+        assert_tool_call(self, recap, "specs_write", verb="record",
+                         contains=('name="approved"', 'by="human-in-context"'))
+        self.assertIn("references/develop.md", recap)
+
+    def test_the_log_date_carries_a_time(self):
+        # A bare `--since=<date>` takes the current time of day and drops that day's commits.
+        since = re.search(r'--since="([^"]+)"', read(RECAP))
+        self.assertIsNotNone(since)
+        self.assertTrue(since.group(1).endswith("T00:00:00"), since.group(1))
+
+
+if __name__ == "__main__":
+    unittest.main()

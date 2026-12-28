@@ -18,10 +18,10 @@ of [execution-delegation.md](.agents/quenching/references/specs-execute/executio
 - **`next` reports `write_section`** → the ready gate is not met. Ask for no approval: `record approved`
   refuses an unready spec. Name the missing or malformed sections, route to
   `/quenching-specs develop <id>`, then stop.
-- **`approved` unset** → ask for it inline, in one question showing what the spec commits to, and
-  on a yes stamp it `by=human-in-context` (`specs_write(verb="record", spec=<id>, name="approved", by="human-in-context")`,
-  which writes the date and that `by`): the yes is the go, so the stamp never asks it again. **Never refuse over it.** A no ends the run cleanly. **Under `autonomous`, `approved`
-  unset is a real block**: never ask, never stamp — return `STATE: blocked` with `NOTE: needs-human:
+- **`approved` unset** → show the recap and ask: run it from
+  [step-3b-recap.md](.agents/skills/quenching-specs/references/specs-execute/step-3b-recap.md) — read that file whole now, and not otherwise.
+  **Never refuse over it.** A stop ends the run cleanly. **Under `autonomous`, `approved`
+  unset is a real block**: no recap, never ask, never stamp — return `STATE: blocked` with `NOTE: needs-human:
   approval is develop's`.
 - **Every task already `- [x]`** → say so and offer to chain into `/quenching-specs conclude` (step 7).
 - **`[!]` blocked tasks** → name them and their reasons up front. They were tried and stopped, not
