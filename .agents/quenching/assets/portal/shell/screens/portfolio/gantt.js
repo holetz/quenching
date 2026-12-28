@@ -79,7 +79,7 @@ const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", 
 // `concluded` é a spec arquivada sem prova de que ficou sem merge, diga o que disser o estado (uma não lida também);
 // `hidden`, a concluída que o painel manda não desenhar: sai das linhas e da tabela, nunca das contas. Uma feature com
 // story ainda aberta não está concluída, e fica.
-const closed = (i) => Boolean(i.concluded) || ["done", "dropped"].includes(i.state);
+const isConcluded = (i) => Boolean(i.concluded) || ["done", "dropped"].includes(i.state);
 const drawn = (i) => !i.hidden;
 const visible = (rows) => rows.filter((r) => drawn(r.item));
 
@@ -121,7 +121,7 @@ export function groupsOf(data, mode, filters) {
     const work = all.filter((s) => s.level !== "release");
     const done = work.filter((s) => s.state === "done").length;
     const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
-    const open = f.state !== "dropped" && !all.every(closed);
+    const open = f.state !== "dropped" && !all.every(isConcluded);
     return { item: { ...f, span: range, state, hidden: f.hidden && !open, concluded: f.concluded && !open,
       tasks: work.length ? { done, total: work.length } : f.tasks }, units: work.length ? work : null, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
@@ -188,7 +188,7 @@ function alsoText(data, id, here) {
 function loadRows(data, count, filters) {
   // Só o trabalho começado conta: o que espera não está na mão de ninguém.
   const items = Object.values(data.items).filter((i) => shown(i) && !shown(i).kinds.includes("waiting")
-    && !closed(i) && i.person
+    && !isConcluded(i) && i.person
     && (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team));
   const byTeam = new Map();
   items.forEach((i) => {
@@ -372,8 +372,8 @@ export function GanttView({ tick }) {
       const axis = scale(dates, d.today, zoom, all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : [])));
       const lines = active === "carga" ? loadRows(d, count, filters).flatMap((t) => t.people.flatMap((p) => p.own)) : groups.flatMap((g) => g.rows.map((r) => r.item));
       const heads = active === "marcos" ? trn("{n} marco", "{n} marcos", groups.length) : active === "epicos" ? trn("{n} épico", "{n} épicos", groups.filter((g) => g.key !== "none").length) : trn("{n} time", "{n} times", groups.length);
-      const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.filter((r) => !closed(r.item)).map((r) => r.item.id))).size)
-        : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !closed(r.item)).length, 0));
+      const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.filter((r) => !isConcluded(r.item)).map((r) => r.item.id))).size)
+        : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !isConcluded(r.item)).length, 0));
       return html`
       <${Checking} n=${d.checking} />
       <div class="toolbar">
