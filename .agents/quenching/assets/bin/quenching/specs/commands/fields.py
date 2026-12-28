@@ -574,7 +574,7 @@ def cmd_record(args, root: str, out: Emitter) -> int:
     """Read or merge ONE frontmatter record, through the backend.
 
     The seven records were the last thing the command surface wrote by editing the file at
-    its path — `triage` stamping `priority`, `isolate` stamping `branch`, `conclude`
+    its path — the autopilot stamping `priority`, `isolate` stamping `branch`, `conclude`
     stamping `merge`. That is a path write, so it worked only while the backend happened to
     be `files`; against GitHub there is no file to edit.
 

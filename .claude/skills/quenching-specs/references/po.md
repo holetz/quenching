@@ -13,7 +13,7 @@ the management contract, and every write it wants is a **proposal** the human co
 conversation: the class of service and the cost of delay of a critical demand, a due from the
 forecast, a split into members, a scope, the next items of the ranking made ready to build.
 
-**It proposes.** Reordering the front is `/quenching-specs triage`'s, the go of a
+**It proposes.** Reordering the front is `/quenching-specs autopilot`'s, the go of a
 spec is `/quenching-specs develop`'s, and building is `/quenching-specs execute`'s; this flow names
 them as next steps, with the exact argument.
 
@@ -103,12 +103,12 @@ row was touched.
 ### 7. Report
 One short report in the conversation language: what was answered, each row written (spec id,
 verb, value), each row refused or left, every `insufficient-history` met, and the next steps
-(`/quenching-specs triage`, `/quenching-specs develop <id>`) with their arguments.
+(`/quenching-specs autopilot`, `/quenching-specs develop <id>`) with their arguments.
 **Done when:** the report is shown.
 
 ## Invariants
 
 - The human's OK on the table that shows the write comes first, and a write is a row that table showed; §What is new for you adds two that follow the answer: a reply in the person's words and the read mark of what was shown and replied.
 - Every number comes from a payload of this conversation; `insufficient-history` is said as such.
-- `priority` and `approved` belong to `triage` and `develop`; `execute`, `conclude`, a push and a merge are other flows'.
+- `priority` and `approved` belong to `autopilot` and `develop`; `execute`, `conclude`, a push and a merge are other flows'.
 - A write carries no e-mail and no override the human did not state.

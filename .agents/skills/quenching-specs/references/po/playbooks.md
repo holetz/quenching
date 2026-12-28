@@ -56,9 +56,9 @@ shown before anything is written:
 | `specs_write(verb="note", target=<id>, subject="<subject>", reply=<id>, by="human-in-context", text=<text>)` | the person's own answer to a question, as §What is new for you rules it | `capture` |
 | `specs_write(verb="note_read", ids=["<id>"])` | the shown notes, read for the current person | — |
 
-**Two writes belong to other flows.** Reordering the front (`priority`) is `/quenching-specs triage`'s
+**Two writes belong to other flows.** Reordering the front (`priority`) is `/quenching-specs autopilot`'s
 and the go of a spec (`approved`) is `/quenching-specs develop`'s: the agent names the flow and the
-exact argument (`/quenching-specs triage`, `/quenching-specs develop 812`) as a next step, outside the table. A spec body beyond the captured `## Problem` is `develop`'s too: the agent drafts it in the
+exact argument (`/quenching-specs autopilot`, `/quenching-specs develop 812`) as a next step, outside the table. A spec body beyond the captured `## Problem` is `develop`'s too: the agent drafts it in the
 conversation and hands the draft to that flow.
 
 ## The guard rails
@@ -115,7 +115,7 @@ For "many demands, the critical ones get lost":
    ones' `## Problem`. A duplicate becomes a `discover` line on the existing spec; an overlap is named by both ids for the human.
 5. **Routing.** A capture proposes `team`/`area` from `specs_read(verb="areas", path=<path>)` when the
    demand names a path, else from the human's words; unknown stays unset.
-6. Reordering what the rows show is `/quenching-specs triage`'s: name it as the next step.
+6. Reordering what the rows show is `/quenching-specs autopilot`'s: name it as the next step.
 
 ## Deadlines
 
@@ -134,7 +134,7 @@ For "setting deadlines is hard":
 - **The dues at risk.** `specs_read(verb="forecast", dues=True)` lists the declared dues in rank
   order with their `risk`; quote its `assumption` (the queue is served in rank order) beside every
   row it grounds. A row `at-risk` or worse is proposed as one of three moves: a later `due` (the
-  p85 date), a `milestone` with room, or a reorder routed to `/quenching-specs triage`.
+  p85 date), a `milestone` with room, or a reorder routed to `/quenching-specs autopilot`.
 - **A fixed date the human brings** is checked before it is written:
   `specs_read(verb="forecast", epic=<id>, due=<date>)` gives its `probabilityByDue`, and the row
   says it.
@@ -168,7 +168,7 @@ For "preparing specs, epics and tracks per team and per person without a PO":
   ready without the go. For each, propose what would let it start: the scope rows above, a split,
   a due from `specs_read(verb="forecast", items=<the item's position in that ranking>, team=<team>)` (or `epic=<id>` for a member of a composite; `forecast` with no question is refused), and the next step that is another flow's
   (`/quenching-specs develop <id>` for the body and the go). Stop at the first items the team can
-  take; the ranking itself stays `/quenching-specs triage`'s.
+  take; the ranking itself stays `/quenching-specs autopilot`'s.
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans", limit=200)` per member, all pages, set
   against the team's recent throughput (`specs_read(verb="flow", team=<team>)`), shows who is
   overloaded; propose moving `assignees`, never hours.
@@ -202,7 +202,7 @@ The weekly briefing, for a team (`team=<id>`) or the person asking (`person="@me
    names. Each answer is one `integrationDecision` row, written with `by: "human"` and today's
    `date`; a revert is only recorded here, and `/quenching-git revert spec:<id>` is its next step.
 6. **What to decide** — one proposal table built from 1–5 under §The proposal, and the next steps
-   that are other flows' (`/quenching-specs triage`, `/quenching-specs develop <id>`).
+   that are other flows' (`/quenching-specs autopilot`, `/quenching-specs develop <id>`).
 
 The briefing is short: a line per fact, with its spec id and source verb; say each
 `insufficient-history` block as such.

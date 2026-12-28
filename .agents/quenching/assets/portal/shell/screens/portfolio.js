@@ -39,22 +39,18 @@ function Waves({ row, span }) {
 const sizeText = (row) => [row.size.features ? trn("{n} feature", "{n} features", row.size.features) : "",
   trn("{n} story", "{n} stories", row.size.stories), row.size.releases ? trn("{n} release", "{n} releases", row.size.releases) : "", ...row.types.filter((t) => ["hotfix", "defect", "bug"].includes(t.id)).map((t) => `${t.count} ${t.name.toLowerCase()}`)].filter(Boolean).join(" · ");
 
-function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
+function EpicRow({ row, open, onToggle, team, person, pick }) {
   const [word, tone] = HEALTH[row.health];
-  const writes = (pick ? 1 : 0) + (rankable ? 1 : 0);   // as colunas de seleção e de mover
+  const writes = pick ? 1 : 0;   // a coluna de seleção
   const span = 7 + (team ? 1 : 0) + (person ? 1 : 0) + writes;
-  const select = html`${pick ? html`<td><input type="checkbox" checked=${pick.on} aria-label=${tr("Selecionar {title}", { title: row.title })} onChange=${pick.toggle} /></td>` : null}
-    ${rankable ? html`<td>${drag ? html`<button type="button" class="handle" draggable="true" aria-label=${tr("Mover {title}: arraste, ou Alt e as setas", { title: row.title })} title=${tr("Arraste para mudar a prioridade (Alt + ↑ ↓)")}
-      onDragStart=${(e) => { e.dataTransfer.setData("text/plain", row.id); e.dataTransfer.effectAllowed = "move"; drag.start(row.id); }} onDragEnd=${drag.end}
-      onKeyDown=${(e) => { if (e.altKey && ["ArrowUp", "ArrowDown"].includes(e.key)) { e.preventDefault(); drag.step(row.id, e.key === "ArrowUp" ? -1 : 1); } }}>⠿</button>` : null}</td>` : null}`;
-  const over = drag ? { onDragOver: (e) => e.preventDefault(), onDrop: (e) => { e.preventDefault(); drag.drop(row.id); } } : {};
+  const select = pick ? html`<td><input type="checkbox" checked=${pick.on} aria-label=${tr("Selecionar {title}", { title: row.title })} onChange=${pick.toggle} /></td>` : null;
   const name = html`<span class="pf-name"><a href=${taskHref("epic:" + row.id)}>${row.title}</a>
     <span class="pf-size">${row.tags.map((t) => html`<${Tag}>${t}<//>`)}<span>#${row.id}${row.error ? "" : ` · ${sizeText(row)}`}</span></span></span>`;
   if (row.error) {
-    return html`<tr class="pf-row" data-epic=${row.id} ...${over}>${select}<td></td><td class="num">${String(row.position).padStart(2, "0")}</td><td>${name}</td>
+    return html`<tr class="pf-row" data-epic=${row.id}>${select}<td></td><td class="num">${String(row.position).padStart(2, "0")}</td><td>${name}</td>
       <td colspan=${span - 3 - writes}><${Pill} tone="attention" class="pill tone-attention wrap">${tr("Sem leitura: {error}", { error: row.error })}<//></td></tr>`;
   }
-  return html`<tr class="pf-row" data-epic=${row.id} ...${over}>${select}
+  return html`<tr class="pf-row" data-epic=${row.id}>${select}
       <td><button type="button" class="fold" aria-expanded=${open} aria-label=${open ? tr("Recolher as ondas de {title}", { title: row.title }) : tr("Abrir as ondas de {title}", { title: row.title })} onClick=${onToggle}>${open ? "▾" : "▸"}</button></td>
       <td class="num"><strong>${String(row.shown || row.position).padStart(2, "0")}</strong></td>
       <td>${name}</td>
@@ -68,9 +64,8 @@ function EpicRow({ row, open, onToggle, team, person, pick, rankable, drag }) {
     </tr>${open ? html`<${Waves} row=${row} span=${span} />` : null}`;
 }
 
-function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone }) {
+function Epics({ rows, milestones, teamable, allTeams, onDone }) {
   const [picked, setPicked] = useState([]);
-  const [dragged, setDragged] = useState("");
   const [shutGroups, setShut] = useState([]);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
@@ -116,20 +111,9 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
     }
     onDone();
   };
-  const move = (id, target, place) => run("rank", { spec: id, [place]: target, version });
-  // Arrastar muda a prioridade, então só vale com a tabela na ordem do ranking.
-  const drag = rankable && mode === "none" ? {
-    start: setDragged, end: () => setDragged(""),
-    drop: (target) => {
-      if (!dragged || dragged === target) return;
-      const order = shown.map((r) => r.id);
-      move(dragged, target, order.indexOf(dragged) < order.indexOf(target) ? "after" : "before");
-    },
-    step: (id, delta) => { const target = shown[shown.findIndex((r) => r.id === id) + delta]; if (target) move(id, target.id, delta < 0 ? "before" : "after"); },
-  } : null;
   const pickable = (id) => (teamable ? { on: picked.includes(id), toggle: () => setPicked(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]) } : null);
-  const columns = 9 + (teamable ? 1 : 0) + (rankable ? 1 : 0);
-  const line = (r) => html`<${EpicRow} key=${r.id} row=${r} open=${open.includes(r.id)} team=${teams.length > 0} person=${people} pick=${pickable(r.id)} rankable=${rankable} drag=${drag}
+  const columns = 9 + (teamable ? 1 : 0);
+  const line = (r) => html`<${EpicRow} key=${r.id} row=${r} open=${open.includes(r.id)} team=${teams.length > 0} person=${people} pick=${pickable(r.id)}
     onToggle=${() => setOpen(open.includes(r.id) ? open.filter((x) => x !== r.id) : [...open, r.id])} />`;
   return html`<section class="card card-flush" aria-label=${tr("Épicos")} data-test="epics">
     <div class="toolbar table-bar">
@@ -147,7 +131,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
         <option value="">${tr("Escolha…")}</option>${allTeams.map((t) => html`<option value=${t.id}>${t.name}</option>`)}</select></label>` : null}
       <button type="button" class="btn btn-small" onClick=${() => setPicked([])}>${tr("Limpar seleção")}</button></div>` : null}
     ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
-    <div class="scroll-x"><table class="table pf-table"><thead><tr>${teamable ? html`<th><span class="sr-only">${tr("Selecionar")}</span></th>` : null}${rankable ? html`<th><span class="sr-only">${tr("Mover")}</span></th>` : null}<th><span class="sr-only">${tr("Ondas")}</span></th><th>#</th><th>${tr("Épico")}</th>${teams.length ? html`<th>${tr("Time")}</th>` : null}${people ? html`<th>${tr("Responsável")}</th>` : null}
+    <div class="scroll-x"><table class="table pf-table"><thead><tr>${teamable ? html`<th><span class="sr-only">${tr("Selecionar")}</span></th>` : null}<th><span class="sr-only">${tr("Ondas")}</span></th><th>#</th><th>${tr("Épico")}</th>${teams.length ? html`<th>${tr("Time")}</th>` : null}${people ? html`<th>${tr("Responsável")}</th>` : null}
         <th>${tr("Progresso")}</th><th>${tr("Próximo marco")}</th><th>${tr("Saúde")}</th><th>${tr("Próximo passo")}</th></tr></thead>
       <tbody>${sections.filter((s) => s.list.length).map((s) => {
         const shut = shutGroups.includes(s.key);
@@ -159,7 +143,7 @@ function Epics({ rows, milestones, rankable, teamable, allTeams, version, onDone
     <div class="legend"><span><span class="swatch seg-done"></span>${tr("Stories concluídas")}</span><span><span class="swatch seg-build"></span>${tr("Execução e revisão")}</span>
       <span><span class="swatch seg-design"></span>${tr("Desenho e triagem")}</span><span><span class="swatch seg-blocked"></span>${tr("Bloqueada")}</span>
       <span><span class="swatch seg-unmerged"></span>${tr("Sem merge")}</span><span><span class="swatch seg-unknown"></span>${tr("Não lida")}</span>
-      <span class="end">${tr("A ordem é o ranking que a triagem e os agentes seguem.")}</span></div></section>`;
+      <span class="end">${tr("A ordem é o ranking que o autopilot escreve a cada sessão; o portal só a mostra.")}</span></div></section>`;
 }
 
 function Loose({ specs, epics, writable, onDone }) {
@@ -205,9 +189,8 @@ function PortfolioView({ tick }) {
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} retry=${res.reload} />`)}</div>
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.",
         "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.", d.checking)}</p>` : null}
-      ${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/epic-new", tr("criar épico")], ["portfolio/rank", tr("mudar a ordem")],
-        ["portfolio/epic-team", tr("trocar o time")], ["portfolio/epic-link", tr("ligar a um épico")]]} />` : null}
-      <${Epics} rows=${d.rows} milestones=${d.milestones} rankable=${d.writable && may(d, "portfolio/rank")} teamable=${d.writable && may(d, "portfolio/epic-team")} allTeams=${d.teams} version=${d.version} onDone=${res.reload} />
+      ${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/epic-new", tr("criar épico")], ["portfolio/epic-team", tr("trocar o time")], ["portfolio/epic-link", tr("ligar a um épico")]]} />` : null}
+      <${Epics} rows=${d.rows} milestones=${d.milestones} teamable=${d.writable && may(d, "portfolio/epic-team")} allTeams=${d.teams} onDone=${res.reload} />
       <${Loose} specs=${d.loose} epics=${d.epics} writable=${d.writable && may(d, "portfolio/epic-link")} onDone=${res.reload} />`}<//><//>`;
 }
 

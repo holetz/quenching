@@ -1,4 +1,4 @@
-// A tela "Marcos": as datas combinadas em cartões na ordem da liderança (que os botões e o arrasto mudam), o marco
+// A tela "Marcos": as datas combinadas em cartões por data (o portal não os ordena), o marco
 // escolhido, endereçado por "#/portfolio/marcos/<id>", com motivo, o que o impede, histórico ("pronto quando", o que ele compartilha) e a tabela
 // do que falta, cada story com o motivo de estar ali. As contagens são as do `cq specs milestones`; sem previsão, a
 // tela não escreve previsão. "Executar o que está pronto" mostra o comando para copiar: o portal não inicia processo.
@@ -16,36 +16,15 @@ const countText = (m) => (!m.totals.total ? tr("sem specs") : m.totals.remaining
   : trn("{n} story entregue", "{n} stories entregues", m.totals.total));
 const share = (m) => (m.totals.total ? Math.round((m.totals.done / m.totals.total) * 100) : 0);
 
-function Cards({ list, current, onPick, onOrder }) {
-  const [dragged, setDragged] = useState("");
-  const ids = list.filter((m) => m.orderable).map((m) => m.id);
-  // `ids` na nova ordem, com `id` no lugar `to`.
-  const move = (id, to) => {
-    const next = ids.filter((x) => x !== id);
-    next.splice(to, 0, id);
-    onOrder(next);
-  };
-  return html`<div class="marco-cards" role="group" aria-label=${tr("Marcos na ordem da liderança")}>${list.map((m) => {
-    const at = ids.indexOf(m.id);
-    const movable = Boolean(onOrder && at >= 0);
-    return html`<div class="marco-slot" key=${m.id} draggable=${movable}
-        onDragStart=${(e) => { e.dataTransfer.setData("text/plain", m.id); e.dataTransfer.effectAllowed = "move"; setDragged(m.id); }}
-        onDragEnd=${() => setDragged("")}
-        onDragOver=${(e) => { if (movable && dragged && dragged !== m.id) e.preventDefault(); }}
-        onDrop=${(e) => { e.preventDefault(); if (movable && dragged && dragged !== m.id) move(dragged, at); setDragged(""); }}>
+function Cards({ list, current, onPick }) {
+  return html`<div class="marco-cards" role="group" aria-label=${tr("Marcos por data")}>${list.map((m) => html`<div class="marco-slot" key=${m.id}>
       <button type="button" class="marco-card" data-marco=${m.id} aria-pressed=${m.id === current} onClick=${() => onPick(m.id)}>
         <span class="marco-top"><span class="marco-day num">${dayMonth(m.due) || tr("sem data")}</span>
           ${m.situation ? html`<${Pill} tone=${m.situation.tone}>${m.situation.word}<//>` : null}</span>
-        <span class="marco-name">${m.order ? tr("{order}º · ", { order: m.order }) : ""}${m.name}</span>
+        <span class="marco-name">${m.name}</span>
         ${m.motive ? html`<span class="marco-motive">${m.motive}</span>` : null}
         <span class="marco-track"><span style=${{ width: share(m) + "%" }}></span></span>
-        <span class="marco-count">${countText(m)}${m.impediments ? ` · ${trn("{n} impedimento", "{n} impedimentos", m.impediments)}` : ""}</span></button>
-      ${movable ? html`<span class="marco-moves">
-        <button type="button" class="btn btn-small" data-test="milestone-up" disabled=${at === 0} title=${tr("Mover para cima")}
-          aria-label=${tr("Mover {name} para cima na ordem", { name: m.name })} onClick=${() => move(m.id, at - 1)}>↑</button>
-        <button type="button" class="btn btn-small" data-test="milestone-down" disabled=${at === ids.length - 1} title=${tr("Mover para baixo")}
-          aria-label=${tr("Mover {name} para baixo na ordem", { name: m.name })} onClick=${() => move(m.id, at + 1)}>↓</button></span>` : null}</div>`;
-  })}</div>`;
+        <span class="marco-count">${countText(m)}${m.impediments ? ` · ${trn("{n} impedimento", "{n} impedimentos", m.impediments)}` : ""}</span></button></div>`)}</div>`;
 }
 
 const changed = (value) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? dayMonth(value) : value);
@@ -116,7 +95,6 @@ function Stories({ m }) {
 }
 
 export function MarcosView({ tick, item: id }) {
-  const [error, setError] = useState("");
   const pick = (next) => { location.hash = milestoneHref(next); };
   const [asking, setAsking] = useState("");
   // The milestone and the date on screen when the dialog opened: a refresh may select another one meanwhile, and what is
@@ -133,24 +111,15 @@ export function MarcosView({ tick, item: id }) {
     if (done.milestone && name === "milestone-new") pick(done.milestone);
     res.reload();
   };
-  const reorder = async (order) => {
-    setError("");
-    try {
-      await write("milestone-order", { order, version: data.version });
-    } catch (e) {
-      setError(e.message);
-    }
-    res.reload();
-  };
   const actions = html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>
     ${data && data.writable && may(data, "portfolio/milestone-new") ? html`<button type="button" class="btn primary" onClick=${() => setAsking("new")}>${tr("Novo marco")}</button>` : null}`;
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Marcos") }]} title=${tr("Marcos")} actions=${actions}
       lead=${tr("Datas de entrega combinadas e o que falta para cada uma. Uma story pode servir a vários marcos, de épicos diferentes. As dependências entram sozinhas.")}>
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/milestone-new", tr("criar marco")],
-        ["portfolio/milestone-order", tr("mudar a ordem")], ["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}${d.milestones.length ? html`
-      ${error ? html`<p class="notice notice-error" role="alert">${error}</p>` : null}
+        ["portfolio/milestone-date", tr("mudar a data")], ["portfolio/milestone-link", tr("ligar spec")]]} />` : null}${d.milestones.length ? html`
       <${Checking} n=${d.checking} />
-      <${Cards} list=${d.milestones} current=${m && m.id} onPick=${pick} onOrder=${d.writable && may(d, "portfolio/milestone-order") ? reorder : null} />
+      <${Cards} list=${d.milestones} current=${m && m.id} onPick=${pick} />
+      <p class="note" data-test="who-orders">${tr("Os marcos aparecem por data; a ordem das specs é o ranking que o autopilot escreve.")}</p>
       ${m ? html`<${Selected} m=${m} dates=${d.writable && may(d, "portfolio/milestone-date")}
         links=${d.writable && may(d, "portfolio/milestone-link")} onDate=${() => ask("date")} onLink=${() => ask("link")} onRun=${() => setAsking("run")} />
         <${EffortTotals} path=${`${BASE}/effort-milestone?id=${encodeURIComponent(m.id)}`} tick=${tick} key=${"effort-" + m.id} />

@@ -491,7 +491,6 @@ class Portfolio(Panel):
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
-                "milestone-order": Action(self.milestone_order, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
@@ -499,8 +498,7 @@ class Portfolio(Panel):
                 "project-new": Action(self.project_new, action="plan"),
                 "project-edit": Action(self.project_edit, action="plan"),
                 "project-link": Action(self.project_link, action="plan"),
-                "project-remove": Action(self.project_remove, action="plan"),
-                "rank": Action(self.rank, action="prioritize", hosted="rank")}
+                "project-remove": Action(self.project_remove, action="plan")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic as a row in the ranking's order, the indicators and the open specs outside every epic, with
@@ -558,7 +556,7 @@ class Portfolio(Panel):
             item["person"] = people.get(item["person"], item["person"]) if item.get("person") else None
         board = tarefas.Tarefas(loan=self.loan())
         subjects, default_subject = board._subjects(ctx, config)
-        return {"version": tarefas._version(board._open(ctx)), "subjects": subjects,
+        return {"subjects": subjects,
                 "default_subject": default_subject,
                 "teams": [{"id": k, "name": v} for k, v in teams.items()],
                 "rows": rows, "loose": loose, "indicators": self._indicators(ctx, specs),
@@ -574,10 +572,9 @@ class Portfolio(Panel):
         labels, people = marcos.type_names(config), marcos.people_names(config)
         milestones = marcos.Milestones(self._verb, ctx, config)
         current = milestones.current(query.get("id", ""))
-        cards = [{**marcos.card(m), "order": m["order"], "motive": m["motive"], "orderable": marcos.orderable(m),
-                  "impediments": len(m["impediments"])} for m in sorted(milestones.list, key=marcos.queue_key)]
+        cards = [{**marcos.card(m), "motive": m["motive"], "impediments": len(m["impediments"])}
+                 for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
-                "version": marcos.order_version(config.get("milestones") or []),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
@@ -668,10 +665,6 @@ class Portfolio(Panel):
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
 
-    def milestone_order(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        self._writable(ctx)
-        return marcos.reorder(self._verb, ctx, body)
-
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         ident = marcos.milestone_id(body.get("milestone"))
@@ -734,10 +727,6 @@ class Portfolio(Panel):
         named = ", ".join(f"#{i}" for i in ids)
         return Refused(409, "sp-team-changed", tr("o time de {named} mudou depois que esta tela o leu, e nada foi "
                        "gravado nele: confira a tabela recarregada e escolha de novo", named=named))
-
-    def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """A drag on the table is the board's rank move, with the same version check."""
-        return tarefas.Tarefas(loan=self.loan()).rank(ctx, body)
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:
