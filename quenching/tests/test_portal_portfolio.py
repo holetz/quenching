@@ -28,7 +28,7 @@ from quenching.specs.commands import read as read_cmd
 from quenching.specs.commands.cli import main
 from quenching.specs.parse.fields import set_frontmatter_key
 from test_portal_honest_read import Refusing
-from test_portal_marcos import in_another_day
+from test_portal_marcos import epics, in_another_day, outside
 from test_specs_epics import archive
 
 CAPTURED = "---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\nSomething is wrong.\n"
@@ -132,7 +132,7 @@ class Contract(StoreCase):
 class Portfolio(StoreCase):
     def test_every_open_epic_is_a_row_with_the_progress_of_its_status(self):
         data = self.panel.portfolio(self.ctx, {})
-        rows = {r["id"]: r for r in data["rows"]}
+        rows = {r["id"]: r for r in epics(data)}
         self.assertEqual(set(rows), {self.epic, self.empty})
         comp = self.cli("status", self.epic)["composition"]
         row = rows[self.epic]
@@ -155,9 +155,9 @@ class Portfolio(StoreCase):
         self.assertEqual((row["health"], row["due"], row["due_is"]), ("late", "2026-01-20", "member"))
         self.assertEqual(row["next"], {"text": "Definir Um", "spec": self.alfa})
 
-    def test_the_specs_outside_every_epic_are_listed_apart(self):
+    def test_the_specs_outside_every_epic_are_rows_at_the_root(self):
         data = self.panel.portfolio(self.ctx, {})
-        self.assertEqual([(s["id"], s["lane"], s["tasks"]) for s in data["loose"]],
+        self.assertEqual([(s["id"], s["lane"], s["tasks"]) for s in outside(data)],
                          [(self.loose, "triage", {"done": 0, "total": 0})])
 
     def test_a_wave_is_named_without_the_number_of_its_heading(self):
@@ -190,7 +190,7 @@ class Portfolio(StoreCase):
 
     def test_the_summary_counts_the_epics_and_the_members_at_risk_in_pt_br(self):
         summary = self.panel.summary(self.ctx)
-        risk = sum(len(r["at_risk"]) for r in self.panel.portfolio(self.ctx, {})["rows"])
+        risk = sum(len(r["at_risk"]) for r in epics(self.panel.portfolio(self.ctx, {})))
         self.assertEqual((summary.state, summary.waiting), ("attention", risk))
         self.assertIn("2 épicos", summary.text)
 
@@ -232,7 +232,7 @@ class OpenBlock(StoreCase):
     def test_every_screen_says_an_open_block(self):
         self.cli("start", self.loose, "2026-01-05")
         self.cli("discover", self.loose, "blocked: a person decides")
-        loose, = self.panel.portfolio(self.ctx, {})["loose"]
+        loose, = outside(self.panel.portfolio(self.ctx, {}))
         bar, = (b for b in self.panel.gantt(self.ctx, {})["bars"] if b["id"] == self.loose)
         detail = tarefas.Tarefas(loan=store_loan).spec(self.ctx, {"id": self.loose})
         self.assertEqual(("blocked", "blocked", "blocked"), (loose["lane"], bar["state"], detail["lane"]))
@@ -633,7 +633,7 @@ class Undated(StoreCase):
         self.assertEqual(data["bars"], [])
         self.assertEqual([u["title"] for u in data["undated"]], ["Solta"])
         self.assertIn("data de início", data["reason"])
-        self.assertEqual(self.panel.portfolio(self.ctx, {})["rows"], [])
+        self.assertEqual(epics(self.panel.portfolio(self.ctx, {})), [])
 
 
 class Served(StoreCase):
@@ -641,7 +641,7 @@ class Served(StoreCase):
         portal = srv.Portal(self.root, TOKEN, port=PORT, panels=[self.panel])
         status, _, body = portal.handle("GET", "/api/panels/portfolio/portfolio", AUTH)
         self.assertEqual(status, 200)
-        self.assertEqual({r["id"] for r in json.loads(body)["rows"]}, {self.epic, self.empty})
+        self.assertEqual({r["id"] for r in epics(json.loads(body))}, {self.epic, self.empty})
         status, _, _ = portal.handle("GET", "/api/panels/portfolio/portfolio", {"Host": AUTH["Host"]})
         self.assertEqual(status, 401)
         status, _, body = portal.handle("GET", "/api/panels/portfolio/gantt?zoom=year", AUTH)
