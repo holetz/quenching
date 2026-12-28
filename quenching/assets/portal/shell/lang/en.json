@@ -1788,5 +1788,15 @@
   "Specs em andamento há mais tempo que o prazo habitual de hoje. Os pontos passados são reconstruídos do início e da saída de cada spec.": "Specs in progress for longer than today's usual time. Past points are rebuilt from when each spec started and left.",
   "Specs prontas que esperam a aprovação de uma pessoa. O que estava pronto no passado não é guardado: cada ponto anterior conta as specs entre o dia do refino e o da aprovação.": "Ready specs waiting for a person's approval. What was ready in the past is not kept: each earlier point counts the specs between the day of refinement and the day of approval.",
   "sem histórico": "no history",
-  "Projetos": "Projects"
+  "Projetos": "Projects",
+  "Entregas": "Deliveries",
+  "os marcos, épicos e etapas do store de specs (só leitura)": "the milestones, epics and steps of the specs store (read only)",
+  "ponha o épico \"{name}\" em um marco": "put the epic \"{name}\" in a milestone",
+  "`by` é marco ou épico": "`by` is milestone or epic",
+  "Sem previsão: marco sem data.": "No forecast: the milestone has no date.",
+  "Sem previsão: o store ainda não tem histórico.": "No forecast: the store has no history yet.",
+  "Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.": "No forecast: the epic is in no milestone, and only milestones have a place in the queue.",
+  "`since` é uma data AAAA-MM-DD": "`since` is a YYYY-MM-DD date",
+  "Sem previsão: parte do que falta está fora de marcos.": "No forecast: part of what is left is in no milestone.",
+  "Sem previsão: o marco \"{name}\" não tem previsão.": "No forecast: the milestone \"{name}\" has no forecast."
 }
