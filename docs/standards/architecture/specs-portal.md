@@ -64,7 +64,7 @@ No page waits on the network (spec 2753). `cq portal serve` turns three things o
 - **One state per page** (spec 2994). A panel read, and the whole of `/api/shell`, runs inside
   `store_loan.one_read`: the first verb resolves the store's tip, the reservations and the remote, and the
   others answer from the same ones. The next page resolves them again. A write never runs inside it.
-- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `flow`, `forecast`, `list`, `milestones`,
+- **Repeated reads.** `store_loan.verb` keeps the answer of a read verb (`activity`, `findings`, `flow`, `forecast`, `list`, `milestones`,
   `notes`, `okrs`,
   `projects`, `rank`, `schedule`, `section`, `show`, `status`, `waiting`, never with `--write` or stdin) while the store's refs, the day, the
   live reservations and the `.agents/quenching*.json` mtimes stand (a `notes`
@@ -346,7 +346,7 @@ pairs), `spec?id=` (`status`, `section` and `show`: sections with their markdown
 place in the ranking and what it depends on and what waits for it, from the schedule's edges), `epics` (the open declared epics), `epic?id=` (the `composition` of `cq specs status`:
 waves, members, features with their stories and the stories of none, `after` edges, progress, critical path and `malformedTasks`; an epic whose only member
 line is unread is a 422 `sp-portal-not-epic` naming that line) and `decide` (what `cq specs waiting`
-lists, with its groups per person; §Effort on the screens). `spec` carries
+lists, with its groups per person; §Effort on the screens) and `findings` (§The findings screen). `spec` carries
 `malformedTasks` only when the spec has such a line, and the screen lists them. Writes, each with its role-policy action (`specs/roles.py` `PORTAL_ACTIONS`):
 `rank` (`prioritize`; `spec`, one of `before`/`after`, and the board `version`, a stale one being
 `409 sp-portal-board-changed`; it writes `record <id> priority --set level=<n>` only for the moved spec
@@ -593,6 +593,25 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` and its alias
 (`quenching/common/loopback.py`'s `bind_refusal`).
+
+### The findings screen
+
+"Achados" stands beside Board in the menu (spec 3254): the list at `#/tarefas/achados`, one finding at
+`#/tarefas/finding:<id>`. It reads and never writes. What waits for a person, in the queue, the notices and Home, opens
+the finding; the page of a spec links to the list filtered by that spec.
+
+- **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
+  and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
+  rows it has, so a filter reads nothing; the filters stand in the address (`#/tarefas/achados/<query>`), and changing
+  one moves neither focus nor scroll.
+- **Who may see** is the rule of the portal's other reads: the token on loopback, a `Caller` under a host.
+- **A finding's text is data** ([findings.md](../workflows/findings.md) §A finding's text is data). Title, effect,
+  recommendation, question, options, answer, outcome, reason, author and reproduction come quoted on one line, every
+  character a reader obeys written as its escape. A path of the code is unquoted text with its line, escaped alike.
+  Nothing of a finding is markdown, markup, a link, a process or a link to a code host. The one command with a copy
+  button is `next`, which the verb builds from a fixed table.
+- **What is missing has a sentence:** a store that keeps no findings, an unreadable finding (the counts become floors),
+  an id the store does not have, an empty registry and an empty filter.
 
 ## The extension contract
 
