@@ -11,7 +11,8 @@ dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
 with its sha, or, under `selective`, with the sha of the integration's merge that brought it, the
-copy holding whole what that merge brought (spec 3257). In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
+copy holding whole what that merge brought (spec 3257). In `merge` mode also when `git cherry`
+finds an equivalent patch. Under `selective`
 the copy must also have brought the commit whole (`copies.left_out`, `_partial`); else it is in doubt
 with the paths left out, those the same at both tips aside (spec 2776). Under `selective`
 an equal patch proves nothing (spec 2764): a primary commit with the same diff, byte for byte, that
