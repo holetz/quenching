@@ -4,14 +4,11 @@ Ported from bricksmith (`src/bricksmith/portal/panels/tasks.py`). Bricksmith rea
 `cq specs ... --json` per request; here every read and write is the same verb run in this process through the
 `portal.store` loan (`quenching.specs.store_loan.verb`), so a panel read answers what the verb answers and a refusal
 keeps the verb's code. The panel never parses the store and never holds the truth: a write is one verb the store
-accepts or refuses. A move on the board changes rank only (`priority.level`); the stage stays derived. A rank write
-carries the board `version` it was made on, and a board that moved since answers `409`.
+accepts or refuses. The board shows the ranking's order and never writes it: the autopilot ranks.
 """
 from __future__ import annotations
 
-import hashlib
 import json
-import math
 import re
 from contextlib import contextmanager
 from datetime import date, timedelta
@@ -27,6 +24,7 @@ from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metr
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, projetos
 from quenching.specs.parse import execution
+from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, Window, age_days, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
@@ -61,8 +59,6 @@ CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "revoked": no
            "Handoff": noted("Passagem"), "Outcome": noted("Resultado")}
 #: How many times a write is sent again when another process wrote the document in between.
 ATTEMPTS = 3
-#: Epics one person holds in a week before the epic screen says so.
-WEEK_LIMIT = 2
 #: How many cards of the Concluída step carry their detail.
 MAX_DONE = 10
 MAX_TODAY = 7
@@ -73,12 +69,6 @@ _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Sp
            "reviewed": (noted("Revisada"), "running"), "revoked": (noted("Aprovação revogada"), "unknown")}
 #: An archived spec that is no delivery yet, by its verdict.
 _UNPROVEN = {"unmerged": noted("Spec arquivada sem merge"), "unread": noted("Spec arquivada, pull request não lido")}
-
-
-def _version(rows: list[dict]) -> str:
-    """A short hash of the open specs' `(id, rank)` pairs: what a rank write must still find."""
-    pairs = sorted((str(r["id"]), r["rank"] if r.get("rank") is not None else -1) for r in rows)
-    return hashlib.sha256(repr(pairs).encode()).hexdigest()[:16]
 
 
 def _places(rows: list[dict]) -> dict[str, int]:
@@ -153,23 +143,32 @@ def _by_spec(waits: list[dict], concluded: set[str]) -> list[dict]:
     return out
 
 
-def _where(wait: Mapping[str, Any]) -> tuple[str, str]:
-    """`(label, href)` of what a wait sits on; a human step's is the first thing that waits for it."""
+def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[str, str]:
+    """`(label, href)` of what a wait sits on; a human step's is the first thing that waits for it. `projects` are the
+    ids the store holds, None when unknown: one outside it is said to be gone, with no screen of its own."""
+    def gone(ident: str) -> bool:
+        return projects is not None and ident not in projects
+
     if wait.get("step"):
         held = next(({name: wait[key][0]} for key, name in
-                     (("specs", "spec"), ("milestones", "milestone"), ("projects", "project")) if wait.get(key)), None)
+                     (("specs", "spec"), ("milestones", "milestone")) if wait.get(key)), None)
+        if held is None and wait.get("projects"):
+            held = {"project": next((i for i in wait["projects"] if not gone(i)), wait["projects"][0])}
         if held is None:     # a file edited by hand: listed, with nowhere to send the reader
             return tr("sem vínculo"), "#/tarefas"
-        label, href = _where(held)
-        return label if wait.get("holdsNothing") else tr("{name} espera", name=label), href
+        label, href = _where(held, projects)
+        quiet = wait.get("holdsNothing") or ("project" in held and gone(held["project"]))
+        return label if quiet else tr("{name} espera", name=label), href
     if wait.get("spec"):
-        return f"#{wait['spec']}", f"#/tarefas/spec:{wait['spec']}"
+        return f"#{wait['spec']}", f"#/tarefas?d=spec:{wait['spec']}"
     if wait.get("finding"):
         source = wait.get("source")
         return tr("achado da #{id}", id=source) if source else tr("achado"), f"#/tarefas/finding:{wait['finding']}"
     if wait.get("milestone"):
-        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}"
-    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
+        return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}?d=milestone:{quote(wait['milestone'])}"
+    if gone(wait["project"]):
+        return tr("o projeto {id} não existe mais", id=wait["project"]), "#/tarefas"
+    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}?d=project:{quote(wait['project'])}"
 
 
 def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:
@@ -261,76 +260,6 @@ def _claimed(claim: object) -> str | None:
     if not isinstance(claim, Mapping) or not claim.get("live"):
         return None
     return str(claim.get("label") or claim.get("holder") or "") or None
-
-
-#: The room left between two new levels, so the next move finds a free number.
-GAP = 10
-
-
-def _level(priority: object) -> float:
-    """The `priority.level` the ranking sorts by; a spec with none sorts after every level."""
-    try:
-        return float(str(priority.get("level", "")).strip()) if isinstance(priority, dict) else math.inf
-    except ValueError:
-        return math.inf
-
-
-def _group(row: Mapping[str, Any]) -> list:
-    """What the ranking orders before `priority.level` (the row's `group`): a move only holds
-    among specs that share it."""
-    return row.get("group") or []
-
-
-def _ahead(moved: list, anchor: list) -> str:
-    """What orders `moved` and `anchor` apart before `priority.level`: the first part of their `rank_group` that
-    differs (tier, due, milestone order, WSJF). Tier 2 is the scope of a milestone, 3 the specs with none."""
-    tier, due, milestone = (moved[n:n + 1] != anchor[n:n + 1] for n in range(3))
-    if tier:
-        return tr("a ordem dos marcos") if {moved[0], anchor[0]} == {2, 3} else tr("a classe de serviço")
-    if due:
-        return tr("o prazo")
-    if milestone:
-        return tr("a ordem dos marcos")
-    return tr("o tempo de agente") if moved[:5] == anchor[:5] and moved[5:] != anchor[5:] else tr("o WSJF")
-
-
-def _numbers(low: tuple | None, high: tuple | None, count: int) -> list[int] | None:
-    """`count` rising whole levels strictly between the keys `low` and `high` (None at an end of the
-    group), or None when there is no room for them."""
-    floor = None if low is None else low[0]
-    ceiling = math.inf if high is None else high[0]
-    if floor == math.inf:
-        return None   # nothing sorts after a spec with no level, unless that one gets a level too
-    if ceiling == math.inf:
-        start = math.floor(floor) if floor is not None else 0
-        return [start + GAP * n for n in range(1, count + 1)]
-    top = math.ceil(ceiling)
-    if floor is None:
-        return [top - GAP * n for n in range(count, 0, -1)]
-    start = math.floor(floor)
-    if top - start - 1 < count:
-        return None
-    step = min(GAP, (top - start) // (count + 1))
-    return [start + step * n for n in range(1, count + 1)]
-
-
-def _relevel(keys: list[tuple], moved: int) -> dict[int, int]:
-    """`{position: new level}` for the fewest neighbours of `moved` that must be written so the
-    `(level, date, id)` keys, given in the wanted order, rise; empty when they already do."""
-    if all(a < b for a, b in zip(keys, keys[1:])):
-        return {}
-    total = len(keys)
-    # A level goes under zero only to put a spec above the whole group: that writes one spec.
-    bottom = None if moved == 0 else (0,)
-    for size in range(1, total + 1):
-        for first in range(min(moved, total - size), max(0, moved - size + 1) - 1, -1):
-            end = first + size
-            if not all(a < b for part in (keys[:first], keys[end:]) for a, b in zip(part, part[1:])):
-                continue
-            levels = _numbers(keys[first - 1] if first else bottom, keys[end] if end < total else None, size)
-            if levels is not None:
-                return {first + n: level for n, level in enumerate(levels) if keys[first + n][0] != level}
-    return {}
 
 
 def _place(spec_id: str, level: object, composites: Mapping[str, list[dict]] | None) -> dict[str, Any]:
@@ -600,23 +529,39 @@ class Tarefas(Panel):
                     title, state = tr(_UNPROVEN[verdict]), "attention"
             actor = f" · {event['actor']}" if event.get("actor") else ""
             found.append(Event(str(event.get("at") or ""), title,
-                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas/spec:{spec_id}",
+                               f"#{spec_id} {row.get('title') or ''}{actor}", f"#/tarefas?d=spec:{spec_id}",
                                state))
         return found
 
     def inbox(self, ctx: PortalContext) -> list[InboxItem]:
         # No action, an approval included: only the page of the spec, which shows its text, approves.
+        waits = self._waiting(ctx)
+        projects = self._project_ids(ctx, waits)
         return [
-            InboxItem(self.id, w["id"], w["title"], text=f"{_where(w)[0]} · {w['reason']}",
-                      href=_where(w)[1], since=w["since"], kind=w["kind"])
-            for w in self._waiting(ctx)
+            InboxItem(self.id, w["id"], w["title"], text=f"{_where(w, projects)[0]} · {w['reason']}",
+                      href=_where(w, projects)[1], since=w["since"], kind=w["kind"])
+            for w in waits
         ]
+
+    def _project_ids(self, ctx: PortalContext, waits: list[dict]) -> set[str] | None:
+        """The ids of the store's projects, unreadable ones included, when a wait names one; else, or where the store
+        cannot say, None."""
+        if not any(w.get("project") or w.get("projects") for w in waits):
+            return None
+        try:
+            found = self._verb(ctx, "projects")
+        except Refused:
+            return None
+        if found.get("storeRead"):
+            return None
+        return {str(p["id"]) for p in found.get("projects") or ()} | {str(i) for i in found.get("unreadable") or ()}
 
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"board": self.board, "spec": self.spec, "epics": self.epics, "epic": self.epic,
                 "decide": self.decide, "effort": self.effort, "effort-epic": self.effort_epic,
-                "findings": self.findings}
+                "findings": self.findings,
+                "project-holding": lambda ctx, query: projetos.holding(self._verb, ctx, query.get("specs") or "")}
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
@@ -715,7 +660,6 @@ class Tarefas(Panel):
             "filters": {"project": project, "epic": epic, "tag": tag, "type": kind, "milestone": wanted, "team": team, "person": person,
                         "q": query.get("q", "")},
             "epics_unread": unread, "partial": short, "checking": checking(self.loan()),
-            "version": _version(everything),
             "cli": f"{CQ} rank --json",
             **self._rights(ctx),
         }
@@ -840,6 +784,7 @@ class Tarefas(Panel):
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         links, verdict = self._links(ctx, str(status["id"]), {"phase": status.get("phase"),
                                      "outcome": records.get("outcome"), "records": records}, rows, nodes)
+        owner = status.get("owner")
         rights = self._rights(ctx, str(status["id"]))
         if missed and rights["can_approve"]:
             rights.update(can_approve=False, approve_how=tr("Uma seção desta spec não foi lida, e só se aprova o texto "
@@ -859,6 +804,7 @@ class Tarefas(Panel):
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
             "waiting": waiting, **links,
+            **self._held(ctx, status, people),
             **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
@@ -886,6 +832,8 @@ class Tarefas(Panel):
                                for d in (status.get("afterApproval") or {}).get("decisions") or ()},
             **({"findings": shown["findings"]} if "findings" in shown else {}),
             "records": records,
+            # A spec of another repository has its commits elsewhere than this `origin`.
+            "commit_base": self._commit_base(ctx, str(status["id"])),
             "links": {"branch": str(branch.get("work") or ""), "base": str(branch.get("base") or ""),
                       "pr": _http(pr.get("url")), "pr_number": str(pr.get("number") or "")},
             "cli": f"{CQ} show {status['id']} --json",
@@ -894,6 +842,24 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _commit_base(self, ctx: PortalContext, spec_id: str) -> str:
+        """Where a task's sha links to, or "": a spec of another repository has its commits elsewhere than this
+        `origin`."""
+        pages = getattr(self.loan(), "commit_pages", None)
+        return pages(ctx.root) if pages and "/" not in spec_id else ""
+
+    def _held(self, ctx: PortalContext, status: Mapping[str, Any], people: Mapping[str, str]) -> dict[str, Any]:
+        """What the panel shows beside "Trocar", and writes back as what it saw: the owner, the declared due (none when
+        a milestone gives the date), the people who may own and the projects."""
+        service = status.get("service") or {}
+        owner, ident = status.get("owner"), str(status["id"])
+        return {"owner": people.get(owner, owner) if owner else None, "owner_id": owner or None,
+                "due_declared": service.get("due") if service.get("dueVia") == "declared" else None,
+                "people": [{"id": k, "name": v} for k, v in people.items()],
+                "projects": projetos.of_specs(self._verb, ctx, [ident]).get(ident, []),
+                "subject": next((s["name"] for s in self._subjects(ctx)[0] if s["id"] == status.get("area")),
+                                status.get("area") or None)}
 
     @staticmethod
     def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
@@ -1022,7 +988,13 @@ class Tarefas(Panel):
         judged = [(s["spec"] or s["label"], s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
+        composites = self._composites(ctx) or {}
+        above = [str(c["epic"]) for c in composites.get(epic_id) or () if c["level"] == "epic"]
+        parent = {"id": above[0], "title": str((rows.get(above[0]) or {}).get("title") or f"#{above[0]}")} if above else None
         return {
+            **self._held(ctx, status, marcos.people_names(config)),
+            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
+            "milestones": milestones.of(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
@@ -1031,7 +1003,7 @@ class Tarefas(Panel):
             "objective": words["about"], "done_when": words["accepted"], "criteria": words["criteria"],
             **({"unread": unread} if unread else {}),
             "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
-            "teams": self._epic_teams(ctx, team, features, loose_stories, releases, rows, nodes),
+            "teams": self._epic_teams(ctx, team, features, loose_stories, releases, nodes),
             "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
             **self._rights(ctx),
             "command": marcos.ready_command([{"id": s["spec"], "stage": s["stage"], "blocked": s["blocked"],
@@ -1041,7 +1013,7 @@ class Tarefas(Panel):
             "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}
                        for g in comp.get("groups") or ()],
             "id": epic_id, "title": status.get("title", ""), "stage": status.get("stage"),
-            "level": comp.get("level"),
+            "level": comp.get("level") or level_of(rows.get(epic_id) or {}),
             "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
@@ -1182,31 +1154,36 @@ class Tarefas(Panel):
             for name, ties in (("depends_on", needs), ("frees", frees)):
                 feature[name] = named({owner.get(d, d) for i in own for d in ties.get(i, ()) if d not in own})
 
+    def _overloaded(self, ctx: PortalContext, nodes: Mapping[str, dict], config: Mapping[str, Any]) -> dict[str, dict]:
+        """`{name: {name, minutes, limit, estimated}}` of the people whose hours of this week, over every story in
+        hand, pass their weekly load: the sum the Gantt's load draws."""
+        from quenching.portal.panels.portfolio import stories_in_hand, week_load     # portfolio imports this module
+        rows = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+        ids = [i for i, r in rows.items() if r.get("phase", "plans") == "plans"]
+        unmerged = [i for i, said in pr_verdicts(partial(self._verb, ctx), rows,
+                                                 (i for i, n in nodes.items() if n.get("phase") == "archive")).items()
+                    if said == "unmerged" and not abandoned(rows.get(i) or {})]
+        try:
+            closed = self._verb(ctx, "closings").get("closings") or {} if unmerged else {}
+        except Refused:
+            closed = {}
+        hours = config.get("weeklyHours") or WEEKLY_HOURS
+        declared = {str(p["id"]): p.get("weeklyHours") or hours for p in config.get("people") or ()}
+        names = marcos.people_names(config)
+        found = {}
+        for who, (minutes, estimated) in week_load(stories_in_hand(rows, [*ids, *unmerged], nodes, closed, today()),
+                                                   today()).items():
+            limit, name = declared.get(who, hours), names.get(who, who)
+            if minutes > limit * 60 + 1e-6:
+                found[name] = {"name": name, "minutes": minutes, "limit": limit, "estimated": estimated}
+        return found
+
     def _epic_teams(self, ctx: PortalContext, lead: object, features: list[dict], loose: list[dict],
-                    releases: list[dict], rows: Mapping[str, dict], nodes: Mapping[str, dict]) -> list[dict]:
-        """The epic's stories per team, with who is on them; a person in more than `WEEK_LIMIT` epics this week is
-        named (the same count the Gantt's load draws)."""
+                    releases: list[dict], nodes: Mapping[str, dict]) -> list[dict]:
+        """The epic's stories per team, with who is on them; a person whose week passes their load is named."""
         config = self._verb(ctx, "config")
-        names, people = marcos.team_names(config), marcos.people_names(config)
-        composites = self._composites(ctx) or {}
-        monday = date.fromisoformat(today()) - timedelta(days=date.fromisoformat(today()).weekday())
-        first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
-
-        def epics_of(spec: str) -> set[str]:
-            listed = composites.get(spec) or []
-            found = {str(c["epic"]) for c in listed if c["level"] == "epic"}
-            for c in listed:
-                if c["level"] == "feature":
-                    found |= {str(x["epic"]) for x in composites.get(str(c["epic"])) or () if x["level"] == "epic"}
-            return found
-
-        week: dict[str, set[str]] = {}
-        for spec, row in rows.items():
-            who, node = person_of(row), nodes.get(spec) or {}
-            days = [str(d)[:10] for k in ("start", "target", "end") if (d := node.get(k))]
-            if who and days and min(days) <= last and max(days) >= first:
-                week.setdefault(who, set()).update(epics_of(spec))
-        busy = {people.get(p, p): len(found) for p, found in week.items() if len(found) > WEEK_LIMIT}
+        names = marcos.team_names(config)
+        busy = self._overloaded(ctx, nodes, config)
         every = [s for s in (*(s for f in features for s in f["stories"]), *loose, *releases) if not s["dropped"]]
         stories = [s for s in every if s["level"] != "release"]
         shipped = [s for s in every if s["level"] == "release"]
@@ -1218,7 +1195,7 @@ class Tarefas(Panel):
             who = sorted({s["assignee"] for s in (*own, *out.values()) if s.get("assignee")}, key=order)
             found.append({"name": team, "lead": team == lead_name, "total": len(own), "releases": len(out),
                           "done": sum(1 for s in own if s["done"]), "people": who,
-                          "busy": [{"name": p, "epics": busy[p], "limit": WEEK_LIMIT} for p in who if p in busy]})
+                          "busy": [busy[p] for p in who if p in busy]})
         return found
 
     def _words(self, ctx: PortalContext, status: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -1238,9 +1215,11 @@ class Tarefas(Panel):
         the attention it asks, as the verb answers them."""
         found = self._verb(ctx, "waiting")
         rights = self._rights(ctx)
-        items = [{**w, "where": _where(w)[0], "href": _where(w)[1],
+        waits = self._waiting(ctx, found)
+        projects = self._project_ids(ctx, waits)
+        items = [{**w, "where": _where(w, projects)[0], "href": _where(w, projects)[1],
                   "actions": ["note"] if w.get("spec") or w.get("note") else []}
-                 for w in self._waiting(ctx, found)]
+                 for w in waits]
         groups = [{**{k: g[k] for k in ("person", "name", "specs", "minutes", "noBasis")},
                    **({} if g["person"] else {"name": tr("sem pessoa definida")}),
                    "ids": [_wait(i)["id"] for i in g["items"]]} for g in found["groups"]]
@@ -1270,13 +1249,20 @@ class Tarefas(Panel):
     # ── writes ───────────────────────────────────────────────────────────────────────────
     def writes(self):
         """Each write names its action of the role policy (`specs/roles.py` `PORTAL_ACTIONS`)."""
-        return {"rank": Action(self.rank, action="prioritize", hosted="rank"),
-                "capture": Action(self.capture, action="capture"),
+        return {"capture": Action(self.capture, action="capture"),
                 "note": Action(self.note, action="capture"),
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture", also=("plan",)),
                 "milestone-link": Action(self.milestone_link, action="plan"),
+                "milestone-unlink": Action(self.milestone_unlink, action="plan"),
+                "owner": Action(self.owner, action="scope"),
+                "due": Action(self.due, action="prioritize"),
+                "project-link": Action(self.project_link, action="plan"),
                 "effort": Action(self.fix_effort, action="assign")}
+
+    def project_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return projetos.link(self, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
@@ -1284,6 +1270,48 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "milestone", spec_id, "--add", ident)
         return {"spec": spec_id, "milestone": ident}
+
+    def milestone_unlink(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Take `spec` off a milestone the panel showed on it; one it no longer holds refuses."""
+        self._writable(ctx)
+        ident = marcos.milestone_id(body.get("milestone"))
+        spec_id = spec_ref(body.get("spec"), "spec")
+        code, payload = self._write_over_read(ctx, ["milestone", spec_id, "--remove", ident])
+        if payload.get("code") == "sp-not-linked":
+            raise Refused(409, "sp-portal-milestone-changed", tr("a #{id} já não está no marco `{milestone}`, e nada foi "
+                          "gravado: recarregue e confira", id=spec_id, milestone=ident))
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id, "milestone": ident}
+
+    def owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the owner of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "owner",
+                                    noted("o dono da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o dono atual e troque de novo"))
+
+    def due(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the declared due of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "due",
+                                    noted("o prazo da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o prazo atual e troque de novo"))
+
+    def _set_over_shown(self, ctx: PortalContext, body: Mapping[str, Any], verb: str, moved: str) -> dict[str, Any]:
+        self._writable(ctx)
+        spec_id = spec_ref(body.get("spec"), "spec")
+        value, was = body.get(verb), body.get("was")
+        if not isinstance(was, str):
+            raise Refused(409, "sp-portal-shown-missing", tr("esta tela não informa o valor que mostrou, e nada foi "
+                          "gravado: recarregue a página, confira e envie de novo"))
+        if not isinstance(value, str) or len(value) > 200 or value.startswith("-"):
+            raise Refused(422, "sp-portal-bad-input", tr("`{name}` é um texto", name=verb))
+        argv = [verb, spec_id, value] if value else [verb, spec_id, "--clear"]
+        code, payload = self._write_over_read(ctx, [*argv, f"--expect={was}"])
+        if payload.get("code") == f"sp-{verb}-changed":
+            raise Refused(409, f"sp-{verb}-changed", tr(moved, id=spec_id), {"current": payload.get("current")})
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id}
 
     def fix_effort(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Fix the agent's minutes and the attention bands of `spec`, with the reason the verb records."""
@@ -1346,46 +1374,34 @@ class Tarefas(Panel):
         if ctx.read_only:
             raise Refused(403, "sp-read-only", tr("as escritas estão desligadas neste portal"))
 
-    def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """Move `spec` before or after another, refusing with 409 when the board moved since `version`."""
-        self._writable(ctx)
-        spec_id = spec_ref(body.get("spec"), "spec")
-        before, after = body.get("before"), body.get("after")
-        if (before is None) == (after is None):
-            raise Refused(422, "sp-portal-bad-input", tr("dê exatamente um de `before` ou `after`"))
-        anchor = spec_ref(before if before is not None else after, "before" if before is not None else "after")
-        if _version(self._open(ctx)) != body.get("version"):
-            raise Refused(409, "sp-portal-board-changed",
-                          tr("o board mudou desde que você o carregou; ele foi recarregado, tente o movimento de novo"))
-        ranked = sorted(self._ranked(ctx), key=lambda r: r["rank"])
-        order = [str(r["id"]) for r in ranked]
-        if spec_id not in order or anchor not in order:
-            raise Refused(404, "sp-unknown-id", tr("{id} ou {anchor} não está no ranking", id=spec_id, anchor=anchor))
-        if spec_id == anchor:
-            raise Refused(422, "sp-portal-bad-input", tr("uma spec não se ordena contra ela mesma"))
-        order.remove(spec_id)
-        order.insert(order.index(anchor) + (0 if before is not None else 1), spec_id)
-        rows = {str(r["id"]): r for r in ranked}
-        groups = [_group(rows[i]) for i in order]
-        if any(a > b for a, b in zip(groups, groups[1:])):
-            raise Refused(422, "sp-portal-rank-group",
-                          tr("a #{id} não pode ir para lá: {why} ordena antes do rank", id=spec_id,
-                             why=_ahead(_group(rows[spec_id]), _group(rows[anchor]))))
-        dates = {s["id"]: str(s.get("date") or "") for s in self._open(ctx)}
-        mates = [i for i, group in zip(order, groups) if group == _group(rows[spec_id])]
-        keys = [(_level(rows[i].get("priority")), dates.get(i, ""), i) for i in mates]
-        changed = []
-        for position, level in _relevel(keys, mates.index(spec_id)).items():
-            self._verb(ctx, "record", mates[position], "priority", f"--set=level={level}")
-            changed.append(mates[position])
-        return {"spec": spec_id, "order": order, "changed": changed}
-
     def capture(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Create a spec holding only its title and problem, in one write: it is born with its text or not at all."""
         self._writable(ctx)
         argv, stdin = self._new_spec(ctx, body)
+        project = str(body.get("project") or "")
+        if project:     # linking is planning, and the project must exist before anything is created
+            self._planning(ctx)
+            project = str(projetos._known(self, ctx, project)["project"]["id"])
         with self._naming_leak(ctx, body, (("title", tr("Título")), ("problem", tr("Problema")))):
-            return {"spec": str(self._verb(ctx, *argv, stdin=stdin)["id"])}
+            made = str(self._verb(ctx, *argv, stdin=stdin)["id"])
+        if project:
+            try:
+                projetos.link(self, ctx, {"project": project, "add": [made]})
+            except Refused as error:
+                failed = unfinished(error, tr("a #{id}; ela não entrou no projeto `{project}`", id=made,
+                                              project=project))
+                failed.extra = {**failed.extra, "created": [made]}
+                raise failed from None
+        return {"spec": made, **({"project": project} if project else {})}
+
+    def _planning(self, ctx: PortalContext) -> None:
+        """The `plan` role, asked before the first write of a form that also links."""
+        guard = getattr(self.loan(), "guard", None)
+        if guard is not None:
+            _warning, refusal = guard("plan", ctx.root)
+            if refusal:
+                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""),
+                              said_by(refusal))
 
     @staticmethod
     @contextmanager
@@ -1447,12 +1463,7 @@ class Tarefas(Panel):
         with its first story (`story`). Linking is planning: the `plan` role is checked before anything is created,
         and both specs of a feature pass the checks of `new` before the first one is."""
         self._writable(ctx)
-        guard = getattr(self.loan(), "guard", None)
-        if guard is not None:
-            _warning, refusal = guard("plan", ctx.root)
-            if refusal:
-                raise Refused(403, str(refusal.get("code") or "sp-role-forbidden"), str(refusal.get("message") or ""),
-                              said_by(refusal))
+        self._planning(ctx)
         text_fields(body, "kind", "title", "story", "problem", "subject")
         parent = spec_ref(body.get("parent"), "parent")
         feature = body.get("kind") == "feature"

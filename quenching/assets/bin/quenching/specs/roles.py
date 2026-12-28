@@ -26,8 +26,6 @@ _PO = ["po", "agilist"]
 DEFAULT_POLICY = {"mode": "enforce", "agents": "allow",
                   "actions": {"capture": list(ROLES), "prioritize": _PO, "approve": _PO,
                               "plan": _PO, "scope": _PO, "assign": [*_PO, "dev"]}}
-#: The writes a host may be granted, each with the action of the role policy that admits it.
-HOST_WRITES = {"rank": "prioritize"}
 # The env var that declares (`1`) or denies (`0`) an agent run, and the ones that imply it.
 AGENT_ENV = "QUENCHING_AGENT"
 AGENT_ENVS = ("CLAUDECODE", "AI_AGENT", "OPENCODE_SESSION_ID")
@@ -42,29 +40,29 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "finding-new": "capture", "finding-set": "capture",
                   "finding-return": "capture", "findings-mark": "capture",
                   "repair-set": "capture"}
-PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
-                  "rank": "prioritize", "note": "capture",
+PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
-                  "milestone-order": "prioritize",
-                  "epic-link": "plan",
-                  "child-new": "capture", "epic-new": "capture", "epic-team": "scope",
+                  "child-new": "capture", "epic-team": "scope", "owner": "scope",
+                  "due": "prioritize", "milestone-unlink": "plan",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
                   "message": "capture", "place": "plan",
-                  "effort": "assign"}
+                  "effort": "assign",
+                  "project-new": "plan", "project-edit": "plan", "project-link": "plan", "project-remove": "plan"}
 # The `cq specs` verbs that carry `--as-role`/`--reason`: every verb `action_of` can guard.
 OVERRIDE_VERBS = ("new", "note", "record", *SETTER_ACTIONS)
 # What each action covers, as `roles` shows it.
 COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "finding-return",
-                      "findings-mark", "repair-set", "type", "portal capture", "portal note", "portal child-new", "portal epic-new",
+                      "findings-mark", "repair-set", "type", "portal capture", "portal note", "portal child-new",
                       "portal message"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set", "milestone-order", "okr-set",
-                         "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date",
-                         "portal milestone-order", "portal objective", "portal result"],
+                         "portal due", "portal milestone-new", "portal milestone-date",
+                         "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link",
-                   "portal place"],
-          "scope": ["team", "area", "owner", "portal epic-team"],
+          "plan": ["milestone", "level", "project-set", "place", "link move", "portal milestone-link",
+                   "portal milestone-unlink", "portal place", "portal project-new", "portal project-edit",
+                   "portal project-link", "portal project-remove"],
+          "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
@@ -145,6 +143,8 @@ def action_of(cmd: str | None, args) -> str | None:
         return SETTER_ACTIONS[cmd]
     if cmd == "finding-return":
         return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None
+    if cmd == "link":                               # `add` and `remove` stay unguarded
+        return "plan" if getattr(args, "link_cmd", None) == "move" else None
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None) \
             or getattr(args, "revoke", None) is not None
@@ -159,9 +159,10 @@ def action_of(cmd: str | None, args) -> str | None:
             getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "project-set":
-        writes = any(getattr(args, k, None) is not None
-                     for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
-                               "add_milestones", "remove_milestones"))
+        writes = getattr(args, "remove_project", False) or any(
+            getattr(args, k, None) is not None
+            for k in ("name", "goal", "owner", "state", "text", "why", "add", "remove",
+                      "add_milestones", "remove_milestones"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "step-set":
         writes = any(getattr(args, k, None) not in (None, False)
@@ -290,38 +291,6 @@ def _unrecognised_actor(root: str, cfg: dict) -> dict | None:
                        "directory never reads, so you may be that person; nothing was written — "
                        f"give that person a handle that is no e-mail, or set {ACTOR_ENV} to your "
                        "own `id`"}
-
-
-def host_refusal(write: str, person: str, cfg: dict) -> dict | None:
-    """Why the person a host names may not make `write`, or None. Strict, unlike `guard_action`: it
-    denies what it cannot read or match, no `mode`, agent leniency or `--as-role` applies, and an
-    agent run of the server writes for nobody."""
-    def no(code: str, message: str, **extra) -> dict:
-        return {"code": code, "exit": 2, "message": f"{message}; nothing was written", **extra}
-
-    action = HOST_WRITES.get(write)
-    if action is None or write not in cfg.get("hostWrites", ()):
-        return no("sp-host-writes-off", f"`specs.hostWrites` does not allow a host to write `{write}`")
-    if is_agent_run():
-        return no("sp-host-agent-run", "this server runs inside an agent, and an agent writes for no person")
-    if not person:
-        return no("sp-host-no-person", "the host names no person of `specs.people` for this request")
-    if person in cfg.get("repeatedPeople", ()):
-        return no("sp-host-person-ambiguous", "`specs.people` declares this person's id more than once")
-    if unread := cfg.get("configUnread") or cfg.get("policyUnread"):
-        return unread
-    people = cfg.get("people") or []
-    if not people:
-        return no("sp-host-no-directory", "there is no `specs.people` to find the person in")
-    found = [p for p in people if p["id"] == person]
-    if len(found) != 1:
-        return no("sp-host-unknown-person", "the person the host names is not in `specs.people`")
-    policy = cfg.get("rolePolicy") or read_role_policy({})[0]
-    allowed = policy["actions"].get(action, [])
-    if not set(found[0].get("roles") or ()) & set(allowed):
-        return no("sp-role-forbidden", f"`{action}` is for {', '.join(allowed) or 'no role'}",
-                  action=action, actor=person, allowed=allowed)
-    return None
 
 
 def guard_action(action: str, root: str, *, role=None, reason=None, agent: bool | None = None,

@@ -7,7 +7,7 @@ tags:
   - how-to
   - vscode
   - copilot
-timestamp: 2026-11-25
+timestamp: 2026-12-28
 audience: human
 authority: current
 source: spec 466 (epic 453); the client measurements are in the 452 artifact `copilot-bench.md` (2026-11-25); VS Code documentation as cited in the spec artifact `vscode-extension-evaluation.md`
@@ -67,6 +67,11 @@ Command Palette → **Tasks: Run Task**:
 - **quenching: worktree slots** — who holds each slot
 - **quenching: slots workspace** — writes the slots workspace
 - **quenching: open slots** — writes it and opens the window
+- **quenching: portal** — `cq portal serve --open`, the portal in the default browser, already signed
+  in by the one-use link. It runs until you close its terminal
+
+A `tasks.json` seeded before `quenching: portal` existed does not receive it:
+`cq doctor --workspace` names it as missing and prints the block to copy.
 
 Every task runs in the terminal with no model turn. The `windows` override calls `cq.cmd`, so the
 same tasks work in PowerShell and cmd.

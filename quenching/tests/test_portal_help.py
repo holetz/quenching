@@ -143,6 +143,18 @@ class Content(unittest.TestCase):
                 return int(done.code or 0)
 
 
+class PoPage(unittest.TestCase):
+    def test_the_review_screen_links_to_the_po_page_and_the_page_says_each_mode(self):
+        screen = (ROOT / "assets" / "portal" / "shell" / "screens" / "revisao.js").read_text("utf-8")
+        self.assertIn('href="#/ajuda/po"', screen)
+        flow = (SKILLS / "quenching-specs" / "references" / "po.md").read_text("utf-8")
+        modes = set(re.findall(r"^\| `([a-z]+)` \| §", flow, re.M)) - {"request"}
+        for language in LANGUAGES:
+            page = helping.words(language)["pages"]["po"]
+            said = {row[0] for section in page["sections"] for block in section["blocks"] for row in block.get("commands", ())}
+            self.assertLessEqual({f"/quenching-specs po {mode}" for mode in modes}, said, language)
+
+
 class Payload(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -1,0 +1,12 @@
+{
+  "version": "14.0.0",
+  "title": "Remove specs.hostWrites, which grants nothing any more",
+  "runner": "agent",
+  "applies": {"cq": ["config", "check", "specs.hostWrites"], "yes": 0},
+  "done": {"cq": ["config", "check", "specs.hostWrites"], "yes": 1},
+  "do": [
+    "Tell the person that the portal no longer ranks: a host keeps starting, offers no write and ignores `specs.hostWrites`.",
+    "Run `cq config unset specs.hostWrites --layer project`.",
+    "To say what comes first, give `/quenching-specs autopilot` a direction; it writes the order."
+  ]
+}

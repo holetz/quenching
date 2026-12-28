@@ -31,7 +31,7 @@ DOC = ("---\ntitle: {title}\ndate: 2026-01-01\n---\n\n## Problem\n\n{problem}\n\
 TOOL_NAMES = {"specs_list", "specs_status", "specs_show", "specs_section", "specs_next",
               "specs_epic_progress"}
 WRITE_NAMES = {"specs_create", "specs_section_write", "specs_record", "specs_task",
-               "specs_epic_add", "specs_link_add", "specs_link_remove", "specs_discover",
+               "specs_epic_add", "specs_link_add", "specs_link_remove", "specs_link_move", "specs_discover",
                "specs_promote", "specs_push"}
 WRITE_VERBS = {"new", "section --write", "record", "task", "discover", "promote", "migrate",
                "serve", "release", "verification", "title", "tags", "push"}

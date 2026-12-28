@@ -8,7 +8,7 @@ finding code and environment variable exist, the steps keep their order and Done
 the format rules (no bare CLI citation, no pipe in a cell). The behavior once pinned as sentences —
 every number read from a payload, writing only after the human's OK on the shown table (silence is
 no answer), storing no e-mail, no override the human did not state, `priority`/`approved` left to
-`triage`/`develop`, citing spec ids, flagging duplicates, percentiles in plain words with no hour
+`autopilot`/`develop`, citing spec ids, flagging duplicates, percentiles in plain words with no hour
 estimate — moves to an eval (spec 2618 task 1.5).
 """
 from __future__ import annotations
@@ -42,7 +42,12 @@ SECTIONS = {
     "What is new for you": ('specs_read(verb="notes"', "unread=True", "open=True", "unplaced=True",
                             'specs_write(verb="place"', 'specs_write(verb="note_read"',
                             'by="human-in-context"', "autonomous", "25"),
+    "Reorganising": ('specs_read(verb="list"', 'specs_read(verb="epic_progress"',
+                     'specs_write(verb="link_move"', "sp-link-moved", "sp-epic-move-dependents",
+                     "What is lost"),
     "Chat mode": ('specs_read(verb="context"', "budget.truncated"),
+    "A copied request": ("`#<id> <field>: <value>`", "not an approval", 'specs_read(verb="status"',
+                         'specs_write(verb="project_set"'),
 }
 
 
@@ -85,7 +90,7 @@ class Playbooks(unittest.TestCase):
         table = section(PLAYBOOKS, "The proposal")
         verbs = set(re.findall(r'specs_write\(verb="([a-z_]+)"', table))
         self.assertTrue(verbs)
-        self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"finding_new", "link_add"})
+        self.assertEqual(verbs - set(CHAT_TOOLS["write"]), {"finding_new", "link_add", "link_move"})
 
     def test_every_read_is_in_the_chat_tool_contract(self):
         reads = set(re.findall(r'specs_read\(verb="([a-z_]+)"', PLAYBOOKS.read_text(encoding="utf-8")))
@@ -95,7 +100,7 @@ class Playbooks(unittest.TestCase):
     def test_priority_and_approved_stay_with_their_flows(self):
         # Structure: the owning flows are named, and no playbook writes either record.
         body = section(PLAYBOOKS, "The proposal")
-        self.assertIn("/quenching-specs triage", body)
+        self.assertIn("/quenching-specs autopilot", body)
         self.assertIn("/quenching-specs develop", body)
         self.assertNotRegex(PLAYBOOKS.read_text(encoding="utf-8"), r'name="(priority|approved)"')
 

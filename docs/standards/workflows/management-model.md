@@ -4,10 +4,10 @@ title: Management model and the management/v1 contract
 description: The management model quenching derives over the spec store and the versioned `management/v1` JSON Schema every reader serves alike — the `schema`/`version`/`kind` envelope added on request (`--contract` on `cq specs list` and `status`, `contract` on the MCP read tools, `?contract=` on `/api/specs`), the open entities, the stdlib validator and the additive rule that makes any removal or rename `management/v2`
 resource: quenching/assets/specs/management/v1/schema.json, quenching/assets/bin/quenching/specs/waiting.py, quenching/assets/bin/quenching/specs/contract.py, quenching/assets/bin/quenching/specs/directory.py, quenching/assets/bin/quenching/specs/commands/people.py, quenching/assets/bin/quenching/specs/areas.py, quenching/assets/bin/quenching/specs/commands/scope.py, quenching/assets/bin/quenching/specs/iterations.py, quenching/assets/bin/quenching/specs/elements.py, quenching/assets/bin/quenching/specs/effort.py, quenching/assets/bin/quenching/specs/commands/effort.py, quenching/assets/bin/quenching/specs/okrs.py, quenching/assets/bin/quenching/specs/commands/okrs.py, quenching/assets/bin/quenching/specs/projects.py, quenching/assets/bin/quenching/specs/commands/projects.py, quenching/assets/bin/quenching/specs/steps.py, quenching/assets/bin/quenching/specs/commands/steps.py, quenching/assets/bin/quenching/specs/notes.py, quenching/assets/bin/quenching/specs/commands/notes.py, quenching/assets/bin/quenching/specs/commands/plan.py, quenching/assets/bin/quenching/specs/service.py, quenching/assets/bin/quenching/specs/commands/service.py, quenching/assets/bin/quenching/specs/forecast.py, quenching/assets/bin/quenching/specs/commands/forecast.py, quenching/assets/bin/quenching/specs/roles.py, quenching/assets/bin/quenching/specs/commands/roles.py, quenching/assets/bin/quenching/specs/context.py, quenching/assets/bin/quenching/specs/commands/context.py, quenching/assets/bin/quenching/mcp/catalog.py, quenching/assets/bin/quenching/specs/commands/doctor.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/specs/backends/github.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/bin/quenching/specs/commands/create.py, quenching/assets/bin/quenching/specs/activity.py, quenching/assets/bin/quenching/specs/commands/activity.py, quenching/assets/bin/quenching/specs/backends/git.py, quenching/assets/bin/quenching/specs/commands/read.py, quenching/assets/bin/quenching/specs/commands/cli.py, quenching/assets/bin/quenching/specs/mcp.py
 tags: [workflows, specs, management, contract, schema]
-timestamp: 2026-12-27
+timestamp: 2026-12-28
 audience: both
 authority: current
-source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, the management data contract
+source: epic 749 (specs 750, 751, 752, 753, 754, 755, 756, 757, 758, 759), spec 2613, spec 2796, spec 2792, spec 2802, spec 2889, spec 3262, the management data contract
 maintainer: quenching
 ---
 
@@ -29,7 +29,7 @@ human — a decision, a go, a review, a merge — never on the execution. So que
 as a **continuous flow** (Kanban), not in sprints (spec 2613):
 
 - **A backlog ranked continuously.** The open front is ordered by `rank` (§Classes of service, due
-  dates and the cost of delay) and re-ranked by `/quenching-specs triage` whenever the demand changes;
+  dates and the cost of delay) and re-ranked by `/quenching-specs autopilot` in every round (spec 3263);
   there is no planning cadence to wait for.
 - **A visible queue of what waits on the human.** Whatever needs a person — an approval, a decision,
   a blocked task, a PR awaiting its merge — is marked where it sits and counted, so the bottleneck
@@ -66,7 +66,8 @@ milestones, projects and the waiting list; `1.27.0` with the
 `openBlock` of `specStatus` and `specRow`; `1.28.0` with the `policyUnread` of `rolePolicy`; `1.29.0`
 with the `afterApproval` of `specStatus`; `1.30.0` with its `revoked`; `1.31.0` with the `verdict` of
 `contribution`, its `left` values `unmerged` and `unread`, and the `unmerged`, `unread` and `floor` of the
-`totals` of `keyResult`).
+`totals` of `keyResult`; `1.32.0` with the `load` of full `specRow`s and the `weeklyHours` of a
+person).
 
 - **The envelope.** A contracted payload carries three keys first: `schema` (`management/v1`),
   `version` (the `x-version`) and `kind` (which payload follows). Every other key is the payload
@@ -146,6 +147,9 @@ an `id`, so a duplicate id stays visible instead of vanishing in the JSON parse:
   A role guards against mistakes; it is not access control.
 - **A team** lists its `members` by person id; `areas` names area ids (spec 752) and `scale` the
   team's relative estimation scale (t-shirt by default).
+- **The weekly load** (spec 3267) is `weeklyHours` on a person and `specs.weeklyHours` for the project, hours of
+  human work a week, each a number above 0 and up to 168; 30 where neither declares one. A bad value is left out,
+  so the next one stands, and `doctor` warns `sp-directory-weekly-hours`.
 - **The read never refuses.** `read_directory` keeps what it can and returns the rest as issues;
   `cq specs doctor` reports each as a `warn`: `sp-directory-malformed` (not a list, or an entry
   without `id`/`name`, dropped), `sp-directory-duplicate-id` (the first kept),
@@ -529,6 +533,13 @@ required, and there is no project inside a project.
   an epic or a feature goes to `epics`, any other to `specs`. A new project needs `--name` and is
   born `active`; a person changes the state, nothing closes a project by itself. No text takes an
   e-mail address. The role is `plan` (§Roles and the write policy).
+- **Writing on what was read, and removing.** `--expect <JSON of name, goal, owner, state | exists | none>` is compared
+  inside the store write, on every retry, and refuses (`sp-project-changed`, `sp-project-exists` for `none`, or
+  `sp-unknown-project` for a project removed meanwhile) without writing. `exists` compares no value and creates
+  nothing. `--remove-project` removes only a project that links no epic, milestone, spec or human step
+  (`sp-project-linked` otherwise); notes about it stay, and the answer counts the open questions.
+- **Several at once.** `cq specs place --batch '[{"spec", "milestones", "projects"}]'` adds each spec to
+  milestones and to several projects in ONE commit, all or none; `project`, one id, is accepted beside `projects`.
 - **Scope, computed.** From the linked epics and specs down the composition and across
   `dependsOn`, as a milestone's (§Milestones), plus what each linked milestone's scope holds. A story
   reached only through a milestone counts and says `via: milestone`. An abandoned spec leaves the
@@ -708,7 +719,7 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   Tiers 2 and 3 hold `standard`, a `fixed-date` still `open` or undated and an `intangible` aged
   past `promoteAfterDays`. WSJF is highest first, none last. Among specs of one WSJF that record
   human attention, the one with less agent time comes first, ahead of those that record none; the
-  triage's `priority.level` then breaks ties before the capture date and the id.
+  `priority.level`, which the autopilot writes, then breaks ties before the capture date and the id.
 - **The agent's time only breaks ties.** It is the fixed `agentEffort`, else the history's p50,
   read only for a spec with recorded attention: a queue where no spec records attention is ordered,
   and printed, as if effort did not exist. Such a row's `service` also carries `attention`
@@ -732,7 +743,10 @@ costOfDelay: {business: 8, time: 13, risk: 3, size: m, date: 2026-11-29}
   `specs_read(verb="rank")`, the setters as `specs_write(verb="service"|"due")`.
 - **Where it shows.** `status` carries `service` (class, due, state, components, WSJF) and a
   `service:` line; full and filtered `list` rows carry `classOfService`, `due` and `dueVia`.
-  `/quenching-specs triage` reads `rank` and drafts class and cost of delay on its one confirmation.
+  `/quenching-specs autopilot` reads `rank` in step 2 and writes what its direction asks: level and
+  criticality, and, only to cross a `group`, the class of service, the cost of delay or the milestone
+  order. A class, cost of delay or milestone order already stored is a person's and changes only when
+  the direction says so (spec 3263).
   A class or due write is a `field` event, a cost of delay a `record` event.
 - **The policy** is `specs.classesOfService` in the branch store's `quenching.json` (or
   `.agents/quenching.json`): `{expedite: {wipLimit}, fixed-date: {leadDays}, intangible:
@@ -774,7 +788,8 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
 
   It is computed on read and never written, so it follows the task count; a descoped task does not
   count. A reader tells this ceiling from a pinned value by `origin: default`, not by `origin`
-  being filled. It is a ceiling for one spec, not a measure, and **is never summed**: `status`, totals,
+  being filled. It is a ceiling for one spec, not a measure, and **is never summed**, with the one exception of
+  §The load of a spec: `status`, totals,
   `service`, `rank`, the WSJF and the waiting view count recorded values alone. The portal names it
   an automatic ceiling. develop records `humanEffort` only for an exception: an action outside the
   system (`act` above 0) or a written reason to pass the default.
@@ -840,6 +855,14 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   spec's task band where it has one. Without a base the value is recorded with `basis: none`. A
   person's value needs no id.
 
+### The load of a spec
+
+Full rows of `list` carry `load: {minutes, origin}` (spec 3267), computed by the tool so that no reader repeats the
+rule: `recorded` is the sum of decide, review and act of a whole `humanEffort`; `default` is the default attention
+above, where there is none. **This is the one place where the default is summed**, and it is always marked: the
+portal's load view says "estimado" with how many specs. Totals, `rank` and the WSJF keep counting recorded values
+alone. Only human time counts; the agent's time never does.
+
 ### Totals over a scope
 
 `milestones <id>`, `projects <id>` and `status --epic <id> --effort` (the MCP's `epic_progress` with
@@ -878,7 +901,7 @@ closed (`step`, §Human steps).
 - **Public.** Names only: no e-mail is printed, in titles and note texts included.
 
 **The open block.** A top-level `- blocked: <why>` line of an open spec's `## Discoveries` (where block lines
-stay until the next major version, [plan-artifacts.md](plan-artifacts.md) §Where the lines of a build go) with no
+stay until major 15, [plan-artifacts.md](plan-artifacts.md) §Where the lines of a build go) with no
 later `- unblocked: <answer>` line holds the spec. `waiting` lists it with its reason, beside a
 blocked task and beside any human step on the spec or its epic; `status` and the listed rows carry
 `openBlock`; the portal shows the spec in the `blocked` column; a composition and a milestone count
@@ -959,12 +982,17 @@ forecast does not read them.
   `near-sle` (older than the p50), `ok`, or `insufficient-history`, oldest first, with its class
   of service.
 - **The verbs.** `cq specs flow [--team] [--area]` (kind `flow`: `history`, `throughput`, `sle`,
-  `production`, `aging`); `cq specs forecast --items N | --epic E | --milestone M | --by D
+  `production`, `aging`, `series`); `cq specs forecast --items N | --epic E | --milestone M | --by D
   | --dues | --what-if ITEM… [--due D] [--team] [--area] [--seed] [--trials]` (kind `forecast`: `target`,
   `forecast`), one question per call, refused `sp-forecast-target` otherwise. Each takes `--json`
   and `--contract management/v1`; the MCP serves them as `specs_read(verb="flow"|"forecast")`.
   `capacity` and `--by-iteration` left with the iterations (spec 2613). Percentiles are the `percentiles` entity,
   keyed `"50"`, `"85"`, `"95"`.
+- **The series** (spec 3264) is one point per week for the last 12, `weeks` naming the last day of each, the newest
+  today: `deliveries` of the week, `leadTime` and `cycleTime` (the median over the history window ending that week, the
+  rule of today's number), `decisionWait` (the specs between `refined` and approval: past readiness is not kept) and
+  `overSle` (the open specs then older than today's SLE, rebuilt from each start and departure). A week the store says
+  nothing about is null. Only the JSON answer carries it.
 - **The policy** is `specs.flow` in the branch store's `quenching.json` (or
   `.agents/quenching.json`): `{minSamples, historyDays, cycleStart, slePercentile, trials}`,
   defaults 10, 90, `commitment`, 85 and 2000. A malformed knob keeps its default and is
@@ -981,8 +1009,8 @@ stamping an approval.
 
 - **Actions, not verbs.** The policy speaks of six actions, and `quenching.specs.roles.action_of`
   maps each invocation to one: `capture` (`new`, `type`, `step-set`, the portal's capture and note), `prioritize` (the
-  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`, the portal's rank), `approve` (the
-  `approved` record, the portal's approve), `plan` (`milestone`), `scope` (`team`,
+  `priority` and `costOfDelay` records, `service`, `due`, `milestone-set`, `milestone-order`), `approve` (the
+  `approved` record, the portal's approve), `plan` (`milestone`, `link move`, the one `link` verb guarded), `scope` (`team`,
   `area`, `owner`) and `assign` (`assignees`). A setter called without a value, `--clear` or
   `--infer` reads and is never guarded; the build's own writes (tasks, sections, the `refined`,
   `branch`, `pr`, `run` and `reviewed` records, `promote`, `push`) are outside the policy.
@@ -1191,12 +1219,14 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   second row for a spec) refuses the whole batch and names the spec. The milestones and projects are checked again on every
   attempt, so one removed by another clone while the batch was being sent refuses it too. `doctor`
   names a spec linked to a milestone that does not exist (`sp-milestone-unknown`). It only adds, never removes,
-  is guarded by `plan`, and needs the git store (`sp-place-unsupported`). The portal (spec 2795)
-  uses the same verb.
-- **Read marks belong to the review.** After the person answers, the review marks, with
+  is guarded by `plan`, and needs the git store (`sp-place-unsupported`). In the portal, the Portfólio's selection bar
+  calls it (spec 3264) and Revisão does not (spec 3262).
+- **The read mark belongs to the PO flow alone.** The portal's Revisão only reads (spec 3262). After the person answers, the review marks, with
   `note_read`, the ids of the notes it showed and of the replies it wrote, and no other; what was put off stays unread. An
   agent is not refused and its mark says `agent: true`. No answer writes and marks nothing. An
   open question closes only with the person's literal answer (§Notes).
+- **A copied request is not an approval.** The lines copied from the portal (`#<id> <field>: <value>`) are rows of
+  the proposal, each beside the current value, and wait for the person's answer as any other.
 - **The proposal.** Every write is one row of ONE table per round — the spec, the `specs_write`
   verb, its exact arguments, the evidence (the payload field and value that ground it) and the
   role the write is guarded by with what `actor.may` says. The human approves, adjusts or rejects
@@ -1204,8 +1234,8 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
   sequence.
 - **What it may write** is the chat's write contract minus two: `create`, `service`, `due`,
   `record` (`costOfDelay`; `integrationDecision` in the cadence review), `team`, `area`, `owner`, `assignees`, `milestone`,
-  `place`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
-  (`priority`) stays `/quenching-specs triage`'s and the go of a spec (`approved`) stays
+  `place`, `project_set`, `note` (the person's answer), `note_read`, `discover`, and, outside the chat, `link_add` for an epic's members. Reordering the front
+  (`priority`) stays `/quenching-specs autopilot`'s and the go of a spec (`approved`) stays
   `/quenching-specs develop`'s; the agent names those flows as next steps.
 - **The guard rails.** No number that no payload of the conversation carries:
   `insufficient-history` is said as such, with no figure in its place. No write before the
@@ -1218,8 +1248,17 @@ PO as copilot, and the management interface's chat (epic 732), which loads the p
 - **Proof.** `quenching/tests/test_specs_po.py` pins the playbooks, the proposal's write set
   against the chat's tool contract and the guard rails on the text; the eval suite
   `quenching/assets/evals/specs/po/` measures the behaviour (a critical demand proposed and not
-  written, a deadline with no history and no invented date, a reorder routed to triage, a review
+  written, a deadline with no history and no invented date, a reorder routed to the autopilot, a review
   grouped in one table, silence writing and marking nothing, a second review with nothing new).
+
+**Reorganising.** The flow's mode `organize` groups stories into a feature, moves an item to another
+parent or takes it out of one. It suggests only with evidence (a shared subject, the same files, a
+note that says so), shows one table (spec, where it is, where it goes, why, what is lost) and writes
+after the answer with `link_move` ([spec-composition.md](spec-composition.md) §Moving a member
+between homes). Grouping into a new feature is two writes, `create` then `link_move`: a refused
+second one leaves a story with no member, which the report names. The verb's role action is `plan`,
+and like `link_add` it stays outside the chat's tool contract. The portal shows the result and
+reorganises nothing.
 
 ## Decisions added after the approval
 

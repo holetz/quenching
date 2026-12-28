@@ -49,6 +49,16 @@ def in_another_day(case):
     case.assertNotEqual(date.today(), datetime.now(timezone.utc).date())
 
 
+def epics(data):
+    """The epic rows of one `portfolio` answer."""
+    return [r for r in data["rows"] if r["level"] == "epic"]
+
+
+def outside(data):
+    """The rows of one `portfolio` answer at the root that are no epic."""
+    return [r for r in data["rows"] if r["parent"] is None and r["level"] != "epic"]
+
+
 class MarcosCase(unittest.TestCase):
     """A feature with one story, a story that serves both milestones, one that the first needs and a loose one."""
 
@@ -128,6 +138,29 @@ class Screen(MarcosCase):
         self.assertIsNone(selected["situation"])
         self.assertIsNone(self.panel.marcos(self.ctx, {"id": "vazio"})["selected"]["situation"])
 
+    def test_the_rows_come_by_date_the_undated_last_with_owner_and_projects(self):
+        config = {"specs": {"people": [{"id": "ana", "name": "Ana"}], "milestones": [
+            {"id": "sem-data", "name": "Sem data"}, {"id": "depois", "name": "Depois", "due": "2099-05-01"},
+            {"id": "antes", "name": "Antes", "due": "2099-01-01", "owner": "ana"}]}}
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump(config, handle)
+        projects = [{"id": "p1", "name": "Um", "milestones": ["antes"]}]
+        real = self.panel._verb
+        with mock.patch.object(self.panel, "_verb", lambda ctx, *argv: {"projects": projects}
+                               if argv == ("projects",) else real(ctx, *argv)):
+            data = self.panel.marcos(self.ctx, {})
+        rows = data["milestones"]
+        self.assertEqual([m["id"] for m in rows], ["antes", "depois", "sem-data"])
+        self.assertEqual((rows[0]["owner"], rows[0]["projects"]), ("Ana", [{"id": "p1", "name": "Um"}]))
+        self.assertEqual((rows[1]["owner"], rows[1]["projects"]), (None, []))
+        self.assertIsNone(data["selected"])
+
+    def test_each_row_carries_the_ids_of_its_epic_and_feature(self):
+        rows = {r["id"]: r for r in self.panel.marcos(self.ctx, {"id": "primeiro"})["selected"]["rows"]}
+        self.assertEqual((rows[self.story]["epic_id"], rows[self.story]["feature_id"]), (self.epic, self.feature))
+        self.assertEqual((rows[self.both]["epic_id"], rows[self.both]["feature_id"]), (self.epic, None))
+        self.assertEqual((rows[self.base]["epic_id"], rows[self.base]["feature_id"]), (None, None))
+
     def test_an_unknown_milestone_is_a_404(self):
         with self.assertRaises(pm.Refused) as caught:
             self.panel.marcos(self.ctx, {"id": "nada"})
@@ -184,13 +217,13 @@ class Effort(MarcosCase):
 class Seals(MarcosCase):
     def test_the_portfolio_shows_the_next_milestone_and_the_level_of_what_is_outside_epics(self):
         data = self.panel.portfolio(self.ctx, {})
-        (row,) = data["rows"]
+        (row,) = epics(data)
         self.assertEqual((row["next_milestone"]["id"], row["next_milestone"]["more"]), ("primeiro", 1))
         self.assertEqual(row["size"], {"features": 1, "stories": 2, "releases": 0})
         # The waves the row opens count what the row counts: the feature stands for its stories.
         self.assertEqual(sum(w["total"] for w in row["waves"]), sum(row["segments"].values()))
         self.assertEqual(sum(row["segments"].values()), 2)
-        loose = {s["id"]: s for s in data["loose"]}
+        loose = {s["id"]: s for s in outside(data)}
         self.assertEqual(set(loose), {self.base, self.loose})
         self.assertEqual(loose[self.loose]["level"], "story")
 
@@ -216,8 +249,48 @@ class Seals(MarcosCase):
     def test_a_story_with_no_feature_and_no_epic_is_on_every_listing(self):
         board = {c["id"] for col in self.tasks.board(self.ctx, {})["columns"] for c in col["cards"]}
         self.assertIn(self.loose, board)
-        self.assertIn(self.loose, {s["id"] for s in self.panel.portfolio(self.ctx, {})["loose"]})
+        self.assertIn(self.loose, {s["id"] for s in outside(self.panel.portfolio(self.ctx, {}))})
         self.assertIn(self.loose, self.panel.gantt(self.ctx, {})["items"])
+
+
+class NestedRows(MarcosCase):
+    """One list of epics, features and stories, each under one parent (spec 3264)."""
+
+    def rows(self):
+        return {r["id"]: r for r in self.panel.portfolio(self.ctx, {})["rows"]}
+
+    def test_every_open_spec_is_a_row_once_under_its_parent(self):
+        data = self.panel.portfolio(self.ctx, {})
+        self.assertEqual(sorted(r["id"] for r in data["rows"]),
+                         sorted([self.base, self.story, self.both, self.loose, self.feature, self.epic]))
+        rows = {r["id"]: r for r in data["rows"]}
+        self.assertEqual({i: (r["level"], r["parent"]) for i, r in rows.items()},
+                         {self.epic: ("epic", None), self.feature: ("feature", self.epic),
+                          self.story: ("story", self.feature), self.both: ("story", self.epic),
+                          self.base: ("story", None), self.loose: ("story", None)})
+        seen = [r["id"] for r in data["rows"]]
+        for spec_id, row in rows.items():
+            if row["parent"]:
+                self.assertLess(seen.index(row["parent"]), seen.index(spec_id))
+
+    def test_a_feature_counts_its_stories_and_a_story_its_tasks_and_owner(self):
+        self.cli("owner", self.story, "someone")
+        rows = self.rows()
+        self.assertEqual(sum(rows[self.feature]["segments"].values()), 1)
+        self.assertEqual(rows[self.story]["tasks"], {"done": 0, "total": 0})
+        self.assertEqual(rows[self.story]["owner"], str(self.cli("owner", self.story).get("owner") or ""))
+        self.assertEqual(rows[self.story]["milestones"], ["primeiro"])
+        self.assertEqual(rows[self.both]["milestones"], ["primeiro", "segundo"])
+
+    def test_a_story_in_two_features_is_one_row_that_names_the_other(self):
+        other = self.add(spec("Outro", tasks=f"\n## Tasks\n\n- [ ] S1 Historia — spec: #{self.story}\n"))
+        row = self.rows()[self.story]
+        self.assertEqual(sorted([row["parent"], *(a["id"] for a in row["also"])]), sorted([self.feature, other]))
+
+    def test_a_release_is_no_parent(self):
+        release = self.add(spec("Release 2026-12-01 #1", tasks=f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n"))
+        rows = self.rows()
+        self.assertEqual((rows[release]["level"], rows[self.base]["parent"]), ("release", None))
 
 
 class Ids(unittest.TestCase):
@@ -293,9 +366,9 @@ class PartialWrites(MarcosCase):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             teams = [{"id": "um", "name": "Um"}, {"id": "dois", "name": "Dois"}]
             json.dump({"specs": {**CONFIG["specs"], "teams": teams}}, handle)
-        other = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        other = self.tasks.capture(self.ctx, {"title": "Outro programa", "problem": "x", "level": "epic"})["spec"]
         specs = [other, self.epic]
-        page = {r["id"]: r["team_id"] for r in self.panel.portfolio(self.ctx, {})["rows"]}
+        page = {r["id"]: r["team_id"] for r in epics(self.panel.portfolio(self.ctx, {}))}
         self.cli("team", self.epic, "dois")                             # someone else, after the page
         for body, code in (({"shown": page}, "sp-team-changed"), ({}, "sp-team-shown-missing")):
             with self.subTest(code=code), self.assertRaises(pm.Refused) as caught:
@@ -318,26 +391,57 @@ class PortfolioWrites(MarcosCase):
     def test_a_new_epic_is_a_row_and_a_selection_changes_its_team(self):
         with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
             json.dump({"specs": {**CONFIG["specs"], "teams": [{"id": "forja", "name": "Time Forja"}]}}, handle)
-        made = self.panel.epic_new(self.ctx, {"title": "Outro programa", "problem": "x"})["spec"]
+        made = self.tasks.capture(self.ctx, {"title": "Outro programa", "problem": "x", "level": "epic"})["spec"]
         self.panel.epic_team(self.ctx, {"specs": [made, self.epic], "team": "forja",
                                         "shown": {made: "", self.epic: ""}})
         data = self.panel.portfolio(self.ctx, {})
-        self.assertEqual({r["id"]: r["team"] for r in data["rows"]}, {made: "Time Forja", self.epic: "Time Forja"})
-        self.assertEqual({r["id"]: r["next"]["text"] for r in data["rows"]}[made], "")  # nothing to conclude
-        first, second = (r["id"] for r in data["rows"])
-        self.panel.rank(self.ctx, {"spec": second, "before": first, "version": data["version"]})
-        self.assertEqual([r["id"] for r in self.panel.portfolio(self.ctx, {})["rows"]], [second, first])
+        self.assertEqual({r["id"]: r["team"] for r in epics(data)}, {made: "Time Forja", self.epic: "Time Forja"})
+        self.assertEqual({r["id"]: r["next"]["text"] for r in epics(data)}[made], "")  # nothing to conclude
         for body in ({"specs": [], "team": "forja"}, {"specs": [made], "team": "nada"}):
             with self.assertRaises(pm.Refused):
                 self.panel.epic_team(self.ctx, {**body, "shown": {made: "forja"}})
 
 
 class Writes(MarcosCase):
-    def test_linking_a_spec_and_an_epic_run_the_verbs(self):
+    def test_linking_a_spec_to_a_milestone_runs_the_verb(self):
         self.panel.milestone_link(self.ctx, {"spec": self.loose, "milestone": "segundo"})
         self.assertIn(self.loose, {str(m["id"]) for m in self.cli("milestones", "segundo")["missing"]})
-        self.panel.epic_link(self.ctx, {"spec": self.loose, "epic": self.epic})
-        self.assertIn(self.loose, {s["spec"] for s in self.tasks.epic(self.ctx, {"id": self.epic})["loose_stories"]})
+
+    def test_the_owner_of_the_selection_is_written_only_over_what_the_page_showed(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {**CONFIG["specs"], "people": [{"id": "ana", "name": "Ana"}]}}, handle)
+        body = {"specs": [self.loose, self.story], "owner": "ana", "shown": {self.loose: "", self.story: ""}}
+        self.panel.owner(self.ctx, body)
+        self.assertEqual(["ana", "ana"], [self.cli("owner", i)["owner"] for i in (self.loose, self.story)])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.owner(self.ctx, body)
+        self.assertEqual((409, "sp-owner-changed"), (caught.exception.status, caught.exception.code))
+        self.panel.owner(self.ctx, {"specs": [self.loose], "owner": "", "shown": {self.loose: "ana"}})
+        self.assertIsNone(self.cli("owner", self.loose)["owner"])
+        self.assertEqual("sp-owner-changed", self.cli("owner", self.story, "ana", "--expect=")["code"])
+        with self.assertRaises(pm.Refused):
+            self.panel.owner(self.ctx, {"specs": [self.loose], "owner": "ninguem", "shown": {self.loose: ""}})
+
+    def test_a_selection_goes_into_milestones_in_one_place_call(self):
+        calls = []
+
+        class Counting:
+            @staticmethod
+            def verb(root, argv, stdin=None):
+                calls.append(argv)
+                return 0, {"ok": True}
+
+        portfolio.Portfolio(loan=Counting()).place(
+            self.ctx, {"specs": [self.loose, self.story], "milestones": ["segundo", "vazio"], "projects": ["a", "b"]})
+        (argv,) = calls
+        rows = json.loads(argv[1].removeprefix("--batch="))
+        self.assertEqual([(int(self.loose), ["segundo", "vazio"], ["a", "b"]),
+                          (int(self.story), ["segundo", "vazio"], ["a", "b"])],
+                         [(r["spec"], r["milestones"], r["projects"]) for r in rows])
+        for body in ({"specs": [self.loose]}, {"specs": [], "milestones": ["segundo"]},
+                     {"specs": [self.loose], "milestones": "segundo"}):
+            with self.subTest(body=body), self.assertRaises(pm.Refused):
+                self.panel.place(self.ctx, body)
 
     def test_a_bad_input_or_a_repeated_name_refuses_before_any_verb(self):
         for body, write in (({"name": "Primeiro", "due": "2099-01-01"}, self.panel.milestone_new),
@@ -359,7 +463,7 @@ class Releases(MarcosCase):
     """A release is a composition of its own level (spec 2814): no screen counts it as a story or a feature."""
 
     def numbers(self):
-        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        (row,) = epics(self.panel.portfolio(self.ctx, {}))
         epic = self.tasks.epic(self.ctx, {"id": self.epic})
         return (row["size"]["features"], row["size"]["stories"], row["segments"],
                 [w["total"] for w in row["waves"]], [f["spec"] for f in epic["features"]],
@@ -377,10 +481,10 @@ class Releases(MarcosCase):
         # The story the release ships joins the milestone's scope; the release itself does not.
         self.assertEqual(after[:-1], before[:-1])
         self.assertEqual(after[-1]["total"], before[-1]["total"] + 1)
-        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        (row,) = epics(self.panel.portfolio(self.ctx, {}))
         self.assertEqual(row["size"]["releases"], 1)
         self.assertEqual([s["spec"] for s in self.tasks.epic(self.ctx, {"id": self.epic})["releases"]], [release])
-        loose = {s["id"]: s["level"] for s in self.panel.portfolio(self.ctx, {})["loose"]}
+        loose = {s["id"]: s["level"] for s in outside(self.panel.portfolio(self.ctx, {}))}
         self.assertEqual(loose[alone], "release")
 
     def test_a_release_listed_by_a_feature_counts_nowhere_and_keeps_its_label(self):
@@ -388,7 +492,7 @@ class Releases(MarcosCase):
         release = self.add(spec("Release 2026-12-01 #1", tasks=f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n"))
         self.cli("link", "add", self.feature, release)
         self.assertEqual(self.numbers()[:-1], before[:-1])
-        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        (row,) = epics(self.panel.portfolio(self.ctx, {}))
         self.assertEqual((row["size"]["releases"], row["open_releases"]), (1, 1))
         (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
         self.assertEqual({s["spec"]: s["level"] for s in feature["stories"]},
@@ -403,7 +507,7 @@ class Releases(MarcosCase):
                 release = self.add(spec("Release 2026-12-01 #1", tasks=(
                     f"\n## Tasks\n\n- [ ] S1 Base — spec: #{self.base}\n- [!] 2. subir — blocked: x\n")))
                 self.cli("link", "add", parent, release)
-                (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+                (row,) = epics(self.panel.portfolio(self.ctx, {}))
                 self.assertEqual(row["health"], "risk")
 
     def test_a_ready_release_and_its_person_stay_in_the_command_and_the_teams(self):
@@ -434,7 +538,7 @@ class Abandoned(MarcosCase):
         self.close(gone, "abandoned")
         self.close(direct, "abandoned")
 
-        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        (row,) = epics(self.panel.portfolio(self.ctx, {}))
         self.assertEqual(row["segments"], {"done": 1, "build": 0, "design": 1, "blocked": 0})
         self.assertEqual([w["total"] for w in row["waves"]], [2])
         self.assertEqual((row["size"]["features"], row["size"]["stories"]), (1, 2))
@@ -472,7 +576,7 @@ class Abandoned(MarcosCase):
         rows = {str(r["id"]) for r in answer["specs"]}
         self.assertLessEqual({self.story, live}, rows)
         self.assertNotIn(self.feature, rows)
-        (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+        (row,) = epics(self.panel.portfolio(self.ctx, {}))
         self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (1, 3))
 
         self.assertEqual(self.tasks.spec(self.ctx, {"id": self.feature})["lane"], "dropped")
@@ -485,9 +589,9 @@ class Abandoned(MarcosCase):
 
         self.assertNotIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
         data = self.panel.portfolio(self.ctx, {})
-        (row,) = data["rows"]
+        (row,) = epics(data)
         self.assertEqual(sum(row["segments"].values()), 1)
-        self.assertIn(home, {s["id"] for s in data["loose"]})
+        self.assertIn(home, {s["id"] for s in outside(data)})
         (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
         self.assertEqual(feature["stories"], [])
 
@@ -508,7 +612,7 @@ class Abandoned(MarcosCase):
                 self.assertIn(self.story, {str(r["id"]) for r in self.cli("milestones", "primeiro")["specs"]})
                 left = self.cli("forecast", "--milestone", "primeiro", "--seed", "1")["target"]["items"]
                 self.assertEqual(left, self.cli("milestones", "primeiro")["totals"]["remaining"])
-                (row,) = self.panel.portfolio(self.ctx, {})["rows"]
+                (row,) = epics(self.panel.portfolio(self.ctx, {}))
                 self.assertEqual((row["segments"]["done"], sum(row["segments"].values())), (int(delivered), 2))
                 (feature,) = self.tasks.epic(self.ctx, {"id": self.epic})["features"]
                 self.assertEqual([s["spec"] for s in feature["stories"]], [self.story])
@@ -523,8 +627,8 @@ class Abandoned(MarcosCase):
         gone = self.add(spec("Desistida"))
         other = self.add(spec("Solta", tasks=f"\n## Tasks\n\n- [ ] S1 Um — spec: #{gone}\n"))
         self.close(gone, "abandoned")
-        loose = {s["id"]: s for s in self.panel.portfolio(self.ctx, {})["loose"]}
-        self.assertEqual(loose[other]["stories"], 0)
+        loose = {s["id"]: s for s in outside(self.panel.portfolio(self.ctx, {}))}
+        self.assertEqual(sum(loose[other]["segments"].values()), 0)
 
 
 class Leadership(git_store.GitStoreFixture):
@@ -549,22 +653,13 @@ class Leadership(git_store.GitStoreFixture):
     def read(self, ident="a"):
         return self.panel.marcos(self.ctx, {"id": ident})
 
-    def test_the_cards_follow_the_leadership_order_and_the_write_moves_them(self):
+    def test_the_cards_follow_the_date_and_the_portal_writes_no_order(self):
+        self.cli("milestone-order", "b,a")
         data = self.read()
         self.assertEqual([m["id"] for m in data["milestones"]], ["a", "b"])
-        self.panel.milestone_order(self.ctx, {"order": ["b", "a"], "version": data["version"]})
-        after = self.read()
-        self.assertEqual([(m["id"], m["order"], m["motive"]) for m in after["milestones"]],
-                         [("b", 1, "O contrato vence"), ("a", 2, None)])
-        self.assertNotEqual(after["version"], data["version"])
-
-    def test_an_order_made_over_a_stale_screen_is_a_409_and_writes_nothing(self):
-        version = self.read()["version"]
-        self.cli("milestone-order", "b,a")
-        with self.assertRaises(pm.Refused) as caught:
-            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
-        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
-        self.assertEqual([m["id"] for m in self.read()["milestones"]], ["b", "a"])
+        self.assertNotIn("version", data)
+        self.assertNotIn("order", data["milestones"][0])
+        self.assertNotIn("milestone-order", self.panel.writes())
 
     def other_clone(self):
         """A second writer on the same remote, whose writes this clone has not fetched."""
@@ -579,17 +674,6 @@ class Leadership(git_store.GitStoreFixture):
 
     def remote_element(self, ident):
         return json.loads(self.remote_file(elements.element_path("milestone", ident)))
-
-    def test_an_order_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
-        other = self.other_clone()
-        version = self.read()["version"]
-        other("milestone-order", "b,a")
-        tip = self.remote_tip()
-        with self.assertRaises(pm.Refused) as caught:
-            self.panel.milestone_order(self.ctx, {"order": ["a", "b"], "version": version})
-        self.assertEqual((caught.exception.status, caught.exception.code), (409, "sp-portal-order-changed"))
-        self.assertEqual(self.remote_tip(), tip)
-        self.assertEqual([self.remote_element(i)["order"] for i in ("b", "a")], [1, 2])
 
     def test_a_date_that_lost_the_race_to_another_clone_is_a_409_and_writes_nothing(self):
         other = self.other_clone()
@@ -684,12 +768,6 @@ class Leadership(git_store.GitStoreFixture):
         with contextlib.redirect_stdout(out):
             main(["--root", self.root, "milestone-set", "c", "--due=2099-09-09"])
         self.assertNotIn("created", out.getvalue())
-
-    def test_a_bad_order_refuses_before_any_verb(self):
-        for order in ([], ["a", "a"], ["--why=x"], "a,b", [1]):
-            with self.subTest(order=order), self.assertRaises(pm.Refused) as caught:
-                self.panel.milestone_order(self.ctx, {"order": order, "version": "x"})
-            self.assertEqual(caught.exception.status, 422)
 
     def test_a_lost_race_of_the_store_is_a_409(self):
         class Lost:

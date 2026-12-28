@@ -145,6 +145,7 @@
        "ul": [
         "Register the first idea: `/quenching-specs create` and the description of the problem.",
         "Open this portal with `cq portal serve --open` to follow the specs.",
+       "In VS Code, when the install added the workspace tasks, open it without typing: Tasks: Run Task, then `quenching: portal`. Closing that terminal stops the portal.",
         "Set how far the agents go on their own in Settings."
        ]
       }
@@ -288,7 +289,6 @@
         ],
         ["/quenching-specs execute <id>", "Builds the tasks.", "\"build this spec\""],
         ["/quenching-specs conclude <id>", "Reviews, documents and closes.", "\"conclude the spec\""],
-        ["/quenching-specs triage", "Puts the open specs in order of priority.", "\"rank the backlog\""],
         ["/quenching-specs status", "Shows what is open, or the state of one spec.", "\"how is the spec?\""],
         [
          "/quenching-specs po",
@@ -334,6 +334,98 @@
     }
    ],
    "words": "plan backlog board user story card"
+  },
+  "po": {
+   "title": "PO help",
+   "summary": "What to ask the agent for each task of managing the project, with the command and an example.",
+   "facts": [
+    [
+     "Command",
+     "`/quenching-specs po`"
+    ],
+    [
+     "Who decides",
+     "You: it proposes and waits for your OK"
+    ]
+   ],
+   "sections": [
+    {
+     "title": "How it works",
+     "blocks": [
+      {
+       "p": "The PO agent reads the plan and answers. When something should change, it shows a table with every write and waits for one answer from you: approve, adjust or reject. With no answer, nothing is written."
+      },
+      {
+       "p": "The Review screen only reads. Its list of changes only shrinks when this flow runs."
+      }
+     ]
+    },
+    {
+     "title": "What to ask",
+     "blocks": [
+      {
+       "commands": [
+        [
+         "/quenching-specs po news",
+         "See what is new, answer questions and mark as read",
+         "/quenching-specs po news"
+        ],
+        [
+         "/quenching-specs po review",
+         "Run the weekly review",
+         "/quenching-specs po review --team web"
+        ],
+        [
+         "/quenching-specs po intake",
+         "Capture and classify a critical demand",
+         "/quenching-specs po intake a customer cannot pay"
+        ],
+        [
+         "/quenching-specs po deadlines",
+         "Propose a date from the forecast",
+         "/quenching-specs po deadlines when is #812 done?"
+        ],
+        [
+         "/quenching-specs po prepare",
+         "Split a demand and prepare the next items",
+         "/quenching-specs po prepare --person @me"
+        ],
+        [
+         "/quenching-specs po chat",
+         "Ask about the project without writing",
+         "/quenching-specs po chat what is at risk?"
+        ],
+        ["/quenching-specs po organize", "Reorganize epics, features and stories", "/quenching-specs po organize group the payment stories into a feature"],
+        [
+         "/quenching-specs develop",
+         "Detail a spec and approve it",
+         "/quenching-specs develop 812"
+        ]
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The request copied from the portal",
+     "blocks": [
+      {
+       "p": "A change picked on the Review screen is not written: it becomes a request to copy. Paste it to the agent. Each line enters the table beside the current value, and the OK is still yours."
+      },
+      {
+       "code": "/quenching-specs po\n#812 due: 2026-12-18\n#812 milestones: m1, m2"
+      }
+     ]
+    },
+    {
+     "title": "Start and end on the Gantt",
+     "blocks": [
+      {
+       "p": "Nobody writes a start or an end: the schedule derives them. For a spec to get a bar, ask for a due date or a milestone."
+      }
+     ]
+    }
+   ],
+   "words": "po product owner due milestone review manage project"
   },
   "git": {
    "title": "Git",
@@ -1382,7 +1474,7 @@
         "head": ["Screen", "What for"],
         "rows": [
          ["Home", "What waits for you and what happened today."],
-         ["Board", "The specs by stage and in order of priority, and the page of each one."],
+         ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
          ["Review", "The unread notes and the specs with no place in the plan yet."],
@@ -1390,6 +1482,33 @@
          ["Deploy", "Installed modules and the update."]
         ]
        }
+      }
+     ]
+    },
+    {
+     "title": "Project and Milestones",
+     "blocks": [
+      {
+       "ul": [
+        "With an active project selected, Project creates a story or a milestone already linked to it.",
+        "If linking fails, what was created still exists, outside the project, and the screen says which one.",
+        "Milestones is a table ordered by date, with the undated ones last. Delivered ones start hidden.",
+        "The detail of a milestone opens in the side panel; the address of the screen can point to it."
+       ]
+      }
+     ]
+    },
+    {
+     "title": "The Portfolio",
+     "blocks": [
+      {
+       "ul": [
+        "One table with epics, features, stories and releases, each with its own icon. A child is nested under the feature that lists it, else under the epic.",
+        "Filter by name, health, team, owner or type: the parent of a match shows with it, out of the count. Group by team, milestone or quarter.",
+        "Select rows to change the owner or the team, or to add them to several milestones and projects at once. To take one out, open the spec.",
+        "Each indicator card draws the last weeks; the help button in its corner says how the number is counted.",
+        "New story opens the same capture as the Board. An epic is created with the agent."
+       ]
       }
      ]
     },
@@ -1412,7 +1531,8 @@
     {
      "title": "Approve in the portal",
      "blocks": [{"p": "A portal opened by an agent does not approve specs. To approve, open the portal in your own terminal."}]
-    }
+    },
+    {"title": "The load in the Gantt", "blocks": [{"p": "The Load view of the Gantt shows one row per person, with the hours of human execution (deciding, reviewing and acting) of each week against their weekly load: the one of their entry, else the project's, which is 30 hours."}, {"ul": ["Only stories count, for the owner or the first assignee.", "\"Estimated\" marks a spec with no recorded effort, which counts with the automatic value.", "A filter of team or project picks the rows and cuts no one's load.", "The legend names only what is drawn."]}]}
    ],
    "words": "screen panel extension"
   },
@@ -1584,7 +1704,7 @@
   },
   "spec-waiting": {
    "title": "Why is a spec stopped?",
-   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The page of the spec says which of the three."
+   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The detail of the spec says which of the three."
   },
   "approve": {
    "title": "Why can I not approve in the portal?",

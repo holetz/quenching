@@ -391,6 +391,9 @@ def _add_section_and_fields(sub) -> None:
         if field == "team":
             sp.add_argument("--expect", metavar="TEAM",
                             help="write only if the effective team is still this one (empty: none)")
+        if field == "owner":
+            sp.add_argument("--expect", metavar="PERSON",
+                            help="write only if the owner is still this one (empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")
@@ -448,6 +451,9 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
+        if verb == "due":
+            sp.add_argument("--expect", metavar="DAY",
+                            help="write only if the declared date is still this one (empty: none)")
         sp.set_defaults(field=verb)
 
     sp = add_json(sub.add_parser("effort", help="read or fix ONE spec's agent time and human "
@@ -525,12 +531,12 @@ def _add_place(sub) -> None:
     sp = add_json(sub.add_parser("place", help="link several specs to milestones and projects in "
                                                "one commit, all or none"))
     sp.add_argument("--batch", required=True,
-                    help='a JSON list of {"spec": id, "milestones": [ids], "project": id}; a row '
-                         "takes a milestone, a project or both, and adds to what the spec has")
+                    help='a JSON list of {"spec": id, "milestones": [ids], "projects": [ids]}; a row '
+                         "takes milestones, projects or both, and adds to what the spec has")
 
 
 def _add_project_set(sub) -> None:
-    sp = add_json(sub.add_parser("project-set", help="create or edit one project of the store"))
+    sp = add_json(sub.add_parser("project-set", help="create, edit or remove one project of the store"))
     sp.add_argument("project")
     sp.add_argument("--name")
     sp.add_argument("--goal")
@@ -543,6 +549,11 @@ def _add_project_set(sub) -> None:
                        ("--remove-milestones", "milestone ids to unlink")):
         sp.add_argument(flag, action="append", help=what + ", comma-separated")
     sp.add_argument("--why", help="why this change, kept in its history")
+    sp.add_argument("--expect", metavar="JSON|exists|none",
+                    help='write only over what was seen: {"name", "goal", "owner", "state"}, any of them; '
+                         "`exists` writes only a project that is there; `none` writes only a new one")
+    sp.add_argument("--remove-project", action="store_true",
+                    help="remove a project that links nothing")
 
 
 def _add_projects(sub) -> None:
@@ -863,7 +874,7 @@ def _add_next_and_epic(sub) -> None:
     ep.add_argument("--move", action="store_true",
                     help="accepted as a no-op: a spec may belong to several composites")
 
-    sp = sub.add_parser("link", help="composition: list a spec as a member, or remove it")
+    sp = sub.add_parser("link", help="composition: list a spec as a member, remove it or move it")
     lsub = sp.add_subparsers(dest="link_cmd")
     lp = add_json(lsub.add_parser("add", help="list a spec as a member of another"))
     lp.add_argument("epic", help="the composite spec ID")
@@ -881,6 +892,17 @@ def _add_next_and_epic(sub) -> None:
     lp = add_json(lsub.add_parser("remove", help="take a spec out of a composite"))
     lp.add_argument("epic", help="the composite spec ID")
     lp.add_argument("spec", help="the member spec ID")
+    lp = add_json(lsub.add_parser("move", help="move members between composites, in one write"))
+    lp.add_argument("specs", nargs="+", help="the member spec IDs")
+    lp.add_argument("--from", dest="source", metavar="PARENT",
+                    help="the composite they were seen in (omit for a spec with no parent)")
+    lp.add_argument("--to", dest="dest", metavar="PARENT",
+                    help="the composite that takes them (omit to leave them loose)")
+    lp.add_argument("--group", help="the `### N.` group (wave) of --to; created when new")
+    lp.add_argument("--after", help="comma-separated item labels of --to they wait for")
+    lp.add_argument("--as-role", dest="as_role", metavar="ROLE",
+                    help=f"role to act as ({', '.join(ROLES)}); needs --reason")
+    lp.add_argument("--reason", help="why, one line")
 
 
 def _add_inspection(sub) -> None:

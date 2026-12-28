@@ -299,7 +299,7 @@ class Delivered(screen.Case):
         assets = pathlib.Path(__file__).resolve().parents[1] / "assets"
         schema = json.loads((assets / "specs" / "management" / "v1" / "schema.json").read_text("utf-8"))
         reasons = schema["$defs"]["contribution"]["properties"]["left"]["enum"]
-        for screen_js, name in (("okrs.js", "LEFT"), ("tarefas/detail.js", "OKR_LEFT")):
+        for screen_js, name in (("okrs.js", "LEFT"), ("../js/parts.js", "OKR_LEFT")):
             text = (assets / "portal" / "shell" / "screens" / screen_js).read_text("utf-8")
             words = re.search(rf"const {name} = \{{(.*?)\}};", text, re.DOTALL)[1]
             self.assertEqual(set(reasons), set(re.findall(r"(\w+): tr\(", words)), screen_js)

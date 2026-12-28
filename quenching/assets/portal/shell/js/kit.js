@@ -12,6 +12,15 @@ export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numb
 // `LANGUAGE` e `words` são do contrato: o idioma da página e as palavras da própria extensão. `tr` e `trn` são as frases
 // do portal, com entrada no catálogo dele.
 export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
+// Os diálogos de projeto, usados pelo Board, pela página da spec e pela tela Projeto.
+export { SpecProjects, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
+export { CaptureDialog } from "/static/js/capture.js";
+
+export { Markdown, inline, safeHref } from "/static/js/markdown.js";
+// As peças de uma spec e de um épico (painel de detalhe e telas).
+export {
+  read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Confirm, NoteForm, NoteCard, approveText, Malformed, HEADING, TAB_SECTIONS, OVERVIEW, unreadOf, unreadNotes, Sections, unwrittenLine, taskWord, Tasks, Links, OpenFindings, addedLine, Findings, STEP, Steps, OKR_WORD, OKR_BASIS, OKR_LEFT, Okrs, PART, fixedLine, rangeLine, effortSides, PinDialog, EffortCard, RECORD, History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, clip, parts, ORDER, unreadCount, storiesTold, releasesTold, doneTold, doneOf, linesTold, stepOf, withSteps, NODE, GAP, LANE, EDGE, clamp, twoLines, rounded, laneOf, lanes, layout, nodeState, reveal, EpicGraph, Ties, BOTH, Member, daysLeft, range, Feature, FeatureDetail, Teams, NewChild, LANE_PART,
+} from "/static/js/parts.js";
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
@@ -21,6 +30,10 @@ export const CONTRACT = "1.4";
 export const ICONS = {
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
   portfolio: "M3 8h18v12H3zM9 8V4h6v4M3 13h18",
+  epic: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  feature: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16h7",
+  story: "M6 3h9l4 4v14H6zM9 12h7M9 16h7",
+  release: "M12 3c4 2 6 6 5 11l-3 3h-4l-3-3C6 9 8 5 12 3zM12 9h.01M9 17l-2 4M15 17l2 4",
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
@@ -188,8 +201,11 @@ export function useResource(path, tick) {
   const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
   const good = useRef(null);
+  const shown = useRef(path);
+  shown.current = path;
   const load = useCallback(async (silent) => {
-    if (!path) return;
+    // Um `reload` guardado de um endereço que já saiu da tela não passa à frente da leitura do atual.
+    if (!path || path !== shown.current) return;
     const mine = ++seq.current;
     const settle = (next) => { if (mine === seq.current) setState(next); };
     try {
@@ -292,7 +308,33 @@ function Figure({ value }) {
     ? html`<span class="kpi-floor">${floor.trim()}</span> <span class="num">${value.slice(floor.length)}</span>` : value;
 }
 
-export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unread, retry }) {
+// A série de um indicador numa linha pequena; os valores, semana a semana, vão no texto da imagem.
+export function Spark({ series }) {
+  const known = series.map((p, i) => [i, p.value, p.week]).filter(([, v]) => v !== null);
+  const top = Math.max(1, ...known.map(([, v]) => v));
+  const points = known.map(([i, v]) => `${((i / Math.max(series.length - 1, 1)) * 116 + 2).toFixed(1)},${(26 - (v / top) * 22).toFixed(1)}`);
+  const said = tr("Por semana: {list}", { list: known.map(([, v, week]) => `${dayMonth(week)}: ${v}`).join(", ") });
+  return html`<svg class="spark" data-test="spark" viewBox="0 0 120 28" role="img" aria-label=${said}><title>${said}</title>
+    <polyline points=${points.join(" ")} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    ${points.length ? html`<circle cx=${points.at(-1).split(",")[0]} cy=${points.at(-1).split(",")[1]} r="2.5" fill="currentColor" />` : null}</svg>`;
+}
+
+// A ajuda de um cartão: um botão no canto, fora da ligação do cartão. O leitor de tela recebe o texto pela descrição do
+// botão; quem enxerga o abre por ele, e Escape o fecha.
+function KpiHelp({ label, text }) {
+  const [open, setOpen] = useState(false);
+  const [id] = useState(() => "kpi-help-" + Math.random().toString(36).slice(2));
+  return html`<span class="kpi-help" onKeyDown=${(e) => { if (e.key === "Escape") setOpen(false); }}>
+    <button type="button" aria-expanded=${open} aria-describedby=${id} aria-label=${tr("Sobre {label}", { label })} title=${tr("Sobre {label}", { label })}
+      onClick=${() => setOpen(!open)}><${Icon} name="help" size=${15} /></button>
+    <span id=${id} class=${open ? "kpi-help-text" : "sr-only"} role="note">${text}</span></span>`;
+}
+
+export function Kpi({ help, ...card }) {
+  return help ? html`<div class="kpi-wrap"><${KpiCard} ...${card} /><${KpiHelp} label=${card.label} text=${help} /></div>` : html`<${KpiCard} ...${card} />`;
+}
+
+function KpiCard({ label, value, unit, text, bar, barLabel, waits, href, unread, retry, series, no_history: noHistory }) {
   // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
   if (unread) {
     return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
@@ -301,7 +343,8 @@ export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unre
   const body = html`<span class="kpi-label">${label}</span>
     <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
-    ${text ? html`<span class="kpi-text">${text}</span>` : null}`;
+    ${text ? html`<span class="kpi-text">${text}</span>` : null}
+    ${series ? html`<${Spark} series=${series} />` : noHistory ? html`<span class="kpi-text" data-test="no-history">${tr("sem histórico")}</span>` : null}`;
   const name = "kpi" + (waits ? " kpi-waits" : "");
   return href ? html`<a class=${name} href=${href} data-test="kpi">${body}</a>` : html`<div class=${name} data-test="kpi">${body}</div>`;
 }
@@ -312,6 +355,13 @@ export const SEGMENT_WORD = {
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
+// O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
+export const detailHref = (kind, id) => `${(globalThis.location?.hash || "").split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
+// Um endereço que o servidor deu para um item abre na tela de agora; o resto segue como veio.
+export const itemHref = (href) => {
+  const found = /[?]d=(spec|milestone|project):([^&]+)$/.exec(href);
+  return found ? detailHref(found[1], decodeURIComponent(found[2])) : href;
+};
 export const unreadPanels = (panels) => panels
   .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 
@@ -352,7 +402,7 @@ export function LevelTag({ level }) {
 
 export const milestoneText = (m) => (m.due ? `${m.name} · ${dayMonth(m.due)}` : m.name);
 export function MilestoneChip({ milestone }) {
-  return html`<span class="chip-marco" data-test="milestone">${milestoneText(milestone)}</span>`;
+  return html`<a class="chip-marco" data-test="milestone" href=${detailHref("milestone", milestone.id)}>${milestoneText(milestone)}</a>`;
 }
 
 // Um modal; Escape ou clique fora fecha sem escrever e o foco fica preso nele.
@@ -446,6 +496,36 @@ export function Select({ label, value, onPick, all, options, test }) {
     ${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>`;
 }
 
+// Uma lista cuja escolha grava: nada acontece até o botão (ou Enter nele). Uma lista fechada muda com a seta ou com uma
+// letra digitada, e gravar nisso gravaria o que a pessoa só estava percorrendo.
+export function ApplyPick({ label, options, action, onApply, test }) {
+  const [picked, setPicked] = useState("");
+  const held = options.some(([id]) => id === picked) ? picked : "";
+  const apply = (event) => {
+    event.preventDefault();
+    if (!held) return;
+    setPicked("");
+    onApply(held);
+  };
+  return html`<form class="apply-pick" onSubmit=${apply}><label class="field">${label} <select value=${held} data-test=${test} onChange=${(e) => setPicked(e.target.value)}>
+    <option value="">${tr("Escolha…")}</option>${options.map(([id, text]) => html`<option value=${id}>${text}</option>`)}</select></label>
+    <button type="submit" class="btn btn-small" disabled=${!held} aria-label=${`${action}: ${label}`} data-test=${test + "-apply"}>${action}</button></form>`;
+}
+
+// Uma lista suspensa de várias escolhas, `[[valor, texto]]`: um `details`, que o teclado abre e percorre sem script; Escape
+// fecha e devolve o foco ao rótulo.
+export function MultiPick({ label, options, chosen, onChange, test }) {
+  const shut = (e) => {
+    if (e.key !== "Escape" || !e.currentTarget.open) return;
+    e.stopPropagation();
+    e.currentTarget.open = false;
+    e.currentTarget.querySelector("summary").focus();
+  };
+  return html`<details class="multi" data-test=${test} onKeyDown=${shut}><summary class="btn btn-small">${label}${chosen.length ? ` (${chosen.length})` : ""}</summary>
+    <fieldset><legend class="sr-only">${label}</legend>${options.map(([id, text]) => html`<label key=${id}><input type="checkbox" checked=${chosen.includes(id)}
+      onChange=${() => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])} /> ${text}</label>`)}</fieldset></details>`;
+}
+
 export function SearchField({ label, value, onInput, test }) {
   return html`<label class="search"><${Icon} name="search" size=${15} width=${2} /><input type="search" aria-label=${label}
     placeholder=${label} value=${value} data-test=${test} onInput=${(e) => onInput(e.target.value)} /></label>`;
@@ -483,9 +563,7 @@ export function RoleNote({ data, writes }) {
   writes.forEach(([write, word]) => { if (held[write]) who.set(held[write], [...new Set([...(who.get(held[write]) || []), word])]); });
   if (!who.size) return null;
   const what = [...who].map(([roles, said]) => tr("{what} (quem pode: {who})", { what: said.join(", "), who: roles })).join("; ");
-  // under a host that writes, a write can be closed for a reason that is no role
-  return html`<p class="note role-note" data-test="role-note">${data.hosted ? tr("Por este portal você não pode {what}.", { what })
-    : tr("O seu papel não permite {what}.", { what })}</p>`;
+  return html`<p class="note role-note" data-test="role-note">${tr("O seu papel não permite {what}.", { what })}</p>`;
 }
 
 // ---- estados -------------------------------------------------------------------------------------------------
@@ -619,6 +697,45 @@ export function useSelection(limit) {
   };
 }
 
+// Um comando para rodar no agente, com o botão que o copia. Onde o navegador não deixa, a frase manda selecionar.
+export function CopyCommand({ command }) {
+  const [said, setSaid] = useState("");
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(command); setSaid(tr("Comando copiado.")); }
+    catch { setSaid(tr("Não foi possível copiar: selecione o comando.")); }
+  };
+  return html`<code class="command" data-test="next">${command}</code>
+    <p class="finding-copy"><button type="button" class="btn btn-small" data-test="copy" onClick=${copy}>${tr("Copiar comando")}</button>
+      <span class="note" role="status">${said}</span></p>`;
+}
+
+// ---- o pedido ao fluxo do PO ----
+// Sobre a Revisão nada se grava: cada troca escolhida no painel vira uma linha, "#<id> <campo>: <valor>", de um pedido
+// que se copia. Uma linha por campo de cada spec; o pedido dura o quanto a página durar.
+export const requesting = () => /^#\/revisao(\/|\?|$)/.test(location.hash);
+let lines = {};
+const listening = new Set();
+const keep = (next) => { lines = next; listening.forEach((set) => set(lines)); };
+export const askLine = (id, field, value) => keep({ ...lines, [`${id} ${field}`]: value });
+// Uma lista pedida é a lista inteira que se quer; sem linha ainda, a que a spec tem hoje.
+export const wanted = (id, field, held) => {
+  const line = lines[`${id} ${field}`];
+  return line === undefined ? held : line === "-" ? [] : line.split(", ");
+};
+export const askList = (id, field, ids) => askLine(id, field, ids.join(", ") || "-");
+
+export function RequestCard() {
+  const [now, setNow] = useState(lines);
+  useEffect(() => { listening.add(setNow); setNow(lines); return () => listening.delete(setNow); }, []);
+  const rows = Object.entries(now);
+  if (!rows.length) return null;
+  const text = ["/quenching-specs po", ...rows.map(([key, value]) => `#${key}: ${value}`)].join("\n");
+  return html`<${Card} title=${tr("Pedido ao fluxo do PO")} data-test="request">
+    <p class="note">${tr("Nada foi gravado: a mudança só foi anotada neste pedido. Copie e rode no agente; até lá a tela mostra o valor atual.")}</p>
+    <${CopyCommand} command=${text} />
+    <button type="button" class="btn btn-small" data-test="request-clear" onClick=${() => keep({})}>${tr("Descartar o pedido")}</button><//>`;
+}
+
 // ---- notas ----------------------------------------------------------------------------------------------------
 
 // Avisa o shell que uma escrita mudou o que ele conta: o menu, o sino e o Início são lidos de novo na hora.
@@ -641,11 +758,11 @@ function Cited({ item, tick }) {
     <strong>${d.word} · ${d.title}</strong>
     <span class="note">${d.facts.join(" · ")}</span>
     ${d.text ? html`<p>${d.text.length > 600 ? d.text.slice(0, 600) + "…" : d.text}</p>` : null}
-    <a href=${d.href}>${tr("Abrir a tela do item")}</a></div>`}<//>`;
+    <a href=${itemHref(d.href)}>${tr("Abrir a tela do item")}</a></div>`}<//>`;
 }
 
 // Uma nota com o que ela cita. Abrir um item não marca nada como lido. `onDone` recarrega quem a mostra. `replies`
-// falso: o papel da pessoa não responde notas (marcar como lida não passa pela política).
+// falso: o papel da pessoa não responde notas. Nada aqui marca como lida: quem marca é o fluxo do PO.
 // Uma escrita que soma texto e cuja resposta se perdeu (`error.offline`): o portal não sabe se ela foi feita.
 export const UNSURE = tr("Não se sabe se foi gravado. Com o portal ainda no ar, enviar de novo o mesmo texto nesta aba não grava outra vez.");
 
@@ -692,19 +809,9 @@ export function NoteReply({ note, agent, listed, onClose, onDone }) {
     }} />`;
 }
 
-export function NoteItem({ note, writable, readable, onDone, onReply, tick, showTarget = true, replies = true }) {
+export function NoteItem({ note, writable, onReply, tick, showTarget = true, replies = true }) {
   const [open, setOpen] = useState(null);
-  const [error, setError] = useState("");
   const items = [...(showTarget ? [note.target] : []), ...note.refs];
-  const mark = async () => {
-    setError("");
-    try {
-      await writeNote("read", { ids: [note.id] });
-      onDone();
-    } catch (e) {
-      setError(e.message);
-    }
-  };
   const who = note.author ? note.author + (note.agent ? tr(" (agente)") : "") : note.agent ? tr("Agente") : tr("Sem autor");
   return html`<li class=${"note-item" + (note.unread ? " note-unread" : "") + (open ? " note-split" : "")} data-note=${note.id}>
     <div class="note-main">
@@ -722,11 +829,8 @@ export function NoteItem({ note, writable, readable, onDone, onReply, tick, show
         return html`<button type="button" class="chip-cite" key=${key} aria-expanded=${Boolean(shown)}
           onClick=${() => setOpen(shown ? null : { key, item: i })}>${i.word}: ${i.label}${i.missing ? tr(" (removido)") : ""}</button>`;
       })}</div>` : null}
-      <div class="note-actions">
-        ${writable && replies ? html`<button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => onReply(note)}>${tr("Responder")}</button>` : null}
-        ${writable && readable && note.unread ? html`<button type="button" class="btn btn-small" data-test="note-mark" onClick=${mark}>${tr("Marcar como lida")}</button>` : null}
-        ${error ? html`<span class="action-error" role="alert">${tr("Não feito: {error}", { error })}</span>` : null}
-      </div>
+      ${writable && replies ? html`<div class="note-actions">
+        <button type="button" class="btn btn-small" data-test="note-reply" onClick=${() => onReply(note)}>${tr("Responder")}</button></div>` : null}
     </div>
     ${open ? html`<aside class="cited" aria-label=${tr("Item citado")} data-test="cited"><${Cited} item=${open.item} tick=${tick} key=${open.key} /></aside>` : null}
   </li>`;
@@ -751,6 +855,6 @@ export function NotesCard({ kind, id, tick }) {
     <${Stale} resource=${res} />
     <${RoleNote} data=${data} writes=${[["revisao/message", tr("responder notas")]]} />
     <ul class="note-list">${shown.map((n) => html`<${NoteItem} key=${n.id} note=${n} showTarget=${false} tick=${tick}
-      replies=${may(data, "revisao/message")} writable=${data.writable} readable=${data.reader.known} onDone=${res.reload} onReply=${setReplying} />`)}</ul>
+      replies=${may(data, "revisao/message")} writable=${data.writable} onReply=${setReplying} />`)}</ul>
     ${shown.length < notes.length ? html`<button type="button" class="more" onClick=${() => setAll(true)}>${tr("Mostrar as {n}", { n: notes.length })}</button>` : null}<//>${reply}`;
 }

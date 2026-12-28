@@ -84,13 +84,19 @@ class Page(unittest.TestCase):
 
     def test_the_tarefas_screen_routes_its_views_and_talks_only_to_its_panel(self):
         text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "tarefas.js",
-                                                     *(SHELL / "screens" / "tarefas").glob("*.js")])
+                                                     *(SHELL / "screens" / "tarefas").glob("*.js"), SHELL / "js" / "parts.js"])
+        capture = (SHELL / "js" / "capture.js").read_text("utf-8")      # the Board's dialog, shared with the Portfólio
         self.assertIn('const BASE = "/api/panels/tarefas"', text)
-        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
-        for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text + capture)), {"tarefas"})
+        text += capture
+        for view in ('"epics"', '"decide"'):
             self.assertIn(view, text)
-        for write in ('"rank"', '"capture"', '"note"', '"approve"', '"child-new"'):
+        # a spec and an epic are no view of the screen: their old addresses open the panel, which holds their writes
+        self.assertIn('(spec|epic)', (SHELL / "js" / "shell.js").read_text("utf-8"))
+        text += (SHELL / "js" / "detail.js").read_text("utf-8")
+        for write in ('"capture"', '"note"', '"approve"', '"child-new"'):
             self.assertIn(f"write({write}", text)
+        self.assertNotIn('"rank",', text)
 
     def test_the_portfolio_screen_talks_only_to_its_panel_and_writes_milestones_and_links(self):
         text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "portfolio.js",
@@ -99,21 +105,21 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
         for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
-                      '"epic-team"', '"rank"'):
-            self.assertIn(write, text)
+        detail = (SHELL / "js" / "detail.js").read_text("utf-8")    # a milestone's date and links are the panel's
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
+            self.assertIn(write, text + detail)
+        for gone in ('write("rank"', 'write("milestone-order"', 'run("rank"', "draggable"):
+            self.assertNotIn(gone, text)
 
-    def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
+    def test_the_revisao_screen_reads_its_panel_and_marks_nothing(self):
         screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/revisao"', screen)
         self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
-        for write in ('"read"', '"message"', '"place"'):
-            self.assertIn(f"writeNote({write}", screen + kit)
-        # only a button marks: two in all (one note, the shown ones), none in an effect
-        self.assertEqual(2, (screen + kit).count('writeNote("read"'))
-        self.assertIn("ids: shown.map((n) => n.id)", screen)
-        for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
+        self.assertNotRegex(screen, r"writeNote|write\(")
+        # the one write of the notes left is the reply: nothing marks
+        self.assertEqual(["message"], re.findall(r'writeNote\("([a-z-]+)"', screen + kit))
+        for owner in ("../js/detail.js", "portfolio/projeto.js"):    # a milestone is the panel's
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
 
@@ -122,11 +128,6 @@ class Page(unittest.TestCase):
         self.assertIn("data.unsent", shell)
         self.assertIn('api("/api/send", { method: "POST"', shell)
         self.assertIn("Escritas só neste clone", shell)
-
-    def test_marking_the_shown_notes_leaves_the_focus_on_the_result(self):
-        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
-        self.assertIn("result.current.focus()", screen)
-        self.assertIn('tabindex="-1" ref=${result}', screen)
 
     def test_the_refusals_of_the_verbs_read_in_portuguese_by_code(self):
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
@@ -246,7 +247,7 @@ class Page(unittest.TestCase):
                     names: { ana: "Ana" }, concluded: null }),
               ask({ effort: { agent: none, human: ceiling }, concluded: null }),
               ask({ effort: { agent: none, human: ceiling }, concluded: null }, true),
-            ]));""" % json.dumps(pathlib.Path(tmp, "screens", "tarefas", "detail.mjs").as_uri())
+            ]));""" % json.dumps(pathlib.Path(tmp, "js", "parts.mjs").as_uri())
             run = subprocess.run(["node", "--input-type=module"], input=script, capture_output=True, text=True,
                                  encoding="utf-8", check=True)
         empty, compared, unbased, dropped, pinned, ceiling, gone = json.loads(run.stdout)
@@ -269,8 +270,8 @@ class Page(unittest.TestCase):
 
     def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
         screens = SHELL / "screens"
-        for name, read in (("tarefas/detail.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
-                           ("portfolio/marcos.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
+        for name, read in (("../js/parts.js", 'read("effort"'), ("../js/detail.js", 'read("effort-epic"'),
+                           ("../js/detail.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
             self.assertIn(read, (screens / name).read_text("utf-8"), name)
         for source in OWN_JS:
             self.assertIsNone(re.search(r"agent\.minutes\s*\+|human\.(minutes|total)\s*\+", source.read_text("utf-8")),
@@ -284,7 +285,7 @@ class Page(unittest.TestCase):
     def test_an_address_names_one_milestone(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertIn('item: parts[2] || ""', shell)
-        self.assertIn('"#/portfolio/marcos/"', (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
+        self.assertIn("#/portfolio/marcos/", (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
 
     def test_the_board_opens_on_the_queue_and_keeps_the_choice(self):
         board = (SHELL / "screens" / "tarefas.js").read_text("utf-8")
@@ -335,7 +336,7 @@ class Page(unittest.TestCase):
                     self.assertGreaterEqual(brand.contrast(tokens[ink], tokens[under]), 4.5)
 
     def test_the_markdown_renderer_keeps_only_safe_links(self):
-        text = (SHELL / "screens" / "tarefas" / "markdown.js").read_text("utf-8")
+        text = (SHELL / "js" / "markdown.js").read_text("utf-8")
         self.assertIn("export function safeHref", text)
         self.assertIn("same-origin.invalid", text)
 

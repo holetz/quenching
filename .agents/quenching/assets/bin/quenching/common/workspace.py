@@ -37,11 +37,12 @@ _HEADER = (
 
 
 TASK_LABELS = ("quenching: gate", "quenching: deploy check", "quenching: specs status",
-               "quenching: worktree slots", "quenching: slots workspace", "quenching: open slots")
+               "quenching: worktree slots", "quenching: slots workspace", "quenching: open slots",
+               "quenching: portal")
 _TASKS_HEADER = (
-    "// The quenching VS Code tasks: the gate, the deploy check, the spec status and the slot\n"
-    "// report run in the terminal, with no model turn. `cq doctor --workspace` checks this file;\n"
-    "// the deploy seeds it only when absent.\n"
+    "// The quenching VS Code tasks: the gate, the deploy check, the spec status, the slot report\n"
+    "// and the portal run in the terminal, with no model turn. `cq doctor --workspace` checks\n"
+    "// this file; the deploy seeds it only when absent.\n"
 )
 _PRESENTATION = {"reveal": "always", "panel": "dedicated"}
 
@@ -69,6 +70,8 @@ def tasks_document() -> dict:
              "options": {"cwd": "${workspaceFolder}"},
              "dependsOn": [TASK_LABELS[4]], "dependsOrder": "sequence",
              "problemMatcher": [], "presentation": dict(_PRESENTATION)},
+            # Stays in the foreground of its terminal, so closing the terminal stops the portal.
+            _cq_task(TASK_LABELS[6], "portal serve --open"),
         ],
         "inputs": [{"id": "specId", "type": "promptString", "description": "Spec id"}],
     }

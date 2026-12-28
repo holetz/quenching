@@ -147,7 +147,7 @@ with this skill's deltas kept inline:
   (`knowledge_read(verb="validate")` never covers the specs front); carry the memory source in the spec's
   own record.
   **Never stamp an OKF `type:` on it** — a spec is not a concept doc, and never invent a
-  `priority`: an unranked spec is `/quenching-specs triage`'s to place.
+  `priority`: an unranked spec is `/quenching-specs autopilot`'s to place.
 - **Only after the self-check passes:** delete the memory `.md` (`rm` — the one destructive shell
   this command runs, and the only reason `Bash(rm:*)` is granted) and prune its `- [..](..)` line
   from `MEMORY.md` with `Edit`. Pass the path the Step 1 resolver printed, quoted. A failed write

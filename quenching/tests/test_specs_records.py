@@ -86,7 +86,7 @@ class RecordFieldValueError(unittest.TestCase):
 
     RSPEC = {"fields": ["level", "criticality", "complexity", "date"],
              "complexity": {"levels": ["low", "medium", "high", "xhigh"],
-                            "writtenBy": ["triage", "create", "develop"]}}
+                            "writtenBy": ["autopilot", "create", "develop"]}}
 
     def test_every_declared_level_is_admitted(self):
         for good in ("low", "medium", "high", "xhigh"):
