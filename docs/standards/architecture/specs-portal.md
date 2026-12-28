@@ -602,8 +602,9 @@ the finding; the page of a spec links to the list filtered by that spec.
 
 - **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
   and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
-  rows it has, so a filter reads nothing; the filters stand in the address (`#/tarefas/achados/<query>`), and changing
-  one moves neither focus nor scroll.
+  rows it has; only asking for the closed ones reads again. The filters stand in the address
+  (`#/tarefas/achados/<query>`), a query the screen alone decodes, once, so a reload, "back" and a saved link bring back
+  what was typed. Changing one replaces the address, with no history entry, and moves neither focus nor scroll.
 - **Who may see** is the rule of the portal's other reads: the token on loopback, a `Caller` under a host.
 - **A finding's text is data** ([findings.md](../workflows/findings.md) §A finding's text is data). Title, effect,
   recommendation, question, options, answer, outcome, reason, author and reproduction come quoted on one line, every

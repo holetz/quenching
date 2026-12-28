@@ -133,6 +133,37 @@ assert.equal(rows().length, 0);
 assert.ok(one("findings-none"));
 """)
 
+    def test_what_is_typed_in_a_text_filter_comes_back_whole_from_the_address(self):
+        self.three()
+        self.draw(self.read(), """
+await go("#/tarefas/achados");
+for (const name of ["filter-text", "filter-path"]) for (const typed of ["R&D", "src&", "a+b", "100%41", "lib/c++", "50% / é"]) {
+  await pick(name, typed);
+  assert.equal(one(name).value, typed, location.hash);
+  const kept = location.hash;
+  await go("#/tarefas/achados");
+  await go(kept);
+  assert.equal(one(name).value, typed, kept);
+  await pick(name, "");
+}
+await go("#/tarefas/achados/q=100%");
+assert.equal(one("filter-text").value, "100%");
+await go("#/tarefas/achados/path=src/a.py");
+assert.equal(rows().length, 1);
+await go("#/tarefas/%");
+assert.ok(one("tarefas"));
+""")
+
+    def test_an_unread_registry_has_no_count_and_an_id_from_the_address_is_shown_escaped(self):
+        self.draw({**self.read(), "unreadable": ["20260101-00000000"]}, """
+await go("#/tarefas/achados");
+assert.equal(one("shown").text, "Número de achados desconhecido");
+routes[LIST] = [[404, { code: "sp-unknown-finding", message: "Não há achado." }]];
+await go("#/tarefas/finding:a%E2%80%AEb");
+assert.ok(!said().includes("\\u202e"), said());
+assert.ok(said().includes("a\\\\u202eb"), said());
+""")
+
     def test_one_finding_with_its_next_command_and_the_menu_on_the_findings(self):
         got = self.three()
         answer = self.read(id=got["asks"])

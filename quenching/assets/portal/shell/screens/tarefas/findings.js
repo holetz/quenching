@@ -20,6 +20,9 @@ const specHref = (id) => viewHref("spec:" + id);
 // O dia em que o achado foi visto é o começo do id dele, "AAAAMMDD-xxxxxxxx".
 const seenOn = (id) => (/^\d{8}-/.test(id) ? shortDate(`${id.slice(0, 4)}-${id.slice(4, 6)}-${id.slice(6, 8)}`) : "");
 
+// O que veio do endereço aparece com tudo o que não é ASCII visível escrito como escape, uma marca de direção inclusive.
+const plain = (text) => text.replace(/[^ -~]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+
 // ---- filtros no endereço --------------------------------------------------------------------------------------
 
 const FILTERS = ["n", "state", "severity", "theme", "spec", "path", "q", "closed"];
@@ -100,7 +103,7 @@ function List({ data, filters }) {
   const shown = rows.filter((r) => matches(r, filters));
   const set = (name) => (value) => go({ ...filters, [name]: value });
   const states = Object.keys(STATE).filter((s) => !CLOSED.includes(s) || filters.closed || CLOSED.includes(filters.state));
-  const options = (values, current) => sorted([...values, current]).map((v) => [v, v]);
+  const options = (values, current) => sorted([...values, current]).map((v) => [v, plain(v)]);
   const filtered = FILTERS.some((name) => name !== "closed" && filters[name]);
   return html`
     <div class="kpis" role="group" aria-label=${tr("Números dos achados abertos")}>${NUMBERS.map(([id, label, test]) => html`
@@ -117,7 +120,8 @@ function List({ data, filters }) {
       <label class="field"><input type="checkbox" data-test="filter-closed" checked=${Boolean(filters.closed)}
         onChange=${(e) => go({ ...filters, closed: e.target.checked ? "1" : "", state: !e.target.checked && CLOSED.includes(filters.state) ? "" : filters.state })} />
         ${tr("Mostrar fechados")}</label>
-      <span class="note end" role="status" data-test="shown">${trn("{n} achado", "{n} achados", shown.length, { n: floor(shown.length, partial) })}</span>
+      <span class="note end" role="status" data-test="shown">${partial && !shown.length ? tr("Número de achados desconhecido")
+        : trn("{n} achado", "{n} achados", shown.length, { n: floor(shown.length, partial) })}</span>
     </div>
     <${Unreadable} ids=${data.unreadable} />
     ${shown.length ? html`<${Card} flush><ul class="queue" data-test="findings-list">${shown.map((r) => html`<${Row} row=${r} key=${r.id} />`)}</ul><//>`
@@ -191,7 +195,7 @@ function One({ row }) {
 export function FindingView({ id, tick }) {
   const res = useResource(read("findings", { id }), tick);
   const row = res.data && res.data.findings[0];
-  return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Achados"), href: last }, { text: id }]}
+  return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Achados"), href: last }, { text: plain(id) }]}
       title=${row ? row.title : tr("Achado")}
       badges=${row ? html`<${Tag} tone=${severity(row)[1]}>${tr("severidade {word}", { word: severity(row)[0] })}<//>
         <${Pill} data-test="state">${STATE[row.state]}<//><${Marks} row=${row} />${row.theme ? html`<${Tag} tone="outline">${row.theme}<//>` : null}` : null}>

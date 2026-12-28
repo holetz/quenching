@@ -13,8 +13,13 @@ const SECTION_TITLES = { overview: tr("Início"), work: tr("Specs"), settings: t
 const sectionTitle = (data, id) => SECTION_TITLES[id] || (data.section_titles || {})[id] || id;
 const FOOT = "settings";
 
+// Um `%` que não é um escape fica como está: um endereço escrito à mão não derruba a tela.
+const decoded = (part) => { try { return decodeURIComponent(part); } catch { return part; } };
 function parse() {
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+  const raw = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const parts = raw.slice(0, 2).map(decoded);
+  // Os filtros dos achados são uma consulta, que a tela decodifica: aqui ela passa como está, uma vez só.
+  parts[2] = parts[0] === "tarefas" && parts[1] === "achados" ? raw.slice(2).join("/") : decoded(raw[2] || "");
   return { panel: parts[0] || "", view: parts[1] || "", item: parts[2] || "" };
 }
 const link = (panel, view) => "#/" + [panel, view].filter(Boolean).map(encodeURIComponent).join("/");
