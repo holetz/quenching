@@ -9,21 +9,24 @@ function Toggle({ on, label, onChange, disabled }) {
     onClick=${() => onChange(!on)}><span></span></button>`;
 }
 
-// Um campo cujo texto não é o valor (um número, uma lista escrita com vírgulas): o texto fica como a pessoa o digita, e só
+// Um campo cujo texto não é o valor (um número, uma lista com um item por linha): o texto fica como a pessoa o digita, e só
 // muda por fora quando o valor deixa de ser o que ele diz.
-function Typed({ value, read, write, onChange, ...rest }) {
+function Typed({ value, read, write, onChange, lines, ...rest }) {
   const [text, setText] = useState(write(value));
   const shown = JSON.stringify(read(text)) === JSON.stringify(value) ? text : write(value);
-  return html`<input type="text" ...${rest} value=${shown} onInput=${(e) => { setText(e.target.value); onChange(read(e.target.value)); }} />`;
+  const type = (e) => { setText(e.target.value); onChange(read(e.target.value)); };
+  return lines ? html`<textarea ...${rest} rows=${Math.min(6, shown.split("\n").length)} value=${shown} onInput=${type}></textarea>`
+    : html`<input type="text" ...${rest} value=${shown} onInput=${type} />`;
 }
 const readNumber = (text) => (text.trim() ? parseNumber(text) ?? text : undefined);
 const blank = (value) => (value === "" ? undefined : value);
-const readList = (text) => { const found = text.split(",").map((part) => part.trim()).filter(Boolean); return found.length ? found : undefined; };
+// Uma lista em um campo é um item por linha: um item pode ter vírgula, como `Bash(git add *, git commit *)`.
+const readList = (text) => { const found = text.split("\n").map((part) => part.trim()).filter(Boolean); return found.length ? found : undefined; };
 
 const NumberInput = (props) => html`<${Typed} ...${props} inputmode="decimal" read=${readNumber} write=${(v) => formatNumber(v)} />`;
 
 function Choices({ options, titles, value, label, onChange, disabled }) {
-  const picked = value || [];
+  const picked = Array.isArray(value) ? value : [];
   return html`<div class="cfg-choices" role="group" aria-label=${label}>${options.map((id) => html`<button type="button" key=${id} disabled=${disabled}
     aria-pressed=${picked.includes(id) ? "true" : "false"} onClick=${() => onChange(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id])}>${(titles || {})[id] || id}</button>`)}</div>`;
 }
@@ -31,15 +34,19 @@ function Choices({ options, titles, value, label, onChange, disabled }) {
 // Um campo de um item, pelo seu tipo.
 function Cell({ field, titles, value, label, onChange, disabled }) {
   const common = { "aria-label": label, disabled };
-  if (field.kind === "boolean") return html`<${Toggle} on=${Boolean(value)} label=${label} disabled=${disabled} onChange=${(on) => onChange(on || undefined)} />`;
+  if (field.kind === "boolean") return html`<${Toggle} on=${Boolean(value)} label=${label} disabled=${disabled} onChange=${onChange} />`;
   if (field.kind === "choice") {
     return html`<select ...${common} value=${value || ""} onChange=${(e) => onChange(e.target.value)}><option value="">—</option>
       ${field.options.map((id) => html`<option value=${id} selected=${value === id}>${(titles || {})[id] || id}</option>`)}</select>`;
   }
   if (field.kind === "choices") return html`<${Choices} options=${field.options} titles=${titles} value=${value} label=${label} disabled=${disabled} onChange=${onChange} />`;
-  if (field.kind === "number") return html`<${NumberInput} ...${common} value=${value} onChange=${onChange} />`;
-  if (field.kind === "list") return html`<${Typed} ...${common} class="cfg-mono" value=${value} read=${readList} write=${(v) => (v || []).join(", ")} onChange=${onChange} />`;
-  if (field.kind === "shown" || (field.kind === "any" && value && typeof value === "object")) {
+  if (field.kind === "number" && !(value && typeof value === "object")) return html`<${NumberInput} ...${common} value=${value} onChange=${onChange} />`;
+  // o que não é um texto nem uma lista de textos aparece como está, e o JSON é onde ele muda
+  const odd = field.kind === "list" ? value !== undefined && !(Array.isArray(value) && value.every((entry) => typeof entry === "string")) : Boolean(value) && typeof value === "object";
+  if (field.kind === "list" && !odd) {
+    return html`<${Typed} lines ...${common} class="cfg-mono" placeholder=${tr("um item por linha")} value=${value} read=${readList} write=${(v) => (v || []).join("\n")} onChange=${onChange} />`;
+  }
+  if (field.kind === "shown" || odd) {
     return html`<span class="cfg-shown">${value === undefined ? "—" : Array.isArray(value) ? value.length : typeof value === "object" ? Object.values(value).join(" – ") : String(value)}</span>`;
   }
   if (field.kind === "any") return html`<${Typed} ...${common} value=${value} read=${readNumber} write=${(v) => (typeof v === "number" ? formatNumber(v) : v || "")} onChange=${onChange} />`;
@@ -51,7 +58,10 @@ function Fields({ item, value, onChange, disabled }) {
   return html`<div class="cfg-fields">${fields.map((field) => html`<div key=${field.id} class=${field.kind === "command" ? "cfg-field wide" : "cfg-field"}>
     <span>${words.fields[field.id]}</span>
     <${Cell} field=${field} titles=${(words.fieldOptions || {})[field.id]} value=${at(value, field.id)} label=${item.words.title + ": " + words.fields[field.id]} disabled=${disabled}
-      onChange=${(next) => onChange(put(value, field.id, next))} /></div>`)}</div>`;
+      onChange=${(next) => onChange(put(value, field.id, next))} />
+    ${field.kind !== "choices" ? null : at(value, field.id) === undefined ? html`<span class="note">${tr("Sem valor: vale o padrão do quenching.")}</span>`
+      : html`<span class="note">${at(value, field.id).length ? "" : tr("Lista vazia: nenhum deles.") + " "}${disabled ? null
+        : html`<button type="button" class="cfg-link" onClick=${() => onChange(put(value, field.id, undefined))}>${tr("Usar o padrão")}</button>`}</span>`}</div>`)}</div>`;
 }
 
 function Rows({ item, value, rows, onChange, disabled }) {
@@ -70,7 +80,7 @@ function Rows({ item, value, rows, onChange, disabled }) {
           <button type="button" class="cfg-icon" disabled=${i === lines.length - 1} aria-label=${tr("Descer o item {n}", { n: i + 1 })} onClick=${() => move(i, 1)}>↓</button>
           <button type="button" class="cfg-icon" aria-label=${tr("Remover o item {n}", { n: i + 1 })} onClick=${() => save(lines.filter((_, n) => n !== i))}>×</button>`}</td></tr>`)}</tbody></table></div>`
       : html`<p class="note">${tr("Nenhum item definido.")}</p>`}
-    ${disabled ? null : html`<button type="button" class="btn btn-small" onClick=${() => save([...lines, { name: "", data: {} }])}>${tr("Adicionar item")}</button>`}</div>`;
+    ${disabled ? null : html`<button type="button" class="btn btn-small" onClick=${() => save([...lines, { name: "", data: Object.fromEntries(editor.fields.filter((field) => field.required && field.kind === "boolean").map((field) => [field.id, false])) }])}>${tr("Adicionar item")}</button>`}</div>`;
 }
 
 function List({ item, value, onChange, disabled }) {
@@ -135,12 +145,16 @@ export function Editor({ item, value, rows, onChange, onWrong, disabled }) {
   }
   const wrap = (layout.editor || {}).wrap, inner = wrap ? (value || {})[wrap] : value;
   const titles = words.options ? Object.fromEntries(Object.entries(words.options).map(([id, said]) => [id, said.title])) : {};
-  const form = kind === "choices" ? html`<${Choices} options=${layout.editor.options} titles=${titles} value=${inner} label=${title} disabled=${disabled}
+  const form = () => (kind === "choices" ? html`<${Choices} options=${layout.editor.options} titles=${titles} value=${inner} label=${title} disabled=${disabled}
       onChange=${(next) => onChange(wrap ? { ...value, [wrap]: next } : next)} />`
     : kind === "fields" ? html`<${Fields} item=${item} value=${value} disabled=${disabled} onChange=${onChange} />`
     : kind === "rows" ? html`<${Rows} item=${item} value=${value} rows=${rows} disabled=${disabled} onChange=${onChange} />`
-    : html`<${List} item=${item} value=${value} disabled=${disabled} onChange=${onChange} />`;
-  if (!HAS_JSON.includes(kind)) return form;
-  return html`${json ? html`<${Json} item=${item} value=${value} disabled=${disabled} onChange=${onChange} onWrong=${onWrong} />` : form}
-    <button type="button" class="cfg-link" onClick=${() => { onWrong(""); setJson(!json); }}>${json ? tr("Voltar ao formulário") : disabled ? tr("Ver como JSON") : tr("Editar como JSON")}</button>`;
+    : html`<${List} item=${item} value=${value} disabled=${disabled} onChange=${onChange} />`);
+  // um valor que não tem a forma desta chave não cabe no formulário: fica no JSON, onde nada dele se perde
+  const forced = value !== undefined && !shaped(item, value);
+  if (!forced && !json && !HAS_JSON.includes(kind)) return form();
+  return html`${forced ? html`<p class="cfg-error">${tr("O valor desta camada não tem o formato desta configuração. Corrija-o no JSON.")}</p>` : null}
+    ${json || forced ? html`<${Json} item=${item} value=${value} disabled=${disabled} onChange=${(next) => { setJson(true); onChange(next); }} onWrong=${onWrong} />` : form()}
+    ${forced ? null : html`
+    <button type="button" class="cfg-link" onClick=${() => { onWrong(""); setJson(!json); }}>${json ? tr("Voltar ao formulário") : disabled ? tr("Ver como JSON") : tr("Editar como JSON")}</button>`}`;
 }

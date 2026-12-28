@@ -123,10 +123,54 @@ assert.deepEqual(changesOf(staged), [{ key: item.key, layer: top, action: "unset
         self.screen("""
 const item = items["shared.autonomy.maxWorkers"];
 if (item.source === "default") {
-  assert.deepEqual(masked(item), ["user"]);
+  assert.deepEqual(masked(item, {}), ["user"]);
   assert.match(noteOf(item, {}, "user"), /substitui o seu inteiro/);
   assert.equal(short(item, inForce(item, {})), short(item, item.row.default));
 } else assert.equal(item.source, "user");
+""")
+
+
+    def test_an_edit_of_the_project_turns_off_the_user_block_and_the_screen_says_so(self):
+        self.write("user", {"shared": {"autonomy": {"merge": "never"}}})
+        self.screen("""
+const merge = items["shared.autonomy.merge"], workers = items["shared.autonomy.maxWorkers"];
+assert.equal(winner(merge, {}), "user");
+const staged = { [slot(workers.key, "project")]: { value: 2 } };
+assert.equal(winner(merge, staged), "default");
+assert.match(noteOf(merge, staged, "user"), /substitui o seu inteiro/);
+""")
+        self.write("project", {"shared": {"autonomy": {"maxWorkers": 2}}})
+        self.screen("""
+const merge = items["shared.autonomy.merge"];
+assert.equal(winner(merge, { [slot(merge.key, "user")]: { value: "all" } }), "default");
+assert.equal(winner(merge, { [slot(merge.key, "local")]: { value: "all" } }), "local");
+""")
+
+    def test_a_saved_value_the_reader_refuses_is_not_the_one_in_force_until_it_is_corrected(self):
+        self.write("project", {"shared": {"autonomy": {"merge": "bogus"}}, "extensions": {"acme": {"refresh": 1}}})
+        self.write("user", {"extensions": {"acme": {"refresh": 9}}})
+        self.screen("""
+for (const [key, now, good] of [["shared.autonomy.merge", "default", "all"], ["extensions.acme.refresh", "user", 12]]) {
+  const item = items[key];
+  assert.equal(winner(item, {}), now, key);
+  assert.match(noteOf(item, {}, "project"), /recusa este valor/, key);
+  assert.equal(winner(item, { [slot(key, "project")]: { value: good } }), "project", key);
+}
+assert.equal(targetOf(items["shared.autonomy.merge"], {}), "project");
+""")
+
+    def test_the_winner_of_the_screen_is_the_one_the_server_resolves(self):
+        self.write("user", {"shared": {"autonomy": {"merge": "never"}, "worktreeSlots": {"max": 3}, "cache": {"costStyle": "times"}}})
+        self.write("project", {"shared": {"autonomy": {"maxWorkers": 2}, "worktreeSlots": {"max": 4}}})
+        self.write("local", {"shared": {"autonomy": {"merge": "all"}, "worktreeSlots": {"max": 5}, "ci": {"enforce": "off"}}})
+        self.screen("""
+// a change that changes nothing makes the screen resolve each key by itself
+for (const item of Object.values(items)) {
+  const layer = item.layers.find((name) => name in item.declared);
+  if (!layer) continue;
+  assert.equal(winner(item, { [slot(item.key, layer)]: { value: item.declared[layer] } }), item.source, item.key);
+}
+assert.deepEqual(shownLayers(items["shared.ci.enforce"]), ["local", "project"]);
 """)
 
 
@@ -137,6 +181,15 @@ assert.equal(targetOf(items["shared.git.integrationBranch"], {}), "project");
 assert.equal(targetOf(items["shared.denylistFile"], {}), "local");
 assert.equal(targetOf(items["extensions.acme.columns"], {}), "project");
 assert.equal(targetOf(items["specs.subjects"], {}), "project");
+""")
+
+    def test_the_row_stays_on_the_layer_a_person_just_changed(self):
+        self.write("user", {"shared": {"autonomy": {"merge": "never"}}})
+        self.write("project", {"shared": {"autonomy": {"merge": "all"}}})
+        self.screen("""
+const item = items["shared.autonomy.merge"];
+assert.equal(targetOf(item, {}), "project");
+assert.equal(targetOf(item, { [slot(item.key, "project")]: { unset: true } }), "project");
 """)
 
     def test_the_branch_receives_an_edit_only_when_the_configuration_is_there(self):
@@ -162,6 +215,10 @@ const next = { ...line, data: put(line.data, "handles.github", "aninha") };
 assert.deepEqual(join(editor, [next], file), { ana: { name: "Ana", handles: { github: "aninha", other: "x" }, later: [1] } });
 assert.deepEqual(file.ana.handles, { github: "ana", other: "x" });
 assert.deepEqual(put({ a: { b: 1 } }, "a.b", ""), {});
+// nobody and the default are two things: an empty list stays, and only what is taken out goes
+assert.deepEqual(put({ actions: { approve: ["po"] } }, "actions.approve", []), { actions: { approve: [] } });
+assert.deepEqual(put({ actions: { approve: ["po"] } }, "actions.approve", undefined), {});
+assert.deepEqual(put({}, "on", false), { on: false });
 """)
 
     def test_each_shape_of_a_table_comes_back_as_it_was(self):
@@ -204,6 +261,48 @@ assert.equal(shaped(columns, {}), false);
 """)
 
 
+    def test_a_value_in_another_shape_is_told_apart_before_a_form_reads_it(self):
+        self.write("project", {"specs": {"card": "github", "people": {"ana": {}}}, "shared": {"hooks": {"after": {"command": "/x"}}}})
+        self.screen("""
+for (const key of ["specs.card", "specs.people", "shared.hooks"]) assert.equal(shaped(items[key], items[key].declared.project), false, key);
+""")
+
+
+EDITORS = """
+const useState = (first) => [first, () => {}];
+const html = (parts, ...values) => ({ parts, values });
+const cell = (field, value, onChange = () => {}) => Cell({ field, value, label: "x", onChange });
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class Editors(unittest.TestCase):
+    def test_a_list_in_a_cell_keeps_the_commas_of_its_items(self):
+        node(EDITORS + source("editors.js") + """
+assert.deepEqual(readList("Bash(git add *, git commit *)\\n\\n src/{a,b}/** "), ["Bash(git add *, git commit *)", "src/{a,b}/**"]);
+assert.equal(readList(" \\n"), undefined);
+""")
+
+    def test_an_item_that_is_not_text_is_shown_and_not_edited(self):
+        node(EDITORS + source("editors.js") + """
+const shown = (field, value) => cell(field, value).parts[0].includes("cfg-shown");
+assert.ok(shown({ kind: "list" }, [{ text: "a", done: true }]));
+assert.ok(shown({ kind: "list" }, "a"));
+assert.ok(shown({ kind: "text" }, { a: 1 }));
+assert.ok(!shown({ kind: "list" }, ["a"]));
+assert.ok(!shown({ kind: "text" }, "a"));
+""")
+
+    def test_a_new_row_has_its_required_switches_off_and_not_missing(self):
+        node(EDITORS + source("editors.js") + """
+let saved;
+const item = { layout: { editor: { fields: [{ id: "id", kind: "text", required: true }, { id: "on", kind: "boolean", required: true }] } }, words: { fields: {} } };
+const tree = Rows({ item, value: [], onChange: (value) => { saved = value; } });
+tree.values.at(-1).values[0]();
+assert.deepEqual(saved, [{ on: false }]);
+""")
+
+
 class Filters(Case):
     def test_the_search_ignores_accents_and_the_filters_read_the_open_layer(self):
         self.write("user", {"shared": {"autonomy": {"merge": "never"}}})
@@ -226,6 +325,7 @@ REVIEW = """
 let at = 0, tree, effects = [], live = true;
 const slots = [], answers = [], calls = [];
 const useState = (first) => { const i = at++; if (!(i in slots)) slots[i] = first; return [slots[i], (v) => { slots[i] = v; }]; };
+const useRef = (first) => { const i = at++; if (!(i in slots)) slots[i] = { current: first }; return slots[i]; };
 const useEffect = (run, [key]) => { const i = at++; if (slots[i] !== key) { slots[i] = key; effects.push(run); } };
 const Dialog = 0, Loading = 0;
 const html = (parts, ...values) => ({ parts, values });
@@ -234,7 +334,8 @@ const api = (path, options) => { calls.push(options.body); return new Promise((r
 ACT = """
 let staged = { "a|project": { value: 1 }, "b|local": { value: 2 } };
 const written = [];
-const render = () => { at = 0; tree = Review({ path: "p", items: {}, staged, onDrop() {}, onClose() {}, onWritten: (...said) => written.push(said) });
+let closed = 0;
+const render = () => { at = 0; tree = Review({ path: "p", items: {}, staged, onDrop() {}, onClose: () => { closed++; }, onWritten: (...said) => written.push(said) });
   effects.splice(0).forEach((run) => run()); };
 const settle = async (how, value) => { answers.shift()[how](value); await new Promise((r) => setTimeout(r)); render(); };
 const primary = () => { const i = tree.parts.findIndex((p) => p.includes("btn primary")); return { disabled: tree.values[i], click: tree.values[i + 1] }; };
@@ -265,6 +366,19 @@ assert.deepEqual(calls.at(-1).versions, { project: "v-project", local: "v-local"
 assert.equal(calls.at(-1).confirm, true);
 await settle("resolve", { written: ["project", "local"] });
 assert.deepEqual(written, [[["project", "local"]]]);
+""")
+
+    def test_the_review_does_not_close_while_it_writes(self):
+        self.review("""
+await settle("resolve", shown("project", "local"));
+const close = () => tree.values[tree.parts.findIndex((p) => p.endsWith("onClose="))];
+primary().click();
+close()();
+assert.equal(closed, 1);           // the state of the write is read at the next render, as Preact does
+render();
+const early = close();
+early();
+assert.equal(closed, 1);
 """)
 
     def test_undoing_a_change_locks_the_write_until_the_review_is_read_again(self):

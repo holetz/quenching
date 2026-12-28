@@ -46,6 +46,23 @@ class Case(okrs.VerbFixture):
 
 
 class OneKey(Case):
+    def test_a_declaration_the_local_file_should_not_hold_can_be_removed_and_not_written(self):
+        self.local.parent.mkdir(parents=True, exist_ok=True)
+        self.local.write_text(json.dumps({"shared": {"ci": {"enforce": "off"}}}), encoding="utf-8")
+        self.assertEqual("cq-config-scope-project", self.set("shared.ci.enforce", "off", "local")[1]["code"])
+        self.assertEqual(0, self.config("unset", "shared.ci.enforce", "--layer", "local")[0])
+        self.assertEqual({}, json.loads(self.local.read_text()))
+
+    def test_the_project_file_is_not_written_while_another_provider_answers_for_it(self):
+        self.project.parent.mkdir(parents=True, exist_ok=True)
+        before = self.project.read_text() if self.project.exists() else None
+        other = mock.Mock()
+        other.name = "svc"
+        with mock.patch.object(layers, "active_provider", return_value=(other, None)):
+            _, errors = self.plan({"key": "shared.ci.enforce", "layer": "project", "value": "off"})
+        self.assertEqual(["cq-config-provider-not-file"], [e["code"] for e in errors])
+        self.assertEqual(before, self.project.read_text() if self.project.exists() else None)
+
     def test_the_user_layer_takes_a_preference_and_the_project_wins_over_it(self):
         key = "shared.autonomy.merge"
         code, said = self.set(key, "never", "user")
@@ -72,6 +89,8 @@ class OneKey(Case):
         code, said = self.set("specs.tagCatalog", {"a": f"use {token}"}, "branch")
         self.assertEqual((2, "sp-leak"), (code, said["code"]), said)
         self.assertNotIn(token, json.dumps(said))
+        code, said = self.set("specs.tagCatalog", {token: "the name of an entry is text too"}, "branch")
+        self.assertEqual((2, "sp-leak"), (code, said["code"]), said)
         self.assertEqual({}, GitBackend(self.clone("reader")).read_config())
 
     def test_a_layer_the_key_does_not_accept_is_refused_and_no_file_changes(self):
@@ -173,6 +192,17 @@ class SeveralAtOnce(Case):
         self.assertEqual([], errors)
         self.assertNotIn("/secret", json.dumps(layers.diff(found[0])))
         self.assertIn("(private)", json.dumps(layers.diff(found[0])))
+
+    def test_a_private_value_staying_in_the_versioned_file_is_not_shown_beside_another_change(self):
+        self.project.write_text(json.dumps({"shared": {"denylistFile": "/secret/terms.txt", "ci": {"enforce": "required"}}}, indent=2),
+                                encoding="utf-8")
+        found, errors = self.plan({"key": "shared.ci.enforce", "layer": "project", "value": "off"})
+        self.assertEqual([], errors)
+        lines = layers.diff(found[0])
+        self.assertNotIn("/secret", json.dumps(lines))
+        self.assertEqual(['      "enforce": "required"', '      "enforce": "off"'], [row["text"] for row in lines if row["op"] in "+-"])
+        layers.save(self.path, found[0])
+        self.assertEqual("/secret/terms.txt", json.loads(self.project.read_text())["shared"]["denylistFile"])
 
 
 if __name__ == "__main__":

@@ -1598,5 +1598,11 @@
   "{n} precisam de correção": "{n} need a fix",
   "{title}, em JSON": "{title}, as JSON",
   "{winner} já define e vence: gravar em {layer} não muda o que vale aqui.": "{winner} already sets it and wins: writing to {layer} does not change what holds here.",
-  "{winner} sobrepõe {lost}.": "{winner} overrides {lost}."
+  "{winner} sobrepõe {lost}.": "{winner} overrides {lost}.",
+  "Lista vazia: nenhum deles.": "Empty list: none of them.",
+  "Não vale: o quenching recusa este valor. Corrija-o, ou remova-o desta camada.": "Not in force: quenching refuses this value. Correct it, or remove it from this layer.",
+  "O valor desta camada não tem o formato desta configuração. Corrija-o no JSON.": "The value of this layer does not have the shape of this setting. Correct it in the JSON.",
+  "Sem valor: vale o padrão do quenching.": "No value: the default of quenching applies.",
+  "Usar o padrão": "Use the default",
+  "um item por linha": "one item per line"
 }

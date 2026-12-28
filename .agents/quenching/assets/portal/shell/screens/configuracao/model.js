@@ -39,8 +39,9 @@ export function build(schema, guide) {
         const declared = schema.declared[key] || {};
         const source = (schema.values[key] || { source: "default" }).source;
         const layers = row.layers.filter((layer) => layer !== "branch" || schema.layerPaths.branch || "branch" in declared);
+        const block = key.startsWith("extensions.") ? key : key.split(".").slice(0, 2).join(".");
         items[key] = {
-          key, row, layout, onBranch, words: own, kind: kindOf(row, layout), section: section.id, declared, layers,
+          key, block, row, layout, onBranch, words: own, kind: kindOf(row, layout), section: section.id, declared, layers,
           source: SOURCE[source] || source,
           text: plainText([own.title, own.text, own.details || "", key, said.title, said.parts[part.id].title].join(" ")),
         };
@@ -49,6 +50,11 @@ export function build(schema, guide) {
     })).filter((part) => part.items.length);
     return { id: section.id, group: section.group, title: said.title, text: said.text, parts };
   }).filter((section) => section.parts.length);
+  const blocks = {};
+  Object.values(items).forEach((item) => { (blocks[item.block] = blocks[item.block] || []).push(item); });
+  // o bloco do projeto vale inteiro mesmo quando o que ele declara não é uma chave desta tela
+  const loose = new Set(Object.entries(schema.declared).filter(([key, said]) => !items[key] && "project" in said).map(([key]) => key.split(".").slice(0, 2).join(".")));
+  Object.values(items).forEach((item) => { item.beside = blocks[item.block]; item.loose = loose.has(item.block); });
   const groups = guide.groups.map((id) => ({ id, title: words.groups[id], extension: id.startsWith("extension-"), sections: sections.filter((s) => s.group === id) }))
     .filter((group) => group.sections.length).sort((a, b) => b.extension - a.extension);
   return { items, groups, sections: groups.flatMap((group) => group.sections) };
@@ -69,25 +75,40 @@ export const isStaged = (item, staged) => LAYERS.some((layer) => staged[slot(ite
 // As camadas que a tela mostra: as que a chave aceita e, antes delas, uma que a declara sem ser das suas (um arquivo antigo).
 export const shownLayers = (item) => [...LAYERS.filter((layer) => layer in item.declared && !item.layers.includes(layer)), ...item.layers];
 
-// As camadas que declaram a chave e não valem, sem que a ordem o explique: o bloco do projeto substitui o do usuário inteiro.
-export function masked(item) {
-  const order = shownLayers(item), at = order.indexOf(item.source);
-  return order.filter((layer, i) => layer in item.declared && i > at);
+// O bloco do projeto (`shared.autonomy`) substitui o do usuário inteiro, então o valor do usuário não vale quando o projeto
+// declara outra chave do mesmo bloco, gravada ou por gravar.
+const replaced = (item, staged) => item.loose || item.beside.some((other) => held(other, staged, "project") !== undefined);
+// A camada mais forte que declara a chave e vale, sem contar as de `out`.
+const strongest = (item, staged, out) => item.layers.filter((layer) => held(item, staged, layer) !== undefined && !out.includes(layer)
+  && !(layer === "user" && replaced(item, staged))).pop() || "default";
+// As camadas cujo valor gravado o quenching recusa ao ler: declaram a chave, venceriam, e o servidor diz que outra vale.
+export function refused(item) {
+  const out = [];
+  for (let now = strongest(item, {}, out); now !== item.source && now !== "default"; now = strongest(item, {}, out)) out.push(now);
+  return out;
 }
+const unread = (item, staged) => refused(item).filter((layer) => !staged[slot(item.key, layer)]);
+// As camadas que declaram a chave e não valem por o bloco do projeto substituir o do usuário.
+export const masked = (item, staged) => (held(item, staged, "user") !== undefined && item.layers.includes("user") && replaced(item, staged)
+  && (held(item, staged, "project") === undefined || unread(item, staged).includes("project")) ? ["user"] : []);
 
-// A camada em vigor. O servidor diz qual é a do que está gravado; com uma alteração, é a mais forte que declara.
+// A camada em vigor. O servidor diz qual é a do que está gravado; com alterações no bloco, é a mais forte que declara e vale.
 export function winner(item, staged) {
-  if (!isStaged(item, staged)) return item.source;
-  const out = masked(item);
-  return item.layers.filter((layer) => held(item, staged, layer) !== undefined && !out.includes(layer)).pop() || "default";
+  if (!item.beside.some((other) => isStaged(other, staged))) return item.source;
+  return strongest(item, staged, unread(item, staged));
 }
 export const inForce = (item, staged) => held(item, staged, winner(item, staged));
 
-// Onde uma edição vai parar sem a pessoa escolher: a camada em vigor, senão a mais própria da chave. A branch, que é
+// Onde uma edição vai parar sem a pessoa escolher: a camada já alterada, senão a em vigor, senão a do
+// valor recusado, que é o que falta corrigir, senão a mais própria da chave. A branch, que é
 // gravada direto no remoto, só quando a configuração deste projeto já está nela.
 export function targetOf(item, staged) {
   const now = winner(item, staged), open = item.layers.filter((layer) => canWrite(item, layer));
+  const edited = open.filter((layer) => staged[slot(item.key, layer)]).pop();
+  if (edited) return edited;
   if (open.includes(now)) return now;
+  const wrongly = unread(item, staged).find((layer) => open.includes(layer));
+  if (wrongly) return wrongly;
   if (item.onBranch && open.includes("branch")) return "branch";
   return open[0] === "user" && open.at(-1) === "local" ? "local" : open[0] || item.layers[0];
 }
@@ -95,15 +116,16 @@ export function targetOf(item, staged) {
 export const canWrite = (item, layer) => item.layers.includes(layer) && !(layer === "branch" && item.layout.elements);
 
 export function noteOf(item, staged, layer) {
-  const now = winner(item, staged), value = held(item, staged, layer), out = masked(item);
+  const now = winner(item, staged), value = held(item, staged, layer);
   const order = shownLayers(item), stronger = order.indexOf(now) > order.indexOf(layer);
-  if (value !== undefined && out.includes(layer)) return tr("Não vale aqui: o projeto declara este bloco, e o bloco dele substitui o seu inteiro.");
+  if (value !== undefined && masked(item, staged).includes(layer)) return tr("Não vale aqui: o projeto declara este bloco, e o bloco dele substitui o seu inteiro.");
+  if (value !== undefined && unread(item, staged).includes(layer)) return tr("Não vale: o quenching recusa este valor. Corrija-o, ou remova-o desta camada.");
   if (stronger) {
     return value === undefined ? tr("{winner} já define e vence: gravar em {layer} não muda o que vale aqui.", { winner: LAYER[now], layer: LAYER[layer] })
       : tr("Sobreposta: {winner} vence, e vale {value}.", { winner: LAYER[now], value: short(item, inForce(item, staged)) });
   }
   const lost = order.filter((l) => l !== now && held(item, staged, l) !== undefined && !same(held(item, staged, l), inForce(item, staged)));
-  return lost.length ? tr("{winner} sobrepõe {lost}.", { winner: LAYER[now], lost: lost.map((l) => `${LAYER[l]} (${short(item, held(item, staged, l))})`).join(tr(" e ")) }) : "";
+  return lost.length && now !== "default" ? tr("{winner} sobrepõe {lost}.", { winner: LAYER[now], lost: lost.map((l) => `${LAYER[l]} (${short(item, held(item, staged, l))})`).join(tr(" e ")) }) : "";
 }
 
 // Quem vence quem, em uma frase para os detalhes.
@@ -132,11 +154,12 @@ export function short(item, value) {
 
 // Um campo com ponto (`handles.github`) é um campo dentro de outro.
 export const at = (data, path) => path.split(".").reduce((node, name) => (isObject(node) ? node[name] : undefined), data);
+// Uma lista vazia fica: em `specs.rolePolicy` ela quer dizer ninguém, e a ausência, o padrão.
 export function put(data, path, value) {
   const [name, ...rest] = path.split(".");
   const next = { ...(isObject(data) ? data : {}) };
   const inner = rest.length ? put(next[name], rest.join("."), value) : value;
-  const empty = inner === undefined || inner === "" || (Array.isArray(inner) && !inner.length) || (rest.length && isObject(inner) && !Object.keys(inner).length);
+  const empty = inner === undefined || inner === "" || (rest.length && isObject(inner) && !Object.keys(inner).length);
   if (empty) delete next[name]; else next[name] = inner;
   return next;
 }

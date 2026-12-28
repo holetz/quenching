@@ -14,8 +14,9 @@ import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from quenching.common.config import (config_path, find_repo_root, keeps_git_store, local_config_path, posix_path,
-                                     repository_document, user_config_path)
+from quenching.common.config import (DEFAULT_PROVIDER, PROVIDER_ENV, active_provider, config_name_for, config_path,
+                                     find_repo_root, keeps_git_store, local_config_path, posix_path, repository_document,
+                                     user_config_path)
 from quenching.common.io import duplicate_keys_message, keep_eol, loads_noting_duplicates, write_text
 from quenching.config.schema import LAYERS_OF, REGISTRY, layers_of, validate
 from quenching.config.seed import blocked_node, declares, set_leaf, unset_leaf
@@ -89,12 +90,25 @@ def _store(root: str):
     return backend, held
 
 
+def provider_refusal(root: str, what: str) -> dict | None:
+    """Why the repository's file is not the one to read and write now: another provider answers for it, and would not get
+    the write."""
+    provider, refusal = active_provider()
+    if provider is None or provider.name == DEFAULT_PROVIDER:
+        return refusal if provider is None else None
+    return {"code": "cq-config-provider-not-file", "provider": provider.name,
+            "message": f"{what} works on {config_name_for(root)}, and {PROVIDER_ENV}={provider.name} is active",
+            "remedy": f"unset {PROVIDER_ENV} to use the file, or change the configuration through {provider.name}"}
+
+
 def open_layer(root: str, name: str) -> Layer:
     """The layer as it is, or a refusal over a file that cannot be rewritten without losing something."""
     if name == "branch":
         held = {"specs": _store(root)[1]}
         text = json.dumps(held, indent=2, ensure_ascii=False) + "\n" if held["specs"] else ""
         return Layer(name, STORE_PATH, text, json.loads(json.dumps(held)), _version(text), held)
+    if name == "project" and (why := provider_refusal(root, "the project layer")) is not None:
+        raise Refused(why)
     repo = find_repo_root(root)
     path = {"user": user_config_path, "project": lambda: config_path(repo),
             "local": lambda: local_config_path(repo)}[name]()
@@ -133,7 +147,7 @@ def barred(key: str, layer: str, unset: bool, known: Key | None) -> dict | None:
         return {"code": "cq-config-elements", "key": key,
                 "message": f"on the store branch each entry of {key} has a file and a history of its own",
                 "remedy": f"cq specs {ELEMENTS[key]}"}
-    if known is None or layer in known.layers:
+    if known is None or layer in known.layers or (unset and layer in ("user", "local")):
         return None
     if known.scope == "private" and layer == "project":
         return None if unset else {
@@ -144,8 +158,6 @@ def barred(key: str, layer: str, unset: bool, known: Key | None) -> dict | None:
         return {"code": "cq-config-scope-project", "key": key,
                 "message": f"{key} is a project key: the team's contract, which the local layer cannot set",
                 "remedy": "write it with --layer project"}
-    if unset and layer == "user":
-        return None
     return {"code": "cq-config-scope", "key": key,
             "message": f"{key} is not written in the {layer} layer",
             "remedy": f"write it in one of: {', '.join(known.layers)}"}
@@ -166,6 +178,15 @@ def change(layer: Layer, key: str, value=None, unset: bool = False) -> tuple[boo
     return not was or previous != value, previous
 
 
+def _each_text(value, change: Callable[[str], str]):
+    """`value` with `change` applied to every string in it, the names of its objects too."""
+    if isinstance(value, dict):
+        return {change(name): _each_text(held, change) for name, held in value.items()}
+    if isinstance(value, list):
+        return [_each_text(held, change) for held in value]
+    return change(value) if isinstance(value, str) else value
+
+
 def save(root: str, layer: Layer) -> None:
     """Write `layer`, refusing over anything but the version it was read at."""
     changed = Refused({"code": "cq-config-changed", "config": layer.path,
@@ -174,16 +195,16 @@ def save(root: str, layer: Layer) -> None:
     if layer.name == "branch":
         from quenching.common.leak import guard_store_write
         from quenching.specs.backends.base import BackendRefusal
-        from quenching.specs.elements import map_texts
 
         def apply(specs: dict) -> dict:
             if specs != (layer.before.get("specs") or {}):
                 raise changed
-            # the branch is published: each new text passes the leak gate of the store, and one it held already stays
+            # the branch is published: each new text, a name of an entry included, passes the leak gate of the store,
+            # and one it held already stays
             held: set[str] = set()
-            map_texts(specs, held.add)
-            return map_texts(layer.document.get("specs") or {}, lambda said: said if said in held else
-                             guard_store_write(said, find_repo_root(root), None, BackendRefusal))
+            _each_text(specs, lambda said: held.add(said) or said)
+            return _each_text(layer.document.get("specs") or {}, lambda said: said if said in held else
+                              guard_store_write(said, find_repo_root(root), None, BackendRefusal))
         try:
             _store(root)[0].update_config(apply)
         except BackendRefusal as refused:
@@ -199,14 +220,21 @@ def save(root: str, layer: Layer) -> None:
 def _shown(layer: Layer) -> tuple[str, str]:
     """The text before and after for a person to read; a private value a versioned file declares is not repeated."""
     before, after = layer.text, layer.rendered() if layer.document else ""
-    if layer.name == "project":
-        private = [key for key, spec in REGISTRY.items() if spec["scope"] == "private" and declares(layer.before, key)]
-        if private:
-            hidden = json.loads(json.dumps(layer.before))
-            for key in private:
-                set_leaf(hidden, key, PRIVATE)
-            before = json.dumps(hidden, indent=2, ensure_ascii=False) + "\n"
+    if layer.name == "project" and any(_private(layer.before)):
+        before, after = (json.dumps(_masked(document), indent=2, ensure_ascii=False) + "\n" if document else ""
+                         for document in (layer.before, layer.document))
     return before, after
+
+
+def _private(document: dict) -> list[str]:
+    return [key for key, spec in REGISTRY.items() if spec["scope"] == "private" and declares(document, key)]
+
+
+def _masked(document: dict) -> dict:
+    hidden = json.loads(json.dumps(document))
+    for key in _private(document):
+        set_leaf(hidden, key, PRIVATE)
+    return hidden
 
 
 def diff(layer: Layer) -> list[dict]:
@@ -253,4 +281,4 @@ def shown_path(layer: Layer) -> str:
 
 
 __all__ = ["ELEMENTS", "LAYERS", "LAYERS_OF", "Key", "Layer", "Refused", "barred", "change", "diff", "key_of", "open_layer",
-           "plan", "save", "shown_path"]
+           "plan", "provider_refusal", "save", "shown_path"]

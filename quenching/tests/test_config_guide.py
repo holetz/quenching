@@ -112,6 +112,18 @@ class AStructuredValueIsJudgedByItsShape(unittest.TestCase):
         self.misfit("shared.hooks", {"after_task": [{"optional": True}]}, "command")
         self.misfit("shared.hooks", {"after_task": {"command": "/review"}}, "event")
 
+    def test_a_choice_outside_the_options_and_a_part_the_reader_needs(self):
+        self.misfit("shared.profiles", {"installed": ["bogus"]}, "installed", "bogus")
+        self.misfit("specs.people", [{"id": "a", "name": "A", "roles": ["boss"]}], "roles", "boss")
+        self.fits("specs.rolePolicy", {"actions": {"approve": []}})
+        self.fits("specs.release.cadence", {"days": 14, "anchor": "2026-01-05"})
+        self.misfit("specs.release.cadence", {"days": 1.5, "anchor": "2026-01-05"}, "days", "whole")
+        self.misfit("specs.release.cadence", {"days": 14}, "anchor")
+        self.misfit("shared.dispatch.bodies", [{"path": "a.py", "event": "Stop"}], "matcher")
+
+    def test_an_item_with_more_than_its_text_is_kept_where_the_reader_takes_it(self):
+        self.fits("specs.milestones", [{"id": "r1", "name": "R1", "doneWhen": ["a, b", {"text": "c", "done": True}]}])
+
     def test_fields(self):
         self.fits("specs.classesOfService", {"fixed-date": {"leadDays": 7}})
         self.misfit("specs.classesOfService", {"fixed-date": {"leadDays": "7"}}, "fixed-date.leadDays", "number")

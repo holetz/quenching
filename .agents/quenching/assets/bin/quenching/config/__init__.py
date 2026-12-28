@@ -15,10 +15,10 @@ import sys
 
 from quenching.common import machine
 from quenching.common.front import resolve_root
-from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
-                                      DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV,
+from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_path,
+                                      DENYLIST_KEY,
                                       STORE_KEY_IGNORED, UNREADABLE,
-                                      active_provider, denylist_declaration, find_repo_root,
+                                      denylist_declaration, find_repo_root,
                                       hidden_config, layer_warnings,
                                       local_config_path, posix_path, repository_document,
                                       language_in, store_declaration, user_config_path)
@@ -87,17 +87,8 @@ def cmd_host(args) -> int:
 
 def _file_only(verb: str, args) -> int | None:
     """Refuse a file write or audit while another provider answers: the service would not get it."""
-    provider, refusal = active_provider()
-    if provider is None:
-        return refuse(refusal, args.json)
-    if provider.name == DEFAULT_PROVIDER:
-        return None
-    return refuse({
-        "code": "cq-config-provider-not-file", "provider": provider.name,
-        "message": f"cq config {verb} works on {config_name_for(resolve_root(args.root))}, and "
-                   f"{PROVIDER_ENV}={provider.name} is active",
-        "remedy": f"unset {PROVIDER_ENV} to use the file, or change the configuration through {provider.name}",
-    }, args.json)
+    why = layers.provider_refusal(resolve_root(args.root), f"cq config {verb}")
+    return refuse(why, args.json) if why else None
 
 
 def cmd_machine(args) -> int:

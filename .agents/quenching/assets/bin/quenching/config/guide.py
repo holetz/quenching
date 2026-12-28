@@ -47,8 +47,14 @@ def _misfit(field: dict, value) -> str:
         return f"is one of: {', '.join(field['options'])}"
     if kind == "date" and not _DATE.fullmatch(value):
         return "takes a date like 2026-12-31"
+    if field.get("whole") and value != int(value):
+        return "takes a whole number"
+    if field.get("mixed") and isinstance(value, list):       # an item may carry more than its text
+        value = [item for item in value if not isinstance(item, dict)]
     if kind in ("list", "choices") and not (isinstance(value, list) and all(isinstance(i, str) and i for i in value)):
         return "takes a list of non-empty strings"
+    if kind == "choices" and (other := [i for i in value if i not in field["options"]]):
+        return f"has no {', '.join(other)}: the options are {', '.join(field['options'])}"
     if field.get("required") and isinstance(value, (str, list)) and not (value.strip() if isinstance(value, str) else value):
         return "cannot be empty"
     return ""

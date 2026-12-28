@@ -932,8 +932,7 @@ button.cfg-layer { cursor: pointer; }
 .cfg-scroll td { min-width: 112px; padding: 0 8px 8px 0; vertical-align: middle; }
 .cfg-scroll td.cfg-td-wide { min-width: 230px; }
 .cfg-scroll td.cfg-td-boolean, .cfg-scroll td.cfg-td-shown, .cfg-scroll td.cfg-td-acts { min-width: 0; white-space: nowrap; }
-.cfg-scroll .cfg-choices { flex-wrap: nowrap; }
-.cfg-scroll td.cfg-td-choices { min-width: max-content; }
+.cfg-scroll .cfg-choices { flex-wrap: nowrap; width: max-content; }
 .cfg-details { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 8px; background: var(--sunken); font-size: 13px; line-height: 1.5; }
 .cfg-details > p { max-width: 680px; }
 .cfg-warning { color: var(--attention-fg); }
