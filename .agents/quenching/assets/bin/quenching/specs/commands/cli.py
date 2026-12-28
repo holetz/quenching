@@ -451,6 +451,9 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
+        if verb == "due":
+            sp.add_argument("--expect", metavar="DAY",
+                            help="write only if the declared date is still this one (empty: none)")
         sp.set_defaults(field=verb)
 
     sp = add_json(sub.add_parser("effort", help="read or fix ONE spec's agent time and human "

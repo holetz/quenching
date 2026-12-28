@@ -1,0 +1,449 @@
+"""The detail panel the shell hosts beside the screen (spec 3261). The shipped modules run in node over the small DOM of
+`test_portal_honest_read`, with the frame of `test_portal_narrow` and a history of hash addresses."""
+import dataclasses
+import json
+import pathlib
+import unittest
+
+import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
+import test_portal_honest_read as honest
+import test_portal_marcos as marcos_tests
+from quenching.portal.panels import tarefas
+from quenching.specs import store_loan
+from test_portal_narrow import FRAME
+from test_portal_shell import SHELL
+
+HISTORY = """
+const entries = [{ hash: "", state: null }];
+let at = 0;
+const fire = () => { for (const run of [...(heard.hashchange || [])]) run(); };
+globalThis.Event = class { constructor(type) { this.type = type; } };
+window.dispatchEvent = (event) => { for (const run of [...(heard[event.type] || [])]) run(event); };
+globalThis.history = {
+  get state() { return entries[at].state; },
+  replaceState(state, _, url) { entries[at] = { state, hash: url }; location.hash = url; },
+  go(n) { at += n; location.hash = entries[at].hash; fire(); },
+};
+const goTo = async (hash) => { entries.splice(at + 1); entries.push({ hash, state: null }); at += 1; location.hash = hash; fire(); await rest(); };
+const arrive = (hash) => { entries[0].hash = hash; location.hash = hash; };
+const panels = () => by("detail-panel", root);
+const data = () => shell(tarefas(), panel("portfolio", "Portfólio", [["", "Portfólio"], ["marcos", "Marcos"]]));
+"""
+
+
+class Frame(honest.Screens):
+    def shell(self, body: str) -> None:
+        self.node(FRAME + HISTORY + body + "\nprocess.exit(0);")
+
+
+class Address(Frame):
+    def test_the_address_opens_the_panel_beside_the_screen_and_the_button_closes_it(self):
+        self.shell("""
+await open(data());
+await goTo("#/tarefas/board");
+const screen = one("screen");
+const opener = make("a");
+document.activeElement = opener;
+await goTo("#/tarefas/board?d=spec:12");
+assert.equal(panels().length, 1);
+assert.equal(panels()[0].attrs["data-kind"], "spec");
+assert.equal(panels()[0].attrs["data-item"], "12");
+assert.equal(document.activeElement, panels()[0]);
+assert.equal(one("screen"), screen);   // the screen behind stays mounted
+await click(one("detail-close"));
+assert.equal(panels().length, 0);
+assert.equal(location.hash, "#/tarefas/board");
+assert.equal(at, 1);                    // Back, not a new entry
+assert.equal(document.activeElement, opener);
+""")
+
+    def test_escape_and_back_close_it_and_another_item_is_closed_in_one_step(self):
+        self.shell("""
+await open(data());
+await goTo("#/tarefas/board");
+await goTo("#/tarefas/board?d=spec:1");
+await goTo("#/tarefas/board?d=milestone:m1");
+assert.equal(panels()[0].attrs["data-item"], "m1");
+await press("Escape");
+assert.equal(panels().length, 0);
+assert.equal(at, 1);
+await goTo("#/tarefas/board?d=project:p1");
+history.go(-1);
+await rest();
+assert.equal(panels().length, 0);
+""")
+
+    def test_escape_in_a_dialog_or_a_field_with_text_leaves_it_open(self):
+        self.shell("""
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+await press("Escape", { value: "rascunho" });
+assert.equal(panels().length, 1);
+document.querySelector = () => make("div");
+await press("Escape");
+assert.equal(panels().length, 1);
+""")
+
+    def test_a_shared_link_closes_by_dropping_the_item(self):
+        self.shell("""
+arrive("#/tarefas/board?d=spec:7");
+await open(data());
+assert.equal(panels()[0].attrs["data-item"], "7");
+await click(one("detail-close"));
+assert.equal(panels().length, 0);
+assert.equal(location.hash, "#/tarefas/board");
+""")
+
+    def test_the_old_addresses_open_the_item(self):
+        for old, now, kind, item in (("#/tarefas/spec:12", "#/tarefas/board?d=spec:12", "spec", "12"),
+                                     ("#/tarefas/epic%3A4", "#/portfolio?d=spec:4", "spec", "4"),
+                                     ("#/portfolio/marcos/m1", "#/portfolio/marcos/m1?d=milestone:m1", "milestone", "m1")):
+            with self.subTest(old=old):
+                self.shell(f"""
+arrive("{old}");
+await open(data());
+assert.equal(location.hash, "{now}");
+assert.equal(panels()[0].attrs["data-kind"], "{kind}");
+assert.equal(panels()[0].attrs["data-item"], "{item}");
+""")
+
+    def test_a_project_address_still_only_selects_it(self):
+        self.shell("""
+arrive("#/portfolio/projeto/p1");
+await open(data());
+assert.equal(panels().length, 0);
+assert.equal(location.hash, "#/portfolio/projeto/p1");
+""")
+
+
+DETAIL = """
+const { Detail } = await import(ROOT + "/js/detail.mjs");
+globalThis.location = { hash: "#/tarefas/board" };
+routes["/api/panels/revisao/notes"] = [{ notes: [], reader: {} }];
+for (const [name, body] of Object.entries(PAYLOADS)) routes["/api/panels/" + name] = [body];
+const tab = async (name) => { await page.all((n) => n.attrs["data-tab"] === name)[0].click(); await rest(); return words(); };
+const draw = async (kind, id) => { render(null, page); return show(html`<${Detail} target=${{ kind, id }} tick=${0} wrote=${() => {}} />`); };
+const hrefs = () => page.all((n) => n.localName === "a").map((n) => n.attrs.href);
+const frame = (level, tabs) => {
+  assert.equal(by("detail")[0].attrs["data-level"], level);
+  assert.equal(by("detail-chart").length, 1);
+  assert.equal(by("detail-cards")[0].childNodes.filter((n) => n.nodeType === 1).length, 3);
+  assert.deepEqual(page.all((n) => n.attrs.role === "tab").map((n) => n.attrs["data-tab"]), tabs);
+};
+"""
+
+
+class Payloads(marcos_tests.MarcosCase, honest.Screens):
+    """The store of `MarcosCase` with a project, and the panels drawn from what it answers."""
+
+    def setUp(self):
+        super().setUp()
+        path = pathlib.Path(self.root, ".agents", "quenching.json")
+        config = json.loads(path.read_text("utf-8"))
+        config.setdefault("specs", {})["projects"] = [{"id": "p1", "name": "Projeto Um", "epics": [self.epic],
+                                                       "milestones": ["primeiro"]}]
+        path.write_text(json.dumps(config), "utf-8")
+        self.tasks = tarefas.Tarefas(loan=store_loan)
+
+    def draw(self, payloads, body):
+        self.node(DETAIL + body, PAYLOADS=payloads)
+
+
+
+class Levels(Payloads):
+    """Each of the five levels drawn from what the panels answer."""
+
+    def test_a_story_draws_its_tags_chart_cards_and_tabs(self):
+        spec = self.tasks.spec(self.ctx, {"id": self.story})
+        self.draw({"tarefas/spec": spec, "tarefas/effort": self.tasks.effort(self.ctx, {"id": self.story})}, f"""
+await draw("spec", "{self.story}");
+frame("story", ["overview", "tasks", "team", "notes", "impact", "document"]);
+assert.match(words(), /STORY\\s*#\\s*{self.story}/);
+assert.ok(hrefs().includes("#/tarefas/board?d=project:p1"));
+assert.ok(hrefs().includes("#/tarefas/board?d=spec:{self.epic}"));
+assert.ok(hrefs().includes("#/tarefas/board?d=milestone:primeiro"));
+for (const name of ["tasks", "team", "notes", "impact", "document"]) await tab(name);
+assert.equal(by("records").length + by("findings").length > 0, true);
+""")
+
+    def test_a_feature_and_an_epic_draw_their_stories(self):
+        for ident, level in ((self.feature, "feature"), (self.epic, "epic")):
+            with self.subTest(level=level):
+                self.draw({"tarefas/spec": self.tasks.spec(self.ctx, {"id": ident}),
+                           "tarefas/epic": self.tasks.epic(self.ctx, {"id": ident}),
+                           "tarefas/effort-epic": self.tasks.effort_epic(self.ctx, {"id": ident})}, f"""
+await draw("spec", "{ident}");
+frame("{level}", ["overview", "stories", "tasks", "team", "notes", "impact", "document"]);
+assert.match(words(), /{"FEATURE" if level == "feature" else "ÉPICO"}\\s*#\\s*{ident}/);
+await tab("stories");
+assert.equal(by("members").length, 1);
+for (const name of ["tasks", "team", "notes", "impact", "document"]) await tab(name);
+""")
+
+    def test_a_milestone_and_a_project_draw_theirs(self):
+        got = self.panel.reads()
+        for kind, ident, name, effort in (("milestone", "primeiro", "marcos", "effort-milestone"),
+                                          ("project", "p1", "projeto", "effort-project")):
+            with self.subTest(kind=kind):
+                self.draw({f"portfolio/{name}": got[name](self.ctx, {"id": ident}),
+                           f"portfolio/{effort}": got[effort](self.ctx, {"id": ident})}, f"""
+await draw("{kind}", "{ident}");
+frame("{kind}", ["overview", "stories", "team", "notes"]);
+await tab("stories");
+assert.ok(hrefs().includes("#/tarefas/board?d=spec:{self.story}"));
+await tab("team");
+await tab("notes");
+""")
+
+
+class Changes(Payloads):
+    """"Trocar" and "Definir": each write carries what the dialog showed, and only for whom may write."""
+
+    BUTTONS = ("change-milestone", "change-project", "change-owner", "change-due")
+
+    def payloads(self):
+        return {"tarefas/spec": self.tasks.spec(self.ctx, {"id": self.story}),
+                "tarefas/effort": self.tasks.effort(self.ctx, {"id": self.story})}
+
+    def test_each_fact_offers_its_change_and_the_write_says_what_was_shown(self):
+        given = self.payloads()
+        given["tarefas/spec"].update(people=[{"id": "ana", "name": "Ana"}], owner_id=None, due_declared="2027-01-05", denied={})
+        self.draw(given, f"""
+routes["/api/panels/tarefas/due"] = [{{ spec: "{self.story}" }}];
+await draw("spec", "{self.story}");
+for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 1, name);
+await by("change-due")[0].click();
+await rest();
+const sent = [];
+const real = globalThis.fetch;
+globalThis.fetch = (path, init) => {{ if (init.method === "POST") sent.push([path, JSON.parse(init.body)]); return real(path, init); }};
+const form = page.all((n) => n.localName === "form")[0];
+const [type, submit] = form.on.submit;
+await submit.call(form, {{ type, preventDefault() {{}} }});
+await rest();
+assert.deepEqual(sent, [["/api/panels/tarefas/due", {{ spec: "{self.story}", due: "2027-01-05", was: "2027-01-05" }}]]);
+""")
+
+    def test_read_only_and_a_refused_role_offer_no_change(self):
+        for extra in ({"writable": False}, {"denied": {f"tarefas/{n}": "x" for n in
+                                                       ("milestone-link", "milestone-unlink", "project-link", "owner", "due")}}):
+            with self.subTest(extra=list(extra)):
+                given = self.payloads()
+                given["tarefas/spec"].update(people=[{"id": "ana", "name": "Ana"}], **extra)
+                self.draw(given, f"""
+await draw("spec", "{self.story}");
+for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 0, name);
+""")
+
+
+#: Every section a spec may hold, and the tab of an epic or a feature that shows each one.
+SECTIONS = {"document": ["Out of Scope", "Design", "Alternatives Considered", "Open Decisions", "Risks", "Validation",
+                         "Handoff", "Execution", "Outcome"], "impact": ["Impact"]}
+
+
+class SpecPage(Payloads):
+    """An epic and a feature keep everything the page of their spec had: the document, the approval and the writes."""
+
+    def payloads(self, ident, ctx=None, **spec):
+        ctx = ctx or self.ctx
+        read = self.tasks.spec(ctx, {"id": ident})
+        read.update(spec)
+        return {"tarefas/spec": read, "tarefas/epic": self.tasks.epic(ctx, {"id": ident}),
+                "tarefas/effort": self.tasks.effort(ctx, {"id": ident}),
+                "tarefas/effort-epic": self.tasks.effort_epic(ctx, {"id": ident})}
+
+    def written(self):
+        headings = [h for held in SECTIONS.values() for h in held] + ["Problem", "Proposal"]
+        return {"sections": [{"heading": h, "body": f"texto de {h}", "state": "filled"} for h in headings], "unread": {},
+                "waiting": {"kind": "approval", "reason": "pronta", "note": None}, "version": "v1", "can_approve": True,
+                "writable": True, "denied": {}, "phase": "plans", "decisions": ["uma decisão"], "discoveries": ["um achado"],
+                "after_approval": {}, "revoke_command": "cq specs record revoga", "records": {"approved": {"date": "2027-01-02"}},
+                "okrs": [{"objective": "o1", "objectiveName": "Objetivo um", "kr": "k1", "resultName": "Resultado",
+                          "status": "linked"}]}
+
+    def levels(self):
+        return ((self.feature, "feature"), (self.epic, "epic"))
+
+    def test_both_are_approved_from_the_panel_over_the_version_shown(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                self.draw(self.payloads(ident, **self.written()), f"""
+routes["/api/panels/tarefas/approve"] = [{{ spec: "{ident}" }}];
+const sent = [];
+const real = globalThis.fetch;
+globalThis.fetch = (path, init) => {{ if (init.method === "POST") sent.push([path, JSON.parse(init.body)]); return real(path, init); }};
+await draw("spec", "{ident}");
+assert.equal(by("detail")[0].attrs["data-level"], "{level}");
+assert.match(by("detail-main")[0].text, /Ler e aprovar/);
+assert.equal(by("approve").length, 0);              // only with the document open
+await by("detail-main")[0].click();
+await rest();
+assert.equal(by("ask-change").length, 1);
+await by("approve")[0].click();
+await rest();
+const confirm = page.all((n) => n.localName === "button" && n.text.trim() === "Aprovar" && n.attrs["data-test"] !== "approve");
+assert.equal(confirm.length, 1);
+await confirm[0].click();
+await rest();
+assert.deepEqual(sent, [["/api/panels/tarefas/approve", {{ spec: "{ident}", version: "v1" }}]]);
+""")
+
+    def test_every_section_and_write_of_the_spec_is_reachable(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                self.draw(self.payloads(ident, **self.written()), f"""
+await draw("spec", "{ident}");
+assert.equal(by("spec-okrs").length, 1);
+for (const test of ["spec-marcos", "detail-ties", "spec-effort", "spec-cli"]) assert.equal(by(test).length, 1, test);
+for (const [name, headings] of Object.entries({json.dumps(SECTIONS)})) {{
+  await tab(name);
+  for (const heading of headings) assert.ok(words().includes("texto de " + heading), name + ": " + heading);
+}}
+await tab("document");
+for (const heading of ["Problem", "Proposal", "Validation"]) assert.ok(by("spec-problem")[0].text.includes("texto de " + heading), heading);
+assert.equal(by("ask-change").length, 1);           // the decision, once, in the document
+for (const test of ["findings", "records", "revoke-how"]) assert.equal(by(test).length, 1, test);
+assert.match(words(), /uma decisão/);
+assert.match(words(), /um achado/);
+await tab("notes");
+assert.equal(by("note-text").length, 1);
+""")
+
+    def test_a_decision_it_waits_for_is_registered_above_the_tabs(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                waiting = {**self.written(), "waiting": {"kind": "decision", "reason": "bloqueada", "note": None}}
+                self.draw(self.payloads(ident, **waiting), f"""
+await draw("spec", "{ident}");
+assert.equal(by("ask-change").length, 1);
+await by("ask-change")[0].click();
+await rest();
+assert.equal(by("ask-note").length, 1);
+""")
+
+    def test_a_finished_epic_offers_no_change_of_owner_due_or_milestone(self):
+        for ident, level in self.levels():
+            with self.subTest(level=level):
+                done = self.payloads(ident, **{**self.written(), "phase": "archive", "waiting": None})
+                done["tarefas/epic"].update(people=[{"id": "ana", "name": "Ana"}])
+                self.draw(done, f"""
+await draw("spec", "{ident}");
+for (const name of ["change-milestone", "change-owner", "change-due", "note-text"]) assert.equal(by(name).length, 0, name);
+""")
+
+    def test_read_only_and_a_hosted_portal_offer_no_action(self):
+        read_only = dataclasses.replace(self.ctx, read_only=True)
+        refused = {f"tarefas/{n}": "o portal hospedado não grava" for n in (
+            "approve", "note", "effort", "owner", "due", "milestone-link", "milestone-unlink", "project-link", "child-new")}
+        for name, over in (("read-only", {}), ("hosted", {"denied": refused, "hosted": True})):
+            for ident, level in ((self.story, "story"), *self.levels()):
+                with self.subTest(portal=name, level=level):
+                    given = self.payloads(ident, read_only) if level != "story" else {
+                        "tarefas/spec": self.tasks.spec(read_only, {"id": ident}),
+                        "tarefas/effort": self.tasks.effort(read_only, {"id": ident})}
+                    for key, payload in given.items():
+                        given[key] = {**payload, **over}
+                    given["tarefas/spec"].update(waiting={"kind": "approval", "reason": "pronta", "note": None},
+                                                 version="v1", people=[{"id": "ana", "name": "Ana"}])
+                    if "tarefas/epic" in given:
+                        given["tarefas/epic"].update(command="/quenching-specs orchestrate 1", people=[{"id": "ana", "name": "Ana"}])
+                    self.draw(given, f"""
+await draw("spec", "{ident}");
+const offered = () => page.all((n) => n.localName === "button" && n.attrs.role !== "tab"
+  && !/(^| )(fold|wave-pick)( |$)/.test(n.attrs.class || "") && !["Expandir tudo", "Recolher tudo"].includes(n.text.trim()))
+  .map((n) => n.text.trim());
+for (const name of page.all((n) => n.attrs.role === "tab").map((n) => n.attrs["data-tab"])) {{
+  await tab(name);
+  assert.deepEqual(offered(), [], name);
+  assert.equal(page.all((n) => ["form", "select", "textarea"].includes(n.localName)).length, 0, name);
+}}
+""")
+
+
+class Links(Frame):
+    """Every screen names an item through the one helper of the kit."""
+
+    def test_an_address_from_the_server_opens_over_the_screen_now_shown(self):
+        self.shell("""
+const { detailHref, itemHref } = await import(ROOT + "/js/kit.mjs");
+location.hash = "#/portfolio/marcos/m1?d=spec:2";
+assert.equal(detailHref("spec", "7"), "#/portfolio/marcos/m1?d=spec:7");
+assert.equal(itemHref("#/tarefas?d=spec:9"), "#/portfolio/marcos/m1?d=spec:9");
+assert.equal(itemHref("#/tarefas/finding:3"), "#/tarefas/finding:3");
+""")
+
+    def test_no_screen_builds_the_address_of_a_spec_by_hand(self):
+        for source in sorted((SHELL / "screens").rglob("*.js")):
+            with self.subTest(source=source.name):
+                self.assertNotRegex(source.read_text("utf-8"), r'viewHref\("(spec|epic):|"(spec|epic):" \+')
+
+
+class Divider(Frame):
+    """The width moves by keys and by a pointer, within limits, and the cookie brings it back."""
+
+    SHELL_JS = """
+globalThis.innerWidth = 1440;
+document.cookie = "";
+const bar = () => one("detail-divider");
+const fireOn = async (name, event) => { const [type, run] = bar().on[name]; run.call(bar(), { type, preventDefault() {}, currentTarget: bar(), ...event }); await rest(); };
+const width = () => Number(bar().attrs["aria-valuenow"]);
+"""
+
+    def test_the_arrows_and_the_ends_move_it_within_limits(self):
+        self.shell(self.SHELL_JS + """
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+assert.equal(bar().attrs.role, "separator");
+assert.equal(width(), 480);
+await fireOn("keydown", { key: "ArrowLeft" });
+assert.equal(width(), 504);
+assert.match(document.cookie, /^portal-detail-width=504; Path=\\/; Max-Age=\\d+; SameSite=Strict$/);
+await fireOn("keydown", { key: "ArrowRight" });
+assert.equal(width(), 480);
+await fireOn("keydown", { key: "Home" });
+await fireOn("keydown", { key: "ArrowRight" });
+assert.equal(width(), 360);
+await fireOn("keydown", { key: "End" });
+assert.equal(width(), 840);
+""")
+
+    def test_a_drag_moves_it_and_the_width_survives_a_reload(self):
+        self.shell(self.SHELL_JS + """
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+await fireOn("pointerdown", { clientX: 900, pointerId: 1 });
+await fireOn("pointermove", { clientX: 800 });
+await fireOn("pointerup", {});
+assert.equal(width(), 580);
+assert.match(document.cookie, /portal-detail-width=580;/);
+await fireOn("pointermove", { clientX: 700 });        // released: nothing follows the pointer
+assert.equal(width(), 580);
+await click(one("detail-close"));
+await goTo("#/tarefas/board?d=spec:2");
+assert.equal(width(), 580);
+""")
+
+
+class ScrollBehind(Frame):
+    """The screen behind the panel keeps its scroll: no scroll anchoring while the panel is open (a browser round found it)."""
+
+    def test_anchoring_is_off_while_the_panel_is_open_and_back_after_it(self):
+        self.shell("""
+document.documentElement.style = {};
+await open(data());
+await goTo("#/tarefas/board?d=spec:1");
+assert.equal(document.documentElement.style.overflowAnchor, "none");
+await click(one("detail-close"));
+await rest(100);
+assert.equal(document.documentElement.style.overflowAnchor, "");
+""")
+
+
+class Layout(unittest.TestCase):
+    def test_up_to_1100_px_the_panel_covers_the_content(self):
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertRegex(sheet, r"@media \(max-width: 1100px\) \{\s*\.detail \{ position: fixed")
+
+
+if __name__ == "__main__":
+    unittest.main()

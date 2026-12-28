@@ -1381,7 +1381,7 @@
         "head": ["Screen", "What for"],
         "rows": [
          ["Home", "What waits for you and what happened today."],
-         ["Board", "The specs by stage and in order of priority, and the page of each one."],
+         ["Board", "The specs by stage and in order of priority, and the detail of each one in a panel beside them."],
          ["Portfolio, Project, Milestones and Gantt", "Epics, features, projects and dates over time."],
          ["OKRs", "The objectives, and what each spec delivered to them."],
          ["Review", "The unread notes and the specs with no place in the plan yet."],
@@ -1597,7 +1597,7 @@
   },
   "spec-waiting": {
    "title": "Why is a spec stopped?",
-   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The page of the spec says which of the three."
+   "text": "Almost always a decision of yours is missing, or an approval, or another spec it depends on. The detail of the spec says which of the three."
   },
   "approve": {
    "title": "Why can I not approve in the portal?",

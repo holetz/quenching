@@ -16,7 +16,8 @@ from quenching.specs import store_loan
 
 ORIGIN = "https://portal.example.com"
 WRITES = ("tarefas/rank", "portfolio/rank", "portfolio/milestone-order", "tarefas/capture", "portfolio/epic-new",
-          "portfolio/epic-team", "portfolio/owner", "portfolio/place")
+          "portfolio/epic-team", "portfolio/owner", "portfolio/place",
+          "tarefas/owner", "tarefas/due", "tarefas/milestone-unlink")
 
 
 class AHostThatAsksToRank(Hosted):
@@ -38,6 +39,14 @@ class AHostThatAsksToRank(Hosted):
         status, _, raw = self.portal.handle("GET", "/api/panels/tarefas/board", {})
         self.assertEqual(200, status, raw[:300])
         self.assertFalse(json.loads(raw)["writable"])
+
+    def test_the_detail_of_a_spec_offers_no_write_either(self):
+        _, _, raw = self.portal.handle("GET", "/api/panels/tarefas/board", {})
+        ident = next(card for lane in json.loads(raw)["lanes"] for card in lane["cards"])
+        status, _, raw = self.portal.handle("GET", f"/api/panels/tarefas/spec?id={ident}", {})
+        self.assertEqual(200, status, raw[:300])
+        read = json.loads(raw)
+        self.assertEqual((False, False), (read["writable"], read["can_approve"]))
 
     def test_every_write_is_refused_or_gone_and_the_store_stays(self):
         headers = {"Content-Type": "application/json", "Origin": ORIGIN}

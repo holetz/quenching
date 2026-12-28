@@ -658,7 +658,7 @@ class Reads(StoreCase):
                 return 0, {"count": len(events), "omitted": 0, "events": events}
 
         found = tarefas.Tarefas(loan=Feed()).today(self.ctx)
-        self.assertEqual([f"#/tarefas/spec:{self.alfa}"], [e.href for e in found])
+        self.assertEqual([f"#/tarefas?d=spec:{self.alfa}"], [e.href for e in found])
         self.assertEqual([(datetime.date.today() - datetime.timedelta(days=1)).isoformat()], asked)
         self.assertEqual(0, age_days(events[-1]["at"]))
         self.assertEqual(1, age_days(events[0]["at"]))
@@ -801,7 +801,7 @@ class Reads(StoreCase):
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
         self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
-        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
+        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas?d=spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
     def test_a_human_step_is_in_the_queue_on_the_card_and_on_the_spec(self):
@@ -811,7 +811,7 @@ class Reads(StoreCase):
                  "closed": {"outcome": "done", "by": "ana", "date": "2027-01-02", "result": "só leitura"}}]
         self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
         item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "step")
-        self.assertEqual(("step-regra", f"#/tarefas/spec:{self.alfa}", []),
+        self.assertEqual(("step-regra", f"#/tarefas?d=spec:{self.alfa}", []),
                          (item["id"], item["href"], item["actions"]))
         self.assertIn("2027-01-15", item["reason"])
         self.assertIn("step-regra", [i.id for i in self.panel.inbox(self.ctx)])
@@ -1067,6 +1067,57 @@ class ApproveOverHttp(OverHttp):
                 verdicts[agents, name] = (warning or {}).get("why") or (refusal or {}).get("code")
         self.assertEqual(dict.fromkeys(((a, n) for a in ("allow", "enforce") for n in ("person", "agent")),
                                        "sp-role-forbidden"), verdicts)
+
+
+class DetailReads(StoreCase):
+    """What the detail panel reads for a feature, a story and an epic."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend.create_spec("plans", "---\ntitle: Recurso\ndate: 2026-01-01\n---\n\n## Tasks\n\n"
+                                          f"- [ ] S1 Um — spec: #{self.alfa}\n")
+        self.feature = str(self.backend.list_specs("plans")[-1]["id"])
+        store_loan.verb(self.root, ["link", "add", self.epic, self.feature])
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"people": [{"id": "ana", "name": "Ana"}],
+                                 "projects": [{"id": "p1", "name": "Um", "epics": [self.epic]}]}}, handle)
+
+    def test_a_feature_answers_its_stories_and_its_parent_and_every_level_its_projects(self):
+        data = self.panel.epic(self.ctx, {"id": self.feature})
+        self.assertEqual(data["level"], "feature")
+        self.assertEqual([m["spec"] for m in data["loose_stories"]], [self.alfa])
+        self.assertEqual(data["parent"]["id"], self.epic)
+        self.assertEqual([p["id"] for p in data["projects"]], ["p1"])
+        for read in (self.panel.epic(self.ctx, {"id": self.epic}), self.panel.spec(self.ctx, {"id": self.alfa})):
+            self.assertEqual([p["id"] for p in read["projects"]], ["p1"])
+
+    def test_the_owner_and_the_due_are_written_only_over_what_the_panel_showed(self):
+        for name, value in (("owner", "ana"), ("due", "2027-01-05")):
+            with self.subTest(name=name):
+                self.assertEqual({"spec": self.alfa},
+                                 self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: value, "was": ""}))
+                with self.assertRaises(pm.Refused) as caught:
+                    self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: "", "was": ""})
+                self.assertEqual((409, f"sp-{name}-changed"), (caught.exception.status, caught.exception.code))
+                self.assertEqual(self.cli("status", self.alfa)[name] if name == "owner"
+                                 else self.cli("due", self.alfa)["due"], value)
+                self.panel.writes()[name].run(self.ctx, {"spec": self.alfa, name: "", "was": value})
+        data = self.panel.spec(self.ctx, {"id": self.alfa})
+        self.assertEqual((data["owner_id"], data["due_declared"]), (None, None))
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.owner(self.ctx, {"spec": self.alfa, "owner": "ana"})
+        self.assertEqual("sp-portal-shown-missing", caught.exception.code)
+
+    def test_a_milestone_is_taken_off_only_while_the_spec_holds_it(self):
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"milestones": [{"id": "m1", "name": "M", "due": "2027-01-01"}]}}, handle)
+        self.cli("milestone", self.alfa, "--add", "m1")
+        self.panel.milestone_unlink(self.ctx, {"spec": self.alfa, "milestone": "m1"})
+        self.assertEqual([], self.cli("milestone", self.alfa)["milestones"])
+        with self.assertRaises(pm.Refused) as caught:
+            self.panel.milestone_unlink(self.ctx, {"spec": self.alfa, "milestone": "m1"})
+        self.assertEqual("sp-portal-milestone-changed", caught.exception.code)
 
 
 class Writes(StoreCase):

@@ -302,7 +302,7 @@ class GoneStep(Portal):
             (row,) = [i for i in panel.decide(ctx, {})["items"] if i["id"] == "step-s1"]
             return item.href, item.text.split(" · ")[0], row["href"], row["where"]
 
-        href = "#/portfolio/projeto/programa-novo"
+        href = "#/portfolio/projeto/programa-novo?d=project:programa-novo"
         self.assertEqual((href, "projeto programa-novo espera", href, "projeto programa-novo espera"), seen())
         # what a removal that lost the race with the step's link leaves
         self.fresh_stores()
