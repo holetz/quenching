@@ -1069,6 +1069,30 @@ class ApproveOverHttp(OverHttp):
                                        "sp-role-forbidden"), verdicts)
 
 
+class DetailReads(StoreCase):
+    """What the detail panel reads for a feature, a story and an epic."""
+
+    def setUp(self):
+        super().setUp()
+        self.backend.create_spec("plans", "---\ntitle: Recurso\ndate: 2026-01-01\n---\n\n## Tasks\n\n"
+                                          f"- [ ] S1 Um — spec: #{self.alfa}\n")
+        self.feature = str(self.backend.list_specs("plans")[-1]["id"])
+        store_loan.verb(self.root, ["link", "add", self.epic, self.feature])
+        os.makedirs(os.path.join(self.root, ".agents"), exist_ok=True)
+        with open(os.path.join(self.root, ".agents", "quenching.json"), "w", encoding="utf-8") as handle:
+            json.dump({"specs": {"people": [{"id": "ana", "name": "Ana"}],
+                                 "projects": [{"id": "p1", "name": "Um", "epics": [self.epic]}]}}, handle)
+
+    def test_a_feature_answers_its_stories_and_its_parent_and_every_level_its_projects(self):
+        data = self.panel.epic(self.ctx, {"id": self.feature})
+        self.assertEqual(data["level"], "feature")
+        self.assertEqual([m["spec"] for m in data["loose_stories"]], [self.alfa])
+        self.assertEqual(data["parent"]["id"], self.epic)
+        self.assertEqual([p["id"] for p in data["projects"]], ["p1"])
+        for read in (self.panel.epic(self.ctx, {"id": self.epic}), self.panel.spec(self.ctx, {"id": self.alfa})):
+            self.assertEqual([p["id"] for p in read["projects"]], ["p1"])
+
+
 class Writes(StoreCase):
     def order(self):
         return [str(r["id"]) for r in sorted(self.cli("rank")["specs"], key=lambda r: r["rank"])]

@@ -865,6 +865,7 @@ class Tarefas(Panel):
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         links, verdict = self._links(ctx, str(status["id"]), {"phase": status.get("phase"),
                                      "outcome": records.get("outcome"), "records": records}, rows, nodes)
+        owner = status.get("owner")
         rights = self._rights(ctx, str(status["id"]))
         if missed and rights["can_approve"]:
             rights.update(can_approve=False, approve_how=tr("Uma seção desta spec não foi lida, e só se aprova o texto "
@@ -884,6 +885,7 @@ class Tarefas(Panel):
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
             "waiting": waiting, **links,
+            **self._held(ctx, status, people),
             **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
@@ -919,6 +921,16 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _held(self, ctx: PortalContext, status: Mapping[str, Any], people: Mapping[str, str]) -> dict[str, Any]:
+        """What the panel shows beside "Trocar", and writes back as what it saw: the owner, the declared due (none when
+        a milestone gives the date), the people who may own and the projects."""
+        service = status.get("service") or {}
+        owner, ident = status.get("owner"), str(status["id"])
+        return {"owner": people.get(owner, owner) if owner else None, "owner_id": owner or None,
+                "due_declared": service.get("due") if service.get("dueVia") == "declared" else None,
+                "people": [{"id": k, "name": v} for k, v in people.items()],
+                "projects": projetos.of_specs(self._verb, ctx, [ident]).get(ident, [])}
 
     @staticmethod
     def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
@@ -1047,7 +1059,13 @@ class Tarefas(Panel):
         judged = [(s["spec"] or s["label"], s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
+        composites = self._composites(ctx) or {}
+        above = [str(c["epic"]) for c in composites.get(epic_id) or () if c["level"] == "epic"]
+        parent = {"id": above[0], "title": str((rows.get(above[0]) or {}).get("title") or f"#{above[0]}")} if above else None
         return {
+            **self._held(ctx, status, marcos.people_names(config)),
+            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
+            "milestones": milestones.of(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
@@ -1066,7 +1084,7 @@ class Tarefas(Panel):
             "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}
                        for g in comp.get("groups") or ()],
             "id": epic_id, "title": status.get("title", ""), "stage": status.get("stage"),
-            "level": comp.get("level"),
+            "level": comp.get("level") or level_of(rows.get(epic_id) or {}),
             "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
