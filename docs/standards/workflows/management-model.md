@@ -843,8 +843,13 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   recorded minutes and the specs behind it, no number below `minSamples`.
 
 **The attention measured** (spec 3282) is apart from the attention asked for: `humanTime: {minutes, outside, scope: session, date, bySession}`,
-written by `cq specs agent-time` beside `agentTime`, numbers and session digests only. The numbers say at
-what time the person was engaged (spec 3305), as a commit does; no name and no text is kept.
+written by `cq specs agent-time` beside `agentTime`, numbers and session digests only: no name and no text.
+
+**It publishes working hours** (spec 3305). The record holds the start and the length of each engaged stretch of the
+person, and it is published with the specs, so it is public where the repository is: anyone who reads the store sees at
+what time the person was engaged and for how long. What is published cannot be reliably taken back, and no setting
+turns it off. The choice was made by a person for the quenching repository; the people of other repositories that
+install quenching were not asked.
 
 - **Engaged time.** The sum of the pauses of at most **15 minutes** (`active_time.PERSON_PAUSE`) between two
   consecutive moments of the person in one session: a message they typed, or their answer to a question or a plan
