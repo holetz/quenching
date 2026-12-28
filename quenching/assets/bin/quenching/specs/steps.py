@@ -157,10 +157,15 @@ def held_specs(item: dict, read) -> set[str]:
 
 def of_scope(items: list[dict], read, specs, milestones=(), projects=()) -> list[dict]:
     """The steps of a milestone or a project: linked to it, to one of its milestones or to a spec
-    of its scope, itself or through a composite (`held_specs`)."""
+    of its scope, itself or through a composite. A step that holds is judged by what is still open
+    (`held_specs`); a closed one keeps every spec its link reaches, so its result stays listed."""
     wanted = {"specs": set(specs), "milestones": set(milestones), "projects": set(projects)}
+
+    def reached(item: dict) -> set[str]:
+        return held_specs(item, read) if state_of(item) in HOLDING else reach(links(item, "specs"), read)
+
     return [item for item in items
-            if wanted["specs"] & held_specs(item, read)
+            if wanted["specs"] & reached(item)
             or any(wanted[key].intersection(links(item, key)) for key in ("milestones", "projects"))]
 
 

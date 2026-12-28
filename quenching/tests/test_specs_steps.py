@@ -553,6 +553,28 @@ class Views(VerbFixture):
                          (code, {n["id"] for n in said["nodes"] if n.get("kind") == "step"}))
         self.assertEqual("step:a", said["criticalPath"][0])
 
+    def test_a_closed_step_of_an_epic_stays_in_the_milestone_once_the_story_is_archived(self):
+        epic, story, other = (self.spec(n) for n in ("epico", "historia", "outra"))
+        for argv in (["level", epic, "epic"], ["link", "add", epic, story], ["link", "add", epic, other],
+                     ["milestone-set", "m1", "--name", "Marco"], ["milestone", story, "m1"]):
+            self.assertEqual(0, self.fresh(*argv)[0], argv)
+        self.step("fechada", "--name", "Definir", "--add", epic)
+        self.step("fechada", "--done", "definido com a área")
+        self.step("aberta", "--name", "Liberar", "--add", epic)
+
+        def of_milestone():
+            code, said = self.fresh("milestones", "m1")
+            self.assertEqual(0, code, said)
+            return {s["id"]: (s["state"], s.get("result")) for s in said.get("steps", [])}
+
+        closed = ("done", "definido com a área")
+        self.assertEqual({"fechada": closed, "aberta": ("open", None)}, of_milestone())
+        with mock.patch("sys.stdin", io.StringIO("## Problem\n\nx\n\n## Outcome\n\nx\n")):
+            self.assertEqual(0, self.fresh("section", story, "Problem,Outcome", "--write")[0])
+        code, said = self.fresh("promote", story, "--outcome", "done", "--to", "archive")
+        self.assertEqual(0, code, said)
+        self.assertEqual({"fechada": closed}, of_milestone())
+
     def test_the_doctor_names_a_step_whose_link_is_gone(self):
         one = self.spec("um")
         self.step("a", "--name", "Definir", "--add", one)
