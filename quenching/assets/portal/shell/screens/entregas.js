@@ -12,10 +12,15 @@ const day = (iso) => (iso ? dayMonth(iso) : "—");
 const seal = (s) => (s ? html`<${Pill} tone=${s.tone}>${s.word}<//>` : html`<span class="muted">—</span>`);
 const since = (iso) => (iso ? tr("desde {date}", { date: shortDate(iso) }) : tr("sem data de abertura"));
 
+// O pedido leva só o id: o nome é texto livre, e quem recebe a colagem é um agente. A pessoa lê o nome aqui.
+function Request({ about, command }) {
+  return html`<p class="note" data-test="request-about">${about}</p><${CopyCommand} command=${command} />`;
+}
+
 function Forecast({ row }) {
   if (row.forecast?.date) return html`<span class="num">${dayMonth(row.forecast.date)}</span>`;
   return html`<span class="sub" data-test="forecast-off">${row.forecast_off || "—"}</span>
-    ${row.command ? html`<${CopyCommand} command=${row.command} />` : null}`;
+    ${row.command ? html`<${Request} about=${tr("O pedido é sobre o épico: {name}", { name: row.name })} command=${row.command} />` : null}`;
 }
 
 function Act({ data }) {
@@ -85,7 +90,7 @@ function Effect({ path, tick }) {
         <td>${r.loses ? html`<${Pill} tone="critical">${tr("perde a data")}<//>`
           : r.worse ? html`<${Pill} tone="attention">${tr("piora")}<//>` : null}</td></tr>`)}</tbody></table></div>
       <p class="note">${tr("Nada foi gravado. Para pedir a mudança, copie e rode no agente.")}</p>
-      <${CopyCommand} command=${d.command} />`}<//>`;
+      <${Request} about=${tr("O pedido é sobre o marco: {name}", { name: d.name })} command=${d.command} />`}<//>`;
 }
 
 function WhatIf({ milestones, tick }) {

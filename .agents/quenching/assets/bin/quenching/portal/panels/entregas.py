@@ -28,6 +28,7 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def po_command(request: str) -> str:
+    """The request to copy. It names a delivery by its id alone: a name is free text, and an agent reads the paste."""
     return f"/quenching-specs po {request}"
 
 
@@ -170,7 +171,7 @@ class Entregas(Panel):
                 outside = True
             else:
                 held[first] = milestones.index[first]
-        ask = po_command(tr('ponha o épico "{name}" em um marco', name=name))
+        ask = po_command(tr("ponha o épico #{id} em um marco", id=ident))
         if not held:
             return {**row, "command": ask,
                     "forecast_off": tr("Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.")}
@@ -244,16 +245,14 @@ class Entregas(Panel):
         if not (ahead or add):
             raise Refused(422, "sp-portal-bad-input", tr("escolha passar o marco à frente ou acrescentar specs"))
         items, asks = [], []
-        name = str(open_ones[ident].get("name") or ident)
         if ahead:
             ordered = sorted((m for m in open_ones.values() if m.get("order") is not None and str(m["id"]) != ident),
                              key=lambda m: m["order"])
             items.append("order=" + ",".join([ident, *(str(m["id"]) for m in ordered)]))
-            asks.append(tr('passe o marco "{name}" à frente na fila', name=name))
+            asks.append(tr("passe o marco {id} à frente na fila", id=ident))
         if add:
             items.append(f"add:{ident}={add}")
-            asks.append(trn('acrescente {n} spec ao marco "{name}"', 'acrescente {n} specs ao marco "{name}"', add,
-                            name=name))
+            asks.append(trn("acrescente {n} spec ao marco {id}", "acrescente {n} specs ao marco {id}", add, id=ident))
         block = marcos.what_if(self._verb, ctx, items)
         rows = []
         for row in block.get("milestones") or ():
@@ -266,7 +265,8 @@ class Entregas(Panel):
             rows.append({"id": str(row["id"]), "name": str(open_ones[str(row["id"])].get("name") or row["id"]),
                          "due": due, "before": _side(before), "after": _side(after), "worse": bool(row.get("worse")),
                          "loses": late and not was_late})
-        return {"ok": block.get("status") == "ok", "milestone": ident, "rows": rows,
+        return {"ok": block.get("status") == "ok", "milestone": ident,
+                "name": str(open_ones[ident].get("name") or ident), "rows": rows,
                 "command": po_command("; ".join(asks)),
                 "cli": shell_line(["cq", "specs", "forecast",
                                    *(p for i in items for p in ("--what-if", i)), "--seed", marcos.SEED,

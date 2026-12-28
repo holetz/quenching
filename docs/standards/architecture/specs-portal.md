@@ -514,7 +514,9 @@ an open epic, never a spec inside it (an epic is named by its title): situation,
 ahead (agent and person apart, never turned into a date), open impediments and whom they depend on. A milestone row is
 `marcos.Milestones`, so date, forecast and situation are the Marcos screen's. An epic has a forecast only when all its
 open work is in open milestones, each story at its nearest one: the latest forecast and the latest date of those. With
-part of it outside, or none, it has neither, says why and gives the PO request to copy. "What changed since" lists only
+part of it outside, or none, it has neither, says why and gives the PO request to copy. A request names a delivery
+by its id alone, never by its name or title, which are free text an agent would read as part of the request (spec 3297);
+the screen shows the name beside the command, and what is copied is exactly the command. "What changed since" lists only
 what the store records: dates moved (milestone `history`), milestones delivered and epics archived, steps opened and
 closed. The simulation is `forecast --what-if` with the screen's seed (`order=` with the milestone first and the other
 declared orders kept, `add:M=N`), shows who misses the date and writes nothing; the change is asked of the PO flow.
