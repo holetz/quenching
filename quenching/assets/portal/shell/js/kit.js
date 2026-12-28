@@ -15,7 +15,7 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
-export const CONTRACT = "1.3";
+export const CONTRACT = "1.4";
 
 // O conjunto de ícones, por nome: um traço de 24x24 cada um, escrito para este portal.
 export const ICONS = {
@@ -29,6 +29,7 @@ export const ICONS = {
   refresh: "M20 11a8 8 0 1 0-.7 5M20 4v7h-7",
   deploy: "M12 16V4M8 8l4-4 4 4M4 15v5h16v-5",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
+  book: "M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14",
   panel: "M4 5h16v14H4zM4 10h16",
   menu: "M4 6h16M4 12h16M4 18h16",
   search: "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",

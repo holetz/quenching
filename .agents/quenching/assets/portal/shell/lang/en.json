@@ -1604,5 +1604,8 @@
   "O valor desta camada não tem o formato desta configuração. Corrija-o no JSON.": "The value of this layer does not have the shape of this setting. Correct it in the JSON.",
   "Sem valor: vale o padrão do quenching.": "No value: the default of quenching applies.",
   "Usar o padrão": "Use the default",
-  "um item por linha": "one item per line"
+  "um item por linha": "one item per line",
+  "Ajuda": "Help",
+  "as páginas de ajuda do quenching e as que as extensões declaram": "the help pages of quenching and the ones the extensions declare",
+  "{n} páginas": "{n} pages"
 }
