@@ -248,6 +248,13 @@ first.
   portal has no hot-reload notice: after a deploy the screen tells the person to restart `cq portal
   serve`. The summary is `attention` (and an inbox item) without a deploy or with an update,
   `critical` when the installed major differs, `ok` otherwise.
+- `ajuda` (`#/ajuda/<page>[/<section>]`): the read `content` answers the whole help in the portal's language, and the screen
+  searches what it already read. The pages are data in `quenching/portal/help/`: `pages.json` holds what does not depend on
+  the language (the order, the group, the module, the links to other pages and to settings) and `pt-BR.json` and `en.json`
+  hold the words. Text between backquotes is code; no markup is read. **A page never names what does not exist**:
+  `test_portal_help.py` compares the commands, the flows, the fronts, the settings and the modules the pages name with what
+  is shipped, and the two languages piece by piece. Every vertical has a page, which says whether its module is in the
+  deploy manifest of the project.
 - Both writes run under the portal's lock and a process-wide stdout lock (`settings_data.STDIO_LOCK`),
   because the verbs print to the captured stdout.
 
@@ -636,6 +643,7 @@ extension declares.
 | `Panel.card(ctx)` → `Card(title, rows, unread)` or None | since 1.2, optional: one card of Home, of `CardRow(text, state, href, detail)` with a state of `STATES`; the shell draws it, and no markup or action comes from the panel |
 | `InboxItem.unread` | since 1.2, optional: the item is something that was not read |
 | `Extension.settings`, `Extension.setting_sections`; `Setting`, `SettingField`, `SettingsSection`, `setting_values` | since 1.3, optional: the settings the extension declares and how it reads them (below) |
+| `Extension.help`; `Help`, `HelpGroup`, `HelpPage`, `HelpSection`, `HelpEntry` | since 1.4, optional: the pages the extension adds to the help (below) |
 
 **Files are served by an exact table** of the declared paths, never by joining a request to a folder, with the CSP of
 every asset. A path is judged by the file it leads to, at the start and at each request, so a link cannot serve
@@ -677,6 +685,24 @@ them beside the core's, under the extension's name, with the same layers, review
   with `sp-portal-contract`.
 
 An extension written for 1.2 mounts and answers as before.
+
+**The help of an extension** (contract 1.4). `Extension.help` is a `Help`, or a function returning one, and the Ajuda
+screen shows its pages before the core's, in the same menu, search and glossary.
+
+- `Help(pages, groups, terms, questions, starts, notes)`. A `HelpPage(id, title, summary, sections, …)` is made of
+  `HelpSection(title, blocks)`, and a block is a dict with one key: `p`, `note` or `code` (a text), `ul` or `ol` (texts),
+  `table` (`{head, rows}`) or `commands` (rows of command, what it does and how to ask). `notes` maps the id of a page of
+  the core to what this project does differently there.
+- An id is the extension's own: page `queue` of `acme` is served as `acme-queue`. In `see` and in an entry's `page`, an id
+  of the extension wins over one of the core. `settings` names the setting sections the extension declares.
+- **It is asked once for each language, when the portal starts**, with `Words` answering in that language. What it says
+  about the project is what was true at that moment.
+- **A piece that breaks a rule is left out alone**: the rest is shown, the screen says that part of the help of that
+  extension is missing, and stderr names the kind of piece and the rule, never a declared value. A function that fails
+  costs only that extension's help. Help under a contract older than 1.4 refuses the start with `sp-portal-contract`.
+
+An extension written for 1.3 mounts and answers as before. The panel id `ajuda` was free until 1.4: a panel with that id
+from an older extension keeps it, and the core's help is not mounted in that portal.
 
 **What hangs is bounded where the core asks, not where a screen does.** The summary, the lists, the card, the search and
 `renew` of a panel run outside the portal's lock, on threads of the core, under one deadline for all the panels
