@@ -1090,4 +1090,4 @@ button.cfg-layer { cursor: pointer; }
 .load-notes summary { cursor: pointer; }
 
 a.card-epic, a.chip-marco { text-decoration: none; }
-a.card-epic { position: relative; z-index: 1; }
+a.card-epic, .card-marcos a.chip-marco { position: relative; z-index: 1; }

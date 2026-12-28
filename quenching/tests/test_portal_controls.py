@@ -1,7 +1,6 @@
 """The portal controls lead where they say, and the words beside them read right (spec 3288)."""
 import shutil
 import unittest
-from pathlib import Path
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from test_portal_screens import OWN, SCREENS, STUBS, run

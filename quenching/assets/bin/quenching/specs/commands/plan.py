@@ -442,9 +442,18 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     if expected is not None and not given and not remove:
         return _refuse(args, out, "sp-scope-conflict",
                        "--expect-due guards a write: give the field that changes")
+    expected_owner = getattr(args, "expect_owner", None)
+    if expected_owner is not None and not given and not remove:
+        return _refuse(args, out, "sp-scope-conflict",
+                       "--expect-owner guards a write: give the field that changes")
 
     def expect(found: dict | None) -> None:
-        """Refuses when the milestone no longer holds the date the writer saw (`--expect-due`)."""
+        """Refuses when the milestone no longer holds the date or owner the writer saw
+        (`--expect-due`, `--expect-owner`)."""
+        held_owner = str((found or {}).get("owner") or "")
+        if expected_owner is not None and held_owner != expected_owner.strip():
+            raise _changed(f"the owner of `{ident}` is `{held_owner or 'none'}`, not "
+                           f"`{expected_owner or 'none'}`")
         held_due = str(_day(str((found or {}).get("due") or "")) or "")  # what a reader shows
         if expected is not None and held_due != expected.strip():
             raise _changed(f"the date of `{ident}` is `{held_due or 'none'}`, not `{expected or 'none'}`")
@@ -495,7 +504,8 @@ def cmd_milestone_set(args, root: str, out: Emitter) -> int:
     backend, err = open_backend(root)
     if err:
         return out.emit_err(args.json, err)
-    if expected is not None:    # a write that changes nothing is never pushed, so never re-read
+    if expected is not None or expected_owner is not None:
+        # a write that changes nothing is never pushed, so it is never re-read
         fetch_first(backend)
     writes = type(backend).update_element is not SpecBackend.update_element if element \
         else hasattr(backend, "update_config")

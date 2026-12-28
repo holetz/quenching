@@ -539,6 +539,7 @@ class Portfolio(Panel):
     def writes(self):
         return {"milestone-new": Action(self.milestone_new, action="prioritize"),
                 "milestone-date": Action(self.milestone_date, action="prioritize"),
+                "milestone-owner": Action(self.milestone_owner, action="prioritize"),
                 "milestone-link": Action(self.milestone_link, action="plan"),
                 "place": Action(self.place, action="plan"),
                 "epic-team": Action(self.epic_team, action="scope"),
@@ -702,7 +703,8 @@ class Portfolio(Panel):
         cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
                   "impediments": marcos.blocked_count(m), "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
-                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
+                "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json",
+                "people": [{"id": k, "name": v} for k, v in people.items()]}
         specs = self._open_specs(ctx)
         base["specs"] = [{"id": s["id"], "title": str(s.get("title") or "")} for s in specs.values()]
         if current is None:
@@ -744,7 +746,8 @@ class Portfolio(Panel):
         order = {"blocked": 0, "unmerged": 2, "unread": 2, "build": 2, "review": 2, "design": 3, "triage": 4, "done": 5}
         rows.sort(key=lambda r: (order.get(r["step"], 3) if not r["waits"] else 1, r["id"]))
         base["selected"] = {
-            **marcos.card(current), "owner": current["owner"], "forecast": current["forecast"],
+            **marcos.card(current), "owner": current["owner"], "owner_id": current["owner_id"],
+            "forecast": current["forecast"],
             "projects": [{"id": str(p["id"]), "name": str(p.get("name") or p["id"])}
                          for p in self._verb(ctx, "projects").get("projects") or ()
                          if current["id"] in map(str, p.get("milestones") or ())],
@@ -811,6 +814,10 @@ class Portfolio(Panel):
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
         return marcos.move(self._verb, ctx, body)
+
+    def milestone_owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return marcos.set_owner(self._verb, ctx, body)
 
     def milestone_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
