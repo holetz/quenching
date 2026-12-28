@@ -20,7 +20,7 @@ from quenching.common.config import find_repo_root, keeps_git_store, repository_
 from quenching.common.dates import today
 from quenching.common.git import remotes_read_once, unattended
 from quenching.common.output import PLAIN, own_streams, say
-from quenching.specs import claims, members, roles
+from quenching.specs import claims, directory, members, roles
 from quenching.specs.backends import open_backend, reset_listing_cache
 from quenching.specs.backends.base import (READ_ONLY_ENV, READING_ONLY, BackendRefusal, SpecBackend,
                                           transport_read_only)
@@ -649,6 +649,20 @@ def writes_blocked() -> str:
 def host_refusal(root: str, write: str) -> dict | None:
     """Why the person of this request may not make `write` through a host, or None (`roles.host_refusal`)."""
     return roles.host_refusal(write, ACTING.get() or "", load_config(root))
+
+
+def configured_identity(root: str) -> tuple[str, str]:
+    """The `(name, email)` git is configured with at `root`, "" for what is not."""
+    return directory.configured_identity(root)
+
+
+def person_name(root: str, name: str, email: str, person: str = "") -> str:
+    """What the directory calls `person`, or, with none given, the person that git identity is, matched as
+    `cq specs whoami` does; "" when it has nobody."""
+    people = load_config(root).get("people") or []
+    actor = next((p for p in people if p["id"] == person), None) if person else directory.match_actor(
+        people, override=os.environ.get(directory.ACTOR_ENV), name=name, email=email)["actor"]
+    return str(actor["name"] or actor["id"]) if actor else ""
 
 
 def guard(action: str, root: str) -> tuple[dict | None, dict | None]:
