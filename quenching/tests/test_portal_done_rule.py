@@ -1,11 +1,9 @@
 """How long a concluded spec stays on a screen (spec 3253): the two rules that add up, their settings, the board
 step and the home count."""
-import contextlib
 import datetime
 import json
 import os
 import unittest
-from unittest import mock
 
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_tarefas as base
