@@ -6,7 +6,10 @@ import _paths  # noqa: F401
 import contextlib
 import http.client
 import io
+import os
 import pathlib
+import signal
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -42,6 +45,47 @@ class PortalRound(unittest.TestCase):
             portal_round._configure(project, "en")
             self.assertIn(b'<html lang="en">', _get(url, "/", cookie)[2])
         self.assertFalse(project.exists())
+
+    def signalled(self, signum: int, ignored: bool = False) -> tuple[int | None, bool]:
+        """`(exit code or None while it runs, the store is still there)` after `signum` reaches `serve` alone."""
+        before = (lambda: signal.signal(signal.SIGHUP, signal.SIG_IGN)) if ignored else None
+        served = subprocess.Popen([sys.executable, portal_round.__file__, "serve"], stdout=subprocess.PIPE,
+                                  text=True, encoding="utf-8", start_new_session=True, preexec_fn=before)
+        try:
+            project = None
+            for line in served.stdout:
+                if line.startswith("project: "):
+                    project = pathlib.Path(line.split(": ", 1)[1].strip())
+                if line.startswith("Ctrl-C"):
+                    break
+            self.assertIsNotNone(project)
+            served.send_signal(signum)
+            try:
+                code = served.wait(timeout=3 if ignored else 30)
+            except subprocess.TimeoutExpired:
+                code = None
+            there = project.exists()
+            if code is None:
+                served.terminate()
+                served.wait(timeout=30)
+            return code, there
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(served.pid, signal.SIGKILL)   # what is left of this test's own group
+            served.wait()
+            served.stdout.close()
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_hangup_stops_the_server_and_drops_the_store(self):
+        self.assertEqual((0, False), self.signalled(signal.SIGHUP))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_kill_still_drops_the_store(self):
+        self.assertEqual((0, False), self.signalled(signal.SIGTERM))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "the platform has no SIGHUP")
+    def test_a_hangup_somebody_chose_to_ignore_keeps_serving(self):
+        self.assertEqual((None, True), self.signalled(signal.SIGHUP, ignored=True))
 
     def test_round_without_playwright_refuses_and_names_it(self):
         said = io.StringIO()

@@ -179,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if argv is None:
         signal.signal(signal.SIGTERM, signal.default_int_handler)  # a kill still stops the server and drops the store
+        # So does a closed terminal, unless the hangup was already ignored (`nohup`).
+        if hasattr(signal, "SIGHUP") and signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
+            signal.signal(signal.SIGHUP, signal.default_int_handler)
     try:
         return args.run(args)
     except Refusal as refusal:
