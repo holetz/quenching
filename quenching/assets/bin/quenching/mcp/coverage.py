@@ -211,6 +211,8 @@ OPTION_PARAM = {
     ("specs", "show", "task"): "tasks",
     ("specs", "record", "set"): "fields",
     ("specs", "link", "add", "batch"): "members",
+    ("specs", "link", "move", "from"): "from",
+    ("specs", "link", "move", "to"): "to",
     **{("specs", "task", action): "action"
        for action in ("check", "uncheck", "block", "descope", "add-files")},
     ("specs", "task", "file"): "files",

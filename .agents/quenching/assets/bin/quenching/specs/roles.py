@@ -64,7 +64,7 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                          "portal reorder", "portal rank", "portal due", "portal milestone-new", "portal milestone-date",
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link",
+          "plan": ["milestone", "level", "project-set", "place", "link move", "portal milestone-link",
                    "portal milestone-unlink", "portal epic-link",
                    "portal place", "portal project-new", "portal project-edit", "portal project-link",
                    "portal project-remove"],
@@ -149,6 +149,8 @@ def action_of(cmd: str | None, args) -> str | None:
         return SETTER_ACTIONS[cmd]
     if cmd == "finding-return":
         return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None
+    if cmd == "link":                               # `add` and `remove` stay unguarded
+        return "plan" if getattr(args, "link_cmd", None) == "move" else None
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None) \
             or getattr(args, "revoke", None) is not None

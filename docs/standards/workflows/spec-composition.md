@@ -1,7 +1,7 @@
 ---
 type: standard
 title: Spec composition contract
-description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels (story and feature read off the composition, epic declared by the `level` key), the member's state read from its own document and never ticked, the `link add` and `link remove` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
+description: Any spec may list other specs as members of its `## Tasks` — one item grammar for a task and a member, composition derived from the document and never declared, the three levels (story and feature read off the composition, epic declared by the `level` key), the member's state read from its own document and never ticked, the `link add`, `link remove` and `link move` verbs with their `epic add` alias, cross-repository members read-only, the tracker card that keeps one work-item type and links members as predecessors, and the `sp-link-*` findings validate raises
 resource: quenching/assets/bin/quenching/specs/parse/epics.py, quenching/assets/bin/quenching/specs/parse/tasks.py, quenching/assets/bin/quenching/specs/parse/derive.py, quenching/assets/bin/quenching/specs/members.py, quenching/assets/bin/quenching/specs/commands/epic.py, quenching/assets/bin/quenching/specs/cards.py, quenching/assets/bin/quenching/specs/backends/azure.py, quenching/assets/bin/quenching/portal/panels/tarefas.py, quenching/assets/bin/quenching/specs/commands/validate.py, quenching/assets/bin/quenching/specs/commands/next.py, quenching/assets/specs/schema.json
 tags: [workflows, specs, composition, orchestration]
 timestamp: 2026-12-22
@@ -141,6 +141,9 @@ The composite's `## Tasks` is the single place an edge lives. The member writes 
 - `cq specs link remove <composite> <spec>` drops the item, and reports `changed: false` when it was
   not listed. It refuses (`sp-epic-move-dependents`, nothing written) while another item of the
   composite waits `after` the one being removed.
+- `cq specs link move <spec>... [--from <parent>] [--to <parent>] [--group G] [--after S1]` moves members
+  between composites in ONE write of every parent it touches; `specs_write(verb="link_move")` is the
+  MCP form. §Moving a member between homes.
 - `cq specs epic add` is the historical spelling of `link add` and stays accepted. `--move` is
   accepted as a no-op: with no single parent there is nothing to move out of, and a spec may belong
   to several composites at once.
@@ -148,6 +151,24 @@ The composite's `## Tasks` is the single place an edge lives. The member writes 
   reports it once per document as `sp-epic-key-deprecated` (warn) with the remedy "remove the key"; an archived
   member is never reported, because an archived spec is never rewritten.
   The composite is found from its own items, never from the member.
+
+## Moving a member between homes
+
+A **home** is a composite that organises work: neither a release nor an autopilot composite, which
+list specs without being their home and which a move leaves as they are. A removal followed by an
+addition is two writes and can leave a spec in no parent or in two, so a move is one verb.
+
+- `--from` is what the person saw. A spec no longer listed there refuses the whole move
+  (`sp-link-moved`, naming where it is), checked on every attempt of the write. Without `--from` the
+  spec must have no home; without `--to` it leaves its home and stays loose.
+- The level is checked, unlike `link add`, which other flows depend on: a feature takes stories, an
+  epic takes features and stories, an epic goes nowhere, and a story under a feature takes no member
+  (`sp-link-level`). A spec never goes under its own descendant (`sp-link-member-cycle`).
+- A sibling left behind that waits `after` a moved spec refuses the move
+  (`sp-epic-move-dependents`). The group and the `after:` inside the old parent do not travel.
+- A live claim of another session on a parent or a moved spec refuses it (`sp-link-claimed`, naming
+  the holder). As for `link remove`, an agent takes nothing out of a composite a human step holds
+  (`sp-step-needs-person`).
 
 ## Members in another repository
 
