@@ -408,11 +408,21 @@
 
     ".agents/quenching/assets/bin/quenching/portal/extension.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/help.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/en.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pages.json": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/help/pt-BR.json": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/host.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panel.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/__init__.py": "source",
+
+    ".agents/quenching/assets/bin/quenching/portal/panels/ajuda.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/configuracao.py": "source",
 
@@ -957,6 +967,10 @@
     ".agents/quenching/assets/portal/shell/lang/en.json": "source",
 
     ".agents/quenching/assets/portal/shell/portal.css": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/ajuda.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/ajuda/model.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
 

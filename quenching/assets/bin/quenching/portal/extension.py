@@ -19,6 +19,7 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
+from quenching.portal import help as helping
 from quenching.portal.panel import (ACTIONS, SECTIONS, Action, Card, CardRow, Event, InboxItem, Link, Metric,
                                     NotSetUp, Panel, PortalContext, Search, SearchItem, Summary)
 from quenching.portal.settings import Declared, Setting, SettingsSection, declared
@@ -26,11 +27,16 @@ from quenching.portal.words import tr
 
 #: The version of the panel and kit contract, apart from quenching's: the first number moves when an extension would
 #: break, the second when something is added. `js/kit.js` repeats it.
-CONTRACT = "1.3"
+CONTRACT = "1.4"
 #: The first contract under which a panel is asked for a `search` and a `card`: before it, those names were its own.
 _ASKS = (1, 2)
 #: The first contract with `settings`.
 _SETS = (1, 3)
+#: The first contract with `help`.
+_HELPS = (1, 4)
+#: The core panels a contract added -> that contract: an extension written before it keeps a panel it already had by that
+#: id, and the core leaves its own out.
+_LATER = {"ajuda": _HELPS}
 _NAME = re.compile(r"[a-z0-9-]+")
 _FILE = re.compile(r"[A-Za-z0-9_-]+(?:[./][A-Za-z0-9_-]+)*\.(?:js|css)")
 #: What ends the event loop or the task of a host when the code of a project raises it: a failure like any other here.
@@ -74,7 +80,8 @@ class Extension:
     An entry of `panels` is a `Panel`, or a function with no argument that returns one, so an import that fails takes
     down that panel alone. `files` are the modules and stylesheets its screens share, by the name they are served under
     (`/extensions/<name>/<file>`). `settings` are edited in the configuration screen of `cq portal serve`, in the
-    `setting_sections` it declares, and read with `setting_values` (`settings.py`)."""
+    `setting_sections` it declares, and read with `setting_values` (`settings.py`). `help` is what it adds to the help
+    centre, or a function that answers it, called once for each language (`help.py`)."""
 
     name: str
     contract: str
@@ -83,6 +90,7 @@ class Extension:
     files: Mapping[str, Path] = field(default_factory=dict)
     settings: tuple[Setting, ...] = ()
     setting_sections: tuple[SettingsSection, ...] = ()
+    help: helping.Help | Callable[[], helping.Help] | None = None
 
 
 def _agree(extension: Extension) -> tuple[int, int]:
@@ -340,13 +348,14 @@ class Guest(Panel):
 @dataclass(frozen=True)
 class Mounted:
     """What the server serves of the extensions: every section in order (the core's among them), the titles of the
-    ones they add, the panels, the one table of files, by the exact path of the request, and the settings."""
+    ones they add, the panels, the one table of files, by the exact path of the request, the settings and the help."""
 
     sections: tuple[str, ...] = SECTIONS
     titles: Mapping[str, str] = field(default_factory=dict)
     panels: tuple[Guest, ...] = ()
     files: Mapping[str, Path] = field(default_factory=dict)
     settings: Declared = field(default_factory=Declared)
+    help: Mapping[str, tuple[dict[str, Any], ...]] = field(default_factory=dict)
 
 
 def _peek(item: Any, name: str) -> str:
@@ -415,6 +424,9 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
         if (extension.settings or extension.setting_sections) and asked[extension.name] < _SETS:
             raise HostRefused("sp-portal-contract", f"extension {extension.name} declares settings, which contract "
                                                     f"{extension.contract} does not have", 'declare `contract="1.3"`')
+        if extension.help is not None and asked[extension.name] < _HELPS:
+            raise HostRefused("sp-portal-contract", f"extension {extension.name} declares help, which contract "
+                                                    f"{extension.contract} does not have", 'declare `contract="1.4"`')
     try:
         settings = declared(extensions)
     except ValueError as exc:
@@ -424,11 +436,13 @@ def mount(extensions: tuple[Extension, ...], reserved: set[str]) -> Mounted:
     taken, panels = set(reserved), []
     for extension in extensions:
         for number, entry in enumerate(extension.panels, 1):
-            guest = _guest(extension, number, entry, sections, taken, asked[extension.name])
+            kept = {i for i, since in _LATER.items() if asked[extension.name] < since} - {g.id for g in panels}
+            guest = _guest(extension, number, entry, sections, taken - kept, asked[extension.name])
             taken.add(guest.id)
             files.update(guest.files)
             panels.append(guest)
-    return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files, settings)
+    return Mounted(sections, {s.id: s.title for s in added}, tuple(panels), files, settings,
+                   helping.declared(extensions, _log))
 
 
 __all__ = ["CONTRACT", "FAILURES", "Extension", "Guest", "HostRefused", "Mounted", "Section", "mount", "plain", "tell"]
