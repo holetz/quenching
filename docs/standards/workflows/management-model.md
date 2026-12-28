@@ -586,6 +586,8 @@ and no PR to close it, and a note has no date and holds nothing.
   REASON` and `--reopen` are a person's; an agent writes them only as the person's literal answer in the conversation, with
   `--by human-in-context`, the rule of §Notes. No text takes an e-mail address, and the store is as
   public as its repository.
+- **Who proposes it.** `develop`, when a design rests on work somebody outside owes, and `execute`, when a
+  task blocks on someone who is not building. Either one holds the spec like any proposed step.
 - **What it holds.** A linked spec does not start before the step is closed: `list`, `next` and
   `rank` name it (`waitsFor`), `claim acquire` answers exit 1 `waits-step`, and
   `cq git worktree acquire --spec` refuses `git-worktree-open-steps`, whose escape is the human's

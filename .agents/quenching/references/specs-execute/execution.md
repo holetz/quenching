@@ -154,6 +154,9 @@ Two rules bound the loop:
 
 **`--block` requires `--reason`** (the tool refuses without one).
 
+**Blocked on someone who is not building** → also propose a human step, unless `status.steps` names it:
+`specs_write(verb="step_set", step=<slug>, name="<what has to happen>", add=[<id>], depends_on="<area or person, no e-mail>")`.
+
 A regression test's RED is proved in a base worktree: §The RED proof.
 
 A human resumes a blocked task by fixing the cause and un-blocking it —
