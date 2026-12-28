@@ -50,7 +50,7 @@ one with no reproduction is left as it is.
 **The plan is short.** Each section in a few lines; `verification: per-task`; no refine. One task for
 each finding, its cases and its fix together, **with the finding's id in the title**: that is how `cq`
 knows the finding's files. A finding no task title names is `sp-repair-untasked` in `validate`, and the
-ready gate refuses `approved`. `files:` names the source files and the tests.
+ready gate refuses `approved` to a repair not yet approved. `files:` names the source files and the tests.
 
 ## The build
 

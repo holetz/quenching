@@ -36,7 +36,7 @@ from quenching.specs.parse.derive import derive_stage
 from quenching.specs.parse.epics import (block_of, block_said, given_up, has_links, is_declared_epic, parse_items, task_after_problems, still_open, unblock_command, hold_blocked)
 from quenching.specs.parse.records import spec_records, unreadable_evidence
 from quenching.specs.parse.records import is_revoked
-from quenching.specs.parse.sections import ready_report
+from quenching.specs.parse.sections import ready_report, untasked_note
 from quenching.specs.parse.tasks import (_files_bad_annotation, malformed_field, malformed_tasks_error,
                                          operational_entries, spec_progress)
 from quenching.specs.schema import load_schema
@@ -522,7 +522,7 @@ def cmd_next(args, root: str, out: Emitter) -> int:
                    "missing": ready["missing"], "malformed": ready["malformed"],
                    "message": f"write ## {want}"
                               + (f" (then {remaining} more)" if remaining else "")
-                              + " to reach the ready gate"}
+                              + " to reach the ready gate" + untasked_note(ready)}
             out.emit(args.json, obj, obj["message"])
             return 0
         # Read as no task at all, such a line would leave the ladder at "all tasks complete".

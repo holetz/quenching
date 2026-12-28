@@ -39,8 +39,10 @@ keeps findings ([findings.md](findings.md)).
 ## One task for each finding, before the build
 
 Once `## Tasks` is written, every finding of the repair has its id in a task title. `validate` reports
-each one that has none (`sp-repair-untasked`) and the ready gate is not met, so `approved` is refused:
-the plan is completed before anything is built, not when the list of cases is recorded.
+each one that has none (`sp-repair-untasked`). While the spec has no `approved` record the ready gate
+is not met either, so `approved` is refused: the plan is completed before anything is built, not when
+the list of cases is recorded. A repair approved before this rule is not locked by it: its build and
+its conclude go on, and only `validate` reports the finding.
 
 ## The list of cases
 

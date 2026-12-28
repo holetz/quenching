@@ -42,11 +42,29 @@ class TheFindingWithNoTask(open_test.Opening):
                          (ready["ok"], ready["missing"], ready["untasked"]))
         said = self.refused("mcp-not-ready", "record", "2", "approved", "--set", "by=session")
         self.assertIn(self.missing, said["message"])
+        action = self.ok("next", "--spec", "2")
+        self.assertEqual(("write_section", "Tasks"), (action["action"], action["heading"]))
+        self.assertIn(self.missing, action["message"])
 
     def test_a_task_for_each_finding_passes(self):
         self.body("2", _ready.markdown(Tasks=tasks(f"Fix {self.named}", f"Fix {self.missing}")))
         self.assertEqual(([], True), (self.reported(), self.ready()["ok"]))
         self.ok("record", "2", "approved", "--set", "by=session")
+
+    def test_an_approved_repair_is_never_locked(self):
+        both = tasks(f"Fix {self.named}", f"Fix {self.missing}")
+        for state in (" ", "x"):
+            with self.subTest(tasks="in build" if state == " " else "all checked"):
+                self.body("2", _ready.markdown(Tasks=both.replace("[ ]", f"[{state}]")))
+                if state == " ":
+                    self.ok("record", "2", "approved", "--set", "by=session")
+                before = self.ok("next", "--spec", "2"), self.ready()
+                self.body("2", _ready.markdown(
+                    Tasks=both.replace("[ ]", f"[{state}]").replace(self.missing, "other")))
+                after, ready = self.ok("next", "--spec", "2"), self.ready()
+                self.assertEqual((before[0]["action"], True), (after["action"], ready["ok"]))
+                self.assertEqual(before[1], {k: v for k, v in ready.items() if k != "untasked"})
+                self.assertEqual([self.missing], self.reported())
 
     def test_nothing_is_reported_before_tasks_is_written(self):
         self.body("2", _ready.markdown("Tasks"))
