@@ -169,7 +169,7 @@ def _where(wait: Mapping[str, Any], projects: set[str] | None = None) -> tuple[s
         return tr("marco {id}", id=wait["milestone"]), f"#/portfolio/marcos/{quote(wait['milestone'])}?d=milestone:{quote(wait['milestone'])}"
     if gone(wait["project"]):
         return tr("o projeto {id} não existe mais", id=wait["project"]), "#/tarefas"
-    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}"
+    return tr("projeto {id}", id=wait["project"]), f"#/portfolio/projeto/{quote(wait['project'])}?d=project:{quote(wait['project'])}"
 
 
 def _why(placed: Mapping[str, Any], names: Mapping[str, str]) -> str:

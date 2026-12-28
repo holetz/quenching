@@ -4,15 +4,15 @@
 // store registrou (`recorded`). Arrastar barra não existe: datas não mudam por esta tela. A situação e o tipo de data
 // vão também no texto da linha, então a cor nunca os carrega sozinha.
 import {
-  detailHref, html, useState, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
+  detailHref, html, useState, useRef, useLayoutEffect, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
   LANGUAGE, Checking, tr, trn,
 } from "/static/js/kit.js";
 import { BASE, specHref } from "/static/screens/portfolio/common.js";
 
 const DAY = 86_400_000;
 const PER_DAY = { week: 46 / 7, month: 22 / 7 };
-// A coluna de nomes; numa tela estreita ela encolhe (o mesmo corte do `portal.css`).
-const LEFT = globalThis.matchMedia?.("(max-width: 600px)").matches ? 190 : 320;
+// A largura da coluna de nomes antes de medida: o `portal.css` a encolhe num quadro estreito.
+const LEFT = 320;
 const SOON = 28;
 // Até onde, antes de hoje, o que foi registrado estica a escala; o plano, os marcos e as etapas a esticam como sempre.
 const BACK = 84;
@@ -274,17 +274,29 @@ function BarTable({ bars, lines, steps }) {
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
 export function Frame({ data, axis, head, sub, children }) {
+  const box = useRef(null);
+  const [left, setLeft] = useState(LEFT);
+  const named = (el) => el?.querySelector?.(".gantt-left")?.offsetWidth || LEFT;
+  // O painel de detalhe estreita o quadro sem a janela mudar: a coluna é medida a cada vez que o quadro muda.
+  useLayoutEffect(() => {
+    if (!box.current || !globalThis.ResizeObserver) return undefined;
+    const measure = () => setLeft(named(box.current));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, []);
   // Onde hoje não cabe (tela estreita), a linha do tempo abre rolada até ele; depois a rolagem é de quem lê.
   const toToday = (el) => {
     if (!el?.dataset || el.dataset.placed === data.zoom) return;   // sem `dataset`, não há rolagem
     el.dataset.placed = data.zoom;
     // Depois do quadro pintado: na primeira chamada a largura do conteúdo ainda pode não existir.
-    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - LEFT) * 0.75); };
+    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - named(el)) * 0.75); };
     (globalThis.requestAnimationFrame || ((run) => run()))(place);
   };
-  return html`<div class="gantt" ref=${toToday} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
-    <div class="gantt-inner" style=${{ minWidth: LEFT + axis.width + "px" }}>
-      <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: LEFT + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
+  return html`<div class="gantt" ref=${(el) => { box.current = el; toToday(el); }} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
+    <div class="gantt-inner" style=${{ minWidth: left + axis.width + "px" }}>
+      <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: left + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
       <div class="gantt-head"><div class="gantt-left">${head}<span class="sub">${sub}</span></div>
         <div class="gantt-lane">${axis.months.map((t) => html`<span class="gantt-month" style=${{ left: axis.x(t) + "px" }}>${monthYear(new Date(t))}</span>`)}
           ${axis.weeks.map((t) => html`<span class="gantt-week" data-tick=${iso(t)} style=${{ left: axis.x(t) + "px" }}>${data.zoom === "week" ? weekStart(new Date(t)) : ""}</span>`)}</div></div>

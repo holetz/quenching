@@ -158,10 +158,10 @@ assert.match(words(), /Pode estar desatualizado.*Nada espera/);
 
     def test_the_epic_screen_and_the_notes_card_say_it(self):
         self.node("""
-const { EpicView } = await import(ROOT + "/screens/tarefas/epic.mjs");
+const { CompositeDetail: EpicView } = await import(ROOT + "/js/detail.mjs");
 const { NotesCard } = await import(ROOT + "/js/kit.mjs");
 const epic = { id: "4", title: "Programa", level: "epic", tags: [], teams: [], groups: [], members: [], features: [], loose_stories: [],
-  releases: [], waiting: [], edges: [], critical_path: [], criteria: [], malformedTasks: [], cli: "cq",
+  releases: [], waiting: [], edges: [], critical_path: [], criteria: [], malformedTasks: [], cli: "cq", projects: [], people: [], milestones: [], all_milestones: [], steps: [],
   health: { key: "undated", reason: "" } };
 const down = [500, { message: "o store quebrou" }];
 routes["/api/panels/tarefas/epic"] = [epic, down];
@@ -234,21 +234,21 @@ class UnreadSection(store.StoreCase, Screens):
 
     def test_the_screen_names_each_one_and_calls_none_empty(self):
         self.node("""
-const { SpecView } = await import(ROOT + "/screens/tarefas/detail.mjs");
+const { SpecDetail: SpecView } = await import(ROOT + "/js/detail.mjs");
 routes["/api/panels/tarefas/spec"] = [data];
 await show(html`<${SpecView} id=${data.id} tick=${0} />`);
 assert.equal(by("spec-title")[0].text, "Beta");
 assert.match(words(), /Problem text\\./);
 assert.match(words(), /Resultado esperado Não foi lido\\. Motivo: o store recusou o pedido; o detalhe está no terminal do portal/);
 assert.match(words(), /Tasks \\(\\?\\)/);
-assert.match(words(), /Decisões \\(\\?\\)/);
+assert.match(words(), /Decisões —/);
 assert.doesNotMatch(words(), /Nenhuma task ainda|Nenhuma registrada|0\\/0/);
-assert.equal(by("approve").length, 0);
 const tab = async (key) => { page.all((n) => n.attrs["data-tab"] === key)[0].click(); await rest(); return words(); };
-assert.match(await tab("design"), /Desenho Não foi lido/);
+assert.match(await tab("document"), /Desenho Não foi lido/);
+assert.equal(by("approve").length, 0);
 assert.match(await tab("impact"), /Impact text\\./);
 assert.doesNotMatch(await tab("tasks"), /Nenhuma task ainda/);
-assert.doesNotMatch(await tab("decisions"), /Nenhuma registrada/);
+assert.doesNotMatch(await tab("document"), /Nenhuma registrada/);
 calls.length = 0;
 button("Ler de novo").click();
 await rest();

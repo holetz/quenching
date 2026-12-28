@@ -236,10 +236,12 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .content:focus, .content:focus-visible { outline: none; }
 /* O painel de detalhe, ao lado da tela. Fica sob o topo e os seus menus, e acima deles só enquanto um diálogo dele está aberto. */
 .detail {
-  position: sticky; top: 48px; z-index: 65; flex: none; display: flex; width: var(--detail-width, 480px); height: calc(100vh - 56px);
+  position: sticky; top: 48px; z-index: 65; flex: none; display: flex; width: min(var(--detail-width, 480px), max(360px, 100vw - 600px)); height: calc(100vh - 56px);
   margin: 0 8px 8px 0; background: var(--surface); border: 1px solid var(--chrome-active); border-radius: 10px;
 }
 .detail:has(.dialog-backdrop) { z-index: 75; }
+.detail-divider { flex: none; width: 8px; cursor: col-resize; touch-action: none; border-radius: 10px 0 0 10px; }
+.detail-divider:hover, .detail-divider:focus-visible { background: var(--accent-soft); }
 .detail:focus, .detail:focus-visible { outline: none; }
 .detail-scroll { flex: 1; min-width: 0; overflow-y: auto; padding: 16px 20px; }
 .detail-close { float: right; margin: 0 0 8px 8px; }
@@ -258,6 +260,7 @@ code, kbd, pre { font-family: var(--mono); font-size: 12px; }
 .fact dd { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; margin: 0; }
 @media (max-width: 1100px) {
   .detail { position: fixed; top: 48px; right: 0; bottom: 0; width: min(560px, 100%); height: auto; margin: 0; border-radius: 0; box-shadow: var(--lift); }
+  .detail-divider { display: none; }
 }
 .screen { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .alone { padding: 28px 32px; }
@@ -643,7 +646,7 @@ h3 + .rows { margin-top: 6px; }
 .multi > fieldset { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; gap: 6px; min-width: 220px; max-height: 260px; overflow: auto; margin: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--control); border-radius: 8px; color: var(--text); }
 
 /* ---- Gantt ---- */
-.gantt { max-height: 660px; overflow: auto; overflow-wrap: normal; }
+.gantt { container-type: inline-size; max-height: 660px; overflow: auto; overflow-wrap: normal; }
 .gantt-inner { position: relative; }
 .gantt-row { display: flex; border-top: 1px solid var(--line); }
 .gantt-row.of-epic { background: var(--surface-2); }
@@ -855,7 +858,8 @@ details.card[open] > summary { margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none; transition: none; } }
 
 /* A tela Projeto e o Gantt numa tela estreita: a coluna de nomes encolhe (o mesmo corte do `gantt.js`). */
-@media (max-width: 600px) { .gantt-left { width: 190px; padding-left: 12px; } }
+/* Pela largura do quadro, não da janela: o painel de detalhe ao lado também o estreita. */
+@container (max-width: 560px) { .gantt-left { width: 190px; padding-left: 12px; } }
 
 /* Revisão: notas, o item citado ao lado e a seleção de specs sem lugar. */
 .note-filters { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; }

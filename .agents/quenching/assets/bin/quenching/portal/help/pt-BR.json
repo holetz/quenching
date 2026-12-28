@@ -1352,7 +1352,7 @@
         "head": ["Tela", "Para quê"],
         "rows": [
          ["Início", "O que espera por você e o que aconteceu hoje."],
-         ["Board", "As specs por etapa e em ordem de prioridade, e a página de cada uma."],
+         ["Board", "As specs por etapa e em ordem de prioridade, e o detalhe de cada uma num painel ao lado."],
          ["Portfólio, Projeto, Marcos e Gantt", "Épicos, features, projetos e datas ao longo do tempo."],
          ["OKRs", "Os objetivos e o que cada spec entregou para eles."],
          ["Revisão", "Os recados não lidos e as specs que ainda não têm lugar no plano."],
@@ -1581,7 +1581,7 @@
   },
   "spec-waiting": {
    "title": "Por que uma spec está parada?",
-   "text": "Quase sempre falta uma decisão sua, uma aprovação ou outra spec de que ela depende. A página da spec diz qual das três."
+   "text": "Quase sempre falta uma decisão sua, uma aprovação ou outra spec de que ela depende. O detalhe da spec diz qual das três."
   },
   "approve": {
    "title": "Por que não consigo aprovar pelo portal?",

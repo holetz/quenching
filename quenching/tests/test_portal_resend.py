@@ -27,6 +27,7 @@ const sendForm = async () => { const box = field(); const form = root.all((n) =>
 NOTE = """
 routes[P] = [spec({ waiting: null })];
 await draw(SpecView, { id: "1" }, 0);
+await goto("notes");
 const field = () => one("note-text");
 const W = "/api/panels/tarefas/note";
 const reopen = () => {};      // the form of the screen stays
@@ -65,7 +66,7 @@ class Screens(open_screen.Open):
 
 
 #: What draws the screen and opens the form again, as a page that was loaded anew.
-RELOAD = {"note": 'await draw(SpecView, { id: "1" }, 0);', "answer": 'await draw(SpecView, { id: "1" }, 0); await reopen();',
+RELOAD = {"note": 'await draw(SpecView, { id: "1" }, 0); await goto("notes");', "answer": 'await draw(SpecView, { id: "1" }, 0); await reopen();',
           "reply": 'await draw(NotesCard, { kind: "spec", id: "1" }, 0); await reopen();'}
 
 FORMS = {"note": open_screen.Typing.SPEC + NOTE, "answer": open_screen.Typing.SPEC + ANSWER,

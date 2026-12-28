@@ -40,10 +40,10 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "finding-new": "capture", "finding-set": "capture",
                   "finding-return": "capture", "findings-mark": "capture",
                   "repair-set": "capture"}
-PORTAL_ACTIONS = {"capture": "capture", "approve": "approve",  "note": "capture",
-                  "owner": "scope", "due": "prioritize", "milestone-unlink": "plan",
+PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "note": "capture",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
-                  "child-new": "capture", "epic-team": "scope",
+                  "child-new": "capture", "epic-team": "scope", "owner": "scope",
+                  "due": "prioritize", "milestone-unlink": "plan",
                   "objective": "prioritize", "result": "prioritize", "contribution": "assign",
                   "message": "capture", "place": "plan",
                   "effort": "assign",
@@ -60,10 +60,9 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                          "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
           "plan": ["milestone", "level", "project-set", "place", "link move", "portal milestone-link",
-                   "portal milestone-unlink",
-                   "portal place", "portal project-new", "portal project-edit", "portal project-link",
-                   "portal project-remove"],
-          "scope": ["team", "area", "owner", "portal epic-team", "portal owner"],
+                   "portal milestone-unlink", "portal place", "portal project-new", "portal project-edit",
+                   "portal project-link", "portal project-remove"],
+          "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
