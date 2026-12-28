@@ -269,47 +269,6 @@ class TheGuard(unittest.TestCase):
 DOC = "---\ntitle: Roles\ndate: 2026-11-29\n---\n\n# Roles\n\n## Problem\n\nA problem.\n"
 
 
-class TheHostJudgement(unittest.TestCase):
-    """`host_refusal`: what a person a host names may write. It denies what it cannot read or match."""
-
-    def judge(self, person="ana", write="rank", env=HUMAN, **cfg):
-        given = {"hostWrites": ["rank"], "people": PEOPLE, "repeatedPeople": [],
-                 "rolePolicy": read_role_policy({})[0], **cfg}
-        with mock.patch.dict(os.environ, env, clear=True):
-            refusal = roles.host_refusal(write, person, given)
-        return refusal and refusal["code"]
-
-    def test_a_person_whose_role_admits_the_action_writes(self):
-        self.assertIsNone(self.judge())
-
-    def test_each_reason_to_deny_names_its_code(self):
-        unread = {"code": "sp-role-policy-unread"}
-        for code, given in (("sp-host-writes-off", {"hostWrites": []}),
-                            ("sp-host-writes-off", {"write": "approve", "hostWrites": ["approve"]}),
-                            ("sp-host-no-person", {"person": ""}),
-                            ("sp-host-person-ambiguous", {"repeatedPeople": ["ana"]}),
-                            ("sp-host-unknown-person", {"person": "zed"}),
-                            ("sp-host-unknown-person", {"person": "Ana Souza"}),
-                            ("sp-host-no-directory", {"people": []}),
-                            ("sp-role-policy-unread", {"policyUnread": unread}),
-                            ("sp-role-policy-unread", {"configUnread": unread}),
-                            ("sp-role-forbidden", {"person": "bruno"}),
-                            ("sp-role-forbidden", {"person": "caio"})):
-            with self.subTest(code, given=given):
-                self.assertEqual(code, self.judge(**given))
-
-    def test_no_mode_and_no_agent_leniency_lets_a_role_out_of_policy_through(self):
-        for policy in ({"mode": "warn"}, {"mode": "off"}, {"agents": "allow"}):
-            with self.subTest(policy=policy):
-                self.assertEqual("sp-role-forbidden", self.judge(
-                    "bruno", rolePolicy=read_role_policy({"rolePolicy": policy})[0]))
-
-    def test_an_agent_run_of_the_server_writes_for_nobody(self):
-        for env in ({roles.AGENT_ENV: "1"}, *({name: "x"} for name in roles.AGENT_ENVS)):
-            with self.subTest(env=env):
-                self.assertEqual("sp-host-agent-run", self.judge(env=env))
-
-
 class TheEvent(unittest.TestCase):
     def test_make_event_carries_the_override_only_when_given(self):
         base = {"event_id": "x", "at": "2026-11-29T00:00:00Z", "kind": "record", "spec": 1,
@@ -570,6 +529,12 @@ class TheReadVerb(unittest.TestCase):
         self.assertIn("sp-role-policy-malformed", raw)
         code, text = self.run_cli({}, "config")
         self.assertIn("rolePolicy: mode enforce · agents allow", text)
+
+    def test_the_doctor_says_a_declared_host_write_has_no_effect(self):
+        _code, raw = self.run_cli({"hostWrites": ["rank"]}, "doctor", "--json")
+        self.assertIn("sp-host-writes-no-effect", raw)
+        _code, raw = self.run_cli({}, "doctor", "--json")
+        self.assertNotIn("sp-host-writes-no-effect", raw)
 
     def test_the_mcp_row_is_a_read(self):
         from quenching.mcp import catalog
