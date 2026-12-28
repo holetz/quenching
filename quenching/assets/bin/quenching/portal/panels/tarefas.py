@@ -1551,7 +1551,8 @@ class Tarefas(Panel):
         if payload.get("code") == "sp-approve-not-ready":
             raise Refused(422, "sp-portal-not-ready",
                           tr("a spec não está pronta; faltam: {list}",
-                             list=", ".join(payload.get("missing") or ()) or "?"))
+                             list=", ".join([*(payload.get("missing") or ()),
+                                             *(payload.get("untasked") or ())]) or "?"))
         if code != 0 or payload.get("ok") is False:
             self._refuse(payload)
         return {"spec": spec_id}

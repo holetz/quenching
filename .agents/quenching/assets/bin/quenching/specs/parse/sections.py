@@ -267,13 +267,21 @@ def ready_gate(schema: dict | None = None) -> dict:
     return {"sections": [], "warnWhenEmpty": []}
 
 
+def untasked_note(ready: dict) -> str:
+    """The tail of a message of the ready gate that names a repair's findings with no task."""
+    ids = ready.get("untasked")
+    return (" (## Tasks needs one task for each finding of the repair, its id in the title; "
+            f"none names {', '.join(ids)})") if ids else ""
+
+
 def approval_not_ready(phase: str, ready: dict) -> dict | None:
     """Why `approved` is not stamped on a spec below the ready gate, on the CLI and the MCP. A
     declared epic has no ready gate: its own refusal says why it takes no approval."""
     if phase != "plans" or not ready.get("applies", True) or ready.get("ok"):
         return None
     return {"code": "mcp-not-ready",
-            "message": "the ready gate is not met; fill the missing sections first",
+            "message": "the ready gate is not met; fill the missing sections first"
+                       + untasked_note(ready),
             "missing": ready.get("missing"), "malformed": ready.get("malformed")}
 
 
@@ -281,9 +289,22 @@ def ready_report(info: dict, schema: dict | None = None) -> dict:
     """The ready gate applied to one spec. A FLOOR, not a verdict: the `approved` stamp
     (`approval_not_ready`) is what refuses on it; `execute` reports it and asks for that stamp inline.
 
-    A declared epic is not built, so the gate does not apply to it: `applies: False`, never ok."""
+    A declared epic is not built, so the gate does not apply to it: `applies: False`, never ok.
+
+    A repair also owes one task for each finding, once `## Tasks` is written: `untasked` holds the
+    ids no task names, and while the spec has no `approved` record they leave `Tasks` in `missing`.
+    An approved repair is never locked by it; `validate` still reports each id."""
     if str((info.get("frontmatter") or {}).get("level") or "").strip() == "epic":
         return {"phase": "ready", "missing": [], "malformed": [], "warn": [], "ok": False,
                 "applies": False}
     g = ready_gate(schema)
-    return _gate_over(info["sections"], "ready", g["sections"], g["warnWhenEmpty"])
+    report = _gate_over(info["sections"], "ready", g["sections"], g["warnWhenEmpty"])
+    frontmatter = info.get("frontmatter") or {}
+    if frontmatter.get("repair") and section_state(info["sections"], "Tasks") == "filled":
+        from quenching.specs.repair import untasked
+
+        if ids := untasked(frontmatter, info["tasks"]):
+            report = {**report, "untasked": ids}
+            if not frontmatter.get("approved"):
+                report = {**report, "missing": [*report["missing"], "Tasks"], "ok": False}
+    return report
