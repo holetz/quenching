@@ -120,6 +120,7 @@
             "samples": {"type": ["integer", "null"]},
             "examples": {"type": ["array", "null"], "items": {"type": "object", "additionalProperties": true}},
             "backtest": {"type": ["object", "null"], "description": "method chosen on the earlier cases; departure and capture cuts scored on the later ones, per task band"},
+            "covers": {"type": ["string", "null"], "description": "which time the range covers: `active`, background jobs left out"},
             "origin": {"type": ["string", "null"]},
             "by": {"type": ["string", "null"]},
             "why": {"type": ["string", "null"]},
