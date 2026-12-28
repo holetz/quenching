@@ -63,10 +63,10 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                          "portal reorder", "portal rank", "portal due", "portal milestone-new", "portal milestone-date",
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-           "plan": ["milestone", "level", "project-set", "place", "link move", "portal milestone-link",
-                    "portal milestone-unlink", "portal place", "portal project-new", "portal project-edit",
-                    "portal project-link", "portal project-remove"],
-           "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
+          "plan": ["milestone", "level", "project-set", "place", "link move", "portal milestone-link",
+                   "portal milestone-unlink", "portal place", "portal project-new", "portal project-edit",
+                   "portal project-link", "portal project-remove"],
+          "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
