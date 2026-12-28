@@ -1,10 +1,11 @@
 // O painel de detalhe, hospedado pelo shell ao lado da tela montada: a tela não é desmontada, e os seus filtros e a
 // rolagem ficam. O item aberto é o `?d=<tipo>:<id>` do endereço; o shell o lê e diz como fechar.
 import { html, useEffect, useLayoutEffect, useRef, tr } from "/static/js/kit.js";
+import { Detail } from "/static/js/detail.js";
 
 const isText = (node) => node && typeof node.value === "string" && node.value !== "";
 
-export function Panel({ target, close }) {
+export function Panel({ target, close, tick, wrote }) {
   const box = useRef(null);
   // O foco volta para o que abriu o painel; o que saiu da tela deixa o foco no conteúdo.
   useLayoutEffect(() => {
@@ -29,5 +30,6 @@ export function Panel({ target, close }) {
     <div class="detail-scroll">
       <button type="button" class="btn btn-small detail-close" data-test="detail-close" onClick=${close}
         aria-label=${tr("Fechar o detalhe")} title=${tr("Fechar o detalhe")}>×</button>
+      <${Detail} target=${target} tick=${tick} wrote=${wrote} />
     </div></aside>`;
 }

@@ -634,7 +634,7 @@ function App() {
         ${data ? html`<${Unsent} given=${data.unsent} main=${mainRef} />` : null}
         ${main}
       </main>
-      ${data && route.open ? html`<${Panel} target=${route.open} close=${closeDetail} />` : null}
+      ${data && route.open ? html`<${Panel} target=${route.open} close=${closeDetail} tick=${tick} wrote=${reread} />` : null}
     </div>
     ${palette && data ? html`<${Palette} data=${data} close=${() => setPalette(false)} />` : null}`;
 }

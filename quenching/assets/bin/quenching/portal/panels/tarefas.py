@@ -930,7 +930,9 @@ class Tarefas(Panel):
         return {"owner": people.get(owner, owner) if owner else None, "owner_id": owner or None,
                 "due_declared": service.get("due") if service.get("dueVia") == "declared" else None,
                 "people": [{"id": k, "name": v} for k, v in people.items()],
-                "projects": projetos.of_specs(self._verb, ctx, [ident]).get(ident, [])}
+                "projects": projetos.of_specs(self._verb, ctx, [ident]).get(ident, []),
+                "subject": next((s["name"] for s in self._subjects(ctx)[0] if s["id"] == status.get("area")),
+                                status.get("area") or None)}
 
     @staticmethod
     def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
