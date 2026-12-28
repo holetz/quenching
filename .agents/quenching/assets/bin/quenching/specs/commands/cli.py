@@ -388,9 +388,10 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{field}:` from the spec")
-        if field == "team":
-            sp.add_argument("--expect", metavar="TEAM",
-                            help="write only if the effective team is still this one (empty: none)")
+        if field in ("team", "owner"):
+            sp.add_argument("--expect", metavar=field.upper(),
+                            help=f"write only if the effective {field} is still this one "
+                                 f"(empty: none)")
         if field == "area":
             sp.add_argument("--infer", action="store_true",
                             help="write the area inferred from the tasks' `files:`")
@@ -448,6 +449,9 @@ def _add_section_and_fields(sub) -> None:
         sp.add_argument("spec")
         sp.add_argument("value", nargs="?", help=value_help)
         sp.add_argument("--clear", action="store_true", help=f"remove `{key}:` from the spec")
+        if verb == "due":
+            sp.add_argument("--expect", metavar="DAY",
+                            help="write only if the declared date is still this one (empty: none)")
         sp.set_defaults(field=verb)
 
     sp = add_json(sub.add_parser("effort", help="read or fix ONE spec's agent time and human "
@@ -868,7 +872,7 @@ def _add_next_and_epic(sub) -> None:
     ep.add_argument("--move", action="store_true",
                     help="accepted as a no-op: a spec may belong to several composites")
 
-    sp = sub.add_parser("link", help="composition: list a spec as a member, or remove it")
+    sp = sub.add_parser("link", help="composition: list a spec as a member, remove it or move it")
     lsub = sp.add_subparsers(dest="link_cmd")
     lp = add_json(lsub.add_parser("add", help="list a spec as a member of another"))
     lp.add_argument("epic", help="the composite spec ID")
@@ -886,6 +890,17 @@ def _add_next_and_epic(sub) -> None:
     lp = add_json(lsub.add_parser("remove", help="take a spec out of a composite"))
     lp.add_argument("epic", help="the composite spec ID")
     lp.add_argument("spec", help="the member spec ID")
+    lp = add_json(lsub.add_parser("move", help="move members between composites, in one write"))
+    lp.add_argument("specs", nargs="+", help="the member spec IDs")
+    lp.add_argument("--from", dest="source", metavar="PARENT",
+                    help="the composite they were seen in (omit for a spec with no parent)")
+    lp.add_argument("--to", dest="dest", metavar="PARENT",
+                    help="the composite that takes them (omit to leave them loose)")
+    lp.add_argument("--group", help="the `### N.` group (wave) of --to; created when new")
+    lp.add_argument("--after", help="comma-separated item labels of --to they wait for")
+    lp.add_argument("--as-role", dest="as_role", metavar="ROLE",
+                    help=f"role to act as ({', '.join(ROLES)}); needs --reason")
+    lp.add_argument("--reason", help="why, one line")
 
 
 def _add_inspection(sub) -> None:

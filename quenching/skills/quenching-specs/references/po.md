@@ -4,20 +4,20 @@ allowed-tools: Bash(cq:*), Bash(cq.cmd:*), AskUserQuestion
 
 # /quenching-specs po — the digital PO agent: it proposes, the human decides
 
-**Input**: `$ARGUMENTS` — an optional mode (`intake`, `deadlines`, `prepare`, `review`, `news`, `chat`),
+**Input**: `$ARGUMENTS` — an optional mode (`intake`, `deadlines`, `prepare`, `review`, `news`, `organize`, `chat`),
 an optional scope (`--team <id>` or `--person <id|@me>`), then the request in the human's words.
 
 A conversational recommender over the management model, for a project with no PO and, later, as a
 human PO's copilot and the engine of the management interface's chat. It reads the backlog through
 the management contract, and every write it wants is a **proposal** the human confirms in this
 conversation: the class of service and the cost of delay of a critical demand, a due from the
-forecast, a split into members, a scope, the next items of the ranking made ready to build.
+forecast, a split into members, a reorganisation of epics, features and stories, a scope, the next items of the ranking made ready to build.
 
 **It proposes.** Reordering the front is `/quenching-specs triage`'s, the go of a
 spec is `/quenching-specs develop`'s, and building is `/quenching-specs execute`'s; this flow names
 them as next steps, with the exact argument.
 
-The proposal's shape, the guard rails and the six playbooks live in
+The proposal's shape, the guard rails and the seven playbooks live in
 [po/playbooks.md](.agents/skills/quenching-specs/references/po/playbooks.md), loaded by section:
 
 ```text
@@ -58,6 +58,7 @@ The mode in the input picks it; with none, the request's words do:
 | `prepare` | §Preparation | a demand to split, a track per team or per person, the next items of the ranking to make ready, who is overloaded|
 | `review` | §What is new for you, then §Cadence review | a weekly review, a briefing, "what changed" |
 | `news` | §What is new for you | a daily pass, "what is new", "what came in" |
+| `organize` | §Reorganising | stories to group into a feature, an item to move to another parent or take out of one |
 | `chat` | §Chat mode | a question about the project, with no write asked |
 
 A request that fits two is asked on a decision sheet

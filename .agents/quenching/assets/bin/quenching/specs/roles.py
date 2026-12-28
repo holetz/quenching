@@ -44,6 +44,7 @@ SETTER_ACTIONS = {"service": "prioritize", "due": "prioritize",
                   "repair-set": "capture"}
 PORTAL_ACTIONS = {"capture": "capture", "approve": "approve", "reorder": "prioritize",
                   "rank": "prioritize", "note": "capture",
+                  "owner": "scope", "due": "prioritize", "milestone-unlink": "plan",
                   "milestone-new": "prioritize", "milestone-date": "prioritize", "milestone-link": "plan",
                   "milestone-order": "prioritize",
                   "epic-link": "plan",
@@ -60,13 +61,14 @@ COVERS = {"capture": ["new", "note", "step-set", "finding-new", "finding-set", "
                       "portal message"],
           "prioritize": ["record priority", "record costOfDelay", "service", "due",
                          "milestone-set", "milestone-order", "okr-set",
-                         "portal reorder", "portal rank", "portal milestone-new", "portal milestone-date",
+                         "portal reorder", "portal rank", "portal due", "portal milestone-new", "portal milestone-date",
                          "portal milestone-order", "portal objective", "portal result"],
           "approve": ["record approved", "portal approve"],
-          "plan": ["milestone", "level", "project-set", "place", "portal milestone-link", "portal epic-link",
+           "plan": ["milestone", "level", "project-set", "place", "link move", "portal milestone-link",
+                    "portal milestone-unlink", "portal epic-link",
                    "portal place", "portal project-new", "portal project-edit", "portal project-link",
                    "portal project-remove"],
-          "scope": ["team", "area", "owner", "portal epic-team"],
+          "scope": ["team", "area", "owner", "portal owner", "portal epic-team"],
           "assign": ["assignees", "effort", "okr-link", "portal contribution", "portal effort"]}
 MAX_REASON = 200
 OVERRIDE_HINT = "--as-role <role> --reason <text>"
@@ -147,6 +149,8 @@ def action_of(cmd: str | None, args) -> str | None:
         return SETTER_ACTIONS[cmd]
     if cmd == "finding-return":
         return SETTER_ACTIONS[cmd] if getattr(args, "write", False) else None
+    if cmd == "link":                               # `add` and `remove` stay unguarded
+        return "plan" if getattr(args, "link_cmd", None) == "move" else None
     if cmd == "record":
         writes = getattr(args, "set", None) or getattr(args, "supersede", None) \
             or getattr(args, "revoke", None) is not None

@@ -114,6 +114,7 @@ class Coverage(unittest.TestCase):
                  "specs_task": {"spec": 3, "action": "check", "task": "1.1"},
                  "specs_epic_add": {"epic": 3, "spec": 4}, "specs_link_add": {"epic": 3, "spec": 4},
                  "specs_link_remove": {"epic": 3, "spec": 4},
+                 "specs_link_move": {"specs": [4], "from": 3},
                  "specs_discover": {"spec": 3, "text": "t"}, "specs_promote": {"spec": 3},
                  "specs_push": {}}
         builders = {name: row[2] for name, row in (*specs_mcp.TOOLS.items(),
