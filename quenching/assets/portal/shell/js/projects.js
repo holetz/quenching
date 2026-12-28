@@ -174,6 +174,9 @@ export function RemoveDialog({ project, onClose, onDone, onStale }) {
     </form><//>`;
 }
 
+// O projeto que todas as specs escolhidas têm só por herança (`holds` de `project-holding`): não se oferece para ligar.
+export const heldThrough = (specs) => (p) => specs.every((spec) => p.holds[spec] && !p.holds[spec].direct);
+
 // Pôr num projeto, ou tirar dele, as specs escolhidas no Board ou na tela de uma spec.
 // Com `onRequest` a escolha não é gravada: vai para o pedido ao fluxo do PO.
 export function SpecProjects({ specs, onClose, onDone, onRequest }) {
@@ -193,8 +196,8 @@ export function SpecProjects({ specs, onClose, onDone, onRequest }) {
   return html`<${Dialog} title=${title} onClose=${onClose} test="spec-projects">
     <${ResourceView} resource=${res}>${(d) => {
       const holding = d.projects.filter((p) => Object.keys(p.holds).length);
-      // O projeto que todas as specs escolhidas têm só por herança se mostra à parte e não é oferecido.
-      const through = (p) => specs.every((spec) => p.holds[spec] && !p.holds[spec].direct);
+      // O herdado por todas se mostra à parte e não é oferecido.
+      const through = heldThrough(specs);
       const inherited = holding.filter(through);
       const offered = d.projects.filter((p) => !through(p));
       const chosen = offered.some((p) => p.id === picked) ? picked : "";      // tirado, pode ter passado a herdado

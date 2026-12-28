@@ -13,7 +13,7 @@ export { formatNumber, parseNumber, understood, whyNoBar } from "/static/js/numb
 // do portal, com entrada no catálogo dele.
 export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 // Os diálogos de projeto, usados pelo Board, pela página da spec e pela tela Projeto.
-export { SpecProjects, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
+export { SpecProjects, heldThrough, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
 export { CaptureDialog } from "/static/js/capture.js";
 
 export { Markdown, inline, safeHref } from "/static/js/markdown.js";
