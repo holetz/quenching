@@ -52,7 +52,7 @@ the git alone answers; a release awaiting push or back-merge is `next`.
 reopened spec, a fix, a revert. `reverted` names those with a revert in their history; the flow stops on
 them, because `released.date` on a spec that never reached the primary is a false record. The human
 promotes the spec by hand or takes it out of the release. A copy that came out empty is settled by an
-empty commit with its trailer.
+empty commit with its trailer, which `promotion-branch` makes.
 
 **The publication is asked, never inferred.** On GitHub `publish` needs `gh` to show the release;
 missing or failing is `unknown`. With `newCommits`, an old one is asked about, not waited for. An

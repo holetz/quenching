@@ -10,7 +10,8 @@ none of them names, and a commit of one parent on the integration's own line, go
 dropped, never applied.
 
 A commit is already on the primary when a commit there carries `(cherry picked from commit <sha>)`
-with its sha. In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
+with its sha, or, under `selective`, with the sha of the integration's merge that brought it, the
+copy holding whole what that merge brought (spec 3257). In `merge` mode also when `git cherry` finds an equivalent patch. Under `selective`
 the copy must also have brought the commit whole (`copies.left_out`, `_partial`); else it is in doubt
 with the paths left out, those the same at both tips aside (spec 2776). Under `selective`
 an equal patch proves nothing (spec 2764): a primary commit with the same diff, byte for byte, that
@@ -746,7 +747,18 @@ def build_inventory(repo: str, cfg: dict, flow: dict, remote: str = "origin",
             payload["warnings"] = [{"code": "git-inventory-generated-hides-all", "globs": wide,
                                     "message": "shared.git.generated matches every path, so no copy "
                                                "is ever seen to leave a part out: " + " ".join(wide)}]
-        partial = _partial(repo, (release, integration), standing, inside, globs)
+        # a trailer that names a spec's merge stands for the commits that merge brought, when the
+        # copy holds whole what the merge brought (spec 3257)
+        named = {e["merge"]: [c["sha"] for c in e["commits"]] for e in entries if e["merge"] in standing}
+        partial = _partial(repo, (release, integration), standing, inside | named.keys(), globs)
+        for merge, shas in named.items():
+            for sha in shas:
+                if merge not in partial:
+                    standing[sha] = standing.get(sha, []) + standing[merge]
+                    partial.pop(sha, None)
+                elif sha not in standing:
+                    partial[sha] = partial[merge]
+        promoted |= standing.keys()
         promoted -= partial.keys()
         matched = _patch_matches(repo, release, inside - promoted, set(owner))
         doubts = {**{sha: {"primary": found} for sha, found in matched.items()}, **partial}

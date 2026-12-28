@@ -17,9 +17,8 @@ flow already holds; its back-merge is step 6 here.
 - **`promotion: merge`** → its steps 2 and 3, the whole integration branch.
 - **`selective`** → its §Selective promotion with the members' ids. `signal.branch` names the branch
   step 3 built and pushed: go to the PR, after the check below. `signal.missing` lists commits it lacks: a fix that
-  arrived later (`resume=true`, and step 3's part f), or a copy that came out empty (`skipped`, reason
-  `empty`). The empty one keeps its member in `waiting` until the primary has its trailer: before the PR,
-  on that branch, `git commit --allow-empty` with `(cherry picked from commit <sha>)` in the body, and push.
+  arrived later (`resume=true`, and step 3's part f). A copy that came out empty (`skipped`, reason
+  `empty`) is already declared on the branch by its own empty commit.
 - **Under `selective`, the pushed promotion branch is checked before its PR.** After its last push and
   before `pr_create`, read `git_read(verb="release_status", spec=<id>, remote="<remote>")` again.
   `vulnerabilityCheck: true` → `.agents/quenching/bin/cq toolchain outdated --rev <vulnerabilityCommit>`; exit 1
