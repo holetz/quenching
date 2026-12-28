@@ -270,6 +270,12 @@ class TheTotals(unittest.TestCase):
                                               got["human"]["minutes"], got["human"]["noBasis"]))
         self.assertIn("agent no basis (2 of 2 specs)", effort.totals_text(got))
 
+    def test_a_total_of_the_history_is_the_sum_of_the_means(self):
+        history = effort.estimator([a_row(n, 30 if n % 4 else 150) for n in range(20)])
+        got = history(a_spec(1))
+        self.assertEqual((30, 60), (got["p50"], got["mean"]))
+        self.assertEqual(120, self.total([a_spec(1), a_spec(2)], history)["agent"]["minutes"])
+
     def test_a_band_the_real_history_underestimates_warns_the_total(self):
         rows = [a_row(n, 10 + n % 3) for n in range(150)] + [
             a_row(150 + n, 100 * 1.08 ** n, "low", "8+") for n in range(60)]
@@ -281,18 +287,20 @@ class TheTotals(unittest.TestCase):
         self.assertTrue(got["warnings"], got)
         self.assertIn(effort.UNDERESTIMATES, got["warnings"][-1])
 
-    def test_the_sum_is_of_p50_with_the_widest_range_its_method_and_warning(self):
+    def test_a_history_spec_enters_the_sum_at_the_mean_with_the_widest_range(self):
         def history(info):
             short = [f"{effort.UNDERESTIMATES} 1-3 tasks: x"] if info["id"] == 1 else []
-            p50, p85 = {1: (100, 110), 2: (10, 400)}[info["id"]]
-            return {"minutes": p50, "p50": p50, "p85": p85, "method": "median", "warnings": short}
+            p50, p85, mean = {1: (100, 110, 120), 2: (10, 400, 90)}[info["id"]]
+            return {"minutes": p50, "p50": p50, "p85": p85, "mean": mean, "method": "median",
+                    "warnings": short}
         got = self.total([a_spec(1), a_spec(2)], history)["agent"]
-        self.assertEqual((110, "median", {"id": 2, "p50": 10, "p85": 400}, 2),
-                         (got["minutes"], got["method"], got["largestRange"], got["estimated"]))
-        self.assertIn("100 of 110", got["warnings"][0])
+        self.assertEqual((210, "median", {"id": 2, "p50": 10, "p85": 400}, 2, "mean"),
+                         (got["minutes"], got["method"], got["largestRange"], got["estimated"],
+                          got["estimatedBy"]))
+        self.assertIn("120 of 210", got["warnings"][0])
         self.assertIn(effort.UNDERESTIMATES, got["warnings"][1])
         text = effort.totals_text(self.total([a_spec(1), a_spec(2)], history))
-        self.assertIn("method median", text)
+        self.assertIn("at the mean of their group, method median", text)
         self.assertIn("warning:", text)
 
 

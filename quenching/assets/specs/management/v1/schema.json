@@ -318,7 +318,7 @@
     },
     "effortTotals": {
       "type": "object",
-      "description": "The effort over the stories of a scope (spec 2802): agent and human apart, never added; `noBasis` counts the specs with none and `minutes` is null when none has a base. The agent sum is of p50s; `largestRange` is the widest one, p85s are not summed.",
+      "description": "The effort over the stories of a scope (spec 2802): agent and human apart, never added; `noBasis` counts the specs with none and `minutes` is null when none has a base. In the agent sum a fixed value enters as it is and a spec taken from the history at the mean of its group (`estimatedBy: mean`, spec 3283), so the rows, which show the p50, do not add to it; `largestRange` is the widest range, p85s are not summed.",
       "properties": {
         "specs": {"type": "integer"},
         "agent": {"type": "object"},

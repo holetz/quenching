@@ -334,7 +334,7 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
     pool = others[-RECENT:]
     if len(pool) < MIN_GROUP:
         return {"minutes": None, **dict.fromkeys(RANGE), "samples": len(pool), "examples": [],
-                "warnings": []}
+                "warnings": [], "mean": None}
     complexity, tasks = complexity_of(info), bucket_of(info)
     shared = memo if memo is not None and len(others) == len(rows) else {}
     test, ratios = _replayed(others, shared)
@@ -353,6 +353,8 @@ def estimate(rows: list[dict], info: dict, memo: dict | None = None) -> dict:
             "scaledFor": tasks if method.endswith("-scaled") else None, "samples": len(peers),
             "examples": examples,
             "warnings": warnings, "backtest": test,
+            # For a total only: a sum of p50s falls short of a sum of skewed times.
+            "mean": max(1, round(sum(r["minutes"] for r in peers) / len(peers))),
             # The history is the measured active time: background jobs are not in it.
             "covers": "active"}
 
@@ -568,9 +570,11 @@ def _side(rows: list[tuple], side: str) -> dict:
 
 def totals(rows: list[tuple]) -> dict:
     """`{specs, agent, human}` over `(id, spec_minutes)` pairs, one per spec of a scope. The two
-    sides are never added. The agent's sum is of p50s; its p85s are not summed: the widest one is
-    `largestRange`, with the history's `method` and, where most of the total sits in a task band
-    the history underestimates, its warning."""
+    sides are never added. A spec taken from the history enters the agent's sum at the mean of its
+    group, which `estimatedBy` says; p85s are not summed: the widest one is `largestRange`, with
+    the history's `method` and, where most of the total sits in a task band the history
+    underestimates, its warning."""
+    rows = [(i, {**r, "agent": r["range"]["mean"]} if r["range"] else r) for i, r in rows]
     agent, ranged = _side(rows, "agent"), [(i, r) for i, r in rows if r["range"]]
     spread = [(r["range"]["p85"], r["range"]["p50"], i) for i, r in ranged]
     widest = max(spread, key=lambda s: s[0]) if spread else None
@@ -583,6 +587,7 @@ def totals(rows: list[tuple]) -> dict:
                     *sorted({w for _, w in short})]
     return {"specs": len(rows),
             "agent": {**agent, "estimated": len(ranged),
+                      "estimatedBy": "mean" if ranged else None,
                       "method": ranged[0][1]["range"]["method"] if ranged else None,
                       "largestRange": {"id": widest[2], "p50": widest[1], "p85": widest[0]}
                       if widest else None,
@@ -602,8 +607,9 @@ def totals_text(total: dict) -> str:
     line = f"  effort: {side('agent', agent)}"
     if agent["estimated"]:
         wide = agent["largestRange"]
-        line += (f" [sum of p50, method {agent['method']}; widest range p50 {wide['p50']} · p85 "
-                 f"{wide['p85']} min, #{wide['id']}]")
+        line += (f" [{agent['estimated']} from the history at the mean of their group, method "
+                 f"{agent['method']}; widest range p50 {wide['p50']} · p85 {wide['p85']} min, "
+                 f"#{wide['id']}]")
     return "\n".join([line, f"  {side('attention', total['human'])}",
                       *(f"  warning: {w}" for w in agent["warnings"])])
 
