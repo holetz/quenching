@@ -545,7 +545,7 @@ def run_workspace(as_json: bool, root: str) -> int:
 def _upgrade_report(root: str) -> dict | None:
     """The recorded upgrade actions by id, title and runner; no check runs. `None` when the
     target records nothing. Titles come from the running payload, never from the target."""
-    from quenching.common import upgrade   # a run with no pending file pays only this read
+    from quenching.common import upgrade   # a run with nothing pending pays only this read
     try:
         pending = upgrade.read_pending(Path(root))
     except upgrade.StateError as exc:

@@ -75,13 +75,20 @@ class Base(unittest.TestCase):
         document["version"] = version
         path.write_text(json.dumps(document))
 
+    def manifest(self) -> dict:
+        return json.loads((self.target / MANIFEST).read_text())
+
     def listed(self):
-        path = self.target / upgrade.PENDING_LIST
-        return json.loads(path.read_text())["pending"] if path.exists() else None
+        return list(upgrade.read_pending(self.target).ids) or None
 
     def state(self, *values) -> None:
-        (self.target / upgrade.PENDING_LIST).write_text(
-            json.dumps({"schemaVersion": 1, "pending": list(values)}))
+        (self.target / MANIFEST).write_text(
+            json.dumps({**self.manifest(), upgrade.MANIFEST_KEY: list(values)}))
+
+    def old_list(self, *values) -> pathlib.Path:
+        path = self.target / upgrade.PENDING_LIST
+        path.write_text(json.dumps({"schemaVersion": 1, "pending": list(values)}))
+        return path
 
 
 class Deploy(Base):
@@ -103,7 +110,8 @@ class Deploy(Base):
         self.assertEqual(found["1-run"]["command"].split()[1:], ["config", "init", "--write"])
         self.assertEqual(found["2-read"]["do"], ["Step one"])
         self.assertEqual(self.deploy("--write")[0], 0)
-        self.assertEqual(self.listed(), ["1-run", "2-read"])
+        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], ["1-run", "2-read"])
+        self.assertFalse((self.target / upgrade.PENDING_LIST).exists())
         # A second deploy with the work still pending lists it again.
         self.assertEqual(len(self.deploy("--write")[1]["upgrade"]["actions"]), 2)
         self.assertEqual((self.target / ".agents/quenching.json").read_text(), "{}",
@@ -128,7 +136,23 @@ class Deploy(Base):
         self.assertEqual((self.deploy()[0], self.deploy("--write")[0], self.deploy("--check")[0]),
                          (plain[1], plain[1], plain[2]))
 
-    def test_the_list_is_written_before_the_manifest_and_emptied_when_done(self):
+    def test_a_recorded_list_is_no_drift(self):
+        self.ship("1-a", action())
+        self.installed()
+        self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertEqual(self.listed(), ["1-a"])
+        self.assertNotIn(MANIFEST, [c["path"] for c in self.deploy("--check")[1]["changes"]])
+
+    def test_a_list_of_an_earlier_version_is_read_and_moved_to_the_manifest(self):
+        self.ship("1-a", action())
+        self.installed(version="999999.0.0")   # newer than the source: only the old list asks
+        old = self.old_list("1-a", "9-gone")
+        self.assertEqual(self.listed(), ["1-a", "9-gone"])
+        self.assertEqual(self.deploy("--write")[0], 0)
+        self.assertFalse(old.exists())
+        self.assertEqual(self.manifest()[upgrade.MANIFEST_KEY], ["1-a", "9-gone"])
+
+    def test_the_list_lands_with_the_version_and_leaves_when_done(self):
         self.ship("1-a", action())
         self.installed()
         real = deploy_cli._replace
@@ -141,10 +165,12 @@ class Deploy(Base):
         with mock.patch.object(deploy_cli, "_replace", interrupted), \
                 self.assertRaises(KeyboardInterrupt):
             self.deploy("--write")
+        self.assertEqual((self.manifest()["version"], self.listed()), ("1.0.0", None))
+        self.assertEqual(self.deploy("--write")[0], 0)
         self.assertEqual(self.listed(), ["1-a"])
         self.ship("1-a", action(**ALREADY_DONE))
         self.assertEqual(self.deploy("--write")[0], 0)
-        self.assertIsNone(self.listed())
+        self.assertNotIn(upgrade.MANIFEST_KEY, self.manifest())
 
     def test_nothing_from_the_target_reaches_the_report_but_an_id(self):
         self.ship("1-a", action())
@@ -190,7 +216,7 @@ class Deploy(Base):
     def test_remove_deletes_the_list(self):
         self.ship("1-a", action())
         self.installed()
-        self.deploy("--write")
+        self.old_list("1-a")
         self.assertIn(upgrade.PENDING_LIST,
                       [c["path"] for c in self.deploy("--remove")[1]["changes"]])
         self.assertEqual(self.deploy("--remove", "--write")[0], 0)
