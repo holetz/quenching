@@ -164,7 +164,7 @@ function One({ row }) {
     <${Card} title=${tr("Quem viu e quando")} data-test="seen"><dl class="facts">
       <${Fact} label=${tr("Visto em")}>${seenOn(row.id) || "—"} · ${STAGE[row.stage] || row.stage}
         ${row.source ? html` · ${specLink(row.source)}` : null}${row.commit ? html` · <code>${row.commit}</code>` : null}<//>
-      <${Fact} label=${tr("Última mudança")}>${shortDate(row.at.slice(0, 10))} · ${row.via ? tr("palavra de uma pessoa na conversa")
+      <${Fact} label=${tr("Última mudança")}>${shortDate(row.day)} · ${row.via ? tr("palavra de uma pessoa na conversa")
         : row.agent ? tr("por um agente") : tr("por uma pessoa")}${row.by ? html` · ${row.by}` : null}<//>
       ${about ? html`<${Fact} label=${tr("Sobre o quenching")}><code>${[about.flow, about.step, about.code, about.defect, about.version].filter(Boolean).join(" · ")}</code><//>` : null}
     </dl><//>
