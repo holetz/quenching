@@ -2,6 +2,7 @@
 version-reading test red is caught in a clone, with the checkout left as it was."""
 
 import contextlib
+import importlib.util
 import io
 import json
 import pathlib
@@ -18,6 +19,7 @@ except ModuleNotFoundError:
 
 from scripts import release_preflight
 
+HAS_PYTEST = importlib.util.find_spec("pytest") is not None
 # Stands for `cq specs release <version>`: bump, commit.
 RELEASE_STUB = """import pathlib, subprocess, sys
 pathlib.Path("quenching/VERSION").write_text(sys.argv[3] + "\\n")
@@ -90,15 +92,28 @@ class Bump(Preflight):
         self.assertEqual(self.head, git(self.root, "rev-parse", "HEAD"))
         self.assertEqual("", git(self.root, "status", "--porcelain"))
 
+    @unittest.skipUnless(HAS_PYTEST, "the rehearsal runs pytest")
     def test_a_major_a_test_refuses_is_red_and_names_the_test(self):
         code, out = self.run_check("bump", "15.0.0")
         self.assertEqual(1, code, out)
         self.assertIn("test_major_limit.py::test_the_major_is_still_allowed", out)
         self.assert_untouched()
 
+    @unittest.skipUnless(HAS_PYTEST, "the rehearsal runs pytest")
     def test_a_bump_the_tests_accept_is_clear(self):
         code, out = self.run_check("bump", "14.1.0")
         self.assertEqual(0, code, out)
+        self.assert_untouched()
+
+    def test_a_python_with_no_pytest_is_not_read_as_a_red_bump(self):
+        # `-m pytest` imports from the clone first, so this stands for the missing package.
+        write(self.root, "pytest.py", "raise SystemExit('No module named pytest')\n")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "no pytest")
+        self.head = git(self.root, "rev-parse", "HEAD")
+        code, out = self.run_check("bump", "14.1.0")
+        self.assertEqual(2, code, out)
+        self.assertIn("No module named pytest", out)
         self.assert_untouched()
 
     def test_a_release_that_cannot_run_is_not_read_as_clear(self):

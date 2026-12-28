@@ -93,9 +93,10 @@ def _rehearse(root: pathlib.Path, clone: pathlib.Path, version: str) -> int:
     print(proc.stdout.rstrip())
     if proc.returncode == 0:
         return 0
-    if proc.returncode != 1:
-        return _cannot(f"pytest exited {proc.returncode}", proc)
     red = [line for line in proc.stdout.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+    # A python with no pytest also exits 1: red is a run that names what failed.
+    if proc.returncode != 1 or not red:
+        return _cannot(f"pytest exited {proc.returncode} and named no red test", proc)
     print(f"\nthe bump to {version} turns these red; release nothing:", *red, sep="\n  ")
     return 1
 
