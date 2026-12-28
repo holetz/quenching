@@ -156,6 +156,24 @@ class WhatIsOn(Release):
         self.assertEqual("git-release-remote-unknown", self.cq("release", "status", "--remote", "no")[1]["code"])
 
 
+class OpenReleases(Release):
+    def test_without_a_spec_the_open_release_specs_are_listed(self):
+        self.configure({"integrationBranch": "develop", "releaseBranch": "main"})
+        self.write_spec(90, "plans", "Release 2026-12-21 — 2")
+        self.write_spec(80, "archive", "Release 2026-12-01 — 1")
+        self.write_spec(11, "plans", "Member 11")
+        out = self.status()
+        self.assertEqual([{"spec": "90", "title": "Release 2026-12-21 — 2"}], out["openReleases"])
+        self.assertNotIn("openReleases", self.status("90"))
+
+    def test_a_store_that_does_not_answer_is_said_never_read_as_none_open(self):
+        self.configure({"releaseBranch": "main"})
+        refusal = ({}, {"code": "x", "message": "no store here"})
+        with mock.patch.object(release_status, "open_backend", lambda _root: refusal):
+            out = self.status()
+        self.assertEqual((None, "no store here"), (out["openReleases"], out["openReleasesError"]))
+
+
 class VulnerabilityCheck(Release):
     """With `select` off, the status says when the release owes `cq toolchain outdated`."""
 

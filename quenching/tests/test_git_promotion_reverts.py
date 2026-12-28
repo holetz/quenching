@@ -450,11 +450,26 @@ class DevelopOrder(History):
         self.assertIn("--name", err["remedy"])
         self.assertEqual((self.flow.head(), git(self.repo, "status", "--porcelain")), before)
 
+    def forget(self) -> None:
+        pathlib.Path(self.repo, ".git", "quenching-promotion", "promo%2F1").unlink()
+
     def test_without_the_record_resume_copies_nothing_more(self):
+        """A run that stopped before it declared its empty copy: the branch cannot say it."""
+        self.empty_then_changed(self.put({"app.txt": "one\nfix\nthree\n"}))
+        self.flow.hotfix({"app.txt": "one\nhot\nthree\n"})
+        self.assertEqual(self.cq("promotion-branch", "--specs", "20", "--name", "promo/1")[0], 2)
+        self.flow.write("app.txt", "one\nhot, fix\nthree\n")
+        git(self.repo, "commit", "-q", "--no-verify", "--no-edit")
+        self.forget()
+        self.assertRefused("20")
+
+    def test_without_the_record_a_finished_branch_has_its_empty_copy_declared(self):
         self.empty_then_changed()
         self.promoted("20")
-        pathlib.Path(self.repo, ".git", "quenching-promotion", "promo%2F1").unlink()
-        self.assertRefused("20")
+        self.forget()
+        head = self.flow.head()
+        code, out = self.resume("20")
+        self.assertEqual((code, out["applied"], self.flow.head()), (0, [], head), out)
 
     def test_resume_refuses_specs_that_do_not_continue_the_branch(self):
         self.land("plan/20-x", self.put({"a.txt": "a\n"}))

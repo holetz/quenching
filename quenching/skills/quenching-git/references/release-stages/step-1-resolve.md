@@ -1,8 +1,9 @@
 # /quenching-git release — step 1, read where the release stands
 
 **The conducting spec**: `spec:<id>` of the input; else the `window.spec` of
-`git_read(verb="window_show")` under the integration flow; else the open spec titled
-`Release <YYYY-MM-DD> — <n>` (`specs_read(verb="list", limit=200)`, all pages); ask if several.
+`git_read(verb="window_show")` under the integration flow; else the one `openReleases` lists in a
+`release_status` with no `spec=` (the read below); ask if several. `openReleases: null` → report
+`openReleasesError` and stop: a release may be open.
 
 ```text
 git_read(verb="release_status", spec=<id>, remote="<remote>")   # no spec= when there is none

@@ -16,6 +16,11 @@ is an equal patch or a copy in part, and waits for a person (a sub-agent returns
 `include` is pre-selected; `revert`, and `defer` whose `until` has not passed, start left out. Under
 `promotion: merge` everything goes, and only the creation below runs.
 
+**A listed spec whose records carry `released.date` is delivered with leftovers.** It is shown apart,
+with that date and version, its stage and its pending commits, and is never in the proposal or in an
+"all" answer: it goes only when the person names it, since a reopened spec may hold new commits. It
+also satisfies a `dependsOn`. `specs:` naming one under `autonomous` is asked.
+
 **One decision sheet** ([specs-develop/questions.md](.agents/quenching/references/specs-develop/questions.md)
 §1) lists the specs in entry order with age, over-age mark and decision, then the proposal and the
 alternatives. **The set is closed over `dependsOn`**: a dependency still in the inventory enters the
