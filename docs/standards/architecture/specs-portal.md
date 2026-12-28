@@ -584,7 +584,7 @@ catalogue `name`, else a readable word), the milestones as `name · dd.mm` and t
 when it is no story). The board groups by queue, step, feature, milestone, team, person or complexity, where a spec of two milestones appears
 under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
-and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
+and who waits for it. The epic view shows the stories per team (naming a person whose hours of this week, over every story in hand, pass their weekly load), opens
 features into their stories with the stories of no feature apart, and has a panel per feature with its words,
 acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
 Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
