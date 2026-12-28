@@ -136,7 +136,7 @@ its phased folders, its scaffold and its stray-file sweep. `remover-backend-loca
 retired that backend — the canonical documents live in the repository provider, GitHub Issues or
 Azure Boards — and the align went with it, because there is no longer a tree of this repo's own for
 a probe to find drifted. What survives is read (`/quenching-specs status`, `cq specs doctor`) and
-ranking (`/quenching-specs triage`, on the human's own confirmation), neither of which is a
+ranking (`/quenching-specs autopilot`, in its step 2), neither of which is a
 convergence sweep.
 
 The name is deliberately not spelled out anywhere on this page. A three-segment command name is a
@@ -267,7 +267,7 @@ including the no-op runs the probe rule exists to make free. A sweep whose clean
 tool calls should not spend a fourth narrating that it found nothing.
 
 It also removed the one thing every align wrote **outside its own front**. The specs front's align
-and `/quenching-specs triage` reached into the `/docs/` bundle for a log line and nothing else; with that gone,
+and the ranking flow of that time reached into the `/docs/` bundle for a log line and nothing else; with that gone,
 the `specs` front writes into `/docs/` at exactly one point — a concluded spec's distillation,
 which mints real knowledge rather than a record of activity. The cross-front dependency in
 [§The aligned-front column](#the-aligned-front-column) records the dependency: `/docs/` still

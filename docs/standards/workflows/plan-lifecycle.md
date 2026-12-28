@@ -112,21 +112,21 @@ is **declared, not derived**, and the basename went back to being the slug alone
 bend; the derivation it relied on stopped existing.
 
 **`complexity` is the second — and it moved against the test rather than by it.** It used to earn
-its place as a human's guess, the triage sweep's rough size in hours, a judgment like any other.
+its place as a human's guess, the sweep's rough size in hours, a judgment like any other.
 Then part of it became computed: `/quenching-specs create` derives a level from its own classification of
 the input (a sentence is `low`, a plan file is `medium`), `/quenching-specs develop` re-evaluates the level
 when a pass closes, and both write through `cq specs record` on a human's confirmation, never a
 silent restamp — the judgment left in the field is the word on the proposal, not the value itself.
 What keeps it in frontmatter is its provenance: no file, filesystem or git state carries the
 human-involvement judgment, and the sections do not exist when `create` first records it. So the
-field declares its own writers — `[triage, create, develop]` — under a record whose owner stays
-`triage`, and the admission test keeps its shape for every other key.
+field declares its own writers — `[autopilot, create, develop]` — under a record whose owner stays
+`autopilot`, and the admission test keeps its shape for every other key.
 
 **What the level measures is not the size of the change.** `complexity` answers how much a human
 needs to be part of the process — `low` says the LLM can carry it with close to no supervision,
 `medium` accepts some real risk in leaving stage-by-stage judgment to it alone, `high` and `xhigh`
 escalate the need for a human's presence — never the size, scope or difficulty of the input, which
-`triage`'s `level`/`criticality` pair already answers on its own axis. The recorded level remains a
+the `level`/`criticality` pair of `priority` already answers on its own axis. The recorded level remains a
 human-involvement signal for the ordinary create, develop and execute lifecycle; no separate
 multi-spec route or configurable fan-out floor is derived from it.
 
@@ -137,7 +137,7 @@ record:
 | Record | Written by | Write-once | What only a human can answer |
 | --- | --- | --- | --- |
 | `card: {number}` | `create` | yes | not a human's answer but a tracker's: the card number when the store already held it as a spec ID, so the spec took another — absent, the card number is the ID |
-| `priority: {level, criticality, complexity, date}` | `triage` — `complexity` its own `[triage, create, develop]` | no | this spec's rank against every other one — `complexity` is the exception below |
+| `priority: {level, criticality, complexity, date}` | `autopilot` — `complexity` its own `[autopilot, create, develop]` | no | this spec's rank against every other one — `complexity` is the exception below |
 | `refined: {mode, date}` | `develop` | no | that a real interrogation happened, and in which mode |
 | `approved: {date, by}` | `develop`, or `execute` inline | yes | that this spec may be built, and on whose authority — a human's word on a complex path — the go the session read in the conversation (`by: human-in-context`) or one the client confirmed (`by: human`) —, autonomy the human declared (`by: orchestrator-forced`), or the session's own stamp on a simple path, where evidence alone closed the trust criterion (`by: session`; historical `by: low-gear` stays readable) |
 | `branch: {base, work}` | `execute`, or `git:branch` when it hands off there | yes | after a merge, git cannot say what the base was |
@@ -163,7 +163,7 @@ rewriting the value would falsify a fact that already happened; the restampable 
 their own `date` because their owning command may legitimately re-judge. In neither case may a
 command other than the one named in `writtenBy` touch the record — `complexity` excepted, which
 names its own list because part of it is computed (see above), under a record whose owner stays
-`triage`. The vocabulary lives in
+`autopilot`. The vocabulary lives in
 `assets/specs/schema.json` (`frontmatter.records`), which `cq specs` embeds as its fallback.
 
 ## `ready` is derived, and `approved` names whose word it is
@@ -216,7 +216,7 @@ becomes a file.
 raised 4–6 follow-up candidates each — well over a hundred — and the same `cq specs` defects
 surfaced independently in three or four agents that could not see one another. A definition-time
 offer scales with what the pass *imagines*, and the queue it fills is charged again to every
-`cq specs next --front` ranking, `/quenching-specs status` view and `/quenching-specs triage` read that has to walk
+`cq specs next --front` ranking, `/quenching-specs status` view and `/quenching-specs autopilot` read that has to walk
 past it. Duplicates arriving through that door are turned away at it: the findings stage reads the front
 first and gives a finding an open spec already covers to that spec, never to a new one.
 
