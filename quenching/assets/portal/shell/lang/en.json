@@ -301,7 +301,6 @@
  "Fim": "End",
  "Fixar": "Set",
  "Fixar o esforço da #{spec}": "Set the effort of #{spec}",
- "Fixar valor": "Set value",
  "Fora das contas": "Not counted",
  "Fora de épico": "Outside epics",
  "Fora do escopo": "Out of scope",
@@ -1852,5 +1851,14 @@
   "nenhum marco": "no milestone",
   "não lidas": "not read",
  "{name} tem {hours} h nesta semana (carga {limit} h)": "{name} has {hours} h this week (load {limit} h)",
- "ver carga": "see load"
+ "ver carga": "see load",
+  "#{id} saiu do marco.": "#{id} left the milestone.",
+  "Marcos da #{id}": "Milestones of #{id}",
+  "Tirar": "Remove",
+  "Dono da #{id}": "Owner of #{id}",
+  "Prazo da #{id}": "Due date of #{id}",
+  "Sem data, vale a do marco mais próximo.": "With no date, the nearest milestone's holds.",
+  "trocar o dono": "change the owner",
+  "trocar o prazo": "change the due date",
+  "tirar de um marco": "remove from a milestone"
 }

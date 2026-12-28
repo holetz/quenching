@@ -132,8 +132,8 @@ const frame = (level, tabs) => {
 """
 
 
-class Levels(marcos_tests.MarcosCase, honest.Screens):
-    """Each of the five levels drawn from what the panels answer."""
+class Payloads(marcos_tests.MarcosCase, honest.Screens):
+    """The store of `MarcosCase` with a project, and the panels drawn from what it answers."""
 
     def setUp(self):
         super().setUp()
@@ -146,6 +146,11 @@ class Levels(marcos_tests.MarcosCase, honest.Screens):
 
     def draw(self, payloads, body):
         self.node(DETAIL + body, PAYLOADS=payloads)
+
+
+
+class Levels(Payloads):
+    """Each of the five levels drawn from what the panels answer."""
 
     def test_a_story_draws_its_tags_chart_cards_and_tabs(self):
         spec = self.tasks.spec(self.ctx, {"id": self.story})
@@ -188,6 +193,46 @@ await tab("stories");
 assert.ok(hrefs().includes("#/tarefas/board?d=spec:{self.story}"));
 await tab("team");
 await tab("notes");
+""")
+
+
+class Changes(Payloads):
+    """"Trocar" and "Definir": each write carries what the dialog showed, and only for whom may write."""
+
+    BUTTONS = ("change-milestone", "change-project", "change-owner", "change-due")
+
+    def payloads(self):
+        return {"tarefas/spec": self.tasks.spec(self.ctx, {"id": self.story}),
+                "tarefas/effort": self.tasks.effort(self.ctx, {"id": self.story})}
+
+    def test_each_fact_offers_its_change_and_the_write_says_what_was_shown(self):
+        given = self.payloads()
+        given["tarefas/spec"].update(people=[{"id": "ana", "name": "Ana"}], owner_id=None, due_declared="2027-01-05", denied={})
+        self.draw(given, f"""
+routes["/api/panels/tarefas/due"] = [{{ spec: "{self.story}" }}];
+await draw("spec", "{self.story}");
+for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 1, name);
+await by("change-due")[0].click();
+await rest();
+const sent = [];
+const real = globalThis.fetch;
+globalThis.fetch = (path, init) => {{ if (init.method === "POST") sent.push([path, JSON.parse(init.body)]); return real(path, init); }};
+const form = page.all((n) => n.localName === "form")[0];
+const [type, submit] = form.on.submit;
+await submit.call(form, {{ type, preventDefault() {{}} }});
+await rest();
+assert.deepEqual(sent, [["/api/panels/tarefas/due", {{ spec: "{self.story}", due: "2027-01-05", was: "2027-01-05" }}]]);
+""")
+
+    def test_read_only_and_a_refused_role_offer_no_change(self):
+        for extra in ({"writable": False}, {"denied": {f"tarefas/{n}": "x" for n in
+                                                       ("milestone-link", "milestone-unlink", "project-link", "owner", "due")}}):
+            with self.subTest(extra=list(extra)):
+                given = self.payloads()
+                given["tarefas/spec"].update(people=[{"id": "ana", "name": "Ana"}], **extra)
+                self.draw(given, f"""
+await draw("spec", "{self.story}");
+for (const name of {list(self.BUTTONS)}) assert.equal(by(name).length, 0, name);
 """)
 
 
