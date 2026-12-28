@@ -13,6 +13,118 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 13.2.0
+
+Minor release about speed and the portal. In Claude Code a shell command starts one hook process instead of up to 20, the
+guard no longer lets a command pass because it took too long to read it, and the portal gains three screens, a new frame and settings of its own.
+
+**Before you upgrade.** Run `cq deploy --write` from this version, commit `.claude/settings.json` (it now holds one hook
+entry for the shell) and reopen the agent sessions, OpenCode, the MCP servers and the portal. What changes for existing
+users:
+
+- **Every shell command in Claude Code starts one hook process** (3245), about 30 ms on Linux, where a plain command such
+  as `ls` started none and a line with `$(...)` started 11 to 20. The guards now read every command, so forms no rule
+  named, such as `gh -R o/r pr create`, are judged too.
+- **The board keeps what no release shipped** (3253). Its Concluída step held the last 7 days; it now also holds what was
+  concluded since the last recorded release and has no release of its own. `shared.portal.board.doneDays` and
+  `keepUnreleased` change it. The Gantt hides concluded specs unless you ask for them.
+- **`cq specs record <id> approved` refuses a spec that is not ready** (3238), as the MCP already did. Existing approvals
+  stay.
+- **The leak check judges what it used to skip in silence** (3220, 3240): a text file with a NUL byte, one shown as binary
+  in a push, and the bytes behind a textconv filter.
+- **Commit, push and guarded spec writes refuse over more configuration that cannot be read** (3212): an unreadable user file
+  or legacy file, or a configuration file that `HEAD` tracks and the checkout lost.
+- **Checks before a merge and a release say what they could not read** (3223, 3231, 3236): a list that did not come whole is
+  `unknown`, never `proved`.
+
+**Speed** (3218, 3233, 3245, 3246, 3247, 3248, 3249). A shell line with `$(...)` went from about 0.9 s of CPU in hooks to
+under 0.05 s. A guard that read the same text again and again, past its 25 s limit on some commands, reads it once. The OKR
+screen opens in 0.14 s where it took 2.9 s on a store of 2,250 specs. `cq git release proof` answers in about 3 s instead of
+18. Agents that write to the spec store of one clone at once wait their turn instead of being refused.
+
+**Portal.** New screens: **Achados**, with the findings, their numbers, filters and next command (3254), and **Ajuda**, with a
+page for each vertical, a search and a glossary (3251). **Configuração** shows and edits every key in each layer, and says which
+one wins (3250). The Gantt draws a bar from the recorded dates when a spec has no planned ones (3252). The footers with source
+and CLI are gone, and the refresh, its status and the user are at the top right (3256). The Portfólio filters by person and
+groups by quarter (3157). Every screen says the same state, count and day of a story, and one whose pull request is not merged
+is not counted as done (3152, 3215, 3232, 3244). A note sent twice is written once (3214).
+
+**Portal hosts and extensions** (3080, 3250, 3251). A host may let a person rank specs as themselves; it is off by default,
+and every other write stays refused. An extension may declare its own settings (contract 1.3) and help pages (1.4).
+
+**Specs** (3190, 3197, 3210, 3224, 3225, 3230, 3237, 3239, 3242). `findings import` judges a whole backlog in one go. A story held
+by a blocked epic is not offered as ready. A revoked approval is known to the runs, the claims and the next approval. The agent
+time of a session goes to the spec it worked on, and a handoff reads only its own session.
+
+**Align, deploy and checks** (3183, 3195, 3208, 3216, 3217, 3219, 3221, 3222, 3226, 3228, 3234, 3241). A second align run ends
+clean and reads less text. The proof, ops, delivery and components checks stop accusing what a project already does right,
+also in a project of another language. The guards read a command however it is written, `env` included. A deploy leaves a
+clean target on Windows too, and moving commands into a router refuses, by name, what it would lose.
+
+**Known limits.** Two high advisories of `parse5` (GHSA-wp8c-jm64-5g84) remain in the packages of the opt-in OpenCode bands,
+cache and quota. Some contrived commands still take the guard several seconds, close to its limit past 30,000 characters. The new
+hook entry has no test run on Windows.
+
+### Pull requests
+
+- feat(portal): how long a concluded spec stays on the board and the Gantt is a setting (#1707, spec 3253)
+- fix(plugin): guard-shell reads each text once per judgement (#1704, spec 3249)
+- fix(plugin): The Gantt draws no bar for a spec without planned dates (#1709, spec 3252)
+- feat(portal): The portal loses its footers, and the refresh, its status and the git user go to the top right (#1706, spec 3256)
+- The portal shows the findings in a screen of its own, beside the board (#1705, spec 3254)
+- feat(portal): the portal has a help centre, with a page for each vertical and pages an extension adds (#1710, spec 3251)
+- feat(portal): The Configuração screen shows and edits every setting by scope, in sections, and takes the settings an extension declares (#1708, spec 3250)
+- chore(plugin): One hook process per shell call, whatever the command (#1700, spec 3245)
+- The portal's OKR screen opens without building the full status of every story and epic (#1703, spec 3248)
+- Local writers of one clone wait their turn on the git spec store (#1702, spec 3247)
+- The OKR screen and the Gantt tell delivered work apart from archived work (#1699, spec 3244)
+- The ceiling on instruction text is passed and no gate reads it (#1601, spec 3178)
+- perf(specs): The portal's first open derives the inherited blocks once and encodes its reads plainly (#1701, spec 3246)
+- fix(git): An old deploy manifest no longer clears a copied grant in the git audit (#1696, spec 3241)
+- The leak check of a push judges the bytes of a file, and a file name cannot imitate a refusal (#1697, spec 3240)
+- fix(specs): The agent time of a spec never exceeds its clock, loses a record or takes the wrong session (#1695, spec 3239)
+- docs(plugin): The documents and references say what quenching does today (#1693, spec 3229)
+- fix(specs): Handoff facts read over MCP never come from another session (#1694, spec 3242)
+- In Claude Code the shell guard starts for every gh, az and git call, however the program is written (#1690, spec 3234)
+- fix(portal): The portfolio screens agree with the epic page (#1692, spec 3232)
+- fix(specs): the CLI refuses approved on a spec below the ready gate, as MCP does (#1691, spec 3238)
+- fix(hooks): The guards and the grant checks read a command and a rule however they are written (#1677, spec 3221)
+- release proof never calls a commit proved from a cut list of required checks or an unseen continuation token (#1687, spec 3236)
+- Every portal screen says the same state, count and day of a story (#1684, spec 3215)
+- fix(specs): Taking a session back leaves the rest of the other spec's record exactly as it was (#1689, spec 3237)
+- fix(git): A sub-agent told to push a branch without a PR has no way to get the confirmation the push flow asks for (#1688, spec 3193)
+- A deploy leaves a clean target that also works on Windows (#1685, spec 3222)
+- fix(ci): The Nightly notice job cannot start: its step gets the whole needs object in one variable (#1686, spec 3235)
+- Check the agent and body token budgets when a plan asks for new text in them (#1683, spec 3183)
+- The agent time of a spec is counted on another spec when its session planned before it built (#1682, spec 3190)
+- fix(checks): The citation check sees a standard cited without its prefix and in the shipped templates and code (#1681, spec 3217)
+- fix(specs): An answer about milestones reads the activity history once, however many milestones it has (#1680, spec 3233)
+- The proof front asks a project in another language only for what it can measure (#1678, spec 3228)
+- The import of old findings costs less and says what it did, after its first full use (#1679, spec 3230)
+- ci(workflows): The full gate of a promotion runs in parallel parts and keeps the coverage floor (#1676, spec 3213)
+- fix(align): Align and deploy stop missing five small gaps, with no question on every run (#1675, spec 3216)
+- fix(components): Moving commands into a router loses no content, hook or link (#1674, spec 3226)
+- 3207 — The guard heredoc cost test allows 60 s of CPU instead of 20 s (#1664, spec 3207)
+- fix(git): The checks before a merge and a release say what they could not read, and a hotfix merged by a round is closed (#1671, spec 3223)
+- The leak check reads what it skips today and knows the home on every system (#1672, spec 3220)
+- release proof never calls a commit proved from a list that did not come whole (#1673, spec 3231)
+- A story held by a blocked epic or feature is never offered as ready (#1670, spec 3224)
+- fix(align): A second align run ends clean: an upgrade action's command works, and an answered row is not asked again (#1667, spec 3219)
+- A handoff and a compaction read only their own session (#1669, spec 3225)
+- The portal says what each write does and what was kept, and sends the same note once (#1668, spec 3214)
+- perf(git): cq git release proof answers in under 5 s with the same verdicts (#1666, spec 3218)
+- feat(portal): The Portfólio filters by person and groups by quarter (#1665, spec 3157)
+- fix(portal): A story whose pull request is not merged has the same state on Portfólio, Gantt and the epic page (#1652, spec 3152)
+- fix(specs): After an approval is revoked, the new approval, the run set and the claim all know about it (#1658, spec 3210)
+- A pull request that touches what the Windows tests read runs them before it merges (#1660, spec 3211)
+- The shipped skills, references and agents cite only standards that cq installs (#1653, spec 3208)
+- fix(checks): The proof, ops, delivery and components checks stop accusing what a project already does right (#1650, spec 3195)
+- fix(config): Configuration that cannot be read or was lost is said, not passed over, by doctor, the identity check and the guarded writes (#1661, spec 3212)
+- feat(specs): A large backlog of old findings is imported in one go, with batches in parallel and few false questions (#1655, spec 3197)
+- feat(portal): A person writes to the store through a host that answers for them (#1656, spec 3080)
+- Back-merge main → develop (2026-12-27) (#1663)
+- ci: The full gate has 35 minutes, so a slow runner does not cancel a green suite (#1662, spec 3211)
+
 ## 13.1.0
 
 Minor release with a security fix: `cq toolchain outdated` no longer prints npm's own text, which could carry a registry
