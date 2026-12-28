@@ -766,7 +766,8 @@ the finding; the page of a spec links to the list filtered by that spec.
 
 - **A finding a spec took is not here** ([findings.md](../workflows/findings.md) §The log), not even among the closed ones:
   the detail of that spec names it under "Decisões e descobertas", with its state and a link to its page, the newest 100
-  and how many more.
+  and how many more. One closed before the log, with a spec as proof, is in both: under "Mostrar fechados" and in that
+  detail.
 - **One read.** `findings` is `cq specs findings` as it answers, with `--closed` only when the closed ones are asked for
   and `<id>` for one. State, age, overdue, settle, order and next step are the verb's. The screen filters and counts the
   rows it has; only asking for the closed ones reads again. The filters stand in the address

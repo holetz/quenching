@@ -10,6 +10,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 import test_portal_open_screen as open_screen  # its cases, not imported by name, run in their own module
 import test_specs_findings as findings_test
+import test_specs_findings_log as log_test
 from quenching.common.dates import local_day
 from quenching.portal import host
 from quenching.portal import panel as pm
@@ -85,6 +86,18 @@ class Read(Store):
                          held["findings"]["taken"])
         self.ok("finding-set", got["hostile"], "--from", "spec:2", "--dismiss", "no defect")
         self.assertNotIn(got["hostile"], [r["id"] for r in self.read(closed="1")["findings"]])
+
+    def test_one_closed_before_the_log_is_among_the_closed_and_in_the_detail_of_its_spec(self):
+        old = log_test.LogVerbs.closed_before(self)
+        for when in ("before", "after"):
+            with self.subTest(migration=when):
+                self.assertNotIn(old, [r["id"] for r in self.read()["findings"]])
+                row = next(r for r in self.read(closed="1")["findings"] if r["id"] == old)
+                self.assertEqual(("resolved", {"spec": "2"}), (row["state"], row["proof"]))
+                store_loan._ANSWERS.clear()
+                held = tarefas.Tarefas(loan=store_loan).spec(pm.PortalContext(self.path, "p"), {"id": "2"})
+                self.assertEqual([(old, "resolved")], [(f["id"], f["state"]) for f in held["findings"]["taken"]])
+            self.ok("findings-settle")
 
     def test_no_finding_an_unknown_id_and_a_hostile_one(self):
         self.assertEqual([], self.read()["findings"])

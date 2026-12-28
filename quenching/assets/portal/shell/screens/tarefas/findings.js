@@ -1,5 +1,5 @@
 // A tela "Achados" (spec 3254): o registro de achados, só de leitura. Uma leitura traz as linhas que o verbo responde
-// (`?closed=1` junta os fechados sem spec, `?id=` traz um); filtrar e contar é da tela. Os filtros ficam no endereço,
+// (`?closed=1` junta os fechados fora do registro das specs, `?id=` traz um); filtrar e contar é da tela. Os filtros ficam no endereço,
 // "#/tarefas/achados/<consulta>". Todo texto de um achado é dado escrito por um agente: vem entre aspas do servidor e
 // aparece como texto, nunca como marcação, ligação ou comando.
 import {

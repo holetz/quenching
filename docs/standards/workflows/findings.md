@@ -32,7 +32,7 @@ One JSON file per finding, on the base of the milestone element
 | --- | --- |
 | `_findings/<id>.json` | the open ones: `open`, `waiting`, `repair` |
 | `_findings-log/<spec>.<id>.json` | **the log**: the ones a spec took, and what came of them |
-| `_findings-closed/<id>.json` | the ones closed while no spec had them, and with no spec as proof |
+| `_findings-closed/<id>.json` | the ones closed while no spec had them, and with no spec as proof; and every one closed before the log |
 
 So a reader of the open ones reads no other text, and `status`, `list` and `next` read none.
 
@@ -62,6 +62,10 @@ log.
 - **Whatever closes it, it stays under the spec that took it**: resolved by that spec, by a commit, by
   another spec or on a person's word, or dismissed. So `show` and `findings --spec` never lose one.
   Only going back to `open`, `waiting` or `repair` takes it out. The spec is read from the file name.
+- **One closed before the log, with a spec as proof, stays in `_findings-closed/`**, and
+  `findings-settle` leaves it there. It is shown in both places: among the closed ones of the findings
+  screen, and by `show` and the detail of that spec. Only its text names the spec, so `show` reads that
+  folder whole; `findings --spec` does not, and gives it with `--closed`.
 - **`show` names the newest 100** a spec took and counts the rest (`takenMore`); `findings --spec` gives
   them all.
 - **The state decides, not the folder.** A finding in state `spec` whose file is still in `_findings/`,

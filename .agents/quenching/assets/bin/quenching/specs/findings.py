@@ -588,7 +588,8 @@ def _only(held: dict | None, *keys: str) -> dict | None:
 
 def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
     """One finding as every reader gets it: validated values, then its texts under `reported`.
-    `closed`: it is none of the open ones."""
+    `closed`: it is none of the open ones. `log`: a spec has it, or had it when it was closed, so its
+    history is in the detail of that spec."""
     status = finding["status"]
     state, proof = status["state"], status.get("proof")
     kept = ("ref",) if state in ("repair", "spec") else ("proof",) \
@@ -609,7 +610,7 @@ def row(finding: dict, closed: bool, phases: dict, now: datetime) -> dict:
             "status": {**_only(status, "state", "at", "agent", "via", *kept),
                        **({"proof": _only(proof, "spec" if type(proof.get("spec")) is int
                                           else "commit")} if "proof" in kept else {})},
-            "taken": taker(finding), "from": from_of(finding), "ageDays": age_days(finding, now),
+            "taken": taker(finding), "log": state == "spec" or finding.get("taken") is not None, "from": from_of(finding), "ageDays": age_days(finding, now),
             "overdue": late is not None, "settle": settle,
             "next": NEXT[kind].format(id=finding["id"], ref=status.get("ref")),
             "reported": {k: v for k, v in said.items() if v}}

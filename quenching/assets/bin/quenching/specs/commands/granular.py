@@ -625,21 +625,24 @@ TAKEN_SHOWN = 100       # `show` is an index: a spec with thousands of findings 
 def _open_findings(backend, spec: int) -> dict:
     """`{findings: {open, taken?, list}}`: how many open findings of the registry were seen in this
     spec, and the ones it took, `[{id, state, severity, title}]`, whatever became of them: the
-    newest `TAKEN_SHOWN`, and in `takenMore` how many are left out, which `list` gives. Read each
-    time and never stored; of the log, only the files shown are read. `{}` on a store with no registry: it has no count, not a 0."""
+    newest `TAKEN_SHOWN`, and in `takenMore` how many are left out, which `list` gives. One closed
+    before the log, with this spec as proof, is among them. Read each time and never stored; of the
+    log, only the files shown are read. `{}` on a store with no registry: it has no count, not a 0."""
     if backend.name != "git":
         return {}
     from quenching.specs import findings
     held = {"list": f"cq specs findings --spec {spec}"}
     try:
-        view = findings.sift(backend.list_findings(spec=spec, most=TAKEN_SHOWN))
+        view = findings.sift(backend.list_findings(spec=spec, most=TAKEN_SHOWN, before_log=True))
     except BackendRefusal as refused:
         return {"findings": {"notRead": refused.err.get("code"), **held}}
     lost = {"unreadable": len(view["unreadable"])} if view["unreadable"] else {}
+    mine = sorted((f for f in view["closed"] if findings.taker(f) == spec), key=lambda f: f["id"],
+                  reverse=True)
+    if any(f["taken"] is None and f["status"]["state"] != "spec" for f in mine):
+        held["list"] += " --closed"         # `--spec` alone reads no text out of the log
     taken = [{"id": f["id"], "state": f["status"]["state"], "severity": f["severity"],
-              "title": f["title"]}
-             for f in sorted(view["closed"], key=lambda f: f["id"], reverse=True)
-             if findings.taker(f) == spec]
+              "title": f["title"]} for f in mine]
     more = view["more"] + max(0, len(taken) - TAKEN_SHOWN)
     return {"findings": {"open": sum(f["source"]["spec"] == spec for f in view["open"]),
                          **({"taken": taken[:TAKEN_SHOWN]} if taken else {}),

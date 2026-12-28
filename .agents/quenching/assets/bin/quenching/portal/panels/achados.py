@@ -83,7 +83,7 @@ def of_spec(held: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def read(verb: Callable[..., dict], query: Mapping[str, str]) -> dict[str, Any]:
-    """The open findings; with `closed`, the ones closed with no spec behind them too; with `id`, that one. A store that keeps none
+    """The open findings; with `closed`, the closed ones out of the log too; with `id`, that one. A store that keeps none
     answers `supported: false`."""
     ident = query.get("id", "")
     missing = Refused(404, "sp-unknown-finding", tr("Não há achado com o id {id} neste store.", id=quoted(ident)))
@@ -102,6 +102,6 @@ def read(verb: Callable[..., dict], query: Mapping[str, str]) -> dict[str, Any]:
             raise Refused(422, error.code, tr("O achado {id} não pôde ser lido: rode `cq specs doctor`.",
                                               id=quoted(ident))) from None
         raise
-    return {"supported": True, "findings": [_row(r) for r in found["findings"] if ident or r["taken"] is None],
+    return {"supported": True, "findings": [_row(r) for r in found["findings"] if ident or not r["log"]],
             "unreadable": found.get("unreadable") or [], "closed": closed,
             "cli": "cq specs findings" + (f" {ident}" if ident else " --closed" if closed else "") + " --json"}

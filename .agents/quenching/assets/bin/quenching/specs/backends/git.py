@@ -2023,17 +2023,22 @@ class GitBackend(SpecBackend):
         return out
 
     def list_findings(self, closed: bool = False, ident: str | None = None,
-                      spec: int | None = None, most: int | None = None) -> dict:
+                      spec: int | None = None, most: int | None = None,
+                      before_log: bool = False) -> dict:
         """The files of the open findings and, with `closed`, all the others, or with `spec` the ones
-        the log holds for it, the newest `most` of them; or the one named. In one batch: `{open,
-        closed, unreadable, ids, both, phases, more}`. `more` counts what `most` left out, `ids` names every finding and `both` those with more than one file, off the paths
-        alone; `phases` is the folder of each spec in the same view."""
+        the log holds for it, the newest `most` of them; or the one named. `before_log` adds every one
+        closed out of the log: before there was one, only its text says which spec proves it. In one
+        batch: `{open, closed, unreadable, ids, both, phases, more}`. `more` counts what `most` left
+        out, `ids` names every finding and `both` those with more than one file, off the paths alone;
+        `phases` is the folder of each spec in the same view."""
         taken: list[str] = []
         if spec is not None and not closed:
             start = elements.prefix("finding-log") + f"{spec}."
             taken = [p for p in self._view() if p.startswith(start)]
         shown = set(sorted(taken, reverse=True)[:most])
-        view = self._findings_view(lambda path: bool(closed or ident or path in shown), ident)
+        before = elements.prefix("finding-closed")
+        view = self._findings_view(lambda path: bool(
+            closed or ident or path in shown or before_log and path.startswith(before)), ident)
         return {**view, "more": len(taken) - len(shown)}
 
     def near_findings(self, item: dict) -> dict:

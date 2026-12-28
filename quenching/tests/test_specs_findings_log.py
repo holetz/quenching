@@ -47,6 +47,20 @@ class LogVerbs(findings_test.Verbs):
         backend._store(apply, "an older cq")
 
 
+    def closed_before(self, title="closed before", spec="2"):
+        """One an older `cq` resolved with a delivered spec as proof: its file is among the closed ones."""
+        ident = self.new(title, "low")
+        opened, closed = elements.finding_paths(ident)
+
+        def apply(snapshot):
+            held = elements.parse(snapshot[opened][1], ident)
+            status = {**held["status"], "state": "resolved", "outcome": "it was fixed there",
+                      "proof": {"spec": int(spec)}}
+            return {opened: None, closed: elements.render({**held, "status": status})}, None
+        GitBackend(self.path)._store(apply, "an older cq")
+        return ident
+
+
 class Taking(LogVerbs):
     def test_a_spec_takes_it_and_no_list_of_the_open_ones_shows_it(self):
         ident, other = self.taken(), self.new("other", "low")
@@ -113,6 +127,23 @@ class Taking(LogVerbs):
             held = self.ok("show", "2")["findings"]
         self.assertEqual((order[:2], 1), ([f["id"] for f in held["taken"]], held["takenMore"]))
         self.assertNotIn("takenMore", self.ok("show", "2")["findings"])
+
+    def test_one_closed_before_the_log_is_shown_by_the_spec_that_proves_it(self):
+        old, taken = self.closed_before(), self.taken()
+        self.closed_before("of another", "3")
+        for when in ("before", "after"):
+            with self.subTest(migration=when):
+                self.assertEqual([f"{CLOSED}{old}.json"], self.places(old))
+                held = self.ok("show", "2")["findings"]
+                self.assertEqual({(old, "resolved"), (taken, "spec")},
+                                 {(f["id"], f["state"]) for f in held["taken"]})
+                self.assertEqual({old, taken}, self.ids(*held["list"].split()[3:]))
+                self.assertIn(old, self.ids("--closed"))
+                self.assertNotIn(old, self.ids())
+            self.ok("findings-settle")
+        with mock.patch.object(granular, "TAKEN_SHOWN", 1):
+            held = self.ok("show", "2")["findings"]
+        self.assertEqual(([max(old, taken)], 1), ([f["id"] for f in held["taken"]], held["takenMore"]))
 
     def test_one_closed_with_no_spec_stays_out_of_the_log(self):
         ident = self.new("no", "low", "session")
