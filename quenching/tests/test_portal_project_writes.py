@@ -391,6 +391,46 @@ assert.deepEqual(sent.map((s) => s.was.name), ["Um", "Outro nome"]);
 assert.equal(done, 1);
 """)
 
+    def test_an_active_project_creates_inside_it_and_a_paused_one_says_why_not(self):
+        self.assertEqual(200, self.post("project-new", {"name": "p1"})[0])
+        active = self.get("projeto?id=p1")
+        paused = json.loads(json.dumps(active))
+        paused["selected"]["state"] = "paused"
+        self.node(narrow.FRAME + extension_shell.HOST + SENT + """
+const [active, paused] = ANSWERS;
+routes["/api/panels/portfolio/projeto"] = [active];
+routes["/api/panels/portfolio/milestone-new"] = [[502, { error: "ficou fora do projeto", created: ["entrega"] }]];
+routes["/api/panels/portfolio/project-link"] = [{ ok: true }];
+routes["/api/panels/portfolio/projects"] = [{ projects: [] }];
+const all = shell(tarefas(), { ...panel("portfolio", "Portfólio", [["projeto", "Projeto"]]), screen: ROOT + "/screens/portfolio.mjs" });
+location.hash = "#/portfolio/projeto/p1";
+await open(all);
+await rest(200);
+assert.ok(one("project-story"), said());
+one("project-milestone").click();
+await rest();
+const form = tagged("form")[0];
+const type = (name, value) => { const at = form.all((n) => n.attrs.name === name)[0]; at.value = value; const [kind, run] = at.on.input; run.call(at, { type: kind, target: at }); };
+type("name", "Entrega");
+type("due", "2099-05-01");
+await rest();
+const [kind, run] = form.on.submit;
+await run.call(form, { type: kind, preventDefault() {} });
+await rest(200);
+assert.equal(sent[0].project, "p1");
+assert.ok(sent[0].form_key, "no form key");
+one("milestone-relink").click();
+await rest(200);
+assert.deepEqual(sent[1], { project: "p1", add_milestones: ["entrega"] });
+assert.match(one("project-notice").text, /entrega/);
+routes["/api/panels/portfolio/projeto"] = [paused];
+await go("#/portfolio/projeto");
+await rest(200);
+assert.ok(!one("project-story") && !one("project-milestone"), "a paused project offers creation");
+assert.match(one("project-closed").text, /pausado/);
+process.exit(0);
+""".replace("ANSWERS", json.dumps([active, {**paused, "asked": ""}])))
+
     def test_no_button_acts_on_a_project_the_address_does_not_name(self):
         self.assertEqual(200, self.post("project-new", {"name": "p1"})[0])
         self.assertEqual(200, self.post("project-new", {"name": "p2"})[0])

@@ -1806,5 +1806,11 @@
   "trocar o responsável": "change the owner",
   "{shown} de {n} spec": "{shown} of {n} spec",
   "{shown} de {n} specs": "{shown} of {n} specs",
-  "Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.": "Epics, features and stories in one table, in priority order, with what is inside each one nested below. Group by team, milestone or quarter."
+  "Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.": "Epics, features and stories in one table, in priority order, with what is inside each one nested below. Group by team, milestone or quarter.",
+ "Ligar ao projeto de novo": "Link to the project again",
+ "Começa no projeto {name}.": "It starts in project {name}.",
+ "Projeto pausado: reative-o para criar stories e marcos nele.": "Paused project: reactivate it to create stories and milestones in it.",
+ "Projeto concluído: reative-o para criar stories e marcos nele.": "Concluded project: reactivate it to create stories and milestones in it.",
+ "Story #{id} criada no projeto.": "Story #{id} created in the project.",
+ "Marco {id} criado no projeto.": "Milestone {id} created in the project."
 }

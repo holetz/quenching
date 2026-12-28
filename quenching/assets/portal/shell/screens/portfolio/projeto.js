@@ -4,9 +4,9 @@
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Card, Kpi, Select, Pill, Progress, dayMonth, EffortTotals,
   NotesCard, may, RoleNote, Checking, Loading, tr, trn,
-  ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT,
+  ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT, CaptureDialog,
 } from "/static/js/kit.js";
-import { BASE, write, specHref, milestoneHref } from "/static/screens/portfolio/common.js";
+import { BASE, write, specHref, milestoneHref, MilestoneDialog } from "/static/screens/portfolio/common.js";
 import { scale, Frame, GroupRow, SpecRow, StepGroup, Keys, STATE } from "/static/screens/portfolio/gantt.js";
 
 const span = (items) => {
@@ -94,7 +94,11 @@ function Project({ p, today, tick, rights, onAsk, onUnlink }) {
   return html`<${Card} data-test="project-head"><h2>${p.name}</h2>
       ${p.goal ? html`<p class="project-goal">${p.goal}</p>` : null}
       <span class="note">${[p.owner ? tr("Dono {owner}", { owner: p.owner }) : "", STATE_WORD[p.state] || p.state].filter(Boolean).join(" · ")}</span>
+      ${p.state !== "active" && (rights.story || rights.milestone) ? html`<p class="note" data-test="project-closed">${p.state === "paused"
+        ? tr("Projeto pausado: reative-o para criar stories e marcos nele.") : tr("Projeto concluído: reative-o para criar stories e marcos nele.")}</p>` : null}
       <div class="page-actions project-actions">
+        ${p.state === "active" && rights.story ? html`<button type="button" class="btn primary" data-test="project-story" onClick=${() => onAsk("story")}>${tr("Nova story")}</button>` : null}
+        ${p.state === "active" && rights.milestone ? html`<button type="button" class="btn" data-test="project-milestone" onClick=${() => onAsk("milestone")}>${tr("Novo marco")}</button>` : null}
         ${rights.edit ? html`<button type="button" class="btn" data-test="project-edit" onClick=${() => onAsk("edit")}>${tr("Editar")}</button>
           ${p.state === "active" ? html`<button type="button" class="btn" data-test="project-pause" onClick=${() => onAsk("paused")}>${tr("Pausar")}</button>` : null}
           ${p.state !== "done" ? html`<button type="button" class="btn" data-test="project-conclude" onClick=${() => onAsk("done")}>${tr("Concluir")}</button>` : null}
@@ -129,8 +133,10 @@ export function ProjetoView({ tick, item }) {
   const [changes, setChanges] = useState(0);
   const selected = fits ? data.selected : null;
   const can = (name) => Boolean(data && data.writable && may(data, "portfolio/" + name));
+  // Criar dentro do projeto é criar e ligar: os dois papéis, ou nenhum botão.
   const rights = { new: can("project-new"), edit: !creating && can("project-edit"), link: !creating && can("project-link"),
-    remove: !creating && can("project-remove") };
+    remove: !creating && can("project-remove"), milestone: !creating && can("project-link") && can("milestone-new"),
+    story: !creating && can("project-link") && Boolean(data && data.writable && may(data, "tarefas/capture")) };
   const dialog = asking && (asking.kind === "new" || (selected && asking.project.id === selected.id)) ? asking : null;
   useEffect(() => { setAsking(null); }, [item]);
   useEffect(() => { if (creating && rights.new) setAsking({ kind: "new" }); }, [creating, rights.new]);
@@ -166,7 +172,7 @@ export function ProjetoView({ tick, item }) {
       lead=${tr("Os épicos, marcos e specs de um projeto numa linha do tempo, com o que já foi feito e o que falta.")} actions=${actions}>
     ${notice && notice.at === asked ? html`<p class=${"notice notice-" + notice.kind} role=${notice.kind === "error" ? "alert" : "status"} data-test="project-notice">${notice.text}</p>` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/project-new", tr("criar projeto")],
-        ["portfolio/project-edit", tr("editar projeto")], ["portfolio/project-link", tr("ligar ao projeto")], ["portfolio/project-remove", tr("remover projeto")]]} />` : null}
+        ["portfolio/project-edit", tr("editar projeto")], ["tarefas/capture", tr("criar story")], ["portfolio/milestone-new", tr("criar marco")], ["portfolio/project-link", tr("ligar ao projeto")], ["portfolio/project-remove", tr("remover projeto")]]} />` : null}
       ${d.selected || !fits ? html`<${Checking} n=${d.checking} />
           <${Projects} current=${fits ? d.selected.id : asked} tick=${tick + ":" + changes} />
           ${fits ? html`<${Project} p=${d.selected} today=${d.today} tick=${tick} rights=${rights} onAsk=${ask} onUnlink=${unlink} />` : html`<${Loading} />`}`
@@ -174,6 +180,10 @@ export function ProjetoView({ tick, item }) {
           <p>${tr("Um projeto liga épicos, features, marcos e specs.")}</p>
           ${rights.new ? html`<p><button type="button" class="btn primary" onClick=${() => ask("new")}>${tr("Novo projeto")}</button></p>` : null}<//>`}`}<//>
     ${dialog && dialog.kind === "new" ? html`<${ProjectForm} onClose=${close} onDone=${saved} />` : null}
+    ${dialog && dialog.kind === "story" ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject}
+      project=${dialog.project} fixed onClose=${close} onDone=${(done) => (done ? said(tr("Story #{id} criada no projeto.", { id: done.spec })) : reload())} />` : null}
+    ${dialog && dialog.kind === "milestone" ? html`<${MilestoneDialog} project=${dialog.project} onClose=${close}
+      onDone=${(done) => (done ? said(tr("Marco {id} criado no projeto.", { id: done.milestone })) : reload())} />` : null}
     ${dialog && ["edit", "active", "paused", "done"].includes(dialog.kind) ? html`<${ProjectForm} project=${dialog.project}
       state=${dialog.kind === "edit" ? "" : dialog.kind} onClose=${close} onDone=${saved} />` : null}
     ${dialog && dialog.kind === "link" ? html`<${LinkDialog} project=${dialog.project} onClose=${close} onDone=${(done) => said(linkWords(done) || tr("Ligado."))} />` : null}
