@@ -316,6 +316,18 @@ test or a gate running counts. The pause between a finished answer and the next 
 and an OpenCode message or call that was aborted counts nothing, since its end is when somebody
 interrupted it: the call is cut from the message around it too.
 
+**Background jobs are kept apart, never added to the active time.** A shell call that returned
+while its command still ran is a job, from the call to the message that delivers its result: on
+OpenCode a `shell` call left `running` and the synthetic `shell` message; on Claude Code a result
+with `backgroundTaskId` and the `<task-notification>` that carries a `<status>`. `background` is the
+minutes of the jobs outside the active time of the spec's sessions, each instant once, so
+`elapsed + background` is the clock they cover together. `backgroundOpen` counts the jobs with no
+result. `backgroundBySession` is `<key>:<seconds>:<open>` per session: a reading with as many
+seconds or more replaces an entry, and only `--replace` lowers one. `background` is absent, never
+zero, while a session of the record was not read for it or only open jobs stand behind a zero. A
+record from before gains these fields only when a session read now holds a job. A
+wait for a background subagent is not a job: the child session counts it. No job is split by kind.
+
 **A wait for an approval is not discounted, and the record says so.** Neither store records when a
 person answered an approval request. `permissionWait` is `not-discounted` when a session may hold
 one — on Claude Code, a call a person decided or one with no recorded decision; on OpenCode, which

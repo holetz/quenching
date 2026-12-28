@@ -4,7 +4,9 @@ The measure is written to the `agentTime` record, session by session, so a measu
 machine is added to what another stored and never erases it. A plain write adds a session or grows
 it; lowering or dropping one of this machine's takes `--replace`. A record with no `bySession` does
 not name its sessions: `--replace` rewrites it only when this machine reproduces its numbers, and
-`--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason. A spec
+`--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason.
+The time of commands left running in the background is kept apart (`background`, outside the active
+time) and a job with no result is counted in `backgroundOpen`, never as zero minutes. A spec
 with no session here, or whose store cannot be read, gets no measure and the reason, never a zero:
 a run of one spec stores that reason as `agentTime: {reason, date}`, which the next measure replaces.
 `--coverage` writes nothing: it counts the `done` specs with a measure by builder and month, and lists
@@ -25,7 +27,7 @@ from quenching.common.frontmatter import parse_frontmatter
 from quenching.common.output import FINDINGS, OK
 from quenching.session import active_time, spec_sessions
 from quenching.session.commands import cache
-from quenching.session.opencode_transcript import malformed_rows, opencode_timeline
+from quenching.session.opencode_transcript import malformed_rows, opencode_jobs, opencode_timeline
 from quenching.session.transcript import claude_timeline, session_folder, started_in
 from quenching.session.worktrees import removed_slot, same_repository
 from quenching.specs.backends import open_backend
@@ -38,7 +40,8 @@ from quenching.specs.parse.records import record_of
 from quenching.specs.schema import is_done
 
 MEASURED = ("total", "elapsed", "sessions", "runtime")
-COMPARED = (*MEASURED, "permissionWait", "bySession")
+BACKGROUND = ("background", "backgroundOpen", "backgroundBySession")
+COMPARED = (*MEASURED, "permissionWait", "bySession", *BACKGROUND)
 RUNTIMES = {"o": "opencode", "c": "claude"}
 KEPT = {"no-detail": "no per-session detail (--replace rewrites it when reproduced here)",
         "not-reproduced": "not reproduced here (--overwrite ID discards the stored numbers)",
@@ -97,6 +100,7 @@ def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline) -> list:
             seen["sessions"][session_key("opencode", sid)] = [("opencode", sid)]
             seen["proven"].setdefault(session_key("opencode", sid), set()).update(proven.get(sid, ()))
             if specs.get(sid):
+                _add_jobs(seen, session_key("opencode", sid), opencode_jobs(db, tables, sid))
                 messages, tools = opencode_timeline(db, tables, sid)
                 before = [call for call in tools if call[0] != active_time.ABORTED]
                 found.append((specs[sid], sid, active_time.active(messages, tools),
@@ -105,6 +109,14 @@ def _opencode(path: Path, root: Path, seen: dict, deadline: _Deadline) -> list:
         return found
     finally:
         db.close()
+
+
+def _add_jobs(seen: dict, key: str, jobs: dict) -> None:
+    """Copies of one session hold the same jobs: a result seen in any of them ends the job."""
+    held = seen["jobs"].setdefault(key, {})
+    for job, span in jobs.items():
+        if job not in held or held[job][1] is None:
+            held[job] = span
 
 
 def clock_of(keys: set, seen: dict) -> dict:
@@ -173,7 +185,9 @@ def _claude(root: Path, seen: dict, deadline: _Deadline, only: str | None, since
             continue
         if only is None or spec == only:
             asked: list = []
-            messages, tools, requests = cache.claude_timeline_requests(path, asked)
+            jobs: dict = {}
+            messages, tools, requests = cache.claude_timeline_requests(path, asked, jobs)
+            _add_jobs(seen, session_key("claude", name), jobs)
             found.append((spec, path, role, agent, active_time.active(messages, tools),
                           any(map(active_time.is_work, asked)), requests))
     return found
@@ -189,7 +203,7 @@ def measure(root: Path, database: Path, seen: dict | None = None, limit: float =
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     seen = {} if seen is None else seen
-    seen.update(sessions={}, proven={}, skipped=0, database=database)
+    seen.update(sessions={}, proven={}, jobs={}, skipped=0, database=database)
     deadline = _Deadline(limit)
     try:
         return _measure(root, database, seen, deadline, only, since)
@@ -298,7 +312,47 @@ def stored_entries(old: dict) -> dict | None:
         return None
 
 
-def record(found: dict) -> dict | None:
+def background_of(sessions: list, jobs: dict) -> dict:
+    """`key -> (seconds, open jobs)`: what each session's background jobs add to the clock the
+    spec's active time does not cover, each instant in one session only."""
+    spans: dict = {}
+    for harness, session, intervals, *_ in sessions:
+        spans.setdefault(session_key(harness, session), []).extend(intervals)
+    covered = active_time.merge(pair for held in spans.values() for pair in held)
+    mine = {key: list(jobs.get(key, {}).values()) for key, held in spans.items() if held}
+    found = {}
+    for key in sorted(mine, key=lambda k: (min((s for s, _ in mine[k]), default=0), k)):
+        ended = [(start, end) for start, end in mine[key] if end is not None]
+        found[key] = (round(_length(active_time.subtract(ended, covered))),
+                      sum(end is None for _, end in mine[key]))
+        covered = active_time.merge([*covered, *ended])
+    return found
+
+
+def stored_background(old: dict) -> dict:
+    try:
+        return {key: (int(seconds), int(left)) for key, seconds, left in
+                (item.split(":") for item in str(old.get("backgroundBySession") or "").split())}
+    except ValueError:
+        return {}
+
+
+def background_fields(keys, background: dict) -> dict:
+    """The record's background fields over its sessions. `background` is left out, never zero, while
+    a session was not read for it or only open jobs stand behind it."""
+    held = {key: background[key] for key in sorted(keys) if key in background}
+    if not held:
+        return {}
+    seconds, left = (sum(e[n] for e in held.values()) for n in (0, 1))
+    found = {"backgroundBySession": " ".join(f"{key}:{s}:{o}" for key, (s, o) in held.items())}
+    if left:
+        found["backgroundOpen"] = left
+    if len(held) == len(keys) and (seconds or not left):
+        found["background"] = round(seconds / 60, 1)
+    return found
+
+
+def record(found: dict, background: dict | None = None) -> dict | None:
     """The record of one spec's entries, or None when they hold no measurable time."""
     total = round(sum(e[0] for e in found.values()) / 60, 1)
     if not total:
@@ -309,7 +363,8 @@ def record(found: dict) -> dict | None:
             "date": today(),
             "permissionWait": "not-discounted" if any(e[3] for e in found.values()) else "none",
             "bySession": " ".join(f"{key}:{s}:{w}:{r}{u}"
-                                  for key, (s, w, r, u) in sorted(found.items()))}
+                                  for key, (s, w, r, u) in sorted(found.items())),
+            **background_fields(found, background or {})}
 
 
 def measure_of(info: dict) -> dict:
@@ -364,18 +419,20 @@ def reproduces(old: dict, sessions: list) -> bool:
             == tuple(str(old.get(k)) for k in MEASURED))
 
 
-def combine(old: dict, sessions: list, replace: bool, overwrite: bool, clock=lambda keys: {}) -> tuple:
+def combine(old: dict, sessions: list, replace: bool, overwrite: bool, clock=lambda keys: {},
+            jobs: dict | None = None) -> tuple:
     """`(record to write or None, why the stored one stays, sessions held above this reading)`."""
     local, seen = entries(sessions)
+    background = background_of(sessions, jobs or {})
     if not old:
-        return record(local), None, 0
+        return record(local, background), None, 0
     stored = stored_entries(old)
     held = 0
     if stored is None:
         if "bySession" in old:
             # Unreadable detail is never rewritten: whose sessions it holds is unknown.
             return None, "unreadable-detail", 0
-        new = record(local)
+        new = record(local, background)
         if new is None:
             return None, "no-session-here", 0
         if not overwrite:
@@ -405,8 +462,16 @@ def combine(old: dict, sessions: list, replace: bool, overwrite: bool, clock=lam
             merged = {key: (*stored[key][:3], merged[key][3]) for key in merged}
         elif local:
             merged = shares(merged, mine, clock(set(merged)))
-        new = record(merged) if local else None
-    if new is None or all(str(new[k]) == str(old.get(k)) for k in COMPARED):
+        # A background entry grows like a session, and only `--replace` lowers it.
+        kept = stored_background(old)
+        for key, now in background.items():
+            if replace or key not in kept or now[0] >= kept[key][0]:
+                kept[key] = now
+        # An older record is not rewritten only to say that no job ran.
+        if "backgroundBySession" not in old and not any(map(any, kept.values())):
+            kept = {}
+        new = record(merged, kept) if local else None
+    if new is None or all(str(new.get(k)) == str(old.get(k)) for k in COMPARED):
         return None, "unchanged", held
     return new, None, held
 
@@ -460,10 +525,22 @@ def give_up(info: dict, text: str, keys: set) -> tuple[str, dict | None]:
             "elapsed": round(sum(min(e[1], e[0]) for e in rest.values()) / 60, 1), "sessions": len(rest),
             "runtime": "+".join(sorted({RUNTIMES[e[2]] for e in rest.values()})),
             "permissionWait": "not-discounted" if any(e[3] for e in rest.values()) else "none"}
-    new = {**old, **{k: v for k, v in sums.items() if k in old},
+    new = {**{k: v for k, v in old.items() if k not in BACKGROUND},
+           **{k: v for k, v in sums.items() if k in old},
            "bySession": " ".join(item for item in old["bySession"].split()
-                                 if item.split(":")[0] in rest)}
+                                 if item.split(":")[0] in rest),
+           **background_fields(rest, stored_background(old))}
     return set_frontmatter_record(text, "agentTime", new), new
+
+
+def measured_row(sid: str, rec: dict) -> dict:
+    return {"id": sid, **{k: rec.get(k) for k in (*MEASURED, "permissionWait")},
+            **{k: rec[k] for k in ("background", "backgroundOpen") if k in rec}}
+
+
+def _background_text(row: dict) -> str:
+    text = f"  + {row['background']} min background" if "background" in row else ""
+    return text + (f"  ({row['backgroundOpen']} job(s) with no result)" if "backgroundOpen" in row else "")
 
 
 def field_changes(pending: list) -> list:
@@ -537,7 +614,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
         new, why, held = ((None, unread if unavailable else None, 0)
                           if unavailable or not info
                           else combine(old, own, args.replace, sid in overwrite,
-                                       lambda keys: clock_of(keys, seen)))
+                                       lambda keys: clock_of(keys, seen), seen.get("jobs")))
         if new:
             for key in taken:
                 for holder in others[key]:
@@ -562,7 +639,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                                   "sessions": len(local)},
                          "permissionWait": old.get("permissionWait") or "unknown"})
         if new:
-            row = {"id": sid, **{k: new[k] for k in (*MEASURED, "permissionWait")}}
+            row = measured_row(sid, new)
             if old:
                 row["was"] = changes(old, new)
             measured.append(row)
@@ -589,12 +666,12 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
             # Its own measure runs over what is left, as if the take-back had come first.
             left_over = record_of({"frontmatter": parse_frontmatter(text)}, "agentTime")
             new = combine(left_over, sessions.get(holder, []), args.replace, False,
-                          lambda keys: clock_of(keys, seen))[0]
+                          lambda keys: clock_of(keys, seen), seen.get("jobs"))[0]
             if new:
                 text, rest = set_frontmatter_record(text, "agentTime", new), new
             measured = [m for m in measured if m["id"] != holder]
             if rest:
-                measured.append({"id": holder, **{k: rest.get(k) for k in (*MEASURED, "permissionWait")},
+                measured.append({**measured_row(holder, rest),
                                  "was": changes(record_of(info, "agentTime"), rest)})
         texts[holder] = (info, text)
     for (holder, taker), keys in moves.items():
@@ -634,6 +711,7 @@ def cmd_agent_time(args, root: str, out: Emitter) -> int:
                "skipped": seen["skipped"], "changes": field_changes(pending)}
     lines = [f"  {m['id']:<8}{m['total']:>8} min total {m['elapsed']:>8} min elapsed "
              f"{m['sessions']:>3} session(s)  {m['runtime']}"
+             + _background_text(m)
              + (_was(m["was"]) if "was" in m else "")
              + ("  (permission wait not discounted)" if m["permissionWait"] == "not-discounted" else "")
              for m in measured]
