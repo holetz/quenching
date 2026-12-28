@@ -662,7 +662,20 @@ class Portfolio(Panel):
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
-        return marcos.create(self._verb, ctx, body)
+        if not (project := str(body.get("project") or "")):
+            return marcos.create(self._verb, ctx, body)
+        board = tarefas.Tarefas(loan=self.loan())
+        board._planning(ctx)        # both rights and the project, before anything is created
+        project = str(projetos._known(board, ctx, project)["project"]["id"])
+        made = marcos.create(self._verb, ctx, body)["milestone"]
+        try:
+            projetos.link(board, ctx, {"project": project, "add_milestones": [made]})
+        except Refused as error:
+            failed = partial(error, tr("o marco `{id}`; ele não entrou no projeto `{project}`", id=made,
+                                       project=project))
+            failed.extra = {**failed.extra, "created": [made]}
+            raise failed from None
+        return {"milestone": made, "project": project}
 
     def milestone_date(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)

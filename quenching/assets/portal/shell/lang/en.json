@@ -1466,6 +1466,7 @@
  "`state` é active, paused ou done": "`state` is active, paused or done",
  "`{name}` é uma lista": "`{name}` is a list",
  "a #{id}; ela não entrou no projeto `{project}`": "#{id}; it did not go into project `{project}`",
+ "o marco `{id}`; ele não entrou no projeto `{project}`": "milestone `{id}`; it did not go into project `{project}`",
  "a ligação já não existe no projeto, e nada foi gravado: recarregue e confira": "the project no longer holds this link, and nothing was written: reload and check",
  "dono": "owner",
  "escolha o que ligar ou desligar": "choose what to link or unlink",
