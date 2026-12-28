@@ -432,6 +432,8 @@
 
     ".agents/quenching/assets/bin/quenching/portal/panels/deploy.py": "source",
 
+    ".agents/quenching/assets/bin/quenching/portal/panels/entregas.py": "source",
+
     ".agents/quenching/assets/bin/quenching/portal/panels/inicio.py": "source",
 
     ".agents/quenching/assets/bin/quenching/portal/panels/marcos.py": "source",
@@ -997,6 +999,8 @@
     ".agents/quenching/assets/portal/shell/screens/configuracao/review.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/entregas.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",
 
