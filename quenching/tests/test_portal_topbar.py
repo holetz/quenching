@@ -1,7 +1,6 @@
 """The top right of the frame (spec 3256): the refresh and its state, whom the portal is open as and the read-only mark;
 no screen ends in a footer and the menu ends with its screens. The shipped shell runs in node, as in
 `test_portal_narrow`."""
-import json
 import re
 import unittest
 

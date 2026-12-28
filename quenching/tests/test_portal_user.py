@@ -10,7 +10,6 @@ import _paths  # noqa: F401  — must precede the `quenching` import; see its do
 import test_portal_host as hosting
 import test_portal_server as base
 from quenching.portal import panel as pm
-from quenching.portal import server as srv
 from quenching.specs import directory, store_loan
 
 PEOPLE = [{"id": "ana", "name": "Ana Ficticia", "handles": {"github": "anaf"}},
