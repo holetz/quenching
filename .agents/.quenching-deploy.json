@@ -960,6 +960,12 @@
 
     ".agents/quenching/assets/portal/shell/screens/configuracao.js": "source",
 
+    ".agents/quenching/assets/portal/shell/screens/configuracao/editors.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/model.js": "source",
+
+    ".agents/quenching/assets/portal/shell/screens/configuracao/review.js": "source",
+
     ".agents/quenching/assets/portal/shell/screens/deploy.js": "source",
 
     ".agents/quenching/assets/portal/shell/screens/inicio.js": "source",

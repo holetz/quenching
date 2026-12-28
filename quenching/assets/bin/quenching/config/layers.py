@@ -210,9 +210,11 @@ def _shown(layer: Layer) -> tuple[str, str]:
 
 
 def diff(layer: Layer) -> list[dict]:
-    """The lines of the change with three of context: `{op: " " | "+" | "-" | "@", text}`."""
+    """The lines of the change with three of context: `{op: " " | "+" | "-" | "@", text}`, `@` being lines left out."""
     before, after = _shown(layer)
     rows = list(difflib.unified_diff(before.splitlines(), after.splitlines(), lineterm="", n=3))[2:]
+    if rows and rows[0].startswith(("@@ -1", "@@ -0")) and not rows[0][5:6].isdigit():
+        rows = rows[1:]
     return [{"op": row[0], "text": "" if row[0] == "@" else row[1:]} for row in rows]
 
 
