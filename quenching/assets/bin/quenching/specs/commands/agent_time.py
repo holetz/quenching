@@ -7,8 +7,8 @@ not name its sessions: `--replace` rewrites it only when this machine reproduces
 `--overwrite ID` rewrites it anyway. Every record left as it was is listed with the reason. A spec
 with no session here, or whose store cannot be read, gets no record and the reason, never a zero.
 `--all` covers the concluded (archived) specs in one local write. With one spec, a Claude Code
-session last written before the spec's `date` is not read: it cannot hold work on it. Reading the sessions has a time
-limit (`--time-limit`): reached, nothing is measured or written, never a partial number."""
+session last written before the spec's `date` is not read: it cannot hold work on it.
+Reading the sessions has a time limit (`--time-limit`): reached, nothing is measured or written, never a partial number."""
 from __future__ import annotations
 
 import hashlib
@@ -178,7 +178,8 @@ def measure(root: Path, database: Path, seen: dict | None = None, limit: float =
     """`(spec -> [(harness, session, intervals, unseen, before)], source -> why unreadable)`.
     `seen` is filled for `clock_of`, with the specs each session's own calls work and with the count of
     rows passed over. `only` and `since` narrow the Claude Code reading to one spec and to the
-    sessions written from then on (`cutoff`). Past `limit` seconds nothing is measured, and the source is `time-limit`.
+    sessions written from then on (`cutoff`). Past `limit` seconds nothing is measured, and the
+    source is `time-limit`.
 
     A session is named by what every machine holding a copy of it agrees on, never by a path."""
     seen = {} if seen is None else seen
