@@ -93,7 +93,8 @@ function activeLink(route, panels) {
   const panel = panels.find((p) => p.id === route.panel) || panels[0];
   if (/^epics?(:|$)/.test(route.view) && !(panel && panel.extension) && panels.some((p) => p.id === "portfolio")) return "portfolio/";
   if (!panel) return "";
-  const found = panel.links.find((l) => l.view === route.view) || panel.links[0];
+  const view = panel.id === "tarefas" && route.view.startsWith("finding:") ? "achados" : route.view;
+  const found = panel.links.find((l) => l.view === view) || panel.links[0];
   return `${panel.id}/${found.view}`;
 }
 

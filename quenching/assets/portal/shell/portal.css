@@ -839,3 +839,16 @@ details.card[open] > summary { margin-bottom: 10px; }
 .effort-side { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .effort-value strong { font-size: 22px; line-height: 1.2; }
 .effort-warning { font-size: 12px; padding: 4px 8px; border-radius: 6px; background: var(--attention-bg); color: var(--attention-fg); }
+
+/* Achados (spec 3254): textos longos de um agente quebram dentro do cartão. */
+.finding-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.finding-meta, .queue-text > a { overflow-wrap: anywhere; }
+.queue .finding-meta span, .queue-text .finding-meta a { display: inline; margin: 0; }
+.queue-text .finding-meta a { font-size: inherit; text-decoration: underline; }
+.finding-where { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
+.facts { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.fact { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.fact dt { flex: 0 0 140px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.fact dd { flex: 1 1 220px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.command + .finding-copy { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0 0; }
+[data-test="next"] { white-space: pre-wrap; overflow-wrap: anywhere; }
