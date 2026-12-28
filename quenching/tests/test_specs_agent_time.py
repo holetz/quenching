@@ -16,7 +16,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "assets" / 
 
 from quenching.mcp import catalog  # noqa: E402
 from quenching.specs.backends.memory import MemoryBackend  # noqa: E402
-from quenching.session import spec_sessions  # noqa: E402
+from quenching.session import spec_sessions, transcript  # noqa: E402
 from quenching.specs.commands import agent_time, cli  # noqa: E402
 from quenching.specs.parse.fields import drop_frontmatter_record, set_frontmatter_record  # noqa: E402
 from quenching.specs.schema import canonical_headings  # noqa: E402
@@ -686,6 +686,69 @@ class AgentTimeTests(unittest.TestCase):
     def test_no_time_limit_measures(self):
         _, got = self.run_verb(self.ids[0], "--time-limit", "0")
         self.assertEqual(got["measured"][0]["total"], 20.0)
+
+    def typed(self, session, *minutes, kind="user"):
+        """Messages of the person in one session, at these minutes."""
+        db = sqlite3.connect(self.db)
+        for n, at in enumerate(minutes):
+            db.execute("INSERT INTO session_message VALUES (?, ?, ?, ?)", (session, kind, 10 + n, json.dumps(
+                {"text": "a private sentence", "time": {"created": 1 + at * MINUTE}})))
+        db.commit()
+        db.close()
+
+    def human(self, sid):
+        return self.backend.read_specs([sid])[sid]["frontmatter"].get("humanTime")
+
+    def test_the_person_is_engaged_across_pauses_of_fifteen_minutes_at_most(self):
+        self.typed("s0", 0, 5, 45, 60)      # 5 min, a 40 min pause, 15 min
+        self.typed("s1", 100)               # one lone message is no time
+        _, got = self.run_verb(self.ids[0], "--write")
+        rec = self.human(self.ids[0])
+        self.assertEqual((rec["minutes"], rec["scope"]), ("20.0", "session"), got)
+        self.assertEqual(sorted(item.split(":")[1] for item in rec["bySession"].split()), ["0", "1200"])
+        self.assertNotIn("private", self.backend.read_specs([self.ids[0]])[self.ids[0]]["text"])
+        _, again = self.run_verb(self.ids[0], "--write")
+        self.assertEqual(again["changes"], [])
+
+    def test_a_child_session_holds_no_message_of_the_person(self):
+        db = sqlite3.connect(self.db)
+        db.execute("UPDATE session_v2 SET parent_id = 's0' WHERE id = 's1'")
+        db.commit()
+        db.close()
+        self.typed("s1", 0, 10)
+        self.run_verb(self.ids[0], "--write")
+        self.assertIsNone(self.human(self.ids[0]))
+
+    def test_a_session_that_works_two_specs_gives_neither_its_attention(self):
+        self.typed("s0", 0, 10)
+        self.typed("s1", 30, 34)
+        self.claim("s0", self.ids[0])
+        self.claim("s0", self.ids[1])
+        self.run_verb(self.ids[0], "--write")
+        self.assertEqual(self.human(self.ids[0])["minutes"], "4.0")
+        self.assertIsNone(self.human(self.ids[1]))
+
+    def test_a_new_measure_keeps_what_another_machine_stored_and_the_outside_minutes(self):
+        self.typed("s0", 0, 10)
+        self.run_verb(self.ids[0], "--write")
+        info = self.backend.read_specs([self.ids[0]])[self.ids[0]]
+        self.backend.write_spec(info, set_frontmatter_record(
+            info["text"], "humanTime", {**self.human(self.ids[0]), "outside": 30}))
+        self.store([(20, 30)], first=2)         # another machine's store
+        self.typed("s2", 40, 43)
+        self.run_verb(self.ids[0], "--write")
+        rec = self.human(self.ids[0])
+        self.assertEqual((rec["minutes"], rec["outside"]), ("13.0", "30"))
+
+    def test_a_record_typed_by_the_harness_is_not_the_person(self):
+        typed = {"type": "user", "timestamp": "2026-12-02T10:00:00Z", "message": {"content": "go on"}}
+        self.assertIsNotNone(transcript.person_moment(typed))
+        self.assertIsNotNone(transcript.person_moment(
+            {**typed, "message": {"content": "<command-name>/x</command-name>"}}))
+        for other in ({"isMeta": True}, {"isCompactSummary": True}, {"origin": {"kind": "task-notification"}},
+                      {"message": {"content": "<system-reminder>x</system-reminder>"}},
+                      {"message": {"content": [{"type": "tool_result"}]}}):
+            self.assertIsNone(transcript.person_moment({**typed, **other}), other)
 
     def test_one_id_or_all_is_required(self):
         for argv in ((), (self.ids[0], "--all")):

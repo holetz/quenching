@@ -88,6 +88,31 @@ def _notification(rec: dict) -> str:
     return ""
 
 
+def person_moment(rec: dict) -> float | None:
+    """The instant of a record a person typed, or None. Tool results and what the harness writes as
+    a user record (reminders, notifications, summaries) are not the person's."""
+    if rec.get("type") != "user" or any(rec.get(k) for k in ("isMeta", "isCompactSummary", "isSidechain")):
+        return None
+    message, origin = rec.get("message"), rec.get("origin")
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, list):
+        blocks = [b for b in content if isinstance(b, dict)]
+        if any(b.get("type") == "tool_result" for b in blocks):
+            return None
+        content = " ".join(str(b.get("text") or "") for b in blocks if b.get("type") == "text")
+    if not isinstance(content, str):
+        return None
+    kind = origin.get("kind") if isinstance(origin, dict) else None
+    if kind and kind != "human":
+        return None
+    if not kind and content.startswith("<") and not content.startswith("<command-"):
+        return None
+    try:
+        return datetime.fromisoformat(rec["timestamp"].replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError, KeyError, TypeError):
+        return None
+
+
 def claude_timeline(transcript: Path, unseen: list | None = None, each=None,
                     jobs: dict | None = None) -> tuple[list, list]:
     """`(messages, tools)` of a Claude Code transcript as `active_time` reads them.
