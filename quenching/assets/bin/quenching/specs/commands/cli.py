@@ -868,7 +868,7 @@ def _add_next_and_epic(sub) -> None:
     ep.add_argument("--move", action="store_true",
                     help="accepted as a no-op: a spec may belong to several composites")
 
-    sp = sub.add_parser("link", help="composition: list a spec as a member, or remove it")
+    sp = sub.add_parser("link", help="composition: list a spec as a member, remove it or move it")
     lsub = sp.add_subparsers(dest="link_cmd")
     lp = add_json(lsub.add_parser("add", help="list a spec as a member of another"))
     lp.add_argument("epic", help="the composite spec ID")
@@ -886,6 +886,17 @@ def _add_next_and_epic(sub) -> None:
     lp = add_json(lsub.add_parser("remove", help="take a spec out of a composite"))
     lp.add_argument("epic", help="the composite spec ID")
     lp.add_argument("spec", help="the member spec ID")
+    lp = add_json(lsub.add_parser("move", help="move members between composites, in one write"))
+    lp.add_argument("specs", nargs="+", help="the member spec IDs")
+    lp.add_argument("--from", dest="source", metavar="PARENT",
+                    help="the composite they were seen in (omit for a spec with no parent)")
+    lp.add_argument("--to", dest="dest", metavar="PARENT",
+                    help="the composite that takes them (omit to leave them loose)")
+    lp.add_argument("--group", help="the `### N.` group (wave) of --to; created when new")
+    lp.add_argument("--after", help="comma-separated item labels of --to they wait for")
+    lp.add_argument("--as-role", dest="as_role", metavar="ROLE",
+                    help=f"role to act as ({', '.join(ROLES)}); needs --reason")
+    lp.add_argument("--reason", help="why, one line")
 
 
 def _add_inspection(sub) -> None:

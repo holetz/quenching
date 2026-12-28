@@ -620,6 +620,18 @@ def _w_link_remove(args: dict) -> list[str]:
     return ["link", "remove", _id(args, "epic", True), _id(args, "spec", True)]
 
 
+def _w_link_move(args: dict) -> list[str]:
+    specs = args.get("specs")
+    if not isinstance(specs, list) or not 1 <= len(specs) <= MAX_MEMBERS:
+        raise ToolArgs(f"`specs` must be a list of 1 to {MAX_MEMBERS} spec ids")
+    argv = ["link", "move", *(_id({"spec": s}, "spec", True) for s in specs), *_override(args)]
+    for key in ("from", "to", "group", "after"):
+        value = _text(args, key) if key in ("group", "after") else _id(args, key, False)
+        if value:
+            argv += [f"--{key}", value]
+    return argv
+
+
 def _w_discover(args: dict) -> list[str]:
     text = args.get("text")
     if not isinstance(text, str) or not text.strip() or "\n" in text or len(text) > 2000:
@@ -775,6 +787,13 @@ WRITES: dict[str, tuple] = {
         "Take a spec out of a composite; refuses while another item waits `after` it.",
         _schema({"epic": SPEC, "spec": SPEC}, ["epic", "spec"]),
         _w_link_remove, None, None, None),
+    "specs_link_move": (
+        "Move members (`specs`) between composites in ONE write: `from` is the parent they were "
+        "seen in (omit for a spec with none; refused `sp-link-moved` when it changed), `to` the one "
+        "that takes them (omit to leave them loose).",
+        _schema({"specs": {"type": "array", "items": SPEC}, "from": SPEC, "to": SPEC,
+                 "group": {"type": "string"}, "after": {"type": "string"}, **OVERRIDE},
+                ["specs"]), _w_link_move, None, None, None),
     "specs_discover": (
         "Append a `blocked:`, `unblocked:`, `decision:` or `claim:` line to the spec; a finding is "
         "`specs_write(verb=\"finding_new\")`.",
@@ -808,6 +827,7 @@ COVERS: dict[str, tuple[str, ...]] = {
     "specs_create": ("new",), "specs_section_write": ("section",), "specs_record": ("record",),
     "specs_task": ("task",), "specs_epic_add": ("epic", "add"),
     "specs_link_add": ("link", "add"), "specs_link_remove": ("link", "remove"),
+    "specs_link_move": ("link", "move"),
     "specs_discover": ("discover",), "specs_promote": ("promote",), "specs_push": ("push",),
 }
 # Where two tools serve one verb path, the CLI option that sends a call to this one: its builder

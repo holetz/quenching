@@ -3,7 +3,7 @@
 The owner of **what** `/quenching-specs po` proposes in each mode and of the guards every proposal
 obeys. The flow body ([../po.md](.agents/skills/quenching-specs/references/po.md)) owns the loop
 (open on the snapshot → run one playbook → one table → one OK → the confirmed writes); this file
-owns the proposal's shape, the guards and the six playbooks, and the body never restates them.
+owns the proposal's shape, the guards and the seven playbooks, and the body never restates them.
 The management chat of epic 732 loads §The proposal, §The guard rails and §Chat mode as its system
 prompt, so each section stands on its own.
 
@@ -51,6 +51,7 @@ shown before anything is written:
 | `specs_write(verb="assignees", spec=…, value=…)` | who works on it | `assign` |
 | `specs_write(verb="milestone", spec=…, value=…)` | the delivery date it serves | `plan` |
 | `specs_write(verb="link_add", epic=…, spec=…, after=…, group=…)` | a member of a composite | — (the flow only: outside the chat's tool contract) |
+| `specs_write(verb="link_move", specs=[…], from=…, to=…, group=…, after=…)` | members moved between composites, in one write | `plan` (the flow only: outside the chat's tool contract) |
 | `specs_write(verb="finding_new", …, stage="session", spec=…)` | a finding about the spec, kept in the registry (`finding-new`) | — (the flow only: outside the chat's tool contract) |
 | `specs_write(verb="place", batch=…)` | the milestones and projects of several specs, one commit, all or none | `plan` |
 | `specs_write(verb="note", target=<id>, subject="<subject>", reply=<id>, by="human-in-context", text=<text>)` | the person's own answer to a question, as §What is new for you rules it | `capture` |
@@ -172,6 +173,35 @@ For "preparing specs, epics and tracks per team and per person without a PO":
 - **Load per person.** `specs_read(verb="list", assignee=<person>, phase="plans", limit=200)` per member, all pages, set
   against the team's recent throughput (`specs_read(verb="flow", team=<team>)`), shows who is
   overloaded; propose moving `assignees`, never hours.
+
+## Reorganising
+
+<!-- rules -->
+
+For "group these stories", "move this under that epic", "take it out":
+
+1. **Read.** `specs_read(verb="list", phase="plans", limit=200)`, all pages, gives each spec's `level`;
+   `specs_read(verb="epic_progress", epic=<id>)` on each `epic` and `feature` in reach gives who lists
+   whom, with `group` and `after`. A release or an autopilot composite lists specs without being
+   their home: it is read over and left as it is.
+2. **Propose only with evidence.** A grouping needs a shared subject (the `## Problem`), the same
+   files (`## Impact`) or a note that says so, named in the row. No evidence, no suggestion.
+3. **One table**, one row per spec, in place of the columns of §The proposal:
+
+| # | Spec | Where it is | Where it goes | Why | What is lost |
+| --- | --- | --- | --- | --- | --- |
+
+   "What is lost" names the wave (`group`) and the `after` it has in the old parent, which do not
+   travel, or "nothing". The role is `plan`, said once under the table.
+4. **Write after the answer.** `specs_write(verb="link_move", specs=[…], from=<parent>, to=<parent>)`,
+   one call per pair of parents: it writes every parent together or nothing. `from` is the parent
+   the table showed; a spec with none goes without it; no `to` takes it out and leaves it loose.
+   Grouping into a new feature is two writes: `specs_write(verb="create", …)` with its `## Problem`,
+   placed by `link_move` under the epic when there is one, then one `link_move` of every story into it.
+   If that one is refused, the new spec is a story with no member: the report names it.
+5. **It never** moves an epic, puts a feature inside a feature, or drops an `after` of a sibling that
+   stays: the verb refuses (`sp-link-level`, `sp-epic-move-dependents`, and `sp-link-moved` when the
+   tree changed since the table), and the flow reads again instead of retrying.
 
 ## Cadence review
 
