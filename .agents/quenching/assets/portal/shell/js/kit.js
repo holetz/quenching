@@ -190,8 +190,11 @@ export function useResource(path, tick) {
   const [state, setState] = useState(() => opened(path));
   const seq = useRef(0);
   const good = useRef(null);
+  const shown = useRef(path);
+  shown.current = path;
   const load = useCallback(async (silent) => {
-    if (!path) return;
+    // Um `reload` guardado de um endereço que já saiu da tela não passa à frente da leitura do atual.
+    if (!path || path !== shown.current) return;
     const mine = ++seq.current;
     const settle = (next) => { if (mine === seq.current) setState(next); };
     try {

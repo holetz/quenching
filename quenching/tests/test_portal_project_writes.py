@@ -371,6 +371,39 @@ assert.match(one("project-head").text, /p2/);
 process.exit(0);
 """.replace("ANSWERS", json.dumps(answers)))
 
+    def test_a_write_answered_after_a_move_leaves_the_next_project_drawn(self):
+        self.assertEqual(200, self.post("project-new", {"name": "p1", "specs": [self.loose]})[0])
+        self.assertEqual(200, self.post("project-new", {"name": "p2"})[0])
+        answers = [self.get("projeto?id=" + ident) for ident in ("p1", "p2")]
+        self.node(narrow.FRAME + extension_shell.HOST + """
+const [first, second] = ANSWERS;
+let answer = null;
+const real = globalThis.fetch;
+globalThis.fetch = async (path, init) => {
+  if (init.method === "POST") await new Promise((done) => { answer = done; });
+  else if (path.includes("/portfolio/projeto?")) routes["/api/panels/portfolio/projeto"] = [path.includes("id=p2") ? second : first];
+  return real(path, init);
+};
+routes["/api/panels/portfolio/project-link"] = [{ ok: true }];
+routes["/api/panels/portfolio/projects"] = [LIST];
+const all = shell(tarefas(), { ...panel("portfolio", "Portfólio", [["projeto", "Projeto"]]), screen: ROOT + "/screens/portfolio.mjs" });
+location.hash = "#/portfolio/projeto/p1";
+await open(all);
+await rest(200);
+button("Desligar", one("project-links")).click();
+await rest();
+assert.ok(answer, "the write was not sent");
+await go("#/portfolio/projeto/p2");
+await rest(200);
+assert.match(one("project-head").text, /p2/);
+answer();
+await rest(300);
+assert.ok(!one("loading"), said());
+assert.match(one("project-head").text, /p2/);
+process.exit(0);
+""".replace("ANSWERS", json.dumps(answers))
+                  .replace("LIST", json.dumps(self.get("projects"))))
+
 
 if __name__ == "__main__":
     unittest.main()
