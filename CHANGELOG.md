@@ -13,6 +13,69 @@ owner: [`ci-cd/versioning-release.md`](docs/standards/ci-cd/versioning-release.m
 short version for a consumer: the version is published once, deliberately, as a release — never at a
 spec's own conclude — and `cq --version` is what answers which one you are running.
 
+## 14.0.0
+
+Major release about the portal's Specs screens. Every item opens in one detail panel, Portfólio is one nested table, the
+load of the Gantt is per person in hours, and projects are managed from the portal. Ranking leaves the portal and
+`/quenching-specs triage` goes: the autopilot ranks at each session.
+
+**Before you upgrade.** Run `cq deploy --write` from this version, commit what it wrote and reopen the agent sessions,
+OpenCode, the MCP servers and the portal. What changes for existing users:
+
+- Breaking: `/quenching-specs triage` is gone (3263). Give `/quenching-specs autopilot` a direction in words, such as "the
+  export report first"; it writes the ranking at the end of its step 2 and says what moved.
+- Breaking: Board, Portfólio and Marcos no longer drag or move anything (3263). They show the order the autopilot wrote, and
+  Marcos is ordered by date.
+- Breaking: no write of the core is left for a host of the portal (3263). `specs.hostWrites`, `embed(writes=("rank",))` and
+  `Caller.writes` are still accepted and grant nothing; `cq specs doctor` warns `sp-host-writes-no-effect`. The upgrade
+  action `3263-host-writes` removes the key: `cq config unset specs.hostWrites --layer project`.
+- **The spec and epic pages are gone** (3261). Their old addresses open the same item in the panel.
+- **The portal no longer creates an epic or links a spec to one** (3264). Use `/quenching-specs create`, or
+  `/quenching-specs po` to reorganise what exists.
+- **No screen of the portal marks a note as read** (3262). The PO flow does, once the person answered.
+- **The Gantt's load counts hours of a person, not items of a team** (3267). It is measured against `weeklyHours` of the
+  person, or `specs.weeklyHours`, 30 by default. Only stories with an owner or an assignee count, and a story with no
+  recorded effort is shown as estimated.
+
+**One detail panel** (3261). A story, feature, epic, milestone or project opens at the right of the screen, which keeps its
+filters and scroll. Milestone, project, owner, due and effort are changed there, over what the screen showed.
+
+**Portfólio, Projeto and Marcos** (3255, 3264, 3266, 3279). Portfólio is one table of epics, features and stories, whose selection
+bar changes the owner and the team and adds several specs to milestones and projects in one commit; an owner, a team or a
+milestone is chosen and then applied with a button. Each metric card draws its weekly series. Projeto creates, edits, pauses, concludes, links and removes projects, and creates stories and
+milestones inside one. Marcos is a table, with the detail in the panel.
+
+**Revisão and the PO flow** (3262, 3265). Revisão only reads: one card per spec with what the PO has not attended to and
+what it lacks for the Gantt, and the changes picked there become a request to copy for `/quenching-specs po`. That flow gains
+the mode `organize`, which proposes and, once confirmed, writes a reorganisation of epics, features and stories.
+
+**Verbs** (3255, 3261, 3264, 3265, 3267, 3273, 3279). `cq specs link move` changes every parent in one write or none, judged
+against the remote; it refuses an archived spec, needs the network and sends the clone's unsent writes with it. `project-set`, `owner` and `due` gain
+`--expect`, which writes only if the value is still what the caller read. `project-set` gains `--remove-project`, `place`
+takes `projects`, `flow --json` answers `series`, and full rows of `list` carry `load`. `management/v1` is 1.32.0.
+
+**Commit links** (3035). The short sha of a done task links to its commit page on GitHub or Azure DevOps, with no user or
+password of `origin` in the address; another host keeps the sha as text.
+
+**Known limits.** The request copied on Revisão lists the milestones and projects a story inherits as if they were its own;
+the PO flow shows them before it writes. The Gantt still has a button named "Priorizar no Portfólio", which only opens the
+Portfólio. The advisories of `parse5` and `minimatch` remain in the packages of the opt-in OpenCode bands, cache and quota.
+
+### Pull requests
+
+- fix(portal): Revisão groups by the milestones a story inherits, and link move refuses an archived epic (#1724, spec 3279)
+- link move refuses a spec another clone already moved, instead of leaving it in two epics (#1723, spec 3273)
+- The review screen only reads what the PO has not attended to, and teaches the PO which commands to use (#1721, spec 3262)
+- feat(portal): Projeto creates stories and milestones inside a project, and Marcos is a table ordered by date (#1722, spec 3266)
+- feat(portal): O portal liga cada tarefa feita à página do seu commit no GitHub ou no Azure DevOps (#1718, spec 3035)
+- feat(portal): The Gantt measures load per person in human hours, and its legend names only what is shown (#1717, spec 3267)
+- Every Specs screen opens the same detail panel for a story, feature, epic, milestone or project (#1720, spec 3261)
+- feat(specs): The autopilot ranks the front at each session, and the portal no longer ranks (#1719, spec 3263)
+- Portfólio shows epics, features and stories in one nested table, with charts of its indicators over time (#1716, spec 3264)
+- The PO flow reorganises epics, features and stories (#1715, spec 3265)
+- A person creates and manages projects from the board and the project screen (#1711, spec 3255)
+- Back-merge main → develop (2026-12-28) (#1713)
+
 ## 13.2.0
 
 Minor release about speed and the portal. In Claude Code a shell command starts one hook process instead of up to 20, the

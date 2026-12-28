@@ -1,5 +1,5 @@
 {
-  "version": "next",
+  "version": "14.0.0",
   "title": "Remove specs.hostWrites, which grants nothing any more",
   "runner": "agent",
   "applies": {"cq": ["config", "check", "specs.hostWrites"], "yes": 0},
