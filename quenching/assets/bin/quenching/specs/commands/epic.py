@@ -812,7 +812,8 @@ def _moved(docs: dict, remote: dict, ids: list[str], source: str | None, dest: s
             raise _no("sp-unknown-id", f"no spec with id '{spec_id}'", id=spec_id)
         held = homes(spec_id)
         if source and source not in held or not source and [c for c in held if c != dest]:
-            raise _no("sp-link-moved", f"spec {spec_id} is not where it was shown: {where(held)}",
+            raise _no("sp-link-moved", f"spec {spec_id} is not where it was shown: {where(held)}; "
+                      "nothing was moved — read it again and run the move again from there",
                       id=spec_id, homes=held)
         if dest is None:
             continue

@@ -1543,18 +1543,24 @@ class GitBackend(SpecBackend):
         self._store(apply, f"write {spec_id}")
 
     def rewrite_specs(self, judge) -> None:
-        """Several documents in ONE local pending write, judged on what each attempt holds:
-        `judge({id: info})` gets every spec of the store, answers `{id: text}` and raises to write
-        nothing."""
+        """Several documents in ONE commit sent at once: `judge({id: info})` gets every spec of
+        the store, answers `{id: text}` and raises to write nothing. It runs again on a lost push,
+        over the newer view, so it judges what the remote holds with the unsent writes over it."""
+        written: list[bool] = []
+
         def apply(snapshot):
             index = self._index(snapshot)
             snapshot._backend._texts([snapshot.blobs[path] for _, path in index.values()])
             docs = {str(i): self._derive(snapshot, i, *hit) for i, hit in index.items()}
-            return {index[int(i)][1]: guard_store_write(text, self.repo_root, docs[i]["text"],
-                                                        BackendRefusal)
-                    for i, text in judge(docs).items()}, None
+            changes = {index[int(i)][1]: guard_store_write(text, self.repo_root, docs[i]["text"],
+                                                           BackendRefusal)
+                       for i, text in judge(docs).items()}
+            if changes:
+                written.append(True)
+            return changes, None
 
-        self._store(apply, "rewrite", sync=False)
+        self._judged_again(apply, "rewrite", "a move", written,
+                           ("sp-link-", "sp-epic-", "sp-unknown-", "sp-task"))
 
     def write_spec(self, info: dict, text: str) -> None:
         self.write_specs([(info, text)])
