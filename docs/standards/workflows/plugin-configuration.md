@@ -7,7 +7,7 @@ tags: [workflows, specs, configuration, provider, plugin]
 timestamp: 2026-12-27
 audience: both
 authority: current
-source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627; the `adopt` reader by spec 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177
+source: specs 1065, 1075, 1405, 1907–1912, 2092, 2118, 2164, 2175, 2190, 2199, 2022, 1020213, 2231, 416, 430, 627, 458 — lineage in decision 0004; specs 656, 2349, 2516, 2580, 2613, 2739, 2744, 3063, 3093, 3159, 3177, 3250
 maintainer: quenching
 ---
 
@@ -152,22 +152,54 @@ folder), or a path a permission hides. A device (`/dev/null`) reads as a file le
 
 ## Writing a key
 
-`cq config set <key> <value> --layer project|local` and `cq config unset <key> --layer …` are the
+`cq config set <key> <value> --layer user|project|branch|local` and `cq config unset <key> --layer …` are the
 only writers. The value is JSON when it parses (`6`, `true`, `["a"]`) and text otherwise; it is
-validated against the registry's type, range and choices (`cq-config-value-invalid`), an unknown key
-is refused (`cq-config-key-unknown`), and a `project` key is refused in the local layer
-(`cq-config-scope-project`), as a `private` key is in the project layer (`cq-config-scope-private`;
-`unset` still removes it there). Every other key keeps its value and its place; `unset` also removes
-the blocks it leaves empty. The one interactive editor is the Configuração page of the portal (`cq portal serve`, `#/configuracao`;
-`cq specs serve` keeps its own page until epic 2689 retires it), which runs these same two verbs with a
-preview and a confirmation
-([specs-portal.md](../architecture/specs-portal.md) §The project portal). A structured catalog (`specs.subjects`, `shared.hooks`, …) is edited in
-the file. `cq config schema --values` adds each key's effective value, the source layer and the
-`path` of the file that supplied it (`null` for a default), which is what the OpenCode settings
-page reads. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
+validated against the registry's type, range and choices, and, for a structured key, against the fields its guide
+names (`cq-config-value-invalid`). An unknown key is refused (`cq-config-key-unknown`). Every other key keeps its
+value and its place; `unset` also removes the blocks it leaves empty.
+
+**The layers of a key come from its scope** (`layers_of`, in `cq config schema` as `layers`, the weakest first): `project`
+takes the project layer, and the branch one too for the keys that layer may declare; `machine` takes user, project and
+local; `either` takes user, local and project; `private` takes user and local
+(`shared.gitIdentity.allowedEmails` is a `project` key the user layer takes too). Any other pair is refused:
+`cq-config-scope-project` for a `project` key in the local layer, `cq-config-scope-private` for a `private` key in the
+project layer, and `cq-config-scope` for the rest. `unset` still removes a declaration from the user, the local and the project
+layers, where an older file may hold it.
+
+- **A file that would lose something is not rewritten**: one that is not a JSON object (`cq-config-unparseable`), or that
+  repeats a key (`cq-config-duplicate-key`).
+- **The branch layer goes straight to the store's remote**, through the store's own write, with its leak gate. A branch
+  that could not be read is never taken for an empty one (`cq-config-branch-unread`), and a repository with no such
+  layer refuses (`cq-config-no-branch`). `specs.milestones`, `specs.okrs` and `specs.projects` are elements there, each
+  with a file and a history, so the branch refuses them (`cq-config-elements`) and names the verb.
+- **`specs.people` and `specs.rolePolicy` are a person's to write**: a run of an agent is refused in every layer
+  (`cq-config-role-agent`).
+
+`cq config schema --values` adds each key's effective value, the source layer and the `path` of the file that supplied it
+(`null` for a default), what each layer declares (`declared`), the file of each layer (`layerPaths`) and the
+`warnings` of `cq config show`. The OpenCode settings page and the portal read it. `--category <id>` and `--key <prefix>` narrow the listing, and the values with it, to
 one category or one dotted prefix; an unknown category is refused (`cq-config-category-unknown`),
 and so is a `--key` prefix that matches no key (`cq-config-key-unknown`, exit 2, its `remedy` naming the
 closest keys).
+
+## The guide of the keys
+
+`quenching/config/guide/` says where each key sits on the configuration screen and what it does: `layout.json` holds the
+groups, sections and parts, each key's editor and when a change takes effect, and `pt-BR.json` and `en.json` hold the
+words. **A registry key without a place and without words in both languages fails `test_config_guide.py`**, so a new key
+arrives explained and editable. An editor names fields, never the whole shape: a field it does not know stays in the
+file as it was, and the validation judges only the fields it names.
+
+The one interactive editor is the Configuração screen of the portal (`cq portal serve`, `#/configuracao`), which edits
+every key in every layer it takes, structured catalogs included, and writes through the same functions as `set`
+([specs-portal.md](../architecture/specs-portal.md) §The project portal).
+
+## The settings of an extension
+
+`extensions.<name>` holds the settings an extension of the portal declares, in the user, project and local files and
+never on the branch. `cq config` accepts the block and says nothing about what is in it, because no command imports the
+code of a project. The portal, which has the declaration, validates and writes it, and `setting_values` of
+`quenching.portal.host` reads it ([specs-portal.md](../architecture/specs-portal.md) §The extension contract).
 
 ## The `shared.worktreeSlots` block
 

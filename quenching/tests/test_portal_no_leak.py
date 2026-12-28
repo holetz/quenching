@@ -5,6 +5,7 @@ The writes come from the server's own table, so a new one fails here until it is
 refusal it must reach. The address is a name no
 resolver knows (`.invalid`): nothing leaves the machine."""
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -37,6 +38,10 @@ TAILS = ("o detalhe está no terminal do portal",)
 WRITES = {
     "configuracao/set": ({"layer": "project", "key": "shared.language", "value": "en", "apply": True,
                           "expected": None}, "cq-config-key-unknown"),
+    "configuracao/apply": ({"changes": [{"key": "specs.tagCatalog", "layer": "branch", "action": "set",
+                                         "value": {"a": "what a means"}}],
+                            "confirm": True, "versions": {"branch": hashlib.sha256(b"").hexdigest()}},
+                           "sp-git-fetch-failed"),
     "deploy/apply": ({"modules": ["specs"], "planId": "x"}, "sp-deploy-bad-modules"),
     "okrs/objective": ({"create": True, "name": "Objective", "version": ""}, "sp-git-fetch-failed"),
     "okrs/result": ({"create": True, "objective": "o", "name": "Result", "kind": "participation", "version": ""},
@@ -64,9 +69,10 @@ WRITES = {
     "portfolio/epic-team": ({"specs": ["{a}"], "team": "t", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
     "portfolio/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
 }
-#: With no copy of the store every write of the role policy stops at the guard, which reads the remote; the three the
+#: With no copy of the store every write of the role policy stops at the guard, which reads the remote; the ones the
 #: policy does not cover stop at their own refusal.
-NO_COPY = {"configuracao/set": "cq-config-key-unknown", "deploy/apply": "sp-deploy-bad-modules",
+NO_COPY = {"configuracao/set": "cq-config-key-unknown", "configuracao/apply": "cq-config-branch-unread",
+           "deploy/apply": "sp-deploy-bad-modules",
            "revisao/read": "sp-note-unknown"}
 READS = ("/api/send", "/api/shell", "/api/search", "/api/panels/tarefas/board", "/api/panels/portfolio/portfolio")
 

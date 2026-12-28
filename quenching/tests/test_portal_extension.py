@@ -15,6 +15,7 @@ from unittest import mock
 import _paths  # noqa: F401  — must precede the `quenching` import; see its docstring
 from quenching.portal import extension as ex
 from quenching.portal import panel as pm
+from quenching.portal import settings as st
 from quenching.portal import server
 
 KIT = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell" / "js" / "kit.js"
@@ -97,7 +98,9 @@ class Contract(Case):
                              (pm.CardRow, "text state href detail"), (pm.Card, "title rows unread"),
                              (pm.SearchItem, "panel id title href text kind"), (pm.Search, "items unread"),
                              (pm.Caller, "id actions person credential"), (pm.Request, "method target headers"),
-                             (ex.Extension, "name contract panels sections files"), (ex.Section, "id title order")):
+                             (ex.Extension, "name contract panels sections files settings setting_sections"), (ex.Section, "id title order"),
+                             (st.Setting, "key type title text section part scopes default choices fields details warning unit hint minimum maximum"),
+                             (st.SettingField, "id title kind options required"), (st.SettingsSection, "id title text order")):
             self.assertLessEqual(set(fields.split()), set(kind.__dataclass_fields__), kind.__name__)
 
 

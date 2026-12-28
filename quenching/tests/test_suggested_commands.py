@@ -243,6 +243,9 @@ _WHY = {
         'components/mcp_citations.py': [
          "cq {' '.join(cli)}",
         ],
+        'config/layers.py': [
+         'cq specs {ELEMENTS[key]}',
+        ],
         'deploy/citations.py': [
          "cq {row.pillar} {' '.join(row.path)}",
         ],
@@ -273,8 +276,7 @@ _WHY = {
          "git {' '.join(args)}: {without_credentials(result.stderr).strip()[:300]}",
         ],
         'config/__init__.py': [
-         'cq config {verb} works on {config_name_for(resolve_root(args.root))}, and '
-         '{PROVIDER_ENV}={provider.name} is active',
+         'cq config {verb}',
         ],
         'git/commit.py': [
          'git commit exited {done.returncode}: {detail}',
