@@ -9,7 +9,6 @@ import contextlib
 import json
 import os
 import pathlib
-import pty
 import re
 import shlex
 import subprocess
@@ -26,7 +25,13 @@ except ModuleNotFoundError:
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
     import _paths  # noqa: F401
 
+from _tools import fake_sleep  # noqa: E402
 from scripts.toolchain import measure_contention as mc  # noqa: E402
+
+
+def setUpModule() -> None:
+    if os.name == "nt":
+        raise unittest.SkipTest("the measurement runs on POSIX only")
 
 
 class StandIn(mc.Bench):
@@ -69,7 +74,7 @@ class StandIn(mc.Bench):
 
 def measure(bench, repetitions=1):
     lines = []
-    with mock.patch.object(mc.time, "sleep", lambda _: None):
+    with fake_sleep(mc):
         code = mc.measure(bench, repetitions, say=lines.append)
     return code, "\n".join(lines)
 
@@ -322,6 +327,8 @@ class StopTests(unittest.TestCase):
 
     def ctrl_c(self, argv):
         """Run `argv` as the foreground job of a new terminal and type Ctrl-C into it."""
+        import pty  # POSIX only: the module must still load on Windows
+
         pid, terminal = pty.fork()
         if pid == 0:
             os.execvp(argv[0], argv)
