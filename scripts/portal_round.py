@@ -71,7 +71,7 @@ def _deliver(project: Path, env: dict, title: str, approved: int, done: int) -> 
          stdin="".join(f"## {name}\n\n{bodies.get(name, '- none — a seeded spec')}\n\n" for name in headings))
     day = (datetime.date.today() - datetime.timedelta(days=approved)).isoformat()
     for back, verb in ((approved, ("record", ident, "approved", "--set", "by=session", "--set", f"date={day}")),
-                       (done, ("promote", ident, "--outcome", "done", "--force"))):
+                       (done, ("promote", ident, "--outcome", "done"))):
         _run(project, env, sys.executable, "-c", SHIFTED, str(CQ.parent), str(CQ), str(back), "specs", *verb)
 
 
