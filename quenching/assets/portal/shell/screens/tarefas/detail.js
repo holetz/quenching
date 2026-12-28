@@ -176,10 +176,11 @@ function Links({ title, items, none }) {
 }
 
 // Quantos achados do registro, abertos, foram vistos nesta spec, e o comando que os lista; um store sem registro não diz nada.
-function OpenFindings({ findings }) {
+function OpenFindings({ findings, spec }) {
   if (!findings) return null;
   return html`<p class="note" data-test="open-findings">${findings.open === undefined ? tr("Achados em aberto: não lidos")
-    : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code></p>`;
+    : tr("Achados em aberto: {n}", { n: floor(findings.open, Boolean(findings.unreadable)) })} · <code>${findings.list}</code>${findings.open === 0 && !findings.unreadable ? null
+      : html` · <a href=${"#/tarefas/achados/spec=" + encodeURIComponent(spec)} data-test="findings-link">${tr("Ver os achados desta spec")}</a>`}</p>`;
 }
 
 // Uma decisão que entrou depois da aprovação, e quem a escreveu quando se sabe: a de um agente ninguém confirmou.
@@ -377,7 +378,7 @@ function Overview({ spec, onDone, onStale, open, onLink, onProjects, tick }) {
       <${EffortCard} spec=${spec} tick=${tick} />
       ${claim ? html`<${Card} title=${tr("Sessão do agente")} note=${html`<${Pill} tone="accent">${tr("Ativa")}<//>`}><p data-test="claimed">${tr("Reservada por {who}.", { who: html`<strong>${claim}</strong>` })}</p><//>` : null}
       <${Card} title=${tr("Decisões e descobertas")} data-test="findings"><${Findings} spec=${spec} limit=${FIRST_FINDINGS} retry=${onStale} />
-        <${OpenFindings} findings=${spec.findings} />
+        <${OpenFindings} findings=${spec.findings} spec=${spec.id} />
         ${spec.decisions.length + spec.discoveries.length > FIRST_FINDINGS ? html`<p class="sub-head"><button type="button" class="link-btn" onClick=${() => open("decisions")}>${tr("Ver todas")}</button></p>` : null}<//>
       <${Card}><div class="numbers">
         <div><span>${tr("Idade")}</span><strong>${spec.age_days === null ? "—" : tr("{n} d", { n: spec.age_days })}</strong></div>
@@ -522,7 +523,7 @@ export function SpecView({ id, tick }) {
         ${tab === "tasks" ? html`<${Tasks} spec=${s} retry=${spec.reload} />` : null}
         ${tab === "impact" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("impact")} empty=${tr("O impacto ainda não foi escrito.")} />` : null}
         ${tab === "design" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("design")} empty=${tr("O desenho ainda não foi escrito.")} />` : null}
-        ${tab === "decisions" ? html`<${Card} title=${tr("Decisões e descobertas")}><${Findings} spec=${s} retry=${spec.reload} /><${OpenFindings} findings=${s.findings} /><//>` : null}
+        ${tab === "decisions" ? html`<${Card} title=${tr("Decisões e descobertas")}><${Findings} spec=${s} retry=${spec.reload} /><${OpenFindings} findings=${s.findings} spec=${s.id} /><//>` : null}
         ${tab === "proof" ? html`<${Sections} spec=${s} retry=${spec.reload} sections=${of("proof")} empty=${tr("Nenhuma evidência registrada ainda.")} />` : null}
         ${tab === "history" ? html`<${History} records=${s.records} />` : null}
       </div>

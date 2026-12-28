@@ -15,24 +15,24 @@ import sys
 
 from quenching.common import machine
 from quenching.common.front import resolve_root
-from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_name_for, config_path,
-                                      DEFAULT_PROVIDER, DENYLIST_KEY, PROVIDER_ENV,
+from quenching.common.config import (LOCAL_CONFIG_FILE, config_name, config_path,
+                                      DENYLIST_KEY,
                                       STORE_KEY_IGNORED, UNREADABLE,
-                                      active_provider, denylist_declaration, find_repo_root,
+                                      denylist_declaration, find_repo_root,
                                       hidden_config, layer_warnings,
                                       local_config_path, posix_path, repository_document,
-                                      language_in, store_declaration)
+                                      language_in, store_declaration, user_config_path)
 from quenching.common.git import _git, real_git_path
-from quenching.common.io import duplicate_keys_message, keep_eol, loads_noting_duplicates, write_text
+from quenching.common.io import duplicate_keys_message, loads_noting_duplicates, write_text
 from quenching.common.output import (FINDINGS, OK, REFUSAL, NoAbbrevParser, emit, printable,
                                       refuse)
 from quenching.common.version import VERSION
-from quenching.config.effective import effective
+from quenching.config import layers
+from quenching.config.effective import declared, effective
 from quenching.config.host import build_plan, load_settings
 from quenching.config.schema import (REGISTRY, near_keys, registry_leaves, schema as key_schema,
                                      unknown_leaves, validate)
-from quenching.config.seed import (blocked_node, declares, missing_keys, seed_document, set_leaf,
-                                   unset_leaf)
+from quenching.config.seed import declares, missing_keys, seed_document
 
 
 def _render(payload: dict) -> str:
@@ -87,17 +87,8 @@ def cmd_host(args) -> int:
 
 def _file_only(verb: str, args) -> int | None:
     """Refuse a file write or audit while another provider answers: the service would not get it."""
-    provider, refusal = active_provider()
-    if provider is None:
-        return refuse(refusal, args.json)
-    if provider.name == DEFAULT_PROVIDER:
-        return None
-    return refuse({
-        "code": "cq-config-provider-not-file", "provider": provider.name,
-        "message": f"cq config {verb} works on {config_name_for(resolve_root(args.root))}, and "
-                   f"{PROVIDER_ENV}={provider.name} is active",
-        "remedy": f"unset {PROVIDER_ENV} to use the file, or change the configuration through {provider.name}",
-    }, args.json)
+    why = layers.provider_refusal(resolve_root(args.root), f"cq config {verb}")
+    return refuse(why, args.json) if why else None
 
 
 def cmd_machine(args) -> int:
@@ -305,20 +296,6 @@ def _exclude_local(repo: str) -> str | None:
     return path
 
 
-def _layer_document(path: str) -> tuple[dict | None, str | None, list[str]]:
-    """`(document, broken, duplicates)` of the file a writer is about to rewrite."""
-    if not os.path.isfile(path):
-        return {}, None, []
-    try:
-        with open(path, encoding="utf-8") as fh:
-            document, duplicates = loads_noting_duplicates(fh.read())
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-        return None, "not UTF-8" if isinstance(exc, UnicodeDecodeError) else str(exc), []
-    if not isinstance(document, dict):
-        return None, "not a JSON object", []
-    return document, None, duplicates
-
-
 def _reported_unknown(document: dict, key: str) -> bool:
     """Whether `check` reports `key`, or every leaf declared under it, as unknown. What it does not
     report some code reads, named by the registry or not, and `unset` leaves it."""
@@ -344,89 +321,59 @@ def cmd_set(args) -> int:
     and writes nothing, not even `.git/info/exclude`."""
     unset = args.cmd == "unset"
     dry_run = bool(getattr(args, "dry_run", False))
-    spec = REGISTRY.get(args.key)
+    known = layers.key_of(args.key)
     unknown = {"code": "cq-config-key-unknown", "key": args.key,
                "message": f"{args.key} is not a configuration key",
                "remedy": "`cq config schema` lists every key"}
-    if spec is None and not unset:
+    if known is None and not unset:
         return refuse(unknown, args.json)
     if args.layer == "project" and (refused := _file_only(args.cmd, args)) is not None:
         return refused
     # a mistyped private key keeps its value unsaid
-    scope = spec["scope"] if spec else REGISTRY.get(near_keys([args.key]).get(args.key), {}).get("scope")
-    if args.layer == "local" and spec and scope == "project":
-        return refuse({"code": "cq-config-scope-project", "key": args.key,
-                       "message": f"{args.key} is a project key: the team's contract, which the "
-                                  "local layer cannot set",
-                       "remedy": "write it with --layer project"}, args.json)
-    # `unset` stays open: it is how a versioned declaration is removed.
-    private = args.layer == "project" and scope == "private"
-    if private and not unset:
-        return refuse({"code": "cq-config-scope-private", "key": args.key,
-                       "message": f"{args.key} is a private key: the versioned file would publish "
-                                  "where the file it names is",
-                       "remedy": "write it with --layer local"}, args.json)
+    scope = known.scope if known else REGISTRY.get(near_keys([args.key]).get(args.key), {}).get("scope")
+    if why := layers.barred(args.key, args.layer, unset, known):
+        return refuse(why, args.json)
     value = None
     if not unset:
         value, why = validate(args.key, _parse_value(args.value))
         if why:
             return refuse({"code": "cq-config-value-invalid", "key": args.key,
                            "message": why}, args.json)
-    repo = find_repo_root(resolve_root(args.root))
-    path = local_config_path(repo) if args.layer == "local" else config_path(repo)
-    document, broken, duplicates = _layer_document(path)
-    if document is None:
-        return refuse({"code": "cq-config-unparseable", "config": path,
-                       "message": f"{path} is not a JSON object: {broken}",
-                       "remedy": "fix the file by hand; set never rewrites a file it cannot read"},
-                      args.json)
-    if duplicates:
-        return refuse({"code": "cq-config-duplicate-key", "config": path, "keys": duplicates,
-                       "message": duplicate_keys_message(path, duplicates)
-                       + "; rewriting the file would delete the earlier one",
-                       "remedy": "join the declarations of each key into one, then run it again"},
-                      args.json, [])
-    if spec is None and not _reported_unknown(document, args.key):
-        return refuse(unknown, args.json)
-    # names the node and never its value, which may be private
-    node = blocked_node(document, args.key)
-    if node is not None:
-        return refuse({"code": "cq-config-path-not-object", "config": path, "node": node,
-                       "message": f"{node} in {path} is not an object, so {args.key} cannot be "
-                                  f"{'unset' if unset else 'set'} under it; nothing was written",
-                       "remedy": f"fix {node} by hand, then run it again"}, args.json)
-    if unset:
-        changed, previous = unset_leaf(document, args.key)
-    else:
-        previous = set_leaf(document, args.key, value)
-        changed = previous != value
-    if private and previous is not None:
-        previous = "(private)"      # neither the payload nor the preview repeats the path
-    # `args.expect` is set by the portal alone: the value of this layer its preview showed.
-    if changed and not dry_run and hasattr(args, "expect") \
-            and json.dumps(previous, sort_keys=True) != json.dumps(args.expect, sort_keys=True):
-        return refuse({"code": "cq-config-changed", "key": args.key, "previous": previous,
-                       "message": f"{args.key} changed after it was read; nothing was written",
-                       "remedy": "preview it again"}, args.json)
-    excluded = None
-    if changed and not dry_run:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        text = json.dumps(document, indent=2, ensure_ascii=False) + "\n"
-        write_text(path, keep_eol(path, text))
-        if args.layer == "local":
-            excluded = _exclude_local(repo)
-    payload = {"ok": True, "key": args.key, "layer": args.layer, "path": posix_path(path),
+    root = resolve_root(args.root)
+    try:
+        layer = layers.open_layer(root, args.layer)
+        if known is None and not _reported_unknown(layer.document, args.key):
+            return refuse(unknown, args.json)
+        changed, previous = layers.change(layer, args.key, value, unset)
+        if args.layer == "project" and scope == "private" and previous is not None:
+            previous = layers.PRIVATE      # neither the payload nor the preview repeats the path
+        # `args.expect` is set by the portal alone: the value of this layer its preview showed.
+        if changed and not dry_run and hasattr(args, "expect") \
+                and json.dumps(previous, sort_keys=True) != json.dumps(args.expect, sort_keys=True):
+            return refuse({"code": "cq-config-changed", "key": args.key, "previous": previous,
+                           "message": f"{args.key} changed after it was read; nothing was written",
+                           "remedy": "preview it again"}, args.json)
+        excluded = write_layer(root, layer) if changed and not dry_run else None
+    except layers.Refused as refused:
+        return refuse(refused.err, args.json, refused.err.get("keys") and [])
+    payload = {"ok": True, "key": args.key, "layer": args.layer, "path": posix_path(layer.path),
                "action": "unset" if unset else "set", "changed": changed,
                "previous": previous, "value": value, "excluded": excluded}
     if dry_run:
         payload["dryRun"] = True
     verb = "removed from" if unset else "set in"
-    human = (f"{args.key} {verb} the {args.layer} layer ({path})" if changed
+    human = (f"{args.key} {verb} the {args.layer} layer ({layer.path})" if changed
              else f"{args.key}: nothing to change in the {args.layer} layer")
     if excluded:
         human += f"\n{LOCAL_CONFIG_FILE} added to {excluded}"
     emit(args.json, payload, human)
     return OK
+
+
+def write_layer(root: str, layer) -> str | None:
+    """Save one changed layer; the local one is kept out of git, and the answer is the file that says so."""
+    layers.save(root, layer)
+    return _exclude_local(find_repo_root(root)) if layer.name == "local" else None
 
 
 def _layer_files(root: str, layers: list[dict]) -> dict[str, str | None]:
@@ -475,9 +422,14 @@ def schema_payload(root: str, category: str | None = None, prefix: str | None = 
                                           "path": posix_path(row.get("path"))
                                           or files.get(row["source"])}
                              for row in state["values"] if not filtered or row["key"] in wanted}
+        said = declared(root)
+        payload["declared"] = {key: held for key, held in said.items() if not filtered or key in wanted}
         repo = find_repo_root(root)
-        payload["layerPaths"] = {"project": posix_path(config_path(repo)),
-                                 "local": posix_path(local_config_path(repo))}
+        payload["layerPaths"] = {"user": posix_path(user_config_path()), "project": posix_path(config_path(repo)),
+                                 "local": posix_path(local_config_path(repo)),
+                                 "branch": next((layer["path"] for layer in state["layers"]
+                                                 if layer["name"] == "branch" and layer["applies"]), None)}
+        payload["warnings"] = state["warnings"]
     return payload, None
 
 
@@ -490,9 +442,8 @@ def cmd_schema(args) -> int:
     for cat in payload["categories"]:
         lines.append(cat["title"]["en"])
         for row in (k for k in payload["keys"] if k["category"] == cat["id"]):
-            lock = "" if row["editable"] else "  (read-only)"
             line = (f"  {row['key']:<44} {row['type']:<8} {row['scope']:<8}"
-                    f" default={json.dumps(row['default'], ensure_ascii=False)}{lock}")
+                    f" default={json.dumps(row['default'], ensure_ascii=False)}")
             if args.values and row["key"] in payload["values"]:
                 got = payload["values"][row["key"]]
                 line += f"  value={json.dumps(got['value'], ensure_ascii=False)} ← {got['source']}"
@@ -540,9 +491,11 @@ def build_parser() -> argparse.ArgumentParser:
         vp.add_argument("key", help="the dotted key, as `cq config schema` names it")
         if verb == "set":
             vp.add_argument("value", help="a JSON value (6, true, [\"a\"]) or plain text")
-        vp.add_argument("--layer", choices=("project", "local"), required=True,
+        vp.add_argument("--layer", choices=layers.LAYERS, required=True,
                         help="project: .agents/quenching.json (the team's contract); local: "
-                             ".agents/quenching.local.json (this checkout, kept out of git)")
+                             ".agents/quenching.local.json (this checkout, kept out of git); user: "
+                             "~/.config/quenching/config.json (yours, in every repository); branch: the specs "
+                             "keys on the store branch, sent at once")
         vp.add_argument("--json", action="store_true", help="machine-readable output")
     kp = sub.add_parser("check", help="list the seeded keys the file lacks; with a key, say only "
                                       "whether the file declares it")

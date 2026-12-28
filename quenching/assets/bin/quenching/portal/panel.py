@@ -125,7 +125,7 @@ _SAID = {code: said for codes, said in {
     ("sp-identity-not-allowed", "sp-identity-allowlist-invalid"):
         noted("o e-mail do git não é aceito pelo projeto: ajuste a identidade do git; o detalhe está no "
               "terminal do portal"),
-    ("cq-config-value-invalid", "cq-config-key-unknown", "cq-config-scope-project", "cq-config-scope-private", "sp-settings-bad-input", "sp-settings-bad-layer", "sp-settings-refused", "cq-config-unparseable", "cq-config-path-not-object", "cq-config-too-deep", "sp-settings-output"):
+    ("cq-config-value-invalid", "cq-config-key-unknown", "cq-config-scope-project", "cq-config-scope-private", "sp-settings-bad-input", "sp-settings-bad-layer", "sp-settings-refused", "cq-config-unparseable", "cq-config-path-not-object", "cq-config-too-deep", "sp-settings-output", "cq-config-scope", "cq-config-duplicate-key", "cq-config-elements", "cq-config-role-agent", "cq-config-no-branch", "cq-config-branch-unread", "sp-settings-unwritable"):
         noted("a configuração não foi gravada: confira a chave, o valor, a camada e o arquivo; o "
               "detalhe está no terminal do portal"),
     ("sp-settings-version-missing", "sp-deploy-plan-changed", "sp-deploy-bad-plan"):
@@ -455,7 +455,8 @@ class Card:
 @dataclass(frozen=True)
 class PortalContext:
     """What a panel may read about the request: the project root, its store, whether writes are off, the language the
-    portal answers in and, under an embedding host, who is asking. An extension's panel gets no store."""
+    portal answers in and, under an embedding host, who is asking. An extension's panel gets no store, and only a panel
+    of the core gets the `settings` and the `help` the extensions declare."""
 
     root: str
     project: str
@@ -464,6 +465,8 @@ class PortalContext:
     extras: Mapping[str, Any] = field(default_factory=dict)
     caller: Caller | None = None
     language: str = DEFAULT
+    settings: Any = None
+    help: Any = None
 
 
 @dataclass(frozen=True)
