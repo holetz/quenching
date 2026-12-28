@@ -611,10 +611,12 @@ A spec reopened by a release by stages is open, not concluded. The board's step,
 rule in force, and say why they are empty when none is. The read is the activity feed and the rows already listed,
 nothing per spec.
 
-On the Gantt a line is concluded when its spec is archived and its state is delivered or abandoned (one unmerged or not
-read is not proven concluded, and stays). `shared.portal.gantt.showDone` is the starting state of "Mostrar
+On the Gantt a line is concluded when its spec is archived, whatever its pull request says, unless it is proven
+unmerged: one merged, not read or with no pull request recorded is concluded, and one shown still says its state
+("Não lida"). A feature with a story still open is not concluded. `shared.portal.gantt.showDone` is the starting state of "Mostrar
 concluídas", which shows or hides them for the visit; shown, the two rules above apply with the Gantt's keys.
-Marcos, Épicos, Times and the table follow it; Carga counts open work only. A hidden line still counts in the
+Marcos, Épicos, Times and the table follow it; Carga counts open work only, never a concluded line. Human steps are no
+specs: Marcos hides the closed ones with the concluded specs, Épicos and Times show them all. A hidden line still counts in the
 progress of its epic, feature or milestone, and an epic whose lines are all hidden keeps its row.
 
 ## The extension contract

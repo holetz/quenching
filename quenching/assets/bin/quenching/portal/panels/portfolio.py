@@ -800,8 +800,8 @@ class Portfolio(Panel):
 
     def gantt(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The planned bars, the edges between them, the critical path and the specs without a plan, narrowed by `epic`;
-        each item of `items` also carries what was recorded of its time (`recorded`) and whether it is a concluded one not to
-        be drawn (`hidden`): `done=1` or `0` shows or hides the concluded for this read, else the setting does."""
+        each item of `items` also carries what was recorded of its time (`recorded`) and whether it is concluded (`concluded`)
+        and not to be drawn (`hidden`): `done=1` or `0` shows or hides the concluded for this read, else the setting does."""
         zoom = query.get("zoom", "week") or "week"
         if zoom not in ZOOMS:
             raise Refused(422, "sp-portal-bad-input", tr("zoom deve ser {list}", list=tr(" ou ").join(ZOOMS)))
@@ -917,13 +917,15 @@ class Portfolio(Panel):
 
     @staticmethod
     def _hide(items: Mapping[str, dict], rows: Mapping[str, dict], held: Window | None) -> None:
-        """Mark `hidden` (the key is absent otherwise) each concluded item the screen does not draw: all of them when `held` is None, else the ones
-        neither rule holds. One unmerged or not read is not proven concluded, and stays. The day a spec was concluded
-        is the end of its recorded span; one with no recorded end is held by no rule."""
+        """Mark `concluded` each archived item not proven unmerged, whatever else its pull request says, and `hidden`
+        the concluded ones the screen does not draw: all of them when `held` is None, else the ones neither rule holds.
+        Both keys are absent otherwise. The day a spec was concluded is the end of its recorded span; one with no
+        recorded end is held by no rule."""
         for spec, item in items.items():
             row = rows.get(spec) or {}
-            if row.get("phase") != "archive" or item["state"] not in ("done", "dropped"):
+            if row.get("phase") != "archive" or item["state"] == "unmerged":
                 continue
+            item["concluded"] = True
             span = item["recorded"] or {}
             closed = "" if span.get("unended") else str(span.get("end") or "")
             if held is None or not held.holds(row, closed):

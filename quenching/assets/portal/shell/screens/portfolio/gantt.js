@@ -76,9 +76,11 @@ function place(axis, s) {
 const look = (s, cut) => (s.kinds.includes("planned") ? "" : s.kinds.includes("recorded") ? " rec" : " wait")
   + (cut ? " cut" : "") + (s.unended ? " unended" : "");
 const stateOf = (items) => ["blocked", "unmerged", "build", "unread", "design", "done"].find((s) => items.some((i) => i.state === s)) || "design";
-// Uma concluída que o painel manda não desenhar (`hidden`): sai das linhas e da tabela, nunca das contas. Uma feature
-// com story ainda aberta não está concluída, e fica.
-const drawn = (i) => !(i.hidden && ["done", "dropped"].includes(i.state));
+// `concluded` é a spec arquivada sem prova de que ficou sem merge, diga o que disser o estado (uma não lida também);
+// `hidden`, a concluída que o painel manda não desenhar: sai das linhas e da tabela, nunca das contas. Uma feature com
+// story ainda aberta não está concluída, e fica.
+const closed = (i) => Boolean(i.concluded) || ["done", "dropped"].includes(i.state);
+const drawn = (i) => !i.hidden;
 const visible = (rows) => rows.filter((r) => drawn(r.item));
 
 // ---- linhas por modo --------------------------------------------------------------------------------------------
@@ -119,7 +121,8 @@ export function groupsOf(data, mode, filters) {
     const work = all.filter((s) => s.level !== "release");
     const done = work.filter((s) => s.state === "done").length;
     const state = f.state === "dropped" ? f.state : all.length ? stateOf(all) : f.state;
-    return { item: { ...f, span: range, state,
+    const open = f.state !== "dropped" && !all.every(closed);
+    return { item: { ...f, span: range, state, hidden: f.hidden && !open, concluded: f.concluded && !open,
       tasks: work.length ? { done, total: work.length } : f.tasks }, units: work.length ? work : null, sub: [tr("Feature"), STATE[state], f.team, f.person].filter(Boolean).join(" · "), say: true };
   };
   const storyRow = (i) => ({ item: i, sub: [i.level === "release" ? tr("Release") : tr("Story"), i.type, STATE[i.state], i.team, i.person].filter(Boolean).join(" · "), say: true });
@@ -136,6 +139,8 @@ export function groupsOf(data, mode, filters) {
     const done = [...found.values()].filter((s) => s === "done").length;
     return range && { ...range, share: found.size ? done / found.size : 0 };
   };
+  // Fora do agrupamento por épico, uma feature com story aberta continua membro, e as stories ficam sob ela.
+  const seen = (i) => drawn(i.level === "feature" ? featureRow(i.id).item : i);
   if (mode === "epicos") {
     const byEpic = data.epics.map((e, n) => {
       const listed = Object.values(items).filter((i) => i.epics.includes(e.id));
@@ -156,13 +161,13 @@ export function groupsOf(data, mode, filters) {
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
         bar, rows: visible(rows), listed: rows.length, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
     }).filter((g) => g.listed);
-    const loose = Object.values(items).filter((i) => i.level !== "epic" && drawn(i) && !i.epics.length
+    const loose = Object.values(items).filter((i) => i.level !== "epic" && seen(i) && !i.epics.length
       && !i.features.some((f) => items[f] && items[f].epics.length));
     const rows = visible(rowsOf(loose));
     return rows.length ? [...byEpic, { key: "none", title: tr("Fora de épico"), sub: trn("{n} linha", "{n} linhas", rows.length), bar: groupBar(rows), rows }] : byEpic;
   }
   const byTeam = new Map();
-  Object.values(items).filter((i) => i.level !== "epic" && drawn(i)).forEach((i) => {
+  Object.values(items).filter((i) => i.level !== "epic" && seen(i)).forEach((i) => {
     const key = i.team || NO_TEAM;
     byTeam.set(key, [...(byTeam.get(key) || []), i]);
   });
@@ -183,7 +188,7 @@ function alsoText(data, id, here) {
 function loadRows(data, count, filters) {
   // Só o trabalho começado conta: o que espera não está na mão de ninguém.
   const items = Object.values(data.items).filter((i) => shown(i) && !shown(i).kinds.includes("waiting")
-    && !["done", "dropped"].includes(i.state) && i.person
+    && !closed(i) && i.person
     && (!filters.kind || i.type_id === filters.kind) && (!filters.team || i.team_id === filters.team));
   const byTeam = new Map();
   items.forEach((i) => {
@@ -367,8 +372,8 @@ export function GanttView({ tick }) {
       const axis = scale(dates, d.today, zoom, all.flatMap((i) => (!i.start && i.recorded ? [i.recorded.start, i.recorded.end] : [])));
       const lines = active === "carga" ? loadRows(d, count, filters).flatMap((t) => t.people.flatMap((p) => p.own)) : groups.flatMap((g) => g.rows.map((r) => r.item));
       const heads = active === "marcos" ? trn("{n} marco", "{n} marcos", groups.length) : active === "epicos" ? trn("{n} épico", "{n} épicos", groups.filter((g) => g.key !== "none").length) : trn("{n} time", "{n} times", groups.length);
-      const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.filter((r) => !["done", "dropped"].includes(r.item.state)).map((r) => r.item.id))).size)
-        : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !["done", "dropped"].includes(r.item.state)).length, 0));
+      const listed = active === "marcos" ? trn("{n} story aberta na lista", "{n} stories abertas na lista", new Set(groups.flatMap((g) => g.rows.filter((r) => !closed(r.item)).map((r) => r.item.id))).size)
+        : trn("{n} feature aberta", "{n} features abertas", groups.reduce((n, g) => n + g.rows.filter((r) => r.item.level === "feature" && !closed(r.item)).length, 0));
       return html`
       <${Checking} n=${d.checking} />
       <div class="toolbar">
@@ -386,7 +391,7 @@ export function GanttView({ tick }) {
       ${active === "carga" ? html`<${Load} data=${d} axis=${axis} count=${count} limit=${limit} filters=${filters} shut=${shut} toggle=${toggle} />` : groups.length || d.steps.length ? html`
         <section class="card card-flush" aria-label=${tr("Linha do tempo")}><${Frame} data=${d} axis=${axis} head=${HEAD[active]}
             sub=${`${heads} · ${listed}`}>
-          <${StepGroup} steps=${d.steps} missing=${!showDone} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />
+          <${StepGroup} steps=${d.steps} missing=${active === "marcos" && !showDone} axis=${axis} open=${!shut.includes("steps")} onToggle=${() => toggle("steps")} />
           ${groups.map((g) => html`<${GroupRow} key=${"g" + g.key} group=${g} axis=${axis} open=${!shut.includes(g.key)} onToggle=${() => toggle(g.key)} />
             ${shut.includes(g.key) ? null : g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom=${zoom} />`)}`)}<//>
           <div class="legend"><${Keys} group=${active === "marcos" ? tr("Marco") : active === "epicos" ? tr("Épico") : tr("Time")} /><${DatingKeys} /></div></section>`
