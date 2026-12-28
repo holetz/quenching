@@ -844,7 +844,8 @@ humanEffort: {decide: 15, review: 30, act: 0, via: human, by: ana, why: one PR, 
   more had too few earlier cases to take part in the choice.
 - **Warnings.** The answer's `warnings` say when the spec's band has a p85 coverage under 75% in
   either cut, when its complexity has fewer than 10 measured specs, when the method had no group for
-  it, and when it has no task count.
+  it, when it has no task count, and when every sample was built by one person (the actor of its
+  first `branch` or `run` record, else its owner or only assignee; a sample with none says nothing).
 - **Answer.** The `effort` read adds `p50`, `p85`, `method`, `group`, `scaledFor`, `samples`, three
   `examples` with their ids, `warnings` and `backtest` to the agent's view; `minutes` is the p50
   unless a value is fixed. It is recomputed on every read. A stored time under 0.1 or over 10080
