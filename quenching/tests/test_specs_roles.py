@@ -154,6 +154,43 @@ class TheAction(unittest.TestCase):
             with self.subTest(given=given):
                 self.assertIsNone(action_of("step-set", parser.parse_args(["step-set", "s", *given])))
 
+    def test_effort_outside_is_an_assignment_to_write_or_withdraw(self):
+        parser, _ = cli.build_parser()
+        for minutes in ("45", "0"):
+            with self.subTest(minutes=minutes):
+                args = parser.parse_args(["effort", "1", "--outside", minutes])
+                self.assertEqual("assign", action_of("effort", args))
+
+    def test_an_effort_qualifier_alone_is_not_guarded(self):
+        parser, _ = cli.build_parser()
+        for given in ([], ["--why=x"], ["--by=human-in-context"], ["--expect=v"], ["--only=agent"]):
+            with self.subTest(given=given):
+                self.assertIsNone(action_of("effort", parser.parse_args(["effort", "1", *given])))
+
+    def test_every_write_flag_of_every_guarded_verb_asks_a_role(self):
+        """Walks the parser, so a flag added to a guarded verb is guarded or named here as one that writes nothing."""
+        common = {"help", "json", "root", "as_role", "reason", "contract"}
+        writes_nothing = {
+            "record": {"expect"}, "effort": {"why", "by", "expect", "only"},
+            "team": {"expect"}, "owner": {"expect"}, "due": {"expect"},
+            "milestone-set": {"expect_due", "expect_owner"}, "okr-set": {"expect"},
+            "project-set": {"expect"}, "step-set": {"why", "by"}, "finding-return": {"plan", "by"},
+        }
+        _, sub = cli.build_parser()
+        self.assertLessEqual(set(writes_nothing), set(roles.OVERRIDE_VERBS))
+        for verb in roles.OVERRIDE_VERBS:
+            actions = sub.choices[verb]._actions
+            exempt = writes_nothing.get(verb, set())
+            self.assertLessEqual(exempt, {a.dest for a in actions}, f"{verb}: a stale exemption")
+            names = sorted(roles.RECORD_ACTIONS) if verb == "record" else [None]
+            for flag in (a for a in actions if a.option_strings and a.dest not in common | exempt):
+                value = True if flag.nargs == 0 else 0 if flag.type in (int, "int") else "x"
+                for name in names:
+                    with self.subTest(verb=verb, flag=flag.option_strings[-1], name=name):
+                        given = {a.dest: a.default for a in actions}
+                        given.update({"name": name} if name else {}, **{flag.dest: value})
+                        self.assertIsNotNone(action_of(verb, ns(**given)))
+
     def test_every_guarded_verb_carries_the_override(self):
         self.assertEqual({"new", "note", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
@@ -374,6 +411,13 @@ class TheChokePoint(GitStoreFixture):
         with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
             code, obj, _ = self.run_cli("step-set", "s", "--depends-on=Outra area", "--json")
         self.assertEqual((0, "Outra area"), (code, obj["step"]["dependsOn"]), obj)
+
+    def test_the_outside_minutes_are_refused_out_of_role_and_write_nothing(self):
+        self.configure({"people": PEOPLE, "rolePolicy": {"actions": {"assign": ["po"]},
+                                                         "agents": "enforce"}})
+        code, obj, _ = self.run_cli("effort", "1", "--outside", "45", "--json")
+        self.assertEqual((2, "sp-role-forbidden", "assign"), (code, obj.get("code"), obj.get("action")), obj)
+        self.assertIsNone(GitBackend(self.path).read_spec(1)[0]["frontmatter"].get("humanTime"))
 
     def test_a_note_is_a_capture(self):
         self.configure({"people": PEOPLE, "rolePolicy": {"actions": {"capture": ["po"]},

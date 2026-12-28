@@ -158,7 +158,7 @@ def action_of(cmd: str | None, args) -> str | None:
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "effort":
         writes = getattr(args, "clear", False) or any(
-            getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act"))
+            getattr(args, k, None) is not None for k in ("agent", "decide", "review", "act", "outside"))
         return SETTER_ACTIONS[cmd] if writes else None
     if cmd == "project-set":
         writes = getattr(args, "remove_project", False) or any(
