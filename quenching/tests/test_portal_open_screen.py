@@ -509,27 +509,30 @@ const note = (n, over = {}) => ({ id: "n" + n, target: { kind: "spec", id: "1", 
   text: "nota " + n, author: "Ana", at: "2026-01-01T10:00:00Z", unread: true, open: true, ...over });
 const notes = (...list) => ({ ...day, notes: list, reader: { known: true, name: "Ana" }, subjects: [], milestones: [], projects: [], authors: [], skipped: 0, agent: false });
 const P = "/api/panels/revisao/notes";
+const C = "/api/panels/revisao/cards";
+const cards = (...list) => ({ ...day, cards: list.length ? [{ id: "1", title: "Uma spec", notes: list, missing: [], milestones: [], projects: [] }] : [], heads: [],
+  milestones: [], projects: [], kept: true, reader: { known: true, name: "Ana" }, skipped: 0, agent: false });
 const reply = () => root.all((n) => n.localName === "textarea")[0];
 """
 
     def test_a_reply_outlives_the_note_that_left_the_list(self):
-        for screen, gone in (("[NotesCard, { kind: 'spec', id: '1' }]", "notes()"),
-                             ("[NotesCard, { kind: 'spec', id: '1' }]", "notes(...Array.from({ length: 12 }, (_, n) => note(n + 2)), note(1))"),
-                             ("[Revisao, { view: 'notas' }]", "notes(note(1, { unread: false, open: false }), note(2))"),
-                             ("[Revisao, { view: 'notas' }]", "notes()")):
+        for screen, gone in (("[NotesCard, { kind: 'spec', id: '1' }, P, notes]", "notes()"),
+                             ("[NotesCard, { kind: 'spec', id: '1' }, P, notes]", "notes(...Array.from({ length: 12 }, (_, n) => note(n + 2)), note(1))"),
+                             ("[Revisao, { view: '' }, C, cards]", "cards(note(2))"),
+                             ("[Revisao, { view: '' }, C, cards]", "cards()")):
             with self.subTest(screen=screen, gone=gone):
                 self.typing(self.NOTES + f"""
-const [Screen, props] = {screen};
-routes[P] = [notes(note(1), note(2))];
+const [Screen, props, read, answered] = {screen};
+routes[read] = [answered(note(1), note(2))];
 await draw(Screen, props, 0);
 await hit("note-reply");
 const box = reply();
 await write(box, "meio escrito");
-routes[P] = [DOWN];
+routes[read] = [DOWN];
 await draw(Screen, props, 1);
 kept(box, "meio escrito");
 assert.doesNotMatch(said(), /saiu da lista/);
-routes[P] = [{gone}];
+routes[read] = [{gone}];
 await draw(Screen, props, 2);
 kept(box, "meio escrito");
 assert.equal(/saiu da lista/.test(said()), {'false' if 'length: 12' in gone else 'true'});

@@ -103,16 +103,14 @@ class Page(unittest.TestCase):
                       '"epic-team"', '"rank"'):
             self.assertIn(write, text)
 
-    def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
+    def test_the_revisao_screen_reads_its_panel_and_marks_nothing(self):
         screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
         self.assertIn('const BASE = "/api/panels/revisao"', screen)
         self.assertEqual({"revisao"}, set(re.findall(r'"/api/panels/([a-z0-9-]+)', screen + kit.split("// ---- notas")[1])))
-        for write in ('"read"', '"message"', '"place"'):
-            self.assertIn(f"writeNote({write}", screen + kit)
-        # only a button marks: two in all (one note, the shown ones), none in an effect
-        self.assertEqual(2, (screen + kit).count('writeNote("read"'))
-        self.assertIn("ids: shown.map((n) => n.id)", screen)
+        self.assertNotRegex(screen, r"writeNote|write\(")
+        # the one write of the notes left is the reply: nothing marks
+        self.assertEqual(["message"], re.findall(r'writeNote\("([a-z-]+)"', screen + kit))
         for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
@@ -122,11 +120,6 @@ class Page(unittest.TestCase):
         self.assertIn("data.unsent", shell)
         self.assertIn('api("/api/send", { method: "POST"', shell)
         self.assertIn("Escritas só neste clone", shell)
-
-    def test_marking_the_shown_notes_leaves_the_focus_on_the_result(self):
-        screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
-        self.assertIn("result.current.focus()", screen)
-        self.assertIn('tabindex="-1" ref=${result}', screen)
 
     def test_the_refusals_of_the_verbs_read_in_portuguese_by_code(self):
         kit = (SHELL / "js" / "kit.js").read_text("utf-8")
