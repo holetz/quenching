@@ -7,7 +7,7 @@ tags: [architecture, portal, specs, security, ux]
 timestamp: 2026-12-28
 audience: both
 authority: current
-source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3078–3079, 3128, 3250, 3261–3262; epics 1768/1810, D1-A of 2026-10-30, D4 of 732
+source: specs 1769, 1812, 1814–1816, 2127, 2139–2140, 2142, 1020213, 2160, 744, 2546, 2554, 2558, 2572–2573, 2576, 2578, 2613, 2691–2695, 2744, 2753, 2760, 2790, 2795, 2803, 2941–2942, 2994, 3027–3028, 3031, 3035, 3078–3079, 3128, 3250, 3261–3262; epics 1768/1810, D1-A (2026-10-30), D4 of 732
 maintainer: quenching
 ---
 
@@ -30,6 +30,12 @@ and write is a `cq specs` verb run in process (`store_loan.verb`). Nothing else 
 `~/.claude`, no session, no other file tree, and no process is started. A change that needs data
 outside the store is not a portal change until a human decides it. What an extension reads is the host's
 own decision (§The extension contract): the core gives its panels no store.
+
+One exception, decided by a person (spec 3035): the address of `origin`, to link a done task to its commit page. The
+loan reads it with the store's own `origin_url` (`commit_pages`), and the panel gets only an `https` base rebuilt
+from the owner, project and repository names (`remote.commit_base`), never the remote's text, so no user or password
+of it leaves the server. Only a host that names itself counts (github.com, Azure DevOps); any other, an SSH alias
+included, gets none, and so does a spec of another repository. Nothing asks the remote whether the commit is there.
 
 `quenching/portal/` never imports `specs`: the store is lent to it. `cq` declares the loan in its
 `LOANS` table (`portal.store` from `quenching.specs.store_loan`, under both `LOANS["portal"]` and
@@ -423,7 +429,8 @@ o motivo ainda diz o que foi planejado para depois dele. Um épico sem data nenh
 por página, qualquer que seja o número de épicos: a leitura que a página já faz, senão uma só.
 
 **As tarefas de uma spec** (spec 3030), na aba "Tasks" do detalhe. Cada tarefa feita mostra o sha curto do commit que o store
-guarda, como texto: um link leria o endereço do remoto, fora do store (§Read scope). As abas seguem o padrão do
+guarda, com o link para a página do commit quando o `origin` é GitHub ou Azure DevOps (spec 3035, §Read scope);
+em outro host o sha fica como texto. As abas seguem o padrão do
 WAI-ARIA (setas, Home, End; só a aba escolhida na ordem do Tab). O detalhe nomeia toda seção por escrever,
 as que faltam para a spec ficar pronta primeiro; numa spec concluída, só essas.
 The panels read the level, never `workItemType`: a spec with `level: epic` is an epic and is no card on the
