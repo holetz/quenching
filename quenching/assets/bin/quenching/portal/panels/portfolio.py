@@ -700,7 +700,7 @@ class Portfolio(Panel):
         current = milestones.current(query.get("id", ""))
         linked = projetos.by_milestone(self._verb, ctx)
         cards = [{**marcos.card(m), "motive": m["motive"], "owner": m["owner"], "forecast": m["forecast"], "forecast_off": m["forecast_off"],
-                  "impediments": len(m["impediments"]), "projects": linked.get(m["id"], [])} for m in milestones.list]
+                  "impediments": marcos.blocked_count(m), "projects": linked.get(m["id"], [])} for m in milestones.list]
         base = {"milestones": cards, "selected": None, "writable": not ctx.read_only, "today": marcos.today(),
                 "specs": [], "checking": self._checking(), "cli": f"{CQ} milestones --json"}
         specs = self._open_specs(ctx)
@@ -752,6 +752,7 @@ class Portfolio(Panel):
             "done_when": current["done_when"], "epics": len(epics), "rows": rows,
             "motive": current["motive"], "text": current["text"],
             "history": marcos.history(current, people), "impediments": marcos.impediments(current),
+            "steps": projetos.step_rows(current["steps"], people),
             "shared": marcos.shared(milestones, current["id"]),
             "waiting": sum(1 for r in rows if r["waits"]), "command": marcos.ready_command(rows),
         }

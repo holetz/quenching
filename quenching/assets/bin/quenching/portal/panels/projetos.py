@@ -68,7 +68,8 @@ def step_rows(found: object, people: Mapping[str, str]) -> list[dict[str, Any]]:
              "owner": people.get(str(s["owner"]), s["owner"]) if s.get("owner") else None,
              "due": s.get("due") or None, "day": s.get("date") or s.get("due") or None,
              "by": people.get(str(s["by"]), s["by"]) if s.get("by") else None,
-             "result": s.get("result") or None, "specs": [str(i) for i in s.get("specs") or ()]}
+             "result": s.get("result") or None, "specs": [str(i) for i in s.get("specs") or ()],
+             "dependsOn": s.get("dependsOn") or None}
             for s in found or ()]
 
 
