@@ -483,6 +483,8 @@ class Portfolio(Panel):
     # ── reads ────────────────────────────────────────────────────────────────────────────
     def reads(self):
         return {"portfolio": self.portfolio, "gantt": self.gantt, "marcos": self.marcos, "projeto": self.projeto,
+                "projects": lambda ctx, _query: projetos.index(self._verb, ctx),
+                "project-form": lambda ctx, _query: projetos.options(self._verb, ctx),
                 "effort-milestone": lambda ctx, query: marcos.effort_totals(self._verb, ctx, query.get("id")),
                 "effort-project": lambda ctx, query: projetos.effort_totals(self._verb, ctx, query.get("id") or "")}
 
@@ -494,6 +496,10 @@ class Portfolio(Panel):
                 "epic-link": Action(self.epic_link, action="plan"),
                 "epic-new": Action(self.epic_new, action="capture"),
                 "epic-team": Action(self.epic_team, action="scope"),
+                "project-new": Action(self.project_new, action="plan"),
+                "project-edit": Action(self.project_edit, action="plan"),
+                "project-link": Action(self.project_link, action="plan"),
+                "project-remove": Action(self.project_remove, action="plan"),
                 "rank": Action(self.rank, action="prioritize", hosted="rank")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -634,7 +640,25 @@ class Portfolio(Panel):
             spans = self._spans(list(self._schedule(ctx).get("nodes") or ()))
             selected = projetos.view(self._verb, ctx, wanted, self._everything(ctx), spans)
         return {"projects": listed, "selected": selected, "today": marcos.today(), "checking": self._checking(),
+                # the id of the address this answers: the screen draws no project another address asked for
+                "asked": query.get("id") or "", "writable": not ctx.read_only,
                 "cli": selected["cli"] if selected else f"{CQ} projects --json"}
+
+    def _project(self, write: Callable, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        self._writable(ctx)
+        return write(tarefas.Tarefas(loan=self.loan()), ctx, body)
+
+    def project_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        return self._project(projetos.create, ctx, body)
+
+    def project_edit(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        return self._project(projetos.edit, ctx, body)
+
+    def project_link(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        return self._project(projetos.link, ctx, body)
+
+    def project_remove(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        return self._project(projetos.remove, ctx, body)
 
     def milestone_new(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         self._writable(ctx)
