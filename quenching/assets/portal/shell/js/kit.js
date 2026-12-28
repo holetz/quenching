@@ -15,6 +15,12 @@ export { LANGUAGE, byText, words, tr, trn } from "/static/js/words.js";
 // Os diálogos de projeto, usados pelo Board, pela página da spec e pela tela Projeto.
 export { SpecProjects, ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, NEW_PROJECT, STATE_WORD } from "/static/js/projects.js";
 
+export { Markdown, inline, safeHref } from "/static/js/markdown.js";
+// As peças de uma spec e de um épico (painel de detalhe e telas).
+export {
+  read, write, viewHref, Notice, toNotice, madeNotice, floor, told, Confirm, NoteForm, NoteCard, approveText, Malformed, HEADING, TAB_SECTIONS, OVERVIEW, FIRST_TASKS, FIRST_FINDINGS, unreadOf, unreadNotes, Sections, unwrittenLine, taskWord, Tasks, Links, OpenFindings, addedLine, Findings, STEP, Steps, LinkForm, OKR_WORD, OKR_BASIS, OKR_LEFT, Okrs, PART, fixedLine, rangeLine, effortSides, PinDialog, EffortCard, RECORD, History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, clip, parts, ORDER, unreadCount, storiesTold, doneOf, linesTold, stepOf, withSteps, NODE, GAP, LANE, EDGE, clamp, twoLines, rounded, laneOf, lanes, layout, nodeState, reveal, EpicGraph, Ties, BOTH, Member, daysLeft, range, Feature, FeatureDetail, Teams, NewChild, LANE_PART,
+} from "/static/js/parts.js";
+
 // A versão do contrato de painel e kit que uma extensão declara, a mesma de `quenching/portal/extension.py`: tirar ou
 // mudar o que uma extensão usa daqui move o primeiro número, acrescentar move o segundo.
 export const CONTRACT = "1.4";
@@ -317,6 +323,8 @@ export const SEGMENT_WORD = {
 };
 
 // Os painéis cujo resumo falhou ou veio parcial: o que eles contariam não é "nada". Um que ninguém configurou não falhou.
+// O endereço de um item no painel: a tela de agora, com o item (`spec`, `milestone` ou `project`) aberto ao lado.
+export const detailHref = (kind, id) => `${location.hash.split("?")[0] || "#/"}?d=${kind}:${encodeURIComponent(id)}`;
 export const unreadPanels = (panels) => panels
   .filter(({ summary: s }) => !s.unset && (s.partial || (s.state === "unknown" && Boolean(s.reason)))).map((p) => p.title);
 

@@ -21,7 +21,7 @@ const dayMonth = (d) => d || "";
 """
 #: Names the screens import that the stubs above already define.
 OWN = ("html", "plural", "dayMonth")
-COUNTS = re.findall(r"^export (const (floor|told) = .*)$", (SCREENS / "tarefas" / "detail.js").read_text("utf-8"), re.M)
+COUNTS = re.findall(r"^export (const (floor|told) = .*)$", (SCREENS.parent / "js" / "parts.js").read_text("utf-8"), re.M)
 
 
 def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
@@ -88,7 +88,7 @@ assert.equal(isDone({...row, open_releases: 1}), false);
 """)
 
     def test_a_feature_of_the_epic_screen_labels_its_release_and_counts_it_apart(self):
-        run("tarefas/epic.js", """
+        run("../js/parts.js", """
 const stories = [{label: "S1", level: "story", done: true, lane: "done"},
                  {label: "S2", level: "release", done: false, lane: "blocked"}];
 assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
@@ -96,7 +96,7 @@ assert.match(Member({m: stories[1]}), /LevelTag level="release"/);
 """)
 
     def test_days_left_counts_from_the_local_date(self):
-        run("tarefas/epic.js", """
+        run("../js/parts.js", """
 process.env.TZ = "America/Sao_Paulo";
 const Real = Date;
 globalThis.Date = class extends Real { constructor(...a) { super(...(a.length ? a : ["2026-01-09T23:30:00-03:00"])); } };
@@ -104,7 +104,7 @@ assert.equal(daysLeft("2026-01-10"), " · faltam 1 dia");
 """)
 
     def test_a_team_with_only_a_release_stays_in_the_epic_screen(self):
-        run("tarefas/epic.js", """
+        run("../js/parts.js", """
 const shown = Teams({teams: [{name: "T", total: 0, done: 0, releases: 1, people: ["Ana"], busy: []}]});
 assert.match(shown, /0 stories · 0 concluídas · 1 release/);
 assert.doesNotMatch(shown, /NaN/);
@@ -124,7 +124,7 @@ assert.equal(total(row), 2);
 """)
 
     def test_the_epic_screen_counts_an_unread_story_apart_from_design(self):
-        run("tarefas/epic.js", """
+        run("../js/parts.js", """
 const stories = [{label: "S1", done: false, lane: "unread"}];
 assert.match(Feature({id: "1", stories, open: false}), /1 não lida/);
 assert.deepEqual(parts(stories).filter(([, n]) => n), [["unknown", 1]]);
@@ -169,7 +169,7 @@ assert.equal(group.sub, "sem specs");
 """)
 
     def test_a_feature_of_the_epic_screen_reaches_the_whole(self):
-        run("tarefas/epic.js", """
+        run("../js/parts.js", """
 const stories = [{label: "S1", done: true, lane: "done"}, {label: "S2", done: false, dropped: true, lane: "dropped"}];
 assert.match(Feature({id: "1", stories, open: false}), /1 de 1 story · 100%/);
 assert.match(Member({m: stories[1]}), /Abandonada/);
@@ -219,7 +219,7 @@ class RefusedNote(unittest.TestCase):
     """A refused note keeps what was typed and says why inside the form (spec 2973)."""
 
     def form(self, body: str) -> None:
-        run("tarefas/detail.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef", "useSendKey"))
+        run("../js/parts.js", NOTE + body, HOOKS, ("html", "api", "useState", "useRef", "useSendKey"))
 
     def test_a_refusal_keeps_the_text_and_does_not_close_the_form(self):
         self.form("""
@@ -257,7 +257,7 @@ class SpecTasks(unittest.TestCase):
     """The summary of a spec shows the tasks around the next open one (spec 3030)."""
 
     def tasks(self, body: str) -> None:
-        run("tarefas/detail.js", TASKS + body, STUBS + "const inline = (t) => t;\n", (*OWN, "inline"))
+        run("../js/parts.js", TASKS + body, STUBS + "const inline = (t) => t;\n", (*OWN, "inline"))
 
     def test_the_summary_shows_the_next_open_task_and_says_how_many_are_left_out(self):
         self.tasks("""
@@ -315,7 +315,7 @@ class SpecTabs(unittest.TestCase):
     """The tabs of a spec follow the WAI-ARIA tabs pattern (spec 3030)."""
 
     def tabs(self, body: str) -> None:
-        run("tarefas/detail.js", TABS + body, HOOKS, ("html", "api", "useState", "useRef"))
+        run("../js/parts.js", TABS + body, HOOKS, ("html", "api", "useState", "useRef"))
 
     def test_the_arrows_home_and_end_pick_the_tab_and_move_the_focus(self):
         self.tabs("""
@@ -348,7 +348,7 @@ class SpecMissing(unittest.TestCase):
     """The header of a spec names every section still to write, the required ones first (spec 3030)."""
 
     def missing(self, body: str) -> None:
-        run("tarefas/detail.js", MISSING + body)
+        run("../js/parts.js", MISSING + body)
 
     def test_the_required_ones_come_first_and_the_others_follow(self):
         self.missing("""
@@ -376,7 +376,7 @@ class Roles(unittest.TestCase):
                         self.assertIn(f'"{panel.id}/{name}"', shell)
 
     def test_the_decision_of_a_spec_offers_only_what_the_role_allows(self):
-        run("tarefas/detail.js", """
+        run("../js/parts.js", """
 const spec = (denied) => ({waiting: {kind: "approval"}, writable: true, can_approve: true, tasks: [], denied});
 const buttons = (denied) => ["approve", "ask-change"].filter((n) => Decision({spec: spec(denied)}).includes(`data-test="${n}"`));
 assert.deepEqual(buttons(undefined), ["approve", "ask-change"]);
