@@ -159,3 +159,19 @@ def effective(root: str, repository: dict | None = None) -> dict:
     return {"layers": [{"name": "default", "path": None, "present": True, "unparseable": None},
                        user_info, repo_info, local_info, branch_info],
             "values": [rows[key] for key in sorted(rows)], "warnings": warnings}
+
+
+def declared(root: str) -> dict[str, dict[str, object]]:
+    """`{key: {layer: value}}` of what each layer declares, in force or not; `project` names the repository's file. A
+    private key the versioned file declares says so and not its value."""
+    repository, _ = _read_repository(root)
+    branch, info = _branch_layer(root, repository)
+    out: dict[str, dict[str, object]] = {}
+    for layer, document in (("user", _load_user_layer()["namespaces"]), ("project", repository),
+                            ("branch", {"specs": branch} if info["applies"] else {}),
+                            ("local", _load_local_layer(find_repo_root(root))["namespaces"])):
+        for key, value in registry_leaves({name: held for name, held in document.items()
+                                           if name in (*NAMESPACES, "backend")}):
+            hidden = layer == "project" and scope_of(key) == "private"
+            out.setdefault(key, {})[layer] = "(private)" if hidden else value
+    return out
