@@ -1798,5 +1798,10 @@
   "Sem previsão: o épico não está em marco, e só os marcos têm lugar na fila.": "No forecast: the epic is in no milestone, and only milestones have a place in the queue.",
   "`since` é uma data AAAA-MM-DD": "`since` is a YYYY-MM-DD date",
   "Sem previsão: parte do que falta está fora de marcos.": "No forecast: part of what is left is in no milestone.",
-  "Sem previsão: o marco \"{name}\" não tem previsão.": "No forecast: the milestone \"{name}\" has no forecast."
+  "Sem previsão: o marco \"{name}\" não tem previsão.": "No forecast: the milestone \"{name}\" has no forecast.",
+  "escolha passar o marco à frente ou acrescentar specs": "choose to move the milestone ahead or to add specs",
+  "passe o marco \"{name}\" à frente na fila": "move the milestone \"{name}\" ahead in the queue",
+  "acrescente {n} spec ao marco \"{name}\"": "add {n} spec to the milestone \"{name}\"",
+  "acrescente {n} specs ao marco \"{name}\"": "add {n} specs to the milestone \"{name}\"",
+  "`add` vai de 1 a {max}": "`add` goes from 1 to {max}"
 }

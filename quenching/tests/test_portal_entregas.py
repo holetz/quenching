@@ -21,7 +21,7 @@ class Panel(unittest.TestCase):
         panel = entregas.PANEL
         self.assertIsNone(pm.check(panel))
         self.assertEqual((panel.section, panel.screen, set(panel.writes())), ("work", True, set()))
-        self.assertEqual(set(panel.reads()), {"entregas"})
+        self.assertEqual(set(panel.reads()), {"entregas", "simulate"})
         ids = [p.id for p in all_panels()]
         self.assertEqual(ids.index("portfolio") + 1, ids.index("entregas"))
 
@@ -83,6 +83,28 @@ class Deliveries(MarcosCase):
         self.assertEqual(row["due"], cards["primeiro"]["due"])
         self.assertEqual(row["forecast"]["date"], cards["primeiro"]["forecast"]["date"])
 
+    def test_a_simulation_shows_each_milestone_before_and_after_and_asks_the_po(self):
+        answer = self.deliveries.simulate(self.ctx, {"milestone": "segundo", "ahead": "1", "add": "3"})
+        said = self.cli("forecast", "--what-if", "order=segundo", "--what-if", "add:segundo=3", "--seed", "1")
+        worse = {r["id"]: r["worse"] for r in said["forecast"]["milestones"]}
+        self.assertTrue(answer["ok"])
+        self.assertEqual({r["id"]: r["worse"] for r in answer["rows"]}, worse)
+        before = self.panel.marcos(self.ctx, {})["milestones"]
+        for row in answer["rows"]:
+            card = next(m for m in before if m["id"] == row["id"])
+            if card["forecast"]:
+                self.assertEqual(row["before"]["date"], card["forecast"]["date"])
+        self.assertEqual(answer["command"], '/quenching-specs po passe o marco "Segunda data" à frente na fila; '
+                                            'acrescente 3 specs ao marco "Segunda data"')
+
+    def test_a_simulation_that_asks_nothing_or_names_no_milestone_refuses(self):
+        for query, status in (({"milestone": "segundo"}, 422), ({"milestone": "nenhum", "ahead": "1"}, 404),
+                              ({"milestone": "segundo", "add": "1001"}, 422), ({"milestone": "--x", "ahead": "1"}, 422),
+                              ({"milestone": "segundo", "add": "²"}, 422)):
+            with self.subTest(query=query), self.assertRaises(pm.Refused) as caught:
+                self.deliveries.simulate(self.ctx, query)
+            self.assertEqual(caught.exception.status, status)
+
     def test_a_bad_choice_or_date_refuses(self):
         for query in ({"by": "spec"}, {"since": "ontem"}, {"since": "2026-13-01"}, {"since": "20260101"}):
             with self.subTest(query=query), self.assertRaises(pm.Refused) as caught:
@@ -140,10 +162,11 @@ class OverTheStore(git_store.GitStoreFixture):
         later = self.panel.entregas(self.ctx, {"since": "2099-01-01"})["changes"]
         self.assertEqual(later, {"moved": [], "delivered": [], "opened": [], "closed": []})
 
-    def test_reading_leaves_the_store_at_the_same_commit(self):
+    def test_reading_and_simulating_leave_the_store_at_the_same_commit(self):
         tip = self.remote_tip()
         for query in ({}, {"by": "epic"}, {"since": "2026-01-01"}):
             self.panel.entregas(self.ctx, query)
+        self.panel.simulate(self.ctx, {"milestone": "b", "ahead": "1", "add": "2"})
         self.assertEqual(self.remote_tip(), tip)
 
 

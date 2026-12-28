@@ -2,7 +2,8 @@
 
 It only reads. The milestones are `marcos.Milestones`, so their date, forecast and situation are the ones of the Marcos
 screen and of the detail panel; the epic counts are the Portfólio's (`Portfolio._rows`). Steps come from `cq specs
-steps`, the effort of an epic from `cq specs status <epic> --effort`. No row carries the title of a spec: an epic is named by its title, the name of the delivery."""
+steps`, the effort of an epic from `cq specs status <epic> --effort`, and the simulation from the forecast's what-if,
+which writes nothing. No row carries the title of a spec: an epic is named by its title, the name of the delivery."""
 from __future__ import annotations
 
 import re
@@ -10,15 +11,18 @@ from datetime import date
 from typing import Any, Mapping
 
 from quenching.common.lent import borrow
+from quenching.common.output import shell_line
 from quenching.portal.panel import Link, Panel, PortalContext, Refused
 from quenching.portal.panels import marcos, portfolio, tarefas
 from quenching.portal.panels.reading import abandoned, checking, level_of
-from quenching.portal.words import noted, tr
+from quenching.portal.words import noted, tr, trn
 from quenching.specs.steps import HOLDING
 
 STORE = "portal.store"
 CQ = "cq specs"
 KINDS = ("milestone", "epic")
+#: The most specs a simulation adds to a milestone, the bound of `forecast --what-if`.
+MAX_ADD = 1000
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
@@ -58,7 +62,7 @@ class Entregas(Panel):
         return payload
 
     def reads(self):
-        return {"entregas": self.entregas}
+        return {"entregas": self.entregas, "simulate": self.simulate}
 
     # ── the screen ───────────────────────────────────────────────────────────────────────
     def entregas(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
@@ -216,9 +220,62 @@ class Entregas(Panel):
         return {"moved": newest(moved), "delivered": newest(delivered), "opened": newest(opened),
                 "closed": newest(closed)}
 
+    # ── the simulation ───────────────────────────────────────────────────────────────────
+    def simulate(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
+        """What putting `milestone` ahead (`ahead=1`), or adding `add` specs to it, does to every milestone's date.
+        Nothing is written; `command` asks the PO flow for the change."""
+        ident = marcos.milestone_id(query.get("milestone"))
+        declared = self._verb(ctx, "milestones").get("milestones") or []
+        open_ones = {str(m["id"]): m for m in declared if not m.get("delivered")}
+        if ident not in open_ones:
+            raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=ident))
+        ahead, text = query.get("ahead") == "1", str(query.get("add") or "")
+        add = 0
+        if text:
+            if not (text.isascii() and text.isdigit() and len(text) <= 4 and 1 <= int(text) <= MAX_ADD):
+                raise Refused(422, "sp-portal-bad-input", tr("`add` vai de 1 a {max}", max=MAX_ADD))
+            add = int(text)
+        if not (ahead or add):
+            raise Refused(422, "sp-portal-bad-input", tr("escolha passar o marco à frente ou acrescentar specs"))
+        items, asks = [], []
+        name = str(open_ones[ident].get("name") or ident)
+        if ahead:
+            ordered = sorted((m for m in open_ones.values() if m.get("order") is not None and str(m["id"]) != ident),
+                             key=lambda m: m["order"])
+            items.append("order=" + ",".join([ident, *(str(m["id"]) for m in ordered)]))
+            asks.append(tr('passe o marco "{name}" à frente na fila', name=name))
+        if add:
+            items.append(f"add:{ident}={add}")
+            asks.append(trn('acrescente {n} spec ao marco "{name}"', 'acrescente {n} specs ao marco "{name}"', add,
+                            name=name))
+        block = marcos.what_if(self._verb, ctx, items)
+        rows = []
+        for row in block.get("milestones") or ():
+            before, after = row.get("before"), row.get("after")
+            if str(row["id"]) not in open_ones or not after:
+                continue
+            due = after.get("due")
+            late = bool(due) and after["p85"] is not None and after["p85"] > due
+            was_late = bool(before) and before["p85"] is not None and bool(due) and before["p85"] > due
+            rows.append({"id": str(row["id"]), "name": str(open_ones[str(row["id"])].get("name") or row["id"]),
+                         "due": due, "before": _side(before), "after": _side(after), "worse": bool(row.get("worse")),
+                         "loses": late and not was_late})
+        return {"ok": block.get("status") == "ok", "milestone": ident, "rows": rows,
+                "command": po_command("; ".join(asks)),
+                "cli": shell_line(["cq", "specs", "forecast",
+                                   *(p for i in items for p in ("--what-if", i)), "--json"])}
+
+
 def _left(total: Mapping[str, Any]) -> dict[str, Any]:
     """The effort still ahead of one scope, in minutes, agent and person apart; None where nothing has a basis."""
     return {side: (total.get(side) or {}).get("ahead") for side in ("agent", "human")}
+
+
+def _side(side: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if not side:
+        return None
+    chance = side.get("probabilityByDue")
+    return {"date": side.get("p85"), "chance": None if chance is None else round(float(chance) * 100)}
 
 
 PANEL = Entregas()
