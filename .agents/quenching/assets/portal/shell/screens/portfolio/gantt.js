@@ -262,7 +262,15 @@ function BarTable({ bars, lines, steps }) {
 // ---- quadro -----------------------------------------------------------------------------------------------------
 
 export function Frame({ data, axis, head, sub, children }) {
-  return html`<div class="gantt" data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
+  // Onde hoje não cabe (tela estreita), a linha do tempo abre rolada até ele; depois a rolagem é de quem lê.
+  const toToday = (el) => {
+    if (!el?.dataset || el.dataset.placed === data.zoom) return;   // sem `dataset`, não há rolagem
+    el.dataset.placed = data.zoom;
+    // Depois do quadro pintado: na primeira chamada a largura do conteúdo ainda pode não existir.
+    const place = () => { el.scrollLeft = Math.max(0, axis.x(parse(data.today)) - (el.clientWidth - LEFT) * 0.75); };
+    (globalThis.requestAnimationFrame || ((run) => run()))(place);
+  };
+  return html`<div class="gantt" ref=${toToday} data-test="gantt" tabindex="0" role="region" aria-label=${tr("Linha do tempo das specs")}>
     <div class="gantt-inner" style=${{ minWidth: LEFT + axis.width + "px" }}>
       <div class="gantt-today" data-test="today-line" data-today=${data.today} style=${{ left: LEFT + axis.x(parse(data.today)) + "px" }}><span>${tr("hoje · {date}", { date: shortDate(data.today) })}</span></div>
       <div class="gantt-head"><div class="gantt-left">${head}<span class="sub">${sub}</span></div>
