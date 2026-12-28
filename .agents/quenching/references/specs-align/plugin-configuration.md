@@ -109,11 +109,16 @@ git through `.git/info/exclude`. Each key carries a **scope** in the registry
 | `private` | the first of: the local layer, the primary checkout's local layer (from a linked worktree), the user layer; the versioned file is refused (`shared.denylistFile`) or ignored (`shared.machineGuard`) | `shared.denylistFile`, `shared.machineGuard` |
 | `project` | ignored and named in `localConfig.ignored` | everything else — the team's contract |
 
-`.agents/quenching/bin/cq config set --layer "project|local" <key> <value>` and `unset <key> --layer …`
-are the only writers: each validates the value against the registry, refuses a `project` key in
-the local layer (`cq-config-scope-project`) and a `private` one in the project layer
-(`cq-config-scope-private`), keeps every other key and its order, and adds the
-local file to `.git/info/exclude` on its first write. `.agents/quenching/bin/cq config show --effective`
+`.agents/quenching/bin/cq config set --layer "user|project|branch|local" <key> <value>` and `unset <key> --layer …`
+are the only writers. Each takes the layers `.agents/quenching/bin/cq config schema` lists in the key's `layers`, and refuses the
+others: a `project` key in the local layer (`cq-config-scope-project`), a `private` one in the project layer
+(`cq-config-scope-private`), any other pair (`cq-config-scope`). `branch` writes the `specs` keys of the store branch
+straight to its remote; `specs.milestones`, `specs.okrs` and `specs.projects` are refused there (`cq-config-elements`),
+because each entry has its own verb. `specs.people` and `specs.rolePolicy` are a person's to write
+(`cq-config-role-agent`). A write validates the value, keeps every other key and its order, and adds the
+local file to `.git/info/exclude` the first time. A person edits every key, structured ones included, on the
+Configuração screen of `cq portal serve`; `extensions.<name>` holds the settings an extension of the portal declares,
+edited there and read by the extension. `.agents/quenching/bin/cq config show --effective`
 names the layer each value came from, `local` included.
 
 `cq doctor --setup` previews a minimal file from the installed fronts and `--write` confirms it; prefer `.agents/quenching/bin/cq config init`.
