@@ -436,7 +436,7 @@ passes the same token, Origin, `--read-only` and role policy as any write. There
 list: `InboxItem` has no `role` and no panel emits one. The panel `portfolio` (`portal/panels/portfolio.py`, section
 `work`, order 20, ported from `panels/portfolio.py`) reads through `store_loan.verb`: `portfolio`
 (one list, `rows`, of every open epic, feature, story and release, in the order of the table, each with its `level`, its
-`parent` and `also`, §The one table of the Portfólio; and `indicators`, §The metric cards, from `cq specs flow` read at
+`parent` and `also`, the one table described below; and `indicators`, the metric cards described below, from `cq specs flow` read at
 most every 10 minutes, each left out when the store has too little history) and `gantt?epic=&zoom=` (the bars, the edges, the critical path,
 the milestones with their scope and every spec a row can name, from `cq specs schedule --all`, because the default
 selection keeps only specs with an edge of their own). A planned date is the schedule's own `start`, `target` or

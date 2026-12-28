@@ -268,7 +268,7 @@ const {{ html, render"""
 const { default: Portfolio } = await import(ROOT + "/screens/portfolio.mjs");
 routes["/api/panels/portfolio/portfolio"] = [DATA];
 await show(html`<${Portfolio} view="" tick=${0} />`);
-const said = (id) => by("epic-progress", page.all((n) => n.attrs["data-epic"] === id)[0])[0].text.replace(/\\s+/g, " ");
+const said = (id) => by("progress", page.all((n) => n.attrs["data-row"] === id)[0])[0].text.replace(/\\s+/g, " ");
 assert.match(said(FLOORED), new RegExp(FLOOR));
 assert.match(said(WHOLE), new RegExp(PLAIN));
 assert.doesNotMatch(said(WHOLE), /ao menos|at least/);

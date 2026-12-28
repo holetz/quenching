@@ -4,6 +4,7 @@ import json
 import unittest
 from unittest import mock
 
+import _paths  # noqa: F401
 from quenching.specs import backends as backends_mod
 from quenching.specs.backends.git import GitBackend
 
