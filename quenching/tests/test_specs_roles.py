@@ -136,6 +136,24 @@ class TheAction(unittest.TestCase):
         for cmd in ("add", "remove"):
             self.assertIsNone(action_of("link", ns(link_cmd=cmd)), cmd)
 
+    def test_every_write_flag_of_step_set_asks_the_role_of_capturing(self):
+        """Walks the parser, so a flag added to `step-set` is guarded or named here as one that writes nothing."""
+        writes_nothing = {"help", "json", "root", "why", "by", "as_role", "reason", "contract"}
+        parser, sub = cli.build_parser()
+        flags = [a for a in sub.choices["step-set"]._actions if a.option_strings and a.dest not in writes_nothing]
+        self.assertIn("depends_on", {a.dest for a in flags})
+        for flag in flags:
+            option = flag.option_strings[-1]
+            for given in ([option],) if flag.nargs == 0 else ([f"{option}=2099-01-01"], [f"{option}="]):
+                with self.subTest(given=given):
+                    self.assertEqual("capture", action_of("step-set", parser.parse_args(["step-set", "s", *given])))
+
+    def test_step_set_without_a_write_flag_is_not_guarded(self):
+        parser, _ = cli.build_parser()
+        for given in ([], ["--why=x"], ["--by=human-in-context"], ["--json"]):
+            with self.subTest(given=given):
+                self.assertIsNone(action_of("step-set", parser.parse_args(["step-set", "s", *given])))
+
     def test_every_guarded_verb_carries_the_override(self):
         self.assertEqual({"new", "note", "record", *roles.SETTER_ACTIONS}, set(roles.OVERRIDE_VERBS))
         self.assertEqual(set(ACTIONS), set(roles.COVERS))
@@ -343,6 +361,19 @@ class TheChokePoint(GitStoreFixture):
 
     def priority(self) -> dict | None:
         return GitBackend(self.path).read_spec(1)[0]["frontmatter"].get("priority")
+
+    def test_depends_on_alone_is_refused_out_of_role_and_admitted_in_role(self):
+        self.configure({"people": PEOPLE, "rolePolicy": {"actions": {"capture": ["po"]},
+                                                         "agents": "enforce"}})
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("step-set", "s", "--name", "n", "--add", "1", "--json")
+        self.assertEqual(0, code, obj)
+        for value in ("Outra area", ""):
+            code, obj, _ = self.run_cli("step-set", "s", f"--depends-on={value}", "--json")
+            self.assertEqual((2, "sp-role-forbidden", "capture"), (code, obj.get("code"), obj.get("action")), obj)
+        with mock.patch.dict(os.environ, {"QUENCHING_ACTOR": "ana"}):
+            code, obj, _ = self.run_cli("step-set", "s", "--depends-on=Outra area", "--json")
+        self.assertEqual((0, "Outra area"), (code, obj["step"]["dependsOn"]), obj)
 
     def test_a_note_is_a_capture(self):
         self.configure({"people": PEOPLE, "rolePolicy": {"actions": {"capture": ["po"]},
