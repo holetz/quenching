@@ -191,7 +191,7 @@ def _write(board, ctx: PortalContext, argv: list[str], body: Mapping[str, Any]) 
         if refusal == "sp-project-changed":
             current = payload.get("current") or {}
             people = marcos.people_names(board._verb(ctx, "config"))
-            said = {"name": lambda v: v, "goal": lambda v: v, "owner": lambda v: people.get(v, v),
+            said = {"name": lambda v: f"“{v}”", "goal": lambda v: f"“{v}”", "owner": lambda v: people.get(v, v),
                     "state": _state_word}
             now = "; ".join(f"{tr(_FIELD[k])}: {said[k](current[k]) if current.get(k) else '—'}"
                             for k in payload.get("changed") or () if k in said)
@@ -199,7 +199,7 @@ def _write(board, ctx: PortalContext, argv: list[str], body: Mapping[str, Any]) 
                                            "Agora está assim: {now}. Confira e envie de novo", now=now),
                           {"current": current})
         if refusal == "sp-project-linked":
-            linked = "; ".join(f"{tr(_KIND[k])}: {', '.join(v)}"
+            linked = "; ".join(f"{tr(_KIND[k])}: {', '.join('#' + i if k in ('epics', 'specs') else i for i in v)}"
                                for k, v in (payload.get("linked") or {}).items() if k in _KIND)
             raise Refused(409, refusal, tr("o projeto ainda liga {linked}, e nada foi removido: desligue antes, ou "
                                            "conclua ou pause o projeto", linked=linked))
