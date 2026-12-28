@@ -85,8 +85,10 @@ class Page(unittest.TestCase):
     def test_the_tarefas_screen_routes_its_views_and_talks_only_to_its_panel(self):
         text = "".join(p.read_text("utf-8") for p in [SHELL / "screens" / "tarefas.js",
                                                      *(SHELL / "screens" / "tarefas").glob("*.js")])
+        capture = (SHELL / "js" / "capture.js").read_text("utf-8")      # the Board's dialog, shared with the Portfólio
         self.assertIn('const BASE = "/api/panels/tarefas"', text)
-        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"tarefas"})
+        self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text + capture)), {"tarefas"})
+        text += capture
         for view in ('"spec"', '"epic"', '"epics"', '"decide"'):
             self.assertIn(view, text)
         for write in ('"rank"', '"capture"', '"note"', '"approve"', '"child-new"'):

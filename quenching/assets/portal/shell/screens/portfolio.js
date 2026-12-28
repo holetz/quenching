@@ -4,7 +4,7 @@
 // /static/screens/portfolio/ (a tela é servida em /screens/portfolio.js, então os imports são absolutos).
 import {
   html, useState, useResource, ResourceView, Page, Kpi, Pill, Tag, TypeTag, Icon, LEVEL_WORD, SegBar, Segmented, SearchField,
-  Select, StepPill, MultiPick, projectLabel, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
+  Select, StepPill, MultiPick, projectLabel, CaptureDialog, shortDate, dayMonth, may, RoleNote, HEALTH, byText, tr, trn,
 } from "/static/js/kit.js";
 import { GanttView } from "/static/screens/portfolio/gantt.js";
 import { MarcosView } from "/static/screens/portfolio/marcos.js";
@@ -188,15 +188,23 @@ function PortfolioView({ tick }) {
   const [held, setHeld] = useState(null);   // a última leitura, para trocar de projeto sem apagar a tabela
   const data = res.data || (res.loading ? held : null);
   if (res.data && res.data !== held) setHeld(res.data);
+  const [capturing, setCapturing] = useState(false);
+  const [made, setMade] = useState(null);
+  const chosen = data && data.writable && may(data, "tarefas/project-link") ? data.projects.find((p) => p.id === project) : null;
   return html`<${Page} crumbs=${[{ text: tr("Specs") }, { text: tr("Portfólio") }]} title=${tr("Portfólio")}
       lead=${tr("Épicos, features e stories numa só tabela, em ordem de prioridade, com o que está dentro de cada um aninhado embaixo. Agrupe por time, marco ou trimestre.")}
-      actions=${html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>`}>
+      actions=${html`<a class="btn" href="#/portfolio/gantt">${tr("Ver no Gantt")}</a>
+        ${data && data.writable && may(data, "tarefas/capture") ? html`<button type="button" class="btn primary" data-test="capture-open" onClick=${() => setCapturing(true)}>${tr("Nova story")}</button>` : null}`}>
+    ${capturing && data ? html`<${CaptureDialog} subjects=${data.subjects} defaultSubject=${data.default_subject} project=${chosen} onClose=${() => setCapturing(false)}
+      onDone=${(done) => { if (done) setMade(done); res.reload(); }} />` : null}
+    ${made ? html`<p class="notice" role="status" data-test="made">${made.spec ? tr("Criada a #{spec}.", { spec: made.spec }) : made.message || tr("Criada.")} ${made.spec
+      ? html`<a href=${taskHref("spec:" + made.spec)}>${tr("Abrir")}</a>` : null}</p>` : null}
     <${ResourceView} resource=${{ ...res, data }}>${(d) => html`
       ${d.projects.length ? html`<div class="toolbar"><${Select} label=${tr("Projeto")} value=${project} all=${tr("Todos")} options=${d.projects.map((p) => [p.id, p.name])} onPick=${setProject} test="pf-project" /></div>` : null}
       <div class="kpis" data-test="indicators">${d.indicators.map((i) => html`<${Kpi} key=${i.label} ...${i} retry=${res.reload} />`)}</div>
       ${d.checking ? html`<p class="notice" role="status" data-test="checking">${trn("Consultando {n} PR no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.",
         "Consultando {n} PRs no provedor: as specs sem resposta aparecem como não verificadas e o número em risco ainda pode cair.", d.checking)}</p>` : null}
-      ${d.writable ? html`<${RoleNote} data=${d} writes=${[["portfolio/epic-team", tr("trocar o time")], ["portfolio/owner", tr("trocar o responsável")], ["portfolio/place", tr("ligar a marcos e projetos")]]} />` : null}
+      ${d.writable ? html`<${RoleNote} data=${d} writes=${[["tarefas/capture", tr("criar story")], ["portfolio/epic-team", tr("trocar o time")], ["portfolio/owner", tr("trocar o responsável")], ["portfolio/place", tr("ligar a marcos e projetos")]]} />` : null}
       <${Table} rows=${d.rows} milestones=${d.milestones} projects=${d.projects} allPeople=${d.people} allTeams=${d.teams} onDone=${res.reload}
         can=${{ team: d.writable && may(d, "portfolio/epic-team"), owner: d.writable && may(d, "portfolio/owner"), place: d.writable && may(d, "portfolio/place") }} />`}<//><//>`;
 }
