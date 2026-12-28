@@ -530,7 +530,7 @@ def _add_place(sub) -> None:
 
 
 def _add_project_set(sub) -> None:
-    sp = add_json(sub.add_parser("project-set", help="create or edit one project of the store"))
+    sp = add_json(sub.add_parser("project-set", help="create, edit or remove one project of the store"))
     sp.add_argument("project")
     sp.add_argument("--name")
     sp.add_argument("--goal")
@@ -543,6 +543,11 @@ def _add_project_set(sub) -> None:
                        ("--remove-milestones", "milestone ids to unlink")):
         sp.add_argument(flag, action="append", help=what + ", comma-separated")
     sp.add_argument("--why", help="why this change, kept in its history")
+    sp.add_argument("--expect", metavar="JSON|none",
+                    help='write only over what was seen: {"name", "goal", "owner", "state"}, any of them; '
+                         "`none` writes only a new project")
+    sp.add_argument("--remove-project", action="store_true",
+                    help="remove a project that links nothing")
 
 
 def _add_projects(sub) -> None:

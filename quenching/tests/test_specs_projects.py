@@ -462,6 +462,101 @@ class Verbs(VerbFixture):
                          (code, said["code"], self.remote_tip()), said)
 
 
+class Expected(VerbFixture):
+    """`--expect` and `--remove-project` (spec 3255)."""
+
+    def held(self, ident: str = "p1") -> dict:
+        return self.fresh("projects", ident)[1]["project"]
+
+    def seen(self, **fields) -> str:
+        return json.dumps({"name": "um", "goal": None, "owner": None, "state": "active", **fields})
+
+    def test_a_write_over_a_value_that_moved_writes_nothing_and_answers_the_current_one(self):
+        self.cli("project-set", "p1", "--name", "um")
+        self.assertEqual(0, self.fresh("project-set", "p1", "--goal", "g", "--expect", self.seen())[0])
+        tip = self.remote_tip()
+        for expect, moved in ((self.seen(), ["goal"]), (self.seen(name="outro", goal="g"), ["name"]),
+                              (self.seen(goal="g", state="done"), ["state"]),
+                              (self.seen(goal="g", owner="ana"), ["owner"])):
+            code, said = self.fresh("project-set", "p1", "--name", "novo", "--expect", expect)
+            self.assertEqual((2, "sp-project-changed", moved), (code, said["code"], said["changed"]), said)
+            self.assertEqual(("um", "g", "active"), tuple(said["current"][k] for k in ("name", "goal", "state")))
+        self.assertEqual(tip, self.remote_tip())
+
+    def test_the_comparison_runs_again_after_a_lost_push(self):
+        self.cli("project-set", "p1", "--name", "um")
+        other = self._repo("b", {})
+        _write(GitBackend(other), name="de outro clone")
+        with mock.patch("quenching.specs.commands.projects.fetch_first"):     # this clone stays behind
+            code, said = self.cli("project-set", "p1", "--name", "meu", "--expect", self.seen())
+        self.assertEqual((2, "sp-project-changed"), (code, said["code"]), said)
+        self.assertEqual("de outro clone", self.held()["name"])
+
+    def test_a_creation_of_an_id_in_use_is_refused_and_edits_nothing(self):
+        self.assertEqual(0, self.cli("project-set", "p1", "--name", "um", "--expect", "none")[0])
+        tip = self.remote_tip()
+        code, said = self.fresh("project-set", "p1", "--name", "dois", "--expect", "none")
+        self.assertEqual((2, "sp-project-exists", "um"), (code, said["code"], said["name"]), said)
+        self.assertEqual(tip, self.remote_tip())
+        other = self._repo("c", {})
+        _write(GitBackend(other), ident="p2", name="de outro")
+        with mock.patch("quenching.specs.commands.projects.fetch_first"):
+            code, said = self.cli("project-set", "p2", "--name", "meu", "--expect", "none")
+        self.assertEqual((2, "sp-project-exists"), (code, said["code"]), said)
+
+    def test_a_bad_or_lonely_expect_is_refused(self):
+        self.cli("project-set", "p1", "--name", "um")
+        for argv, code in ((["p1", "--expect", "none"], "sp-scope-conflict"),
+                           (["p1", "--name", "n", "--expect", "[]"], "sp-project-invalid"),
+                           (["p1", "--name", "n", "--expect", '{"text": "t"}'], "sp-project-invalid"),
+                           (["p9", "--name", "n", "--expect", self.seen()], "sp-unknown-project"),
+                           (["p1", "--remove-project", "--name", "n"], "sp-scope-conflict"),
+                           (["p9", "--remove-project"], "sp-unknown-project")):
+            status, said = self.fresh("project-set", *argv)
+            self.assertEqual((2, code), (status, said["code"]), (argv, said))
+
+    def test_a_project_is_removed_only_while_nothing_links_it(self):
+        spec, epic = self.spec("um"), self.spec("epico")
+        for argv in (["level", epic, "epic"], ["milestone-set", "m1", "--name", "M"],
+                     ["project-set", "p1", "--name", "um", "--add", f"{spec},{epic}", "--add-milestones", "m1"],
+                     ["step-set", "s1", "--name", "Passo", "--add-projects", "p1"]):
+            self.assertEqual(0, self.cli(*argv)[0], argv)
+        tip = self.remote_tip()
+        code, said = self.fresh("project-set", "p1", "--remove-project")
+        self.assertEqual((2, "sp-project-linked"), (code, said["code"]), said)
+        self.assertEqual({"epics": [epic], "milestones": ["m1"], "specs": [spec], "steps": ["s1"]}, said["linked"])
+        self.assertIn("`done` or `paused`", said["message"])
+        self.assertEqual(tip, self.remote_tip())
+        for argv in (["project-set", "p1", "--remove", f"{spec},{epic}", "--remove-milestones", "m1"],
+                     ["step-set", "s1", "--add", spec], ["step-set", "s1", "--remove-projects", "p1"]):
+            self.assertEqual(0, self.fresh(*argv)[0], argv)
+        code, said = self.fresh("project-set", "p1", "--remove-project", "--expect", self.seen(name="velho"))
+        self.assertEqual((2, "sp-project-changed"), (code, said["code"]), said)
+        code, said = self.fresh("project-set", "p1", "--remove-project", "--expect", self.seen())
+        self.assertEqual((0, "p1"), (code, said["removed"]), said)
+        self.assertEqual([], self.fresh("projects")[1]["projects"])
+
+    def test_a_link_made_by_another_clone_stops_the_removal(self):
+        self.cli("project-set", "p1", "--name", "um")
+        other = self._repo("b", {})
+        _write(GitBackend(other), name="um", specs=["7"])
+        with mock.patch("quenching.specs.commands.projects.fetch_first"):
+            code, said = self.cli("project-set", "p1", "--remove-project")
+        self.assertEqual((2, "sp-project-linked"), (code, said["code"]), said)
+
+    def test_a_removal_takes_the_entry_of_the_configured_list_too(self):
+        GitBackend(self.path).update_config(lambda specs: {**specs, "projects": [{"id": "p1", "name": "um"}]})
+        code, said = self.fresh("project-set", "p1", "--remove-project")
+        self.assertEqual(0, code, said)
+        self.assertEqual([], self.fresh("projects")[1]["projects"])
+
+    def test_text_the_gate_refuses_is_not_written(self):
+        tip = self.remote_tip()
+        code, said = self.fresh("project-set", "p1", "--name", "n", "--goal",
+                                "token ghp_" + "a1B2" * 9, "--expect", "none")
+        self.assertEqual((2, "sp-leak", tip), (code, said["code"], self.remote_tip()), said)
+
+
 class Place(VerbFixture):
     """`place --batch`: several specs to milestones and projects in one commit (spec 2794)."""
 
@@ -588,8 +683,8 @@ class Roles(unittest.TestCase):
         for flag, value in (("--name", "n"), ("--goal", "g"), ("--state", "done"),
                             ("--owner", "ana"), ("--text", "t"), ("--add", "1"),
                             ("--remove", "1"), ("--add-milestones", "m"),
-                            ("--remove-milestones", "m")):
-            args = parser.parse_args(["project-set", "p1", flag, value])
+                            ("--remove-milestones", "m"), ("--remove-project", None)):
+            args = parser.parse_args(["project-set", "p1", flag, *([value] if value else [])])
             action = roles.action_of("project-set", args)
             self.assertEqual("plan", action, flag)
             verdict = roles.decide(action, roles.DEFAULT_POLICY, self.PEOPLE,
