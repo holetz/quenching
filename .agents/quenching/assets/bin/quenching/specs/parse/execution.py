@@ -12,7 +12,7 @@ from quenching.specs.parse.edit import upsert_section
 
 # The major that moves `blocked:` and `unblocked:` out of `## Discoveries`: an older `cq` in another
 # worktree reads them only there. `test_discoveries_retired.py` fails once VERSION reaches it.
-BLOCKS_IN_DISCOVERIES_BEFORE = 14
+BLOCKS_IN_DISCOVERIES_BEFORE = 15
 
 DECISIONS_HEADING = "### Decisions during the build"
 # The section an older spec holds its lines in, and the block lines still go to.
