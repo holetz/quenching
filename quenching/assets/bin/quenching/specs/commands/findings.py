@@ -140,7 +140,7 @@ def cmd_finding_new(args, root: str, out: Emitter) -> int:
         "about": model.about(args.about_flow, args.about_step, args.about_code, args.defect,
                              VERSION, _in_payload)},
         at=at, by=_author(backend, root), agent=is_agent_run())
-    held = model.sift(backend.list_findings(closed=True))
+    held = model.sift(backend.near_findings(item))
     known, phases = held["open"] + held["closed"], held["phases"]
     unreadable = {"unreadable": held["unreadable"]} if held["unreadable"] else {}
     spec = item["source"]["spec"]

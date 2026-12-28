@@ -129,6 +129,11 @@ class SpecBackend:
         took; or the one named."""
         raise BackendRefusal(elements_unsupported(self.name))
 
+    def near_findings(self, item: dict) -> dict:
+        """`list_findings` for the search of a repeat of `item`: of the ones that left the open
+        ones, at least each that may be it."""
+        return self.list_findings(closed=True)
+
     def update_finding(self, ident: str, change, proof: int | None = None) -> None:
         """Change one finding as `change` returns it, and move it to the folder it belongs in."""
         raise BackendRefusal(elements_unsupported(self.name))

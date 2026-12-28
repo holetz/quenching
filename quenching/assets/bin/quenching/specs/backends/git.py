@@ -424,6 +424,7 @@ class GitBackend(SpecBackend):
         self._derived: dict[int, tuple[tuple[str, str], dict]] = {}   # spec id -> ((blob, path), info)
         self._kept: dict[str, tuple] = {}       # name -> (key, what was made from it), `kept`
         self._indexed: tuple[dict, dict] | None = None      # (blobs of a snapshot, its `_index`)
+        self._filed: tuple | None = None
         self._replayed: tuple[tuple[str, str | None], dict[str, str]] | None = None   # what `_view` last laid over
         self._parents: dict[str, str | None] = {}
         self._trees: dict[str, str] = {}
@@ -1262,9 +1263,10 @@ class GitBackend(SpecBackend):
                     changes[path] = _Blob(local[path]) if path in local else None
         # Only the creation of a finding is ever unsent, so one the remote holds, in any folder, is
         # this creation or what another clone made of it, and it stands.
-        created = {p: at[1] for p in touched if (at := elements.finding_at(p))}
+        created = {p: ident for p in touched if (ident := elements.finding_at(p))}
         if created:
-            held = elements.finding_files(remote)
+            names = tuple(f"{ident}.json" for ident in created.values())
+            held = elements.finding_files(p for p in remote if p.endswith(names))
             touched -= {p for p, ident in created.items() if ident in held}
         # A standalone artifact belongs to no spec and cannot conflict; it still has to reach
         # the view, or a write of one is invisible until the next sync and then lost.
@@ -1355,6 +1357,13 @@ class GitBackend(SpecBackend):
             held = self._indexed = (snapshot.blobs, self._index(snapshot))
         return held[1]
 
+    def _finding_files(self, snapshot: "_Tree") -> dict[str, list[str]]:
+        """`elements.finding_files` of a snapshot being read, made once while it is read again."""
+        held = self._filed
+        if held is None or held[0] is not snapshot.blobs:
+            held = self._filed = (snapshot.blobs, elements.finding_files(snapshot))
+        return held[1]
+
     @staticmethod
     def _index(snapshot: "_Tree") -> dict[int, tuple[str, str]]:
         """`id -> (phase, path)`; an open copy wins over an archived one of the same ID."""
@@ -1362,7 +1371,9 @@ class GitBackend(SpecBackend):
         for phase in ("archive", "plans"):
             prefix = PHASE_DIRS[phase] + "/"
             for path in snapshot:
-                rest = path[len(prefix):] if path.startswith(prefix) else ""
+                if not path.startswith(prefix):
+                    continue
+                rest = path[len(prefix):]
                 if "/" in rest or not rest.endswith(".md") or not rest[:-3].isdigit():
                     continue
                 found[int(rest[:-3])] = (phase, path)
@@ -2020,14 +2031,48 @@ class GitBackend(SpecBackend):
         the log holds for it; or the one named. In one batch: `{open, closed, unreadable, ids, both,
         phases}`. `ids` names every finding and `both` those with more than one file, off the paths
         alone; `phases` is the folder of each spec in the same view."""
-        snapshot = self._view()
-        files = elements.finding_files(snapshot)
         taken = None if spec is None else elements.prefix("finding-log") + f"{spec}."
+        return self._findings_view(lambda path: bool(
+            closed or ident or taken and path.startswith(taken)), ident)
+
+    def near_findings(self, item: dict) -> dict:
+        """`list_findings` with every open finding and, of the others, the ones the local index says
+        may be `item` again and the unreadable ones. With no index, all of them."""
+        import sqlite3  # deferred: only the search of a repeat pays for it
+        from quenching.specs import findings as model
+        snapshot = self._view()
+        left = {snapshot.blobs[held[-1]] for held in self._finding_files(snapshot).values()
+                if not elements.is_open_finding(held[-1])}
+        folder = self._lean_cache_dir()
+        if not left or folder is None:
+            return self.list_findings(closed=True)
+
+        def read(blobs: list[str]) -> dict[str, dict | None]:
+            texts = self._readable(blobs)
+            found = {blob: elements.parse(texts[blob], blob) for blob in blobs}
+            return {blob: f if f is not None and model.readable(f, True) else None
+                    for blob, f in found.items()}
+        digest = hashlib.sha256(f"{self.remote}\0{self.branch}".encode()).hexdigest()[:32]
+        try:
+            from quenching.specs.backends.finding_index import FindingIndex
+            with FindingIndex(os.path.join(folder, f"quenching-specs-findings-{digest}.sqlite")) \
+                    as index:
+                index.fill(left, read)
+                near = index.near(item) | index.unreadable()
+        except (sqlite3.Error, OSError):
+            return self.list_findings(closed=True)
+        return self._findings_view(lambda path: snapshot.blobs.get(path) in near)
+
+    def _findings_view(self, left_too, ident: str | None = None) -> dict:
+        """What `list_findings` answers, reading of the findings that left the open ones only those
+        `left_too(path)` asks for."""
+        snapshot = self._view()
+        files = self._finding_files(snapshot)
         wanted = []
         for one in sorted(files) if ident is None else {ident} & files.keys():
             path = files[one][-1]
             left = not elements.is_open_finding(path)
-            if closed or ident or not left or taken and path.startswith(taken):
+            if not left or left_too(path):
                 wanted.append((left, one, snapshot.blobs[path]))
         texts = self._readable([blob for _, _, blob in wanted])
         rows = [(left, i, elements.parse(texts[blob], i)) for left, i, blob in wanted]

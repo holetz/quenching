@@ -180,9 +180,9 @@ class Paths(unittest.TestCase):
     IDENT = "20261226-00000001"
 
     def test_only_a_name_of_the_log_is_read_as_one(self):
-        self.assertEqual(("finding-log", self.IDENT),
+        self.assertEqual(self.IDENT,
                          elements.finding_at(f"{LOG}12.{self.IDENT}.json"))
-        self.assertEqual(("finding", self.IDENT), elements.finding_at(f"{OPEN}{self.IDENT}.json"))
+        self.assertEqual(self.IDENT, elements.finding_at(f"{OPEN}{self.IDENT}.json"))
         for path in (f"{LOG}{self.IDENT}.json", f"{LOG}x.{self.IDENT}.json", f"{LOG}12..json",
                      f"{elements.ELEMENTS_ROOT}/_findings-other/{self.IDENT}.json", "specs/plans/1.md"):
             with self.subTest(path=path):

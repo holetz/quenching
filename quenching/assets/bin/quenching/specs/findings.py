@@ -644,6 +644,15 @@ def _words(finding: dict) -> set[str]:
     return {w for w in norm(f"{finding['title']} {finding['effect']}").split() if len(w) >= 4}
 
 
+def marks(finding: dict) -> dict:
+    """What `similar` and the key compare, for an index that answers which findings to read."""
+    about_it = finding.get("about") or {}
+    return {"title": norm(finding["title"]), "words": _words(finding),
+            "places": [(p["path"], p["line"]) for p in finding.get("where") or [] if p["line"]],
+            "flow": about_it.get("flow"), "code": about_it.get("code"),
+            "key": finding["source"].get("key")}
+
+
 def _alike(mine: set[str], theirs: set[str]) -> bool:
     union = mine | theirs
     return bool(union) and len(mine & theirs) / len(union) >= SAME_WORDS
