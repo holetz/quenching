@@ -100,7 +100,7 @@ stages it, then the same call with `resume=true`. Exit 2 `git-promotion-hook-ref
 other exit 2 is reported with its `remedy` and stops.
 
 The title is `Promote <ids> → <releaseBranch> (<YYYY-MM-DD>)` and the body lists spec by spec the
-commits copied (the payload's `applied`, source → copy). Then, on step 3's confirmation:
+commits copied (the payload's `applied`, source → copy) and the ones declared as already there (`skipped` with `declared`). Then, on step 3's confirmation:
 ```text
 git_external(verb="push", branch=<branch>)
 git_external(verb="pr_create", base=<releaseBranch>, head=<branch>, title="<title>", body="<body>")
