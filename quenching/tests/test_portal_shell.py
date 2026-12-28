@@ -284,7 +284,7 @@ class Page(unittest.TestCase):
     def test_an_address_names_one_milestone(self):
         shell = (SHELL / "js" / "shell.js").read_text("utf-8")
         self.assertIn('item: parts[2] || ""', shell)
-        self.assertIn('"#/portfolio/marcos/"', (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
+        self.assertIn("#/portfolio/marcos/", (SHELL / "screens" / "portfolio" / "common.js").read_text("utf-8"))
 
     def test_the_board_opens_on_the_queue_and_keeps_the_choice(self):
         board = (SHELL / "screens" / "tarefas.js").read_text("utf-8")

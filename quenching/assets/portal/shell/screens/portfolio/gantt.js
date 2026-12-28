@@ -4,7 +4,7 @@
 // store registrou (`recorded`). Arrastar barra não existe: datas não mudam por esta tela. A situação e o tipo de data
 // vão também no texto da linha, então a cor nunca os carrega sozinha.
 import {
-  html, useState, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
+  detailHref, html, useState, useResource, ResourceView, Page, Card, Kpi, Segmented, Select, TypeTag, shortDate, dayMonth,
   LANGUAGE, Checking, tr, trn,
 } from "/static/js/kit.js";
 import { BASE, specHref } from "/static/screens/portfolio/common.js";
@@ -102,7 +102,7 @@ export function groupsOf(data, mode, filters) {
       const late = all && m.due && m.due > all.end;
       const t = m.totals;
       return {
-        key: m.id, date: dayMonth(m.due), title: m.name, due: m.due, tone: m.situation && m.situation.tone,
+        key: m.id, date: dayMonth(m.due), title: m.name, due: m.due, href: detailHref("milestone", m.id), tone: m.situation && m.situation.tone,
         sub: !t.total ? tr("sem specs") : t.remaining ? [trn("faltam {left} de {n} story", "faltam {left} de {n} stories", t.total, { left: t.remaining }), m.situation ? m.situation.word.toLowerCase() : ""].filter(Boolean).join(" · ")
           : trn("entregue · {n} story", "entregue · {n} stories", t.total),
         bar: all && { ...(late ? union([all, { start: m.due, end: m.due, kinds: ["planned"] }]) : all), share: t.total ? t.done / t.total : 0 },
@@ -163,7 +163,7 @@ export function groupsOf(data, mode, filters) {
       const next = data.milestones.find((m) => !m.done && m.due && m.stories.some((id) => items[id] && !["done", "dropped"].includes(items[id].state)
         && members.some((x) => x.id === id || items[id].features.includes(x.id))));
       return { key: e.id, date: String(n + 1).padStart(2, "0"), title: e.title, sub: [lead, counts, bar ? `${Math.round(bar.share * 100)}%` : ""].filter(Boolean).join(" · "),
-        bar, rows: visible(rows), listed: rows.length, due: next && next.due, href: "#/tarefas/" + encodeURIComponent("epic:" + e.id) };
+        bar, rows: visible(rows), listed: rows.length, due: next && next.due, href: detailHref("spec", e.id) };
     }).filter((g) => g.listed);
     const loose = Object.values(items).filter((i) => i.level !== "epic" && seen(i) && !i.epics.length
       && !i.features.some((f) => items[f] && items[f].epics.length));

@@ -658,7 +658,7 @@ class Reads(StoreCase):
                 return 0, {"count": len(events), "omitted": 0, "events": events}
 
         found = tarefas.Tarefas(loan=Feed()).today(self.ctx)
-        self.assertEqual([f"#/tarefas/spec:{self.alfa}"], [e.href for e in found])
+        self.assertEqual([f"#/tarefas?d=spec:{self.alfa}"], [e.href for e in found])
         self.assertEqual([(datetime.date.today() - datetime.timedelta(days=1)).isoformat()], asked)
         self.assertEqual(0, age_days(events[-1]["at"]))
         self.assertEqual(1, age_days(events[0]["at"]))
@@ -801,7 +801,7 @@ class Reads(StoreCase):
         self.assertEqual((summary.state, summary.waiting), ("attention", 2))
         inbox = {i.id: i for i in self.panel.inbox(self.ctx)}
         self.assertEqual(dict(inbox[f"approval-{self.beta}"].action), {})
-        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas/spec:{self.beta}")
+        self.assertEqual(inbox[f"approval-{self.beta}"].href, f"#/tarefas?d=spec:{self.beta}")
         self.assertEqual(dict(inbox[f"decision-{self.gama}"].action), {})
 
     def test_a_human_step_is_in_the_queue_on_the_card_and_on_the_spec(self):
@@ -811,7 +811,7 @@ class Reads(StoreCase):
                  "closed": {"outcome": "done", "by": "ana", "date": "2027-01-02", "result": "só leitura"}}]
         self.backend.read_elements = lambda kind: (rows if kind == "step" else [], [])
         item = next(i for i in self.panel.decide(self.ctx, {})["items"] if i["kind"] == "step")
-        self.assertEqual(("step-regra", f"#/tarefas/spec:{self.alfa}", []),
+        self.assertEqual(("step-regra", f"#/tarefas?d=spec:{self.alfa}", []),
                          (item["id"], item["href"], item["actions"]))
         self.assertIn("2027-01-15", item["reason"])
         self.assertIn("step-regra", [i.id for i in self.panel.inbox(self.ctx)])

@@ -599,7 +599,7 @@ class SearchAndCard(StoreCase):
                      ("done", "Feito", "2000-01-01", "2000-01-01"), ("open", "Sem data", None, None))
         found = self.panel.search(self.ctx)
         self.assertEqual(["later", "late", "done", "open"], [i.id for i in found.items])
-        self.assertEqual(("Depois", "#/portfolio/marcos/later", "Marco"),
+        self.assertEqual(("Depois", "#/portfolio/marcos/later?d=milestone:later", "Marco"),
                          (found.items[0].title, found.items[0].href, found.items[0].kind))
         card = self.panel.card(self.ctx)
         self.assertEqual("Próximos marcos", card.title)

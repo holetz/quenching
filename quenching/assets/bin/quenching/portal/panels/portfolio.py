@@ -459,7 +459,7 @@ class Portfolio(Panel):
 
     @staticmethod
     def _milestone_href(ident: str) -> str:
-        return f"#/portfolio/marcos/{quote(ident, safe='')}"
+        return f"#/portfolio/marcos/{quote(ident, safe='')}?d=milestone:{quote(ident, safe='')}"
 
     def search(self, ctx: PortalContext) -> Search:
         return Search(tuple(SearchItem(self.id, ident, name, self._milestone_href(ident), due, tr("Marco"))
