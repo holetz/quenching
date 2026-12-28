@@ -632,6 +632,18 @@ export function useSelection(limit) {
   };
 }
 
+// Um comando para rodar no agente, com o botão que o copia. Onde o navegador não deixa, a frase manda selecionar.
+export function CopyCommand({ command }) {
+  const [said, setSaid] = useState("");
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(command); setSaid(tr("Comando copiado.")); }
+    catch { setSaid(tr("Não foi possível copiar: selecione o comando.")); }
+  };
+  return html`<code class="command" data-test="next">${command}</code>
+    <p class="finding-copy"><button type="button" class="btn btn-small" data-test="copy" onClick=${copy}>${tr("Copiar comando")}</button>
+      <span class="note" role="status">${said}</span></p>`;
+}
+
 // ---- notas ----------------------------------------------------------------------------------------------------
 
 // Avisa o shell que uma escrita mudou o que ele conta: o menu, o sino e o Início são lidos de novo na hora.

@@ -2,7 +2,7 @@
 // ou projeto. Ela só lê; o que é não lido e o que está aberto vêm dos verbos, e quem marca é o fluxo do PO.
 import {
   html, useState, useEffect, useResource, ResourceView, Page, Card, Segmented, Select, Empty, Tag,
-  NoteItem, NoteReply, AGENT_WARNING, may, RoleNote, tr, trn,
+  NoteItem, NoteReply, AGENT_WARNING, may, RoleNote, CopyCommand, detailHref, tr, trn,
 } from "/static/js/kit.js";
 
 const BASE = "/api/panels/revisao";
@@ -58,7 +58,7 @@ function Notes({ notes, data, tick, onReply }) {
 
 function SpecCard({ card, data, tick, onReply }) {
   return html`<article class="review-card" data-spec=${card.id}>
-    <header class="review-head"><h3><a href=${"#/tarefas/" + encodeURIComponent("spec:" + card.id)}>#${card.id} · ${card.title}</a></h3>
+    <header class="review-head"><h3><a href=${detailHref("spec", card.id)}>#${card.id} · ${card.title}</a></h3>
       ${card.missing.length ? html`<span class="review-missing"><span class="note">${tr("Falta:")}</span>
         ${card.missing.map((m) => html`<${Tag} tone="outline" key=${m}>${MISSING[m]}<//>`)}</span>` : null}</header>
     ${card.notes.length ? html`<${Notes} notes=${card.notes} data=${data} tick=${tick} onReply=${onReply} />` : null}
@@ -95,7 +95,7 @@ export default function Revisao({ view, tick }) {
       const listed = [...d.cards, ...d.heads].flatMap((c) => c.notes);
       return html`
         ${d.kept ? html`<p class="note" data-test="reader">${reading(d.reader)}</p>
-          <p class="note" data-test="who-marks">${tr("A lista só encolhe quando o fluxo do PO roda:")} <code>${NEWS}</code></p>`
+          <div data-test="who-marks"><p class="note">${tr("A lista só encolhe quando o fluxo do PO roda:")}</p><${CopyCommand} command=${NEWS} /></div>`
           : html`<p class="notice" role="status" data-test="no-notes">${tr("Este store não guarda notas: a tela mostra só o que falta às specs.")}</p>`}
         ${d.writable && d.kept ? html`<${RoleNote} data=${d} writes=${[["revisao/message", tr("responder notas")]]} />` : null}
         ${d.agent ? html`<p class="notice notice-error" role="status" data-test="agent">${AGENT_WARNING}</p>` : null}

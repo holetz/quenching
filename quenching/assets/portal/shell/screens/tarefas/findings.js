@@ -3,7 +3,7 @@
 // "#/tarefas/achados/<consulta>". Todo texto de um achado é dado escrito por um agente: vem entre aspas do servidor e
 // aparece como texto, nunca como marcação, ligação ou comando.
 import {
-  html, useState, useEffect, useResource, ResourceView, Page, Card, Select, SearchField, Tag, Pill, Empty, ago, shortDate, tr, trn,
+  html, useState, useEffect, useResource, ResourceView, Page, Card, Select, SearchField, Tag, Pill, Empty, ago, shortDate, CopyCommand, tr, trn,
 } from "/static/js/kit.js";
 import { read, viewHref, floor } from "/static/screens/tarefas/detail.js";
 
@@ -145,17 +145,6 @@ export function FindingsView({ query, tick }) {
 }
 
 // ---- um achado -------------------------------------------------------------------------------------------------
-
-function CopyCommand({ command }) {
-  const [said, setSaid] = useState("");
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(command); setSaid(tr("Comando copiado.")); }
-    catch { setSaid(tr("Não foi possível copiar: selecione o comando.")); }
-  };
-  return html`<code class="command" data-test="next">${command}</code>
-    <p class="finding-copy"><button type="button" class="btn btn-small" data-test="copy" onClick=${copy}>${tr("Copiar comando")}</button>
-      <span class="note" role="status">${said}</span></p>`;
-}
 
 const Fact = ({ label, children }) => html`<div class="fact"><dt>${label}</dt><dd>${children}</dd></div>`;
 
