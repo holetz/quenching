@@ -23,6 +23,10 @@ export const CONTRACT = "1.4";
 export const ICONS = {
   home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
   portfolio: "M3 8h18v12H3zM9 8V4h6v4M3 13h18",
+  epic: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
+  feature: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 16h7",
+  story: "M6 3h9l4 4v14H6zM9 12h7M9 16h7",
+  release: "M12 3c4 2 6 6 5 11l-3 3h-4l-3-3C6 9 8 5 12 3zM12 9h.01M9 17l-2 4M15 17l2 4",
   gantt: "M4 3v17h17M8 7h7M10 12h9M8 16h5",
   board: "M4 4h4v16H4zM10 4h4v9h-4zM16 4h4v6h-4z",
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",

@@ -67,7 +67,6 @@ WRITES = {
     "portfolio/place": ({"specs": ["{a}"], "milestones": ["m1"]}, "sp-git-fetch-failed"),
     "portfolio/owner": ({"specs": ["{a}"], "owner": "x", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
     "portfolio/epic-team": ({"specs": ["{a}"], "team": "t", "shown": {"{a}": ""}}, "sp-portal-bad-input"),
-    "portfolio/rank": ({"spec": "{a}", "before": "{b}", "version": ""}, "sp-portal-board-changed"),
     "tarefas/project-link": ({"project": "p", "add": ["{a}"]}, "sp-project-removed"),
     "portfolio/project-new": ({"name": "Project"}, "sp-git-fetch-failed"),
     "portfolio/project-edit": ({"project": "p", "name": "Project", "state": "active", "was": {}},
@@ -202,8 +201,6 @@ class UnreachableRemote(GitStoreFixture):
             call("POST", "/api/panels/tarefas/note", {"spec": a, "text": "a risk"})
             call("POST", "/api/panels/tarefas/rank",
                  {"spec": b, "before": a, "version": version("tarefas", "board")})
-            call("POST", "/api/panels/portfolio/rank",
-                 {"spec": a, "before": b, "version": version("portfolio", "portfolio")})
             team = call("POST", "/api/panels/portfolio/epic-team",
                         {"specs": [a], "team": "t1", "shown": {a: ""}}, status=409)
             unsent = call("GET", "/api/send")["unsent"]

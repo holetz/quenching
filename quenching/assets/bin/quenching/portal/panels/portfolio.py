@@ -503,8 +503,7 @@ class Portfolio(Panel):
                 "project-new": Action(self.project_new, action="plan"),
                 "project-edit": Action(self.project_edit, action="plan"),
                 "project-link": Action(self.project_link, action="plan"),
-                "project-remove": Action(self.project_remove, action="plan"),
-                "rank": Action(self.rank, action="prioritize", hosted="rank")}
+                "project-remove": Action(self.project_remove, action="plan")}
 
     def portfolio(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """Every open epic, feature and story as ONE list in the order of the table, each with its `level`, its
@@ -555,7 +554,7 @@ class Portfolio(Panel):
             item["person"] = people.get(item["person"], item["person"]) if item.get("person") else None
         board = tarefas.Tarefas(loan=self.loan())
         subjects, default_subject = board._subjects(ctx, config)
-        return {"version": tarefas._version(board._open(ctx)), "subjects": subjects,
+        return {"subjects": subjects,
                 "default_subject": default_subject,
                 "teams": [{"id": k, "name": v} for k, v in teams.items()],
                 "people": [{"id": k, "name": v} for k, v in people.items()],
@@ -841,10 +840,6 @@ class Portfolio(Panel):
                     raise
                 raise partial(error, tr(written, list=", ".join("#" + s for s in specs[:n]))) from None
         return {"specs": specs}
-
-    def rank(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
-        """A drag on the table is the board's rank move, with the same version check."""
-        return tarefas.Tarefas(loan=self.loan()).rank(ctx, body)
 
     @staticmethod
     def _writable(ctx: PortalContext) -> None:

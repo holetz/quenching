@@ -374,9 +374,6 @@ class PortfolioWrites(MarcosCase):
         data = self.panel.portfolio(self.ctx, {})
         self.assertEqual({r["id"]: r["team"] for r in epics(data)}, {made: "Time Forja", self.epic: "Time Forja"})
         self.assertEqual({r["id"]: r["next"]["text"] for r in epics(data)}[made], "")  # nothing to conclude
-        first, second = (r["id"] for r in epics(data))
-        self.panel.rank(self.ctx, {"spec": second, "before": first, "version": data["version"]})
-        self.assertEqual([r["id"] for r in epics(self.panel.portfolio(self.ctx, {}))], [second, first])
         for body in ({"specs": [], "team": "forja"}, {"specs": [made], "team": "nada"}):
             with self.assertRaises(pm.Refused):
                 self.panel.epic_team(self.ctx, {**body, "shown": {made: "forja"}})

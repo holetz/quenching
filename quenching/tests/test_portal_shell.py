@@ -99,8 +99,7 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
         for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-link"', '"epic-new"',
-                      '"epic-team"', '"rank"'):
+        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
             self.assertIn(write, text)
 
     def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):

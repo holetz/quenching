@@ -605,9 +605,11 @@ h3 + .rows { margin-top: 6px; }
 .pf-size { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 11px; color: var(--muted); }
 .pf-size .tag { padding: 1px 6px; font-size: 11px; font-weight: 600; }
 .pf-progress { display: flex; flex-direction: column; gap: 4px; min-width: 150px; font-size: 11px; color: var(--muted); }
-.pf-open > td { padding: 0 16px 12px 88px; border-top: 0; }
-.pf-waves { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(120px, 1.4fr) max-content; gap: 8px 16px; align-items: center; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--line); list-style: none; }
-.pf-waves li { display: contents; }
+.pf-title { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.pf-title .fold, .pf-nofold { flex: none; width: 22px; }
+.pf-nest { flex: none; color: var(--muted); }
+.pf-icon { flex: none; display: inline-flex; padding-top: 2px; color: var(--muted); }
+.pf-context > td { color: var(--muted); }
 
 /* ---- Gantt ---- */
 .gantt { max-height: 660px; overflow: auto; overflow-wrap: normal; }

@@ -94,11 +94,6 @@ class Ranked(Portal):
         self.assertEqual({("bruno", "host", "Portal")}, {(e["actor"], e["via"], e["host"]) for e in written})
         self.assertEqual(sorted(int(i) for i in body["changed"]), sorted(e["spec"] for e in written))
 
-    def test_the_portfolio_ranks_through_the_same_write(self):
-        status, body = self.post("portfolio/rank", spec="2", before="1", version=self.board()["version"])
-        self.assertEqual((200, "saved"), (status, body["result"]), body)
-        self.assertEqual(["2", "1"], self.order())
-
     def test_a_move_that_changes_no_level_writes_nothing_and_logs_one_line(self):
         self.assertEqual(200, self.move()[0])
         refs = _sh(self.a, "for-each-ref", "refs/quenching")
