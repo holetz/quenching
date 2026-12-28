@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest"
 import type { Probe } from "../src/probe.ts"
 import { RELATIVE, RulesReader } from "../src/rules.ts"
 import { guard } from "../src/guard.ts"
-import { changesOf, judgeCoauthor, judgeEditContent, judgeShell, verdict, writesMessage, FAST } from "../src/judge.ts"
+import { changesOf, judgeCoauthor, judgeEditContent, judgeParts, judgeShell, verdict, writesMessage, FAST } from "../src/judge.ts"
 
 /** Um disco que conta cada toque: a regra do dono é que o caminho sem casamento não toca em nada. */
 function counting(): { probe: Probe; touches: string[] } {
@@ -210,4 +210,22 @@ it("pre-checks 20,000 characters of az in under 0.2 s, and still sees az ... rep
   expect(performance.now() - began).toBeLessThan(200)
   expect(FAST.test("x az\ny repos pr")).toBe(true)
   expect(FAST.test("repos az")).toBe(false)
+})
+
+// Counts, never time: without the memory of one `judgeShell` each repeat is read and judged again (20 and 16).
+it("reads each nested text and judges each token list once per judgement", () => {
+  const { probe, touches } = counting()
+  const env = { probe, rules: new RulesReader(probe), env: {} }
+  const extra = judgeParts.extra
+  let nested = 0
+  judgeParts.extra = (...args) => ((nested += 1), extra(...args))
+  try {
+    judgeShell(env, 'echo "$(echo "$(echo "$(git log)")")"; echo "$(echo "$(git log)")"', "/work/repo")
+  } finally {
+    judgeParts.extra = extra
+  }
+  expect(nested).toBeLessThanOrEqual(16)
+  touches.length = 0
+  judgeShell(env, "git switch main", "/work/repo")
+  expect(touches.length).toBeLessThanOrEqual(4)
 })

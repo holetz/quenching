@@ -23820,6 +23820,50 @@
       "expect": {
         "decision": "deny"
       }
+    },
+    {
+      "name": "shell: the same sh -c text is judged again in each directory it runs in",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "worktreeGuard": true,
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "worktree": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "cd $PRIMARY && sh -c 'gh pr create --base main'; cd $ROOT && sh -c 'gh pr create --base main'"
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "targets `develop`, not `main`"
+      }
+    },
+    {
+      "name": "shell: the same substitution is read again with each heredoc delimiter",
+      "body": "guard-shell",
+      "branch": "plan/7-x",
+      "git": {
+        "worktreeGuard": true,
+        "integrationBranch": "develop",
+        "releaseBranch": "main"
+      },
+      "worktree": {},
+      "event": {
+        "tool_name": "Bash",
+        "tool_input": {
+          "command": "echo \"$(cat <<A.B\nA\ncat <<Z\nA.B\ngit push -f\nZ\n)\""
+        },
+        "cwd": "$ROOT"
+      },
+      "expect": {
+        "decision": "deny",
+        "contains": "--force-with-lease"
+      }
     }
   ]
 }
