@@ -366,7 +366,9 @@ about 1.2 CPUs by itself, so a run was repeated only above 2.5 CPUs used outside
 default of 1.5. The limit was the same for all conditions, and the antivirus is in all of them. A run
 that asks for a fixed `-n N` ignores `PYTEST_XDIST_AUTO_NUM_WORKERS`, and was not measured. The full
 figures are in `scripts/toolchain/contention_report.json`; `python3 -m
-scripts.toolchain.measure_contention` repeats them elsewhere, on Linux.
+scripts.toolchain.measure_contention` repeats them elsewhere, on Linux. The runs were taken before
+every pytest of this repository took a slot; the script turns that configuration off for the
+neighbour of C.
 
 ### Four slow tests cut by their own cause
 

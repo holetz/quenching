@@ -282,8 +282,9 @@ class Bench:
         if role == "gate" and spec["all_cores"]:
             env[slots.SLOTS_ENV] = str(self.cores)
         argv = [self.python, "-m", "pytest", "-q", "-p", "no:randomly", "-p", "no:cacheprovider"]
-        if budgeted:
-            argv += ["-p", "scripts.toolchain.slots"]
+        # `pyproject.toml` loads the slots plugin for every run: an unbudgeted one drops that line.
+        argv += (["-p", "scripts.toolchain.slots"] if budgeted
+                 else ["-o", "addopts=--strict-markers"])
         return [*argv, "-n", "auto", *TESTS], env, self.root if role == "gate" else self.neighbour_root
 
 

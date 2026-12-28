@@ -108,6 +108,7 @@ class PlanTests(unittest.TestCase):
         for name, budgeted in (("C", False), ("D", True), ("E", True)):
             argv, env, _ = mc.Bench.command(bench, name, "neighbour")
             self.assertEqual("scripts.toolchain.slots" in argv, budgeted, name)
+            self.assertEqual("addopts=--strict-markers" in argv, not budgeted, name)
             self.assertNotIn(mc.slots.SLOTS_ENV, env)
 
     def test_the_listed_tests_exist(self):
