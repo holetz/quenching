@@ -549,6 +549,15 @@ await tab("team");
 assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /ao menos 3 stories · concluídas: não se sabe · ao menos 1 release/);
 """)
 
+    def test_a_person_over_their_week_is_said_in_hours_with_the_link_to_the_load(self):
+        self.node(GRAPH + """
+const busy = [{ name: "Ana", minutes: 150, limit: 2, estimated: 1 }];
+const team = { name: "Dados", lead: true, total: 3, done: 0, releases: 0, people: ["Ana"], busy };
+await draw(epicOf(four, [], { teams: [team], features: [] }), 900);
+await tab("team");
+assert.match(by("epic-teams")[0].text.replace(/\\s+/g, " "), /Ana tem 2,5 h nesta semana \(carga 2 h\) · estimado: 1 spec · ver carga/);
+""")
+
     def test_the_section_of_a_feature_that_was_not_read_is_named_beside_it(self):
         self.draw("""
 await page.all((n) => n.attrs["data-feature"] === BROKEN)[0].all((n) => (n.attrs.class || "") === "wave-pick")[0].click(); await rest();

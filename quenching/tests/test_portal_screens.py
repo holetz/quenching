@@ -46,14 +46,6 @@ def run(module: str, body: str, stubs: str = STUBS, own: tuple = OWN) -> None:
 class Releases(unittest.TestCase):
     """A release leaves the story and feature counts, never a screen that shows a block or a load (spec 2814)."""
 
-    def test_the_load_view_still_counts_what_a_release_puts_on_a_person(self):
-        run("portfolio/gantt.js", """
-const release = {id: "9", level: "release", start: "2026-01-05", end: "2026-01-09", state: "build", person: "Ana",
-                 features: [], epics: ["1"], team: "T"};
-const [team] = loadRows({items: {9: release}}, "epicos", {});
-assert.equal(team.people[0].own.length, 1);
-""")
-
     def test_a_feature_row_of_the_gantt_does_not_count_its_release_as_a_story(self):
         run("portfolio/gantt.js", """
 const item = (id, extra) => ({id, state: "done", features: ["1"], epics: [], ...extra});

@@ -17,6 +17,8 @@ from collections import Counter
 from _contextvars import ContextVar  # not `contextvars`: the import budget of `cq`
 
 ROLES = ("po", "agilist", "dev", "reviewer")
+#: The weekly load of who declares none, neither on the person nor in `specs.weeklyHours`.
+WEEKLY_HOURS = 30
 ACTOR_ENV = "QUENCHING_ACTOR"
 #: The person a host answers for in the request being served, "" when the host knows no person of the directory; None
 #: outside such a request, where the identity is the process's own.
@@ -64,6 +66,12 @@ def _strings(value) -> list[str]:
         if isinstance(value, list) else []
 
 
+def weekly_hours(value) -> int | float | None:
+    """A weekly load as declared, or None when it is no number above 0 and up to the hours of a week."""
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return value if number and 0 < value <= 168 else None
+
+
 def _person(entry: dict, issues: list[dict]) -> dict | None:
     """The person as served, or None when its `id` or `name` is an e-mail."""
     def email(field: str) -> None:
@@ -82,6 +90,11 @@ def _person(entry: dict, issues: list[dict]) -> dict | None:
                 return None
             continue
         person[key] = value
+    if "weeklyHours" in person and weekly_hours(person["weeklyHours"]) is None:
+        del person["weeklyHours"]
+        issues.append(_issue("sp-directory-weekly-hours", f"person `{entry['id']}` declares a "
+                             f"`weeklyHours` that is no number above 0 and up to 168; the "
+                             f"project's is read", key="people", id=entry["id"]))
     handles = {}
     raw_handles = entry.get("handles")
     for backend, handle in (raw_handles.items() if isinstance(raw_handles, dict) else ()):
@@ -106,6 +119,19 @@ def repeated_people(raw) -> list[str]:
     ids = [e["id"].strip() for e in raw if isinstance(e, dict) and isinstance(e.get("id"), str)] \
         if isinstance(raw, list) else []
     return sorted(i for i, n in Counter(ids).items() if n > 1)
+
+
+def read_weekly_hours(values: dict) -> tuple[int | float, list[dict]]:
+    """`(hours, issues)` of `specs.weeklyHours`, the project's weekly load."""
+    declared = values.get("weeklyHours")
+    if declared is None:
+        return WEEKLY_HOURS, []
+    hours = weekly_hours(declared)
+    if hours is None:
+        return WEEKLY_HOURS, [_issue("sp-directory-weekly-hours", f"`weeklyHours` is no number "
+                                     f"above 0 and up to 168; {WEEKLY_HOURS} is read",
+                                     key="weeklyHours")]
+    return hours, []
 
 
 def read_directory(values: dict) -> tuple[list[dict], list[dict], list[dict]]:

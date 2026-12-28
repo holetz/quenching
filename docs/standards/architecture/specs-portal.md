@@ -452,14 +452,13 @@ of those records, else its capture, to today; an archived one ends on its last `
 else `pr.date`, and with none only the start is drawn and said so. A recorded date one day after the reader's today is
 a writer whose day already turned: it is drawn as today, and the text keeps the recorded date; one further ahead is wrong
 and counts as not recorded. A line draws the plan when it has one, else the
-recorded span; the legend, the line text, the tooltip and the table say planned, recorded or waiting, so the pattern
-and colour never carry it alone. The bar of a team, epic or milestone covers its lines and names each kind; the load
-view counts planned and recorded work, never what waits. Recorded dates stretch the axis at most 12 weeks before
+recorded span; the legend (§The Gantt legend), the line text, the tooltip and the table say planned, recorded or
+waiting, so the pattern and colour never carry it alone. The bar of a team, epic or milestone covers its lines and names each kind; the load
+view counts planned and recorded work, never what waits (§The load view of the Gantt). Recorded dates stretch the axis at most 12 weeks before
 today: an earlier bar starts at the edge with a mark and its text gives the real start. Where today does not fit, the
 timeline opens scrolled to it. `zoom` is `week` or `month` (else `422 sp-portal-bad-input`). The Gantt (`screens/portfolio/gantt.js`, no echarts) is HTML rows with
 measures set as style objects, in four modes: by milestone (its stories), by epic and by team (features, plus the
-stories outside one) and load (epics or features per person per week against a limit of 1 to 3, each person once
-under their team in the directory). Team filters every mode; type filters the milestone mode, and "Mostrar concluídas" shows or hides the concluded
+stories outside one) and load (§The load view of the Gantt). Team filters every mode; type filters the milestone mode, and "Mostrar concluídas" shows or hides the concluded
 lines (§Concluded specs). A
 milestone's date is a diamond. Bars are not dragged. The same bars are repeated as a table, which writes the
 dependencies, the critical path and the slip. With no milestone declared it opens by epic.
@@ -607,7 +606,7 @@ catalogue `name`, else a readable word), the milestones as `name · dd.mm` and t
 when it is no story). The board groups by queue, step, feature, milestone, team, person or complexity, where a spec of two milestones appears
 under both and the total counts it once, and filters by epic, type, milestone, team, person, tag and text. The spec
 view says which due holds (the nearest milestone's when `dueVia` is `milestone`), why each milestone holds the spec
-and who waits for it. The epic view shows the stories per team (naming a person in more than 2 epics this week), opens
+and who waits for it. The epic view shows the stories per team (naming a person whose hours of this week, over every story in hand, pass their weekly load), opens
 features into their stories with the stories of no feature apart, and has a panel per feature with its words,
 acceptance criteria, dependencies and the story that waits for a person. The side navigation is Portfólio, Projeto,
 Marcos, Gantt and Board, with "Nova story" on top. A block with no data in the store is not drawn.
@@ -660,6 +659,31 @@ does not name. echarts is not vendored.
 A bind that fails (port busy, forbidden or out of range) is the refusal `sp-serve-bind`, exit 2, with
 `host`, `port`, the reason and the way out, under `cq portal serve` and its alias
 (`quenching/common/loopback.py`'s `bind_refusal`).
+
+### The load view of the Gantt
+
+Load is per **person**, in hours of human execution, against that person's weekly load (spec 3267): a person in
+several teams has one row holding all their effort, and nothing ranks or totals people.
+
+- **What counts.** Stories only, each for its owner, else for its first assignee, matched by directory id and never
+  by name. Each brings the `load` of its full row ([management model](/docs/standards/workflows/management-model.md)
+  §The load of a spec): the recorded human attention, else the default, marked "estimado" with how many specs.
+- **When.** The period is the bar the Gantt draws (plan, else record). The minutes are split evenly over the
+  calendar weeks it covers; a week outside the axis still takes its share. A concluded spec counts nothing. A spec
+  that waits or has no date, and one with no person, are counted apart, each with the list of them.
+- **The limit** is the person's `weeklyHours`, else `specs.weeklyHours`, 30 by default. There is no choice of unit
+  or limit on the screen.
+- **Filters choose rows.** A filter of team picks who belongs to the team in the directory, or owns a spec of it
+  when the directory has no teams; a filter of project picks who has a spec in it. Neither cuts the load of a row,
+  and the screen says so. The read gives it in `load: {people, teams, specs}`, which no filter narrows: `chosen`
+  marks what the filter picks.
+
+### The Gantt legend
+
+The legend is built from what the rows drawn hold, by one function (`drawnIn` with `Legend`, `gantt.js`) that the
+Projeto screen also uses: the states and the kinds of bar, the milestone and human step marks and the cut mark, of
+the rows on the screen only, so a collapsed group names what its own line draws. The load colours appear only in
+the load view, and only the tones of its cells.
 
 ### Concluded specs
 

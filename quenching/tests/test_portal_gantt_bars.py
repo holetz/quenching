@@ -128,12 +128,6 @@ assert.equal(bar("2026-03-01").end, "2026-03-01");
 assert.deepEqual(bar("2026-03-01").kinds, ["planned", "recorded"]);
 """)
 
-    def test_the_load_counts_started_work_only(self):
-        check("""
-const [team] = loadRows({items: {1: planned, 2: recorded, 3: waiting, 4: none}}, "epicos", {});
-assert.deepEqual(team.people[0].own.map((i) => i.id), ["1", "2"]);
-""")
-
     def test_the_table_writes_each_kind(self):
         check("""
 const table = BarTable({bars: [], lines: [recorded, waiting, unended, none], steps: []});

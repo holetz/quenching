@@ -7,7 +7,7 @@ import {
   ProjectForm, LinkDialog, RemoveDialog, linkWords, projectLabel, projectHref, STATE_WORD, NEW_PROJECT, CaptureDialog,
 } from "/static/js/kit.js";
 import { BASE, write, specHref, milestoneHref, MilestoneDialog } from "/static/screens/portfolio/common.js";
-import { scale, Frame, GroupRow, SpecRow, StepGroup, Keys, STATE } from "/static/screens/portfolio/gantt.js";
+import { scale, Frame, GroupRow, SpecRow, StepGroup, Legend, drawnIn, STATE } from "/static/screens/portfolio/gantt.js";
 
 const span = (items) => {
   const dated = items.filter((i) => i.start);
@@ -49,17 +49,18 @@ function Timeline({ project, today }) {
     ...project.steps.map((s) => s.day).filter(Boolean)];
   const axis = scale(dates, today, "week");
   if (!groups.length && !project.steps.length) return html`<${Card}><p data-test="project-empty">${tr("Este projeto não tem marco, etapa nem spec em aberto.")}</p><//>`;
+  const open = (g) => Boolean(g.shut) === toggled.includes(g.key);
   const flip = (key) => setToggled(toggled.includes(key) ? toggled.filter((k) => k !== key) : [...toggled, key]);
   return html`<section class="card card-flush gantt-project" aria-label=${tr("Linha do tempo do projeto")}>
     <${Frame} data=${{ today, zoom: "week" }} axis=${axis} head=${tr("Marco e specs")} sub=${trn("{n} marco", "{n} marcos", project.milestones.length)}>
-      <${StepGroup} steps=${project.steps} axis=${axis} open=${!toggled.includes("steps")} onToggle=${() => flip("steps")} />
+      <${StepGroup} steps=${project.steps} axis=${axis} open=${open({ key: "steps" })} onToggle=${() => flip("steps")} />
       ${groups.map((g) => {
-        const open = Boolean(g.shut) === toggled.includes(g.key);
-        return html`<${GroupRow} key=${g.key} group=${g} axis=${axis} open=${open}
+        const shown = open(g);
+        return html`<${GroupRow} key=${g.key} group=${g} axis=${axis} open=${shown}
             onToggle=${() => flip(g.key)} />
-          ${open ? g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom="week" />`) : null}`;
+          ${shown ? g.rows.map((r) => html`<${SpecRow} key=${g.key + "/" + r.item.id} row=${r} axis=${axis} zoom="week" />`) : null}`;
       })}<//>
-    <div class="legend"><${Keys} group=${tr("Marco")} /></div></section>`;
+    <${Legend} group=${tr("Marco")} marks=${drawnIn(groups, axis, { open, steps: project.steps })} /></section>`;
 }
 
 const TONE = { active: "accent", paused: "attention", done: "ok" };
