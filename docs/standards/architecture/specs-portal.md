@@ -472,13 +472,25 @@ features. Only a spec with a date of the schedule draws a bar. A milestone carri
 situations that need no forecast. The listings (Portfólio, Board and Gantt) take `project=<id>` and keep the specs the
 project reaches.
 
+**Managing projects (spec 3255).** Every write is `project-set` or `place`, under `plan`; nothing is added to what a
+hosted portal may write. The Projeto screen lists the projects and creates, edits, pauses, concludes, reactivates,
+links, unlinks and removes them; its reads are `projects` and `project-form`, and its writes `project-new`,
+`project-edit`, `project-link` and `project-remove`. The board selects cards (checkbox and bar, as `epic-team`) or
+opens one card's dialog, and the spec page has the same dialog: they read `project-holding?specs=` only when opened
+and write `project-link` of the Tarefas panel. The dialogs live in `/static/js/projects.js`. A link that would change
+nothing is not written: a spec the project already reaches by itself, an epic or a feature is answered in `already`,
+one reached only through a dependency or a milestone is linked, and taking out a spec with no link of its own is
+answered in `kept`. A capture under the project filter takes `project`, a checkbox checked for an active project.
+
 **Writes of these screens**, each refused under `--read-only` and passing the role policy of its action:
 `milestone-new` and `milestone-date` (`milestone-set`, `prioritize`; `milestone-date` takes `why`), `milestone-order`
 (`milestone-order`, `prioritize`; `order` and the `version` of the screen, a moved order being
 `409 sp-portal-order-changed`, and a store refusal that names a lost race being 409 as well). The order and the date are
 compared inside the store write, on every retry over a newer view (`milestone-order --expect-order`, `milestone-set
 --expect-due`), so a write that lost the race writes nothing (`sp-portal-order-changed`, `sp-portal-date-changed`; the
-screen sends `was`, the date it showed), `milestone-link` (`milestone <spec> --add`,
+screen sends `was`, the date it showed), the project writes (`project-set --expect`, the name, goal, owner and state
+the form showed, or `none` on creation; a project changed or taken meanwhile is `409` and nothing is written;
+`project-set --remove-project` refuses `sp-project-linked` while the project links anything), `milestone-link` (`milestone <spec> --add`,
 `plan`; the Tarefas panel has it too), `epic-link` (`link add`, `plan`), `epic-new` (`new --level epic`, `capture`),
 `epic-team` (the selected epics, one `team` verb each, `scope`), `rank` (a row dragged by its handle, or
 `Alt+↑`/`Alt+↓`: the board's rank move with its `version`, `prioritize`, only with the table in ranking order) and
@@ -489,7 +501,8 @@ feature pass `new --check`, the checks of `new` that writes nothing; a chosen sp
 failure says what was already recorded. Where specs were created, the answer lists them in `created` and the form
 keeps the typed text but does not send it again.
 
-**Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `epic-new`, `child-new`) makes a
+**Sending a creation form again (spec 2960).** Each creation dialog (`capture`, `epic-new`, `child-new`,
+`project-new`) makes a
 `form_key` when it opens and sends it in the body. The server keeps, in memory and under the write lock, what the first
 write of a `(panel, write, form_key)` answered: the same body answers it again and creates nothing, a different body is
 `409 sp-portal-key-reused` naming the specs in `created`, and a refusal that wrote nothing is not kept. The last 256
