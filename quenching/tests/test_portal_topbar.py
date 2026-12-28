@@ -71,22 +71,32 @@ assert.match(one("shell-failed").text, /contagens do portal não puderam ser lid
 assert.match(one("refresh").all((n) => (n.attrs.class || "").includes("fresh-dot"))[0].attrs.class, /dot-critical/);
 """)
 
-    def test_the_user_is_the_name_and_the_persons_of_the_directory(self):
+    def test_the_user_is_one_letter_and_the_menu_lists_the_name_and_the_person(self):
         self.shell("""
-await open(data({ user: { name: "anaf", person: "Ana Ficticia" } }));
+await open(data({ user: { name: "anaf", person: "érica Ficticia" } }));
 const user = one("user");
-assert.equal(user.attrs["aria-label"], "Usuário: anaf (Ana Ficticia)");
-assert.match(user.text, /AN?.*anaf.*Ana Ficticia/);
+assert.equal(user.attrs["aria-label"], "Usuário: anaf (érica Ficticia)");
+assert.equal(user.text.trim(), "É");
 await click(user);
-assert.match(one("user-menu").text, /Pessoa no diretório: Ana Ficticia/);
+assert.match(one("user-menu").text.replace(/\\s+/g, " "), /Nome anaf Pessoa no diretório érica Ficticia/);
 await click(user);
 assert.equal(by("user-menu", root).length, 0);
+""")
+
+    def test_the_letter_is_a_whole_code_point_of_the_git_name_without_a_person(self):
+        for name, letter in (("ana", "A"), ("e\\u0301ric", "É"), ("\\u{1F980} caranguejo", "\\u{1F980}")):
+            with self.subTest(name=name):
+                self.shell(f"""
+await open(data({{ user: {{ name: "{name}", person: "" }} }}));
+assert.equal(one("user").text.trim(), "{letter}");
 """)
 
     def test_a_git_with_no_name_says_how_to_set_it(self):
         self.shell("""
 await open(data({ user: { name: "", person: "" } }));
 assert.equal(one("user").attrs["aria-label"], "Usuário: Sem identidade no git");
+assert.equal(one("user").text.trim(), "");
+assert.equal(one("user").all((n) => n.localName === "svg").length, 1);
 await click(one("user"));
 assert.match(one("user-menu").text, /git config user\\.name "Seu Nome"/);
 """)
@@ -95,7 +105,10 @@ assert.match(one("user-menu").text, /git config user\\.name "Seu Nome"/);
         self.shell("""
 await open(data({ user: { name: "<img src=x onerror=alert(1)>", person: "" } }));
 assert.equal(tagged("img").length, 0);
-assert.match(one("user").text, /<img src=x onerror=alert\\(1\\)>/);
+assert.match(one("user").attrs["aria-label"], /<img src=x onerror=alert\\(1\\)>/);
+await click(one("user"));
+assert.match(one("user-menu").text, /<img src=x onerror=alert\\(1\\)>/);
+assert.equal(tagged("img").length, 0);
 """)
 
     def test_a_portal_that_names_nobody_shows_no_user(self):
@@ -123,13 +136,33 @@ assert.doesNotMatch(said(), /Fonte|CLI:|cq specs board|Escritas|Store|loja\\b.*g
         for source in [*OWN_JS, SHELL / "portal.css"]:
             self.assertIsNone(re.search(r"ScreenFooter|screen-footer|nav-foot", source.read_text("utf-8")), source.name)
 
-    def test_the_narrow_bar_keeps_the_state_for_the_reader_and_the_user_as_initials(self):
+    def test_a_card_names_no_source_and_draws_a_floor_small_beside_its_number(self):
+        self.shell("""
+const { Kpi } = await import(ROOT + "/js/kit.mjs");
+await open();
+const draw = async (props) => { const box = make("div"); render(html`<${Kpi} ...${props} />`, box); await rest(); return box; };
+for (const more of [{}, { unread: "o store quebrou", retry: () => {} }]) {
+  const card = await draw({ label: "Concluídas", value: "ao menos 57", source: "cq specs activity", ...more });
+  assert.doesNotMatch(card.text, /fonte|cq specs activity/);
+  const kpi = (cls) => card.all((n) => n.attrs.class === cls)[0];
+  assert.equal(kpi("kpi-floor").text.trim(), "ao menos");
+  assert.equal(kpi("num").text.trim(), "57");
+  if (more.unread) assert.match(card.text, /o store quebrou/);
+}
+const plain = await draw({ label: "Specs", value: 23 });
+assert.equal(plain.all((n) => n.attrs.class === "kpi-floor").length, 0);
+""")
+        sheet = (SHELL / "portal.css").read_text("utf-8")
+        self.assertNotRegex(sheet, r"\.kpi-value[^{]*\{[^}]*white-space: nowrap")
+
+    def test_the_narrow_bar_keeps_the_state_for_the_reader_and_the_user_is_round_at_every_width(self):
         sheet = (SHELL / "portal.css").read_text("utf-8")
         small = re.search(r"@media \(max-width: 720px\) \{(.*?)\n\}", sheet, re.S).group(1)
         self.assertRegex(small, r"\.fresh-state, \.fresh-word \{\s*position: absolute")
         self.assertRegex(small, r"\.fresh-dot \{ display: block")
-        self.assertRegex(small, r"\.who-text \{ display: none")
-        self.assertRegex(small, r"\.who-initials \{ display: flex")
+        self.assertNotRegex(small, r"\.who")
+        self.assertRegex(sheet, r"\.who-mark \{[^}]*border-radius: 50%")
+        self.assertNotRegex(sheet, r"who-text|who-name|who-initials")
         self.assertRegex(sheet, r"(?m)^\.top \{[^}]*height: 48px")
 
 

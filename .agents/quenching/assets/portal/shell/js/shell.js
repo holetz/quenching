@@ -183,30 +183,29 @@ function Fresh({ at, offline, busy, failed, stale, refresh }) {
       <span class="fresh-word">${tr("Atualizar")}</span><span class=${dot + " fresh-dot"} aria-hidden="true"></span></button></div>`;
 }
 
-const initials = (name) => {
-  const words = name.split(/[\s._-]+/).filter(Boolean);
-  return [words[0], words.length > 1 ? words[words.length - 1] : ""].map((w) => (w ? Array.from(w)[0] : "")).join("").toUpperCase();
-};
+// A primeira letra de um nome, por ponto de código: um acento composto e um emoji ficam inteiros.
+const letter = (name) => Array.from((Array.from(name.normalize("NFC"))[0] || "").toUpperCase())[0] || "";
 
-// Como quem o portal está aberto: o nome que o git tem para o repositório e a pessoa do diretório, ou, num portal
-// hospedado, a que o anfitrião nomeia. Sem `user` não há ninguém a mostrar; um nome vazio é um git sem identidade.
+// Como quem o portal está aberto: um botão redondo com a letra, que abre os detalhes. Sem `user` não há ninguém a
+// mostrar; um nome vazio é um git sem identidade, e o botão leva um ícone. O menu é uma lista de linhas.
 function User({ user }) {
   const [open, setOpen, box] = usePopover();
   if (!user) return null;
   const { name, person } = user;
   const known = name || tr("Sem identidade no git");
   const also = person && person.toLowerCase() !== name.toLowerCase() ? person : "";
+  const who = also ? `${known} (${also})` : known;
   return html`<div class="who" ref=${box}>
     <button type="button" class="who-button" aria-expanded=${open} onClick=${() => setOpen(!open)} data-test="user"
-      title=${also ? `${known} · ${also}` : known} aria-label=${tr("Usuário: {name}", { name: also ? `${known} (${also})` : known })}>
-      <span class=${"who-initials" + (name ? "" : " who-none")} aria-hidden="true">${initials(name) || "?"}</span>
-      <span class="who-text"><span class=${"who-name" + (name ? "" : " who-none")}>${known}</span>${also ? html`<span class="who-person">${also}</span>` : null}</span></button>
-    ${open ? html`<div class="top-menu who-menu" data-test="user-menu"><strong class="menu-title">${known}</strong>
-      ${also ? html`<p>${tr("Pessoa no diretório: {person}", { person })}</p>` : null}
-      ${name ? null : html`<p>${tr("O git não tem um nome para este repositório: uma escrita seria recusada ou ficaria sem nome. Defina-o no terminal:")}</p>
-        <p><code class="command">${tr("git config user.name \"Seu Nome\"")}</code></p>`}
-      ${name && !also ? html`<p>${tr("As escritas feitas aqui levam este nome.")}</p>` : null}
-    </div>` : null}</div>`;
+      title=${who} aria-label=${tr("Usuário: {name}", { name: who })}>
+      <span class="who-mark" aria-hidden="true">${name ? letter(person || name) : html`<${Icon} name="user" size=${16} />`}</span></button>
+    ${open ? html`<div class="top-menu who-menu" data-test="user-menu"><strong class="menu-title">${tr("Usuário")}</strong>
+      <ul class="who-rows">
+        ${name ? html`<li><span>${tr("Nome")}</span><strong>${name}</strong></li>` : null}
+        ${person ? html`<li><span>${tr("Pessoa no diretório")}</span><strong>${person}</strong></li>` : null}
+        ${name ? null : html`<li><span>${tr("O git não tem um nome para este repositório: uma escrita seria recusada ou ficaria sem nome. Defina-o no terminal:")}</span>
+          <code class="command">${tr("git config user.name \"Seu Nome\"")}</code></li>`}
+      </ul></div>` : null}</div>`;
 }
 
 const DOT = { critical: "dot-critical", attention: "dot-accent", ok: "dot-ok" };

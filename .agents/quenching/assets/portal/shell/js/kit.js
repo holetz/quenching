@@ -26,6 +26,7 @@ export const ICONS = {
   marcos: "M12 3l5 6-5 6-5-6zM12 15v6M7 21h10",
   okr: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+  user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 20a8 8 0 0 1 16 0",
   refresh: "M20 11a8 8 0 1 0-.7 5M20 4v7h-7",
   deploy: "M12 16V4M8 8l4-4 4 4M4 15v5h16v-5",
   help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.01",
@@ -283,18 +284,23 @@ export function Card({ title, note, flush, tone, children, ...rest }) {
 
 // Um número com o seu rótulo e a linha que o explica. `barLabel` é o que a barra diz quando as partes são só o que foi
 // lido; sem ele, ela diz as quantidades como exatas.
-export function Kpi({ label, value, unit, text, source, bar, barLabel, waits, href, unread, retry }) {
+// O número de um cartão: o "ao menos" de um piso vai pequeno ao lado, ou acima quando não cabe, e o número não quebra.
+function Figure({ value }) {
+  const floor = tr("ao menos {n}", { n: "" });
+  return typeof value === "string" && value.startsWith(floor)
+    ? html`<span class="kpi-floor">${floor.trim()}</span> <span class="num">${value.slice(floor.length)}</span>` : value;
+}
+
+export function Kpi({ label, value, unit, text, bar, barLabel, waits, href, unread, retry }) {
   // Um número não lido fica no lugar, sem ligação: um botão não vai dentro dela.
   if (unread) {
     return html`<div class="kpi" data-test="kpi"><span class="kpi-label">${label}</span>
-      <span class="kpi-line"><span class="kpi-value">${value}</span></span><${NotRead} reason=${unread} retry=${retry} />
-      ${source ? html`<span class="kpi-text">${tr("fonte: {source}", { source })}</span>` : null}</div>`;
+      <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span></span><${NotRead} reason=${unread} retry=${retry} /></div>`;
   }
   const body = html`<span class="kpi-label">${label}</span>
-    <span class="kpi-line"><span class="kpi-value">${value}</span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
+    <span class="kpi-line"><span class="kpi-value"><${Figure} value=${value} /></span>${unit ? html`<span class="kpi-unit">${unit}</span>` : null}</span>
     ${bar && bar.some(([, n]) => n > 0) ? html`<${SegBar} parts=${bar} label=${barLabel} thin />` : null}
-    ${text ? html`<span class="kpi-text">${text}</span>` : null}
-    ${source ? html`<span class="kpi-text">${tr("fonte: {source}", { source })}</span>` : null}`;
+    ${text ? html`<span class="kpi-text">${text}</span>` : null}`;
   const name = "kpi" + (waits ? " kpi-waits" : "");
   return href ? html`<a class=${name} href=${href} data-test="kpi">${body}</a>` : html`<div class=${name} data-test="kpi">${body}</div>`;
 }

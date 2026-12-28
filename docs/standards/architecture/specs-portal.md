@@ -837,7 +837,7 @@ themes and the rest changing with `data-theme`. There is no font file and no ext
 | Piece | Rule |
 | --- | --- |
 | Frame | graphite `#272525` in both themes; the content is a panel with a 10 px radius and 8 px of margin at the right and the bottom |
-| Top bar | 48 px at every width: brand, search that opens the palette and, at the right, the read-only mark (only when so), the age of the last refresh, "Atualizar", notices (the `inbox`), theme and the user; up to 720 px, the menu button first, the search and the refresh as icons, the refresh state as a dot (its text stays for a screen reader) and the user as initials |
+| Top bar | 48 px at every width: brand, search that opens the palette and, at the right, the read-only mark (only when so), the age of the last refresh, "Atualizar", notices (the `inbox`), theme and the user; up to 720 px, the menu button first, the search and the refresh as icons and the refresh state as a dot (its text stays for a screen reader) |
 | Side navigation | 212 px, an icon per entry, groups that fold and remember it, a count only where something waits; it ends with its screens |
 | Text | 13 px body, 12 px and 11 px support, 28 px screen title, 24 and 30 px numbers with tabular figures; 4.5:1 or more on every surface, tested per theme |
 | Accent | `--primary`: the main action, what waits for a person, the selected tab and the running part of a bar; never a link or a plain count |
@@ -859,8 +859,11 @@ closed behind a button of the top bar (`aria-expanded`, `aria-controls`) and ope
 Choosing a screen closes it and moves the focus to `main`; `Escape` closes it and gives the focus back to the button,
 unless the key belongs to an open dialog.
 
-**No screen ends in a footer.** A panel's `source` and `cli` stay in its declaration and in `/api/shell`; the frame
-draws neither. A command to copy inside a screen, and the source of one number of a card, stay with their question.
+**No screen ends in a footer and no card names its source.** A panel's `source` and `cli`, and the `source` of a
+card's number, stay in the contract and in `/api/shell`; neither the frame nor `Kpi` draws them. A command to copy
+inside a screen stays with its question, and Sobre keeps the details of the project. Whether the portal writes is said
+only when it does not, by the mark of the top bar. A `value` of `Kpi` that is a floor ("ao menos 57") draws the words
+small, so the number stays inside its card.
 
 ### The user
 
@@ -871,6 +874,11 @@ server starts and again after a refresh, not on each request. `person` is the di
 `cq specs whoami` does. Under a host `name` is the caller's `person`, by the directory's name when it has one; a
 caller with no person has no `user`, and git is never asked. No e-mail reaches the page: a name that holds one keeps
 what comes before the `@`.
+
+The top bar draws the user at every width as one round button with one letter, of the person's name else of `name`,
+by code point, upper case; with an empty `name`, a neutral icon. Its accessible name says who the user is. It opens a
+menu that is a list of rows (the name, the person of the directory, or that git has no name and how to set it); a new
+detail is a new row.
 
 **Nothing widens the page.** `scrollWidth <= innerWidth` holds on every route; a wide block (table, code,
 Gantt, board) scrolls inside itself. A route change goes back to the top and moves the focus to `main`
