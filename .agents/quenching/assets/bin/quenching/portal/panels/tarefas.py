@@ -27,6 +27,7 @@ from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metr
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, projetos
 from quenching.specs.parse import execution
+from quenching.specs.directory import WEEKLY_HOURS
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
 from quenching.portal.panels.reading import (LANES, Window, age_days, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
@@ -61,8 +62,6 @@ CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "revoked": no
            "Handoff": noted("Passagem"), "Outcome": noted("Resultado")}
 #: How many times a write is sent again when another process wrote the document in between.
 ATTEMPTS = 3
-#: Epics one person holds in a week before the epic screen says so.
-WEEK_LIMIT = 2
 #: How many cards of the Concluída step carry their detail.
 MAX_DONE = 10
 MAX_TODAY = 7
@@ -865,6 +864,7 @@ class Tarefas(Panel):
         gone = abandoned({"phase": status.get("phase"), "outcome": records.get("outcome")})
         links, verdict = self._links(ctx, str(status["id"]), {"phase": status.get("phase"),
                                      "outcome": records.get("outcome"), "records": records}, rows, nodes)
+        owner = status.get("owner")
         rights = self._rights(ctx, str(status["id"]))
         if missed and rights["can_approve"]:
             rights.update(can_approve=False, approve_how=tr("Uma seção desta spec não foi lida, e só se aprova o texto "
@@ -884,6 +884,7 @@ class Tarefas(Panel):
                                for c in (composites or {}).get(str(status["id"]), ()) if c["level"] == "feature"],
             "rank": places.get(str(status["id"])), "open": len(places),
             "waiting": waiting, **links,
+            **self._held(ctx, status, people),
             **({"schedule_unread": unscheduled} if unscheduled else {}),
             "steps": projetos.step_rows(status.get("steps"), people),
             "id": str(status["id"]), "title": status.get("title", ""), "stage": status.get("stage"),
@@ -919,6 +920,18 @@ class Tarefas(Panel):
             **({"unread": unread} if unread else {}),
             **rights,
         }
+
+    def _held(self, ctx: PortalContext, status: Mapping[str, Any], people: Mapping[str, str]) -> dict[str, Any]:
+        """What the panel shows beside "Trocar", and writes back as what it saw: the owner, the declared due (none when
+        a milestone gives the date), the people who may own and the projects."""
+        service = status.get("service") or {}
+        owner, ident = status.get("owner"), str(status["id"])
+        return {"owner": people.get(owner, owner) if owner else None, "owner_id": owner or None,
+                "due_declared": service.get("due") if service.get("dueVia") == "declared" else None,
+                "people": [{"id": k, "name": v} for k, v in people.items()],
+                "projects": projetos.of_specs(self._verb, ctx, [ident]).get(ident, []),
+                "subject": next((s["name"] for s in self._subjects(ctx)[0] if s["id"] == status.get("area")),
+                                status.get("area") or None)}
 
     @staticmethod
     def _revocation(status: Mapping[str, Any], records: Mapping[str, Any], tasks: list, people: dict) -> dict[str, Any]:
@@ -1047,7 +1060,13 @@ class Tarefas(Panel):
         judged = [(s["spec"] or s["label"], s["lane"])
                   for s in (*features, *(s for f in features for s in f["stories"]), *loose_stories, *releases)]
         missed = [tr("stories da feature #{id} não lidas", id=f['spec']) for f in features if f.get("unread")]
+        composites = self._composites(ctx) or {}
+        above = [str(c["epic"]) for c in composites.get(epic_id) or () if c["level"] == "epic"]
+        parent = {"id": above[0], "title": str((rows.get(above[0]) or {}).get("title") or f"#{above[0]}")} if above else None
         return {
+            **self._held(ctx, status, marcos.people_names(config)),
+            "parent": parent, "steps": projetos.step_rows(status.get("steps"), marcos.people_names(config)),
+            "milestones": milestones.of(epic_id), "all_milestones": [milestones.chip(m["id"]) for m in milestones.list],
             "health": health(judged, nodes, due, [*undated, *([lines_unread(len(lines) + len(inside))] if lines or inside else []), *missed], status.get("service"), lambda: {"milestones": milestones.list}),
             "position": order.index(epic_id) + 1 if epic_id in order else None,
             "created": str(status.get("date") or ""), "tags": _tags(status),
@@ -1056,7 +1075,7 @@ class Tarefas(Panel):
             "objective": words["about"], "done_when": words["accepted"], "criteria": words["criteria"],
             **({"unread": unread} if unread else {}),
             "waiting": waits, "features": features, "loose_stories": loose_stories, "releases": releases,
-            "teams": self._epic_teams(ctx, team, features, loose_stories, releases, rows, nodes),
+            "teams": self._epic_teams(ctx, team, features, loose_stories, releases, nodes),
             "subjects": self._subjects(ctx, config)[0], "default_subject": self._subjects(ctx, config)[1],
             **self._rights(ctx),
             "command": marcos.ready_command([{"id": s["spec"], "stage": s["stage"], "blocked": s["blocked"],
@@ -1066,7 +1085,7 @@ class Tarefas(Panel):
             "groups": [{"wave": int(g.get("group") or 0), "title": wave_title(g.get("title"), int(g.get("group") or 0))}
                        for g in comp.get("groups") or ()],
             "id": epic_id, "title": status.get("title", ""), "stage": status.get("stage"),
-            "level": comp.get("level"),
+            "level": comp.get("level") or level_of(rows.get(epic_id) or {}),
             "waves": [str(g.get("title", "")) for g in comp.get("groups") or ()], "members": members,
             "edges": [{"from": a, "to": m["label"]} for m in members for a in m["after"]],
             "progress": {k: int(counts.get(k, 0)) for k in ("done", "total", "blocked", "ready")},
@@ -1207,31 +1226,36 @@ class Tarefas(Panel):
             for name, ties in (("depends_on", needs), ("frees", frees)):
                 feature[name] = named({owner.get(d, d) for i in own for d in ties.get(i, ()) if d not in own})
 
+    def _overloaded(self, ctx: PortalContext, nodes: Mapping[str, dict], config: Mapping[str, Any]) -> dict[str, dict]:
+        """`{name: {name, minutes, limit, estimated}}` of the people whose hours of this week, over every story in
+        hand, pass their weekly load: the sum the Gantt's load draws."""
+        from quenching.portal.panels.portfolio import stories_in_hand, week_load     # portfolio imports this module
+        rows = {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
+        ids = [i for i, r in rows.items() if r.get("phase", "plans") == "plans"]
+        unmerged = [i for i, said in pr_verdicts(partial(self._verb, ctx), rows,
+                                                 (i for i, n in nodes.items() if n.get("phase") == "archive")).items()
+                    if said == "unmerged"]
+        try:
+            closed = self._verb(ctx, "closings").get("closings") or {} if unmerged else {}
+        except Refused:
+            closed = {}
+        hours = config.get("weeklyHours") or WEEKLY_HOURS
+        declared = {str(p["id"]): p.get("weeklyHours") or hours for p in config.get("people") or ()}
+        names = marcos.people_names(config)
+        found = {}
+        for who, (minutes, estimated) in week_load(stories_in_hand(rows, [*ids, *unmerged], nodes, closed, today()),
+                                                   today()).items():
+            limit, name = declared.get(who, hours), names.get(who, who)
+            if minutes > limit * 60 + 1e-6:
+                found[name] = {"name": name, "minutes": minutes, "limit": limit, "estimated": estimated}
+        return found
+
     def _epic_teams(self, ctx: PortalContext, lead: object, features: list[dict], loose: list[dict],
-                    releases: list[dict], rows: Mapping[str, dict], nodes: Mapping[str, dict]) -> list[dict]:
-        """The epic's stories per team, with who is on them; a person in more than `WEEK_LIMIT` epics this week is
-        named (the same count the Gantt's load draws)."""
+                    releases: list[dict], nodes: Mapping[str, dict]) -> list[dict]:
+        """The epic's stories per team, with who is on them; a person whose week passes their load is named."""
         config = self._verb(ctx, "config")
-        names, people = marcos.team_names(config), marcos.people_names(config)
-        composites = self._composites(ctx) or {}
-        monday = date.fromisoformat(today()) - timedelta(days=date.fromisoformat(today()).weekday())
-        first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
-
-        def epics_of(spec: str) -> set[str]:
-            listed = composites.get(spec) or []
-            found = {str(c["epic"]) for c in listed if c["level"] == "epic"}
-            for c in listed:
-                if c["level"] == "feature":
-                    found |= {str(x["epic"]) for x in composites.get(str(c["epic"])) or () if x["level"] == "epic"}
-            return found
-
-        week: dict[str, set[str]] = {}
-        for spec, row in rows.items():
-            who, node = person_of(row), nodes.get(spec) or {}
-            days = [str(d)[:10] for k in ("start", "target", "end") if (d := node.get(k))]
-            if who and days and min(days) <= last and max(days) >= first:
-                week.setdefault(who, set()).update(epics_of(spec))
-        busy = {people.get(p, p): len(found) for p, found in week.items() if len(found) > WEEK_LIMIT}
+        names = marcos.team_names(config)
+        busy = self._overloaded(ctx, nodes, config)
         every = [s for s in (*(s for f in features for s in f["stories"]), *loose, *releases) if not s["dropped"]]
         stories = [s for s in every if s["level"] != "release"]
         shipped = [s for s in every if s["level"] == "release"]
@@ -1243,7 +1267,7 @@ class Tarefas(Panel):
             who = sorted({s["assignee"] for s in (*own, *out.values()) if s.get("assignee")}, key=order)
             found.append({"name": team, "lead": team == lead_name, "total": len(own), "releases": len(out),
                           "done": sum(1 for s in own if s["done"]), "people": who,
-                          "busy": [{"name": p, "epics": busy[p], "limit": WEEK_LIMIT} for p in who if p in busy]})
+                          "busy": [busy[p] for p in who if p in busy]})
         return found
 
     def _words(self, ctx: PortalContext, status: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -1303,6 +1327,9 @@ class Tarefas(Panel):
                 "approve": Action(self.approve, action="approve"),
                 "child-new": Action(self.child_new, action="capture", also=("plan",)),
                 "milestone-link": Action(self.milestone_link, action="plan"),
+                "milestone-unlink": Action(self.milestone_unlink, action="plan"),
+                "owner": Action(self.owner, action="scope"),
+                "due": Action(self.due, action="prioritize"),
                 "project-link": Action(self.project_link, action="plan"),
                 "effort": Action(self.fix_effort, action="assign")}
 
@@ -1316,6 +1343,48 @@ class Tarefas(Panel):
         spec_id = spec_ref(body.get("spec"), "spec")
         self._verb(ctx, "milestone", spec_id, "--add", ident)
         return {"spec": spec_id, "milestone": ident}
+
+    def milestone_unlink(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Take `spec` off a milestone the panel showed on it; one it no longer holds refuses."""
+        self._writable(ctx)
+        ident = marcos.milestone_id(body.get("milestone"))
+        spec_id = spec_ref(body.get("spec"), "spec")
+        code, payload = self._write_over_read(ctx, ["milestone", spec_id, "--remove", ident])
+        if payload.get("code") == "sp-not-linked":
+            raise Refused(409, "sp-portal-milestone-changed", tr("a #{id} já não está no marco `{milestone}`, e nada foi "
+                          "gravado: recarregue e confira", id=spec_id, milestone=ident))
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id, "milestone": ident}
+
+    def owner(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the owner of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "owner",
+                                    noted("o dono da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o dono atual e troque de novo"))
+
+    def due(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+        """Set or clear the declared due of `spec`, only over the one the panel showed (`was`)."""
+        return self._set_over_shown(ctx, body, "due",
+                                    noted("o prazo da #{id} mudou depois que esta tela o leu, e nada foi gravado: "
+                                          "feche, confira o prazo atual e troque de novo"))
+
+    def _set_over_shown(self, ctx: PortalContext, body: Mapping[str, Any], verb: str, moved: str) -> dict[str, Any]:
+        self._writable(ctx)
+        spec_id = spec_ref(body.get("spec"), "spec")
+        value, was = body.get(verb), body.get("was")
+        if not isinstance(was, str):
+            raise Refused(409, "sp-portal-shown-missing", tr("esta tela não informa o valor que mostrou, e nada foi "
+                          "gravado: recarregue a página, confira e envie de novo"))
+        if not isinstance(value, str) or len(value) > 200 or value.startswith("-"):
+            raise Refused(422, "sp-portal-bad-input", tr("`{name}` é um texto", name=verb))
+        argv = [verb, spec_id, value] if value else [verb, spec_id, "--clear"]
+        code, payload = self._write_over_read(ctx, [*argv, f"--expect={was}"])
+        if payload.get("code") == f"sp-{verb}-changed":
+            raise Refused(409, f"sp-{verb}-changed", tr(moved, id=spec_id), {"current": payload.get("current")})
+        if code != 0 or payload.get("ok") is False:
+            self._refuse(payload)
+        return {"spec": spec_id}
 
     def fix_effort(self, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
         """Fix the agent's minutes and the attention bands of `spec`, with the reason the verb records."""

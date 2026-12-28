@@ -273,6 +273,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
         batch = backend.read_specs([s["id"] for s in specs])
         reach = load_scope(backend, cfg)
     inherited = open_blocks(backend) if specs else {}
+    from quenching.specs.effort import load_of     # deferred: only the full rows carry a load
     for s in specs:
         # ASKED OF THE BACKEND, never of the path. This was the last command reading
         # `read_text(s["path"])` directly, which worked only because the files backend's
@@ -313,6 +314,7 @@ def cmd_list(args, root: str, out: Emitter) -> int:
             **scope_row(spec_scope(info, cfg)),
             **plan_row(info, cfg, reach),
             **service_row(info, cfg, reach, history),
+            "load": load_of(info),
         })
         if s["phase"] == "plans":
             seen[str(s["id"])] = info
