@@ -198,6 +198,8 @@ def _write(board, ctx: PortalContext, argv: list[str], body: Mapping[str, Any]) 
             raise Refused(409, refusal, tr("o projeto mudou depois que esta tela o leu, e nada foi gravado. "
                                            "Agora está assim: {now}. Confira e envie de novo", now=now),
                           {"current": current})
+        if refusal == "sp-unknown-project":
+            raise _removed(argv[1])
         if refusal == "sp-project-linked":
             linked = "; ".join(f"{tr(_KIND[k])}: {', '.join('#' + i if k in ('epics', 'specs') else i for i in v)}"
                                for k, v in (payload.get("linked") or {}).items() if k in _KIND)
@@ -211,9 +213,21 @@ def _write(board, ctx: PortalContext, argv: list[str], body: Mapping[str, Any]) 
     return payload
 
 
+def _removed(ident: str) -> Refused:
+    """A write names a project the screen showed and the store no longer holds."""
+    return Refused(404, "sp-project-removed", tr("o projeto `{id}` foi removido, e nada foi gravado: recarregue a "
+                                                 "página", id=ident))
+
+
 def _known(board, ctx: PortalContext, value: object) -> dict:
     """The project a write names, as `projects <id>` answers it; an unknown id is a 404."""
-    return _detail(board._verb, ctx, str(value or ""))
+    wanted = str(value or "")
+    try:
+        return _detail(board._verb, ctx, wanted)
+    except Refused as error:
+        if error.code == "sp-unknown-project":
+            raise _removed(marcos.element_id(wanted)) from None
+        raise
 
 
 def _seen(body: Mapping[str, Any]) -> str:
@@ -288,7 +302,7 @@ def link(board, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
              (("add", add), ("remove", remove), ("add-milestones", add_milestones),
               ("remove-milestones", remove_milestones)) if ids]
     if flags:
-        _write(board, ctx, ["project-set", ident, *flags], body)
+        _write(board, ctx, ["project-set", ident, *flags, "--expect=exists"], body)
     return {"project": ident, "added": add, "removed": remove, "already": already, "kept": kept}
 
 

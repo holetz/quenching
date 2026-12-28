@@ -1240,6 +1240,26 @@ class ReadingCost(Repository):
             costs[count] = sum(read)
         self.assertLess(costs[340], 9 * costs[85])
 
+    def test_a_text_and_its_tokens_are_judged_once_per_judgement(self):
+        real, nested = self.body.read, []
+
+        def reading(found, command, split, ansi, directory, **mode):
+            if self.body._depth:
+                nested.append((command, split, ansi, directory, self.body._depth, *sorted(mode.items())))
+            real(found, command, split, ansi, directory, **mode)
+        judged = []
+        tokens_judged = self.body.judge_tokens
+
+        def judging(tokens, directory, found):
+            judged.append((tuple(tokens), directory, self.body._depth, self.body._tidy))
+            tokens_judged(tokens, directory, found)
+        with mock.patch.object(self.body, "read", reading), \
+                mock.patch.object(self.body, "judge_tokens", judging):
+            self.body.judge('echo "$(git log)" "$(git log)"; echo "$(echo "$(git log)")"', str(self.root))
+        self.assertIn("git log", [command for command, *_ in nested])
+        self.assertEqual(len(set(nested)), len(nested))
+        self.assertEqual(len(set(judged)), len(judged))
+
 
 class DeployedDispatcher(unittest.TestCase):
     """The review inputs through the dispatcher as `.claude/settings.json` runs it, with its real

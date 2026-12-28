@@ -669,6 +669,11 @@ explicit flag wins over the key.
 | `shared.portal.brand.logo` | a repo-relative SVG or PNG path, up to 256 KB, drawn for a dark background | absent — the name as text | `cq portal serve` serves it at `/brand/logo`; a path that leaves the repository (a symlink included), another type or a larger file is refused, the portal shows the name and `cq doctor` says why |
 | `shared.portal.brand.name` | a non-empty string | absent — the project folder | `cq portal serve`: the name shown and the logo's alternative text |
 | `shared.portal.brand.accent` | `#rrggbb`, checked by the schema and again before it is written into CSS | absent — the default blue | `cq portal serve` generates `/brand/brand.css`; the text over it is the first of white, graphite and black with a contrast of 4.5:1; see [specs-portal.md](../architecture/specs-portal.md) §The brand |
+| `shared.portal.board.doneDays` | an integer, 0 or more; 0 turns the rule off | `7` | `cq portal serve`: the Concluída step and the home count keep what was concluded in the last this many days; see [specs-portal.md](../architecture/specs-portal.md) §Concluded specs |
+| `shared.portal.board.keepUnreleased` | boolean | `true` | `cq portal serve`: they also keep a delivered spec with no `released` record closed on or after the day of the latest release the store records; with no release recorded it keeps nothing |
+| `shared.portal.gantt.showDone` | boolean | `false` | `cq portal serve`: the starting state of the Gantt's "Mostrar concluídas" |
+| `shared.portal.gantt.doneDays` | an integer, 0 or more | `7` | `cq portal serve`: the rule of days of the Gantt's concluded lines |
+| `shared.portal.gantt.keepUnreleased` | boolean | `true` | `cq portal serve`: the rule of release of the Gantt's concluded lines |
 | `specs.estimate.writeOnly` | a list of repo-relative paths, exact or `fnmatch` globs | `[]` | `cq specs estimate`: a task file it matches is listed with `writeOnly: "declared by repo"`, keeps its size and adds no bytes; an Impact standard is always counted; `--task` applies it too, names what it left out, and always counts the `pattern:` file |
 
 The internal timeouts of `git` and `gh` stay in code; only the `git` one yields to

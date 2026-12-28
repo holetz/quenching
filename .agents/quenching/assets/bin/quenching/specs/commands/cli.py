@@ -543,9 +543,9 @@ def _add_project_set(sub) -> None:
                        ("--remove-milestones", "milestone ids to unlink")):
         sp.add_argument(flag, action="append", help=what + ", comma-separated")
     sp.add_argument("--why", help="why this change, kept in its history")
-    sp.add_argument("--expect", metavar="JSON|none",
+    sp.add_argument("--expect", metavar="JSON|exists|none",
                     help='write only over what was seen: {"name", "goal", "owner", "state"}, any of them; '
-                         "`none` writes only a new project")
+                         "`exists` writes only a project that is there; `none` writes only a new one")
     sp.add_argument("--remove-project", action="store_true",
                     help="remove a project that links nothing")
 

@@ -22,7 +22,7 @@
   "machine": {"title": "Máquina e host remoto", "text": "Quanto esta máquina aguenta e para onde mandar o trabalho pesado.", "parts": {"work-host": {"title": "Host de trabalho", "text": "Outra máquina que recebe uma cópia do repositório e roda builds e testes."}, "sync-with-the-host": {"title": "Sincronização com o host"}, "machine-guard": {"title": "Guarda da máquina", "text": "Antes de um trabalho pesado, confere se há folga. Descreve a sua máquina, então o projeto não define nada aqui."}}},
   "tests": {"title": "Testes e avaliação", "text": "Onde ficam os testes, o que a cobertura mede e quem dá nota às avaliações.", "parts": {"suite": {"title": "Suíte"}, "coverage": {"title": "Cobertura"}, "command-evaluation": {"title": "Avaliação de comandos", "text": "O modelo que dá nota quando um comando de agente é avaliado."}}},
   "ops": {"title": "Operações e conhecimento", "text": "Os comandos operacionais do repositório e a conferência da documentação.", "parts": {"operational-commands": {"title": "Comandos operacionais"}, "documentation-and-skills": {"title": "Documentação e skills"}}},
-  "portal": {"title": "Portal e idioma", "text": "O nome, a marca e a língua do portal e de tudo o que os agentes escrevem.", "parts": {"brand": {"title": "Marca"}, "language": {"title": "Idioma"}}}
+  "portal": {"title": "Portal e idioma", "text": "O nome, a marca e a língua do portal e de tudo o que os agentes escrevem.", "parts": {"brand": {"title": "Marca"}, "language": {"title": "Idioma"}, "concluded": {"title": "Specs concluídas"}}}
  },
  "keys": {
   "backend": {"title": "Armazenamento das specs", "text": "As specs ficam sempre na branch quenching do repositório. A chave existe só por compatibilidade.", "details": "Um valor antigo com o nome de um tracker (github, azure-boards) faz todo comando de specs recusar até ser trocado por git.", "options": {"git": {"title": "git", "text": "Branch quenching do próprio repositório."}}},
@@ -164,6 +164,11 @@
   "shared.portal.brand.logo": {"title": "Logo", "text": "Um SVG ou PNG do repositório, de até 256 KB, desenhado para fundo escuro.", "details": "Um arquivo recusado não quebra o portal: aparece o nome, e o `cq doctor` diz o motivo."},
   "shared.portal.brand.accent": {"title": "Cor de destaque", "text": "A cor da ação principal e do que espera uma pessoa. O portal escolhe a cor do texto sobre ela.", "details": "Sem valor, o azul padrão."},
   "shared.portal.language": {"title": "Idioma do portal", "text": "As palavras, datas e números do portal. O que uma pessoa escreveu nunca é traduzido.", "options": {"pt-BR": {"title": "Português", "text": "Português do Brasil."}, "en": {"title": "Inglês", "text": "Inglês."}}},
+  "shared.portal.board.doneDays": {"title": "Concluídas no quadro", "text": "Quantos dias uma spec concluída fica no passo Concluída. 0 desliga esta regra."},
+  "shared.portal.board.keepUnreleased": {"title": "Quadro mantém o que não saiu", "text": "A spec concluída desde a última release registrada, sem release própria, também fica."},
+  "shared.portal.gantt.showDone": {"title": "Mostrar concluídas no Gantt", "text": "Como o Gantt começa. O controle da tela mostra e esconde na visita, e uma escondida continua contando no avanço."},
+  "shared.portal.gantt.doneDays": {"title": "Concluídas no Gantt", "text": "Com as concluídas à mostra, quantos dias uma fica depois de fechada. 0 desliga esta regra."},
+  "shared.portal.gantt.keepUnreleased": {"title": "Gantt mantém o que não saiu", "text": "Com as concluídas à mostra, a fechada desde a última release registrada, sem release própria, também fica."},
   "shared.artifactLanguage": {"title": "Idioma do que os agentes escrevem", "text": "Documentação, specs, commits, PRs e notas de release. Use uma tag como pt-BR ou en."},
   "specs.artifactLanguage": {"title": "Idioma das specs", "text": "A forma antiga da chave acima. Só é lida quando a nova não tem valor."}
  }

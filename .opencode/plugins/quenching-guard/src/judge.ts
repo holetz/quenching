@@ -1747,6 +1747,7 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   const splits = command.includes("\r") ? [false, true] : [false]
   const began = Date.now()
   budget.deadline = null
+  readings.clear()
   Object.assign(scope, { tidy: true, inherited: [], depth: 0, project, reached: null, optioned: false, home: !/\bHOME=/.test(command), trimmed: false, padded: false, command })
   try {
     scope.reached = reached(env, command, directory)
@@ -1765,9 +1766,15 @@ export function judgeShell(env: Env, command: string, directory: string | null, 
   } finally {
     budget.deadline = null
     scope.reached = null
+    readings.clear()
   }
   return found
 }
+
+/** What this `judgeShell` found for each text `judgeExtra` read and each tokens `judgeReading` judged, and how
+ *  often a reading overflowed. */
+const readings = new Map<string, Found>()
+let overflows = 0
 
 /** Os ms que as leituras extras podem rodar, contados do início de `judgeShell`, como o hook. */
 export const EXTRAS_BUDGET = 10_000
@@ -1874,7 +1881,8 @@ function merge(found: Found, part: () => Found): void {
     deny = lists.deny.filter((item): item is string => typeof item === "string")
     warn = lists.warn.filter((item): item is string => typeof item === "string")
     ask = Array.isArray(lists.ask) ? lists.ask.filter((item): item is string => typeof item === "string") : []
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) overflows += 1
     return
   }
   found.deny.push(...deny)
@@ -1888,8 +1896,14 @@ function merge(found: Found, part: () => Found): void {
  */
 function judgeExtra(env: Env, command: string, split: boolean, directory: string | null, ansi = false,
   mode: Mode = {}): Found {
+  const key = JSON.stringify([command, split, ansi, directory, Object.entries(mode).sort()])
+  const known = readings.get(key)
+  if (known) return known
   const found: Found = { deny: [], ask: [], warn: [] }
+  const before = overflows
   read(env, found, command, split, ansi, directory, mode)
+  // past the budget or past the stack, a part of this reading may have been dropped
+  if (!spent() && overflows === before) readings.set(key, found)
   return found
 }
 
@@ -1975,7 +1989,26 @@ export const judgeParts = {
   tolerant: judgeTolerant, prefix: judgePrefix, ansi: judgeAnsi,
 }
 
+/** `judgeTokens`, once per tokens and state in one `judgeShell`: the readings of a command often cut the same
+ *  tokens, and judging them again asks the disk again. */
 function judgeReading(env: Env, tokens: string[], directory: string | null, found: Found): void {
+  const key = JSON.stringify([tokens, directory, scope.depth, scope.tidy, scope.inherited, scope.optioned, scope.trimmed, tilde.named])
+  const stored = readings.get(key)
+  const known = stored ?? { deny: [], ask: [], warn: [] }
+  try {
+    if (!stored) {
+      const before = overflows
+      judgeTokens(env, tokens, directory, known)
+      if (!spent() && overflows === before) readings.set(key, known)
+    }
+  } finally { // what was found before a failure still reaches the caller
+    found.deny.push(...known.deny)
+    found.ask.push(...known.ask)
+    found.warn.push(...known.warn)
+  }
+}
+
+function judgeTokens(env: Env, tokens: string[], directory: string | null, found: Found): void {
   judgeBackground(tokens, found)
   let where = directory
   for (const raw of segments(tokens)) {

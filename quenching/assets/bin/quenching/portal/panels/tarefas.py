@@ -22,13 +22,14 @@ from urllib.parse import quote
 from quenching.common.dates import local_day, today
 from quenching.common.leak import guard_text
 from quenching.common.lent import borrow
+from quenching.config import done as done_rules
 from quenching.portal.panel import (Action, Event, Events, InboxItem, Link, Metric, Panel, PortalContext, Refused, Summary,
                                     shown_reason, said_by)
 from quenching.portal.panels import achados, marcos, projetos
 from quenching.specs.parse import execution
 from quenching.specs.effort import version_of as effort_version
 from quenching.specs.parse.sections import approval_version, is_approval_version
-from quenching.portal.panels.reading import (LANES, age_days, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
+from quenching.portal.panels.reading import (LANES, Window, age_days, closings, day_before, window, compositions, health, lane, level_of, lines_unread, marked, membership, person_of,
                                              progress, spec_ref, wave_title,
                                              abandoned, delivered, moved, state_of,
                                              VERDICT_WORD, checking, pr_verdicts,
@@ -62,12 +63,9 @@ CHANGED = {"spec": noted("outra spec"), "title": noted("Título"), "revoked": no
 ATTEMPTS = 3
 #: Epics one person holds in a week before the epic screen says so.
 WEEK_LIMIT = 2
-#: How far back the Concluída step looks, and how many of its cards carry their detail.
-DONE_DAYS = 7
+#: How many cards of the Concluída step carry their detail.
 MAX_DONE = 10
 MAX_TODAY = 7
-#: More archivings than a week holds: the count needs every one of them.
-MAX_EVENTS = 100_000
 #: The events of the store the home screen names; any other kind of write stays in `cq specs activity`.
 _EVENTS = {"create": (noted("Spec capturada"), "unknown"), "archive": (noted("Spec concluída"), "ok"),
            "approved": (noted("Spec aprovada"), "ok"), "branch": (noted("Construção iniciada"), "running"),
@@ -370,8 +368,27 @@ def _lane(member: Mapping[str, Any], row: Mapping[str, Any]) -> str:
     return "" if state == "triage" and not member["spec"] else state
 
 
-def _day_before(day: str) -> str:
-    return (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+def _held_text(rule: done_rules.Rule, held: Window) -> str:
+    """Which rule the Concluída step and the home count follow, in words; why it is empty when none holds."""
+    if held.days and held.release:
+        return trn("no último dia ou ainda sem release@@one", "nos últimos {n} dias ou ainda sem release", rule.days)
+    if held.days:
+        return trn("no último dia@@one", "nos últimos {n} dias", rule.days)
+    if held.release:
+        return tr("ainda sem release")
+    return tr("vazio: regra dos dias desligada e nenhuma release registrada") if rule.unreleased \
+        else tr("vazio: as duas regras estão desligadas na configuração")
+
+
+def _held_words(rule: done_rules.Rule, held: Window) -> dict[str, str]:
+    """`rule` of the step, and the `short` one of its header; `off` when no rule holds anything."""
+    if held.days and held.release:
+        short = trn("1 dia ou sem release@@one", "{n} dias ou sem release", rule.days)
+    elif held.days:
+        short = trn("{n} dia", "{n} dias", rule.days)
+    else:
+        short = tr("sem release") if held.release else ""
+    return {"rule": _held_text(rule, held), "short": short, **({} if held.earliest else {"off": True})}
 
 
 class Tarefas(Panel):
@@ -511,11 +528,12 @@ class Tarefas(Panel):
                    f"{CQ} list", "#/tarefas/board",
                    (("running", lanes["build"] + lanes["review"]), ("design", lanes["triage"] + lanes["design"]))),
         ]
-        closed, why = self._delivered_since(ctx, DONE_DAYS)
+        rule = done_rules.read(ctx.root, "board")
+        closed, why, window = self._concluded(ctx, rule)
         if closed is not None or why:
             doubts = self._closed_verdicts(ctx, closed)
             count = len(closed or ()) - len(doubts)
-            text = tr("nos últimos {n} dias", n=DONE_DAYS)
+            text = _held_text(rule, window)
             if pending := checking(self.loan()):
                 text += " · " + trn("consultando {n} PRs@@one", "consultando {n} PRs", pending)
             said = tr("ao menos {n}", n=count) if "unread" in doubts.values() else str(count)
@@ -527,26 +545,24 @@ class Tarefas(Panel):
         archived one, so no reading of the archive outlives its request."""
         return {str(r["id"]): r for r in self._verb(ctx, "list", "--full", "--phase", "all")["specs"]}
 
-    def _delivered_since(self, ctx: PortalContext, days: int) -> tuple[list[tuple[dict, str]] | None, str]:
-        """`(row, at)` of the specs delivered now whose latest archiving falls in the last `days`, newest first, each
-        once; the home count and the Concluída cards are both this list. None with why the feed was not read, "" on a
-        store that keeps none."""
-        since = (date.fromisoformat(today()) - timedelta(days=days)).isoformat()
-        try:
-            feed = self._verb(ctx, "activity", "--kind", "archive", "--since", _day_before(since), "--limit",
-                              str(MAX_EVENTS))
-        except Refused as error:
-            return None, "" if error.code == "sp-activity-unsupported" else error.message
+    def _concluded(self, ctx: PortalContext, rule: done_rules.Rule,
+                   ) -> tuple[list[tuple[dict, str]] | None, str, Window]:
+        """`(row, at)` of the delivered specs that `rule` still holds, newest first, each once; the home count and the
+        Concluída cards are both this list. None with why the feed was not read, "" on a store that keeps none. With
+        the window that answered, the empty one when no rule is on."""
         rows = self._everything(ctx)
-        found: dict[str, tuple[dict, str]] = {}
-        for event in reversed(feed.get("events") or ()):
-            spec_id = str(event.get("spec") or "")
-            if spec_id in rows and delivered(rows[spec_id]) and local_day(str(event.get("at") or "")) >= since:
-                found.setdefault(spec_id, (rows[spec_id], str(event.get("at") or "")))
-        return list(found.values()), ""
+        held = window(rule, rows.values())
+        if not held.earliest:
+            return [], "", held
+        try:
+            found = closings(partial(self._verb, ctx), held.earliest)
+        except Refused as error:
+            return None, "" if error.code == "sp-activity-unsupported" else error.message, held
+        return [(rows[i], at) for i, at in found.items()
+                if i in rows and delivered(rows[i]) and held.holds(rows[i], local_day(at))], "", held
 
     def _closed_verdicts(self, ctx: PortalContext, closed: list[tuple[dict, str]] | None) -> dict[str, str]:
-        """The verdicts that keep a spec of `_delivered_since` out of the count."""
+        """The verdicts that keep a spec of `_concluded` out of the count."""
         rows = {str(row["id"]): row for row, _ in closed or ()}
         return pr_verdicts(partial(self._verb, ctx), rows, rows)
 
@@ -555,7 +571,7 @@ class Tarefas(Panel):
         # The store files an event under its UTC day: ask from the day before and keep the local day's.
         day = today()
         try:
-            feed = self._verb(ctx, "activity", "--since", _day_before(day), "--limit", "200")
+            feed = self._verb(ctx, "activity", "--since", day_before(day), "--limit", "200")
         except Refused as error:
             if error.code == "sp-activity-unsupported":
                 return []
@@ -629,7 +645,7 @@ class Tarefas(Panel):
 
     def board(self, ctx: PortalContext, query: Mapping[str, str]) -> dict[str, Any]:
         """The open specs as stage columns and as steps, in rank order, filtered by `project`, `epic`, `tag`, `type`,
-        `team`, `person` and `q`; the Concluída step holds what the store archived in the last `DONE_DAYS` days."""
+        `team`, `person` and `q`; the Concluída step holds the delivered specs the board's rule keeps."""
         everything = self._open(ctx)
         comps, unread = compositions(partial(self._verb, ctx), everything)
         composites = self._composites(ctx)
@@ -691,7 +707,8 @@ class Tarefas(Panel):
         lanes = [{"lane": name, "title": tr(title), "cards": [c["id"] for c in cards if c["lane"] == name]}
                  for name, title in LANES if name != "done"]
         filtered = bool(project or epic or tag or kind or wanted or team or person or text)
-        closed, why = (None, "") if filtered else self._delivered_since(ctx, DONE_DAYS)
+        rule = done_rules.read(ctx.root, "board")
+        closed, why, window_ = (None, "", Window()) if filtered else self._concluded(ctx, rule)
         done = [self._done_card(row, at, epics, composites, labels) for row, at in (closed or ())[:MAX_DONE]]
         doubts = self._closed_verdicts(ctx, closed)
         for card in done:
@@ -700,11 +717,10 @@ class Tarefas(Panel):
                 card["verdict"] = verdict
         if closed is not None:
             lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [],
-                          "count": len(closed) - len(doubts), "days": DONE_DAYS,
+                          "count": len(closed) - len(doubts), **_held_words(rule, window_),
                           **({"floor": True} if "unread" in doubts.values() else {})})
         elif why:
-            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "days": DONE_DAYS,
-                          "unread": why})
+            lanes.append({"lane": "done", "title": tr(dict(LANES)["done"]), "cards": [], "unread": why})
         subjects, default_subject = self._subjects(ctx, config)
         # The catalogue, plus whatever an open spec still carries that it no longer declares. A spec
         # typed `epic` is no card, so the type is never offered.

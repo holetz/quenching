@@ -22,7 +22,7 @@
   {"id": "machine", "group": "environment", "parts": [{"id": "work-host", "keys": ["shared.workHost.target", "shared.workHost.dockerContext", "shared.workHost.runner", "shared.workHost.remoteRoot", "shared.workHost.minFreeGb"]}, {"id": "sync-with-the-host", "keys": ["shared.workHost.syncFlags", "shared.workHost.syncExclude", "shared.workHost.pullBack", "shared.workHost.protectedPaths"]}, {"id": "machine-guard", "keys": ["shared.machineGuard.enabled", "shared.machineGuard.waitSeconds", "shared.machineGuard.ioPressurePercent", "shared.machineGuard.memoryPressurePercent", "shared.machineGuard.cpuPressurePercent", "shared.machineGuard.minMemoryMb", "shared.machineGuard.minDiskMb", "shared.machineGuard.minRamDiskMb", "shared.machineGuard.maxTemperatureC", "shared.machineGuard.maxGpuPercent"]}]},
   {"id": "tests", "group": "environment", "parts": [{"id": "suite", "keys": ["proof.proofRoot", "proof.layers", "proof.cost", "proof.orderProof"]}, {"id": "coverage", "keys": ["proof.measuredRoots", "proof.proofExclusions", "proof.ratchetPath"]}, {"id": "command-evaluation", "keys": ["shared.evalGrader.harness", "shared.evalGrader.model", "shared.evalGrader.effort", "shared.evalHostFallback"]}]},
   {"id": "ops", "group": "environment", "parts": [{"id": "operational-commands", "keys": ["ops.opsRoot", "ops.router", "ops.registry"]}, {"id": "documentation-and-skills", "keys": ["shared.okfValidate.warnAsError", "shared.okfValidate.ignoreGlobs", "shared.components.usageWindowDays", "shared.align.declined"]}]},
-  {"id": "portal", "group": "environment", "parts": [{"id": "brand", "keys": ["shared.portal.brand.name", "shared.portal.brand.logo", "shared.portal.brand.accent"]}, {"id": "language", "keys": ["shared.portal.language", "shared.artifactLanguage", "specs.artifactLanguage"]}]}
+  {"id": "portal", "group": "environment", "parts": [{"id": "brand", "keys": ["shared.portal.brand.name", "shared.portal.brand.logo", "shared.portal.brand.accent"]}, {"id": "language", "keys": ["shared.portal.language", "shared.artifactLanguage", "specs.artifactLanguage"]}, {"id": "concluded", "keys": ["shared.portal.board.doneDays", "shared.portal.board.keepUnreleased", "shared.portal.gantt.showDone", "shared.portal.gantt.doneDays", "shared.portal.gantt.keepUnreleased"]}]}
  ],
  "keys": {
   "backend": {"legacy": true},
@@ -164,6 +164,11 @@
   "shared.portal.brand.logo": {"hint": "docs/assets/logo.svg"},
   "shared.portal.brand.accent": {"hint": "#2456d6", "editor": {"kind": "color"}},
   "shared.portal.language": {},
+  "shared.portal.board.doneDays": {"unit": "days"},
+  "shared.portal.board.keepUnreleased": {},
+  "shared.portal.gantt.showDone": {},
+  "shared.portal.gantt.doneDays": {"unit": "days"},
+  "shared.portal.gantt.keepUnreleased": {},
   "shared.artifactLanguage": {"hint": "pt-BR"},
   "specs.artifactLanguage": {"hint": "pt-BR", "legacy": true}
  }

@@ -17,6 +17,7 @@ from quenching.common.config import (DENYLIST_KEY, NAMESPACES, _load_local_layer
 from quenching.common.io import duplicate_keys_message
 from quenching.config.autonomy import DEFAULTS as AUTONOMY_DEFAULTS, coerce as coerce_autonomy
 from quenching.config.ci import DEFAULTS as CI_DEFAULTS, ENFORCE as CI_ENFORCE
+from quenching.config.done import DEFAULTS as DONE_DEFAULTS
 from quenching.config.host import DEFAULTS as WORK_HOST_DEFAULTS
 from quenching.config.schema import SLOTS, local_decision, registry_leaves, scope_of
 from quenching.session.commands.context import BUDGETS
@@ -30,7 +31,8 @@ DEFAULT_BLOCKS = {("shared", "autonomy"): AUTONOMY_DEFAULTS,
                   ("shared", "contextBudgets"): BUDGETS, ("shared", "cache"): CACHE_BAR,
                   ("shared", "quota"): QUOTA_BAR, ("shared", "ci"): CI_DEFAULTS,
                   ("shared", "portal"): {"language": "pt-BR",
-                                          "brand": {"logo": None, "name": None, "accent": None}}}
+                                          "brand": {"logo": None, "name": None, "accent": None},
+                                          **DONE_DEFAULTS}}
 
 
 def _read_repository(root: str) -> tuple[dict, dict]:

@@ -141,9 +141,9 @@ def _is_entry(entry, ident: str) -> bool:
 
 
 def _expected_of(text: str) -> "str | dict | None":
-    """The value of `--expect`: `none`, or an object of `_EXPECTED` fields; None for anything else."""
-    if text.strip() == "none":
-        return "none"
+    """The value of `--expect`: `none`, `exists`, or an object of `_EXPECTED` fields; None for anything else."""
+    if text.strip() in ("none", "exists"):
+        return text.strip()
     try:
         held = json.loads(text)
     except ValueError:
@@ -166,6 +166,8 @@ def _check_expected(ident: str, expect, found: dict | None) -> None:
         return
     if found is None:
         raise BackendRefusal(unknown_project(ident, [], False))
+    if expect == "exists":
+        return
     now = {k: (found.get(k) or None) for k in _EXPECTED}
     now["state"] = now["state"] or "active"
     moved = [k for k, v in expect.items() if (v or None) != now[k]]
@@ -280,7 +282,8 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
     """Create, edit or remove one project; no flag reads it. A blank `--goal`, `--owner` or `--text`
     clears that field. `--add`/`--remove` take spec ids: an epic or a feature is linked as an
     epic, any other as a loose spec. `--add-milestones`/`--remove-milestones` take milestone ids.
-    `--expect` writes nothing when the project no longer holds what it names (`none`: no project),
+    `--expect` writes nothing when the project no longer holds what it names (`none`: no project;
+    `exists`: any values, but never a new one),
     and `--remove-project` removes one that links nothing and no human step names."""
     ident = args.project.strip()
     cfg = load_config(root)
@@ -303,7 +306,7 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
                                 "--expect guards a write: give the field that changes"))
         expect = _expected_of(expect)
         if expect is None:
-            return out.emit_err(args.json, _refusal("sp-project-invalid", "`--expect` is `none` or a JSON "
+            return out.emit_err(args.json, _refusal("sp-project-invalid", "`--expect` is `none`, `exists` or a JSON "
                                 f"object of {', '.join(f'`{k}`' for k in _EXPECTED)}"))
     if not given and not asked and not remove:
         args.contract = None
@@ -352,7 +355,7 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
                                 f"no spec `{printable(', '.join(missing))}` in this store",
                                 given=missing))
         composites = composite_ids(backend, asked["add"])
-    if expect is not None or remove:    # a write that changes nothing is never pushed, so never re-read
+    if expect not in (None, "exists") or remove:    # a write that changes nothing is never pushed, so never re-read
         fetch_first(backend)
     steps = None
     if remove:
@@ -365,7 +368,7 @@ def cmd_project_set(args, root: str, out: Emitter) -> int:
     said: dict = {}
     write = project_change(backend, cfg, ident, said, given=given, asked=asked,
                            composites=composites, why=why, at=activity.stamp(activity.now_utc()),
-                           expect=expect, remove_over=steps, create=not isinstance(expect, dict))
+                           expect=expect, remove_over=steps, create=expect in (None, "none"))
     backend.update_element("project", ident, write)
     if remove:
         questions = _open_questions(backend, "project", ident)
