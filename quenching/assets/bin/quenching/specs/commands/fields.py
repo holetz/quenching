@@ -29,7 +29,8 @@ from quenching.specs.parse.fields import (drop_frontmatter_record, has_email, sc
                                           set_heading_title, strip_frontmatter_keys)
 from quenching.specs.parse.records import is_revoked, record_keys, unreadable_reason
 from quenching.specs.parse.sections import (approval_changes, approval_version, filled_bodies,
-                                            is_approval_version, ready_report, approval_not_ready)
+                                            is_approval_version, ready_report, approval_not_ready,
+                                             untasked_note)
 from quenching.specs.schema import (DEFAULT_VERIFICATION, MERGE_NO_PR_STRATEGIES,
                                     VERIFICATION_POLICIES, load_schema)
 
@@ -398,7 +399,9 @@ def _unapprovable(args, info: dict, expect: str, root: str) -> dict | None:
     ready = ready_report(info)
     if info["phase"] == "plans" and not ready["ok"]:
         return {"code": "sp-approve-not-ready", "missing": ready["missing"],
-                "message": "the ready gate is not met; fill the missing sections first"}
+                "untasked": ready.get("untasked", []),
+                "message": "the ready gate is not met; fill the missing sections first"
+                           + untasked_note(ready)}
     return None
 
 

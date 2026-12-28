@@ -274,8 +274,26 @@ class TheTotals(unittest.TestCase):
     def test_a_total_of_the_history_is_the_sum_of_the_means(self):
         history = effort.estimator([a_row(n, 30 if n % 4 else 150) for n in range(20)])
         got = history(a_spec(1))
-        self.assertEqual((30, 60), (got["p50"], got["mean"]))
-        self.assertEqual(120, self.total([a_spec(1), a_spec(2)], history)["agent"]["minutes"])
+        # 60 raw, under the replayed factor: the later specs ran short of their prior means.
+        self.assertEqual((30, 51), (got["p50"], got["mean"]))
+        self.assertEqual(102, self.total([a_spec(1), a_spec(2)], history)["agent"]["minutes"])
+
+    def test_the_mean_is_calibrated_by_the_replay_and_never_below_the_p50(self):
+        def read(minutes) -> tuple:
+            rows = [a_row(n, minutes(n)) for n in range(60)]
+            got = effort.estimate(rows, a_target())
+            raw = sum(r["minutes"] for r in rows) / len(rows)
+            return got["p50"], got["mean"], round(raw)
+
+        p50, mean, raw = read(lambda n: 10 + 5 * n)
+        self.assertGreater(mean, raw)
+        self.assertGreaterEqual(mean, p50)
+        p50, mean, raw = read(lambda n: 305 - 5 * n)
+        self.assertLess(mean, raw)
+        self.assertGreaterEqual(mean, p50)
+        # Skewed low: the mean of the group is under its median.
+        p50, mean, _ = read(lambda n: 1 if n % 4 == 0 else 100)
+        self.assertEqual(p50, mean)
 
     def test_a_band_the_real_history_underestimates_warns_the_total(self):
         rows = [a_row(n, 10 + n % 3) for n in range(150)] + [

@@ -784,6 +784,21 @@ class TheWhatIf(Fixture):
         self.assertRegex(text, r"r2: #\d+ 85% by .* → #\d+ 85% by .*worse")
 
 
+class TheTextPastTheHorizon(Fixture):
+    def test_no_percentile_is_printed_as_none(self):
+        side = {"position": 2, "p85": None}
+        self.assertEqual("#2 85% beyond the horizon", self.cmd._side_text(side))
+        pct = {p: {"date": day} for p, day in (("50", "2026-12-01"), ("85", None), ("95", None))}
+        self.assertEqual(["  3 item(s): 50% by 2026-12-01 · 85% beyond the horizon · 95% beyond the horizon"],
+                         self.cmd._when_text({"status": "ok", "items": 3, "percentiles": pct}))
+        row = {"position": 1, "id": "r1", "due": "2026-12-20", "dueVia": "declared", "p85": None,
+               "probabilityByDue": 0.0, "risk": "off-track"}
+        block = {"status": "ok", "assumption": "queue", "specs": [row]}
+        with mock.patch.object(self.cmd.fc, "due_risk", return_value=block):
+            _, text = run_verb(self.cmd.cmd_forecast, self.root, as_json=False, dues=True)
+        self.assertIn("(declared): 85% beyond the horizon — 0% off-track", text)
+
+
 class TheWhatIfWritesNothing(GitStoreFixture):
     """The real CLI over a git store: no ref, config or event changes, whatever the answer."""
 

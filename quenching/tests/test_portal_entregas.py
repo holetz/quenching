@@ -43,6 +43,14 @@ class Panel(unittest.TestCase):
         self.assertEqual(ids.index("portfolio") + 1, ids.index("entregas"))
 
 
+class Note(unittest.TestCase):
+    def test_the_note_above_the_table_has_the_side_padding_of_the_card_head(self):
+        shell = pathlib.Path(__file__).resolve().parents[1] / "assets" / "portal" / "shell"
+        sheet = (shell / "portal.css").read_text("utf-8")
+        self.assertRegex(sheet, r"\.card-flush > \.card-head \{[^}]*padding: 14px 20px")
+        self.assertRegex(sheet, r"\.card-flush > \.note \{ margin: 14px 20px; \}")
+
+
 class Deliveries(MarcosCase):
     """The store of the Marcos screen, with enough history to forecast."""
 

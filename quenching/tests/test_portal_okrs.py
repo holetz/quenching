@@ -116,6 +116,15 @@ class Screen(Case):
         self.assertEqual((one, "Um", {"id": epic, "title": "Frente"}), (first["spec"], first["title"], first["epic"]))
         self.assertEqual((two, None, "triage"), (last["spec"], last["epic"], last["step"]))
 
+    def test_a_contribution_says_the_local_day_of_its_stamp(self):
+        self.declare()
+        one = self.spec("Um")
+        self.link(one)
+        stamps = []
+        with mock.patch.object(okrs, "local_day", side_effect=lambda at: stamps.append(at) or "2001-02-03"):
+            row = self.row(one)
+        self.assertEqual(("2001-02-03", [row["at"]]), (row["day"], stamps))
+
     def test_an_abandoned_spec_and_an_unreadable_file_are_said(self):
         self.declare()
         gone = self.spec("Largada", "archive", "---\ntitle: Largada\ndate: 2026-01-01\noutcome: abandoned\n---\n")

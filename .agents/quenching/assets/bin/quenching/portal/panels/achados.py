@@ -9,6 +9,7 @@ import json
 import re
 from typing import Any, Callable, Mapping
 
+from quenching.common.dates import local_day
 from quenching.portal.panel import Refused
 from quenching.portal.words import noted, tr
 
@@ -61,7 +62,7 @@ def _row(item: Mapping[str, Any]) -> dict:
     ref, proof = status.get("ref"), status.get("proof")
     row = {k: item[k] for k in ("id", "severity", "theme", "about", "ageDays", "overdue", "settle", "next")}
     row.update(
-        state=status["state"], at=status["at"], agent=status["agent"], via=status.get("via"),
+        state=status["state"], at=status["at"], day=local_day(str(status["at"])), agent=status["agent"], via=status.get("via"),
         stage=source["stage"], source=None if source["spec"] is None else str(source["spec"]),
         commit=source.get("commit"), spec=str(ref) if isinstance(ref, int) else None,
         repair=quoted(ref) if isinstance(ref, str) else None,

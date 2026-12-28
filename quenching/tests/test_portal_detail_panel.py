@@ -365,8 +365,7 @@ const pick = async (value) => {{
   await changed.call(projects, {{ type: kind, target: projects, currentTarget: projects }});
   await rest();
 }};
-await pick("p1");
-assert.equal(Boolean(by("project-take")[0].attrs.disabled), true);
+assert.deepEqual(projects.all((n) => n.localName === "option").map((n) => n.value).filter(Boolean), ["p2"]);
 await pick("p2");
 assert.equal(Boolean(by("project-take")[0].attrs.disabled), false);
 const put = by("project-put")[0];
@@ -374,6 +373,28 @@ const put = by("project-put")[0];
 await run.call(form(put), {{ type, preventDefault() {{}}, submitter: put }});
 await rest();
 assert.equal(request(), "/quenching-specs po\\n#{self.story} milestones: segundo\\n#{self.story} projects: p2");
+""")
+
+    def test_the_dialog_of_several_specs_marks_what_all_of_them_inherit(self):
+        def held(direct):
+            return {"direct": direct, **({} if direct else {"via": "epic", "because": "9"})}
+        project = {"state": "active"}
+        holding = {"projects": [
+            {**project, "id": "all", "name": "Herdado", "holds": {"1": held(False), "2": held(False)}},
+            {**project, "id": "one", "name": "Herdado em uma", "holds": {"1": held(False)}},
+            {**project, "id": "mix", "name": "Misto", "holds": {"1": held(False), "2": held(True)}}]}
+        given = self.payloads()
+        given["tarefas/project-holding"] = holding
+        self.draw(given, """
+routes["/api/panels/tarefas/project-holding?specs=1%2C2"] = [PAYLOADS["tarefas/project-holding"]];
+const { SpecProjects } = await import(ROOT + "/js/kit.mjs");
+await show(html`<${SpecProjects} specs=${["1", "2"]} onClose=${() => {}} onDone=${() => {}} />`);
+await rest();
+const names = (node) => node.all((n) => n.localName === "a").map((n) => n.text);
+assert.deepEqual(names(by("inherited-projects")[0]), ["Herdado"]);
+assert.deepEqual(names(by("linked-projects")[0]), ["Herdado em uma", "Misto"]);
+const select = page.all((n) => n.localName === "select" && n.attrs.name === "project")[0];
+assert.deepEqual(select.all((n) => n.localName === "option").map((n) => n.value).filter(Boolean), ["one", "mix"]);
 """)
 
     def test_over_revisao_a_milestone_and_a_project_offer_no_change(self):
