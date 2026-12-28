@@ -101,8 +101,9 @@ class Page(unittest.TestCase):
         self.assertEqual(set(re.findall(r'"/api/panels/([a-z0-9-]+)', text)), {"portfolio"})
         for view in ('"portfolio"', '"gantt"', '"marcos"', '"projeto"'):
             self.assertIn(view, text)
-        for write in ('"milestone-new"', '"milestone-order"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
-            self.assertIn(write, text)
+        detail = (SHELL / "js" / "detail.js").read_text("utf-8")    # a milestone's date and links are the panel's
+        for write in ('"milestone-new"', '"milestone-date"', '"milestone-link"', '"epic-team"'):
+            self.assertIn(write, text + detail)
 
     def test_the_revisao_screen_reads_its_panel_and_opening_marks_nothing(self):
         screen = (SHELL / "screens" / "revisao.js").read_text("utf-8")
@@ -114,7 +115,7 @@ class Page(unittest.TestCase):
         # only a button marks: two in all (one note, the shown ones), none in an effect
         self.assertEqual(2, (screen + kit).count('writeNote("read"'))
         self.assertIn("ids: shown.map((n) => n.id)", screen)
-        for owner in ("tarefas/detail.js", "portfolio/marcos.js", "portfolio/projeto.js"):
+        for owner in ("tarefas/detail.js", "../js/detail.js", "portfolio/projeto.js"):    # a milestone is the panel's
             self.assertIn("<${NotesCard}", (SHELL / "screens" / owner).read_text("utf-8"), owner)
         self.assertIn('addEventListener("portal:changed"', (SHELL / "js" / "shell.js").read_text("utf-8"))
 
@@ -271,7 +272,7 @@ class Page(unittest.TestCase):
     def test_the_effort_is_asked_apart_from_each_screen_and_the_two_sides_are_never_added(self):
         screens = SHELL / "screens"
         for name, read in (("../js/parts.js", 'read("effort"'), ("tarefas/epic.js", 'read("effort-epic"'),
-                           ("portfolio/marcos.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
+                           ("../js/detail.js", "/effort-milestone?"), ("portfolio/projeto.js", "/effort-project?")):
             self.assertIn(read, (screens / name).read_text("utf-8"), name)
         for source in OWN_JS:
             self.assertIsNone(re.search(r"agent\.minutes\s*\+|human\.(minutes|total)\s*\+", source.read_text("utf-8")),
