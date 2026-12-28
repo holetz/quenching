@@ -5,7 +5,7 @@ import {
   STEP_WORD, LEVEL_WORD, Dialog, FormDialog, NotesCard, EffortTotals, ProjectForm, LinkDialog, RemoveDialog, STATE_WORD,
   HEALTH, Markdown, inline, detailHref, dayMonth, longDate, may, RoleNote, Checking,
   read, write, Notice, toNotice, Confirm, NoteForm, NoteCard, approveText, Malformed, TAB_SECTIONS, OVERVIEW,
-  unreadOf, unreadNotes, Sections, Tasks, Links, OpenFindings, Findings, Steps, LinkForm, Okrs, EffortCard,
+  unreadOf, unreadNotes, Sections, Tasks, Links, OpenFindings, Findings, Steps, Okrs, SpecProjects, EffortCard,
   History, noteWrite, specWrites, Revoked, Decision, Trail, TabBar, stepOf, parts, Member, Feature, Teams,
   withSteps, EpicGraph, NewChild, api,
 } from "/static/js/kit.js";
@@ -80,6 +80,67 @@ const waitingCard = (waits) => html`<${Kpi} label=${tr("Esperando você")} value
 
 const trailOf = (projects, ...rest) => [...(projects.length ? [{ kind: "project", id: projects[0].id, text: projects[0].name }] : []), ...rest];
 
+// "Trocar" o que já tem valor, "Definir" o que não tem.
+const change = (has, name, onClick) => html`<button type="button" class="btn btn-small" data-test=${"change-" + name} onClick=${onClick}>${has ? tr("Trocar") : tr("Definir")}</button>`;
+
+// Os marcos que a spec já atende saem um a um; os outros entram pela lista.
+function Milestones({ data, onDone, onClose }) {
+  const free = data.all_milestones.filter((m) => !data.milestones.some((s) => s.id === m.id));
+  const unlink = async (milestone) => {
+    try {
+      await write("milestone-unlink", { spec: data.id, milestone });
+      onDone({ kind: "ok", text: tr("#{id} saiu do marco.", { id: data.id }) });
+    } catch (error) { onDone(toNotice(error)); }
+  };
+  const link = async (event) => {
+    const milestone = event.target.value;
+    if (!milestone) return;
+    try {
+      await write("milestone-link", { spec: data.id, milestone });
+      onDone({ kind: "ok", text: tr("#{id} ligada ao marco.", { id: data.id }) });
+    } catch (error) { onDone(toNotice(error)); }
+  };
+  return html`<${Dialog} title=${tr("Marcos da #{id}", { id: data.id })} onClose=${onClose} test="change-milestone">
+    ${data.milestones.length ? html`<ul class="rows">${data.milestones.map((m) => html`<li key=${m.id}><span class="grow">${m.name}</span>
+      ${may(data, "tarefas/milestone-unlink") ? html`<button type="button" class="btn btn-small" data-unlink=${m.id} onClick=${() => unlink(m.id)}>${tr("Tirar")}</button>` : null}</li>`)}</ul>`
+      : html`<p class="muted">${tr("Não atende a nenhum marco.")}</p>`}
+    ${free.length && may(data, "tarefas/milestone-link") ? html`<label>${tr("Ligar a um marco")}<select data-test="add-milestone" onChange=${link}><option value="">${tr("Escolha…")}</option>
+      ${free.map((m) => html`<option value=${m.id}>${m.name}</option>`)}</select></label>` : null}
+    <div class="dialog-actions"><button type="button" class="btn" onClick=${onClose}>${tr("Fechar")}</button></div><//>`;
+}
+
+// Marco, projeto, dono e prazo de uma spec, cada um com o botão que o troca para quem pode. A escrita leva o valor que a
+// tela mostrava ao abrir o diálogo, e uma tela velha não grava por cima.
+function SpecFacts({ data, open, reload, onNotice, children }) {
+  const [asking, setAsking] = useState("");
+  const [on, setOn] = useState(null);
+  const ask = (what) => { setOn(data); setAsking(what); };
+  const close = () => setAsking("");
+  const can = (name) => open && data.writable && may(data, "tarefas/" + name);
+  const save = (name) => async (values) => {
+    try {
+      await write(name, { spec: on.id, [name]: values[name], was: (name === "owner" ? on.owner_id : on.due_declared) || "" });
+    } finally { reload(); }
+  };
+  return html`<${Card} data-test="detail-facts"><dl class="facts">
+      <${Fact} name="milestone" label=${tr("Marco")} value=${itemList("milestone", data.milestones, tr("nenhum"))}
+        action=${can("milestone-link") || can("milestone-unlink") ? change(data.milestones.length, "milestone", () => ask("milestone")) : null} />
+      <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", data.projects, tr("nenhum"))}
+        action=${data.writable && may(data, "tarefas/project-link") ? change(data.projects.length, "project", () => ask("project")) : null} />
+      <${Fact} name="owner" label=${tr("Dono")} value=${data.owner || tr("ninguém")}
+        action=${can("owner") && (data.people.length || data.owner_id) ? change(data.owner_id, "owner", () => ask("owner")) : null} />
+      <${Fact} name="due" label=${tr("Prazo")} value=${data.due ? date(data.due) : tr("sem data")}
+        action=${can("due") ? change(data.due_declared, "due", () => ask("due")) : null} />
+      ${children}</dl>
+    ${asking === "milestone" ? html`<${Milestones} data=${data} onClose=${close} onDone=${(n) => { close(); onNotice(n); reload(); }} />` : null}
+    ${asking === "project" ? html`<${SpecProjects} specs=${[data.id]} onClose=${close} onDone=${reload} />` : null}
+    ${asking === "owner" ? html`<${FormDialog} title=${tr("Dono da #{id}", { id: on.id })} action=${tr("Trocar")} onClose=${close} onSubmit=${save("owner")}
+      fields=${[{ name: "owner", label: tr("Dono"), value: on.owner_id || "", optional: true, options: on.people.map((p) => [p.id, p.name]) }]} />` : null}
+    ${asking === "due" ? html`<${FormDialog} title=${tr("Prazo da #{id}", { id: on.id })} action=${tr("Trocar")} onClose=${close} onSubmit=${save("due")}
+      fields=${[{ name: "due", label: tr("Prazo"), type: "date", value: on.due_declared || "", optional: true }]}
+      note=${tr("Sem data, vale a do marco mais próximo.")} />` : null}<//>`;
+}
+
 // ---- uma story -------------------------------------------------------------------------------------------------
 
 function Story({ spec: s, resource, tick, wrote }) {
@@ -107,7 +168,6 @@ function Story({ spec: s, resource, tick, wrote }) {
   const design = s.sections.filter((x) => !named.includes(x.heading));
   const proof = s.sections.filter((x) => TAB_SECTIONS.proof.includes(x.heading));
   const impact = s.sections.filter((x) => TAB_SECTIONS.impact.includes(x.heading));
-  const free = s.all_milestones.filter((m) => !s.milestones.some((x) => x.id === m.id));
   const open = s.phase === "plans";
   const tabs = [["overview", tr("Visão geral")], ["tasks", tr("Tasks ({n})", { n: unreadOf(s, "Tasks") ? "?" : s.tasks.length })], ["team", tr("Times e esforço")],
     ["notes", tr("Notas")], ["impact", tr("Impacto")], ["document", tr("Documento")]];
@@ -122,7 +182,6 @@ function Story({ spec: s, resource, tick, wrote }) {
         : s.waiting && s.writable && may(s, noteWrite(s.waiting)) ? html`<button type="button" class="btn btn-small primary" data-test="detail-main" onClick=${() => { setWait(s.waiting); setAsking("note"); }}>${tr("Registrar a decisão")}</button>` : null}
       ${gantt()}
       <${Menu}>${[
-        s.writable && may(s, "tarefas/milestone-link") && open && free.length ? html`<button type="button" class="btn btn-small" onClick=${() => setAsking("link")}>${tr("Ligar a um marco")}</button>` : null,
         s.writable && may(s, "tarefas/note") && open ? html`<button type="button" class="btn btn-small" onClick=${() => setTab("notes")}>${tr("Registrar nota")}</button>` : null]}<//>`}
     chart=${html`<${Chart} title=${tr("Tasks concluídas")} counts=${chartCounts} />`}
     cards=${html`<${Kpi} label=${tr("Idade")} value=${s.age_days === null ? "—" : tr("{n} d", { n: s.age_days })} text=${s.created || ""} />
@@ -133,12 +192,9 @@ function Story({ spec: s, resource, tick, wrote }) {
     <${Revoked} spec=${s} />
     ${s.writable ? html`<${RoleNote} data=${s} writes=${specWrites(s)} />` : null}
     ${tab === "overview" ? html`
-      <${Card} data-test="detail-facts"><dl class="facts">
-        <${Fact} name="milestone" label=${tr("Marco")} value=${itemList("milestone", milestones, tr("nenhum"))} />
-        <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", s.projects, tr("nenhum"))} />
-        <${Fact} name="owner" label=${tr("Dono")} value=${s.owner || tr("ninguém")} />
-        <${Fact} name="due" label=${tr("Prazo")} value=${s.due ? date(s.due) : tr("sem data")} />
-        <${Fact} name="assignee" label=${tr("Responsável")} value=${s.assignee || tr("ninguém")} /></dl><//>
+      <${SpecFacts} data=${s} open=${open} reload=${() => { resource.reload(); wrote(); }} onNotice=${setNotice}>
+        <${Fact} name="assignee" label=${tr("Responsável")} value=${s.assignee || tr("ninguém")} /><//>
+      <${EffortCard} spec=${s} tick=${tick} />
       <${Card} title=${tr("Problema e resultado esperado")}>
         ${text("Problem") || html`<p class="muted">${tr("O problema ainda não foi escrito.")}</p>`}
         ${text("Proposal") ? html`<h3 class="sub-head">${tr("Resultado esperado")}</h3>${text("Proposal")}` : null}
@@ -163,7 +219,6 @@ function Story({ spec: s, resource, tick, wrote }) {
       <${Sections} spec=${s} retry=${resource.reload} sections=${proof} empty=${tr("Nenhuma evidência registrada ainda.")} />
       <${History} records=${s.records} />
       ${s.revoke_command ? html`<div data-test="revoke-how"><p class="muted">${tr("Para revogar a aprovação antes da construção:")}</p><code class="command">${s.revoke_command}</code></div>` : null}` : null}
-    ${asking === "link" ? html`<${LinkForm} spec=${s} onDone=${done} onClose=${() => setAsking("")} />` : null}
     ${asking === "approve" ? html`<${Confirm} text=${approveText(s.id, s.title)} action=${tr("Aprovar")} onClose=${() => setAsking("")} onConfirm=${approve} />` : null}
     ${asking === "note" && wait ? html`<${Dialog} title=${wait.kind === "approval" ? tr("Pedir mudança") : tr("Registrar a decisão")} onClose=${() => setAsking("")} test="ask-note">
       ${s.waiting && s.waiting.kind === wait.kind && s.waiting.note === wait.note ? null
@@ -180,7 +235,6 @@ function Composite({ data, resource, tick, wrote }) {
   const [ask, setAsk] = useState(null);
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState(null);
-  const [linking, setLinking] = useState(false);
   const e = withSteps(data);
   const epic = e.level !== "feature";
   const listed = [...e.features.flatMap((f) => f.stories), ...e.loose_stories];
@@ -197,7 +251,6 @@ function Composite({ data, resource, tick, wrote }) {
   const waits = e.waiting.map((w) => `#${w.spec} ${w.label}`);
   const crumbs = trailOf(e.projects, ...(e.parent ? [{ kind: "spec", id: e.parent.id, text: e.parent.title }] : []), { text: `${level} ${e.id}` });
   const done = () => { resource.reload(); wrote(); };
-  const free = e.all_milestones.filter((m) => !e.milestones.some((x) => x.id === m.id));
   const tabs = [["overview", tr("Visão geral")], ["stories", tr("Features e stories")], ["team", tr("Times e esforço")], ["notes", tr("Notas")]];
   const words = (heading, body, empty) => (unread[heading] ? html`<${NotRead} reason=${unread[heading]} retry=${resource.reload} />`
     : body ? html`<${Markdown} text=${body} level=${4} />` : html`<p class="muted">${empty}</p>`);
@@ -211,8 +264,7 @@ function Composite({ data, resource, tick, wrote }) {
       ${gantt()}
       <${Menu}>${[
         adds && epic ? html`<button type="button" class="btn btn-small" onClick=${() => setAsk({ kind: "feature", parent: e.id })}>${tr("Nova feature")}</button>` : null,
-        adds ? html`<button type="button" class="btn btn-small" data-test="detail-new-story" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>${tr("Nova story")}</button>` : null,
-        e.writable && may(e, "tarefas/milestone-link") && free.length ? html`<button type="button" class="btn btn-small" onClick=${() => setLinking(true)}>${tr("Ligar a um marco")}</button>` : null]}<//>`}
+        adds ? html`<button type="button" class="btn btn-small" data-test="detail-new-story" onClick=${() => setAsk({ kind: "story", parent: e.id, title: e.title })}>${tr("Nova story")}</button>` : null]}<//>`}
     chart=${html`<${Chart} title=${tr("Stories concluídas")} counts=${parts(stories)} />`}
     cards=${html`<${Kpi} label=${epic ? tr("Features") : tr("Stories")} value=${epic ? e.features.filter((f) => !f.dropped).length : stories.length}
         text=${epic ? trn("{n} story", "{n} stories", stories.length) : ""} />
@@ -221,12 +273,8 @@ function Composite({ data, resource, tick, wrote }) {
     ${e.writable ? html`<${RoleNote} data=${e} writes=${[["tarefas/child-new", tr("criar feature ou story")]]} />` : null}
     <${Notice} notice=${notice} onClose=${() => setNotice(null)} />
     ${tab === "overview" ? html`
-      <${Card} data-test="detail-facts"><dl class="facts">
-        <${Fact} name="milestone" label=${tr("Marco")} value=${itemList("milestone", e.milestones, tr("nenhum"))} />
-        <${Fact} name="project" label=${tr("Projeto")} value=${itemList("project", e.projects, tr("nenhum"))} />
-        <${Fact} name="owner" label=${tr("Dono")} value=${e.owner || tr("ninguém")} />
-        <${Fact} name="due" label=${tr("Prazo")} value=${e.due ? date(e.due) : tr("sem data")} />
-        <${Fact} name="assignee" label=${tr("Responsável")} value=${e.assignee || tr("ninguém")} /></dl><//>
+      <${SpecFacts} data=${e} open=${true} reload=${done} onNotice=${setNotice}>
+        <${Fact} name="assignee" label=${tr("Responsável")} value=${e.assignee || tr("ninguém")} /><//>
       <${Card} title=${tr("Objetivo")}>${words("Proposal", e.objective, tr("Ainda não foi escrito."))}
         <h3 class="sub-head">${tr("Pronto quando")}</h3>${e.criteria.length && !unread.Validation
           ? html`<ul class="ready-when">${e.criteria.map((c) => html`<li><span aria-label=${c.done ? tr("feito") : tr("em aberto")}>${c.done ? "✓" : "○"}</span>${inline(c.text)}</li>`)}</ul>`
@@ -249,7 +297,6 @@ function Composite({ data, resource, tick, wrote }) {
       <${EffortTotals} path=${read("effort-epic", { id: e.id })} tick=${tick} />` : null}
     ${tab === "notes" ? html`<${NotesCard} kind="spec" id=${e.id} tick=${tick} />` : null}
     ${ask ? html`<${NewChild} ask=${ask} epic=${e} onClose=${() => setAsk(null)} onDone=${(n) => { setNotice(n); done(); }} />` : null}
-    ${linking ? html`<${LinkForm} spec=${{ ...e, id: e.id }} onClose=${() => setLinking(false)} onDone=${(n) => { setNotice(n); setLinking(false); done(); }} />` : null}
     ${running ? html`<${Run} command=${e.command} onClose=${() => setRunning(false)} />` : null}<//>`;
 }
 
@@ -390,7 +437,8 @@ function Project({ data, resource, tick, wrote }) {
       <${Card} data-test="detail-facts">${p.goal ? html`<p>${p.goal}</p>` : null}<dl class="facts">
         <${Fact} name="owner" label=${tr("Dono")} value=${p.owner || tr("ninguém")}
           action=${can("project-edit") ? html`<button type="button" class="btn btn-small" data-test="change-owner" onClick=${() => setAsking("edit")}>${p.owner ? tr("Trocar") : tr("Definir")}</button>` : null} />
-        <${Fact} name="milestone" label=${tr("Marco")} value=${itemList("milestone", p.milestones, tr("nenhum"))} />
+        <${Fact} name="milestone" label=${tr("Marco")} value=${itemList("milestone", p.milestones, tr("nenhum"))}
+          action=${can("project-link") ? change(p.milestones.length, "milestone", () => setAsking("link")) : null} />
         <${Fact} name="composites" label=${epicsLabel()} value=${itemList("spec", p.composites, tr("nenhum"))} /></dl><//>
       ${p.steps.length ? html`<${Card}><${Steps} items=${p.steps} /><//>` : null}
       ${p.unresolved.length ? html`<p class="notice" role="status">${tr("Não estão no store: {list}", { list: p.unresolved.join(", ") })}</p>` : null}

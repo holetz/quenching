@@ -18,7 +18,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 # The files that define the section or read it, the old lines of an older spec included.
 HOLDERS = ("specs/parse/execution.py", "specs/parse/epics.py", "specs/parse/sections.py",
            "specs/schema.py", "specs/schema.json", "specs/templates/spec.md", "specs/commands/task.py",
-           "mcp/shorten.py", "portal/panels/tarefas.py", "screens/tarefas/detail.js",
+           "mcp/shorten.py", "portal/panels/tarefas.py", "js/parts.js",
            "plan-artifacts.md")
 # A line of a body that writes with a literal text.
 WRITES = re.compile(r"""(?:verb="discover"[^`\n]*?text=|specs discover (?:<id>|"<id>"|\d+) )(["'])(.*?)\1""")
