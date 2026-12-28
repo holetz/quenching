@@ -313,7 +313,8 @@ repeated in another.
   done, remaining, blocked, over stories) and `missing` (the stories not done, with stage, reason
   and the other open milestones each serves). `impediments` lists what holds it back: each story not
   done that is blocked or that another one not done depends on (`why`, `waiting`), whatever other
-  milestone it belongs to. `done` is composition's reading of concluded. Without
+  milestone it belongs to. The verb lists and does not add up: a screen that counts impediments skips a blocked story
+  that an open or proposed step holds and counts the step alone (spec 3294). `done` is composition's reading of concluded. Without
   an id it lists the milestones (kind `milestoneList`). MCP: `specs_read(verb="milestones")`.
 - **Filtering and forecasting use the scope.** `--milestone` on `list` and `rank` keeps the specs in
   it, and `forecast --milestone` counts the missing stories of it.
