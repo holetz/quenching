@@ -179,6 +179,7 @@ class Milestones:
                 "situation": None if word is None else {"key": word, "word": tr(SITUATION[word][0]),
                                                         "tone": SITUATION[word][1]},
                 "owner": self.people.get(str(meta.get("owner")), meta.get("owner")) if meta.get("owner") else None,
+                "owner_id": str(meta.get("owner") or ""),
                 "done_when": list(meta.get("doneWhen") or ()), "rows": rows,
                 "motive": meta.get("motive") or None, "text": meta.get("text") or None,
                 "history": list(meta.get("history") or ()), "impediments": list(view.get("impediments") or ()),
@@ -371,3 +372,20 @@ def move(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, A
              "sp-portal-date-changed", _DATE_CHANGED)
     return {"milestone": ident}
 
+
+_OWNER_CHANGED = noted("o dono deste marco mudou desde que você o carregou; feche, confira quem é e troque de novo")
+
+
+def set_owner(verb: Verb, ctx: PortalContext, body: Mapping[str, Any]) -> dict[str, Any]:
+    """Set the owner of a milestone, "" for none. `was` is the owner the screen showed: one that is no longer that
+    person refuses with 409."""
+    ident, owner, was = milestone_id(body.get("milestone")), body.get("owner"), body.get("was")
+    if not isinstance(owner, str) or not isinstance(was, str):
+        raise Refused(422, "sp-portal-bad-input", tr("`owner` e `was` são o dono escolhido e o que a tela mostrava"))
+    if owner and owner not in people_names(verb(ctx, "config")):
+        raise Refused(422, "sp-portal-bad-input", tr("`owner` não é uma pessoa do store"))
+    if not any(str(m["id"]) == ident for m in verb(ctx, "milestones").get("milestones") or ()):
+        raise Refused(404, "sp-unknown-milestone", tr("não há marco `{id}`", id=ident))
+    _unmoved(verb, ctx, ("milestone-set", ident, f"--owner={owner}", f"--expect-owner={was}"),
+             "sp-portal-owner-changed", _OWNER_CHANGED)
+    return {"milestone": ident}

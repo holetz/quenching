@@ -205,7 +205,7 @@ for (const summary of [{}, { state: "unknown", reason: "no profile", unset: true
 }
 await draw({});
 const bar = page.all((n) => (n.attrs.class || "").startsWith("segbar"))[0].attrs;
-assert.equal(bar["aria-label"], "1 concluídas, 2 por concluir");
+assert.equal(bar["aria-label"], "1 concluída, 2 por concluir");
 """)
 
 

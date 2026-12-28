@@ -453,7 +453,7 @@ export function GanttView({ tick }) {
         ${teams.length ? html`<${Select} label=${tr("Time")} value=${team} all=${tr("Todos")} options=${teams.map((t) => [t.id, t.name])} onPick=${setTeam} />` : null}
         ${load ? null : html`<button type="button" class="btn" onClick=${() => setClosed([])}>${tr("Expandir tudo")}</button>
         <button type="button" class="btn" onClick=${() => setClosed(["steps", ...groups.map((g) => g.key)])}>${tr("Recolher tudo")}</button>`}
-        <a class="btn primary" href="#/portfolio">${tr("Priorizar no Portfólio")}</a></div>
+        <a class="btn" data-test="gantt-portfolio" href="#/portfolio">${tr("Ver no Portfólio")}</a></div>
       ${load ? html`<${Load} data=${d} axis=${axis} load=${load} />` : groups.length || d.steps.length ? html`
         <section class="card card-flush" aria-label=${tr("Linha do tempo")}><${Frame} data=${d} axis=${axis} head=${HEAD[active]}
             sub=${`${heads} · ${listed}`}>

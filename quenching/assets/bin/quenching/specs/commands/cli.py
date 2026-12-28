@@ -433,6 +433,8 @@ def _add_section_and_fields(sub) -> None:
     sp.add_argument("--remove", action="store_true")
     sp.add_argument("--expect-due", metavar="DAY",
                     help="write only if this is still the date (empty: it has none)")
+    sp.add_argument("--expect-owner", metavar="PERSON",
+                    help="write only if this is still the owner (empty: it has none)")
 
     _add_okr_set(sub)
     _add_okr_link(sub)
