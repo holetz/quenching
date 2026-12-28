@@ -378,7 +378,8 @@ def _plan_view(args, root: str, out: Emitter, field: str) -> int:
                   + (f" · also {', '.join(r['otherMilestones'])}" if r["otherMilestones"] else ""))
         for row in view.get("steps", ()):
             print(f"  step {row['id']} [{row['state']}] {row['name']}  owner: {row['owner'] or '—'}"
-                  f"  due: {row['due'] or '—'}")
+                  f"  due: {row['due'] or '—'}"
+                  + (f"  depends on: {row['dependsOn']}" if row.get("dependsOn") else ""))
         if view["unresolved"]:
             print(f"  not in the store: {', '.join(view['unresolved'])}")
         if not view["specs"]:

@@ -22,7 +22,7 @@ from quenching.specs.okrs import printable, writable
 from quenching.specs.projects import links
 from quenching.specs.roles import is_agent_run
 
-_SET_FLAGS = ("name", "owner", "due")
+_SET_FLAGS = {"name": "name", "owner": "owner", "due": "due", "depends_on": "dependsOn"}
 _LINK_FLAGS = {"add": "specs", "add_milestones": "milestones", "add_projects": "projects",
                "remove": "specs", "remove_milestones": "milestones", "remove_projects": "projects"}
 _MOVES = ("confirm", "done", "drop", "reopen")
@@ -124,7 +124,8 @@ def _line(item: dict) -> str:
     row = model.brief(item)
     closed = f"\n  {row['by']}, {row['date']}: {row['result']}" if "result" in row else ""
     return (f"{row['id']}  [{row['state']}]  {row['name']}  owner: {row['owner'] or '—'}  "
-            f"due: {row['due'] or '—'}\n  {frees}{closed}")
+            f"due: {row['due'] or '—'}"
+            f"{'  depends on: ' + row['dependsOn'] if row.get('dependsOn') else ''}\n  {frees}{closed}")
 
 
 def cmd_steps(args, root: str, out: Emitter) -> int:
@@ -214,8 +215,10 @@ def _change(ident: str, said: dict, *, given: dict, asked: dict, move: str | Non
             else:
                 now += [i for i in asked[flag] if i not in now]
             changes[key] = now or None
-        if current is None and by_agent:
-            changes["proposed"] = True
+        if current is None:
+            changes["opened"] = iterations.today()
+            if by_agent:
+                changes["proposed"] = True
         if move:
             changes["proposed"] = None
             changes["closed"] = None if move in ("confirm", "reopen") else {
@@ -237,9 +240,11 @@ def _change(ident: str, said: dict, *, given: dict, asked: dict, move: str | Non
 
 
 def cmd_step_set(args, root: str, out: Emitter) -> int:
-    """Create or change one step; no flag reads it. A blank `--owner` or `--due` clears it."""
+    """Create or change one step; no flag reads it. A blank `--owner`, `--depends-on` or `--due`
+    clears it."""
     ident = args.step.strip()
-    given = {k: v.strip() for k in _SET_FLAGS if (v := getattr(args, k, None)) is not None}
+    given = {key: v.strip() for flag, key in _SET_FLAGS.items()
+             if (v := getattr(args, flag, None)) is not None}
     asked = {k: [i.removeprefix("#") for i in _ids(v)] for k in _LINK_FLAGS
              if (v := getattr(args, k, None)) is not None}
     moves = [m for m in _MOVES if getattr(args, m, None) not in (None, False)]
